@@ -17,6 +17,10 @@ An agency session authorizes only businesses linked in `agency_businesses`. A
 business session authorizes only its workspace. The two session cookies have
 different names and are host-only.
 
+The agency console can open one of its linked businesses on the same host with an
+explicit workspace slug header. The agency and workspace sessions still
+authorize that request; the host's default principal remains the agency.
+
 ## Agency owners in a business
 
 An agency owner needs a workspace role to use business screens. Agency creates a
