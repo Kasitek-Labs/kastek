@@ -113,7 +113,7 @@ Staff and client accounts remain workspace-specific and continue to use the
 existing invitation and password activation flow. If Resend is not configured,
 the portal displays a development activation link. A local default workspace
 slug is only needed when testing legacy staff/client routes without a selected
-portal URL; partner registration and business creation do not need it.
+portal URL; agency registration and business creation do not need it.
 
 ## Labs customer operations
 
