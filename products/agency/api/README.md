@@ -41,16 +41,18 @@ Useful auth and portal settings:
 - `TENANT_SESSION_TTL_HOURS`
 - `TENANT_CLIENT_SESSION_COOKIE_NAME`
 - `TENANT_CLIENT_SESSION_TTL_HOURS`
-- `TENANT_PARTNER_SESSION_COOKIE_NAME`
-- `TENANT_PARTNER_SESSION_IDLE_DAYS` (default 7)
-- `TENANT_PARTNER_SESSION_ABSOLUTE_DAYS` (default 30)
-- `TENANT_PARTNER_MAX_BUSINESSES` (default 10)
-- `TENANT_PARTNER_OIDC_ISSUER_URL`, `TENANT_PARTNER_OIDC_CLIENT_ID`, `TENANT_PARTNER_OIDC_CLIENT_SECRET`
-- `TENANT_PARTNER_OIDC_ADMIN_CLIENT_ID` and `TENANT_PARTNER_OIDC_ADMIN_CLIENT_SECRET` for all-device provider logout
-- `TENANT_PARTNER_OIDC_REDIRECT_URI` and `TENANT_PARTNER_APP_BASE_URL`
+- `TENANT_AGENCY_SESSION_COOKIE_NAME`
+- `TENANT_AGENCY_SESSION_IDLE_DAYS` (default 7)
+- `TENANT_AGENCY_SESSION_ABSOLUTE_DAYS` (default 30)
+- `TENANT_AGENCY_MAX_BUSINESSES` (default 10)
+- `TENANT_AGENCY_BASE_DOMAIN` for the hosted agency fallback
+- `TENANT_PROXY_SECRET` shared with the portal proxy; required in production
+- `TENANT_WEBAUTHN_RP_NAME`
 - `TENANT_INVITE_TTL_HOURS`
 
-Agency partner sign-in uses the Labs Keycloak client `agency-partner`. Set its client secret in the ignored Labs identity `.env` and in this service's ignored `.env`, then run the Labs identity configuration script. The partner's Keycloak identity is separate from agency-specific staff and client accounts. Workspace membership is checked for every owner operation.
+Agency partner identity is owned by this service. Passkeys, passwords and emailed
+sign-in links authenticate the same agency identity. No partner OIDC client is
+used. Agency workspace membership is checked for every owner operation.
 
 Analytics publication is a separate worker process. To enable it, set these values in the Tenant
 service environment; the token must match the `tenant-platform` credential configured in the
@@ -72,31 +74,29 @@ KASITEK_PROCESS=analytics-backfill-worker corepack pnpm --dir api start
 The publisher claims the Tenant outbox, sends authenticated batches, and applies
 each Analytics acknowledgement without affecting the API process.
 
-## Partner signup and self-service provisioning
+## Agency signup and self-service provisioning
 
-Agency partners register through Labs Keycloak and create their own businesses
-from the Agency portal. The partner becomes the primary owner. Workspace
-creation does not require Labs Admin, an admin secret, or a manual database
-insert. Internal admin provisioning remains available for platform support.
+Agencies register directly in the Agency portal and create their own businesses.
+The first identity becomes the owner. Workspace creation does not require Labs
+Admin, an admin secret, or a manual database insert. Internal admin provisioning
+remains available for platform support.
 
-Start native Keycloak and Mailpit from the Labs checkout, configure the
-`agency-partner` client, then start the Tenant API and portal using the
+Set `TENANT_AGENCY_BASE_DOMAIN` and `TENANT_PROXY_SECRET` in the API and web
+environments, then start the Tenant API and portal using the
 [repository setup](../README.md). In local development, visit
-`http://localhost:3010/register`, complete email verification from
-`http://localhost:8025`, sign in, and create a business. Keep the browser,
-Keycloak and WebAuthn relying-party hostname on `localhost`.
+`http://localhost:3010/register`. Without Resend the signup response includes
+the verification link. Sign in with the password set at signup, a passkey, or
+an emailed link, then create a business.
 
-The local Mailpit inbox captures verification messages; it does not deliver to
-the address's external inbox. Real inbox delivery needs a configured production
-email service. Google login also needs the authorized Google callback URI to
-match the Labs Keycloak broker. Partners can manage branding, invite staff,
-create clients, and preview `/portal/<slug>` from their Agency workspace.
+Real inbox delivery needs a configured production email service. Agency owners
+can manage branding, domains, passkeys, sessions, staff and clients from the
+Agency workspace. Business portals remain branded per business.
 
 Business creation saves an automatically generated portal slug, the selected
 IANA reporting time zone, initial brand color, owner membership, and default
 workspace limits in one transaction. Repeated submits reuse an idempotency key.
-Custom-domain activation stays disabled until ownership verification is
-implemented.
+Agency custom domains require a TXT ownership record and a CNAME or A record
+before they resolve. Business custom domains remain separate.
 
 ## Local Testing Notes
 

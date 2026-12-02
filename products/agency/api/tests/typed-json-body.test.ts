@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { readConfig } from '../src/config.js';
 import { buildApp } from '../src/app.js';
 import { routes } from '../src/routes.js';
+import { ADMIN_AUTHORITY_HEADER, createAdminAuthority } from '@kasitek-labs/server-support/admin-authority';
 
 test('registered DTO schemas reject duplicate fields before effects; Value bodies keep last value', async () => {
  let effects=0;
@@ -18,8 +19,13 @@ test('registered DTO schemas reject duplicate fields before effects; Value bodie
   for(const method of methods)dtoSchemas.set(`${method} ${route.url}`,schema as Record<string,unknown>);
  });
  const app=await buildApp({
-  config:readConfig({TENANT_DATABASE_URL:'postgres://unused',TENANT_SERVER_ENVIRONMENT:'test',LOG_LEVEL:'silent'}),
+  config:readConfig({TENANT_DATABASE_URL:'postgres://unused',TENANT_SERVER_ENVIRONMENT:'test',TENANT_DEFAULT_WORKSPACE_SLUG:'workspace',KASITEK_ADMIN_SERVICE_SECRET:'fixture-admin-service-secret-at-least-32-bytes',LOG_LEVEL:'silent'}),
   pool:{async query(sql:string,values?:unknown[]){
+   if(sql.includes('INSERT INTO admin_service_assertion_nonces'))return {rows:[{nonce:'nonce'}]};
+   if(sql.includes('DELETE FROM admin_service_assertion_nonces'))return {rows:[]};
+   if(sql.includes('FROM agency_domains'))return {rows:[]};
+   if(sql.includes('FROM workspace_domains'))return {rows:[]};
+   if(sql.includes('FROM workspaces WHERE slug='))return {rows:[{workspace_id:'workspace',workspace_slug:'workspace',display_name:'Workspace',status:'active'}]};
    if(sql.includes('SELECT id FROM workspaces'))return {rows:[{id:'workspace'}]};
    if(sql.includes('INSERT INTO workspace_api_keys')){savedScopes=JSON.parse(String(values?.[5]));return {rows:[]};}
    throw Error('unexpected database query in DTO test');
@@ -49,7 +55,8 @@ test('registered DTO schemas reject duplicate fields before effects; Value bodie
   const repeatedRootScopes=await app.inject({method:'POST',url:'/api/admin/workspaces/workspace/api-keys',headers:{'content-type':'application/json'},payload:'{"label":"fixture","scopes":{"value":"first"},"scopes":{"value":"last"}}'});
   assert.equal(repeatedRootScopes.statusCode,400);
   assert.match(repeatedRootScopes.body,/duplicate field `scopes`/);
-  const repeatedValueKey=await app.inject({method:'POST',url:'/api/admin/workspaces/workspace/api-keys',headers:{'content-type':'application/json'},payload:'{"label":"fixture","scopes":{"value":"first","value":"last"}}'});
+  const repeatedValueKeyBody='{"label":"fixture","scopes":{"value":"first","value":"last"}}';
+  const repeatedValueKey=await app.inject({method:'POST',url:'/api/admin/workspaces/workspace/api-keys',headers:{'content-type':'application/json',[ADMIN_AUTHORITY_HEADER]:createAdminAuthority({secret:'fixture-admin-service-secret-at-least-32-bytes',audience:'agency',actor:{id:'owner-admin',role:'owner'},method:'POST',path:'/api/admin/workspaces/workspace/api-keys',body:repeatedValueKeyBody})},payload:repeatedValueKeyBody});
   assert.equal(repeatedValueKey.statusCode,201);
   assert.deepEqual(repeatedValueKey.json().apiKey.scopes,{value:'last'});
   assert.deepEqual(savedScopes,{value:'last'});

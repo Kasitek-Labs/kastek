@@ -23,6 +23,7 @@ function resolverContext(
   const pool = {
     async query(sql: string, parameters: unknown[] = []) {
       calls.push({ sql, parameters });
+      if (sql.includes('FROM agency_domains')) return { rows: [] };
       const rows = sql.includes('FROM workspace_domains')
         ? domains.get(String(parameters[0]))
         : workspaces.get(String(parameters[0]));
@@ -66,7 +67,7 @@ test('tenant host resolution matches custom, platform, unknown and inactive case
     resolvedWorkspace('acme'),
   );
   assert.equal(customDomain.calls[0]?.parameters[0], 'brand.custom.example');
-  assert.equal(customDomain.calls.length, 1);
+  assert.equal(customDomain.calls.length, 2);
 
   const platform = resolverContext(new Map(), new Map([['alpha', workspace('alpha')]]));
   assert.deepEqual(
@@ -80,8 +81,8 @@ test('tenant host resolution matches custom, platform, unknown and inactive case
     ),
     resolvedWorkspace('alpha'),
   );
-  assert.equal(platform.calls[0]?.parameters[0], 'alpha.agency.example');
-  assert.equal(platform.calls[1]?.parameters[0], 'alpha');
+  assert.equal(platform.calls[1]?.parameters[0], 'alpha.agency.example');
+  assert.equal(platform.calls[2]?.parameters[0], 'alpha');
 
   const unknown = resolverContext(new Map(), new Map());
   await assert.rejects(
@@ -91,14 +92,14 @@ test('tenant host resolution matches custom, platform, unknown and inactive case
     ),
     (error) => error instanceof TenantError && error.status === 404,
   );
-  assert.equal(unknown.calls.length, 1);
+  assert.equal(unknown.calls.length, 2);
 
   const fallback = resolverContext(new Map(), new Map([['home', workspace('home')]]), 'home');
   assert.deepEqual(
     await resolveWorkspaceFromRequest(request({ host: 'unmapped.example' }), fallback.context),
     resolvedWorkspace('home'),
   );
-  assert.equal(fallback.calls.length, 2);
+  assert.equal(fallback.calls.length, 3);
 
   const inactive = resolverContext(
     new Map([['paused.custom.example', workspace('paused', 'suspended')]]),

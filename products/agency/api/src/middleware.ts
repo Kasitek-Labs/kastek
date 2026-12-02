@@ -11,16 +11,15 @@ import type {
   TenantClientUserSessionContext,
 } from './types.js';
 import { unauthorized, forbidden, missing } from './error.js';
+import { hasAgencySessionCookie } from './agency-session.js';
+import { normalizeHost, requestHost } from './agency-context.js';
 export const dbPool = (_request: FastifyRequest, context: TenantContext) =>
   context.pool;
 export const appConfig = (_request: FastifyRequest, context: TenantContext) =>
   context.config;
 export const tokenHash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
-export const hasAgencyPartnerCookie = (
-  request: FastifyRequest,
-  context: TenantContext,
-) => !!request.cookies[context.config.partner_session_cookie_name]?.trim();
+export { hasAgencySessionCookie } from './agency-session.js';
 export function tenantUserHasAnyRole(
   roles: string[],
   allowed: readonly string[],
@@ -91,23 +90,6 @@ export function extractClientSessionToken(
   if (!value) throw unauthorized();
   return value;
 }
-function requestHost(request: FastifyRequest): string | undefined {
-  const raw =
-    request.headers['x-kasitek-tenant-host'] ??
-    request.headers['x-forwarded-host'] ??
-    request.headers.host;
-  if (typeof raw !== 'string' || !raw.trim()) return;
-  return raw.trim().split(',')[0]!.trim();
-}
-function normalizeHost(host: string): string {
-  return host
-    .trim()
-    .replace(/^(?:http:\/\/)+/, '')
-    .replace(/^(?:https:\/\/)+/, '')
-    .split(':')[0]!
-    .trim()
-    .replace(/[A-Z]/g, (c) => c.toLowerCase());
-}
 function platformSlug(host: string, base: string): string | undefined {
   host = host
     .trim()
@@ -146,10 +128,16 @@ export async function resolveWorkspaceFromRequest(
   request: FastifyRequest,
   context: TenantContext,
 ): Promise<TenantResolvedWorkspace> {
-  const raw = requestHost(request);
-  if (raw) {
-    const host = normalizeHost(raw);
-    if (host) {
+  const host = requestHost(request, context);
+  if (host) {
+    const agencyHost = (
+      await context.pool.query(
+        "SELECT 1 FROM agency_domains WHERE lower(domain)=lower($1) AND dns_status='verified' LIMIT 1",
+        [host],
+      )
+    ).rows[0];
+    if (agencyHost) throw missing('workspace not found');
+    {
       const row = (
         await context.pool.query(
           'SELECT w.id AS workspace_id,w.slug AS workspace_slug,w.display_name,w.status FROM workspace_domains d JOIN workspaces w ON w.id=d.workspace_id WHERE lower(d.domain)=lower($1) LIMIT 1',
@@ -203,38 +191,52 @@ export async function extractTenantUserSession(
   context: TenantContext,
 ): Promise<TenantUserSessionContext> {
   const tenantToken = request.cookies[context.config.session_cookie_name]?.trim();
-  const partnerToken = request.cookies[context.config.partner_session_cookie_name]?.trim();
+  const agencyToken = request.cookies[context.config.agency_session_cookie_name]?.trim();
+  if (!tenantToken && !agencyToken) throw unauthorized();
   const workspace = await resolveWorkspaceFromRequest(request, context);
-  if (!tenantToken && partnerToken) {
-    const partner = (
+  if (!tenantToken && agencyToken) {
+    const owner = (
       await context.pool.query(
-        `SELECT s.expires_at,s.last_used_at,p.status AS partner_status,p.email_verified,
-                u.id AS tenant_user_id,u.email,u.name,u.status AS user_status,w.id AS workspace_id,w.slug AS workspace_slug
-         FROM agency_partner_sessions s
-         JOIN agency_partners p ON p.id=s.partner_id
-         JOIN agency_partner_memberships m ON m.partner_id=p.id AND m.workspace_id=$2
-         JOIN tenant_users u ON u.id=m.tenant_user_id AND u.workspace_id=m.workspace_id
-         JOIN workspaces w ON w.id=m.workspace_id
+        `SELECT s.expires_at,s.last_used_at,
+                i.status AS identity_status,i.email,i.display_name,
+                a.status AS agency_status,
+                u.id AS tenant_user_id,u.name,u.status AS user_status,
+                w.id AS workspace_id,w.slug AS workspace_slug
+         FROM agency_sessions s
+         JOIN agency_identities i ON i.id=s.identity_id
+         JOIN agencies a ON a.id=s.agency_id
+         JOIN agency_businesses b ON b.agency_id=s.agency_id AND b.workspace_id=$2
+         JOIN tenant_users u ON u.workspace_id=b.workspace_id AND u.agency_identity_id=i.id
+         JOIN workspaces w ON w.id=b.workspace_id
          WHERE s.token_hash=$1 AND s.revoked_at IS NULL LIMIT 1`,
-        [tokenHash(partnerToken), workspace.workspace_id],
+        [tokenHash(agencyToken), workspace.workspace_id],
       )
     ).rows[0];
-    const idleCutoff = new Date(Date.now() - context.config.partner_session_idle_days * 86400000);
+    const idleCutoff = new Date(
+      Date.now() - context.config.agency_session_idle_days * 86400000,
+    );
     if (
-      !partner || partner.partner_status !== 'active' || partner.user_status !== 'active' ||
-      partner.email_verified !== true || partner.expires_at <= new Date() || partner.last_used_at <= idleCutoff
-    ) throw unauthorized();
+      !owner ||
+      owner.agency_status !== 'active' ||
+      owner.identity_status !== 'active' ||
+      owner.user_status !== 'active' ||
+      owner.expires_at <= new Date() ||
+      owner.last_used_at <= idleCutoff
+    )
+      throw unauthorized();
     return {
-      workspace_id: partner.workspace_id,
-      workspace_slug: partner.workspace_slug,
-      tenant_user_id: partner.tenant_user_id,
-      email: partner.email,
-      name: partner.name,
-      roles: (await context.pool.query(
-        'SELECT role FROM tenant_user_roles WHERE tenant_user_id=$1 ORDER BY role ASC',
-        [partner.tenant_user_id],
-      )).rows.map((row) => row.role),
-      agency_partner: true,
+      workspace_id: owner.workspace_id,
+      workspace_slug: owner.workspace_slug,
+      tenant_user_id: owner.tenant_user_id,
+      email: owner.email,
+      name: owner.name ?? owner.display_name,
+      roles: (
+        await context.pool.query(
+          'SELECT role FROM tenant_user_roles WHERE tenant_user_id=$1 ORDER BY role ASC',
+          [owner.tenant_user_id],
+        )
+      ).rows.map((row) => row.role),
+      agency_owner: true,
     };
   }
   const token = extractTenantSessionToken(request, context);
@@ -262,7 +264,7 @@ export async function extractTenantUserSession(
         [row.tenant_user_id],
       )
     ).rows.map((row) => row.role),
-    agency_partner: false,
+    agency_owner: false,
   };
 }
 export async function extractTenantClientUserSession(
@@ -305,7 +307,7 @@ export async function extractAccessContext(
 ): Promise<TenantAccessContext> {
   if (
     Object.hasOwn(request.cookies, context.config.session_cookie_name) ||
-    hasAgencyPartnerCookie(request, context)
+    hasAgencySessionCookie(request, context)
   ) {
     const session = await extractTenantUserSession(request, context);
     return {

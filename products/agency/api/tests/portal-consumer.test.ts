@@ -6,7 +6,6 @@ import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from 'dotenv';
@@ -114,6 +113,9 @@ test(
         TENANT_PLATFORM_BASE_DOMAIN: 'agency.example',
         TENANT_APP_BASE_URL: front,
         TENANT_BACKEND_URL: `http://127.0.0.1:${corePort}`,
+        TENANT_PROXY_SECRET: 'fixture-proxy-secret',
+        PORT: String(frontPort),
+        HOST: '127.0.0.1',
         KASITEK_PROCESS: 'api',
         OTEL_SDK_DISABLED: 'true',
         LOG_LEVEL: 'silent',
@@ -134,17 +136,7 @@ test(
         children.push(child);
       };
       launch([resolve('dist/bootstrap.js')]);
-      const module = pathToFileURL(
-        resolve(clientDir, 'node_modules/next/dist/server/next.js'),
-      ).href;
-      launch(
-        [
-          '--input-type=module',
-          '-e',
-          `import http from 'node:http';const next=(await import(${JSON.stringify(module)})).default;const app=next({dev:false,dir:${JSON.stringify(clientDir)}});await app.prepare();const server=http.createServer(app.getRequestHandler());server.listen(${frontPort},'127.0.0.1');process.on('SIGTERM',async()=>{server.close();await app.close();process.exit(0)});`,
-        ],
-        clientDir,
-      );
+      launch([resolve(clientDir, 'scripts/serve.mjs')], clientDir);
       const cookies = new Map<string, string>();
       const request = async (
         path: string,

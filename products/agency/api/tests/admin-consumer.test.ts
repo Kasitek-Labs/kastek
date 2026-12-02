@@ -17,9 +17,10 @@ import {isolatedDatabase} from '../../../growth/api/tests/helpers/database-fixtu
 import {buildApp as buildCore} from '../../../growth/api/src/app.js';
 import {readConfig as readCoreConfig} from '../../../growth/api/src/config.js';
 import {registerAdminAuthRoutes} from '../../../growth/api/src/routes/admin-auth.js';
-const url=process.env.TENANT_TEST_DATABASE_URL;
+const url=process.env.ADMIN_CONSUMER_TEST_DATABASE_URL;
+const tenantUrl=process.env.TENANT_TEST_DATABASE_URL;
 async function freePort(){const server=createServer();server.listen(0,'127.0.0.1');await once(server,'listening');const port=(server.address() as {port:number}).port;await new Promise<void>(r=>server.close(()=>r()));return port;}
-test('compiled Labs Admin session and agency provisioning proxy reach native Core and Tenant APIs', {skip:!url,timeout:45000},async()=>{
+test('compiled Labs Admin session and agency provisioning proxy reach native Core and Tenant APIs', {skip:!url||!tenantUrl,timeout:45000},async()=>{
  const tenant=await analyticsFixture();
  const coreDb=await isolatedDatabase(url!,'agency_admin_consumer',['AdminUser']);
  const secret='synthetic-tenant-admin-fixture';

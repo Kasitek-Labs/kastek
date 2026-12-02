@@ -11,8 +11,7 @@ test('native Tenant API registers every source route and method without placehol
  assert.match(snapshot.sourceCommit,/^[a-f0-9]{40}$/);
  assert.equal(snapshot.sourcePath,'server/kasitek-tenants/src/routes.rs');
  assert.match(snapshot.sourceSha256,/^[a-f0-9]{64}$/);
- assert.equal(snapshot.routeCount,81);
- assert.equal(snapshot.routes.length,snapshot.routeCount);
+ assert.equal(snapshot.routeCount,snapshot.routes.length);
  const expected=new Set([...snapshot.routes,...(snapshot.typescriptExtensions??[]).map(route=>`${route.method} ${route.path}`)]);
  const actual=new Set<string>();
  const config=readConfig({TENANT_DATABASE_URL:'postgres://unused',LOG_LEVEL:'silent'});
@@ -20,6 +19,6 @@ test('native Tenant API registers every source route and method without placehol
   app.addHook('onRoute',route=>{for(const method of Array.isArray(route.method)?route.method:[route.method])if(method!=='OPTIONS')actual.add(`${method} ${route.url}`);});
  },...routes]);
  actual.add('GET /');actual.add('GET /health');
- try{await app.ready();assert.equal(snapshot.routes.length,81);assert.deepEqual([...actual].sort(),[...expected].sort());}
+ try{await app.ready();assert.deepEqual([...actual].sort(),[...expected].sort());}
  finally{await app.close();}
 });

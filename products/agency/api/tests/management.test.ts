@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { analyticsFixture } from "./analytics-fixture.js";
 import { buildApp } from "../src/app.js";
+import { ADMIN_AUTHORITY_HEADER, createAdminAuthority } from "@kasitek-labs/server-support/admin-authority";
 import { readConfig } from "../src/config.js";
 import { tokenHash } from "../src/middleware.js";
 import { registerAdminRoutes } from "../src/controllers/admin.js";
@@ -24,6 +25,7 @@ test(
         TENANT_DATABASE_URL: url,
         TENANT_PLATFORM_BASE_DOMAIN: "agency.example",
         TENANT_ADMIN_SECRET: "fixture-admin",
+        KASITEK_ADMIN_SERVICE_SECRET: "fixture-admin-service-secret-at-least-32-bytes",
         LOG_LEVEL: "silent",
       }),
     };
@@ -308,21 +310,28 @@ test(
         ).rows[0].count,
         "0",
       );
-      assert.equal(
-        (
-          await call(
-            "POST",
-            "/api/admin/workspaces",
-            {
-              workspaceName: "Rollback Workspace",
-              slug: "rollback-workspace",
-              adminEmail: "a@example.test",
-            },
-            { "x-admin-secret": "fixture-admin" },
-          )
-        ).statusCode,
-        500,
-      );
+      const rollbackWorkspace = {
+        workspaceName: "Rollback Workspace",
+        slug: "rollback-workspace",
+        adminEmail: "a@example.test",
+      };
+      const rollbackAdmin = await app.inject({
+        method: "POST",
+        url: "/api/admin/workspaces",
+        headers: {
+          "content-type": "application/json",
+          [ADMIN_AUTHORITY_HEADER]: createAdminAuthority({
+            secret: "fixture-admin-service-secret-at-least-32-bytes",
+            audience: "agency",
+            actor: { id: "operator-admin", role: "operator" },
+            method: "POST",
+            path: "/api/admin/workspaces",
+            body: JSON.stringify(rollbackWorkspace),
+          }),
+        },
+        payload: rollbackWorkspace,
+      });
+      assert.equal(rollbackAdmin.statusCode, 500, rollbackAdmin.body);
       assert.equal(
         (
           await f.pool.query(
@@ -339,15 +348,25 @@ test(
       await f.pool.query(
         "DROP TRIGGER reject_test_event ON analytics_outbox;DROP FUNCTION reject_test_event()",
       );
+      const newWorkspace = {
+        workspaceName: "New Workspace",
+        slug: "new-workspace",
+        adminEmail: "new@example.test",
+      };
       const created = await ok(
         "POST",
         "/api/admin/workspaces",
+        newWorkspace,
         {
-          workspaceName: "New Workspace",
-          slug: "new-workspace",
-          adminEmail: "new@example.test",
+          [ADMIN_AUTHORITY_HEADER]: createAdminAuthority({
+            secret: "fixture-admin-service-secret-at-least-32-bytes",
+            audience: "agency",
+            actor: { id: "operator-admin", role: "operator" },
+            method: "POST",
+            path: "/api/admin/workspaces",
+            body: JSON.stringify(newWorkspace),
+          }),
         },
-        { "x-admin-secret": "fixture-admin" },
       );
       assert.equal(created.adminInvite.emailSent, false);
       const first = (

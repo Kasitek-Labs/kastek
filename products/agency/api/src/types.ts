@@ -20,7 +20,7 @@ export interface TenantUserSessionContext {
   email: string;
   name: string | null;
   roles: string[];
-  agency_partner: boolean;
+  agency_owner: boolean;
 }
 export interface TenantAccessContext {
   workspace_id: string;

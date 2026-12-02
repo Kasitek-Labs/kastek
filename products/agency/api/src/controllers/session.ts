@@ -39,35 +39,22 @@ export function registerSessionRoutes(
           .replace(/[A-Z]/g, (c) => c.toLowerCase());
       if (!email) throw bad('email is required');
       const requestedAudience = request.body.audience;
-      if (requestedAudience !== undefined && !['tenant', 'client', 'partner'].includes(requestedAudience))
-        throw bad('audience must be tenant, client, or partner');
+      if (requestedAudience !== undefined && !['tenant', 'client'].includes(requestedAudience))
+        throw bad('audience must be tenant or client');
       const user = requestedAudience === 'client' ? null : (
         await context.pool.query(
-          'SELECT u.id,u.workspace_id,w.slug AS workspace_slug,w.display_name AS workspace_display_name,u.email,u.password_hash,u.status FROM tenant_users u JOIN workspaces w ON w.id=u.workspace_id WHERE u.workspace_id=$1 AND lower(u.email)=lower($2) LIMIT 1',
+          'SELECT u.id,u.workspace_id,w.slug AS workspace_slug,w.display_name AS workspace_display_name,u.email,u.password_hash,u.status FROM tenant_users u JOIN workspaces w ON w.id=u.workspace_id WHERE u.workspace_id=$1 AND lower(u.email)=lower($2) AND u.agency_identity_id IS NULL LIMIT 1',
           [workspace.workspace_id, email],
         )
       ).rows[0];
-      let partner = null;
-      if (user) partner = (await context.pool.query(
-          `SELECT 1 FROM agency_partner_memberships m
-           JOIN agency_partners p ON p.id=m.partner_id
-           WHERE m.workspace_id=$1 AND m.tenant_user_id=$2 AND p.status='active'
-             AND p.email_verified=TRUE LIMIT 1`,
-          [workspace.workspace_id, user.id],
-        )).rows[0];
-      const client = requestedAudience === 'partner' ? null : (
+      const client = (
         await context.pool.query(
           'SELECT u.id,u.workspace_id,w.slug AS workspace_slug,u.tenant_client_id,u.email,u.password_hash,u.status FROM tenant_client_users u JOIN workspaces w ON w.id=u.workspace_id WHERE u.workspace_id=$1 AND lower(u.email)=lower($2) LIMIT 1',
           [workspace.workspace_id, email],
         )
       ).rows[0];
 
-      if (requestedAudience === 'partner') {
-        if (partner) return { audience: 'partner', nextStep: 'partner_login', email: user.email };
-        return { nextStep: 'not_found' };
-      }
       if (requestedAudience === 'tenant') {
-        if (user && partner) return { audience: 'partner', nextStep: 'partner_login', email: user.email };
         if (user) {
           if (typeof user.password_hash !== 'string' || !user.password_hash.trim() || user.status !== 'active') {
             const invite = await issueAdminInvite(
@@ -96,10 +83,9 @@ export function registerSessionRoutes(
         return {
           nextStep: 'choose_audience',
           email,
-          availableAudiences: [partner ? 'partner' : 'tenant', 'client'],
+          availableAudiences: ['tenant', 'client'],
         };
       }
-      if (user && partner) return { audience: 'partner', nextStep: 'partner_login', email: user.email };
       if (user) {
         if (typeof user.password_hash !== 'string' || !user.password_hash.trim() || user.status !== 'active') {
           const invite = await issueAdminInvite(

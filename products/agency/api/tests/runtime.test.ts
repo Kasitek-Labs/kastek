@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 import {createPool} from '../src/db.js';
 import {readConfig} from '../src/config.js';
+import {readMigrations} from '../src/migrate.js';
 const enabled=!!process.env.TENANT_TEST_DATABASE_URL;
 async function unusedPort():Promise<number>{const server=createServer();server.listen(0,'127.0.0.1');await once(server,'listening');const address=server.address();assert.ok(address&&typeof address==='object');await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));return address.port;}
 test('compiled native API and both dedicated modes apply migrations, keep scopes, and shut down', {skip:!enabled,timeout:20000},async()=>{
@@ -32,12 +33,12 @@ test('compiled native API and both dedicated modes apply migrations, keep scopes
       try{const response=await fetch(`http://127.0.0.1:${port}/health`);if(response.ok){assert.equal((await response.json() as {service:string}).service,'tenant-server');ready=true;break;}}catch{}
       await new Promise(resolve=>setTimeout(resolve,30));
      }
-     assert.equal(ready,true);
+     assert.equal(ready,true,output.slice(-3000));
      assert.equal((await fetch(`http://127.0.0.1:${port}/api/auth/me`)).status,401);
      child.kill('SIGTERM');
     }
     const [code,signal]=await exit;assert.equal(code,0);assert.equal(signal,null);
-    assert.equal((await pool.query('SELECT count(*) FROM _sqlx_migrations')).rows[0].count,'12');
+    assert.equal((await pool.query('SELECT count(*) FROM _sqlx_migrations')).rows[0].count,String((await readMigrations()).length));
     if(mode!=='api')assert.match(output,/missing_ingestion_token/);
    }finally{if(child.exitCode===null&&child.signalCode===null){child.kill('SIGTERM');await exit;}}
   }

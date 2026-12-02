@@ -125,7 +125,7 @@ export async function addStaff(
     existing &&
     (
       await context.pool.query(
-        `SELECT 1 FROM agency_partner_memberships WHERE workspace_id=$1 AND tenant_user_id=$2 LIMIT 1`,
+        `SELECT 1 FROM tenant_users WHERE workspace_id=$1 AND id=$2 AND agency_identity_id IS NOT NULL LIMIT 1`,
         [access.workspace_id, existing.id],
       )
     ).rowCount
@@ -211,11 +211,11 @@ export async function removeStaff(
     await context.pool.query(
       `SELECT
          EXISTS(SELECT 1 FROM tenant_user_roles WHERE tenant_user_id=$1 AND role='owner') AS is_owner,
-         EXISTS(SELECT 1 FROM agency_partner_memberships WHERE workspace_id=$2 AND tenant_user_id=$1) AS is_primary_partner`,
+         EXISTS(SELECT 1 FROM tenant_users WHERE workspace_id=$2 AND id=$1 AND agency_identity_id IS NOT NULL) AS is_agency_owner`,
       [userId, workspaceId],
     )
   ).rows[0];
-  if (target.is_owner || target.is_primary_partner)
+  if (target.is_owner || target.is_agency_owner)
     throw bad("owner access must be transferred before this account can be removed");
   if (
     !(
@@ -484,10 +484,6 @@ export function registerWorkspaceRoutes(
       ]);
     return result;
   };
-  const requirePartnerDomainSetup = (request: Parameters<typeof middleware.extractAccessContext>[0]) => {
-    if (middleware.hasAgencyPartnerCookie(request, context))
-      throw forbidden();
-  };
   app.get("/api/workspace", async (request) => {
     const a = await access(request, false),
       row = (
@@ -590,7 +586,7 @@ export function registerWorkspaceRoutes(
     async (request, reply) => {
       const a = await access(request, true);
       if (
-        middleware.hasAgencyPartnerCookie(request, context) &&
+        middleware.hasAgencySessionCookie(request, context) &&
         normalizeStaffRole(request.body.role) === 'owner'
       ) throw forbidden();
       const result = await addStaff(
@@ -622,7 +618,6 @@ export function registerWorkspaceRoutes(
     { schema: { body: domainSchema } },
     async (request, reply) => {
       const a = await access(request, true);
-      requirePartnerDomainSetup(request);
       return reply.code(201).send(await addDomain(
         context,
         a.workspace_id,
@@ -635,7 +630,6 @@ export function registerWorkspaceRoutes(
     "/api/workspace/domains/:domain_id/verify",
     async (request) => {
       const a = await access(request, true);
-      requirePartnerDomainSetup(request);
       return verifyDomain(context, a.workspace_id, request.params.domain_id);
     },
   );
@@ -643,7 +637,6 @@ export function registerWorkspaceRoutes(
     "/api/workspace/domains/:domain_id/primary",
     async (request) => {
       const a = await access(request, true);
-      requirePartnerDomainSetup(request);
       return setPrimaryDomain(context, a.workspace_id, request.params.domain_id);
     },
   );
@@ -651,7 +644,6 @@ export function registerWorkspaceRoutes(
     "/api/workspace/domains/:domain_id",
     async (request) => {
       const a = await access(request, true);
-      requirePartnerDomainSetup(request);
       return removeDomain(context, a.workspace_id, request.params.domain_id);
     },
   );

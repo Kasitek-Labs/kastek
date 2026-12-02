@@ -143,9 +143,7 @@ export function registerEmailSettingsRoutes(
     middleware.requireTenantRoles(a.tenant_user_roles, ["owner", "admin"]);
     return a;
   };
-  const requirePartnerDomainsReady = (r: import("fastify").FastifyRequest) => {
-    if (middleware.hasAgencyPartnerCookie(r, context)) throw forbidden();
-  };
+
   app.get("/api/workspace/email-sending", async (r) => {
     const a = await access(r);
     return loadEmailSettings(context, a.workspace_id, a.workspace_slug);
@@ -182,7 +180,6 @@ export function registerEmailSettingsRoutes(
         domain = b.customDomainId?.trim() || null;
       if (!["shared", "custom"].includes(mode))
         throw bad("sending mode must be shared or custom");
-      if (mode === "custom") requirePartnerDomainsReady(r);
       if (mode === "custom") {
         if (!domain)
           throw bad(
@@ -217,7 +214,6 @@ export function registerEmailSettingsRoutes(
     { schema: { body: schema(["domain"]) } },
     async (r) => {
       const a = await access(r);
-      requirePartnerDomainsReady(r);
       const domain = normalizeDomain(r.body.domain);
       if (
         (
@@ -239,7 +235,6 @@ export function registerEmailSettingsRoutes(
     "/api/workspace/email-sending/domains/:domain_id/verify",
     async (r) => {
       const a = await access(r);
-      requirePartnerDomainsReady(r);
       const domain = (
         await context.pool.query(
           `SELECT id,provider_domain_id FROM workspace_email_domains WHERE workspace_id=$1 AND id=$2 LIMIT 1`,
@@ -272,7 +267,6 @@ export function registerEmailSettingsRoutes(
     "/api/workspace/email-sending/domains/:domain_id",
     async (r) => {
       const a = await access(r);
-      requirePartnerDomainsReady(r);
       const domain = (
         await context.pool.query(
           `SELECT id,provider_domain_id FROM workspace_email_domains WHERE workspace_id=$1 AND id=$2 LIMIT 1`,
