@@ -5,6 +5,7 @@ import { startRegistration } from "@simplewebauthn/browser";
 import { AgencyShell } from "@/components/agency-shell";
 import { useAgencyContext } from "@/lib/agency-context-provider";
 import { tenantFetch } from "@/lib/api";
+import { useRouter } from "@/lib/navigation";
 
 type Branding = {
   displayName: string;
@@ -42,6 +43,7 @@ type Session = {
 };
 
 export default function AgencySettingsScreen() {
+  const router = useRouter();
   const { displayName, refresh } = useAgencyContext();
   const [branding, setBranding] = useState<Branding | null>(null);
   const [domains, setDomains] = useState<Domain[]>([]);
@@ -68,8 +70,8 @@ export default function AgencySettingsScreen() {
   }
 
   useEffect(() => {
-    void load().catch(() => setError("Could not load agency settings."));
-  }, []);
+    void load().catch(() => router.replace("/login"));
+  }, [router]);
 
   async function saveBrand(event: FormEvent) {
     event.preventDefault();
