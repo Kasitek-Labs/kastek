@@ -7,6 +7,7 @@ import { transaction } from '../db.js';
 import { TenantError, bad, missing } from '../error.js';
 import { createWorkspaceBase } from '../workspace-provisioning.js';
 import {
+  requireAgencyRole,
   requireAgencySameOrigin,
   requireAgencySession,
 } from '../agency-session.js';
@@ -410,6 +411,7 @@ export function registerAgencyConsoleRoutes(
   }>('/api/agency/branding', async (request) => {
     requireAgencySameOrigin(request, context);
     const session = await requireAgencySession(request, context);
+    requireAgencyRole(session, ['owner', 'admin']);
     const current = (
       await context.pool.query(
         `SELECT display_name,logo_url,favicon_url,primary_color,secondary_color,
@@ -520,6 +522,7 @@ export function registerAgencyConsoleRoutes(
     async (request, reply) => {
       requireAgencySameOrigin(request, context);
       const session = await requireAgencySession(request, context);
+      requireAgencyRole(session, ['owner', 'admin']);
       const domain = normalizeDomain(request.body.domain);
       const workspaceDomain = (
         await context.pool.query(
@@ -571,6 +574,7 @@ export function registerAgencyConsoleRoutes(
     async (request) => {
       requireAgencySameOrigin(request, context);
       const session = await requireAgencySession(request, context);
+      requireAgencyRole(session, ['owner', 'admin']);
       const row = (
         await context.pool.query(
           `SELECT id,domain,verification_token FROM agency_domains
@@ -617,6 +621,7 @@ export function registerAgencyConsoleRoutes(
     async (request) => {
       requireAgencySameOrigin(request, context);
       const session = await requireAgencySession(request, context);
+      requireAgencyRole(session, ['owner', 'admin']);
       const row = (
         await context.pool.query(
           `SELECT id,dns_status FROM agency_domains WHERE id=$1 AND agency_id=$2 LIMIT 1`,
@@ -645,6 +650,7 @@ export function registerAgencyConsoleRoutes(
     async (request) => {
       requireAgencySameOrigin(request, context);
       const session = await requireAgencySession(request, context);
+      requireAgencyRole(session, ['owner', 'admin']);
       await context.pool.query(
         'DELETE FROM agency_domains WHERE id=$1 AND agency_id=$2',
         [request.params.id, session.agency_id],
@@ -676,6 +682,7 @@ export function registerAgencyConsoleRoutes(
   }>('/api/agency/businesses', async (request, reply) => {
     requireAgencySameOrigin(request, context);
     const session = await requireAgencySession(request, context);
+    requireAgencyRole(session, ['owner', 'admin']);
     const name = businessName(request.body.name);
     const timezone = normalizeReportingTimezone(request.body.reportingTimezone);
     const primaryColor = normalizeColor(request.body.primaryColor, 'primaryColor');
@@ -728,6 +735,7 @@ export function registerAgencyConsoleRoutes(
   }>('/api/agency/businesses/:id/branding', async (request) => {
     requireAgencySameOrigin(request, context);
     const session = await requireAgencySession(request, context);
+    requireAgencyRole(session, ['owner', 'admin']);
     const current = await ownedBusiness(
       context,
       session.agency_id,

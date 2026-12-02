@@ -100,3 +100,45 @@ This link expires on ${expiryLabel(input.expiresAt)}.
   );
   return true;
 }
+
+export async function sendAgencyInviteEmail(
+  context: TenantContext,
+  input: {
+    to: string;
+    agencyName: string;
+    supportEmail: string | null;
+    inviterName: string | null;
+    role: string;
+    url: string;
+    expiresAt: Date;
+  },
+  options: MailTransport = {},
+): Promise<boolean> {
+  if (!context.config.resend_api_key) return false;
+  const name = escapeHtml(input.agencyName);
+  const inviter = input.inviterName
+    ? `${escapeHtml(input.inviterName)} invited you`
+    : 'You have been invited';
+  const role = escapeHtml(input.role);
+  const url = escapeHtml(input.url);
+  const text = `${input.inviterName ?? 'An agency owner'} invited you to join ${input.agencyName} as ${input.role}.
+
+Open the link below to create your password and join.
+
+Invite link:
+${input.url}
+
+This link expires on ${expiryLabel(input.expiresAt)}.
+`;
+  const html = `<p><strong>${inviter} to join ${name} as ${role}.</strong></p><p>Open the link below to create your password and join.</p><p><a href="${url}">Accept invite</a></p><p>This link expires on ${expiryLabel(input.expiresAt)}.</p>`;
+  await sendEmail(
+    context,
+    agencySender(context, input.agencyName, input.supportEmail),
+    [input.to],
+    `Join ${input.agencyName}`,
+    text,
+    html,
+    options,
+  );
+  return true;
+}

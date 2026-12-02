@@ -74,6 +74,24 @@ KASITEK_PROCESS=analytics-backfill-worker corepack pnpm --dir api start
 The publisher claims the Tenant outbox, sends authenticated batches, and applies
 each Analytics acknowledgement without affecting the API process.
 
+## Members and roles
+
+Agency owners and admins manage members through `/api/agency/members`.
+
+- `GET /api/agency/members` lists identities and pending invites.
+- `POST /api/agency/members/invites` invites an email with a role.
+- `POST /api/agency/members/invites/:id/resend` rotates and resends the invite.
+- `DELETE /api/agency/members/invites/:id` revokes a pending invite.
+- `PATCH /api/agency/members/:id` changes a role.
+- `DELETE /api/agency/members/:id` removes a member.
+- `GET /api/public/agency-invite?token=...` resolves the invite for the acceptance page.
+- `POST /api/agency/auth/accept-invite` creates the identity and session.
+
+Owners can manage every role. Admins can manage members but cannot create or
+change an owner or manage another admin. The last active owner cannot be demoted
+or removed, and a member who owns a business cannot be removed until business
+ownership is transferred.
+
 ## Agency signup and self-service provisioning
 
 Agencies register directly in the Agency portal and create their own businesses.

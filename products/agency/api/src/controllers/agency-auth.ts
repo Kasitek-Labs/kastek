@@ -20,6 +20,7 @@ import {
 } from '../agency-session.js';
 import {
   agencyContextPayload,
+  agencyPortalUrl,
   hostedAgencyDomain,
   requestHost,
   resolveAgencyFromRequest,
@@ -43,7 +44,7 @@ const COMMON_PASSWORDS = new Set([
   'iloveyou1234',
 ]);
 
-function normalizeEmail(value: unknown) {
+export function normalizeEmail(value: unknown) {
   if (typeof value !== 'string') throw bad('email is required');
   const email = value.trim().toLowerCase();
   if (email.length > 320 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
@@ -59,7 +60,7 @@ function normalizeAgencyName(value: unknown) {
   return name;
 }
 
-function passwordValue(value: unknown) {
+export function passwordValue(value: unknown) {
   if (typeof value !== 'string') throw bad('password is required');
   const password = value.trim();
   if (password.length < 12 || password.length > 128)
@@ -103,12 +104,6 @@ function protocolFor(host: string) {
     : 'https';
 }
 
-function agencyPortalUrl(context: TenantContext, slug: string) {
-  const host = hostedAgencyDomain(slug, context.config.agency_base_domain);
-  if (host) return `${protocolFor(host)}://${host}`;
-  return context.config.app_base_url?.replace(/\/+$/, '') ?? 'http://localhost:3010';
-}
-
 function requestPortalUrl(
   request: FastifyRequest,
   context: TenantContext,
@@ -116,7 +111,7 @@ function requestPortalUrl(
 ) {
   const host = requestHost(request, context);
   if (host) return `${protocolFor(host)}://${host}`;
-  return agencyPortalUrl(context, fallbackSlug);
+  return agencyPortalUrl(context, { agency_slug: fallbackSlug });
 }
 
 function clientIp(request: FastifyRequest) {
@@ -255,7 +250,7 @@ export function registerAgencyAuthRoutes(
       'verify_email',
       24 * 60,
     );
-    const portalUrl = agencyPortalUrl(context, created.slug);
+    const portalUrl = agencyPortalUrl(context, { agency_slug: created.slug });
     const url = `${portalUrl}/verify-email?token=${encodeURIComponent(issued.token)}`;
     let sent = false;
     try {

@@ -58,6 +58,26 @@ export function hostedAgencyDomain(slug: string, base: string | null) {
   return value ? `${slug}.${value}` : null;
 }
 
+export function agencyPortalUrl(
+  context: TenantContext,
+  agency: { agency_slug: string; primary_domain?: string | null },
+) {
+  const host =
+    agency.primary_domain?.trim() ||
+    hostedAgencyDomain(agency.agency_slug, context.config.agency_base_domain);
+  if (!host)
+    return context.config.app_base_url?.replace(/\/+$/, '') ?? 'http://localhost:3010';
+  const protocol =
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.startsWith('127.') ||
+    /^[0-9.]*$/.test(host)
+      ? 'http'
+      : 'https';
+  return `${protocol}://${host}`;
+}
+
 function singleLabelUnder(host: string, base: string): string | undefined {
   const normalizedHost = host.replace(/^\.+|\.+$/g, '').toLowerCase();
   const normalizedBase = base.replace(/^\.+|\.+$/g, '').toLowerCase();
