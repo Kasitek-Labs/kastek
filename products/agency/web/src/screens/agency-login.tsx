@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { ArrowRight, Fingerprint, Mail } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
@@ -12,13 +12,17 @@ import Link from "@/lib/link";
 
 export default function AgencyLoginScreen() {
   const router = useRouter();
-  const { agencyLogin, agencyMagicLink } = useAuth();
+  const { agencyLogin, agencyMagicLink, agency } = useAuth();
   const { context, displayName, logoUrl, isLoading } = useAgencyContext();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<"password" | "magic" | "passkey" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (agency) router.replace("/app/businesses");
+  }, [agency, router]);
 
   if (!isLoading && !context.agency) {
     return (
