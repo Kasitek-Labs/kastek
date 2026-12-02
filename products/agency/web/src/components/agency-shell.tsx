@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { setTheme, useAppearance, resolveTheme } from "@/lib/appearance";
 import { useAuth } from "@/lib/auth";
 import { useTenantContext } from "@/lib/tenant-context-provider";
+import { useAgencyContext } from "@/lib/agency-context-provider";
 import {
   AGENCY_BUSINESSES_CHANGED,
   getAgencyWorkspaceSlug,
@@ -66,6 +67,7 @@ export function AgencyShell({
 }) {
   const { user, clientUser, agency, logout } = useAuth();
   const { brandName, logoUrl, features, context } = useTenantContext();
+  const agencyContext = useAgencyContext();
   const location = useLocation();
   const appearance = useAppearance();
   const [collapsed, setCollapsed] = useState(() => {
@@ -155,7 +157,8 @@ export function AgencyShell({
       import.meta.env.VITE_AGENTS_APP_URL ??
       (import.meta.env.DEV ? "http://localhost:3100/app/overview" : undefined),
   });
-  const brand = brandName;
+  const brand = agencyMode ? agencyContext.displayName : brandName;
+  const brandLogo = agencyMode ? agencyContext.logoUrl : logoUrl;
   function toggleCollapsed() {
     const next = !collapsed;
     setCollapsed(next);
@@ -184,8 +187,8 @@ export function AgencyShell({
         aria-label={`${brand} home`}
       >
         <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary text-primary-foreground">
-          {!agencyMode && logoUrl ? (
-            <img src={logoUrl} alt="" className="size-full object-contain" />
+          {brandLogo ? (
+            <img src={brandLogo} alt="" className="size-full object-contain" />
           ) : (
             <Building2 className="size-4" />
           )}

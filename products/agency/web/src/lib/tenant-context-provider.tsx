@@ -74,18 +74,29 @@ export function TenantContextProvider({
   }, [initialContext?.workspace?.slug, refresh, shouldRefreshOnMount]);
 
   useEffect(() => {
-    const style = context.workspace || context.branding ? buildTenantThemeStyle(context) : {};
+    const agencyPage =
+      location.pathname.startsWith("/app/") ||
+      location.pathname === "/onboarding" ||
+      location.pathname === "/register";
+    const style =
+      !agencyPage && (context.workspace || context.branding)
+        ? buildTenantThemeStyle(context)
+        : {};
     const root = document.documentElement;
     const keys = ['--primary','--ring','--sidebar-primary','--sidebar-ring','--chart-1','--primary-foreground','--sidebar-primary-foreground','--secondary','--accent','--sidebar-accent','--chart-2'];
     keys.forEach(key => root.style.removeProperty(key));
     Object.entries(style).forEach(([key,value]) => root.style.setProperty(key,value));
-  }, [context, appearance]);
+  }, [context, appearance, location.pathname]);
 
   useEffect(() => {
-    if (context.workspace || context.branding) {
+    const agencyPage =
+      location.pathname.startsWith("/app/") ||
+      location.pathname === "/onboarding" ||
+      location.pathname === "/register";
+    if (!agencyPage && (context.workspace || context.branding)) {
       document.title = getTenantDisplayName(context);
     }
-  }, [context]);
+  }, [context, location.pathname]);
 
   const value = useMemo<TenantContextValue>(() => {
     return {
