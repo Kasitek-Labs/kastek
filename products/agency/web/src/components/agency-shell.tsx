@@ -112,6 +112,7 @@ export function AgencyShell({
     ? [
         { path: "/app/businesses", name: "Businesses", icon: Building2 },
         { path: "/onboarding", name: "Create business", icon: Plus },
+        { path: "/app/members", name: "Members", icon: Users },
         { path: "/app/settings", name: "Brand & domains", icon: Settings },
         { path: "/app/appearance", name: "Appearance", icon: Settings },
       ]
