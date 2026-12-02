@@ -63,6 +63,12 @@ export function readConfig(source: Record<string,string|undefined> = process.env
  const client_session_cookie_name=str('TENANT_CLIENT_SESSION_COOKIE_NAME','kasitenant.client.session');
  if(new Set([session_cookie_name,client_session_cookie_name,agency_session_cookie_name]).size!==3)
   throw Error('Tenant, client, and agency session cookies must use different names');
+ const agency_base_domain=optional('TENANT_AGENCY_BASE_DOMAIN')?.replace(/^\.+|\.+$/g,'').toLowerCase() || null;
+ const proxy_secret=optional('TENANT_PROXY_SECRET');
+ if(environment.toLowerCase()==='production'){
+  if(!proxy_secret||proxy_secret.length<24)throw Error('TENANT_PROXY_SECRET must be set to at least 24 characters in production');
+  if(!agency_base_domain)throw Error('TENANT_AGENCY_BASE_DOMAIN must be set in production');
+ }
  return {
   port: uint(env.TENANT_SERVER_PORT,65535) ?? uint(env.PORT,65535) ?? 8090,
   environment,database_url,
@@ -83,8 +89,7 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   agency_session_idle_days:n('TENANT_AGENCY_SESSION_IDLE_DAYS',7),
   agency_session_absolute_days:n('TENANT_AGENCY_SESSION_ABSOLUTE_DAYS',30),
   agency_max_businesses:n('TENANT_AGENCY_MAX_BUSINESSES',10),
-  agency_base_domain:optional('TENANT_AGENCY_BASE_DOMAIN')?.replace(/^\.+|\.+$/g,'').toLowerCase() || null,
-  proxy_secret:optional('TENANT_PROXY_SECRET'),
+  agency_base_domain,proxy_secret,
   webauthn_rp_name:str('TENANT_WEBAUTHN_RP_NAME','KasiTek Agency'),
   invite_ttl_hours:n('TENANT_INVITE_TTL_HOURS',168),
   admin_secret:optional('TENANT_ADMIN_SECRET'),resend_api_key:optional('TENANT_RESEND_API_KEY') ?? optional('AUTH_RESEND_KEY'),

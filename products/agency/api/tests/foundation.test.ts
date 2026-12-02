@@ -5,7 +5,7 @@ import { UtcTimestamp } from '../src/db.js';
 import { migrationLockId, readMigrations } from '../src/migrate.js';
 
 test('tenant configuration retains source fallback precedence, cookie and numeric boundaries', () => {
- const config=readConfig({TENANT_DATABASE_URL:' postgres://fixture ',TENANT_SERVER_PORT:'65536',PORT:'+8123',TENANT_SESSION_TTL_HOURS:'4294967296',TENANT_SESSION_COOKIE_SAME_SITE:'BAD',TENANT_PLATFORM_BASE_DOMAIN:' ..Agency.Example.. ',TENANT_APP_BASE_URL:'https://Portal.Example:443/login',TENANT_SERVER_ENVIRONMENT:'Production',TENANT_CORS_ALLOW_CREDENTIALS:'false',ANALYTICS_REPORTING_TIMEOUT_MS:'1'});
+ const config=readConfig({TENANT_DATABASE_URL:' postgres://fixture ',TENANT_SERVER_PORT:'65536',PORT:'+8123',TENANT_SESSION_TTL_HOURS:'4294967296',TENANT_SESSION_COOKIE_SAME_SITE:'BAD',TENANT_PLATFORM_BASE_DOMAIN:' ..Agency.Example.. ',TENANT_APP_BASE_URL:'https://Portal.Example:443/login',TENANT_SERVER_ENVIRONMENT:'Production',TENANT_PROXY_SECRET:'fixture-proxy-secret-at-least-24-bytes',TENANT_AGENCY_BASE_DOMAIN:'agencies.example',TENANT_CORS_ALLOW_CREDENTIALS:'false',ANALYTICS_REPORTING_TIMEOUT_MS:'1'});
  assert.equal(config.port,8123);assert.equal(config.session_ttl_hours,336);
  assert.equal(config.database_url,'postgres://fixture');assert.equal(config.session_cookie_same_site,'lax');
  assert.equal(config.platform_base_domain,'agency.example');assert.equal(config.portal_host_target,'portal.example');

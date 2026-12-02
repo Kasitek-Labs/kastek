@@ -15,6 +15,8 @@ test('admin invite query preserves Actix typed-query extraction', async () => {
       TENANT_DATABASE_URL: 'postgres://unused',
       TENANT_SERVER_ENVIRONMENT: 'production',
       TENANT_ALLOWED_ORIGINS: 'https://portal.example',
+      TENANT_PROXY_SECRET: 'fixture-proxy-secret-at-least-24-bytes',
+      TENANT_AGENCY_BASE_DOMAIN: 'agencies.example',
     }),
     pool: {
       query: async () => {
@@ -57,6 +59,8 @@ test('client invite HashMap query keeps the last repeated value', async () => {
       TENANT_DATABASE_URL: 'postgres://unused',
       TENANT_SERVER_ENVIRONMENT: 'production',
       TENANT_ALLOWED_ORIGINS: 'https://portal.example',
+      TENANT_PROXY_SECRET: 'fixture-proxy-secret-at-least-24-bytes',
+      TENANT_AGENCY_BASE_DOMAIN: 'agencies.example',
       TENANT_DEFAULT_WORKSPACE_SLUG: 'fixture-workspace',
     }),
     pool: {
