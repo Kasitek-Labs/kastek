@@ -30,6 +30,7 @@ function SignIn() {
   const { context: agencyContext, isLoading: agencyLoading } = useAgencyContext();
   if (isLoading || agencyLoading) return <RouteLoading />;
   if (agencyContext.agency) return <AgencyLogin />;
+  if (!context.workspace && !context.branding) return <AgencyLogin />;
   return <Login />;
 }
 function BusinessSettings() {
