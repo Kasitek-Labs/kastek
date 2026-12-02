@@ -130,6 +130,25 @@ export async function resolveWorkspaceFromRequest(
 ): Promise<TenantResolvedWorkspace> {
   const host = requestHost(request, context);
   if (host) {
+    const row = (
+      await context.pool.query(
+        'SELECT w.id AS workspace_id,w.slug AS workspace_slug,w.display_name,w.status FROM workspace_domains d JOIN workspaces w ON w.id=d.workspace_id WHERE lower(d.domain)=lower($1) LIMIT 1',
+        [host],
+      )
+    ).rows[0];
+    if (row) return resolved(row);
+    if (context.config.platform_base_domain) {
+      const slug = platformSlug(host, context.config.platform_base_domain);
+      if (slug) return resolveBySlug(context, slug);
+    }
+  }
+  // The agency console uses an explicit workspace slug to open one of its
+  // businesses on the same host. Session and agency_businesses checks still
+  // authorize the selected workspace.
+  const selectedSlug = request.headers['x-kasitek-tenant-slug'];
+  if (typeof selectedSlug === 'string' && selectedSlug.trim())
+    return resolveBySlug(context, selectedSlug.trim().toLowerCase());
+  if (host) {
     const agencyHost = (
       await context.pool.query(
         "SELECT 1 FROM agency_domains WHERE lower(domain)=lower($1) AND dns_status='verified' LIMIT 1",
@@ -137,23 +156,7 @@ export async function resolveWorkspaceFromRequest(
       )
     ).rows[0];
     if (agencyHost) throw missing('workspace not found');
-    {
-      const row = (
-        await context.pool.query(
-          'SELECT w.id AS workspace_id,w.slug AS workspace_slug,w.display_name,w.status FROM workspace_domains d JOIN workspaces w ON w.id=d.workspace_id WHERE lower(d.domain)=lower($1) LIMIT 1',
-          [host],
-        )
-      ).rows[0];
-      if (row) return resolved(row);
-      if (context.config.platform_base_domain) {
-        const slug = platformSlug(host, context.config.platform_base_domain);
-        if (slug) return resolveBySlug(context, slug);
-      }
-    }
   }
-  const selectedSlug = request.headers['x-kasitek-tenant-slug'];
-  if (typeof selectedSlug === 'string' && selectedSlug.trim())
-    return resolveBySlug(context, selectedSlug.trim().toLowerCase());
   if (context.config.default_workspace_slug)
     return resolveBySlug(context, context.config.default_workspace_slug);
   throw missing('workspace could not be resolved from request host');

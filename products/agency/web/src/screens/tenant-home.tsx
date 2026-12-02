@@ -20,14 +20,15 @@ export default function TenantHome() {
   }, [audience, authLoading, router]);
 
   useEffect(() => {
-    if (!authLoading && agency) router.replace("/app/businesses");
-  }, [agency, authLoading, router]);
+    if (!authLoading && agency && !context.workspace) router.replace("/app/businesses");
+  }, [agency, authLoading, context.workspace, router]);
 
   if (authLoading || agencyLoading) return <AgencyLandingScreen />;
+  if (context.workspace) return <DashboardPage />;
   if (agencyContext.agency) {
     return agency ? <AgencyLandingScreen /> : <AgencyLoginScreen />;
   }
-  if (contextLoading && !context.workspace) return <AgencyLandingScreen />;
+  if (contextLoading) return <AgencyLandingScreen />;
   if (!audience) return <AgencyLandingScreen />;
-  return context.workspace ? <DashboardPage /> : <AgencyLandingScreen />;
+  return <AgencyLandingScreen />;
 }

@@ -95,6 +95,7 @@ function chooseSlug(base: string, attempt: number) {
 
 function protocolFor(host: string) {
   return host === 'localhost' ||
+    host.endsWith('.localhost') ||
     host.endsWith('.local') ||
     host.startsWith('127.') ||
     /^[0-9.]*$/.test(host)
