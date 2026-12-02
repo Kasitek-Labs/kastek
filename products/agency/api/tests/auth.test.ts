@@ -195,6 +195,39 @@ test(
       });
       assert.equal(wrongHostSession.statusCode, 404);
 
+      const registrationOptions = await inject({
+        method: 'POST',
+        url: '/api/agency/auth/passkey/register/options',
+        headers: {
+          host: agencyHost,
+          origin: `http://${agencyHost}`,
+          cookie: agencyCookie,
+        },
+        payload: {},
+      });
+      assert.equal(registrationOptions.statusCode, 200, registrationOptions.body);
+      assert.equal(registrationOptions.json().options.rp.id, agencyHost);
+      assert.ok(registrationOptions.json().options.challenge);
+      const authenticationOptions = await inject({
+        method: 'POST',
+        url: '/api/agency/auth/passkey/options',
+        headers: { host: agencyHost, origin: `http://${agencyHost}` },
+        payload: {},
+      });
+      assert.equal(authenticationOptions.statusCode, 200, authenticationOptions.body);
+      assert.equal(authenticationOptions.json().options.rpId, agencyHost);
+      assert.ok(authenticationOptions.json().flowId);
+      const invalidAssertion = await inject({
+        method: 'POST',
+        url: '/api/agency/auth/passkey/verify',
+        headers: { host: agencyHost, origin: `http://${agencyHost}` },
+        payload: {
+          flowId: authenticationOptions.json().flowId,
+          response: { id: 'unknown-credential' },
+        },
+      });
+      assert.equal(invalidAssertion.statusCode, 401);
+
       // Spoofing the forwarded host without the proxy secret falls back to the real host.
       const spoofed = await inject({
         method: 'GET',
