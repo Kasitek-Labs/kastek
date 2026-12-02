@@ -13,8 +13,6 @@ from configure import smtp_settings, configure_agents_clients, configure_labs_ad
 CLIENT_SECRETS = {
     'growth': 'GROWTH_OIDC_CLIENT_SECRET',
     'growth-session-admin': 'GROWTH_SESSION_ADMIN_SECRET',
-    'agency-partner': 'AGENCY_PARTNER_OIDC_CLIENT_SECRET',
-    'agency-partner-session-admin': 'AGENCY_PARTNER_SESSION_ADMIN_SECRET',
     'agents': 'AGENTS_OIDC_CLIENT_SECRET',
     'agents-execution': 'AGENTS_EXECUTION_CLIENT_SECRET',
     'labs-admin': 'LABS_ADMIN_OIDC_CLIENT_SECRET',
@@ -41,10 +39,10 @@ def hosted_realm(env):
     """Preserve realm policies while replacing every development destination."""
     identity = https_origin(env, 'IDENTITY_PUBLIC_URL')
     origins = {name: https_origin(env, key) for name, key in (
-        ('growth', 'GROWTH_FRONTEND_URL'), ('agency-partner', 'AGENCY_FRONTEND_URL'),
+        ('growth', 'GROWTH_FRONTEND_URL'),
         ('agents', 'AGENTS_FRONTEND_URL'), ('labs-admin', 'ADMIN_FRONTEND_URL'))}
     backends = {name: https_origin(env, key) for name, key in (
-        ('growth', 'GROWTH_BACKEND_URL'), ('agency-partner', 'AGENCY_BACKEND_URL'),
+        ('growth', 'GROWTH_BACKEND_URL'),
         ('agents', 'AGENTS_BACKEND_URL'))}
     secrets = []
     for key in CLIENT_SECRETS.values():
@@ -65,7 +63,6 @@ def hosted_realm(env):
             or not (smtp['ssl'] == 'true' or smtp['starttls'] == 'true')):
         raise RuntimeError('Hosted Identity requires external SMTP with SSL or STARTTLS')
     callbacks = {'growth': '/api/auth/callback', 'agents': '/api/auth/callback',
-                 'agency-partner': '/api/tenant/api/partner/auth/callback',
                  'labs-admin': '/api/operations-auth/callback'}
     for client in realm['clients']:
         name = client['clientId']
@@ -76,10 +73,8 @@ def hosted_realm(env):
         client['redirectUris'] = [origin + callbacks[name]]
         client['webOrigins'] = [origin]
         attributes = client['attributes']
-        attributes['post.logout.redirect.uris'] = origin + (
-            '/login?audience=partner' if name == 'agency-partner' else '/login')
-        logout_path = '/api/operations-auth/backchannel-logout' if name == 'labs-admin' else (
-            '/api/partner/auth/backchannel-logout' if name == 'agency-partner' else '/api/auth/backchannel-logout')
+        attributes['post.logout.redirect.uris'] = origin + '/login'
+        logout_path = '/api/operations-auth/backchannel-logout' if name == 'labs-admin' else '/api/auth/backchannel-logout'
         attributes['backchannel.logout.url'] = backends.get(name, origin) + logout_path
     google = realm['identityProviders'][0]
     google_enabled = env.get('IDENTITY_GOOGLE_ENABLED') == 'true'
@@ -143,7 +138,7 @@ def apply_realm(admin, realm, env):
     clients = {item['clientId']: item for item in admin('clients')}
     management = clients['realm-management']['id']
     role = admin('clients/' + management + '/roles/manage-users')
-    for name in ('growth-session-admin', 'agency-partner-session-admin'):
+    for name in ('growth-session-admin',):
         service_user = admin('clients/' + clients[name]['id'] + '/service-account-user')
         admin('users/' + service_user['id'] + '/role-mappings/clients/' + management, 'POST', [role])
     provider = realm['identityProviders'][0]

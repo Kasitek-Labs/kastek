@@ -12,11 +12,9 @@ def environment():
     env = {
         'IDENTITY_PUBLIC_URL': 'https://identity.example.com',
         'GROWTH_FRONTEND_URL': 'https://growth.example.com',
-        'AGENCY_FRONTEND_URL': 'https://agency.example.com',
         'AGENTS_FRONTEND_URL': 'https://agents.example.com',
         'ADMIN_FRONTEND_URL': 'https://admin.example.com',
         'GROWTH_BACKEND_URL': 'https://growth-api.example.com',
-        'AGENCY_BACKEND_URL': 'https://agency-api.example.com',
         'AGENTS_BACKEND_URL': 'https://agents-api.example.com',
         'IDENTITY_SMTP_HOST': 'smtp.example.com', 'IDENTITY_SMTP_PORT': '465',
         'IDENTITY_SMTP_FROM': 'accounts@example.com', 'IDENTITY_SMTP_SSL': 'true',
@@ -36,8 +34,6 @@ class HostedIdentityTests(unittest.TestCase):
         self.assertNotIn('${', json.dumps(realm))
         self.assertEqual(realm['webAuthnPolicyPasswordlessRpId'], 'identity.example.com')
         clients = {c['clientId']: c for c in realm['clients']}
-        self.assertEqual(clients['agency-partner']['redirectUris'],
-                         ['https://agency.example.com/api/tenant/api/partner/auth/callback'])
         self.assertEqual(clients['growth']['attributes']['backchannel.logout.url'],
                          'https://growth-api.example.com/api/auth/backchannel-logout')
         self.assertTrue(realm['verifyEmail'])
@@ -93,8 +89,7 @@ class HostedIdentityTests(unittest.TestCase):
             apply_realm(admin, realm, env)
         grants = [c for c in calls if '/role-mappings/clients/' in c[0]]
         self.assertEqual({g[0] for g in grants}, {
-            'users/growth-session-admin-id-user/role-mappings/clients/management-id',
-            'users/agency-partner-session-admin-id-user/role-mappings/clients/management-id'})
+            'users/growth-session-admin-id-user/role-mappings/clients/management-id'})
         self.assertTrue(all(g[2] == [{'id': 'manage-users-id', 'name': 'manage-users'}] for g in grants))
         self.assertFalse(any(c[0].startswith('users/') and c[1] == 'DELETE' for c in calls))
 

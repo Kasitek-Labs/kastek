@@ -80,8 +80,6 @@ def validate_local_configuration(env):
         'KEYCLOAK_ADMIN_PASSWORD',
         'GROWTH_OIDC_CLIENT_SECRET',
         'GROWTH_SESSION_ADMIN_SECRET',
-        'AGENCY_PARTNER_OIDC_CLIENT_SECRET',
-        'AGENCY_PARTNER_SESSION_ADMIN_SECRET',
         'AGENTS_OIDC_CLIENT_SECRET',
         'AGENTS_EXECUTION_CLIENT_SECRET',
         'LABS_ADMIN_OIDC_CLIENT_SECRET',
@@ -240,39 +238,6 @@ def configure():
         admin('clients/' + current['id'], 'PUT', current)
     for scope_name in template['clients'][0]['defaultClientScopes']:
         admin('clients/' + by_name['growth']['id'] + '/default-client-scopes/' + scopes[scope_name]['id'], 'PUT')
-    partner_template = next(client for client in template['clients'] if client['clientId'] == 'agency-partner')
-    clients = admin('clients')
-    by_name = {client['clientId']: client for client in clients}
-    if 'agency-partner' not in by_name:
-        new_client = {key: value for key, value in partner_template.items()
-                      if key not in ('defaultClientScopes', 'optionalClientScopes')}
-        new_client['secret'] = env['AGENCY_PARTNER_OIDC_CLIENT_SECRET']
-        admin('clients', 'POST', new_client)
-        by_name = {client['clientId']: client for client in admin('clients')}
-    partner = admin('clients/' + by_name['agency-partner']['id'])
-    for key in ('name', 'enabled', 'protocol', 'publicClient', 'secret', 'standardFlowEnabled',
-                'directAccessGrantsEnabled', 'serviceAccountsEnabled', 'redirectUris', 'webOrigins', 'attributes'):
-        partner[key] = env['AGENCY_PARTNER_OIDC_CLIENT_SECRET'] if key == 'secret' else partner_template[key]
-    admin('clients/' + partner['id'], 'PUT', partner)
-    for scope_name in partner_template['defaultClientScopes']:
-        admin('clients/' + partner['id'] + '/default-client-scopes/' + scopes[scope_name]['id'], 'PUT')
-    session_admin_template = next(client for client in template['clients']
-                                  if client['clientId'] == 'agency-partner-session-admin')
-    clients = admin('clients')
-    by_name = {client['clientId']: client for client in clients}
-    if 'agency-partner-session-admin' not in by_name:
-        session_admin = {key: value for key, value in session_admin_template.items()
-                         if key not in ('defaultClientScopes', 'optionalClientScopes')}
-        session_admin['secret'] = env['AGENCY_PARTNER_SESSION_ADMIN_SECRET']
-        admin('clients', 'POST', session_admin)
-        by_name = {client['clientId']: client for client in admin('clients')}
-    session_admin = admin('clients/' + by_name['agency-partner-session-admin']['id'])
-    session_admin['secret'] = env['AGENCY_PARTNER_SESSION_ADMIN_SECRET']
-    session_admin['serviceAccountsEnabled'] = True
-    session_admin['standardFlowEnabled'] = False
-    session_admin['directAccessGrantsEnabled'] = False
-    admin('clients/' + session_admin['id'], 'PUT', session_admin)
-    session_admin_user = admin('clients/' + session_admin['id'] + '/service-account-user')
     service_client = by_name['growth-session-admin']
     service_user = admin('clients/' + service_client['id'] + '/service-account-user')
     management = by_name['realm-management']
@@ -299,7 +264,7 @@ def configure():
     assert not actions['CONFIGURE_TOTP']['defaultAction']
     assert actions['CONFIGURE_TOTP']['config'].get('add-recovery-codes') == 'true'
     smtp_mode = 'external SMTP' if env.get('IDENTITY_SMTP_HOST', '').strip() else 'Mailpit'
-    print('Realm checked; Agents and Agency partner clients, optional OTP, and ' + smtp_mode + ' email configured.')
+    print('Realm checked; Agents client, optional OTP, and ' + smtp_mode + ' email configured.')
     print('Google enabled.' if google_ready else 'Google remains disabled until development OAuth credentials are supplied.')
 
 

@@ -10,7 +10,7 @@ from configure import configure_agents_clients, validate_local_configuration
 class Realm:
     def __init__(self, template):
         self.clients = {name: {'id': name + '-id', 'clientId': name, 'secret': 'untouched'}
-                        for name in ('growth', 'agency-partner')}
+                        for name in ('growth',)}
         self.scopes = {item['name']: {'id': item['name'], 'name': item['name']}
                        for item in template['clientScopes']}
         self.roles = {}
@@ -116,7 +116,6 @@ class AgentsIdentityTests(unittest.TestCase):
         env = {name: name + '-test-value' for name in (
             'IDENTITY_DB_PASSWORD', 'KEYCLOAK_ADMIN', 'KEYCLOAK_ADMIN_PASSWORD',
             'GROWTH_OIDC_CLIENT_SECRET', 'GROWTH_SESSION_ADMIN_SECRET',
-            'AGENCY_PARTNER_OIDC_CLIENT_SECRET', 'AGENCY_PARTNER_SESSION_ADMIN_SECRET',
             'AGENTS_OIDC_CLIENT_SECRET', 'AGENTS_EXECUTION_CLIENT_SECRET',
             'LABS_ADMIN_OIDC_CLIENT_SECRET')}
         env['AGENTS_EXECUTION_CLIENT_SECRET'] = env['AGENTS_OIDC_CLIENT_SECRET']

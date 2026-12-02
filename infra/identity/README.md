@@ -54,10 +54,6 @@ Service authentication identifies a caller. An application execution grant separ
 
 These registrations configure the identity provider. They do not prove that the application's login, backchannel logout or execution API has been implemented or verified. Validate provider configuration offline with `python3 -m unittest discover -s infra/identity -p 'test_*.py'` from the repository root. Exercise the real application login and logout paths before release.
 
-## Agency partner contract
-
-Agency uses a separate confidential client named `agency-partner`. Its local callback is `http://localhost:3010/api/tenant/api/partner/auth/callback`, its post-logout return is `http://localhost:3010/login?audience=partner`, and its backchannel logout endpoint is Agency's `http://localhost:8090/api/partner/auth/backchannel-logout`. Set the same independent `AGENCY_PARTNER_OIDC_CLIENT_SECRET` in this ignored identity `.env` and Agency's ignored Tenant API `.env` as `TENANT_PARTNER_OIDC_CLIENT_SECRET`. The `agency-partner-session-admin` service account uses a separate `AGENCY_PARTNER_SESSION_ADMIN_SECRET` in identity and `TENANT_PARTNER_OIDC_ADMIN_CLIENT_SECRET` in Agency; its realm-management permission revokes this user's shared-provider sessions for all-device logout. Then run `./identity.sh configure`. The API validates issuer, audience, nonce and PKCE, and enforces its own 7-day inactivity and 30-day absolute session limits. Agency owner identities and memberships remain in the Agency database; Keycloak login alone grants no business access.
-
 ## Account behavior
 
 Registration is public. Email/password registrations require verification. By default, local verification messages go to Mailpit at `http://localhost:8025/`; this does not deliver to real inboxes. To use real addresses during local development, set `IDENTITY_SMTP_HOST`, `IDENTITY_SMTP_PORT`, and `IDENTITY_SMTP_FROM` together in the ignored `.env`. Set both `IDENTITY_SMTP_USERNAME` and `IDENTITY_SMTP_PASSWORD` when the provider requires authentication. Authenticated SMTP requires TLS: choose either `IDENTITY_SMTP_SSL=true` or `IDENTITY_SMTP_STARTTLS=true` as required by that provider. Set `IDENTITY_SMTP_FROM_DISPLAY_NAME` and `IDENTITY_SMTP_REPLY_TO` if needed, then run `./identity.sh configure`. These settings are applied to the local Keycloak realm; credentials are never printed. Leave the SMTP override fields blank to keep Mailpit as the local default.
@@ -70,7 +66,7 @@ Users add passkeys or connect Google from the account console after signing in. 
 
 Provider and product sessions have a 7-day inactivity limit and 30-day absolute limit. Remember-me does not increase either limit. Growth must enforce its own limits, fresh authentication at the absolute deadline, idle activity rules, and product revocation. Provider configuration alone cannot revoke opaque product cookies.
 
-Normal logout ends the shared provider session and the calling product's session for this browser. Growth and Agency have separate all-device revocation clients and must revoke their own local sessions as well as the provider sessions for that subject. Neither operation logs the user out of Google. Agency staff/client identity federation remains follow-up work; their current accounts stay workspace-specific.
+Normal logout ends the shared provider session and the calling product's session for this browser. Growth has a separate all-device revocation client and must revoke its own local sessions as well as the provider sessions for that subject. Neither operation logs the user out of Google. Agency partner identity is Agency-owned and does not use this realm. Agency business staff and client accounts stay workspace-specific.
 
 ## Google setup
 
