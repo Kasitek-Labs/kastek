@@ -26,7 +26,7 @@ recoverable at Agency commit `2c7902170a8f75257c0e47b86ffaf38068dd2227`.
 Copy `api/.env.example` to `.env` in the same directory and
 configure a dedicated Agency PostgreSQL database. `TENANT_DEFAULT_WORKSPACE_SLUG`
 is optional and is only needed for legacy staff/client login without a selected
-portal URL. Partner signup and business creation do not need a pre-created
+portal URL. Agency signup and business creation do not need a pre-created
 workspace. Then run:
 
 ```sh
@@ -39,11 +39,11 @@ and database advisory lock. Do not start it against another product's database.
 The portal runs on port 3010 and proxies through `TENANT_BACKEND_URL`, defaulting
 to `http://localhost:8090`.
 
-For partner self-service locally, start Labs Keycloak and Mailpit, configure the
-Labs `agency-partner` client with the same client secrets as the Tenant API, then
-open `http://localhost:3010/register`. Email verification links are captured in
-Mailpit at `http://localhost:8025`; messages are not delivered to external inboxes
-in local development.
+Agency signup and sign-in are Agency-owned. Set `TENANT_AGENCY_BASE_DOMAIN`
+(for example `agency.localhost`) and the same `TENANT_PROXY_SECRET` in the API
+and web environments, then open `http://localhost:3010/register`. In development
+without Resend, the signup response includes the verification link. No partner
+OIDC client is required.
 
 Run the Analytics publisher and backfill in separate native processes using
 `KASITEK_PROCESS=analytics-publisher` or `analytics-backfill-worker`. The publisher
@@ -72,10 +72,10 @@ not been verified or applied.
 
 ## Agency frontend
 
-The landing page, partner business manager and white-label portal use React,
+The landing page, agency business manager and white-label portal use React,
 TypeScript, React Router and Vite. The visual foundation is copied from the
 Agents app, including Geist fonts, sidebar/header and appearance preferences.
-Business branding is separate from the partner's appearance preferences.
+Business branding is separate from the agency brand and the agency's appearance preferences.
 
 Use Node 24. From the repository root run `pnpm dev:agency` for the frontend at `http://localhost:3010`.
 The Tenant API remains at port 8090. Vite forwards `/api/tenant/*` to it,
