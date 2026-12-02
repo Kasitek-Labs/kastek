@@ -83,3 +83,26 @@ changing the agency console domain requires re-enrolment.
 - Suspended agencies and disabled identities are refused.
 - Repeated password and magic-link attempts return 429 with `Retry-After`.
 - Magic-link requests always return 202, whether or not the identity exists.
+
+## Members and roles
+
+An agency has three roles:
+
+- **Owner:** manages every member, agency settings, domains, branding and businesses.
+- **Admin:** manages members and business operations, but cannot create or change an owner, and cannot manage another admin.
+- **Member:** read access to agency pages and business workspaces; cannot invite, change branding, manage domains, or create businesses.
+
+Owners and admins invite by email. The invite is a single-use token in
+`agency_invites`, expires after `TENANT_INVITE_TTL_HOURS`, and is accepted on the
+agency host at `/accept-invite`. Acceptance creates the `agency_identities` row,
+marks the email verified, and issues a normal agency session.
+
+Guards:
+
+- The last active owner cannot be demoted or removed.
+- A member cannot remove their own account.
+- A member who owns a business workspace cannot be removed until business
+  ownership is transferred.
+- An invite cannot be created for an email that is already a member or already
+  has a pending invite.
+- Cross-agency access is rejected at every member route.

@@ -39,7 +39,7 @@ and database advisory lock. Do not start it against another product's database.
 The portal runs on port 3010 and proxies through `TENANT_BACKEND_URL`, defaulting
 to `http://localhost:8090`.
 
-Agency signup and sign-in are Agency-owned. Set `TENANT_AGENCY_BASE_DOMAIN`
+Agency signup, members and sign-in are Agency-owned. Set `TENANT_AGENCY_BASE_DOMAIN`
 (for example `agency.localhost`) and the same `TENANT_PROXY_SECRET` in the API
 and web environments, then open `http://localhost:3010/register`. In development
 without Resend, the signup response includes the verification link. No partner
