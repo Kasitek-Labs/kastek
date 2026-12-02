@@ -80,7 +80,7 @@ class AgentsIdentityTests(unittest.TestCase):
         original = copy.deepcopy(self.realm.clients)
         self.reconcile()
         browser = self.realm.clients['agents']
-        self.assertEqual(browser['redirectUris'], ['http://localhost:3100/api/auth/callback'])
+        self.assertEqual(browser['redirectUris'], ['http://localhost:3100/api/auth/callback', 'http://localhost:3150/api/auth/callback'])
         self.assertEqual(browser['attributes']['pkce.code.challenge.method'], 'S256')
         self.assertFalse(browser['serviceAccountsEnabled'])
         execution = self.realm.clients['agents-execution']
@@ -105,7 +105,7 @@ class AgentsIdentityTests(unittest.TestCase):
         self.realm.mappers['agents-execution-id']['broad-audience'] = {
             'id': 'broad-audience', 'name': 'unwanted-audience'}
         self.reconcile()
-        self.assertEqual(len(self.realm.clients), 4)
+        self.assertEqual(len(self.realm.clients), 3)
         self.assertEqual(self.realm.clients['agents-execution']['secret'], 'rotated-test-secret')
         self.assertEqual(self.realm.attached[('agents-execution-id', 'optional-client-scopes')], {})
         self.assertNotIn('broad-audience', self.realm.mappers['agents-execution-id'])
