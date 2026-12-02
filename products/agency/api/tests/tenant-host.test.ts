@@ -67,7 +67,7 @@ test('tenant host resolution matches custom, platform, unknown and inactive case
     resolvedWorkspace('acme'),
   );
   assert.equal(customDomain.calls[0]?.parameters[0], 'brand.custom.example');
-  assert.equal(customDomain.calls.length, 2);
+  assert.equal(customDomain.calls.length, 1);
 
   const platform = resolverContext(new Map(), new Map([['alpha', workspace('alpha')]]));
   assert.deepEqual(
@@ -81,8 +81,8 @@ test('tenant host resolution matches custom, platform, unknown and inactive case
     ),
     resolvedWorkspace('alpha'),
   );
-  assert.equal(platform.calls[1]?.parameters[0], 'alpha.agency.example');
-  assert.equal(platform.calls[2]?.parameters[0], 'alpha');
+  assert.equal(platform.calls[0]?.parameters[0], 'alpha.agency.example');
+  assert.equal(platform.calls[1]?.parameters[0], 'alpha');
 
   const unknown = resolverContext(new Map(), new Map());
   await assert.rejects(
