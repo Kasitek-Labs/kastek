@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AuthShell } from "@/components/auth-shell";
 import { useAgencyContext } from "@/lib/agency-context-provider";
@@ -13,9 +13,12 @@ export default function AgencyVerifyEmailScreen() {
   const [params] = useSearchParams();
   const { displayName, logoUrl } = useAgencyContext();
   const [error, setError] = useState("");
+  const started = useRef(false);
   const token = params.get("token");
 
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     if (!token) {
       setError("This verification link is missing a token.");
       return;
