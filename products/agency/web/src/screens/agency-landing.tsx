@@ -16,7 +16,7 @@ export default function AgencyLandingScreen() {
         </Link>
         <div>
           <a href="#possibilities">Explore</a>
-          <Link href="/login?audience=partner">
+          <Link href="/login">
             Sign in
             <ArrowUpRight size={14} />
           </Link>
@@ -62,7 +62,7 @@ export default function AgencyLandingScreen() {
               <Building2 />
               <h3>Your businesses</h3>
               <p>
-                Create and manage separate businesses from one partner account.
+                Create and manage separate businesses from one agency account.
                 Keep each business's workspace and data separate.
               </p>
             </article>
@@ -127,7 +127,7 @@ export default function AgencyLandingScreen() {
       </main>
       <footer>
         <span>© {new Date().getFullYear()} KasiTek</span>
-        <Link href="/login?audience=partner">
+        <Link href="/login">
           Open your workspace
           <ArrowUpRight size={14} />
         </Link>

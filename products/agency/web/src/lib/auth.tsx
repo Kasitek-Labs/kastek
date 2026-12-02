@@ -11,7 +11,7 @@ type TenantUser = {
   email: string;
   name?: string | null;
   roles: string[];
-  agencyPartner: boolean;
+  agencyOwner: boolean;
 };
 
 type ClientUser = {
@@ -25,7 +25,25 @@ type ClientUser = {
   roles: string[];
 };
 
-type AuthAudience = "tenant" | "client";
+export type AgencySession = {
+  agency: {
+    id: string;
+    name: string;
+    slug: string;
+    hostedDomain: string | null;
+    primaryDomain: string | null;
+  };
+  identity: {
+    id: string;
+    email: string;
+    displayName: string | null;
+    role: "owner" | "admin" | "member";
+    authMethod: "password" | "magic_link" | "passkey";
+    passkeyCount: number;
+  };
+};
+
+type AuthAudience = "tenant" | "client" | "agency";
 
 type PortalSessionResponse =
   | { audience: "tenant"; user: TenantUser }
@@ -37,7 +55,10 @@ type AuthContextValue = {
   audience: AuthAudience | null;
   user: TenantUser | null;
   clientUser: ClientUser | null;
+  agency: AgencySession | null;
   login: (email: string, password: string) => Promise<AuthAudience>;
+  agencyLogin: (email: string, password: string) => Promise<void>;
+  agencyMagicLink: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   defaultRoute: string;
@@ -55,15 +76,34 @@ async function fetchPortalSession() {
   }
 }
 
+async function fetchAgencySession() {
+  try {
+    return await tenantFetch<AgencySession>("/api/agency/session", {
+      method: "GET",
+    });
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<TenantUser | null>(null);
   const [clientUser, setClientUser] = useState<ClientUser | null>(null);
+  const [agency, setAgency] = useState<AgencySession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const refresh = async () => {
     try {
+      const agencySession = await fetchAgencySession();
+      if (agencySession) {
+        setAgency(agencySession);
+        setUser(null);
+        setClientUser(null);
+        return;
+      }
       const session = await fetchPortalSession();
+      setAgency(null);
       setUser(session?.audience === "tenant" ? session.user : null);
       setClientUser(session?.audience === "client" ? session.clientUser : null);
     } finally {
@@ -77,19 +117,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (email: string, password: string) => {
     setIsLoading(true);
-
     try {
-      const payload = await tenantFetch<PortalSessionResponse>("/api/auth/session/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-
+      const payload = await tenantFetch<PortalSessionResponse>(
+        "/api/auth/session/login",
+        {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        },
+      );
+      setAgency(null);
       if (payload.audience === "tenant") {
         setUser(payload.user);
         setClientUser(null);
         return "tenant" as const;
       }
-
       setClientUser(payload.clientUser);
       setUser(null);
       return "client" as const;
@@ -98,31 +139,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const agencyLogin = async (email: string, password: string) => {
+    setIsLoading(true);
+    try {
+      const payload = await tenantFetch<AgencySession>("/api/agency/auth/password", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      setAgency(payload);
+      setUser(null);
+      setClientUser(null);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const agencyMagicLink = async (email: string) => {
+    await tenantFetch<{ message: string }>("/api/agency/auth/magic-link", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  };
+
   const logout = async () => {
     setIsLoading(true);
-    let logoutUrl: string | null = null;
     try {
-      if (user?.agencyPartner) {
-        const result = await tenantFetch<{ logoutUrl: string }>("/api/partner/auth/logout", {
+      if (agency) {
+        await tenantFetch<{ message: string }>("/api/agency/auth/logout", {
           method: "POST",
         });
-        logoutUrl = result.logoutUrl;
       } else {
         await tenantFetch<{ message: string }>("/api/auth/session/logout", {
           method: "POST",
         });
       }
     } finally {
+      setAgency(null);
       setUser(null);
       setClientUser(null);
       setIsLoading(false);
-      if (logoutUrl) window.location.assign(logoutUrl);
-      else router.replace("/login");
+      router.replace(agency ? "/login" : "/login");
     }
   };
 
-  const audience: AuthAudience | null = user ? "tenant" : clientUser ? "client" : null;
-  const defaultRoute = audience === "client" ? "/client" : "/";
+  const audience: AuthAudience | null = agency
+    ? "agency"
+    : user
+      ? "tenant"
+      : clientUser
+        ? "client"
+        : null;
+  const defaultRoute =
+    audience === "agency"
+      ? "/app/businesses"
+      : audience === "client"
+        ? "/client"
+        : "/";
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -131,12 +203,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       audience,
       user,
       clientUser,
+      agency,
       login,
+      agencyLogin,
+      agencyMagicLink,
       logout,
       refresh,
       defaultRoute,
     }),
-    [audience, clientUser, isLoading, user],
+    [agency, audience, clientUser, isLoading, user],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -147,7 +222,6 @@ export function useAuth() {
   if (!context) {
     throw new Error("useAuth must be used within AuthProvider");
   }
-
   return context;
 }
 
@@ -163,25 +237,27 @@ export function ProtectedRoute({
   const auth = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const activeRoles = auth.audience === "tenant" ? auth.user?.roles : auth.clientUser?.roles;
+  const activeRoles =
+    auth.audience === "agency"
+      ? auth.agency
+        ? [auth.agency.identity.role]
+        : []
+      : auth.audience === "tenant"
+        ? auth.user?.roles
+        : auth.clientUser?.roles;
   const hasAllowedRole =
     !allowedRoles?.length || allowedRoles.some((role) => activeRoles?.includes(role));
 
   useEffect(() => {
-    if (auth.isLoading) {
-      return;
-    }
-
+    if (auth.isLoading) return;
     if (!auth.isAuthenticated && pathname !== "/login") {
       router.replace("/login");
       return;
     }
-
     if (auth.isAuthenticated && auth.audience !== audience) {
       router.replace(auth.defaultRoute);
       return;
     }
-
     if (auth.isAuthenticated && auth.audience === audience && !hasAllowedRole) {
       router.replace(auth.defaultRoute);
     }
@@ -190,6 +266,5 @@ export function ProtectedRoute({
   if (auth.isLoading || !auth.isAuthenticated || auth.audience !== audience || !hasAllowedRole) {
     return null;
   }
-
   return <>{children}</>;
 }

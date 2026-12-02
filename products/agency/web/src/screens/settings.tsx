@@ -155,8 +155,8 @@ function emailStatusTone(status: string) {
 }
 
 export default function SettingsScreen() {
-  const { user } = useAuth();
-  const isAgencyPartner = user?.agencyPartner ?? false;
+  const { user, agency } = useAuth();
+  const isAgencyOwner = !!agency || (user?.agencyOwner ?? false);
   const [hostedDomain, setHostedDomain] = useState<string | null>(null);
   const [expectedTargetHost, setExpectedTargetHost] = useState<string | null>(null);
   const [workspaceSlug, setWorkspaceSlug] = useState<string>("");
@@ -219,7 +219,7 @@ export default function SettingsScreen() {
     setPlatformFromEmail(payload.platformFromEmail);
     setEmailSender(payload.sender);
     setEmailDomains(payload.customDomains ?? []);
-    setSendingMode(!isAgencyPartner && payload.settings.sendingMode === "custom" ? "custom" : "shared");
+    setSendingMode(!isAgencyOwner && payload.settings.sendingMode === "custom" ? "custom" : "shared");
     setSenderName(payload.settings.senderName ?? payload.sender.senderName ?? "");
     setReplyToEmail(payload.settings.replyToEmail ?? "");
     setSharedSenderLocalPart(payload.settings.sharedSenderLocalPart ?? "no-reply");
@@ -379,11 +379,11 @@ export default function SettingsScreen() {
       const response = await tenantFetch<EmailSettingsResponse>("/api/workspace/email-sending", {
         method: "PUT",
         body: JSON.stringify({
-          sendingMode: isAgencyPartner ? "shared" : sendingMode,
+          sendingMode: isAgencyOwner ? "shared" : sendingMode,
           senderName,
           replyToEmail: replyToEmail || null,
           sharedSenderLocalPart,
-          customDomainId: isAgencyPartner ? null : selectedCustomDomainId || null,
+          customDomainId: isAgencyOwner ? null : selectedCustomDomainId || null,
         }),
       });
 
@@ -489,7 +489,7 @@ export default function SettingsScreen() {
             </div>
           ) : null}
 
-          {isAgencyPartner ? (
+          {isAgencyOwner ? (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" />Portal address</CardTitle>
@@ -710,7 +710,7 @@ export default function SettingsScreen() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="admin">Admin</SelectItem>
-                      {!isAgencyPartner ? <SelectItem value="owner">Owner</SelectItem> : null}
+                      {!isAgencyOwner ? <SelectItem value="owner">Owner</SelectItem> : null}
                       <SelectItem value="account_manager">Account Manager</SelectItem>
                       <SelectItem value="support">Support</SelectItem>
                       <SelectItem value="viewer">Viewer</SelectItem>
@@ -792,7 +792,7 @@ export default function SettingsScreen() {
             <div>
               <h2 className="text-2xl font-semibold tracking-tight">Email Sending</h2>
               <p className="text-sm text-muted-foreground">
-                {isAgencyPartner ? "Configure the sender details for invitations sent from your business." : "Start on KasiTek-managed sending, then switch to your own verified domain when ready."}
+                {isAgencyOwner ? "Configure the sender details for invitations sent from your business." : "Start on KasiTek-managed sending, then switch to your own verified domain when ready."}
               </p>
             </div>
 
@@ -816,7 +816,7 @@ export default function SettingsScreen() {
                     Sender Configuration
                   </CardTitle>
                       <CardDescription>
-                    {isAgencyPartner ? "Set the sender name and reply-to address used for business invitations." : "Configure the branded sender tenants use from the portal before they connect a custom domain."}
+                    {isAgencyOwner ? "Set the sender name and reply-to address used for business invitations." : "Configure the branded sender tenants use from the portal before they connect a custom domain."}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
@@ -874,7 +874,7 @@ export default function SettingsScreen() {
                           Shared preview: {workspaceSlug || "workspace"}-{sharedSenderLocalPart || "no-reply"}@{sharedEmailDomain}
                         </p>
                       </div>
-                      {isAgencyPartner ? (
+                      {isAgencyOwner ? (
                         <div className="rounded-xl border border-border bg-background/60 p-4 text-sm text-muted-foreground">
                           Invitations use KasiTek-managed sending. Custom sending domains will be available after domain ownership verification is supported.
                         </div>
@@ -900,7 +900,7 @@ export default function SettingsScreen() {
                       </div>}
                     </div>
 
-                    {!isAgencyPartner ? <div className="space-y-3">
+                    {!isAgencyOwner ? <div className="space-y-3">
                       <Label>Verified custom domains</Label>
                       {verifiedEmailDomains.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
@@ -1007,7 +1007,7 @@ export default function SettingsScreen() {
               </Card>
             </div>
 
-            {!isAgencyPartner ? <Card>
+            {!isAgencyOwner ? <Card>
                 <CardHeader>
                   <CardTitle>Custom Sending Domain</CardTitle>
                   <CardDescription>

@@ -16,7 +16,9 @@ export default defineConfig(({ mode }) => {
             proxyReq.setHeader("x-kasitek-tenant-host", req.headers.host);
             proxyReq.setHeader("x-forwarded-host", req.headers.host);
           }
-          proxyReq.setHeader("x-forwarded-proto", "http");
+          proxyReq.setHeader("x-forwarded-proto", env.PORTAL_PUBLIC_PROTOCOL || "http");
+          if (env.TENANT_PROXY_SECRET)
+            proxyReq.setHeader("x-kasitek-proxy-secret", env.TENANT_PROXY_SECRET);
         });
       },
     },

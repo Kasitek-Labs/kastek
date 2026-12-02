@@ -62,9 +62,9 @@ export function AgencyShell({
   mode = "workspace",
 }: {
   children: ReactNode;
-  mode?: "partner" | "workspace" | "client";
+  mode?: "agency" | "workspace" | "client";
 }) {
-  const { user, clientUser, logout } = useAuth();
+  const { user, clientUser, agency, logout } = useAuth();
   const { brandName, logoUrl, features, context } = useTenantContext();
   const location = useLocation();
   const appearance = useAppearance();
@@ -82,19 +82,16 @@ export function AgencyShell({
   const [error, setError] = useState("");
   const [switching, setSwitching] = useState(false);
   useEffect(() => {
-    if (mode === "partner" || user?.agencyPartner) {
+    if (mode === "agency" || agency) {
       let active = true;
       let request = 0;
       const refresh = () => {
         const currentRequest = ++request;
-        void Promise.all([
-          tenantFetch<{ businesses: Business[] }>("/api/partner/businesses"),
-          tenantFetch<{ partner: { email: string } }>("/api/partner/auth/me"),
-        ])
-          .then(([list, account]) => {
+        void tenantFetch<{ businesses: Business[] }>("/api/agency/businesses")
+          .then((list) => {
             if (active && currentRequest === request) {
               setBusinesses(list.businesses);
-              setEmail(account.partner.email);
+              setEmail(agency?.identity.email ?? "");
             }
           })
           .catch(() => {});
@@ -106,13 +103,14 @@ export function AgencyShell({
         window.removeEventListener(AGENCY_BUSINESSES_CHANGED, refresh);
       };
     }
-  }, [mode, user?.agencyPartner, location.pathname]);
-  const partner = mode === "partner";
+  }, [agency, mode, location.pathname]);
+  const agencyMode = mode === "agency";
   const client = mode === "client";
-  const items = partner
+  const items = agencyMode
     ? [
         { path: "/app/businesses", name: "Businesses", icon: Building2 },
         { path: "/onboarding", name: "Create business", icon: Plus },
+        { path: "/app/settings", name: "Brand & domains", icon: Settings },
         { path: "/app/appearance", name: "Appearance", icon: Settings },
       ]
     : client
@@ -132,14 +130,14 @@ export function AgencyShell({
               hasAnyTenantRole(user?.roles, [...TENANT_ROUTE_ACCESS[key]]),
           )
           .map(([path, name, icon]) => ({ path, name, icon }));
-  if (!partner && !client && user?.agencyPartner)
+  if (!agencyMode && !client && agency)
     items.unshift({
       path: "/app/businesses",
       name: "My businesses",
       icon: Building2,
     });
   const title =
-    partner && location.pathname.startsWith("/app/businesses/")
+    agencyMode && location.pathname.startsWith("/app/businesses/")
       ? "Business settings"
       : [...items]
           .reverse()
@@ -147,7 +145,7 @@ export function AgencyShell({
             item.path === "/" || item.path === "/client"
               ? location.pathname === item.path
               : location.pathname.startsWith(item.path),
-          )?.name || (partner ? "Business settings" : "Workspace");
+          )?.name || (agencyMode ? "Business settings" : "Workspace");
   const appLinks = buildKasitekAppLinks({
     current: "agency",
     growthUrl:
@@ -157,7 +155,7 @@ export function AgencyShell({
       import.meta.env.VITE_AGENTS_APP_URL ??
       (import.meta.env.DEV ? "http://localhost:3100/app/overview" : undefined),
   });
-  const brand = partner ? "KasiTek Agency" : brandName;
+  const brand = brandName;
   function toggleCollapsed() {
     const next = !collapsed;
     setCollapsed(next);
@@ -170,13 +168,7 @@ export function AgencyShell({
   }
   async function signOut() {
     try {
-      if (partner) {
-        const result = await tenantFetch<{ logoutUrl: string }>(
-          "/api/partner/auth/logout",
-          { method: "POST" },
-        );
-        window.location.assign(result.logoutUrl);
-      } else await logout();
+      await logout();
     } catch {
       setError("Could not sign out. Please try again.");
     }
@@ -192,7 +184,7 @@ export function AgencyShell({
         aria-label={`${brand} home`}
       >
         <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary text-primary-foreground">
-          {!partner && logoUrl ? (
+          {!agencyMode && logoUrl ? (
             <img src={logoUrl} alt="" className="size-full object-contain" />
           ) : (
             <Building2 className="size-4" />
@@ -207,7 +199,7 @@ export function AgencyShell({
         <section>
           {!compact && (
             <h2 className="px-2.5 pb-2 text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">
-              {partner
+              {agencyMode
                 ? "Your businesses"
                 : client
                   ? "Client workspace"
@@ -242,7 +234,7 @@ export function AgencyShell({
       <div className="border-t border-border p-3">
         {!compact && (
           <div className="mb-3 truncate px-2 text-xs text-muted-foreground">
-            {email || user?.email || clientUser?.email}
+            {email || agency?.identity.email || user?.email || clientUser?.email}
           </div>
         )}
         <Button
@@ -321,7 +313,7 @@ export function AgencyShell({
                 <select
                   id="active-business"
                   value={
-                    partner
+                    agencyMode
                       ? businesses.find((b) => location.pathname.includes(b.id))
                           ?.slug || ""
                       : context.workspace?.slug ||
@@ -335,7 +327,7 @@ export function AgencyShell({
                   }}
                   className="min-w-0 max-w-40 rounded-md border border-border bg-background px-2 py-1 text-sm sm:max-w-56"
                 >
-                  {partner && <option value="">All businesses</option>}
+                  {agencyMode && <option value="">All businesses</option>}
                   {businesses.map((b) => (
                     <option key={b.id} value={b.slug}>
                       {b.displayName}

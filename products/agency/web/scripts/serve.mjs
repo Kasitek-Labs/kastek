@@ -53,6 +53,9 @@ export function createPortalServer({
         "x-kasitek-tenant-host": req.headers.host,
         "x-forwarded-host": req.headers.host,
         "x-forwarded-proto": env.PORTAL_PUBLIC_PROTOCOL || "http",
+        ...(env.TENANT_PROXY_SECRET
+          ? { "x-kasitek-proxy-secret": env.TENANT_PROXY_SECRET }
+          : {}),
       };
       delete headers.connection;
       const upstream = (target.protocol === "https:" ? https : http).request(

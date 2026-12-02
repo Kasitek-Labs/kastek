@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "@/lib/link";
 import { useRouter } from "@/lib/navigation";
 import { openAgencyWorkspace, tenantFetch } from "@/lib/api";
+import { useAgencyContext } from "@/lib/agency-context-provider";
 
 type Business = {
   id: string;
@@ -19,38 +20,28 @@ type Business = {
   };
 };
 
-export default function PartnerBusinessesScreen() {
+export default function AgencyBusinessesScreen() {
   const router = useRouter();
+  const { displayName } = useAgencyContext();
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [email, setEmail] = useState("");
-  const [accountUrl, setAccountUrl] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
     void Promise.all([
-      tenantFetch<{ partner: { email: string }; accountUrl: string }>(
-        "/api/partner/auth/me",
-      ),
-      tenantFetch<{ businesses: Business[] }>("/api/partner/businesses"),
+      tenantFetch<{ identity: { email: string } }>("/api/agency/session"),
+      tenantFetch<{ businesses: Business[] }>("/api/agency/businesses"),
     ])
       .then(([account, result]) => {
         if (!active) return;
-        setEmail(account.partner.email);
-        setAccountUrl(account.accountUrl);
+        setEmail(account.identity.email);
         setBusinesses(result.businesses);
         if (!result.businesses.length) router.replace("/onboarding");
       })
-      .catch((reason) => {
-        if (active) {
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : "Your session could not be loaded.",
-          );
-          router.replace("/login?audience=partner");
-        }
+      .catch(() => {
+        if (active) router.replace("/login");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -60,20 +51,6 @@ export default function PartnerBusinessesScreen() {
     };
   }, [router]);
 
-  async function signOut(allDevices = false) {
-    try {
-      const result = await tenantFetch<{ logoutUrl: string }>(
-        `/api/partner/auth/${allDevices ? "logout-all" : "logout"}`,
-        { method: "POST" },
-      );
-      window.location.assign(result.logoutUrl);
-    } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "Could not sign out.",
-      );
-    }
-  }
-
   if (loading)
     return (
       <main className="grid min-h-[calc(100dvh-4rem)] place-items-center bg-background text-muted-foreground">
@@ -82,54 +59,34 @@ export default function PartnerBusinessesScreen() {
     );
 
   return (
-    <AgencyShell mode="partner">
-      <main className="min-h-[calc(100dvh-4rem)] bg-background px-4 py-8 sm:px-7 text-foreground sm:py-8">
+    <AgencyShell mode="agency">
+      <main className="min-h-[calc(100dvh-4rem)] bg-background px-4 py-8 text-foreground sm:px-7">
         <div className="mx-auto max-w-5xl">
           <header className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-7">
             <div>
-              <Link
-                href="/"
-                className="text-sm text-muted-foreground hover:text-foreground"
-              >
-                KasiTek Agency
+              <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
+                {displayName}
               </Link>
-              <h1 className="mt-4 text-3xl font-semibold tracking-tight">
-                Your businesses
-              </h1>
+              <h1 className="mt-4 text-3xl font-semibold tracking-tight">Your businesses</h1>
               <p className="mt-2 text-muted-foreground">Signed in as {email}</p>
             </div>
             <div className="flex flex-wrap gap-3">
-              {accountUrl ? (
-                <a
-                  href={accountUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-md border border-input px-5 py-3 text-sm font-medium text-foreground hover:bg-secondary"
-                >
-                  Sign-in methods
-                </a>
-              ) : null}
               <Link
                 href="/onboarding"
                 className="rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
               >
                 Create business
               </Link>
-              <button
-                data-slot="button"
-                data-size="default"
-                onClick={() => void signOut()}
+              <Link
+                href="/app/settings"
                 className="rounded-md border border-input px-5 py-3 text-sm font-medium text-foreground hover:bg-secondary"
               >
-                Sign out
-              </button>
+                Brand & domains
+              </Link>
             </div>
           </header>
           {error ? (
-            <p
-              role="alert"
-              className="mt-5 rounded-md bg-destructive/10 p-3 text-sm text-destructive"
-            >
+            <p role="alert" className="mt-5 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               {error}
             </p>
           ) : null}
@@ -142,9 +99,7 @@ export default function PartnerBusinessesScreen() {
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h2 className="text-xl font-semibold">
-                      {business.displayName}
-                    </h2>
+                    <h2 className="text-xl font-semibold">{business.displayName}</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
                       Local portal: /portal/{business.slug}
                     </p>
@@ -156,15 +111,10 @@ export default function PartnerBusinessesScreen() {
                 <div className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
                   <span
                     className="size-4 rounded-md border border-border"
-                    style={{
-                      backgroundColor:
-                        business.branding.primaryColor || "#0f766e",
-                    }}
+                    style={{ backgroundColor: business.branding.primaryColor || "#0f766e" }}
                   />
                   <span>
-                    {business.branding.primaryColor
-                      ? "Brand colour configured"
-                      : "Set up branding"}
+                    {business.branding.primaryColor ? "Brand colour configured" : "Set up branding"}
                   </span>
                 </div>
                 <div className="mt-6 flex flex-wrap gap-3">
@@ -175,8 +125,7 @@ export default function PartnerBusinessesScreen() {
                     Manage business
                   </Link>
                   <button
-                    data-slot="button"
-                    data-size="default"
+                    type="button"
                     onClick={() => openAgencyWorkspace(business.slug)}
                     className="rounded-md border border-input px-4 py-2.5 text-sm font-medium hover:bg-secondary"
                   >
@@ -191,16 +140,6 @@ export default function PartnerBusinessesScreen() {
                 </div>
               </article>
             ))}
-          </div>
-          <div className="mt-10 border-t border-border pt-5">
-            <button
-              data-slot="button"
-              data-size="default"
-              onClick={() => void signOut(true)}
-              className="text-sm text-muted-foreground hover:text-muted-foreground"
-            >
-              Sign out on all Agency sessions
-            </button>
           </div>
         </div>
       </main>

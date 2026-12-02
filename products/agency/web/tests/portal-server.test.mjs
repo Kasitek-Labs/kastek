@@ -28,7 +28,7 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
     for await (const chunk of req) body += chunk;
     observed = { url: req.url, method: req.method, headers: req.headers, body };
     res.writeHead(302, {
-      location: "http://localhost:8080/realms/kasitek",
+      location: "/app/businesses",
       "set-cookie": [
         "flow=one; HttpOnly; Path=/",
         "session=two; HttpOnly; Path=/",
@@ -41,7 +41,7 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
   const origin = await listen(portal);
   try {
     const result = await fetch(
-      origin + "/api/tenant/api/partner/auth/start?intent=register",
+      origin + "/api/tenant/api/agency/auth/password",
       {
         method: "POST",
         headers: {
@@ -58,10 +58,10 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
     assert.equal(result.status, 302);
     assert.equal(
       result.headers.get("location"),
-      "http://localhost:8080/realms/kasitek",
+      "/app/businesses",
     );
     assert.equal(result.headers.getSetCookie().length, 2);
-    assert.equal(observed.url, "/api/partner/auth/start?intent=register");
+    assert.equal(observed.url, "/api/agency/auth/password");
     assert.equal(observed.body, '{"keep":"body"}');
     assert.equal(observed.headers.cookie, "existing=one");
     assert.equal(observed.headers.origin, origin);

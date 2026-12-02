@@ -74,19 +74,18 @@ export function TenantContextProvider({
   }, [initialContext?.workspace?.slug, refresh, shouldRefreshOnMount]);
 
   useEffect(() => {
-    // Partner preferences are independent of a business's branded workspace.
-    const partnerPage = location.pathname.startsWith('/app/') || location.pathname === '/onboarding' || location.pathname === '/register' || (location.pathname === '/login' && new URLSearchParams(location.search).get('audience') === 'partner');
-    const style = partnerPage ? {} : buildTenantThemeStyle(context);
+    const style = context.workspace || context.branding ? buildTenantThemeStyle(context) : {};
     const root = document.documentElement;
     const keys = ['--primary','--ring','--sidebar-primary','--sidebar-ring','--chart-1','--primary-foreground','--sidebar-primary-foreground','--secondary','--accent','--sidebar-accent','--chart-2'];
     keys.forEach(key => root.style.removeProperty(key));
     Object.entries(style).forEach(([key,value]) => root.style.setProperty(key,value));
-  }, [context, location.pathname, location.search, appearance]);
+  }, [context, appearance]);
 
   useEffect(() => {
-    const partnerPage = location.pathname.startsWith('/app/') || location.pathname === '/onboarding' || location.pathname === '/register' || (location.pathname === '/login' && new URLSearchParams(location.search).get('audience') === 'partner');
-    document.title = partnerPage || (!context.workspace && !context.branding) ? 'KasiTek Agency' : getTenantDisplayName(context);
-  }, [context, location.pathname, location.search]);
+    if (context.workspace || context.branding) {
+      document.title = getTenantDisplayName(context);
+    }
+  }, [context]);
 
   const value = useMemo<TenantContextValue>(() => {
     return {

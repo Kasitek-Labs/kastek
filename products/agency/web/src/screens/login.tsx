@@ -22,20 +22,20 @@ const passwordSchema = z.object({
 });
 
 type ContinueResponse = {
-  audience?: "tenant" | "client" | "partner";
-  availableAudiences?: Array<"tenant" | "client" | "partner">;
-  nextStep: "password" | "setup_link_sent" | "partner_login" | "choose_audience" | "not_found";
+  audience?: "tenant" | "client";
+  availableAudiences?: Array<"tenant" | "client">;
+  nextStep: "password" | "setup_link_sent" | "choose_audience" | "not_found";
   email?: string;
 };
 
 export default function Login() {
   const router = useRouter();
   const { login, isAuthenticated, defaultRoute } = useAuth();
-  const { brandName, context, isLoading } = useTenantContext();
-  const [stage, setStage] = useState<"email" | "password" | "setup_link_sent" | "partner_login" | "choose_audience">("email");
+  const { brandName, logoUrl, context, isLoading } = useTenantContext();
+  const [stage, setStage] = useState<"email" | "password" | "setup_link_sent" | "choose_audience">("email");
   const [email, setEmail] = useState("");
-  const [audience, setAudience] = useState<"tenant" | "client" | "partner" | null>(null);
-  const [availableAudiences, setAvailableAudiences] = useState<Array<"tenant" | "client" | "partner">>([]);
+  const [audience, setAudience] = useState<"tenant" | "client" | null>(null);
+  const [availableAudiences, setAvailableAudiences] = useState<Array<"tenant" | "client">>([]);
   const [choosingAudience, setChoosingAudience] = useState(false);
 
   const emailForm = useForm<z.infer<typeof emailSchema>>({
@@ -49,9 +49,7 @@ export default function Login() {
   const portalMissing = !isLoading && !context.workspace && !context.branding;
 
   useEffect(() => {
-    if (isAuthenticated) {
-      router.replace(defaultRoute);
-    }
+    if (isAuthenticated) router.replace(defaultRoute);
   }, [defaultRoute, isAuthenticated, router]);
 
   async function onContinue(values: z.infer<typeof emailSchema>) {
@@ -60,7 +58,6 @@ export default function Login() {
         method: "POST",
         body: JSON.stringify({ email: values.email }),
       });
-
       setEmail(values.email);
       if (payload.nextStep === "choose_audience") {
         setAvailableAudiences(payload.availableAudiences ?? []);
@@ -82,20 +79,13 @@ export default function Login() {
       passwordForm.reset({ password: "" });
     } else if (payload.nextStep === "setup_link_sent") {
       setStage("setup_link_sent");
-    } else if (payload.nextStep === "partner_login") {
-      setStage("partner_login");
     } else {
       setStage("email");
       emailForm.setError("root", { message: "No access was found for that email in this portal." });
     }
   }
 
-  async function continueAsAudience(selectedAudience: "tenant" | "client" | "partner") {
-    if (selectedAudience === "partner") {
-      setAudience("partner");
-      setStage("partner_login");
-      return;
-    }
+  async function continueAsAudience(selectedAudience: "tenant" | "client") {
     setChoosingAudience(true);
     emailForm.clearErrors("root");
     try {
@@ -105,7 +95,9 @@ export default function Login() {
       });
       applyContinueResponse(payload);
     } catch (error) {
-      emailForm.setError("root", { message: error instanceof Error ? error.message : "Unable to continue with that account." });
+      emailForm.setError("root", {
+        message: error instanceof Error ? error.message : "Unable to continue with that account.",
+      });
       setStage("email");
     } finally {
       setChoosingAudience(false);
@@ -132,12 +124,10 @@ export default function Login() {
 
   if (isLoading) {
     return (
-      <AuthShell>
+      <AuthShell brandName={brandName} logoUrl={logoUrl}>
         <p className="auth-kicker">Portal access</p>
         <h1 className="auth-card-title mt-3">Preparing your workspace.</h1>
-        <p className="auth-card-description">
-          We are checking this portal and your access.
-        </p>
+        <p className="auth-card-description">We are checking this portal and your access.</p>
         <div className="mt-8 space-y-3" aria-hidden="true">
           <div className="h-11 animate-pulse rounded-md bg-[#182b250d]" />
           <div className="h-11 animate-pulse rounded-md bg-[#182b250d]" />
@@ -149,17 +139,12 @@ export default function Login() {
 
   if (portalMissing) {
     return (
-      <AuthShell>
+      <AuthShell brandName={brandName} logoUrl={logoUrl}>
         <p className="auth-kicker">Portal unavailable</p>
         <h1 className="auth-card-title mt-3">This portal is not available.</h1>
         <p className="auth-card-description">
-          Check the link and try again, or contact support if you need a new
-          portal setup.
+          Check the link and try again, or contact the team that invited you.
         </p>
-        <a className="auth-primary mt-8" href="mailto:support@kasitek.co.za">
-          Contact support
-          <ArrowRight size={17} aria-hidden="true" />
-        </a>
       </AuthShell>
     );
   }
@@ -171,24 +156,20 @@ export default function Login() {
         : `Sign in to ${brandName}.`
       : stage === "password"
         ? "Enter your password."
-        : stage === "partner_login"
-          ? "Partner sign in."
-          : stage === "choose_audience"
-            ? "Choose your account."
-            : "Check your inbox.";
+        : stage === "choose_audience"
+          ? "Choose your account."
+          : "Check your inbox.";
   const description =
     stage === "email"
       ? "Use the email connected to this workspace."
       : stage === "password"
         ? "This email already has access. Enter the password to continue."
-        : stage === "partner_login"
-          ? "This business is connected to your KasiTek partner account."
-          : stage === "choose_audience"
-            ? "This email has more than one account in this business."
-            : "We have sent a secure setup link to finish creating your access.";
+        : stage === "choose_audience"
+          ? "This email has more than one account in this business."
+          : "We have sent a secure setup link to finish creating your access.";
 
   return (
-    <AuthShell>
+    <AuthShell brandName={brandName} logoUrl={logoUrl}>
       <h1 className="auth-card-title">{title}</h1>
       <p className="auth-card-description">{description}</p>
 
@@ -203,17 +184,15 @@ export default function Login() {
                   <FormItem>
                     <FormLabel className="auth-label">Email</FormLabel>
                     <FormControl>
-                      <Input placeholder="admin@tenant.com" {...field} className="auth-input" />
+                      <Input placeholder="you@company.com" {...field} className="auth-input" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
-
               {emailForm.formState.errors.root ? (
                 <p className="auth-error">{emailForm.formState.errors.root.message}</p>
               ) : null}
-
               <button type="submit" className="auth-primary" disabled={emailForm.formState.isSubmitting}>
                 {emailForm.formState.isSubmitting ? "Checking access..." : "Continue"}
                 <ArrowRight size={17} aria-hidden="true" />
@@ -228,10 +207,9 @@ export default function Login() {
               <div className="rounded-lg border border-[#171a221f] bg-[#f8f6ef] px-4 py-3 text-sm">
                 <div className="font-medium text-[#171a22]">{email}</div>
                 <div className="text-[#626874]">
-                  {audience === "client" ? "Client portal access" : "Tenant admin access"}
+                  {audience === "client" ? "Client portal access" : "Team access"}
                 </div>
               </div>
-
               <FormField
                 control={passwordForm.control}
                 name="password"
@@ -245,11 +223,9 @@ export default function Login() {
                   </FormItem>
                 )}
               />
-
               {passwordForm.formState.errors.root ? (
                 <p className="auth-error">{passwordForm.formState.errors.root.message}</p>
               ) : null}
-
               <div className="flex gap-3">
                 <button
                   type="button"
@@ -282,46 +258,21 @@ export default function Login() {
           </div>
         ) : null}
 
-        {stage === "partner_login" ? (
-          <div className="space-y-4">
-            <div className="auth-note">
-              <span className="font-medium text-[#171a22]">{email}</span> signs
-              in through KasiTek Login, not a separate portal password.
-            </div>
-            <a
-              href={`/api/tenant/api/partner/auth/start?returnTo=${encodeURIComponent(context.workspace?.slug ? `/portal/${context.workspace.slug}` : "/app/businesses")}`}
-              className="auth-primary"
-            >
-              Continue with KasiTek Login
-              <ArrowRight size={17} aria-hidden="true" />
-            </a>
-            <button
-              type="button"
-              className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-[#171a221f] bg-transparent px-4 text-sm font-medium text-[#171a22]"
-              onClick={resetToEmail}
-            >
-              Use a different email
-            </button>
-          </div>
-        ) : null}
-
         {stage === "choose_audience" ? (
           <div className="space-y-3">
             {availableAudiences.map((available) => (
               <button
                 key={available}
                 type="button"
-                className={available === "partner" ? "auth-primary" : "inline-flex min-h-11 w-full items-center justify-center rounded-md border border-[#171a221f] bg-transparent px-4 text-sm font-medium text-[#171a22]"}
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-[#171a221f] bg-transparent px-4 text-sm font-medium text-[#171a22]"
                 disabled={choosingAudience}
                 onClick={() => void continueAsAudience(available)}
               >
                 {choosingAudience
                   ? "Checking account..."
-                  : available === "partner"
-                    ? "Agency partner account"
-                    : available === "tenant"
-                      ? "Agency team account"
-                      : "Client account"}
+                  : available === "tenant"
+                    ? "Team account"
+                    : "Client account"}
               </button>
             ))}
             <button
@@ -337,8 +288,7 @@ export default function Login() {
 
       <p className="auth-security">
         <ShieldCheck size={15} aria-hidden="true" />
-        Your access is scoped to this portal. Agency staff sign in through
-        KasiTek Identity.
+        Your access is scoped to this portal.
       </p>
     </AuthShell>
   );

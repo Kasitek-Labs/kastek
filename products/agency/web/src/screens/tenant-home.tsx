@@ -1,32 +1,33 @@
 "use client";
 
-import { useEffect } from 'react';
-import { useRouter } from '@/lib/navigation';
-import DashboardPage from '@/screens/dashboard';
-import AgencyLandingScreen from '@/screens/agency-landing';
-import { useAuth } from '@/lib/auth';
-import { useTenantContext } from '@/lib/tenant-context-provider';
-import { tenantFetch } from '@/lib/api';
+import { useEffect } from "react";
+import { useRouter } from "@/lib/navigation";
+import DashboardPage from "@/screens/dashboard";
+import AgencyLandingScreen from "@/screens/agency-landing";
+import AgencyLoginScreen from "@/screens/agency-login";
+import { useAuth } from "@/lib/auth";
+import { useAgencyContext } from "@/lib/agency-context-provider";
+import { useTenantContext } from "@/lib/tenant-context-provider";
 
 export default function TenantHome() {
   const router = useRouter();
-  const { audience, isLoading: authLoading } = useAuth();
+  const { audience, agency, isLoading: authLoading } = useAuth();
   const { context, isLoading: contextLoading } = useTenantContext();
+  const { context: agencyContext, isLoading: agencyLoading } = useAgencyContext();
 
   useEffect(() => {
-    if (!authLoading && audience === 'client') router.replace('/client');
+    if (!authLoading && audience === "client") router.replace("/client");
   }, [audience, authLoading, router]);
 
   useEffect(() => {
-    if (authLoading || contextLoading || audience) return;
-    let active = true;
-    void tenantFetch('/api/partner/auth/me')
-      .then(() => { if (active) router.replace('/app/businesses'); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [audience, authLoading, context.branding, context.workspace, contextLoading, router]);
+    if (!authLoading && agency) router.replace("/app/businesses");
+  }, [agency, authLoading, router]);
 
-  if (authLoading || (contextLoading && !context.workspace)) return <AgencyLandingScreen />;
+  if (authLoading || agencyLoading) return <AgencyLandingScreen />;
+  if (agencyContext.agency) {
+    return agency ? <AgencyLandingScreen /> : <AgencyLoginScreen />;
+  }
+  if (contextLoading && !context.workspace) return <AgencyLandingScreen />;
   if (!audience) return <AgencyLandingScreen />;
   return context.workspace ? <DashboardPage /> : <AgencyLandingScreen />;
 }
