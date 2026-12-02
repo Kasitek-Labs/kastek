@@ -219,7 +219,7 @@ export default function SettingsScreen() {
     setPlatformFromEmail(payload.platformFromEmail);
     setEmailSender(payload.sender);
     setEmailDomains(payload.customDomains ?? []);
-    setSendingMode(!isAgencyOwner && payload.settings.sendingMode === "custom" ? "custom" : "shared");
+    setSendingMode(payload.settings.sendingMode === "custom" ? "custom" : "shared");
     setSenderName(payload.settings.senderName ?? payload.sender.senderName ?? "");
     setReplyToEmail(payload.settings.replyToEmail ?? "");
     setSharedSenderLocalPart(payload.settings.sharedSenderLocalPart ?? "no-reply");
@@ -379,11 +379,11 @@ export default function SettingsScreen() {
       const response = await tenantFetch<EmailSettingsResponse>("/api/workspace/email-sending", {
         method: "PUT",
         body: JSON.stringify({
-          sendingMode: isAgencyOwner ? "shared" : sendingMode,
+          sendingMode,
           senderName,
           replyToEmail: replyToEmail || null,
           sharedSenderLocalPart,
-          customDomainId: isAgencyOwner ? null : selectedCustomDomainId || null,
+          customDomainId: selectedCustomDomainId || null,
         }),
       });
 
@@ -489,19 +489,6 @@ export default function SettingsScreen() {
             </div>
           ) : null}
 
-          {isAgencyOwner ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" />Portal address</CardTitle>
-                <CardDescription>Your hosted Agency portal is ready to use. Custom-domain activation will be available after domain ownership verification is supported.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <p className="font-mono text-sm text-foreground">{loading ? "Loading..." : `/portal/${workspaceSlug || "your-business"}`}</p>
-                <p className="text-sm text-muted-foreground">You can share this link with clients now.</p>
-              </CardContent>
-            </Card>
-          ) : (
-            <>
           <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
             <Card>
               <CardHeader>
@@ -657,8 +644,6 @@ export default function SettingsScreen() {
               </div>
             </CardContent>
           </Card>
-            </>
-          )}
 
           <Card>
             <CardHeader>
@@ -792,7 +777,7 @@ export default function SettingsScreen() {
             <div>
               <h2 className="text-2xl font-semibold tracking-tight">Email Sending</h2>
               <p className="text-sm text-muted-foreground">
-                {isAgencyOwner ? "Configure the sender details for invitations sent from your business." : "Start on KasiTek-managed sending, then switch to your own verified domain when ready."}
+                Start on KasiTek-managed sending, then switch to your own verified domain when ready.
               </p>
             </div>
 
@@ -816,7 +801,7 @@ export default function SettingsScreen() {
                     Sender Configuration
                   </CardTitle>
                       <CardDescription>
-                    {isAgencyOwner ? "Set the sender name and reply-to address used for business invitations." : "Configure the branded sender tenants use from the portal before they connect a custom domain."}
+                    Configure the branded sender tenants use from the portal before they connect a custom domain.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
@@ -874,11 +859,7 @@ export default function SettingsScreen() {
                           Shared preview: {workspaceSlug || "workspace"}-{sharedSenderLocalPart || "no-reply"}@{sharedEmailDomain}
                         </p>
                       </div>
-                      {isAgencyOwner ? (
-                        <div className="rounded-xl border border-border bg-background/60 p-4 text-sm text-muted-foreground">
-                          Invitations use KasiTek-managed sending. Custom sending domains will be available after domain ownership verification is supported.
-                        </div>
-                      ) : <div className="space-y-2">
+                      <div className="space-y-2">
                         <Label>Sending mode</Label>
                         <div className="grid grid-cols-2 gap-2">
                           <Button
@@ -897,10 +878,10 @@ export default function SettingsScreen() {
                             Use your domain
                           </Button>
                         </div>
-                      </div>}
+                      </div>
                     </div>
 
-                    {!isAgencyOwner ? <div className="space-y-3">
+                    <div className="space-y-3">
                       <Label>Verified custom domains</Label>
                       {verifiedEmailDomains.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
@@ -934,7 +915,7 @@ export default function SettingsScreen() {
                           ))}
                         </div>
                       )}
-                    </div> : null}
+                    </div>
 
                     <div className="flex flex-wrap gap-3">
                       <Button
@@ -1007,7 +988,7 @@ export default function SettingsScreen() {
               </Card>
             </div>
 
-            {!isAgencyOwner ? <Card>
+            <Card>
                 <CardHeader>
                   <CardTitle>Custom Sending Domain</CardTitle>
                   <CardDescription>
@@ -1133,7 +1114,7 @@ export default function SettingsScreen() {
                   </div>
                 )}
               </CardContent>
-            </Card> : null}
+            </Card>
           </div>
         </div>
       </Layout>
