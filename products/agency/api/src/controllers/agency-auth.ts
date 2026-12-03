@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { TenantContext } from '../context.js';
 import { transaction } from '../db.js';
-import { bad, unauthorized } from '../error.js';
+import { bad, TenantError, unauthorized } from '../error.js';
 import {
   agencyRateLimited,
   attemptKey,
@@ -152,20 +152,46 @@ async function consumeTokenByHash(
   purpose: 'login' | 'verify_email',
 ) {
   return transaction(context.pool, async (tx) => {
+    const hash = hashAgencyToken(token);
     const row = (
+      await tx.query(
+        `SELECT agency_id,identity_id,used_at,expires_at
+         FROM agency_login_tokens
+         WHERE token_hash=$1 AND purpose=$2
+         LIMIT 1`,
+        [hash, purpose],
+      )
+    ).rows[0];
+    if (!row?.identity_id)
+      throw new TenantError(
+        401,
+        "This link isn't valid. Check the email and try again.",
+      );
+    if (row.used_at)
+      throw new TenantError(
+        409,
+        'This link has already been used. Sign in instead.',
+      );
+    if (row.expires_at <= new Date())
+      throw new TenantError(410, 'This link has expired. Request a new one.');
+    const updated = (
       await tx.query(
         `UPDATE agency_login_tokens
          SET used_at=NOW()
          WHERE token_hash=$1 AND purpose=$2
            AND used_at IS NULL AND expires_at>NOW()
          RETURNING agency_id,identity_id`,
-        [hashAgencyToken(token), purpose],
+        [hash, purpose],
       )
     ).rows[0];
-    if (!row?.identity_id) return null;
+    if (!updated?.identity_id)
+      throw new TenantError(
+        409,
+        'This link has already been used. Sign in instead.',
+      );
     return {
-      agency_id: row.agency_id as string,
-      identity_id: row.identity_id as string,
+      agency_id: updated.agency_id as string,
+      identity_id: updated.identity_id as string,
     };
   });
 }
@@ -367,7 +393,6 @@ export function registerAgencyAuthRoutes(
       const token = typeof request.body.token === 'string' ? request.body.token : '';
       if (!token) throw bad('token is required');
       const consumed = await consumeTokenByHash(context, token, 'verify_email');
-      if (!consumed) throw unauthorized();
       const identity = (
         await context.pool.query(
           `UPDATE agency_identities
@@ -506,7 +531,6 @@ export function registerAgencyAuthRoutes(
       const token = typeof request.body.token === 'string' ? request.body.token : '';
       if (!token) throw bad('token is required');
       const consumed = await consumeTokenByHash(context, token, 'login');
-      if (!consumed) throw unauthorized();
       const identity = (
         await context.pool.query(
           `SELECT id,agency_id,email,role,display_name,status FROM agency_identities

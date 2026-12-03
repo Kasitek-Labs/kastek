@@ -38,12 +38,14 @@ export default function AgencyVerifyEmailScreen() {
   const { displayName, logoUrl, refresh } = useAgencyContext();
   const [status, setStatus] = useState<Status>("verifying");
   const [error, setError] = useState("");
+  const [errorTitle, setErrorTitle] = useState("We couldn't verify this link.");
   const token = params.get("token");
 
   useEffect(() => {
     if (!token) {
       setStatus("error");
-      setError("This verification link is missing a token.");
+      setErrorTitle("This link is incomplete.");
+      setError("Open the link from your email again.");
       return;
     }
     let active = true;
@@ -57,11 +59,26 @@ export default function AgencyVerifyEmailScreen() {
       .catch((reason) => {
         if (!active) return;
         setStatus("error");
-        setError(
-          reason instanceof Error && reason.name === "AbortError"
-            ? "Verification took too long. Check your connection and open the link again."
-            : "This verification link is invalid, expired, or already used.",
-        );
+        if (reason instanceof Error && reason.name === "AbortError") {
+          setErrorTitle("We couldn't reach the server.");
+          setError("Check your connection and try again.");
+          return;
+        }
+        const message =
+          reason instanceof Error ? reason.message : "";
+        if (message.includes("expired")) {
+          setErrorTitle("This link has expired.");
+          setError("Request a new verification email.");
+        } else if (message.includes("already been used")) {
+          setErrorTitle("This link has already been used.");
+          setError("Sign in instead, or request a new link.");
+        } else if (message.includes("isn't valid")) {
+          setErrorTitle("This link isn't valid.");
+          setError("Check the email and try again.");
+        } else {
+          setErrorTitle("We couldn't verify this link.");
+          setError(message || "Try again or request a new link.");
+        }
       });
     return () => {
       active = false;
@@ -95,14 +112,11 @@ export default function AgencyVerifyEmailScreen() {
 
       {status === "error" ? (
         <>
-          <h1 className="auth-card-title">Link unavailable.</h1>
+          <h1 className="auth-card-title">{errorTitle}</h1>
           <p className="auth-card-description">{error}</p>
           <Link className="auth-primary mt-7" href="/login">
             Back to sign in
           </Link>
-          <p className="auth-secondary">
-            Request a new verification email from the sign-in page.
-          </p>
         </>
       ) : null}
     </AuthShell>

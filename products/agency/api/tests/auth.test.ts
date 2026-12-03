@@ -371,7 +371,7 @@ test(
         headers: { host: agencyHost, origin: `http://${agencyHost}` },
         payload: { token: rawMagic },
       });
-      assert.equal(replay.statusCode, 401);
+      assert.equal(replay.statusCode, 409);
 
       // Domain add and verify uses the injected resolver.
       const domain = await inject({
