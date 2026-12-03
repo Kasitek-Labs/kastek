@@ -135,7 +135,7 @@ function requestFingerprint(
   return createHash('sha256').update(payload).digest('hex');
 }
 
-async function ownedBusiness(
+export async function ownedBusiness(
   context: TenantContext,
   agencyId: string,
   id: string,

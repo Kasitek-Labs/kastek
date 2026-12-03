@@ -110,6 +110,25 @@ Real inbox delivery needs a configured production email service. Agency owners
 can manage branding, domains, passkeys, sessions, staff and clients from the
 Agency workspace. Business portals remain branded per business.
 
+## Brand image storage
+
+Agency logos and favicons are uploaded as files, not URLs. Set these to use a
+Backblaze B2 (or any S3-compatible) bucket:
+
+```dotenv
+AGENCY_S3_ENDPOINT=https://s3.us-west-004.backblazeb2.com
+AGENCY_S3_REGION=us-west-004
+AGENCY_S3_BUCKET=
+AGENCY_S3_ACCESS_KEY_ID=
+AGENCY_S3_SECRET_ACCESS_KEY=
+# Optional public/CDN base URL. Leave empty to serve through the API.
+AGENCY_S3_PUBLIC_BASE_URL=
+```
+
+All five core values must be set together. Without them, uploads are stored in
+the Agency database so local development still works. Uploaded files are limited
+to PNG, JPEG, WebP, or GIF and 2 MB.
+
 ## Local email capture
 
 Agency uses Mailpit as the local email sink. Start the Labs Mailpit runtime, or

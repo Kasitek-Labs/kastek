@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { startRegistration } from "@simplewebauthn/browser";
 import { AgencyShell } from "@/components/agency-shell";
+import { LogoUpload } from "@/components/logo-upload";
 import { useAgencyContext } from "@/lib/agency-context-provider";
 import { tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
@@ -288,31 +289,18 @@ export default function AgencySettingsScreen() {
                 />
               </div>
             </div>
-            <div>
-              <label htmlFor="agency-logo" className="text-sm font-medium">
-                Logo URL
-              </label>
-              <input
-                id="agency-logo"
-                type="url"
-                value={branding.logoUrl || ""}
-                onChange={(event) => setBranding({ ...branding, logoUrl: event.target.value })}
-                placeholder="https://example.com/logo.png"
-                className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 outline-none focus:border-ring"
-              />
-            </div>
-            <div>
-              <label htmlFor="agency-favicon" className="text-sm font-medium">
-                Favicon URL
-              </label>
-              <input
-                id="agency-favicon"
-                type="url"
-                value={branding.faviconUrl || ""}
-                onChange={(event) => setBranding({ ...branding, faviconUrl: event.target.value })}
-                className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 outline-none focus:border-ring"
-              />
-            </div>
+            <LogoUpload
+              label="Logo"
+              value={branding.logoUrl}
+              onChange={(url) => setBranding({ ...branding, logoUrl: url })}
+              uploadUrl="/api/agency/branding/logo"
+            />
+            <LogoUpload
+              label="Favicon"
+              value={branding.faviconUrl}
+              onChange={(url) => setBranding({ ...branding, faviconUrl: url })}
+              uploadUrl="/api/agency/branding/favicon"
+            />
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="agency-support" className="text-sm font-medium">

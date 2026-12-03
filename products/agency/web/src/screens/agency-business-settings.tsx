@@ -1,6 +1,7 @@
 "use client";
 
 import { AgencyShell } from "@/components/agency-shell";
+import { LogoUpload } from "@/components/logo-upload";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "@/lib/link";
 import { tenantFetch } from "@/lib/api";
@@ -150,19 +151,12 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
                 />
               </div>
             </div>
-            <div>
-              <label htmlFor="business-logo" className="text-sm font-medium">
-                Logo URL <span className="font-normal text-muted-foreground">(optional)</span>
-              </label>
-              <input
-                id="business-logo"
-                type="url"
-                value={logoUrl}
-                onChange={(event) => setLogoUrl(event.target.value)}
-                placeholder="https://example.com/logo.png"
-                className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 outline-none focus:border-ring"
-              />
-            </div>
+            <LogoUpload
+              label="Logo"
+              value={logoUrl || null}
+              onChange={(url) => setLogoUrl(url ?? "")}
+              uploadUrl={`/api/agency/businesses/${encodeURIComponent(businessId)}/branding/logo`}
+            />
             {saved ? (
               <p role="status" className="text-sm text-primary">
                 Branding saved.

@@ -22,6 +22,12 @@ export interface TenantConfig {
   agency_max_businesses: number;
   agency_base_domain: string | null;
   proxy_secret: string | null;
+  s3_endpoint: string | null;
+  s3_region: string | null;
+  s3_bucket: string | null;
+  s3_access_key_id: string | null;
+  s3_secret_access_key: string | null;
+  s3_public_base_url: string | null;
   webauthn_rp_name: string;
   invite_ttl_hours: number;
   admin_secret: string | null;
@@ -66,6 +72,14 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   throw Error('Tenant, client, and agency session cookies must use different names');
  const agency_base_domain=optional('TENANT_AGENCY_BASE_DOMAIN')?.replace(/^\.+|\.+$/g,'').toLowerCase() || null;
  const proxy_secret=optional('TENANT_PROXY_SECRET');
+ const s3_endpoint=optional('AGENCY_S3_ENDPOINT')?.replace(/\/+$/,'') ?? null;
+ const s3_region=optional('AGENCY_S3_REGION') ?? null;
+ const s3_bucket=optional('AGENCY_S3_BUCKET') ?? null;
+ const s3_access_key_id=optional('AGENCY_S3_ACCESS_KEY_ID') ?? null;
+ const s3_secret_access_key=optional('AGENCY_S3_SECRET_ACCESS_KEY') ?? null;
+ const s3_public_base_url=optional('AGENCY_S3_PUBLIC_BASE_URL')?.replace(/\/+$/,'') ?? null;
+ const s3_values=[s3_endpoint,s3_region,s3_bucket,s3_access_key_id,s3_secret_access_key];
+ if(s3_values.some(Boolean)&&!s3_values.every(Boolean))throw Error('AGENCY_S3_ENDPOINT, AGENCY_S3_REGION, AGENCY_S3_BUCKET, AGENCY_S3_ACCESS_KEY_ID and AGENCY_S3_SECRET_ACCESS_KEY must be set together');
  if(environment.toLowerCase()==='production'){
   if(!proxy_secret||proxy_secret.length<24)throw Error('TENANT_PROXY_SECRET must be set to at least 24 characters in production');
   if(!agency_base_domain)throw Error('TENANT_AGENCY_BASE_DOMAIN must be set in production');
@@ -91,6 +105,7 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   agency_session_absolute_days:n('TENANT_AGENCY_SESSION_ABSOLUTE_DAYS',30),
   agency_max_businesses:n('TENANT_AGENCY_MAX_BUSINESSES',10),
   agency_base_domain,proxy_secret,
+  s3_endpoint,s3_region,s3_bucket,s3_access_key_id,s3_secret_access_key,s3_public_base_url,
   webauthn_rp_name:str('TENANT_WEBAUTHN_RP_NAME','KasiTek Agency'),
   invite_ttl_hours:n('TENANT_INVITE_TTL_HOURS',168),
   admin_secret:optional('TENANT_ADMIN_SECRET'),resend_api_key:optional('TENANT_RESEND_API_KEY') ?? optional('AUTH_RESEND_KEY'),

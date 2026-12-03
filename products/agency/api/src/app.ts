@@ -1,6 +1,7 @@
 import { adminRawBodies, verifiedAdminActors } from "./admin-authority.js";
 import Fastify, {LogController,type FastifyInstance} from 'fastify';
 import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import {Readable} from 'node:stream';
 import cors from '@fastify/cors';
 import { environmentAllowsLoopbackOrigins, isLoopbackOrigin } from '@kasitek-labs/server-support/config';
@@ -78,6 +79,7 @@ export async function buildApp(context:TenantContext,registrars:RouteRegistrar[]
  app.setNotFoundHandler((_request,reply)=>reply.code(404).send());
  app.addHook('onRequest',async(request,reply)=>{if(request.is404)return reply.code(404).send();});
  await app.register(cookie);
+ await app.register(multipart,{limits:{fileSize:2*1024*1024,files:1}});
  const config=context.config;
  await app.register(cors,{origin:(origin,done)=>done(null,!!origin&&(config.allowed_origins.includes(origin)||
   (environmentAllowsLoopbackOrigins(config.environment)&&isLoopbackOrigin(origin))||
