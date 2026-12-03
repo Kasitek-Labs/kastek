@@ -1,62 +1,106 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { useAgencyContext } from "@/lib/agency-context-provider";
 import { tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
 import Link from "@/lib/link";
 
+type Status = "verifying" | "success" | "error";
+
+const signInRequests = new Map<string, Promise<unknown>>();
+
+function signIn(token: string) {
+  let request = signInRequests.get(token);
+  if (!request) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    request = tenantFetch("/api/agency/auth/magic-link/verify", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+      signal: controller.signal,
+    }).finally(() => window.clearTimeout(timeout));
+    signInRequests.set(token, request);
+  }
+  return request;
+}
+
 export default function AgencyMagicLinkScreen() {
   const router = useRouter();
   const [params] = useSearchParams();
   const { displayName, logoUrl, refresh } = useAgencyContext();
+  const [status, setStatus] = useState<Status>("verifying");
   const [error, setError] = useState("");
-  const started = useRef(false);
   const token = params.get("token");
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
     if (!token) {
+      setStatus("error");
       setError("This sign-in link is missing a token.");
       return;
     }
     let active = true;
-    void tenantFetch("/api/agency/auth/magic-link/verify", {
-      method: "POST",
-      body: JSON.stringify({ token }),
-    })
+    void signIn(token)
       .then(async () => {
         if (!active) return;
+        setStatus("success");
         await refresh();
-        router.replace("/app/businesses");
+        window.setTimeout(() => router.replace("/app/businesses"), 700);
       })
-      .catch(() => {
-        if (active) setError("This sign-in link is invalid, expired, or already used.");
+      .catch((reason) => {
+        if (!active) return;
+        setStatus("error");
+        setError(
+          reason instanceof Error && reason.name === "AbortError"
+            ? "Sign-in took too long. Check your connection and open the link again."
+            : "This sign-in link is invalid, expired, or already used.",
+        );
       });
     return () => {
       active = false;
     };
-  }, [router, token]);
+  }, [refresh, router, token]);
 
   return (
     <AuthShell brandName={displayName} logoUrl={logoUrl}>
-      <p className="auth-kicker">Sign in</p>
-      <h1 className="auth-card-title mt-3">
-        {error ? "Link unavailable." : "Signing you in."}
-      </h1>
-      {error ? (
+      {status === "verifying" ? (
         <>
+          <h1 className="auth-card-title">Signing you in.</h1>
+          <p className="auth-card-description">This only takes a moment.</p>
+          <div className="mt-7 flex items-center gap-3 rounded-md border border-border bg-secondary/30 px-4 py-3 text-sm">
+            <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+            Checking your link…
+          </div>
+        </>
+      ) : null}
+
+      {status === "success" ? (
+        <>
+          <h1 className="auth-card-title">Signed in.</h1>
+          <p className="auth-card-description">Taking you to your agency.</p>
+          <div className="mt-7 flex items-center gap-3 rounded-md border border-border bg-secondary/30 px-4 py-3 text-sm">
+            <CheckCircle2 size={18} className="text-primary" aria-hidden="true" />
+            You are signed in.
+            <Loader2 size={16} className="ml-auto animate-spin" aria-hidden="true" />
+          </div>
+        </>
+      ) : null}
+
+      {status === "error" ? (
+        <>
+          <h1 className="auth-card-title">Link unavailable.</h1>
           <p className="auth-card-description">{error}</p>
           <Link className="auth-primary mt-7" href="/login">
             Back to sign in
           </Link>
+          <p className="auth-secondary">
+            Request a new sign-in link from the sign-in page.
+          </p>
         </>
-      ) : (
-        <p className="auth-card-description">One moment.</p>
-      )}
+      ) : null}
     </AuthShell>
   );
 }
