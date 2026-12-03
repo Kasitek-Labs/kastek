@@ -27,6 +27,7 @@ export interface TenantConfig {
   admin_secret: string | null;
   resend_api_key: string | null;
   resend_from_email: string;
+  resend_base_url: string;
   shared_email_domain: string;
   analytics_reporting_url: string;
   analytics_reporting_private_key: string | null;
@@ -94,6 +95,7 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   invite_ttl_hours:n('TENANT_INVITE_TTL_HOURS',168),
   admin_secret:optional('TENANT_ADMIN_SECRET'),resend_api_key:optional('TENANT_RESEND_API_KEY') ?? optional('AUTH_RESEND_KEY'),
   resend_from_email:env.TENANT_RESEND_FROM_EMAIL ?? env.RESEND_FROM_EMAIL ?? 'KasiTek <onboarding@resend.dev>',
+  resend_base_url:str('TENANT_RESEND_BASE_URL','https://api.resend.com').replace(/\/+$/,''),
   shared_email_domain:str('TENANT_SHARED_EMAIL_DOMAIN','send.kasitek.co.za').replace(/^\.+|\.+$/g,'').toLowerCase(),
   analytics_reporting_url:str('ANALYTICS_REPORTING_URL','http://127.0.0.1:4300'),
   analytics_reporting_private_key:optional('ANALYTICS_REPORTING_PRIVATE_KEY'),analytics_reporting_key_id:optional('ANALYTICS_REPORTING_KEY_ID'),

@@ -91,7 +91,7 @@ async function providerFetch(
     throw bad('Resend is not configured for this environment');
   try {
     return await (options.fetch ?? fetch)(
-      (options.baseUrl ?? 'https://api.resend.com') + path,
+      (options.baseUrl ?? context.config.resend_base_url) + path,
       {
         method,
         headers: {

@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "start": "node dist/bootstrap.js",
-    "dev": "tsx watch src/bootstrap.ts"
+    "dev": "tsx watch src/bootstrap.ts",
+    "mail:local": "node scripts/local-mail.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^10.0.1",

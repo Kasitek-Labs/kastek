@@ -110,6 +110,30 @@ Real inbox delivery needs a configured production email service. Agency owners
 can manage branding, domains, passkeys, sessions, staff and clients from the
 Agency workspace. Business portals remain branded per business.
 
+## Local email capture
+
+Agency sends through the Resend HTTP contract. For local end-to-end testing, run
+the capture inbox in one terminal:
+
+```sh
+pnpm --dir products/agency/api mail:local
+```
+
+Then set these in the ignored API `.env`:
+
+```dotenv
+TENANT_RESEND_API_KEY=local-dev
+TENANT_RESEND_BASE_URL=http://127.0.0.1:8026
+TENANT_RESEND_FROM_EMAIL=Agency Local <agency@local.test>
+```
+
+Open `http://127.0.0.1:8026` to read signup verification and member invitation
+messages. The capture server implements the same `POST /emails` contract as
+Resend, so the API's real mail adapter is exercised. Without the capture server
+the API still returns development verification and invite URLs in the response.
+
+## Business creation
+
 Business creation saves an automatically generated portal slug, the selected
 IANA reporting time zone, initial brand color, owner membership, and default
 workspace limits in one transaction. Repeated submits reuse an idempotency key.
