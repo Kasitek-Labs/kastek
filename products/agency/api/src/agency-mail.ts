@@ -40,7 +40,7 @@ export async function sendAgencyVerificationEmail(
   },
   options: MailTransport = {},
 ): Promise<boolean> {
-  if (!context.config.resend_api_key) return false;
+  if (!context.config.resend_api_key && !context.config.local_mailpit_url) return false;
   const name = escapeHtml(input.agencyName);
   const url = escapeHtml(input.url);
   const text = `Verify your email to finish setting up ${input.agencyName}.
@@ -76,7 +76,7 @@ export async function sendAgencyMagicLinkEmail(
   },
   options: MailTransport = {},
 ): Promise<boolean> {
-  if (!context.config.resend_api_key) return false;
+  if (!context.config.resend_api_key && !context.config.local_mailpit_url) return false;
   const name = escapeHtml(input.agencyName);
   const url = escapeHtml(input.url);
   const text = `Sign in to ${input.agencyName}.
@@ -114,7 +114,7 @@ export async function sendAgencyInviteEmail(
   },
   options: MailTransport = {},
 ): Promise<boolean> {
-  if (!context.config.resend_api_key) return false;
+  if (!context.config.resend_api_key && !context.config.local_mailpit_url) return false;
   const name = escapeHtml(input.agencyName);
   const inviter = input.inviterName
     ? `${escapeHtml(input.inviterName)} invited you`

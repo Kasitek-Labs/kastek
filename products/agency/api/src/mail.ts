@@ -91,7 +91,7 @@ async function providerFetch(
     throw bad('Resend is not configured for this environment');
   try {
     return await (options.fetch ?? fetch)(
-      (options.baseUrl ?? context.config.resend_base_url) + path,
+      (options.baseUrl ?? 'https://api.resend.com') + path,
       {
         method,
         headers: {
@@ -373,6 +373,34 @@ export async function sendEmail(
   html: string,
   options: MailTransport = {},
 ): Promise<void> {
+  const sink = context.config.local_mailpit_url;
+  if (context.config.environment.toLowerCase() !== 'production' && sink) {
+    let sinkUrl: URL;
+    try {
+      sinkUrl = new URL(sink);
+    } catch {
+      throw internal('Invalid local mail sink URL');
+    }
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(sinkUrl.hostname))
+      throw internal('Local mail sink must use loopback');
+    const response = await (options.fetch ?? fetch)(
+      `${sink.replace(/\/$/, '')}/api/v1/send`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          From: { Email: sender.from_email, Name: sender.sender_name },
+          To: to.map((email) => ({ Email: email })),
+          Subject: subject,
+          Text: text,
+          HTML: html,
+        }),
+      },
+    );
+    if (![200, 201].includes(response.status))
+      throw internal('Local email delivery failed');
+    return;
+  }
   const response = await providerFetch(
     context,
     'POST',
@@ -403,7 +431,7 @@ export async function sendClientInviteEmail(
   expires_at: Date,
   options: MailTransport = {},
 ): Promise<boolean> {
-  if (!context.config.resend_api_key) return false;
+  if (!context.config.resend_api_key && !context.config.local_mailpit_url) return false;
   const expires_label =
       expires_at.toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
     portal_line = portal_url ? `Portal link: ${portal_url}\n` : '',
@@ -452,7 +480,7 @@ export async function sendTenantAdminInviteEmail(
   expires_at: Date,
   options: MailTransport = {},
 ): Promise<boolean> {
-  if (!context.config.resend_api_key) return false;
+  if (!context.config.resend_api_key && !context.config.local_mailpit_url) return false;
   const expires_label =
       expires_at.toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
     portal_line = portal_url ? `Portal link: ${portal_url}\n` : '',

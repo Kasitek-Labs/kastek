@@ -112,25 +112,17 @@ Agency workspace. Business portals remain branded per business.
 
 ## Local email capture
 
-Agency sends through the Resend HTTP contract. For local end-to-end testing, run
-the capture inbox in one terminal:
-
-```sh
-pnpm --dir products/agency/api mail:local
-```
-
-Then set these in the ignored API `.env`:
+Agency uses Mailpit as the local email sink. Start the Labs Mailpit runtime, or
+run the Mailpit binary directly, then set:
 
 ```dotenv
-TENANT_RESEND_API_KEY=local-dev
-TENANT_RESEND_BASE_URL=http://127.0.0.1:8026
+LOCAL_MAILPIT_URL=http://127.0.0.1:8025
 TENANT_RESEND_FROM_EMAIL=Agency Local <agency@local.test>
 ```
 
-Open `http://127.0.0.1:8026` to read signup verification and member invitation
-messages. The capture server implements the same `POST /emails` contract as
-Resend, so the API's real mail adapter is exercised. Without the capture server
-the API still returns development verification and invite URLs in the response.
+In non-production, `sendEmail` posts to Mailpit's `/api/v1/send` API instead of
+Resend. Open `http://127.0.0.1:8025` to read signup verification and member
+invitation messages. Production still uses the Resend HTTP API.
 
 ## Business creation
 
