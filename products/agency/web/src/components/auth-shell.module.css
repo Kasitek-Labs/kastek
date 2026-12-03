@@ -54,7 +54,8 @@
 .page :global(.auth-label) { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--auth-ink); }
 .page :global(.auth-error) { color: #a83c34; font-size: 13px; line-height: 1.5; }
 .page :global(.auth-note) { border-left: 3px solid var(--auth-accent); padding: 8px 14px; color: var(--auth-muted); font-size: 13px; line-height: 1.55; }
-.page :global(a:focus-visible), .page :global(button:focus-visible), .page :global(input:focus-visible) { outline: 3px solid #171a22; outline-offset: 3px; }
+.page :global(a:focus-visible), .page :global(button:focus-visible) { outline: 2px solid #171a22; outline-offset: 2px; }
+.page :global(input:focus-visible), .page :global(select:focus-visible), .page :global(textarea:focus-visible) { outline: none; border-color: var(--auth-accent); box-shadow: 0 0 0 3px #171a2214; }
 @media (max-width: 640px) {
   .shell { width: calc(100% - 32px); }
   .topbar { padding: 20px 0; }
