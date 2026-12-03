@@ -34,7 +34,7 @@ export default function ClientConversationsScreen() {
       <ClientLayout>
         <div className="space-y-6">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Client Conversations</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">Customer Conversations</h1>
             <p className="mt-2 text-muted-foreground">
               Only conversations associated with this client account are listed here.
             </p>
@@ -43,7 +43,7 @@ export default function ClientConversationsScreen() {
           <Card>
             <CardHeader>
               <CardTitle>Conversation Log</CardTitle>
-              <CardDescription>Search and review client-scoped conversations.</CardDescription>
+              <CardDescription>Search and review customer conversations.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="relative max-w-md">

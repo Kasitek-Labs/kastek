@@ -75,7 +75,7 @@ export default function ClientConversationDetailScreen({
           <Card>
             <CardHeader>
               <CardTitle>Messages</CardTitle>
-              <CardDescription>Client-scoped conversation history.</CardDescription>
+              <CardDescription>Conversation history.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {loadingMessages ? (

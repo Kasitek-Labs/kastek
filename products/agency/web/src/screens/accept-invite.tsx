@@ -129,7 +129,7 @@ export default function AcceptInviteScreen() {
         <div className="flex justify-center">
           <TenantBrandMark />
         </div>
-        <p className="auth-kicker mt-5">Client invitation</p>
+        <p className="auth-kicker mt-5">Customer invitation</p>
         <h1 className="auth-card-title mt-2">{brandName}</h1>
         <p className="auth-card-description">
           {workspaceDisplayName && tenantClientName
@@ -151,7 +151,7 @@ export default function AcceptInviteScreen() {
           </div>
         ) : success ? (
           <div className="rounded-lg border border-[#171a221f] bg-[#f8f6ef] px-4 py-5 text-center text-sm text-[#171a22]">
-            Account activated. Redirecting to your client portal.
+            Account activated. Redirecting to your customer portal.
           </div>
         ) : (
           <Form {...form}>
@@ -205,7 +205,7 @@ export default function AcceptInviteScreen() {
                 <p className="auth-error">{form.formState.errors.root.message}</p>
               ) : null}
               <button type="submit" className="auth-primary" disabled={form.formState.isSubmitting}>
-                {form.formState.isSubmitting ? "Activating..." : "Activate client access"}
+                {form.formState.isSubmitting ? "Activating..." : "Activate customer access"}
                 <ArrowRight size={17} aria-hidden="true" />
               </button>
             </form>
@@ -215,8 +215,8 @@ export default function AcceptInviteScreen() {
 
       <p className="auth-security">
         <ShieldCheck size={15} aria-hidden="true" />
-        Your access is scoped to this client workspace. Your password is stored
-        securely and never shared with other clients.
+        Your access is scoped to this workspace. Your password is stored
+        securely and never shared.
       </p>
     </AuthShell>
   );

@@ -24,7 +24,7 @@ export default function AgencyLandingScreen() {
       </nav>
       <main>
         <section className="marketing-hero">
-          <p className="marketing-kicker">Your business. Your brand.</p>
+          <p className="marketing-kicker">Your agency. Your brand.</p>
           <h1>
             Make room for
             <br />
@@ -36,7 +36,7 @@ export default function AgencyLandingScreen() {
           </p>
           <div className="marketing-actions">
             <Link href="/register" className="marketing-cta">
-              Create your business
+              Create your agency
               <ArrowRight size={18} />
             </Link>
             <a href="#possibilities" className="marketing-secondary">
@@ -52,7 +52,7 @@ export default function AgencyLandingScreen() {
           <div className="marketing-section-head">
             <p className="marketing-kicker">A workspace that belongs to you</p>
             <h2>
-              From your first business
+              From your first client
               <br />
               to the team behind it.
             </h2>
@@ -60,26 +60,26 @@ export default function AgencyLandingScreen() {
           <div className="marketing-cards">
             <article>
               <Building2 />
-              <h3>Your businesses</h3>
+              <h3>Your clients</h3>
               <p>
-                Create and manage separate businesses from one agency account.
-                Keep each business's workspace and data separate.
+                Create and manage separate client workspaces from one agency account.
+                Keep each client's workspace and data separate.
               </p>
             </article>
             <article>
               <Palette />
               <h3>Your identity</h3>
               <p>
-                Choose your business name, logo and colours. Give clients a
-                portal that reflects your brand.
+                Choose the client's name, logo and colours. Give their customers a
+                portal that reflects their brand.
               </p>
             </article>
             <article>
               <Users />
               <h3>Your people</h3>
               <p>
-                Invite teammates with the right access. Add clients and give
-                them their own workspace.
+                Invite teammates with the right access. Add clients and give each
+                one their own workspace.
               </p>
             </article>
           </div>
@@ -95,8 +95,8 @@ export default function AgencyLandingScreen() {
             Make it yours.
           </h2>
           <p className="marketing-product-intro">
-            Create your business, shape its branding and manage your team and
-            clients. You can return to each business whenever you need.
+            Create a client, shape its branding and manage your team and its
+            customers. You can return to each client whenever you need.
           </p>
           <figure className="marketing-preview">
             <img
@@ -105,10 +105,10 @@ export default function AgencyLandingScreen() {
               height={800}
               loading="lazy"
               decoding="async"
-              alt="Agency business settings showing the business setup checklist and branding controls."
+              alt="Agency client settings showing the client setup checklist and branding controls."
             />
             <figcaption>
-              Local development screenshot of Agency business setup and
+              Local development screenshot of Agency client setup and
               branding.
             </figcaption>
           </figure>

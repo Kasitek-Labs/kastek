@@ -87,7 +87,7 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
   if (loading || !business)
     return (
       <main className="grid min-h-[calc(100dvh-4rem)] place-items-center bg-background text-muted-foreground">
-        Loading business…
+        Loading client…
       </main>
     );
 
@@ -96,11 +96,11 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
       <main className="min-h-[calc(100dvh-4rem)] bg-background px-4 py-8 text-foreground sm:px-7">
         <div className="mx-auto max-w-3xl">
           <Link href="/app/businesses" className="text-sm text-muted-foreground hover:text-foreground">
-            Businesses
+            Clients
           </Link>
           <h1 className="mt-4 text-3xl font-semibold tracking-tight">{business.displayName}</h1>
           <p className="mt-2 text-muted-foreground">
-            Business settings and client-facing branding.
+            Client settings and customer-facing branding.
           </p>
           <div className="mt-4 flex flex-wrap gap-3 text-sm">
             <Link
@@ -113,7 +113,7 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
           <form onSubmit={save} className="mt-8 grid gap-6 rounded-lg border border-border bg-card p-6">
             <div>
               <label htmlFor="business-display-name" className="text-sm font-medium">
-                Business name
+                Client name
               </label>
               <input
                 id="business-display-name"

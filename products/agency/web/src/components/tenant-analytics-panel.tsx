@@ -41,7 +41,7 @@ export function TenantAnalyticsPanel({ audience, includeDescendants = false }: {
     <Card>
       <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle>{audience === "client" ? "Client analytics" : "Workspace analytics"}</CardTitle>
+          <CardTitle>{audience === "client" ? "Customer analytics" : "Workspace analytics"}</CardTitle>
           <CardDescription>{audience === "client" ? "Metrics for this client only." : includeDescendants ? "Workspace metrics including permitted client scopes." : "Workspace metrics."}</CardDescription>
         </div>
         <Button type="button" variant="outline" size="sm" className="gap-1.5" disabled={loading || refreshing} onClick={() => void load(true)}><RefreshCw className={refreshing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />Refresh</Button>

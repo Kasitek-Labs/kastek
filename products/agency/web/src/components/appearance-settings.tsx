@@ -13,7 +13,7 @@ export function AppearanceSettings() {
     <section className="rounded-lg border border-border bg-card p-6">
       <h2 className="text-base font-semibold">Appearance</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Make this workspace comfortable for you. Business branding is managed
+        Make the interface comfortable for you. Branding is managed
         separately.
       </p>
       <fieldset className="mt-6">

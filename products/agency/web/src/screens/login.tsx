@@ -207,7 +207,7 @@ export default function Login() {
               <div className="rounded-lg border border-[#171a221f] bg-[#f8f6ef] px-4 py-3 text-sm">
                 <div className="font-medium text-[#171a22]">{email}</div>
                 <div className="text-[#626874]">
-                  {audience === "client" ? "Client portal access" : "Team access"}
+                  {audience === "client" ? "Customer portal access" : "Team access"}
                 </div>
               </div>
               <FormField
@@ -272,7 +272,7 @@ export default function Login() {
                   ? "Checking account..."
                   : available === "tenant"
                     ? "Team account"
-                    : "Client account"}
+                    : "Customer account"}
               </button>
             ))}
             <button

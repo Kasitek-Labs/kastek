@@ -78,7 +78,7 @@ export default function Nurturing() {
           <div className="flex justify-between items-end">
             <div>
               <h1 className="text-3xl font-bold tracking-tight">Lead Nurturing</h1>
-              <p className="text-muted-foreground mt-1">Automated sequences to convert leads into clients.</p>
+              <p className="text-muted-foreground mt-1">Automated sequences to convert leads into customers.</p>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>

@@ -98,7 +98,7 @@ export default function ClientHomeScreen() {
           <Card>
             <CardHeader>
               <CardTitle>Quick Access</CardTitle>
-              <CardDescription>Jump into the available client-facing areas.</CardDescription>
+              <CardDescription>Jump into the available customer areas.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-2">
               <Link
@@ -125,7 +125,7 @@ export default function ClientHomeScreen() {
           <Card>
             <CardHeader>
               <CardTitle>Recent Conversations</CardTitle>
-              <CardDescription>Latest client-scoped communication activity.</CardDescription>
+              <CardDescription>Latest customer activity.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {loadingConversations ? (

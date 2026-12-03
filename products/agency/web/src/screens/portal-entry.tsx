@@ -121,7 +121,7 @@ export default function PortalEntryPage({ slug }: { slug: string }) {
       </main>
       <footer>
         <span>{name}</span>
-        <span>Client workspace</span>
+        <span>Customer portal</span>
       </footer>
     </div>
   );

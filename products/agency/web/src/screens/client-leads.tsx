@@ -93,7 +93,7 @@ export default function ClientLeadsScreen() {
           <Card>
             <CardHeader>
               <CardTitle>Lead Register</CardTitle>
-              <CardDescription>Only leads assigned to your client account are visible here.</CardDescription>
+              <CardDescription>Only leads assigned to your account are visible here.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="relative max-w-md">

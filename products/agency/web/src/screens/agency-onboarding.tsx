@@ -86,14 +86,14 @@ export default function AgencyOnboardingScreen() {
       <main className="min-h-[calc(100dvh-4rem)] bg-background px-4 py-8 text-foreground sm:px-7">
         <div className="mx-auto max-w-2xl">
           <p className="text-sm text-muted-foreground">{displayName}</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">Create a business</h1>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight">Create a client</h1>
           <p className="mt-2 text-muted-foreground">
             Add a client workspace. You can change its branding later.
           </p>
           <form onSubmit={onSubmit} className="mt-8 space-y-5 rounded-lg border border-border bg-card p-6">
             <div>
               <label htmlFor="business-name" className="text-sm font-medium">
-                Business name
+                Client name
               </label>
               <input
                 id="business-name"
@@ -145,7 +145,7 @@ export default function AgencyOnboardingScreen() {
               disabled={saving || name.trim().length < 2}
               className="rounded-md bg-primary px-5 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {saving ? "Creating…" : "Create business"}
+              {saving ? "Creating…" : "Create client"}
             </button>
           </form>
         </div>

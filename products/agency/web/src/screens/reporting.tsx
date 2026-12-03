@@ -23,7 +23,7 @@ import { useAuth } from "@/lib/auth";
 
 const createDashboardSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  clientName: z.string().min(1, "Client name is required"),
+  clientName: z.string().min(1, "Customer name is required"),
   brandColor: z.string().regex(/^#([0-9A-F]{3}){1,2}$/i, "Must be a valid hex color code"),
   isPublic: z.boolean().default(false),
   logoUrl: z.string().url().optional().or(z.literal("")),
@@ -77,8 +77,8 @@ export default function Reporting() {
           <TenantAnalyticsPanel audience="workspace" includeDescendants={user?.roles.some((role) => ["owner", "admin", "account_manager"].includes(role))} />
           <div className="flex justify-between items-end">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Client Reporting</h1>
-              <p className="text-muted-foreground mt-1">Manage branded performance dashboards for your clients.</p>
+              <h1 className="text-3xl font-bold tracking-tight">Customer Reporting</h1>
+              <p className="text-muted-foreground mt-1">Manage branded performance dashboards for your customers.</p>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>
@@ -89,7 +89,7 @@ export default function Reporting() {
               </DialogTrigger>
               <DialogContent className="sm:max-w-[425px]">
                 <DialogHeader>
-                  <DialogTitle>Create Client Dashboard</DialogTitle>
+                  <DialogTitle>Create Customer Dashboard</DialogTitle>
                   <DialogDescription>
                     Configure a new branded dashboard.
                   </DialogDescription>
@@ -101,7 +101,7 @@ export default function Reporting() {
                       name="clientName"
                       render={({ field }) => (
                          <FormItem>
-                          <FormLabel>Client Name</FormLabel>
+                          <FormLabel>Customer Name</FormLabel>
                           <FormControl>
                             <Input placeholder="Northstar Agency" {...field} />
                           </FormControl>

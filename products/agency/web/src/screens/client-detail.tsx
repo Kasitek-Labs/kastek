@@ -136,7 +136,7 @@ export default function ClientDetailScreen({
           <div className="space-y-2">
             <Link href="/clients" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
               <ArrowLeft className="h-4 w-4" />
-              Back to Clients
+              Back to Customers
             </Link>
             {isLoadingClients ? (
               <Skeleton className="h-10 w-72 rounded-xl" />
@@ -150,13 +150,13 @@ export default function ClientDetailScreen({
                   {selectedClient.status === "active" && hasAnyTenantRole(user?.roles, AGENT_ROLES) ? <Button asChild variant="outline" size="sm"><Link href={`/clients/${clientId}/agent`}>Assistant</Link></Button> : null}
                 </div>
                 <p className="text-muted-foreground">
-                  Client account details and users for <span className="font-mono">{selectedClient.slug}</span>.
+                  Customer details and users for <span className="font-mono">{selectedClient.slug}</span>.
                 </p>
               </div>
             ) : (
               <div className="space-y-2">
-                <h1 className="text-3xl font-bold tracking-tight">Client not found</h1>
-                <p className="text-muted-foreground">The client account could not be resolved in this portal.</p>
+                <h1 className="text-3xl font-bold tracking-tight">Customer not found</h1>
+                <p className="text-muted-foreground">The customer could not be resolved in this portal.</p>
               </div>
             )}
           </div>
@@ -171,7 +171,7 @@ export default function ClientDetailScreen({
                     </CardTitle>
                     <CardDescription>
                       {latestInviteEmailSent
-                        ? `We sent a verification link to ${latestInviteEmail}. They should open it to finish setting up client access.`
+                        ? `We sent a verification link to ${latestInviteEmail}. They should open it to finish setting up customer access.`
                         : `The verification link for ${latestInviteEmail} is ready in this session.`}
                     </CardDescription>
                   </CardHeader>
@@ -242,8 +242,8 @@ export default function ClientDetailScreen({
               <div className="grid gap-8 xl:grid-cols-[0.95fr,1.05fr]">
                 <Card>
                   <CardHeader>
-                    <CardTitle>Client Details</CardTitle>
-                    <CardDescription>Quick facts for this client account.</CardDescription>
+                    <CardTitle>Customer Details</CardTitle>
+                    <CardDescription>Quick facts for this customer.</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4 text-sm">
                     <div className="flex items-start gap-3 rounded-xl border border-border bg-background/60 p-4">
@@ -284,7 +284,7 @@ export default function ClientDetailScreen({
                     <div>
                       <CardTitle>Users</CardTitle>
                       <CardDescription>
-                        Accounts invited into {selectedClient.name}.
+                        Users invited into {selectedClient.name}.
                       </CardDescription>
                     </div>
                     <Dialog open={isInviteDialogOpen} onOpenChange={setIsInviteDialogOpen}>
@@ -296,7 +296,7 @@ export default function ClientDetailScreen({
                       </DialogTrigger>
                       <DialogContent>
                         <DialogHeader>
-                          <DialogTitle>Invite Client User</DialogTitle>
+                          <DialogTitle>Invite Customer User</DialogTitle>
                           <DialogDescription>
                             Invite a new user into {selectedClient.name}.
                           </DialogDescription>
@@ -310,7 +310,7 @@ export default function ClientDetailScreen({
                                 <FormItem>
                                   <FormLabel>Email</FormLabel>
                                   <FormControl>
-                                    <Input placeholder="owner@client.com" {...field} />
+                                    <Input placeholder="owner@example.com" {...field} />
                                   </FormControl>
                                   <FormMessage />
                                 </FormItem>

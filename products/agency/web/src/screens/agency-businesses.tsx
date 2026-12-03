@@ -54,7 +54,7 @@ export default function AgencyBusinessesScreen() {
   if (loading)
     return (
       <main className="grid min-h-[calc(100dvh-4rem)] place-items-center bg-background text-muted-foreground">
-        Loading your businesses…
+        Loading your clients…
       </main>
     );
 
@@ -67,7 +67,7 @@ export default function AgencyBusinessesScreen() {
               <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
                 {displayName}
               </Link>
-              <h1 className="mt-4 text-3xl font-semibold tracking-tight">Your businesses</h1>
+              <h1 className="mt-4 text-3xl font-semibold tracking-tight">Your clients</h1>
               <p className="mt-2 text-muted-foreground">Signed in as {email}</p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -75,7 +75,7 @@ export default function AgencyBusinessesScreen() {
                 href="/onboarding"
                 className="rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
               >
-                Create business
+                Create client
               </Link>
               <Link
                 href="/app/settings"
@@ -101,7 +101,7 @@ export default function AgencyBusinessesScreen() {
                   <div>
                     <h2 className="text-xl font-semibold">{business.displayName}</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Local portal: /portal/{business.slug}
+                      Client portal: /portal/{business.slug}
                     </p>
                   </div>
                   <span className="rounded-md bg-primary/10 px-3 py-1 text-xs font-medium capitalize text-primary">
@@ -122,7 +122,7 @@ export default function AgencyBusinessesScreen() {
                     href={`/app/businesses/${encodeURIComponent(business.id)}`}
                     className="rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
                   >
-                    Manage business
+                    Manage client
                   </Link>
                   <button
                     type="button"

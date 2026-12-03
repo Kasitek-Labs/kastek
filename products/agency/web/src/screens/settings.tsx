@@ -941,7 +941,7 @@ export default function SettingsScreen() {
                     Test Delivery
                   </CardTitle>
                   <CardDescription>
-                    Send a live email using the active sender configuration before rolling it into client flows.
+                    Send a live email using the active sender configuration before rolling it into customer flows.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
@@ -982,7 +982,7 @@ export default function SettingsScreen() {
                   </form>
 
                   <div className="rounded-xl border border-border bg-background/60 p-4 text-sm text-muted-foreground">
-                    Client invites already use this sender configuration. Once the domain is verified and selected, invite mails switch over automatically.
+                    Customer invites already use this sender configuration. Once the domain is verified and selected, invite mails switch over automatically.
                   </div>
                 </CardContent>
               </Card>

@@ -29,7 +29,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CLIENT_ADMIN_ROLES } from "@/lib/tenant-access";
 
 const createClientSchema = z.object({
-  name: z.string().min(2, "Client name is required"),
+  name: z.string().min(2, "Customer name is required"),
   admin_email: z.string().email("Valid admin email is required"),
   external_ref: z.string().optional(),
 });
@@ -85,9 +85,9 @@ export default function ClientsScreen() {
         },
         onError: (error) => {
           createClientForm.setError("root", {
-            message: error instanceof Error ? error.message : "Unable to create client",
+            message: error instanceof Error ? error.message : "Unable to create customer",
           });
-          setCreateError(error instanceof Error ? error.message : "Unable to create client");
+          setCreateError(error instanceof Error ? error.message : "Unable to create customer");
         },
       },
     );
@@ -99,9 +99,9 @@ export default function ClientsScreen() {
         <div className="space-y-8 p-8 animate-in fade-in duration-500">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Clients</h1>
+              <h1 className="text-3xl font-bold tracking-tight">Customers</h1>
               <p className="mt-1 text-muted-foreground">
-                Manage the client accounts inside this portal.
+                Manage the customers inside this portal.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -109,14 +109,14 @@ export default function ClientsScreen() {
                 <DialogTrigger asChild>
                   <Button>
                     <Plus className="mr-2 h-4 w-4" />
-                    Add Client
+                    Add Customer
                   </Button>
                 </DialogTrigger>
                 <DialogContent>
                   <DialogHeader>
-                    <DialogTitle>Create Client Account</DialogTitle>
+                    <DialogTitle>Create Customer Account</DialogTitle>
                     <DialogDescription>
-                      Add a new client account to this portal. The first admin invite is sent immediately.
+                      Add a new customer to this portal. The first admin invite is sent immediately.
                     </DialogDescription>
                   </DialogHeader>
                   <Form {...createClientForm}>
@@ -126,7 +126,7 @@ export default function ClientsScreen() {
                         name="name"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Client Name</FormLabel>
+                            <FormLabel>Customer Name</FormLabel>
                             <FormControl>
                               <Input placeholder="Harbor Dental" {...field} />
                             </FormControl>
@@ -139,7 +139,7 @@ export default function ClientsScreen() {
                         name="admin_email"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Client Admin Email</FormLabel>
+                            <FormLabel>Customer Admin Email</FormLabel>
                             <FormControl>
                               <Input placeholder="admin@harbordental.com" {...field} />
                             </FormControl>
@@ -170,8 +170,8 @@ export default function ClientsScreen() {
                         </p>
                       )}
                       <div className="flex justify-end">
-                        <Button type="submit" loading={createClient.isPending} loadingLabel="Creating client...">
-                          Create Client
+                        <Button type="submit" loading={createClient.isPending} loadingLabel="Creating customer...">
+                          Create Customer
                         </Button>
                       </div>
                     </form>
@@ -184,7 +184,7 @@ export default function ClientsScreen() {
           <div className="grid gap-4 md:grid-cols-3">
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Clients</CardTitle>
+                <CardTitle className="text-sm">Customers</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="text-3xl font-semibold">{clients?.length ?? 0}</div>
@@ -210,9 +210,9 @@ export default function ClientsScreen() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Client Directory</CardTitle>
+              <CardTitle>Customer Directory</CardTitle>
               <CardDescription>
-                Each row opens a client details page where you can manage its users and invitations.
+                Each row opens a customer details page where you can manage its users and invitations.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -226,7 +226,7 @@ export default function ClientsScreen() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Client</TableHead>
+                      <TableHead>Customer</TableHead>
                       <TableHead>Slug</TableHead>
                       <TableHead>Users</TableHead>
                       <TableHead>Status</TableHead>
@@ -270,7 +270,7 @@ export default function ClientsScreen() {
                 </Table>
               ) : (
                 <div className="rounded-xl border border-dashed border-border px-6 py-10 text-center text-muted-foreground">
-                  No clients yet. Add your first client account to get started.
+                  No customers yet. Add your first customer to get started.
                 </div>
               )}
             </CardContent>

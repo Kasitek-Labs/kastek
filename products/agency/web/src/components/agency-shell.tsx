@@ -46,7 +46,7 @@ import { TENANT_ROUTE_ACCESS, hasAnyTenantRole } from "@/lib/tenant-access";
 type Business = { id: string; slug: string; displayName: string };
 const workspaceItems = [
   ["/", "Overview", LayoutDashboard, "dashboard"],
-  ["/clients", "Clients", Building2, "clients"],
+  ["/clients", "Customers", Building2, "clients"],
   ["/leads", "Leads", Users, "leads"],
   ["/content", "Content", PenTool, "content"],
   ["/reporting", "Reporting", BarChart3, "reporting"],
@@ -110,8 +110,8 @@ export function AgencyShell({
   const client = mode === "client";
   const items = agencyMode
     ? [
-        { path: "/app/businesses", name: "Businesses", icon: Building2 },
-        { path: "/onboarding", name: "Create business", icon: Plus },
+        { path: "/app/businesses", name: "Clients", icon: Building2 },
+        { path: "/onboarding", name: "Create client", icon: Plus },
         { path: "/app/members", name: "Members", icon: Users },
         { path: "/app/settings", name: "Brand & domains", icon: Settings },
         { path: "/app/appearance", name: "Appearance", icon: Settings },
@@ -136,19 +136,19 @@ export function AgencyShell({
   if (!agencyMode && !client && agency)
     items.unshift({
       path: "/app/businesses",
-      name: "My businesses",
+      name: "My clients",
       icon: Building2,
     });
   const title =
     agencyMode && location.pathname.startsWith("/app/businesses/")
-      ? "Business settings"
+      ? "Client settings"
       : [...items]
           .reverse()
           .find((item) =>
             item.path === "/" || item.path === "/client"
               ? location.pathname === item.path
               : location.pathname.startsWith(item.path),
-          )?.name || (agencyMode ? "Business settings" : "Workspace");
+          )?.name || (agencyMode ? "Client settings" : "Workspace");
   const appLinks = buildKasitekAppLinks({
     current: "agency",
     growthUrl:
@@ -204,9 +204,9 @@ export function AgencyShell({
           {!compact && (
             <h2 className="px-2.5 pb-2 text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">
               {agencyMode
-                ? "Your businesses"
+                ? "Your clients"
                 : client
-                  ? "Client workspace"
+                  ? "Customer portal"
                   : "Workspace"}
             </h2>
           )}
@@ -312,7 +312,7 @@ export function AgencyShell({
             {businesses.length > 0 ? (
               <>
                 <label htmlFor="active-business" className="sr-only">
-                  Business
+                  Client
                 </label>
                 <select
                   id="active-business"
@@ -331,7 +331,7 @@ export function AgencyShell({
                   }}
                   className="min-w-0 max-w-40 rounded-md border border-border bg-background px-2 py-1 text-sm sm:max-w-56"
                 >
-                  {agencyMode && <option value="">All businesses</option>}
+                  {agencyMode && <option value="">All clients</option>}
                   {businesses.map((b) => (
                     <option key={b.id} value={b.slug}>
                       {b.displayName}

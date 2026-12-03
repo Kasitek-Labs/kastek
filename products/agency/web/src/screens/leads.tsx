@@ -154,7 +154,7 @@ export default function LeadsScreen() {
             <div>
               <h1 className="text-3xl font-bold tracking-tight">Lead Pipeline</h1>
               <p className="mt-1 text-muted-foreground">
-                Track tenant-wide inbound leads and keep them segmented by client account.
+                Track tenant-wide inbound leads and keep them segmented by customer account.
               </p>
             </div>
 
@@ -170,7 +170,7 @@ export default function LeadsScreen() {
                   <DialogHeader>
                     <DialogTitle>Create Lead</DialogTitle>
                     <DialogDescription>
-                      Add a new lead and assign it to the correct tenant client.
+                      Add a new lead and assign it to the correct customer.
                     </DialogDescription>
                   </DialogHeader>
 
@@ -181,11 +181,11 @@ export default function LeadsScreen() {
                         name="tenantClientId"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Client</FormLabel>
+                            <FormLabel>Customer</FormLabel>
                             <Select onValueChange={field.onChange} value={field.value}>
                               <FormControl>
                                 <SelectTrigger>
-                                  <SelectValue placeholder="Select client" />
+                                  <SelectValue placeholder="Select customer" />
                                 </SelectTrigger>
                               </FormControl>
                               <SelectContent>
@@ -415,7 +415,7 @@ export default function LeadsScreen() {
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div>
                   <CardTitle>All Leads</CardTitle>
-                  <CardDescription>Tenant-wide lead records across all client accounts.</CardDescription>
+                  <CardDescription>Tenant-wide lead records across all customer accounts.</CardDescription>
                 </div>
                 <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
                   <div className="relative w-full sm:w-72">
@@ -458,7 +458,7 @@ export default function LeadsScreen() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Lead</TableHead>
-                      <TableHead>Client</TableHead>
+                      <TableHead>Customer</TableHead>
                       <TableHead>Source</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Score</TableHead>

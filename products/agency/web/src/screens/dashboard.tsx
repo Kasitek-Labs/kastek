@@ -37,12 +37,12 @@ export default function Dashboard() {
               <>
                 <Card className="bg-card border-border/50">
                   <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Total Clients</CardTitle>
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Total Customers</CardTitle>
                     <Users className="w-4 h-4 text-muted-foreground" />
                   </CardHeader>
                   <CardContent>
                     <div className="text-3xl font-bold">{summary?.totalClients || 0}</div>
-                    <p className="text-xs text-muted-foreground mt-1">Active accounts in this tenant</p>
+                    <p className="text-xs text-muted-foreground mt-1">Active customer accounts</p>
                   </CardContent>
                 </Card>
                 <Card className="bg-card border-border/50">
