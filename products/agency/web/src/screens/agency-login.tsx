@@ -94,7 +94,6 @@ export default function AgencyLoginScreen() {
       brandName={context.agency ? displayName : "KasiTek Agency"}
       logoUrl={context.agency ? logoUrl : null}
     >
-      <p className="auth-kicker">Sign in</p>
       <h1 className="auth-card-title mt-3">Welcome back.</h1>
       <p className="auth-card-description">
         {context.agency ? `Sign in to ${displayName}.` : "Sign in to your agency."}
