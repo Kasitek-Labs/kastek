@@ -25,6 +25,8 @@ export default function AgencySignupScreen() {
   const [passwordError, setPasswordError] = useState("");
   const [confirmError, setConfirmError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<SignupResponse | null>(null);
 
@@ -56,35 +58,61 @@ export default function AgencySignupScreen() {
     }
   }
 
+  async function resendVerification() {
+    if (!created) return;
+    setResending(true);
+    setResent(false);
+    try {
+      await tenantFetch("/api/public/agency-resend-verification", {
+        method: "POST",
+        body: JSON.stringify({ email, slug: created.agency.slug }),
+      });
+      setResent(true);
+    } catch {
+      setError("Could not resend the verification email.");
+    } finally {
+      setResending(false);
+    }
+  }
+
   if (created) {
     return (
       <AuthShell brandName="KasiTek Agency">
         <p className="auth-kicker">Check your email</p>
         <h1 className="auth-card-title mt-3">Verify your address.</h1>
         <p className="auth-card-description">
-          We sent a verification link for {created.agency.name}. Open it to finish setting up
-          your agency portal.
+          We sent a verification link to{" "}
+          <span className="font-medium text-foreground">{email}</span> for{" "}
+          {created.agency.name}.
         </p>
-        <div className="mt-6 rounded-md border border-border bg-card p-4 text-sm">
-          <p className="text-muted-foreground">Your portal</p>
-          <a className="mt-1 block break-all text-primary underline" href={created.portalUrl}>
-            {created.portalUrl}
-          </a>
-        </div>
         {created.verificationUrl ? (
-          <div className="mt-4 rounded-md border border-dashed border-border p-4 text-sm">
-            <p className="text-muted-foreground">Local development verification link</p>
+          <div className="mt-6 rounded-md border border-border bg-secondary/30 p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Local development
+            </p>
             <a
-              className="mt-1 block break-all text-primary underline"
+              className="auth-primary mt-3"
               href={created.verificationUrl}
             >
-              {created.verificationUrl}
+              Open verification link
+              <ArrowRight size={17} aria-hidden="true" />
             </a>
           </div>
-        ) : null}
-        <Link className="auth-primary mt-7" href="/login">
-          Go to sign in
-          <ArrowRight size={17} aria-hidden="true" />
+        ) : (
+          <p className="auth-note mt-5">
+            Open the link in that email to finish setting up your agency portal.
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={() => void resendVerification()}
+          disabled={resending}
+          className="mt-4 w-full rounded-md border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+        >
+          {resending ? "Sending…" : resent ? "Email sent" : "Resend verification email"}
+        </button>
+        <Link className="auth-secondary mt-6" href="/login">
+          Back to sign in
         </Link>
       </AuthShell>
     );

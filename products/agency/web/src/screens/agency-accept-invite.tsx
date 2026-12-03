@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
+import { useAgencyContext } from "@/lib/agency-context-provider";
 import { PasswordField, PasswordStrengthMeter } from "@/components/password-field";
 import { tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
@@ -26,6 +27,7 @@ type InviteContext = {
 export default function AgencyAcceptInviteScreen() {
   const router = useRouter();
   const [params] = useSearchParams();
+  const { refresh } = useAgencyContext();
   const token = params.get("token");
   const started = useRef(false);
   const [context, setContext] = useState<InviteContext | null>(null);
@@ -70,6 +72,7 @@ export default function AgencyAcceptInviteScreen() {
         method: "POST",
         body: JSON.stringify({ token, password, displayName: displayName || undefined }),
       });
+      await refresh();
       router.replace("/app/businesses");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not accept the invite.");

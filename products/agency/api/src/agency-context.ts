@@ -62,19 +62,30 @@ export function agencyPortalUrl(
   context: TenantContext,
   agency: { agency_slug: string; primary_domain?: string | null },
 ) {
+  const appBase =
+    context.config.app_base_url?.replace(/\/+$/, '') ?? 'http://localhost:3010';
+  // In development the app runs on a non-standard port and the hosted
+  // subdomain is not guaranteed to resolve. Use the working app URL instead.
+  if (
+    context.config.environment.toLowerCase() !== 'production' &&
+    !agency.primary_domain
+  )
+    return appBase;
   const host =
     agency.primary_domain?.trim() ||
     hostedAgencyDomain(agency.agency_slug, context.config.agency_base_domain);
-  if (!host)
-    return context.config.app_base_url?.replace(/\/+$/, '') ?? 'http://localhost:3010';
-  const protocol =
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.startsWith('127.') ||
-    /^[0-9.]*$/.test(host)
-      ? 'http'
-      : 'https';
+  if (!host) return appBase;
+  if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.localhost')) {
+    try {
+      const app = new URL(appBase);
+      return `${app.protocol}//${host}${app.port ? `:${app.port}` : ''}`;
+    } catch {
+      return appBase;
+    }
+  }
+  const protocol = host.endsWith('.local') || host.startsWith('127.') || /^[0-9.]*$/.test(host)
+    ? 'http'
+    : 'https';
   return `${protocol}://${host}`;
 }
 
@@ -203,4 +214,13 @@ export async function agencyByIdOrThrow(context: TenantContext, id: string) {
   const row = await agencyById(context, id);
   if (!row) throw missing('agency not found');
   return row;
+}
+
+export async function agencyContextById(
+  context: TenantContext,
+  agencyId: string,
+): Promise<AgencyContext> {
+  const row = await agencyById(context, agencyId);
+  if (!row) throw missing('agency not found');
+  return view(row, context);
 }

@@ -19,6 +19,7 @@ import {
   setAgencySessionCookie,
 } from '../agency-session.js';
 import {
+  agencyContextById,
   agencyContextPayload,
   agencyPortalUrl,
   hostedAgencyDomain,
@@ -138,9 +139,8 @@ async function issueToken(
   return { token, expiresAt };
 }
 
-async function consumeToken(
+async function consumeTokenByHash(
   context: TenantContext,
-  agencyId: string,
   token: string,
   purpose: 'login' | 'verify_email',
 ) {
@@ -149,14 +149,17 @@ async function consumeToken(
       await tx.query(
         `UPDATE agency_login_tokens
          SET used_at=NOW()
-         WHERE token_hash=$1 AND agency_id=$2 AND purpose=$3
+         WHERE token_hash=$1 AND purpose=$2
            AND used_at IS NULL AND expires_at>NOW()
-         RETURNING identity_id`,
-        [hashAgencyToken(token), agencyId, purpose],
+         RETURNING agency_id,identity_id`,
+        [hashAgencyToken(token), purpose],
       )
     ).rows[0];
     if (!row?.identity_id) return null;
-    return row.identity_id as string;
+    return {
+      agency_id: row.agency_id as string,
+      identity_id: row.identity_id as string,
+    };
   });
 }
 
@@ -279,30 +282,73 @@ export function registerAgencyAuthRoutes(
     });
   });
 
+  app.post<{ Body: { email: string; slug: string } }>(
+    '/api/public/agency-resend-verification',
+    async (request, reply) => {
+      const email = normalizeEmail(request.body.email);
+      const slug =
+        typeof request.body.slug === 'string'
+          ? request.body.slug.trim().toLowerCase()
+          : '';
+      if (slug) {
+        const agency = (
+          await context.pool.query(
+            "SELECT id,name,slug,status FROM agencies WHERE slug=$1 LIMIT 1",
+            [slug],
+          )
+        ).rows[0];
+        if (agency && agency.status === 'active') {
+          const identity = await identityForEmail(context, agency.id, email);
+          if (
+            identity &&
+            identity.status === 'active' &&
+            !identity.email_verified_at
+          ) {
+            const issued = await issueToken(
+              context,
+              agency.id,
+              identity.id,
+              'verify_email',
+              24 * 60,
+            );
+            const url = `${agencyPortalUrl(context, {
+              agency_slug: agency.slug,
+            })}/verify-email?token=${encodeURIComponent(issued.token)}`;
+            try {
+              await sendAgencyVerificationEmail(context, {
+                to: email,
+                agencyName: agency.name,
+                supportEmail: null,
+                url,
+                expiresAt: issued.expiresAt,
+              });
+            } catch {}
+          }
+        }
+      }
+      return reply.code(202).send({ message: 'check your email' });
+    },
+  );
+
   app.post<{ Body: { token: string } }>(
     '/api/agency/auth/verify-email',
     async (request, reply) => {
       requireAgencySameOrigin(request, context);
-      const agency = await resolveAgencyFromRequest(request, context);
       const token = typeof request.body.token === 'string' ? request.body.token : '';
       if (!token) throw bad('token is required');
-      const identityId = await consumeToken(
-        context,
-        agency.agency_id,
-        token,
-        'verify_email',
-      );
-      if (!identityId) throw unauthorized();
+      const consumed = await consumeTokenByHash(context, token, 'verify_email');
+      if (!consumed) throw unauthorized();
       const identity = (
         await context.pool.query(
           `UPDATE agency_identities
            SET email_verified_at=COALESCE(email_verified_at,NOW()),updated_at=NOW()
            WHERE id=$1 AND agency_id=$2 AND status='active'
            RETURNING id,agency_id,email,role,display_name`,
-          [identityId, agency.agency_id],
+          [consumed.identity_id, consumed.agency_id],
         )
       ).rows[0];
       if (!identity) throw unauthorized();
+      const agency = await agencyContextById(context, identity.agency_id);
       const session = await createAgencySession(
         request,
         context,
@@ -422,21 +468,15 @@ export function registerAgencyAuthRoutes(
     '/api/agency/auth/magic-link/verify',
     async (request, reply) => {
       requireAgencySameOrigin(request, context);
-      const agency = await resolveAgencyFromRequest(request, context);
       const token = typeof request.body.token === 'string' ? request.body.token : '';
       if (!token) throw bad('token is required');
-      const identityId = await consumeToken(
-        context,
-        agency.agency_id,
-        token,
-        'login',
-      );
-      if (!identityId) throw unauthorized();
+      const consumed = await consumeTokenByHash(context, token, 'login');
+      if (!consumed) throw unauthorized();
       const identity = (
         await context.pool.query(
           `SELECT id,agency_id,email,role,display_name,status FROM agency_identities
            WHERE id=$1 AND agency_id=$2 AND status='active' LIMIT 1`,
-          [identityId, agency.agency_id],
+          [consumed.identity_id, consumed.agency_id],
         )
       ).rows[0];
       if (!identity) throw unauthorized();
@@ -444,6 +484,7 @@ export function registerAgencyAuthRoutes(
         'UPDATE agency_identities SET last_login_at=NOW(),updated_at=NOW() WHERE id=$1',
         [identity.id],
       );
+      const agency = await agencyContextById(context, identity.agency_id);
       const session = await createAgencySession(
         request,
         context,
@@ -457,7 +498,7 @@ export function registerAgencyAuthRoutes(
 
   app.get('/api/agency/session', async (request) => {
     const session = await requireAgencySession(request, context);
-    const agency = await resolveAgencyFromRequest(request, context);
+    const agency = await agencyContextById(context, session.agency_id);
     const passkeys = (
       await context.pool.query(
         'SELECT COUNT(*) AS count FROM agency_passkeys WHERE identity_id=$1',

@@ -33,10 +33,51 @@ async function fetchAgencyContext() {
     const payload = await tenantFetch<unknown>("/api/public/agency-context", {
       method: "GET",
     });
-    return normalizeAgencyContext(payload);
-  } catch {
-    return EMPTY_AGENCY_CONTEXT;
-  }
+    const context = normalizeAgencyContext(payload);
+    if (context.agency) return context;
+  } catch {}
+  // On a local or shared host the public context can be empty while the
+  // signed-in session still identifies the agency. Use the session agency so
+  // the console keeps the correct brand.
+  try {
+    const session = await tenantFetch<{
+      agency?: {
+        agency_id?: string;
+        agency_name?: string;
+        agency_slug?: string;
+        display_name?: string | null;
+        logo_url?: string | null;
+        favicon_url?: string | null;
+        primary_color?: string | null;
+        secondary_color?: string | null;
+        support_email?: string | null;
+        hosted_domain?: string | null;
+        primary_domain?: string | null;
+      } | null;
+    }>("/api/agency/session");
+    const agency = session.agency;
+    if (agency?.agency_id) {
+      return {
+        agency: {
+          id: agency.agency_id,
+          name: agency.agency_name ?? "Agency",
+          slug: agency.agency_slug ?? "",
+          hostedDomain: agency.hosted_domain ?? null,
+          primaryDomain: agency.primary_domain ?? null,
+        },
+        branding: {
+          displayName:
+            agency.display_name ?? agency.agency_name ?? "Agency",
+          logoUrl: agency.logo_url ?? null,
+          faviconUrl: agency.favicon_url ?? null,
+          primaryColor: agency.primary_color ?? null,
+          secondaryColor: agency.secondary_color ?? null,
+          supportEmail: agency.support_email ?? null,
+        },
+      };
+    }
+  } catch {}
+  return EMPTY_AGENCY_CONTEXT;
 }
 
 function applyFavicon(url: string | null) {

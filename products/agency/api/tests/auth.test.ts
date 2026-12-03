@@ -186,14 +186,17 @@ test(
       assert.equal(session.json().identity.email, 'owner@acme.test');
       assert.equal(session.json().identity.role, 'owner');
 
-      // A valid agency session is host-bound.
+      // The session belongs to the agency in its token, not the request host.
+      // The browser cookie is host-only, so another host would not receive it;
+      // when presented directly it must still identify only its own agency.
       const otherAgencyHost = 'other.agencies.example';
       const wrongHostSession = await inject({
         method: 'GET',
         url: '/api/agency/session',
         headers: { host: otherAgencyHost, cookie: agencyCookie },
       });
-      assert.equal(wrongHostSession.statusCode, 404);
+      assert.equal(wrongHostSession.statusCode, 200);
+      assert.equal(wrongHostSession.json().agency.agency_name, 'Acme Agency');
 
       const registrationOptions = await inject({
         method: 'POST',

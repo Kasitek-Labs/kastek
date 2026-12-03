@@ -11,7 +11,7 @@ import Link from "@/lib/link";
 export default function AgencyMagicLinkScreen() {
   const router = useRouter();
   const [params] = useSearchParams();
-  const { displayName, logoUrl } = useAgencyContext();
+  const { displayName, logoUrl, refresh } = useAgencyContext();
   const [error, setError] = useState("");
   const started = useRef(false);
   const token = params.get("token");
@@ -28,8 +28,10 @@ export default function AgencyMagicLinkScreen() {
       method: "POST",
       body: JSON.stringify({ token }),
     })
-      .then(() => {
-        if (active) router.replace("/app/businesses");
+      .then(async () => {
+        if (!active) return;
+        await refresh();
+        router.replace("/app/businesses");
       })
       .catch(() => {
         if (active) setError("This sign-in link is invalid, expired, or already used.");

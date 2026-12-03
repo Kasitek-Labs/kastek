@@ -14,8 +14,8 @@ import {
   type AgencySession,
 } from '../agency-session.js';
 import {
+  agencyContextById,
   agencyPortalUrl,
-  resolveAgencyFromRequest,
 } from '../agency-context.js';
 import { sendAgencyInviteEmail } from '../agency-mail.js';
 import { normalizeEmail, passwordValue } from './agency-auth.js';
@@ -525,7 +525,7 @@ export function registerAgencyMemberRoutes(
       'agency.member.joined',
       { email: result.email, role: result.role },
     );
-    const agency = await resolveAgencyFromRequest(request, context).catch(
+    const agency = await agencyContextById(context, result.agencyId).catch(
       () => null,
     );
     return {
