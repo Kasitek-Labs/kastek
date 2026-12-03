@@ -4,6 +4,27 @@
   --auth-muted: #626874;
   --auth-line: #171a221f;
   --auth-accent: #000000;
+  /* The auth surface is intentionally light. Override app theme tokens so
+     inputs and controls never inherit a dark theme's near-black surfaces. */
+  --background: var(--auth-paper);
+  --foreground: var(--auth-ink);
+  --card: #fffdf8;
+  --card-foreground: var(--auth-ink);
+  --popover: #fffdf8;
+  --popover-foreground: var(--auth-ink);
+  --primary: #000000;
+  --primary-foreground: #ffffff;
+  --secondary: #f0eee6;
+  --secondary-foreground: var(--auth-ink);
+  --muted: #f0eee6;
+  --muted-foreground: var(--auth-muted);
+  --accent: #f0eee6;
+  --accent-foreground: var(--auth-ink);
+  --border: var(--auth-line);
+  --input: var(--auth-line);
+  --ring: #171a22;
+  --destructive: #a83c34;
+  --destructive-foreground: #ffffff;
   min-height: 100dvh;
   background: var(--auth-paper);
   color: var(--auth-ink);
