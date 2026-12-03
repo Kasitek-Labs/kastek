@@ -112,6 +112,13 @@ function requestPortalUrl(
   context: TenantContext,
   fallbackSlug: string,
 ) {
+  // Development runs on localhost with a non-standard port. The normalized
+  // request host drops that port, so use the configured app URL instead.
+  if (context.config.environment.toLowerCase() !== 'production')
+    return (
+      context.config.app_base_url?.replace(/\/+$/, '') ??
+      agencyPortalUrl(context, { agency_slug: fallbackSlug })
+    );
   const host = requestHost(request, context);
   if (host) return `${protocolFor(host)}://${host}`;
   return agencyPortalUrl(context, { agency_slug: fallbackSlug });
@@ -161,6 +168,29 @@ async function consumeTokenByHash(
       identity_id: row.identity_id as string,
     };
   });
+}
+
+async function findAgencyForLogin(
+  request: FastifyRequest,
+  context: TenantContext,
+  email: string,
+) {
+  try {
+    return await resolveAgencyFromRequest(request, context);
+  } catch {}
+  const row = (
+    await context.pool.query(
+      `SELECT a.id
+       FROM agency_identities i
+       JOIN agencies a ON a.id=i.agency_id
+       WHERE lower(i.email)=lower($1) AND i.status='active' AND a.status='active'
+       ORDER BY i.email_verified_at NULLS LAST, i.created_at ASC
+       LIMIT 1`,
+      [email],
+    )
+  ).rows[0];
+  if (!row) return null;
+  return agencyContextById(context, row.id);
 }
 
 async function identityForEmail(
@@ -364,8 +394,9 @@ export function registerAgencyAuthRoutes(
     '/api/agency/auth/password',
     async (request, reply) => {
       requireAgencySameOrigin(request, context);
-      const agency = await resolveAgencyFromRequest(request, context);
       const email = normalizeEmail(request.body.email);
+      const agency = await findAgencyForLogin(request, context, email);
+      if (!agency) throw unauthorized();
       const password =
         typeof request.body.password === 'string' ? request.body.password : '';
       if (!password) throw unauthorized();
@@ -417,19 +448,23 @@ export function registerAgencyAuthRoutes(
     '/api/agency/auth/magic-link',
     async (request, reply) => {
       requireAgencySameOrigin(request, context);
-      const agency = await resolveAgencyFromRequest(request, context);
       const email = normalizeEmail(request.body.email);
+      const agency = await findAgencyForLogin(request, context, email);
       const emailKey = attemptKey(email);
       const ipKey = attemptKey(clientIp(request));
-      if (
-        (await agencyRateLimited(context, agency.agency_id, emailKey, 'magic_link', 3, 15)) ||
-        (await agencyRateLimited(context, agency.agency_id, ipKey, 'magic_link', 10, 15))
-      )
-        return reply.code(429).send({ error: 'too many attempts' });
-      await recordAgencyAttempt(context, agency.agency_id, emailKey, 'magic_link');
-      await recordAgencyAttempt(context, agency.agency_id, ipKey, 'magic_link');
-      const identity = await identityForEmail(context, agency.agency_id, email);
-      if (identity && identity.status === 'active') {
+      if (agency) {
+        if (
+          (await agencyRateLimited(context, agency.agency_id, emailKey, 'magic_link', 3, 15)) ||
+          (await agencyRateLimited(context, agency.agency_id, ipKey, 'magic_link', 10, 15))
+        )
+          return reply.code(429).send({ error: 'too many attempts' });
+        await recordAgencyAttempt(context, agency.agency_id, emailKey, 'magic_link');
+        await recordAgencyAttempt(context, agency.agency_id, ipKey, 'magic_link');
+      }
+      const identity = agency
+        ? await identityForEmail(context, agency.agency_id, email)
+        : null;
+      if (agency && identity && identity.status === 'active') {
         const purpose = identity.email_verified_at ? 'login' : 'verify_email';
         const issued = await issueToken(
           context,

@@ -14,7 +14,7 @@ import Link from "@/lib/link";
 export default function AgencyLoginScreen() {
   const router = useRouter();
   const { agencyLogin, agencyMagicLink, agency } = useAuth();
-  const { context, displayName, logoUrl, isLoading } = useAgencyContext();
+  const { context, displayName, logoUrl, refresh } = useAgencyContext();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<"password" | "magic" | "passkey" | null>(null);
@@ -25,22 +25,6 @@ export default function AgencyLoginScreen() {
     if (agency) router.replace("/app/businesses");
   }, [agency, router]);
 
-  if (!isLoading && !context.agency) {
-    return (
-      <AuthShell brandName="KasiTek Agency">
-        <p className="auth-kicker">Agency sign in</p>
-        <h1 className="auth-card-title mt-3">Open your agency portal.</h1>
-        <p className="auth-card-description">
-          Use the address your agency was created with, or create a new agency.
-        </p>
-        <Link className="auth-primary mt-8" href="/register">
-          Create an agency
-          <ArrowRight size={17} aria-hidden="true" />
-        </Link>
-      </AuthShell>
-    );
-  }
-
   async function onPassword(event: FormEvent) {
     event.preventDefault();
     setBusy("password");
@@ -48,6 +32,7 @@ export default function AgencyLoginScreen() {
     setNotice("");
     try {
       await agencyLogin(email, password);
+      await refresh();
       router.replace("/app/businesses");
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : "Could not sign in.";
@@ -105,10 +90,15 @@ export default function AgencyLoginScreen() {
   }
 
   return (
-    <AuthShell brandName={displayName} logoUrl={logoUrl}>
+    <AuthShell
+      brandName={context.agency ? displayName : "KasiTek Agency"}
+      logoUrl={context.agency ? logoUrl : null}
+    >
       <p className="auth-kicker">Sign in</p>
       <h1 className="auth-card-title mt-3">Welcome back.</h1>
-      <p className="auth-card-description">Sign in to {displayName}.</p>
+      <p className="auth-card-description">
+        {context.agency ? `Sign in to ${displayName}.` : "Sign in to your agency."}
+      </p>
 
       <form onSubmit={onPassword} className="mt-7 space-y-4">
         <div>
@@ -154,15 +144,17 @@ export default function AgencyLoginScreen() {
       </form>
 
       <div className="mt-4 grid gap-3">
-        <button
-          type="button"
-          onClick={onPasskey}
-          disabled={busy !== null}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border px-4 text-sm font-medium disabled:opacity-60"
-        >
-          <Fingerprint size={17} aria-hidden="true" />
-          {busy === "passkey" ? "Waiting for passkey…" : "Use a passkey"}
-        </button>
+        {context.agency ? (
+          <button
+            type="button"
+            onClick={onPasskey}
+            disabled={busy !== null}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border px-4 text-sm font-medium disabled:opacity-60"
+          >
+            <Fingerprint size={17} aria-hidden="true" />
+            {busy === "passkey" ? "Waiting for passkey…" : "Use a passkey"}
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onMagicLink}
