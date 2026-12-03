@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
+import { PasswordField, PasswordStrengthMeter } from "@/components/password-field";
 import { tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
 import Link from "@/lib/link";
+import { passwordProblem } from "@/lib/password";
 
 type InviteContext = {
   agency: { id: string; name: string; slug: string };
@@ -29,6 +31,9 @@ export default function AgencyAcceptInviteScreen() {
   const [context, setContext] = useState<InviteContext | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [confirmError, setConfirmError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -52,8 +57,14 @@ export default function AgencyAcceptInviteScreen() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!token) return;
-    setSaving(true);
     setError("");
+    const problem = passwordProblem(password);
+    setPasswordError(problem ?? "");
+    setConfirmError(
+      problem ? "" : password === confirmPassword ? "" : "Passwords do not match.",
+    );
+    if (problem || password !== confirmPassword) return;
+    setSaving(true);
     try {
       await tenantFetch("/api/agency/auth/accept-invite", {
         method: "POST",
@@ -112,22 +123,33 @@ export default function AgencyAcceptInviteScreen() {
           />
         </div>
         <div>
-          <label htmlFor="invite-password" className="text-sm font-medium">
-            Password
-          </label>
-          <input
+          <PasswordField
             id="invite-password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={128}
+            label="Password"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 text-foreground outline-none focus:border-ring"
+            onChange={(value) => {
+              setPassword(value);
+              setPasswordError("");
+            }}
+            autoComplete="new-password"
+            error={passwordError}
+            hint="At least 12 characters."
+            disabled={saving}
           />
-          <p className="mt-1 text-xs text-muted-foreground">At least 12 characters.</p>
+          <PasswordStrengthMeter value={password} />
         </div>
+        <PasswordField
+          id="invite-confirm-password"
+          label="Verify password"
+          value={confirmPassword}
+          onChange={(value) => {
+            setConfirmPassword(value);
+            setConfirmError("");
+          }}
+          autoComplete="new-password"
+          error={confirmError}
+          disabled={saving}
+        />
         {error ? (
           <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
             {error}

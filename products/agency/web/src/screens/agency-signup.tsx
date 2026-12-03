@@ -3,8 +3,10 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
+import { PasswordField, PasswordStrengthMeter } from "@/components/password-field";
 import { tenantFetch } from "@/lib/api";
 import Link from "@/lib/link";
+import { passwordProblem } from "@/lib/password";
 
 type SignupResponse = {
   agency: { id: string; name: string; slug: string };
@@ -19,14 +21,23 @@ export default function AgencySignupScreen() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [confirmError, setConfirmError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<SignupResponse | null>(null);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError("");
+    const problem = passwordProblem(password);
+    setPasswordError(problem ?? "");
+    setConfirmError(
+      problem ? "" : password === confirmPassword ? "" : "Passwords do not match.",
+    );
+    if (problem || password !== confirmPassword) return;
+    setBusy(true);
     try {
       const result = await tenantFetch<SignupResponse>("/api/public/agency-signup", {
         method: "POST",
@@ -128,22 +139,33 @@ export default function AgencySignupScreen() {
           />
         </div>
         <div>
-          <label htmlFor="agency-signup-password" className="text-sm font-medium">
-            Password
-          </label>
-          <input
+          <PasswordField
             id="agency-signup-password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={128}
+            label="Password"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 text-foreground outline-none focus:border-ring"
+            onChange={(value) => {
+              setPassword(value);
+              setPasswordError("");
+            }}
+            autoComplete="new-password"
+            error={passwordError}
+            hint="At least 12 characters."
+            disabled={busy}
           />
-          <p className="mt-1 text-xs text-muted-foreground">At least 12 characters.</p>
+          <PasswordStrengthMeter value={password} />
         </div>
+        <PasswordField
+          id="agency-signup-confirm-password"
+          label="Verify password"
+          value={confirmPassword}
+          onChange={(value) => {
+            setConfirmPassword(value);
+            setConfirmError("");
+          }}
+          autoComplete="new-password"
+          error={confirmError}
+          disabled={busy}
+        />
         {error ? (
           <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
             {error}

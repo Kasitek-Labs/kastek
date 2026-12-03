@@ -67,6 +67,8 @@ export function passwordValue(value: unknown) {
     throw bad('password must be between 12 and 128 characters');
   if (COMMON_PASSWORDS.has(password.toLowerCase()))
     throw bad('choose a less common password');
+  if (/^(.)\1+$/.test(password))
+    throw bad('choose a less repetitive password');
   return password;
 }
 

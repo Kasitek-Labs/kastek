@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { ArrowRight, Fingerprint, Mail } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
+import { PasswordField } from "@/components/password-field";
 import { useAuth } from "@/lib/auth";
 import { useAgencyContext } from "@/lib/agency-context-provider";
 import { tenantFetch } from "@/lib/api";
@@ -124,19 +125,14 @@ export default function AgencyLoginScreen() {
             className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 text-foreground outline-none focus:border-ring"
           />
         </div>
-        <div>
-          <label htmlFor="agency-password" className="text-sm font-medium">
-            Password
-          </label>
-          <input
-            id="agency-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 text-foreground outline-none focus:border-ring"
-          />
-        </div>
+        <PasswordField
+          id="agency-password"
+          label="Password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="current-password"
+          disabled={busy !== null}
+        />
         {error ? (
           <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
             {error}
