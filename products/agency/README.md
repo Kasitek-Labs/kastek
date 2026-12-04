@@ -5,7 +5,7 @@ Agency owns the tenant API, its database schema and migrations, and the tenant p
 ## Agency console
 
 - **Clients** lists linked client workspaces. Search by name or open a workspace
-  from its row. The row menu has client settings and portal preview.
+  from its row.
 - **Create client** opens the setup form from the client list. Successful creation
   opens the new client's settings.
 - Open **Settings** from the account menu for Brand, Domains, Passkeys, Sessions,
@@ -33,8 +33,10 @@ Creating a client creates its workspace, adds the client admin as the primary
 contact and issues a workspace invite in the same operation. Agency owners and
 admins can archive a client; a workspace owner can delete their own workspace.
 Both actions revoke access and pending invites while keeping records. The invite uses the
-existing tenant admin setup flow. The client page shows the primary contact and
-invite state, with a resend action.
+existing tenant admin setup flow. Accepting that invite signs the browser into
+the client workspace and clears any existing agency session, so the new account
+is the current principal. The client page shows the primary contact and invite
+state, with a resend action.
 
 Clients use the workspace link from their invitation. The workspace link selects
 the workspace, then opens its normal sign-in flow. Workspace credentials and

@@ -28,6 +28,12 @@ An agency owner needs a workspace role to use business screens. Agency creates a
 owner role. The row is a workspace membership, not a credential. It cannot sign
 in directly, and staff management refuses to edit or remove it.
 
+Accepting a workspace admin invite switches the browser to the workspace
+account. The response sets the workspace session cookie and clears the agency
+session cookie, so the invited account becomes the current principal even when
+the agency console and workspace share a host. Sign in to the agency again to
+return to the console.
+
 ## Credentials
 
 One `agency_identities` row per agency and email. The same identity can use:

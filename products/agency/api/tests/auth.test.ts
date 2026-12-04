@@ -414,6 +414,50 @@ test(
       });
       assert.equal(customContext.statusCode, 200, customContext.body);
       assert.equal(customContext.json().agency.slug, 'acme-agency');
+
+      // Accepting a workspace admin invite switches the browser principal from
+      // the agency session to the workspace session.
+      const activationUrl = created.json().adminInvite?.activationUrl as string | undefined;
+      assert.ok(activationUrl);
+      const inviteToken = new URL(activationUrl).searchParams.get('token');
+      assert.ok(inviteToken);
+      const acceptedInvite = await inject({
+        method: 'POST',
+        url: '/api/auth/accept-admin-invite',
+        headers: {
+          host: businessHost,
+          origin: `http://${businessHost}`,
+          cookie: passwordCookie,
+        },
+        payload: {
+          token: inviteToken,
+          password: 'client owner password',
+          name: 'Northstar Admin',
+        },
+      });
+      assert.equal(acceptedInvite.statusCode, 200, acceptedInvite.body);
+      const clearedAgency = acceptedInvite.cookies.find(
+        (entry) => entry.name === config.agency_session_cookie_name,
+      );
+      assert.ok(clearedAgency);
+      assert.equal(clearedAgency.value, '');
+      const tenantCookie = cookieFor(acceptedInvite, config.session_cookie_name);
+      assert.ok(tenantCookie);
+      const tenantSession = await inject({
+        method: 'GET',
+        url: '/api/auth/session',
+        headers: { host: businessHost, cookie: tenantCookie },
+      });
+      assert.equal(tenantSession.statusCode, 200, tenantSession.body);
+      assert.equal(tenantSession.json().audience, 'tenant');
+      assert.equal(tenantSession.json().user.workspaceSlug, business.slug);
+      assert.equal(tenantSession.json().user.email, 'client-owner@northstar.test');
+      const revokedAgency = await inject({
+        method: 'GET',
+        url: '/api/agency/session',
+        headers: { host: agencyHost, cookie: passwordCookie },
+      });
+      assert.equal(revokedAgency.statusCode, 401);
     } finally {
       await app.close();
       await pool.end();

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "@/lib/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@/lib/zod-resolver";
-import { tenantFetch } from "@/lib/api";
+import { selectAgencyWorkspace, tenantFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -27,13 +27,14 @@ const acceptAdminInviteSchema = z
 export default function AdminSetupScreen() {
   const router = useRouter();
   const { refresh } = useAuth();
-  const { logoUrl } = useTenantContext();
+  const { logoUrl, refresh: refreshTenantContext } = useTenantContext();
   const searchParams = useSearchParams();
   const token = useMemo(() => searchParams.get("token") ?? "", [searchParams]);
   const [isLoadingInvite, setIsLoadingInvite] = useState(true);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState<string | null>(null);
   const [workspaceDisplayName, setWorkspaceDisplayName] = useState<string | null>(null);
+  const [workspaceSlug, setWorkspaceSlug] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
   const form = useForm<z.infer<typeof acceptAdminInviteSchema>>({
@@ -59,6 +60,7 @@ export default function AdminSetupScreen() {
         email: string;
         name?: string | null;
         workspaceDisplayName: string;
+        workspaceSlug: string;
         isValid: boolean;
       };
     }>(`/api/auth/admin-invite?token=${encodeURIComponent(token)}`, {
@@ -74,6 +76,7 @@ export default function AdminSetupScreen() {
 
         setInviteEmail(payload.invite.email);
         setWorkspaceDisplayName(payload.invite.workspaceDisplayName);
+        setWorkspaceSlug(payload.invite.workspaceSlug);
         form.setValue("name", payload.invite.name ?? "");
       })
       .catch((error) => {
@@ -99,7 +102,9 @@ export default function AdminSetupScreen() {
     }
 
     try {
-      await tenantFetch("/api/auth/accept-admin-invite", {
+      const result = await tenantFetch<{
+        user?: { workspaceSlug?: string };
+      }>("/api/auth/accept-admin-invite", {
         method: "POST",
         body: JSON.stringify({
           token,
@@ -107,7 +112,10 @@ export default function AdminSetupScreen() {
           name: values.name,
         }),
       });
+      const slug = result.user?.workspaceSlug ?? workspaceSlug;
+      if (slug) selectAgencyWorkspace(slug);
       await refresh();
+      await refreshTenantContext();
       setSuccess(true);
       setTimeout(() => router.replace("/"), 900);
     } catch (error) {

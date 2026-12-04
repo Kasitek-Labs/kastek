@@ -23,12 +23,12 @@ export default function TenantHome() {
     if (!authLoading && agency && !context.workspace) router.replace("/app/businesses");
   }, [agency, authLoading, context.workspace, router]);
 
-  if (authLoading || agencyLoading) return <AgencyLandingScreen />;
+  if (authLoading || agencyLoading || contextLoading) return <AgencyLandingScreen />;
+  if (context.workspace && audience === "tenant") return <DashboardPage />;
   if (agencyContext.agency) {
     return agency ? <AgencyLandingScreen /> : <AgencyLoginScreen />;
   }
   if (context.workspace) return <DashboardPage />;
-  if (contextLoading) return <AgencyLandingScreen />;
   if (!audience) return <AgencyLandingScreen />;
   return <AgencyLandingScreen />;
 }

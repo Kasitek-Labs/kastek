@@ -17,6 +17,10 @@ import { transaction } from '../db.js';
 import { bad, missing, internal } from '../error.js';
 import { tokenHash } from '../middleware.js';
 import { workspacePortalUrl, sendTenantAdminInviteEmail } from '../mail.js';
+import {
+  clearAgencySessionCookie,
+  deleteAgencySession,
+} from '../agency-session.js';
 import { createId } from '@paralleldrive/cuid2';
 import {
   newToken,
@@ -138,6 +142,11 @@ export function registerAdminInvitesRoutes(
         return tenantRoles(tx, i.tenant_user_id);
       });
       buildSessionCookie(reply, context.config, session);
+      // Accepting a workspace invite makes the workspace account the active
+      // principal for this browser. On a shared host an existing agency
+      // session would otherwise keep winning the session refresh.
+      await deleteAgencySession(request, context);
+      clearAgencySessionCookie(reply, context);
       return {
         user: {
           id: i.tenant_user_id,
