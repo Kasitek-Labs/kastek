@@ -33,11 +33,10 @@ function ClientRow({ business }: { business: Business }) {
 
   return (
     <li className="flex min-w-0 items-center gap-1 border-b border-border hover:bg-accent/40">
-      <button
-        type="button"
-        onClick={() => openAgencyWorkspace(slug)}
+      <Link
+        href={`/app/businesses/${encodeURIComponent(id)}`}
         className="flex min-h-[calc(var(--density-table-row)+16px)] min-w-0 flex-1 items-center gap-3 rounded-sm px-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-        aria-label={`Open workspace for ${displayName}`}
+        aria-label={`Manage ${displayName}`}
       >
         <span
           aria-hidden="true"
@@ -48,7 +47,7 @@ function ClientRow({ business }: { business: Business }) {
         </span>
         <span className="min-w-0 flex-1 wrap-anywhere py-2 text-sm font-medium sm:text-base">{displayName}</span>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      </button>
+      </Link>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button type="button" variant="ghost" size="icon" className="mr-1" aria-label={`Actions for ${displayName}`}>
@@ -58,6 +57,9 @@ function ClientRow({ business }: { business: Business }) {
         <DropdownMenuContent align="end">
           <DropdownMenuItem asChild>
             <Link href={`/app/businesses/${encodeURIComponent(id)}`}>Manage client</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <button type="button" className="w-full text-left" onClick={() => openAgencyWorkspace(slug)}>Open workspace</button>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
             <Link href={`/portal/${encodeURIComponent(slug)}`}>Preview portal</Link>
