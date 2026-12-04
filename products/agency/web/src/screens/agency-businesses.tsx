@@ -36,7 +36,7 @@ function ClientRow({ business }: { business: Business }) {
       <button
         type="button"
         onClick={() => openAgencyWorkspace(slug)}
-        className="flex min-h-15 min-w-0 flex-1 items-center gap-3 rounded-sm px-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="flex min-h-[calc(var(--density-table-row)+16px)] min-w-0 flex-1 items-center gap-3 rounded-sm px-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         aria-label={`Open workspace for ${displayName}`}
       >
         <span

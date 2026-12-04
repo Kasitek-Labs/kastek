@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { startRegistration } from "@simplewebauthn/browser";
 import { ChevronRight, KeyRound, Monitor } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { AgencyShell } from "@/components/agency-shell";
+import { AppearanceSettings } from "@/components/appearance-settings";
 import { ColourInput } from "@/components/colour-input";
 import { LogoUpload } from "@/components/logo-upload";
 import {
@@ -63,6 +65,7 @@ type Session = {
 
 const settingsSections = ["Brand", "Domains", "Passkeys", "Sessions"] as const;
 type SettingsSection = (typeof settingsSections)[number];
+const settingsTabs = [...settingsSections, "Appearance"] as const;
 
 function ConfirmSettingsAction({
   label,
@@ -115,6 +118,8 @@ function ConfirmSettingsAction({
 
 export default function AgencySettingsScreen() {
   const router = useRouter();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = settingsTabs.find((tab) => tab.toLowerCase() === searchParams.get("tab")) ?? "Brand";
   const { refresh } = useAgencyContext();
   const [branding, setBranding] = useState<Branding | null>(null);
   const [domainSettings, setDomainSettings] = useState<{ hostedDomain: string | null; domains: Domain[] }>();
@@ -343,22 +348,33 @@ export default function AgencySettingsScreen() {
   return (
     <AgencyShell mode="agency">
       <div className="mx-auto max-w-6xl px-4 py-7 sm:px-8 sm:py-10 lg:px-12 lg:py-14">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Brand &amp; domains</h1>
-        <Tabs defaultValue="Brand" className="mt-6 gap-0">
-          <TabsList
-            aria-label="Agency settings"
-            className="h-auto w-full justify-start gap-0 rounded-none border-b border-border bg-transparent p-0 sm:gap-3"
-          >
-            {settingsSections.map((section) => (
-              <TabsTrigger
-                key={section}
-                value={section}
-                className="h-11 rounded-none border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-2 text-muted-foreground data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none sm:flex-none sm:px-3 dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent"
-              >
-                {section}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Settings</h1>
+        <Tabs
+          value={activeTab}
+          onValueChange={(tab) => {
+            const nextParams = new URLSearchParams(searchParams);
+            if (tab === "Brand") nextParams.delete("tab");
+            else nextParams.set("tab", tab.toLowerCase());
+            setSearchParams(nextParams, { replace: true });
+          }}
+          className="mt-6 min-w-0 gap-0"
+        >
+          <div className="overflow-x-auto border-b border-border">
+            <TabsList
+              aria-label="Agency settings"
+              className="h-auto min-w-full justify-start gap-0 rounded-none bg-transparent p-0 sm:gap-3"
+            >
+              {settingsTabs.map((tab) => (
+                <TabsTrigger
+                  key={tab}
+                  value={tab}
+                  className="h-11 shrink-0 rounded-none border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground data-[state=active]:border-ring data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none sm:flex-none sm:px-3 sm:text-sm dark:data-[state=active]:border-ring dark:data-[state=active]:bg-transparent"
+                >
+                  {tab}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
 
           <TabsContent value="Brand" forceMount className="pt-6 data-[state=inactive]:hidden">
             {branding ? (
@@ -634,6 +650,9 @@ export default function AgencySettingsScreen() {
                 </ul>
               ) : <p className="text-sm text-muted-foreground">No active sessions</p>
             ) : sectionStatus("Sessions")}
+          </TabsContent>
+          <TabsContent value="Appearance" className="pt-6">
+            <AppearanceSettings embedded />
           </TabsContent>
         </Tabs>
       </div>

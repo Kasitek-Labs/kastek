@@ -1,7 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Routes, Route, useParams, useSearchParams } from "react-router-dom";
-import { AgencyShell } from "@/components/agency-shell";
-import { AppearanceSettings } from "@/components/appearance-settings";
+import { Navigate, Routes, Route, useParams, useSearchParams } from "react-router-dom";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 import { useAgencyContext } from "@/lib/agency-context-provider";
 const screens = import.meta.glob<{ default: React.ComponentType<any> }>(
@@ -93,16 +91,7 @@ export function AgencyRoutes() {
   return (
     <Suspense fallback={<RouteLoading />}>
       <Routes>
-        <Route
-          path="/app/appearance"
-          element={
-            <AgencyShell mode="agency">
-              <div className="mx-auto max-w-3xl p-4 sm:p-7">
-                <AppearanceSettings />
-              </div>
-            </AgencyShell>
-          }
-        />
+        <Route path="/app/appearance" element={<Navigate to="/app/settings?tab=appearance" replace />} />
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<SignIn />} />
         <Route path="/register" element={<AgencySignup />} />

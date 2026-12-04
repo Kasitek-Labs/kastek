@@ -8,9 +8,10 @@ Agency owns the tenant API, its database schema and migrations, and the tenant p
   from its row. The row menu has client settings and portal preview.
 - **Create client** opens the setup form from the client list. Successful creation
   opens the new client's settings.
-- **Brand & domains** has separate Brand, Domains, Passkeys, and Sessions tabs.
-- The account menu contains theme switching, sidebar collapse on desktop, links
-  to configured KasiTek products, and sign-out.
+- Open **Settings** from the account menu for Brand, Domains, Passkeys, Sessions,
+  and Appearance.
+- Appearance preferences apply immediately and are saved in the current browser.
+- The account menu also contains theme switching and sign-out.
 
 ## Source layout
 

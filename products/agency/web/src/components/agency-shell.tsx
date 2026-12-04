@@ -9,7 +9,6 @@ import {
   Sun,
   Settings,
   LogOut,
-  SlidersHorizontal,
   LayoutDashboard,
   Users,
   PenTool,
@@ -124,8 +123,6 @@ export function AgencyShell({
     ? [
         { path: "/app/businesses", name: "Clients", icon: Building2 },
         { path: "/app/members", name: "Members", icon: Users },
-        { path: "/app/settings", name: "Brand & domains", icon: Settings },
-        { path: "/app/appearance", name: "Appearance", icon: SlidersHorizontal },
       ]
     : client
       ? [
@@ -173,7 +170,6 @@ export function AgencyShell({
   const brandLogo = agencyMode ? agencyContext.logoUrl : logoUrl;
   const accountName = agency?.identity.displayName?.trim() || agency?.identity.email || "Account";
   const darkTheme = resolveTheme(appearance.theme) === "dark";
-  const siblingApps = appLinks.filter((app) => !app.current && app.href);
   function toggleCollapsed() {
     const next = !collapsed;
     setCollapsed(next);
@@ -191,7 +187,7 @@ export function AgencyShell({
       setError("Could not sign out. Please try again.");
     }
   }
-  const sidebar = (compact: boolean, mobile = false) => (
+  const sidebar = (compact: boolean) => (
     <>
       <NavLink
         to={agencyMode ? "/app/businesses" : "/"}
@@ -233,7 +229,8 @@ export function AgencyShell({
                 title={compact ? item.name : undefined}
                 className={({ isActive }) =>
                   cn(
-                    "relative flex h-10 items-center gap-3 rounded-md px-3 text-sm transition-colors",
+                    "group relative flex h-10 items-center gap-3 rounded-md px-3 text-sm transition-colors",
+                    agencyMode && appearance.density === "compact" && "md:h-9",
                     compact && "justify-center px-0",
                     isActive || (agencyMode && item.path === "/app/businesses" && location.pathname === "/onboarding")
                       ? agencyMode
@@ -243,7 +240,7 @@ export function AgencyShell({
                   )
                 }
               >
-                <item.icon className="size-[18px] shrink-0" />
+                <item.icon className={cn("size-[18px] shrink-0", agencyMode && "group-aria-[current=page]:text-ring")} />
                 {!compact && item.name}
               </NavLink>
             ))}
@@ -270,22 +267,17 @@ export function AgencyShell({
                 )}
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side={compact ? "right" : "top"} className="w-52">
+            <DropdownMenuContent align="start" side="top" className="w-52">
+              <DropdownMenuItem asChild>
+                <NavLink to="/app/settings" onClick={() => setMobileOpen(false)}>
+                  <Settings />
+                  Settings
+                </NavLink>
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setTheme(darkTheme ? "light" : "dark")}>
                 {darkTheme ? <Sun /> : <Moon />}
                 {darkTheme ? "Light mode" : "Dark mode"}
               </DropdownMenuItem>
-              {!mobile && (
-                <DropdownMenuItem onSelect={toggleCollapsed}>
-                  {compact ? <ChevronRight /> : <ChevronLeft />}
-                  {compact ? "Expand sidebar" : "Collapse sidebar"}
-                </DropdownMenuItem>
-              )}
-              {siblingApps.map((app) => (
-                <DropdownMenuItem key={app.id} asChild>
-                  <a href={app.href}>{app.name}</a>
-                </DropdownMenuItem>
-              ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => void signOut()}>
                 <LogOut />
@@ -330,10 +322,10 @@ export function AgencyShell({
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-20 hidden flex-col border-r border-border bg-sidebar transition-[width] md:flex",
-          collapsed ? "w-[68px]" : agencyMode ? "w-56" : "w-[264px]",
+          agencyMode ? "w-56" : collapsed ? "w-[68px]" : "w-[264px]",
         )}
       >
-        {sidebar(collapsed)}
+        {sidebar(!agencyMode && collapsed)}
       </aside>
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
         <DialogContent
@@ -347,13 +339,13 @@ export function AgencyShell({
           <DialogDescription className="sr-only">
             Navigate your Agency workspace.
           </DialogDescription>
-          {sidebar(false, true)}
+          {sidebar(false)}
         </DialogContent>
       </Dialog>
       <div
         className={cn(
           "min-w-0 transition-[padding]",
-          collapsed ? "md:pl-[68px]" : agencyMode ? "md:pl-56" : "md:pl-[264px]",
+          agencyMode ? "md:pl-56" : collapsed ? "md:pl-[68px]" : "md:pl-[264px]",
         )}
       >
         {agencyMode ? (

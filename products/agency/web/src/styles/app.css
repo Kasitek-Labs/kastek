@@ -598,7 +598,7 @@ html.v-reduce-motion .v-route-enter {
   --accent-foreground: var(--foreground);
   --border: #e0dedd;
   --input: #b6b4b3;
-  --ring: #636369;
+  --ring: var(--appearance-accent-strong, #636369);
   --radius: 0.625rem;
   --sidebar: #f5f4f2;
   --sidebar-foreground: var(--foreground);
@@ -619,7 +619,7 @@ html.v-reduce-motion .v-route-enter {
   --accent: #2b2d31;
   --border: #35373b;
   --input: #565961;
-  --ring: #aeb1b7;
+  --ring: var(--appearance-accent, #aeb1b7);
   --sidebar: #121315;
   --sidebar-accent: #2a2c30;
 }

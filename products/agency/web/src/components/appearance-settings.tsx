@@ -7,16 +7,12 @@ import {
   useAppearance,
 } from "@/lib/appearance";
 import { Button } from "@/components/ui/button";
-export function AppearanceSettings() {
+export function AppearanceSettings({ embedded = false }: { embedded?: boolean }) {
   const prefs = useAppearance();
   return (
-    <section className="rounded-lg border border-border bg-card p-6">
-      <h2 className="text-base font-semibold">Appearance</h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Make the interface comfortable for you. Branding is managed
-        separately.
-      </p>
-      <fieldset className="mt-6">
+    <div className={embedded ? undefined : "rounded-lg border border-border bg-card p-6"}>
+      {!embedded && <h2 className="mb-6 text-base font-semibold">Appearance</h2>}
+      <fieldset>
         <legend className="mb-3 text-sm font-medium">Theme</legend>
         <div className="flex flex-wrap gap-2">
           {(["light", "dark", "system"] as const).map((theme) => (
@@ -78,6 +74,6 @@ export function AppearanceSettings() {
         />
         Reduce motion
       </label>
-    </section>
+    </div>
   );
 }
