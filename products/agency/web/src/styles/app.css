@@ -582,27 +582,27 @@ html.v-reduce-motion .v-route-enter {
 
 /* Scope the shared app palette to shell routes, including body-level dialogs and menus. */
 :root:has(.dashboard-theme) body {
-  --background: #fff;
+  --background: var(--appearance-background, #eef2f6);
   --foreground: #18181a;
-  --card: #fff;
+  --card: color-mix(in srgb, var(--background) 55%, white);
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
   --primary: #18181a;
   --primary-foreground: #fff;
-  --secondary: #f4f3f2;
+  --secondary: color-mix(in srgb, var(--sidebar) 52%, var(--background));
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
   --muted-foreground: #59595f;
-  --accent: #eeedeb;
+  --accent: color-mix(in srgb, var(--ring) 10%, var(--background));
   --accent-foreground: var(--foreground);
-  --border: #e0dedd;
-  --input: #b6b4b3;
-  --ring: var(--appearance-accent-strong, #636369);
+  --border: color-mix(in srgb, var(--foreground) 12%, var(--background));
+  --input: color-mix(in srgb, var(--foreground) 35%, var(--background));
+  --ring: var(--appearance-accent, #4e647e);
   --radius: 0.625rem;
-  --sidebar: #f5f4f2;
+  --sidebar: var(--appearance-sidebar, #dde5ee);
   --sidebar-foreground: var(--foreground);
-  --sidebar-accent: #e9e7e4;
+  --sidebar-accent: color-mix(in srgb, var(--ring) 13%, var(--sidebar));
   --sidebar-accent-foreground: var(--foreground);
   --sidebar-border: var(--border);
   --sidebar-primary: var(--primary);
@@ -617,23 +617,15 @@ html.v-reduce-motion .v-route-enter {
   --line: var(--border);
   --line-strong: var(--input);
   --chart-1: var(--ring);
-  --chart-2: #22d3ee;
+  --chart-2: var(--muted-foreground);
 }
 
 :root[data-theme="dark"]:has(.dashboard-theme) body {
-  --background: #18191b;
   --foreground: #f3f3f4;
-  --card: #202124;
+  --card: color-mix(in srgb, var(--background) 95%, white);
   --primary: #f3f3f4;
   --primary-foreground: #17181a;
-  --secondary: #24262a;
   --muted-foreground: #aeb1b7;
-  --accent: #2b2d31;
-  --border: #35373b;
-  --input: #565961;
-  --ring: var(--appearance-accent, #aeb1b7);
-  --sidebar: #121315;
-  --sidebar-accent: #2a2c30;
 }
 
 :root:has(.dashboard-theme) body :focus-visible {

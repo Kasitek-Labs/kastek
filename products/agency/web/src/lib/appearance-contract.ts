@@ -1,7 +1,6 @@
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 export type Density = "comfortable" | "compact";
-export type AccentId = "indigo" | "violet" | "cyan" | "emerald" | "rose";
 
 export interface InterfacePreferences {
   reduceMotion: boolean;
@@ -11,66 +10,74 @@ export interface InterfacePreferences {
 
 export interface AppearancePreferences {
   theme: ThemeMode;
-  accent: AccentId;
+  palette: ThemePresetId;
   density: Density;
   interface: InterfacePreferences;
 }
 
-export interface AccentTokens {
-  base: string;
-  strong: string;
-  soft: string;
-}
+type ThemeColours = {
+  background: string;
+  sidebar: string;
+  accent: string;
+};
 
-export interface AccentPreset {
-  id: AccentId;
-  name: string;
-  swatch: string;
-  light: AccentTokens;
-  dark: AccentTokens;
-}
+export const THEME_PRESETS = [
+  {
+    id: "slate",
+    name: "Slate",
+    light: { background: "#EEF2F6", sidebar: "#DDE5EE", accent: "#4E647E" },
+    dark: { background: "#171D25", sidebar: "#212A36", accent: "#ADC6E4" },
+  },
+  {
+    id: "linen",
+    name: "Linen",
+    light: { background: "#F7F5EF", sidebar: "#ECE7DC", accent: "#5F5142" },
+    dark: { background: "#1B1917", sidebar: "#25211D", accent: "#D0BDA8" },
+  },
+  {
+    id: "orchard",
+    name: "Orchard",
+    light: { background: "#F1F5EB", sidebar: "#E2ECD9", accent: "#37624A" },
+    dark: { background: "#141D18", sidebar: "#1D2A21", accent: "#8BCDA7" },
+  },
+  {
+    id: "lagoon",
+    name: "Lagoon",
+    light: { background: "#EBF7F4", sidebar: "#D9EDE7", accent: "#13665F" },
+    dark: { background: "#102020", sidebar: "#173030", accent: "#77D8CB" },
+  },
+  {
+    id: "copper",
+    name: "Copper",
+    light: { background: "#FFF3E9", sidebar: "#F2E0D2", accent: "#9B4832" },
+    dark: { background: "#211813", sidebar: "#30211B", accent: "#F1A183" },
+  },
+  {
+    id: "saffron",
+    name: "Saffron",
+    light: { background: "#FBF5E4", sidebar: "#F1E8CC", accent: "#785517" },
+    dark: { background: "#211D12", sidebar: "#302A1A", accent: "#EBC475" },
+  },
+  {
+    id: "fig",
+    name: "Fig",
+    light: { background: "#FAEFF4", sidebar: "#F0E0EA", accent: "#893750" },
+    dark: { background: "#23161F", sidebar: "#301F2B", accent: "#ECA3BD" },
+  },
+  {
+    id: "heather",
+    name: "Heather",
+    light: { background: "#F5EFF9", sidebar: "#EDE3F3", accent: "#764694" },
+    dark: { background: "#201725", sidebar: "#2B1F32", accent: "#D3AAEB" },
+  },
+] as const satisfies ReadonlyArray<{ id: string; name: string; light: ThemeColours; dark: ThemeColours }>;
 
-export const ACCENTS: readonly AccentPreset[] = [
-  {
-    id: "indigo",
-    name: "Indigo",
-    swatch: "#5B5BF0",
-    light: { base: "#5B5BF0", strong: "#4A46E8", soft: "rgba(91, 91, 240, 0.10)" },
-    dark: { base: "#818CF8", strong: "#6366F1", soft: "rgba(129, 140, 248, 0.12)" },
-  },
-  {
-    id: "violet",
-    name: "Violet",
-    swatch: "#8B5CF6",
-    light: { base: "#8B5CF6", strong: "#7C3AED", soft: "rgba(139, 92, 246, 0.10)" },
-    dark: { base: "#A78BFA", strong: "#8B5CF6", soft: "rgba(167, 139, 250, 0.12)" },
-  },
-  {
-    id: "cyan",
-    name: "Cyan",
-    swatch: "#0EA5E9",
-    light: { base: "#0EA5E9", strong: "#0284C7", soft: "rgba(14, 165, 233, 0.10)" },
-    dark: { base: "#38BDF8", strong: "#0EA5E9", soft: "rgba(56, 189, 248, 0.12)" },
-  },
-  {
-    id: "emerald",
-    name: "Emerald",
-    swatch: "#10B981",
-    light: { base: "#10B981", strong: "#059669", soft: "rgba(16, 185, 129, 0.10)" },
-    dark: { base: "#34D399", strong: "#10B981", soft: "rgba(52, 211, 153, 0.12)" },
-  },
-  {
-    id: "rose",
-    name: "Rose",
-    swatch: "#F43F5E",
-    light: { base: "#F43F5E", strong: "#E11D48", soft: "rgba(244, 63, 94, 0.10)" },
-    dark: { base: "#FB7185", strong: "#F43F5E", soft: "rgba(251, 113, 133, 0.12)" },
-  },
-] as const;
+export type ThemePresetId = (typeof THEME_PRESETS)[number]["id"];
 
 export const APPEARANCE_STORAGE_KEYS = {
   theme: "kasitek-agency-theme",
-  accent: "kasitek-agency-accent",
+  palette: "kasitek-agency-palette",
+  legacyAccent: "kasitek-agency-accent",
   density: "kasitek-agency-density",
   reduceMotion: "kasitek-agency-pref-reduce-motion",
   liveIndicators: "kasitek-agency-pref-live-indicators",

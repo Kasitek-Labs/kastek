@@ -1,30 +1,28 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
-  ACCENTS,
+  THEME_PRESETS,
   APPEARANCE_STORAGE_KEYS,
-  type AccentId,
   type AppearancePreferences,
   type Density,
   type InterfacePreferences,
   type ResolvedTheme,
   type ThemeMode,
+  type ThemePresetId,
 } from "./appearance-contract";
 
 export type {
-  AccentId,
-  AccentPreset,
-  AccentTokens,
   AppearancePreferences,
   Density,
   InterfacePreferences,
   ResolvedTheme,
   ThemeMode,
+  ThemePresetId,
 } from "./appearance-contract";
-export { ACCENTS, APPEARANCE_STORAGE_KEYS } from "./appearance-contract";
+export { THEME_PRESETS, APPEARANCE_STORAGE_KEYS } from "./appearance-contract";
 
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
   theme: "system",
-  accent: "indigo",
+  palette: THEME_PRESETS[0].id,
   density: "comfortable",
   interface: {
     reduceMotion: false,
@@ -54,18 +52,27 @@ function writeStorage(key: string, value: string) {
   }
 }
 
-function isAccent(value: string | null): value is AccentId {
-  return Boolean(value && ACCENTS.some((accent) => accent.id === value));
+const legacyPalettes = new Map<string, ThemePresetId>([
+  ["indigo", DEFAULT_APPEARANCE.palette],
+  ["violet", "heather"],
+  ["cyan", "lagoon"],
+  ["emerald", "orchard"],
+  ["rose", "fig"],
+]);
+
+function isPalette(value: string | null): value is ThemePresetId {
+  return THEME_PRESETS.some((preset) => preset.id === value);
 }
 
 function readStoredAppearance(): AppearancePreferences {
   const theme = readStorage(APPEARANCE_STORAGE_KEYS.theme);
   const density = readStorage(APPEARANCE_STORAGE_KEYS.density);
-  const accent = readStorage(APPEARANCE_STORAGE_KEYS.accent);
+  const palette = readStorage(APPEARANCE_STORAGE_KEYS.palette);
+  const legacyAccent = readStorage(APPEARANCE_STORAGE_KEYS.legacyAccent);
 
   return {
     theme: theme === "light" || theme === "dark" || theme === "system" ? theme : DEFAULT_APPEARANCE.theme,
-    accent: isAccent(accent) ? accent : DEFAULT_APPEARANCE.accent,
+    palette: isPalette(palette) ? palette : legacyPalettes.get(legacyAccent ?? "") ?? DEFAULT_APPEARANCE.palette,
     density: density === "compact" || density === "comfortable" ? density : DEFAULT_APPEARANCE.density,
     interface: {
       reduceMotion: readStorage(APPEARANCE_STORAGE_KEYS.reduceMotion) === "1",
@@ -81,33 +88,25 @@ export function resolveTheme(theme: ThemeMode): ResolvedTheme {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-function accentTokens(preferences: AppearancePreferences) {
-  const preset = ACCENTS.find((accent) => accent.id === preferences.accent) ?? ACCENTS[0];
-  return resolveTheme(preferences.theme) === "dark" ? preset.dark : preset.light;
-}
-
 export function applyAppearanceToDom(preferences: AppearancePreferences) {
   if (typeof document === "undefined") return;
 
   const root = document.documentElement;
   const resolvedTheme = resolveTheme(preferences.theme);
-  const tokens = accentTokens(preferences);
+  const palette = THEME_PRESETS.find((preset) => preset.id === preferences.palette) ?? THEME_PRESETS[0];
+  const colours = palette[resolvedTheme];
 
   root.dataset.theme = resolvedTheme;
   root.dataset.themeMode = preferences.theme;
-  root.dataset.accent = preferences.accent;
+  root.dataset.palette = preferences.palette;
   root.dataset.density = preferences.density;
   root.classList.toggle("dark", resolvedTheme === "dark");
   root.classList.toggle("v-reduce-motion", preferences.interface.reduceMotion);
   root.classList.toggle("v-hide-live", !preferences.interface.liveIndicators);
 
-  root.style.setProperty("--brand", tokens.base);
-  root.style.setProperty("--brand-strong", tokens.strong);
-  root.style.setProperty("--brand-soft", tokens.soft);
-  root.style.setProperty("--appearance-accent", tokens.base);
-  root.style.setProperty("--appearance-accent-strong", tokens.strong);
-  root.style.setProperty("--appearance-accent-soft", tokens.soft);
-  root.style.setProperty("--chart-1", tokens.base);
+  root.style.setProperty("--appearance-background", colours.background);
+  root.style.setProperty("--appearance-sidebar", colours.sidebar);
+  root.style.setProperty("--appearance-accent", colours.accent);
 }
 
 function emit() {
@@ -124,7 +123,7 @@ let initialized = false;
 
 function persistAppearance(preferences: AppearancePreferences) {
   writeStorage(APPEARANCE_STORAGE_KEYS.theme, preferences.theme);
-  writeStorage(APPEARANCE_STORAGE_KEYS.accent, preferences.accent);
+  writeStorage(APPEARANCE_STORAGE_KEYS.palette, preferences.palette);
   writeStorage(APPEARANCE_STORAGE_KEYS.density, preferences.density);
   writeStorage(APPEARANCE_STORAGE_KEYS.reduceMotion, preferences.interface.reduceMotion ? "1" : "0");
   writeStorage(APPEARANCE_STORAGE_KEYS.liveIndicators, preferences.interface.liveIndicators ? "1" : "0");
@@ -135,14 +134,14 @@ function normalizeAppearance(next: Partial<AppearancePreferences>): AppearancePr
   const theme = next.theme === "light" || next.theme === "dark" || next.theme === "system"
     ? next.theme
     : state.theme;
-  const accent = next.accent && isAccent(next.accent) ? next.accent : state.accent;
+  const palette = next.palette && isPalette(next.palette) ? next.palette : state.palette;
   const density = next.density === "compact" || next.density === "comfortable"
     ? next.density
     : state.density;
 
   return {
     theme,
-    accent,
+    palette,
     density,
     interface: {
       reduceMotion: typeof next.interface?.reduceMotion === "boolean"
@@ -200,9 +199,8 @@ export function setTheme(theme: ThemeMode) {
   setAppearance({ theme });
 }
 
-export function setAccent(accent: AccentId) {
-  if (!ACCENTS.some((preset) => preset.id === accent)) return;
-  setAppearance({ accent });
+export function setPalette(palette: ThemePresetId) {
+  setAppearance({ palette });
 }
 
 export function setDensity(density: Density) {
