@@ -580,8 +580,8 @@ html.v-reduce-motion .v-route-enter {
   min-height: 100dvh;
 }
 
-/* The console palette also applies to menus and dialogs portalled to the body. */
-:root:has(.agency-console-theme) {
+/* Apply the console palette on body so it overrides inherited branding and covers portals. */
+:root:has(.agency-console-theme) body {
   --background: #fff;
   --foreground: #18181a;
   --card: #fff;
@@ -608,7 +608,7 @@ html.v-reduce-motion .v-route-enter {
   --sidebar-ring: var(--ring);
 }
 
-:root[data-theme="dark"]:has(.agency-console-theme) {
+:root[data-theme="dark"]:has(.agency-console-theme) body {
   --background: #18191b;
   --foreground: #f3f3f4;
   --card: #202124;
