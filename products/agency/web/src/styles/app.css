@@ -580,8 +580,8 @@ html.v-reduce-motion .v-route-enter {
   min-height: 100dvh;
 }
 
-/* Apply the console palette on body so it overrides inherited branding and covers portals. */
-:root:has(.agency-console-theme) body {
+/* Scope the shared app palette to shell routes, including body-level dialogs and menus. */
+:root:has(.dashboard-theme) body {
   --background: #fff;
   --foreground: #18181a;
   --card: #fff;
@@ -605,10 +605,22 @@ html.v-reduce-motion .v-route-enter {
   --sidebar-accent: #e9e7e4;
   --sidebar-accent-foreground: var(--foreground);
   --sidebar-border: var(--border);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-ring: var(--ring);
+  --canvas: var(--background);
+  --surface: var(--card);
+  --surface-2: var(--secondary);
+  --surface-3: var(--accent);
+  --ink-1: var(--foreground);
+  --ink-2: var(--muted-foreground);
+  --line: var(--border);
+  --line-strong: var(--input);
+  --chart-1: var(--ring);
+  --chart-2: #22d3ee;
 }
 
-:root[data-theme="dark"]:has(.agency-console-theme) body {
+:root[data-theme="dark"]:has(.dashboard-theme) body {
   --background: #18191b;
   --foreground: #f3f3f4;
   --card: #202124;
@@ -622,6 +634,10 @@ html.v-reduce-motion .v-route-enter {
   --ring: var(--appearance-accent, #aeb1b7);
   --sidebar: #121315;
   --sidebar-accent: #2a2c30;
+}
+
+:root:has(.dashboard-theme) body :focus-visible {
+  outline-color: var(--ring);
 }
 
 .v-route-enter {

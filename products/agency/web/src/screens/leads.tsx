@@ -371,7 +371,7 @@ export default function LeadsScreen() {
                       <Line
                         type="monotone"
                         dataKey="count"
-                        stroke="var(--primary)"
+                        stroke="var(--chart-1)"
                         strokeWidth={2}
                         dot={false}
                       />
@@ -402,7 +402,7 @@ export default function LeadsScreen() {
                         width={90}
                       />
                       <Tooltip />
-                      <Bar dataKey="count" fill="var(--primary)" radius={[0, 6, 6, 0]} />
+                      <Bar dataKey="count" fill="var(--chart-1)" radius={[0, 6, 6, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}

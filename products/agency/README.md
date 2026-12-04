@@ -10,7 +10,10 @@ Agency owns the tenant API, its database schema and migrations, and the tenant p
   opens the new client's settings.
 - Open **Settings** from the account menu for Brand, Domains, Passkeys, Sessions,
   and Appearance.
-- Appearance preferences apply immediately and are saved in the current browser.
+- Appearance offers theme previews, accent swatches, density, and a reduced-motion
+  switch. Preferences apply immediately throughout the Agency console, client
+  workspaces, and signed-in customer portal on the current browser and host.
+  Public sign-in and portal entry use the configured brand colours.
 - The account menu also contains theme switching and sign-out.
 
 ## Source layout

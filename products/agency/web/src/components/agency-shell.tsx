@@ -230,17 +230,15 @@ export function AgencyShell({
                 className={({ isActive }) =>
                   cn(
                     "group relative flex h-10 items-center gap-3 rounded-md px-3 text-sm transition-colors",
-                    agencyMode && appearance.density === "compact" && "md:h-9",
+                    appearance.density === "compact" && "md:h-9",
                     compact && "justify-center px-0",
                     isActive || (agencyMode && item.path === "/app/businesses" && location.pathname === "/onboarding")
-                      ? agencyMode
-                        ? "bg-sidebar-accent font-medium text-foreground"
-                        : "bg-sidebar-accent font-medium text-primary before:absolute before:left-0 before:h-5 before:w-[3px] before:rounded-r-full before:bg-primary"
+                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                   )
                 }
               >
-                <item.icon className={cn("size-[18px] shrink-0", agencyMode && "group-aria-[current=page]:text-ring")} />
+                <item.icon className="size-[18px] shrink-0 group-aria-[current=page]:text-ring" />
                 {!compact && item.name}
               </NavLink>
             ))}
@@ -312,7 +310,7 @@ export function AgencyShell({
     </>
   );
   return (
-    <div className={cn("dashboard-theme min-h-dvh bg-background text-foreground", agencyMode && "agency-console-theme")}>
+    <div className="dashboard-theme min-h-dvh bg-background text-foreground">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-card focus:p-3"
