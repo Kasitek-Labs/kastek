@@ -10,6 +10,11 @@ Set `TENANT_AGENCY_BASE_DOMAIN` to the shared agency host, for example
 `acme.agency.kasitek.co.za`. The fallback works before a custom domain is
 verified.
 
+The **Brand & domains** console lists domains for the signed-in agency. On a
+shared development host such as `localhost`, the hosted domain is still derived
+from that agency's slug. If a settings section fails to load, retry that section
+from the console.
+
 ## Custom domain verification
 
 1. The agency adds the domain in **Brand & domains**.

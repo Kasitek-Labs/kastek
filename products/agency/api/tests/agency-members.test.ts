@@ -83,6 +83,15 @@ test(
       const ownerCookie = cookieFor(verified, config.agency_session_cookie_name);
       assert.ok(ownerCookie);
 
+      const localDomains = await inject({
+        method: 'GET',
+        url: '/api/agency/domains',
+        headers: { host: 'localhost:3010', cookie: ownerCookie },
+      });
+      assert.equal(localDomains.statusCode, 200, localDomains.body);
+      assert.equal(localDomains.json().hostedDomain, host);
+      assert.deepEqual(localDomains.json().domains, []);
+
       const inviteAdmin = await inject({
         method: 'POST',
         url: '/api/agency/members/invites',

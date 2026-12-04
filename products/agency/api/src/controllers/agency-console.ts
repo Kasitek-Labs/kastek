@@ -11,10 +11,7 @@ import {
   requireAgencySameOrigin,
   requireAgencySession,
 } from '../agency-session.js';
-import {
-  hostedAgencyDomain,
-  resolveAgencyFromRequest,
-} from '../agency-context.js';
+import { hostedAgencyDomain } from '../agency-context.js';
 
 export type AgencyDnsResolver = {
   resolveTxt(host: string): Promise<string[][]>;
@@ -497,10 +494,9 @@ export function registerAgencyConsoleRoutes(
 
   app.get('/api/agency/domains', async (request) => {
     const session = await requireAgencySession(request, context);
-    const agency = await resolveAgencyFromRequest(request, context);
     return {
       hostedDomain: hostedAgencyDomain(
-        agency.agency_slug,
+        session.agency_slug,
         context.config.agency_base_domain,
       ),
       domains: (
