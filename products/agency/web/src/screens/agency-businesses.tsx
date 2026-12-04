@@ -1,18 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronRight, Ellipsis, Search } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 import { AgencyShell } from "@/components/agency-shell";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import { openAgencyWorkspace, TenantApiError, tenantFetch } from "@/lib/api";
+import { TenantApiError, tenantFetch } from "@/lib/api";
 import Link from "@/lib/link";
 import { useRouter } from "@/lib/navigation";
 
@@ -48,24 +42,7 @@ function ClientRow({ business }: { business: Business }) {
         <span className="min-w-0 flex-1 wrap-anywhere py-2 text-sm font-medium sm:text-base">{displayName}</span>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon" className="mr-1" aria-label={`Actions for ${displayName}`}>
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem asChild>
-            <Link href={`/app/businesses/${encodeURIComponent(id)}`}>Manage client</Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <button type="button" className="w-full text-left" onClick={() => openAgencyWorkspace(slug)}>Open workspace</button>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href={`/portal/${encodeURIComponent(slug)}`}>Preview portal</Link>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+
     </li>
   );
 }
