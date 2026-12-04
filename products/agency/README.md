@@ -2,6 +2,16 @@
 
 Agency owns the tenant API, its database schema and migrations, and the tenant portal.
 
+## Agency console
+
+- **Clients** lists linked client workspaces. Search by name or open a workspace
+  from its row. The row menu has client settings and portal preview.
+- **Create client** opens the setup form from the client list. Successful creation
+  opens the new client's settings.
+- **Brand & domains** has separate Brand, Domains, Passkeys, and Sessions tabs.
+- The account menu contains theme switching, sidebar collapse on desktop, links
+  to configured KasiTek products, and sign-out.
+
 ## Source layout
 
 - `api/` — Tenant Platform API and SQL migrations.

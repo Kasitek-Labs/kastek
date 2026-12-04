@@ -1,10 +1,16 @@
 "use client";
 
-import { AgencyShell } from "@/components/agency-shell";
 import { useEffect, useState, type FormEvent } from "react";
+import { ArrowLeft } from "lucide-react";
+import { AgencyShell } from "@/components/agency-shell";
+import { ColourInput } from "@/components/colour-input";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { notifyAgencyBusinessesChanged, TenantApiError, tenantFetch } from "@/lib/api";
+import Link from "@/lib/link";
 import { useRouter } from "@/lib/navigation";
-import { tenantFetch } from "@/lib/api";
-import { useAgencyContext } from "@/lib/agency-context-provider";
 
 const CREATE_REQUEST_KEY = "kasitek.agency.create-business-request";
 
@@ -30,29 +36,66 @@ function idempotencyKeyFor(name: string, timezone: string, color: string) {
   return key;
 }
 
+const timezones = Intl.supportedValuesOf?.("timeZone") ?? [];
+const rowClass = "grid gap-2 py-4 sm:grid-cols-[minmax(9rem,2fr)_minmax(0,3fr)] sm:items-start sm:gap-6";
+const labelClass = "sm:pt-3";
+const inputClass = "h-10 shadow-none";
+
+function validateTimezone(input: string) {
+  const timezone = input.trim() || "UTC";
+  if (!/^[A-Za-z0-9/_+\-]{1,64}$/.test(timezone)) return "Enter a valid time zone.";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+    return "";
+  } catch {
+    return "Enter a valid time zone.";
+  }
+}
+
 export default function AgencyOnboardingScreen() {
   const router = useRouter();
-  const { displayName } = useAgencyContext();
-  const [email, setEmail] = useState("");
   const [name, setName] = useState("");
-  const [timezone, setTimezone] = useState("UTC");
+  const [nameError, setNameError] = useState("");
+  const [browserTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const [timezone, setTimezone] = useState(browserTimezone);
+  const [timezoneError, setTimezoneError] = useState("");
   const [primaryColor, setPrimaryColor] = useState("#0f766e");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [sessionStatus, setSessionStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    try {
-      setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-    } catch {}
-    void tenantFetch<{ identity: { email: string } }>("/api/agency/session")
-      .then((result) => setEmail(result.identity.email))
-      .catch(() => router.replace("/login"))
-      .finally(() => setLoading(false));
-  }, [router]);
+    const controller = new AbortController();
+    void tenantFetch("/api/agency/session", { signal: controller.signal })
+      .then(() => {
+        if (!controller.signal.aborted) setSessionStatus("ready");
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof TenantApiError && reason.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setSessionStatus("error");
+      });
+    return () => controller.abort();
+  }, [router, sessionAttempt]);
 
-  async function onSubmit(event: FormEvent) {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving || sessionStatus !== "ready") return;
+    const nextNameError = name.trim().length < 2 ? "Enter at least two characters." : "";
+    const nextTimezoneError = validateTimezone(timezone);
+    setNameError(nextNameError);
+    setTimezoneError(nextTimezoneError);
+    if (nextNameError || nextTimezoneError) {
+      event.currentTarget.querySelector<HTMLInputElement>(
+        nextNameError ? "#business-name" : "#business-timezone",
+      )?.focus();
+      return;
+    }
+
     setSaving(true);
     setError("");
     try {
@@ -66,90 +109,107 @@ export default function AgencyOnboardingScreen() {
         },
       );
       window.sessionStorage.removeItem(CREATE_REQUEST_KEY);
+      notifyAgencyBusinessesChanged();
       router.replace(`/app/businesses/${encodeURIComponent(result.business.id)}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create the business.");
+      setError(reason instanceof Error ? reason.message : "Could not create the client.");
     } finally {
       setSaving(false);
     }
   }
 
-  if (loading)
-    return (
-      <main className="grid min-h-[calc(100dvh-4rem)] place-items-center bg-background text-muted-foreground">
-        Loading…
-      </main>
-    );
-
   return (
     <AgencyShell mode="agency">
-      <main className="min-h-[calc(100dvh-4rem)] bg-background px-4 py-8 text-foreground sm:px-7">
-        <div className="mx-auto max-w-2xl">
-          <p className="text-sm text-muted-foreground">{displayName}</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">Create a client</h1>
-          <p className="mt-2 text-muted-foreground">
-            Add a client workspace. You can change its branding later.
-          </p>
-          <form onSubmit={onSubmit} className="mt-8 space-y-5 rounded-lg border border-border bg-card p-6">
-            <div>
-              <label htmlFor="business-name" className="text-sm font-medium">
-                Client name
-              </label>
-              <input
-                id="business-name"
-                required
-                minLength={2}
-                maxLength={80}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 outline-none focus:border-ring"
-              />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="business-timezone" className="text-sm font-medium">
-                  Reporting time zone
-                </label>
-                <input
-                  id="business-timezone"
-                  value={timezone}
-                  onChange={(event) => setTimezone(event.target.value)}
-                  className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 outline-none focus:border-ring"
-                />
-              </div>
-              <div>
-                <label htmlFor="business-color" className="text-sm font-medium">
-                  Brand colour
-                </label>
-                <input
-                  id="business-color"
-                  type="color"
-                  value={primaryColor}
-                  onChange={(event) => setPrimaryColor(event.target.value)}
-                  className="mt-2 h-12 w-full cursor-pointer rounded-md border border-input bg-card p-1 sm:w-24"
-                />
-              </div>
-            </div>
-            {email ? (
-              <p className="text-sm text-muted-foreground">
-                Signed in as <span className="text-foreground">{email}</span>
-              </p>
-            ) : null}
-            {error ? (
-              <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <button
-              type="submit"
-              disabled={saving || name.trim().length < 2}
-              className="rounded-md bg-primary px-5 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+      <section aria-labelledby="new-client-title" className="mx-auto w-full max-w-3xl px-4 py-7 sm:px-8 sm:py-10 lg:py-14">
+        <Link href="/app/businesses" className="inline-flex min-h-9 items-center gap-2 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Clients
+        </Link>
+        <h1 id="new-client-title" className="mb-6 mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">New client</h1>
+        {sessionStatus === "loading" ? (
+          <div role="status" className="space-y-5 border-t border-border py-5">
+            <span className="sr-only">Loading new client form</span>
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : sessionStatus === "error" ? (
+          <div className="flex flex-wrap items-center gap-3 border-t border-border py-4">
+            <p role="alert" className="text-sm text-destructive">Could not load the new client form.</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSessionStatus("loading");
+                setSessionAttempt((previous) => previous + 1);
+              }}
             >
-              {saving ? "Creating…" : "Create client"}
-            </button>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={onSubmit}>
+            <fieldset disabled={saving} className="min-w-0 divide-y divide-border border-y border-border">
+              <div className={rowClass}>
+                <Label htmlFor="business-name" className={labelClass}>Client name</Label>
+                <div>
+                  <Input
+                    id="business-name"
+                    required
+                    maxLength={80}
+                    value={name}
+                    onChange={(event) => {
+                      setName(event.target.value);
+                      if (nameError) setNameError("");
+                    }}
+                    aria-invalid={!!nameError}
+                    aria-describedby={nameError ? "business-name-error" : undefined}
+                    className={inputClass}
+                  />
+                  {nameError && <p id="business-name-error" role="alert" className="mt-2 text-sm text-destructive">{nameError}</p>}
+                </div>
+              </div>
+              <div className={rowClass}>
+                <Label htmlFor="business-timezone" className={labelClass}>Reporting time zone</Label>
+                <div>
+                  <Input
+                    id="business-timezone"
+                    list="reporting-time-zones"
+                    maxLength={64}
+                    value={timezone}
+                    onChange={(event) => {
+                      setTimezone(event.target.value);
+                      if (timezoneError) setTimezoneError("");
+                    }}
+                    aria-invalid={!!timezoneError}
+                    aria-describedby={timezoneError ? "business-timezone-error" : undefined}
+                    autoComplete="off"
+                    className={inputClass}
+                  />
+                  <datalist id="reporting-time-zones">
+                    {Array.from(new Set([browserTimezone, "UTC", ...timezones])).map((zone) => <option key={zone} value={zone} />)}
+                  </datalist>
+                  {timezoneError && <p id="business-timezone-error" role="alert" className="mt-2 text-sm text-destructive">{timezoneError}</p>}
+                </div>
+              </div>
+              <div className={rowClass}>
+                <Label htmlFor="business-color" className={labelClass}>Brand colour</Label>
+                <ColourInput id="business-color" value={primaryColor} onChange={setPrimaryColor} className="w-full sm:max-w-48" />
+              </div>
+            </fieldset>
+            {error ? <p role="alert" className="mt-4 text-sm text-destructive">{error}</p> : null}
+            <div className="mt-4 flex flex-wrap justify-end gap-3">
+              <Button asChild variant="ghost" className="min-h-10">
+                <Link href="/app/businesses">Cancel</Link>
+              </Button>
+              <Button type="submit" loading={saving} loadingLabel="Creating…" className="min-h-10">
+                Create client
+              </Button>
+            </div>
           </form>
-        </div>
-      </main>
+        )}
+      </section>
     </AgencyShell>
   );
 }

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { tenantApiUrl } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 export function LogoUpload({
   label,
@@ -10,12 +11,16 @@ export function LogoUpload({
   onChange,
   uploadUrl,
   disabled = false,
+  compact = false,
+  onUploadingChange,
 }: {
   label: string;
   value: string | null;
   onChange: (value: string | null) => void;
   uploadUrl: string;
   disabled?: boolean;
+  compact?: boolean;
+  onUploadingChange?: (uploading: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -31,6 +36,7 @@ export function LogoUpload({
       return;
     }
     setBusy(true);
+    onUploadingChange?.(true);
     setError("");
     const body = new FormData();
     body.append("file", file);
@@ -51,6 +57,7 @@ export function LogoUpload({
       setError(reason instanceof Error ? reason.message : "Upload failed.");
     } finally {
       setBusy(false);
+      onUploadingChange?.(false);
       if (input.current) input.current.value = "";
     }
   }
@@ -58,15 +65,24 @@ export function LogoUpload({
   return (
     <div>
       <p className="text-sm font-medium">{label}</p>
-      <div className="mt-2 flex flex-wrap items-center gap-4">
+      <div className={cn(
+        "mt-2 flex flex-wrap items-center gap-4",
+        compact && "min-h-12 justify-between gap-2 rounded-md border border-input p-2",
+      )}>
         {value ? (
           <img
             src={value}
             alt=""
-            className="h-16 max-w-48 rounded-md border border-border bg-white object-contain p-1"
+            className={cn(
+              "h-16 max-w-48 rounded-md border border-border bg-white object-contain p-1",
+              compact && "h-8 max-w-24",
+            )}
           />
         ) : (
-          <div className="grid h-16 w-28 place-items-center rounded-md border border-dashed border-border text-xs text-muted-foreground">
+          <div className={cn(
+            "grid h-16 w-28 place-items-center rounded-md border border-dashed border-border text-xs text-muted-foreground",
+            compact && "h-auto w-auto border-0 px-1",
+          )}>
             No image
           </div>
         )}
@@ -75,13 +91,17 @@ export function LogoUpload({
             type="button"
             onClick={() => input.current?.click()}
             disabled={busy || disabled}
-            className="inline-flex items-center gap-2 rounded-md border border-input px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+            aria-label={busy ? `Uploading ${label.toLowerCase()}` : `${value ? "Replace" : "Upload"} ${label.toLowerCase()}`}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-md border border-input px-4 py-2.5 text-sm font-medium hover:bg-secondary disabled:opacity-50",
+              compact && "min-h-8 px-3 py-1",
+            )}
           >
             {busy ? (
               <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-            ) : (
+            ) : !compact ? (
               <ImagePlus size={16} aria-hidden="true" />
-            )}
+            ) : null}
             {busy ? "Uploading…" : value ? "Replace" : "Upload"}
           </button>
           {value ? (
@@ -89,10 +109,14 @@ export function LogoUpload({
               type="button"
               onClick={() => onChange(null)}
               disabled={busy || disabled}
-              className="inline-flex items-center gap-2 rounded-md border border-input px-4 py-2.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+              aria-label={`Remove ${label.toLowerCase()}`}
+              className={cn(
+                "inline-flex items-center gap-2 rounded-md border border-input px-4 py-2.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50",
+                compact && "size-8 justify-center px-0 py-0",
+              )}
             >
               <Trash2 size={16} aria-hidden="true" />
-              Remove
+              {!compact && "Remove"}
             </button>
           ) : null}
         </div>

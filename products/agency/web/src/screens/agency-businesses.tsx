@@ -1,148 +1,155 @@
 "use client";
 
-import { AgencyShell } from "@/components/agency-shell";
 import { useEffect, useState } from "react";
+import { ChevronRight, Ellipsis, Search } from "lucide-react";
+import { AgencyShell } from "@/components/agency-shell";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Skeleton } from "@/components/ui/skeleton";
+import { openAgencyWorkspace, TenantApiError, tenantFetch } from "@/lib/api";
 import Link from "@/lib/link";
 import { useRouter } from "@/lib/navigation";
-import { openAgencyWorkspace, tenantFetch } from "@/lib/api";
-import { useAgencyContext } from "@/lib/agency-context-provider";
 
 type Business = {
   id: string;
   slug: string;
   displayName: string;
-  status: string;
-  createdAt: string;
-  branding: {
+  branding?: {
     primaryColor: string | null;
-    secondaryColor: string | null;
-    logoUrl: string | null;
-  };
+  } | null;
 };
+
+function ClientRow({ business }: { business: Business }) {
+  const { id, slug, displayName } = business;
+  const initials = displayName.trim().split(/\s+/).slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? "").join("").toUpperCase();
+  const colour = business.branding?.primaryColor;
+
+  return (
+    <li className="flex min-w-0 items-center gap-1 border-b border-border hover:bg-accent/40">
+      <button
+        type="button"
+        onClick={() => openAgencyWorkspace(slug)}
+        className="flex min-h-15 min-w-0 flex-1 items-center gap-3 rounded-sm px-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        aria-label={`Open workspace for ${displayName}`}
+      >
+        <span
+          aria-hidden="true"
+          className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-md bg-muted text-xs font-semibold text-foreground"
+          style={colour ? { backgroundColor: `color-mix(in srgb, ${colour} 42%, #121212)`, color: "#fff" } : undefined}
+        >
+          {initials}
+        </span>
+        <span className="min-w-0 flex-1 wrap-anywhere py-2 text-sm font-medium sm:text-base">{displayName}</span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="ghost" size="icon" className="mr-1" aria-label={`Actions for ${displayName}`}>
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem asChild>
+            <Link href={`/app/businesses/${encodeURIComponent(id)}`}>Manage client</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={`/portal/${encodeURIComponent(slug)}`}>Preview portal</Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </li>
+  );
+}
 
 export default function AgencyBusinessesScreen() {
   const router = useRouter();
-  const { displayName } = useAgencyContext();
-  const [businesses, setBusinesses] = useState<Business[]>([]);
-  const [email, setEmail] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [businesses, setBusinesses] = useState<Business[] | null>(null);
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    void Promise.all([
-      tenantFetch<{ identity: { email: string } }>("/api/agency/session"),
-      tenantFetch<{ businesses: Business[] }>("/api/agency/businesses"),
-    ])
-      .then(([account, result]) => {
-        if (!active) return;
-        setEmail(account.identity.email);
-        setBusinesses(result.businesses);
-        if (!result.businesses.length) router.replace("/onboarding");
+    const controller = new AbortController();
+    void tenantFetch<{ businesses: Business[] }>("/api/agency/businesses", { signal: controller.signal })
+      .then(({ businesses }) => {
+        if (!controller.signal.aborted) setBusinesses(businesses);
       })
-      .catch(() => {
-        if (active) router.replace("/login");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof TenantApiError && reason.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setError(true);
       });
-    return () => {
-      active = false;
-    };
-  }, [router]);
+    return () => controller.abort();
+  }, [attempt, router]);
 
-  if (loading)
-    return (
-      <main className="grid min-h-[calc(100dvh-4rem)] place-items-center bg-background text-muted-foreground">
-        Loading your clients…
-      </main>
-    );
+  const query = search.trim().toLowerCase();
+  const visibleBusinesses = businesses?.filter(({ displayName }) => displayName.toLowerCase().includes(query));
 
   return (
     <AgencyShell mode="agency">
-      <main className="min-h-[calc(100dvh-4rem)] bg-background px-4 py-8 text-foreground sm:px-7">
-        <div className="mx-auto max-w-5xl">
-          <header className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-7">
-            <div>
-              <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
-                {displayName}
-              </Link>
-              <h1 className="mt-4 text-3xl font-semibold tracking-tight">Your clients</h1>
-              <p className="mt-2 text-muted-foreground">Signed in as {email}</p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <Link
-                href="/onboarding"
-                className="rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
-              >
-                Create client
-              </Link>
-              <Link
-                href="/app/settings"
-                className="rounded-md border border-input px-5 py-3 text-sm font-medium text-foreground hover:bg-secondary"
-              >
-                Brand & domains
-              </Link>
-            </div>
-          </header>
+      <section aria-labelledby="clients-title" className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-8 sm:py-10 lg:px-12 lg:py-14">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <h1 id="clients-title" className="text-3xl font-semibold tracking-tight sm:text-4xl">Clients</h1>
+          <Button asChild className="min-h-10">
+            <Link href="/onboarding">Create client</Link>
+          </Button>
+        </header>
+        {businesses?.length ? (
+          <InputGroup className="mt-6 h-10 max-w-sm bg-transparent shadow-none dark:bg-transparent">
+            <InputGroupAddon aria-hidden="true"><Search /></InputGroupAddon>
+            <InputGroupInput
+              aria-label="Search clients"
+              placeholder="Search clients"
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </InputGroup>
+        ) : null}
+        <div className="mt-6 border-t border-border">
           {error ? (
-            <p role="alert" className="mt-5 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <div className="mt-8 grid gap-4 md:grid-cols-2">
-            {businesses.map((business) => (
-              <article
-                data-slot="card"
-                key={business.id}
-                className="rounded-lg border border-border bg-card p-6"
+            <div className="flex flex-wrap items-center gap-3 py-4">
+              <p role="alert" className="text-sm text-destructive">Could not load clients.</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setError(false);
+                  setAttempt((previous) => previous + 1);
+                }}
               >
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-xl font-semibold">{business.displayName}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Client portal: /portal/{business.slug}
-                    </p>
-                  </div>
-                  <span className="rounded-md bg-primary/10 px-3 py-1 text-xs font-medium capitalize text-primary">
-                    {business.status}
-                  </span>
-                </div>
-                <div className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
-                  <span
-                    className="size-4 rounded-md border border-border"
-                    style={{ backgroundColor: business.branding.primaryColor || "#0f766e" }}
-                  />
-                  <span>
-                    {business.branding.primaryColor ? "Brand colour configured" : "Set up branding"}
-                  </span>
-                </div>
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <Link
-                    href={`/app/businesses/${encodeURIComponent(business.id)}`}
-                    className="rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
-                  >
-                    Manage client
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => openAgencyWorkspace(business.slug)}
-                    className="rounded-md border border-input px-4 py-2.5 text-sm font-medium hover:bg-secondary"
-                  >
-                    Open workspace
-                  </button>
-                  <Link
-                    href={`/portal/${encodeURIComponent(business.slug)}`}
-                    className="rounded-md border border-input px-4 py-2.5 text-sm font-medium hover:bg-secondary"
-                  >
-                    Preview portal
-                  </Link>
-                </div>
-              </article>
-            ))}
-          </div>
+                Retry
+              </Button>
+            </div>
+          ) : !visibleBusinesses ? (
+            <div role="status" className="space-y-3 py-4">
+              <span className="sr-only">Loading clients</span>
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : visibleBusinesses.length ? (
+            <ul aria-label="Clients">
+              {visibleBusinesses.map((business) => <ClientRow key={business.id} business={business} />)}
+            </ul>
+          ) : (
+            <p role="status" className="py-6 text-sm text-muted-foreground">
+              {query ? "No matching clients" : "No clients yet"}
+            </p>
+          )}
         </div>
-      </main>
+      </section>
     </AgencyShell>
   );
 }

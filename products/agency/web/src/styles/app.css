@@ -580,6 +580,50 @@ html.v-reduce-motion .v-route-enter {
   min-height: 100dvh;
 }
 
+/* The console palette also applies to menus and dialogs portalled to the body. */
+:root:has(.agency-console-theme) {
+  --background: #fff;
+  --foreground: #18181a;
+  --card: #fff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #18181a;
+  --primary-foreground: #fff;
+  --secondary: #f4f3f2;
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --muted-foreground: #59595f;
+  --accent: #eeedeb;
+  --accent-foreground: var(--foreground);
+  --border: #e0dedd;
+  --input: #b6b4b3;
+  --ring: #636369;
+  --radius: 0.625rem;
+  --sidebar: #f5f4f2;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: #e9e7e4;
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+:root[data-theme="dark"]:has(.agency-console-theme) {
+  --background: #18191b;
+  --foreground: #f3f3f4;
+  --card: #202124;
+  --primary: #f3f3f4;
+  --primary-foreground: #17181a;
+  --secondary: #24262a;
+  --muted-foreground: #aeb1b7;
+  --accent: #2b2d31;
+  --border: #35373b;
+  --input: #565961;
+  --ring: #aeb1b7;
+  --sidebar: #121315;
+  --sidebar-accent: #2a2c30;
+}
+
 .v-route-enter {
   animation: v-route-enter var(--v-motion-shell) var(--v-motion-page-ease) both;
 }

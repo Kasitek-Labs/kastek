@@ -10,16 +10,16 @@ Set `TENANT_AGENCY_BASE_DOMAIN` to the shared agency host, for example
 `acme.agency.kasitek.co.za`. The fallback works before a custom domain is
 verified.
 
-The **Brand & domains** console lists domains for the signed-in agency. On a
+The **Domains** tab in **Brand & domains** lists domains for the signed-in agency. On a
 shared development host such as `localhost`, the hosted domain is still derived
 from that agency's slug. If a settings section fails to load, retry that section
 from the console.
 
 ## Custom domain verification
 
-1. The agency adds the domain in **Brand & domains**.
+1. Open **Brand & domains**, select **Domains**, and add the custom domain.
 2. Create a TXT record at `_kasitek-agency.<domain>` with the value shown in the
-   portal. The value has the form `kasitek-agency-verify=<token>`.
+   domain's **DNS records**. The value has the form `kasitek-agency-verify=<token>`.
 3. Point the domain at `TENANT_PORTAL_HOST_TARGET` with a CNAME, or with an A
    record that resolves to the same address.
 4. Select **Verify**. Ownership and routing are checked together.
