@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, Globe2 } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { AgencyShell } from "@/components/agency-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -124,7 +124,7 @@ export default function AgencyOnboardingScreen() {
           <p className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase">New client</p>
           <h1 id="new-client-title" className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Create a client workspace</h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Set up the workspace and its customer-facing portal. You can add the client team after creation.
+            Set up the workspace and its reporting time zone. You can add the client team after creation.
           </p>
         </div>
 
@@ -143,7 +143,7 @@ export default function AgencyOnboardingScreen() {
             </Button>
           </div>
         ) : (
-          <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">
+          <div className="mt-8 max-w-2xl">
             <form onSubmit={onSubmit} className="min-w-0">
               <fieldset disabled={saving} className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
                 <div className="border-b border-border px-5 py-4 sm:px-6">
@@ -195,21 +195,7 @@ export default function AgencyOnboardingScreen() {
               </div>
             </form>
 
-            <aside className="min-w-0 space-y-4" aria-label="Client setup">
-              <div className="rounded-lg border border-border bg-card p-4">
-                <h2 className="text-sm font-semibold">What happens next</h2>
-                <ol className="mt-3 space-y-3 text-xs leading-5 text-muted-foreground">
-                  <li className="flex gap-3"><Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" /><span>Workspace created</span></li>
-                  <li className="flex gap-3"><span className="mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full border border-border text-[8px] font-semibold">2</span><span>Add the client team</span></li>
-                  <li className="flex gap-3"><span className="mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full border border-border text-[8px] font-semibold">3</span><span>Share the workspace link with the client</span></li>
-                </ol>
-              </div>
-              <div className="rounded-lg border border-border bg-card p-4">
-                <h2 className="text-sm font-semibold">Portal design</h2>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">The agency portal design applies to every client workspace.</p>
-                <Link href="/app/settings?tab=Brand" className="mt-3 inline-flex text-xs font-medium underline underline-offset-4">Edit portal design</Link>
-              </div>
-            </aside>
+
           </div>
         )}
       </section>
