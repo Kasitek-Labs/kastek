@@ -7,11 +7,10 @@ import { z } from "zod";
 import { zodResolver } from "@/lib/zod-resolver";
 import { tenantFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { TenantBrandMark } from "@/components/tenant-brand";
+import { AuthShell } from "@/components/auth-shell";
+import { PasswordField } from "@/components/password-field";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 
 const acceptAdminInviteSchema = z
@@ -28,7 +27,7 @@ const acceptAdminInviteSchema = z
 export default function AdminSetupScreen() {
   const router = useRouter();
   const { refresh } = useAuth();
-  const { brandName, tagline } = useTenantContext();
+  const { logoUrl } = useTenantContext();
   const searchParams = useSearchParams();
   const token = useMemo(() => searchParams.get("token") ?? "", [searchParams]);
   const [isLoadingInvite, setIsLoadingInvite] = useState(true);
@@ -119,98 +118,98 @@ export default function AdminSetupScreen() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-background p-4">
-      <div className="mx-auto flex min-h-screen max-w-md items-center">
-        <Card className="w-full border-border/60 shadow-xl">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-4">
-              <TenantBrandMark />
-            </div>
-            <CardTitle>{brandName}</CardTitle>
-            <CardDescription>
-              {workspaceDisplayName
-                ? `Create your workspace password for ${workspaceDisplayName}.`
-                : `Create your workspace password for ${tagline.toLowerCase()}.`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoadingInvite ? (
-              <div className="rounded-xl border border-border px-4 py-5 text-center text-sm text-muted-foreground">
-                Loading setup details.
-              </div>
-            ) : inviteError ? (
-              <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-5 text-center text-sm text-destructive">
-                {inviteError}
-              </div>
-            ) : success ? (
-              <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-5 text-center text-sm text-muted-foreground">
-                Password created. Redirecting to your workspace.
-              </div>
-            ) : (
-              <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                  {inviteEmail ? (
-                    <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
-                      <div className="font-medium">{inviteEmail}</div>
-                      <div className="text-muted-foreground">This email will be used for workspace sign-in.</div>
-                    </div>
-                  ) : null}
-                  <FormField
-                    control={form.control}
-                    name="name"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Name</FormLabel>
-                        <FormControl>
-                          <Input placeholder="Jane Doe" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
+    <AuthShell
+      brandName={workspaceDisplayName ?? "Workspace"}
+      logoUrl={logoUrl}
+      homeHref="/login"
+      homeLabel="Sign in"
+    >
+      <h1 className="auth-card-title">Set up your account</h1>
+      <p className="auth-card-description">Create your workspace password.</p>
+
+      <div className="mt-7">
+        {isLoadingInvite ? (
+          <div className="space-y-3" aria-hidden="true">
+            <div className="h-11 animate-pulse rounded-md bg-[#171a220d]" />
+            <div className="h-11 animate-pulse rounded-md bg-[#171a220d]" />
+            <div className="h-11 animate-pulse rounded-md bg-[#171a220d]" />
+          </div>
+        ) : inviteError ? (
+          <div className="rounded-lg border border-[#a83c3433] bg-[#a83c340f] px-4 py-5 text-center text-sm text-[#81352e]">
+            {inviteError}
+          </div>
+        ) : success ? (
+          <div className="rounded-lg border border-[#171a221f] bg-[#f8f6ef] px-4 py-5 text-center text-sm text-[#171a22]">
+            Password created. Redirecting to your workspace.
+          </div>
+        ) : (
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+              {inviteEmail ? (
+                <div className="rounded-lg border border-[#171a221f] bg-[#f8f6ef] px-4 py-3 text-sm">
+                  <div className="font-medium text-[#171a22]">{inviteEmail}</div>
+                  <div className="text-[#626874]">Workspace sign-in email</div>
+                </div>
+              ) : null}
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="auth-label">Name</FormLabel>
+                    <FormControl>
+                      <Input className="auth-input" autoComplete="name" placeholder="Jane Doe" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field, fieldState }) => (
+                  <PasswordField
+                    id="password"
+                    label="Password"
+                    value={field.value}
+                    onChange={field.onChange}
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters"
+                    error={fieldState.error?.message}
+                    disabled={form.formState.isSubmitting}
                   />
-                  <FormField
-                    control={form.control}
-                    name="password"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Password</FormLabel>
-                        <FormControl>
-                          <Input type="password" placeholder="Create a password" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="confirmPassword"
+                render={({ field, fieldState }) => (
+                  <PasswordField
+                    id="confirm-password"
+                    label="Confirm password"
+                    value={field.value}
+                    onChange={field.onChange}
+                    autoComplete="new-password"
+                    placeholder="Repeat your password"
+                    error={fieldState.error?.message}
+                    disabled={form.formState.isSubmitting}
                   />
-                  <FormField
-                    control={form.control}
-                    name="confirmPassword"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Confirm Password</FormLabel>
-                        <FormControl>
-                          <Input type="password" placeholder="Confirm your password" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  {form.formState.errors.root ? (
-                    <p className="text-sm text-destructive">{form.formState.errors.root.message}</p>
-                  ) : null}
-                  <Button
-                    className="w-full"
-                    type="submit"
-                    loading={form.formState.isSubmitting}
-                    loadingLabel="Saving..."
-                  >
-                    Complete Setup
-                  </Button>
-                </form>
-              </Form>
-            )}
-          </CardContent>
-        </Card>
+                )}
+              />
+              {form.formState.errors.root ? (
+                <p className="auth-error">{form.formState.errors.root.message}</p>
+              ) : null}
+              <button
+                type="submit"
+                className="auth-primary"
+                disabled={form.formState.isSubmitting}
+              >
+                {form.formState.isSubmitting ? "Saving..." : "Complete setup"}
+              </button>
+            </form>
+          </Form>
+        )}
       </div>
-    </div>
+    </AuthShell>
   );
 }

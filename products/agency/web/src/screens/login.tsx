@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 import { tenantFetch } from "@/lib/api";
 import { AuthShell } from "@/components/auth-shell";
+import { PasswordField } from "@/components/password-field";
 import authStyles from "@/components/auth-shell.module.css";
 import { AgencyPortalView } from "@/components/agency-portal-view";
 import { usePublishedAgencyPortal } from "@/lib/use-published-agency-portal";
@@ -218,14 +219,17 @@ export default function Login() {
               <FormField
                 control={passwordForm.control}
                 name="password"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel className="auth-label">Password</FormLabel>
-                    <FormControl>
-                      <Input type="password" placeholder="••••••••" {...field} className="auth-input" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
+                render={({ field, fieldState }) => (
+                  <PasswordField
+                    id="login-password"
+                    label="Password"
+                    value={field.value}
+                    onChange={field.onChange}
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    error={fieldState.error?.message}
+                    disabled={passwordForm.formState.isSubmitting}
+                  />
                 )}
               />
               {passwordForm.formState.errors.root ? (

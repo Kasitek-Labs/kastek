@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { TenantBrandMark } from "@/components/tenant-brand";
+import { PasswordField } from "@/components/password-field";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 import { AuthShell } from "@/components/auth-shell";
 import { ArrowRight, ShieldCheck } from "lucide-react";
@@ -28,7 +29,7 @@ const acceptInviteSchema = z
 export default function AcceptInviteScreen() {
   const router = useRouter();
   const { refresh } = useAuth();
-  const { brandName, tagline } = useTenantContext();
+  const { logoUrl } = useTenantContext();
   const searchParams = useSearchParams();
   const [success, setSuccess] = useState(false);
   const [inviteEmail, setInviteEmail] = useState<string | null>(null);
@@ -123,18 +124,25 @@ export default function AcceptInviteScreen() {
     }
   };
 
+  const displayName = workspaceDisplayName ?? "Workspace";
+
   return (
-    <AuthShell>
+    <AuthShell
+      brandName={displayName}
+      logoUrl={logoUrl}
+      homeHref="/login"
+      homeLabel="Sign in"
+    >
       <div className="text-center">
         <div className="flex justify-center">
-          <TenantBrandMark />
+          <TenantBrandMark brandName={displayName} logoUrl={logoUrl} />
         </div>
         <p className="auth-kicker mt-5">Customer invitation</p>
-        <h1 className="auth-card-title mt-2">{brandName}</h1>
+        <h1 className="auth-card-title mt-2">{displayName}</h1>
         <p className="auth-card-description">
           {workspaceDisplayName && tenantClientName
             ? `Set credentials for ${tenantClientName} inside ${workspaceDisplayName}.`
-            : `Create credentials for your ${tagline.toLowerCase()}.`}
+            : "Create your workspace password."}
         </p>
       </div>
 
@@ -178,27 +186,33 @@ export default function AcceptInviteScreen() {
               <FormField
                 control={form.control}
                 name="password"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel className="auth-label">Password</FormLabel>
-                    <FormControl>
-                      <Input className="auth-input" type="password" placeholder="At least 8 characters" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
+                render={({ field, fieldState }) => (
+                  <PasswordField
+                    id="invite-password"
+                    label="Password"
+                    value={field.value}
+                    onChange={field.onChange}
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters"
+                    error={fieldState.error?.message}
+                    disabled={form.formState.isSubmitting}
+                  />
                 )}
               />
               <FormField
                 control={form.control}
                 name="confirmPassword"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel className="auth-label">Confirm password</FormLabel>
-                    <FormControl>
-                      <Input className="auth-input" type="password" placeholder="Repeat your password" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
+                render={({ field, fieldState }) => (
+                  <PasswordField
+                    id="invite-confirm-password"
+                    label="Confirm password"
+                    value={field.value}
+                    onChange={field.onChange}
+                    autoComplete="new-password"
+                    placeholder="Repeat your password"
+                    error={fieldState.error?.message}
+                    disabled={form.formState.isSubmitting}
+                  />
                 )}
               />
               {form.formState.errors.root ? (

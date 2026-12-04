@@ -10,11 +10,17 @@ import { useTenantContext } from "@/lib/tenant-context-provider";
 export function TenantBrandMark({
   className,
   compact = false,
+  brandName: brandNameOverride,
+  logoUrl: logoUrlOverride,
 }: {
   className?: string;
   compact?: boolean;
+  brandName?: string;
+  logoUrl?: string | null;
 }) {
-  const { brandName, logoUrl } = useTenantContext();
+  const tenant = useTenantContext();
+  const brandName = brandNameOverride ?? tenant.brandName;
+  const logoUrl = logoUrlOverride === undefined ? tenant.logoUrl : logoUrlOverride;
   const initials = brandName
     .split(/\s+/)
     .filter(Boolean)
