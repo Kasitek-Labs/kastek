@@ -150,6 +150,8 @@
     { "method": "POST", "path": "/api/agency/portal-editor/assets" },
     { "method": "POST", "path": "/api/agency/portal-editor/publish" },
     { "method": "PUT", "path": "/api/agency/portal-editor" },
-    { "method": "POST", "path": "/api/agency/businesses/:id/invite" }
+    { "method": "POST", "path": "/api/agency/businesses/:id/invite" },
+    { "method": "POST", "path": "/api/agency/businesses/:id/archive" },
+    { "method": "DELETE", "path": "/api/workspace" }
   ]
 }

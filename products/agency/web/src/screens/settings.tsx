@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 
 type DomainRecord = {
   id: string;
@@ -160,6 +161,8 @@ export default function SettingsScreen() {
   const [hostedDomain, setHostedDomain] = useState<string | null>(null);
   const [expectedTargetHost, setExpectedTargetHost] = useState<string | null>(null);
   const [workspaceSlug, setWorkspaceSlug] = useState<string>("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [domains, setDomains] = useState<DomainRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -462,6 +465,19 @@ export default function SettingsScreen() {
       setEmailError(err instanceof Error ? err.message : "Unable to send test email");
     } finally {
       setEmailTesting(false);
+    }
+  }
+
+  async function deleteWorkspace() {
+    if (deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await tenantFetch("/api/workspace", { method: "DELETE", body: JSON.stringify({}) });
+      window.location.assign("/");
+    } catch (reason) {
+      setDeleteError(reason instanceof Error ? reason.message : "Could not delete the workspace.");
+      setDeleting(false);
     }
   }
 
@@ -1116,6 +1132,25 @@ export default function SettingsScreen() {
               </CardContent>
             </Card>
           </div>
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-card p-5 sm:p-6">
+            <h2 className="text-sm font-semibold">Danger zone</h2>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="destructive" disabled={deleting}>{deleting ? "Deleting…" : "Delete workspace"}</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete this workspace?</AlertDialogTitle>
+                  <AlertDialogDescription>This removes workspace access. Records are kept.</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void deleteWorkspace()}>Delete</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+            {deleteError ? <p role="alert" className="basis-full text-sm text-destructive">{deleteError}</p> : null}
+          </section>
         </div>
       </Layout>
     </ProtectedRoute>

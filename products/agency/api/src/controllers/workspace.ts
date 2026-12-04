@@ -10,6 +10,7 @@ import { transaction } from "../db.js";
 import { bad, forbidden, missing } from "../error.js";
 import * as middleware from "../middleware.js";
 import { issueAdminInvite } from "./admin-invites.js";
+import { clearSessionCookie } from "./auth.js";
 export const asciiLower = (s: string) =>
   s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 export function hostedWorkspaceDomain(slug: string, base: string | null) {
@@ -523,6 +524,24 @@ export function registerWorkspaceRoutes(
       },
     };
   });
+  app.delete("/api/workspace", async (request, reply) => {
+    const a = await access(request, true);
+    if (!a.tenant_user_roles.includes("owner")) throw forbidden();
+    await transaction(context.pool, async (tx) => {
+      await tx.query("UPDATE workspaces SET status='archived',updated_at=NOW() WHERE id=$1", [a.workspace_id]);
+      await tx.query("DELETE FROM tenant_sessions WHERE workspace_id=$1", [a.workspace_id]);
+      await tx.query("UPDATE tenant_user_invites SET revoked_at=NOW(),updated_at=NOW() WHERE workspace_id=$1 AND accepted_at IS NULL AND revoked_at IS NULL", [a.workspace_id]);
+      await tx.query("UPDATE tenant_client_invites SET revoked_at=NOW(),updated_at=NOW() WHERE workspace_id=$1 AND accepted_at IS NULL AND revoked_at IS NULL", [a.workspace_id]);
+      await tx.query(
+        `INSERT INTO audit_logs(id,workspace_id,actor_type,actor_id,action,entity_type,entity_id,metadata,created_at)
+         VALUES($1,$2,'tenant_user',$3,'workspace.archived','workspace',$2,'{}',NOW())`,
+        [createId(), a.workspace_id, a.tenant_user_id],
+      );
+    });
+    clearSessionCookie(reply, context.config);
+    return { deleted: true };
+  });
+
   app.get("/api/workspace/branding", async (request) => {
     const a = await access(request, false),
       b = (

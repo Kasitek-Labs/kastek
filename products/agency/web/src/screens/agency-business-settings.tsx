@@ -6,6 +6,7 @@ import Link from "@/lib/link";
 import { notifyAgencyBusinessesChanged, tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
 import { ArrowLeft, Check, Mail } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,7 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -55,6 +57,19 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
       setInviteLink(result.adminInvite.emailSent ? null : result.adminInvite.activationUrl ?? null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not resend the invite.");
+    }
+  }
+
+  async function archiveClient() {
+    if (archiving) return;
+    setArchiving(true);
+    setError("");
+    try {
+      await tenantFetch(`/api/agency/businesses/${encodeURIComponent(businessId)}/archive`, { method: "POST", body: JSON.stringify({}) });
+      router.replace("/app/businesses");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not archive the client.");
+      setArchiving(false);
     }
   }
 
@@ -141,6 +156,25 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
               )}
               {inviteLink ? <a href={inviteLink} className="mt-4 inline-flex text-xs font-medium underline underline-offset-4">Open invite link</a> : null}
             </div>
+          </section>
+
+          <section aria-labelledby="danger-title" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-destructive/30 bg-card px-5 py-4 sm:px-6">
+            <h2 id="danger-title" className="text-sm font-semibold">Danger zone</h2>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="destructive" disabled={archiving}>{archiving ? "Archiving…" : "Archive client"}</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Archive {business.displayName}?</AlertDialogTitle>
+                  <AlertDialogDescription>This removes workspace access and pending invites. Records are kept.</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void archiveClient()}>Archive</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </section>
         </div>
       </main>

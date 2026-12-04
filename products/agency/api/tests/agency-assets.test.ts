@@ -289,6 +289,14 @@ test(
       assert.equal(stillLive.json().design.headline, 'A new welcome');
       const unknownHost = await inject({ method: 'GET', url: portalPath, headers: { host: 'unrecognized.example' } });
       assert.equal(unknownHost.statusCode, 404);
+
+      const archived = await inject({ method: 'POST', url: `/api/agency/businesses/${businessId}/archive`, headers: authenticated });
+      assert.equal(archived.statusCode, 200, archived.body);
+      const afterArchive = await inject({ method: 'GET', url: '/api/agency/businesses', headers: { host, cookie: ownerCookie } });
+      assert.equal(afterArchive.statusCode, 200, afterArchive.body);
+      assert.ok(afterArchive.json().businesses.every((row: { id: string }) => row.id !== businessId));
+      const archivedDetail = await inject({ method: 'GET', url: `/api/agency/businesses/${businessId}`, headers: { host, cookie: ownerCookie } });
+      assert.equal(archivedDetail.statusCode, 404);
     } finally {
       await app.close();
       await pool.end();

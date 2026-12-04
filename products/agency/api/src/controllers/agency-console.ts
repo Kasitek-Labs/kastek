@@ -792,6 +792,25 @@ export function registerAgencyConsoleRoutes(
       activationUrl: issued.activation_url, expiresAt: issued.expires_at } };
   });
 
+  app.post<{ Params: { id: string } }>('/api/agency/businesses/:id/archive', async (request) => {
+    requireAgencySameOrigin(request, context);
+    const session = await requireAgencySession(request, context);
+    requireAgencyRole(session, ['owner', 'admin']);
+    const current = await ownedBusiness(context, session.agency_id, request.params.id);
+    await transaction(context.pool, async (tx) => {
+      await tx.query("UPDATE workspaces SET status='archived',updated_at=NOW() WHERE id=$1", [current.id]);
+      await tx.query("DELETE FROM tenant_sessions WHERE workspace_id=$1", [current.id]);
+      await tx.query("UPDATE tenant_user_invites SET revoked_at=NOW(),updated_at=NOW() WHERE workspace_id=$1 AND accepted_at IS NULL AND revoked_at IS NULL", [current.id]);
+      await tx.query("UPDATE tenant_client_invites SET revoked_at=NOW(),updated_at=NOW() WHERE workspace_id=$1 AND accepted_at IS NULL AND revoked_at IS NULL", [current.id]);
+      await tx.query(
+        `INSERT INTO audit_logs(id,workspace_id,actor_type,actor_id,action,entity_type,entity_id,metadata,created_at)
+         VALUES($1,$2,'agency_identity',$3,'business.archived','workspace',$4,'{}',NOW())`,
+        [createId(), current.id, session.identity_id, current.id],
+      );
+    });
+    return { archived: true };
+  });
+
   app.get<{ Params: { id: string } }>(
     '/api/agency/businesses/:id',
     async (request) => {

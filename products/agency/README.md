@@ -30,7 +30,9 @@ the agency until they are published. Publishing records the revision in the
 agency's audit log.
 
 Creating a client creates its workspace, adds the client admin as the primary
-contact and issues a workspace invite in the same operation. The invite uses the
+contact and issues a workspace invite in the same operation. Agency owners and
+admins can archive a client; a workspace owner can delete their own workspace.
+Both actions revoke access and pending invites while keeping records. The invite uses the
 existing tenant admin setup flow. The client page shows the primary contact and
 invite state, with a resend action.
 
