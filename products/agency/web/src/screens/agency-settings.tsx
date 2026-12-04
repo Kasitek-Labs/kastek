@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { startRegistration } from "@simplewebauthn/browser";
-import { ChevronRight, KeyRound, Monitor } from "lucide-react";
+import { ArrowUpRight, ChevronRight, KeyRound, Monitor } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { AgencyShell } from "@/components/agency-shell";
 import { AppearanceSettings } from "@/components/appearance-settings";
@@ -51,6 +51,29 @@ type Session = {
   lastUsedAt: string;
   expiresAt: string;
 };
+
+function domainUrl(host: string) {
+  if (typeof window === "undefined") return `https://${host}`;
+  const localHost =
+    host === "localhost" || host.endsWith(".localhost") || host.startsWith("127.");
+  return `${window.location.protocol}//${host}${
+    localHost && window.location.port ? `:${window.location.port}` : ""
+  }`;
+}
+
+function DomainLink({ host }: { host: string }) {
+  return (
+    <a
+      href={domainUrl(host)}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex max-w-full items-center gap-1.5 text-left hover:underline"
+    >
+      <span className="break-all">{host}</span>
+      <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </a>
+  );
+}
 
 const settingsSections = ["Domains", "Passkeys", "Sessions"] as const;
 type SettingsSection = (typeof settingsSections)[number];
@@ -342,7 +365,13 @@ export default function AgencySettingsScreen() {
               <>
                 <dl className="space-y-1">
                   <dt className="text-sm text-muted-foreground">Hosted domain</dt>
-                  <dd className="break-all text-sm font-medium">{domainSettings.hostedDomain || "Not configured"}</dd>
+                  <dd className="break-all text-sm font-medium">
+                    {domainSettings.hostedDomain ? (
+                      <DomainLink host={domainSettings.hostedDomain} />
+                    ) : (
+                      "Not configured"
+                    )}
+                  </dd>
                 </dl>
                 <form onSubmit={addDomain} className="space-y-2">
                   <Label htmlFor="agency-custom-domain">Custom domain</Label>
@@ -373,7 +402,13 @@ export default function AgencySettingsScreen() {
                       <li key={domain.id} className="space-y-2 py-3">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="break-all text-sm font-medium">{domain.domain}</p>
+                            <p className="break-all text-sm font-medium">
+                              {domain.dnsStatus === "verified" ? (
+                                <DomainLink host={domain.domain} />
+                              ) : (
+                                domain.domain
+                              )}
+                            </p>
                             <p className="text-sm capitalize text-muted-foreground">
                               {domain.dnsStatus}{domain.isPrimary ? " · primary" : ""}
                             </p>

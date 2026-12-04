@@ -217,7 +217,7 @@ export default function AgencyMembersScreen() {
                     required
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
-                    className="mt-2 w-full rounded-md border border-input bg-card px-4 py-3 outline-none focus:border-ring"
+                    className="mt-2 h-10 w-full rounded-md border border-input bg-card px-3 text-sm outline-none focus:border-ring"
                   />
                 </div>
                 <div>
@@ -228,7 +228,7 @@ export default function AgencyMembersScreen() {
                     id="invite-role"
                     value={role}
                     onChange={(event) => setRole(event.target.value as Role)}
-                    className="mt-2 h-12 rounded-md border border-input bg-card px-3 outline-none focus:border-ring"
+                    className="mt-2 h-10 rounded-md border border-input bg-card px-3 text-sm outline-none focus:border-ring"
                   >
                     {isOwner ? <option value="owner">Owner</option> : null}
                     <option value="admin">Admin</option>
@@ -238,7 +238,7 @@ export default function AgencyMembersScreen() {
                 <button
                   type="submit"
                   disabled={busy === "invite" || !email.trim()}
-                  className="h-12 rounded-md bg-primary px-5 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {busy === "invite" ? "Sending…" : "Send invite"}
                 </button>
