@@ -1,7 +1,7 @@
 import { createId } from '@paralleldrive/cuid2';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { TenantContext } from '../context.js';
-import { bad, missing } from '../error.js';
+import { TenantError, bad, missing } from '../error.js';
 import {
   requireAgencyRole,
   requireAgencySameOrigin,
@@ -12,6 +12,13 @@ import { ownedBusiness } from './agency-console.js';
 import { transaction } from '../db.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
+const BRAND_ASSET_PATH = '/api/tenant/api/public/brand-assets/';
+
+export function brandAssetId(url: string) {
+  if (!url.startsWith(BRAND_ASSET_PATH)) return null;
+  const id = url.slice(BRAND_ASSET_PATH.length);
+  return /^[a-z0-9]{24}$/.test(id) ? id : null;
+}
 
 function detectMime(buffer: Buffer): string | null {
   if (
@@ -83,14 +90,14 @@ async function storeAsset(
        VALUES($1,$2,$3,$4,NOW())`,
       [id, mime, bytes.length, key],
     );
-    return store.publicUrl(key) ?? `/api/tenant/api/public/brand-assets/${id}`;
+    return store.publicUrl(key) ?? `${BRAND_ASSET_PATH}${id}`;
   }
   await context.pool.query(
     `INSERT INTO brand_assets(id,mime_type,size,bytes,created_at)
      VALUES($1,$2,$3,$4,NOW())`,
     [id, mime, bytes.length, bytes],
   );
-  return `/api/tenant/api/public/brand-assets/${id}`;
+  return `${BRAND_ASSET_PATH}${id}`;
 }
 
 function audit(
@@ -120,6 +127,20 @@ export function registerAgencyAssetRoutes(
   app: FastifyInstance,
   context: TenantContext,
 ) {
+  app.post('/api/agency/portal-editor/assets', async (request) => {
+    requireAgencySameOrigin(request, context);
+    const session = await requireAgencySession(request, context);
+    requireAgencyRole(session, ['owner', 'admin']);
+    const { bytes, mime } = await readImage(request);
+    const id = createId();
+    await context.pool.query(
+      `INSERT INTO brand_assets(id,mime_type,size,bytes,draft_agency_id)
+       VALUES($1,$2,$3,$4,$5)`,
+      [id, mime, bytes.length, bytes, session.agency_id],
+    );
+    return { url: `${BRAND_ASSET_PATH}${id}` };
+  });
+
   app.post('/api/agency/branding/logo', async (request) => {
     requireAgencySameOrigin(request, context);
     const session = await requireAgencySession(request, context);
@@ -191,11 +212,21 @@ export function registerAgencyAssetRoutes(
     async (request, reply) => {
       const row = (
         await context.pool.query(
-          'SELECT mime_type,bytes,storage_key FROM brand_assets WHERE id=$1 LIMIT 1',
+          `SELECT mime_type,bytes,storage_key,draft_agency_id,published_at
+           FROM brand_assets WHERE id=$1 LIMIT 1`,
           [request.params.id],
         )
       ).rows[0];
       if (!row) throw missing('image not found');
+      const privateDraft = row.draft_agency_id && !row.published_at;
+      if (privateDraft) {
+        const session = await requireAgencySession(request, context).catch((reason: unknown) => {
+          if (reason instanceof TenantError && reason.status === 401) throw missing('image not found');
+          throw reason;
+        });
+        if (session.agency_id !== row.draft_agency_id || session.role === 'member')
+          throw missing('image not found');
+      }
       let bytes: Buffer | null = row.bytes ? Buffer.from(row.bytes) : null;
       if (!bytes) {
         const store = agencyObjectStore(context);
@@ -203,7 +234,7 @@ export function registerAgencyAssetRoutes(
         bytes = await store.get(row.storage_key);
       }
       return reply
-        .header('cache-control', 'public, max-age=31536000, immutable')
+        .header('cache-control', privateDraft ? 'private, no-store' : 'public, max-age=31536000, immutable')
         .type(row.mime_type)
         .send(bytes);
     },

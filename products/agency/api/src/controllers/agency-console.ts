@@ -25,7 +25,7 @@ const defaultResolver: AgencyDnsResolver = {
   resolve4: (host) => dns.resolve4(host),
 };
 
-function normalizeColor(value: string | null | undefined, name: string) {
+export function normalizeColor(value: string | null | undefined, name: string) {
   if (value === undefined || value === null || value === '') return null;
   const color = value.trim();
   if (!/^#[\da-fA-F]{6}$/.test(color))
@@ -33,7 +33,7 @@ function normalizeColor(value: string | null | undefined, name: string) {
   return color.toLowerCase();
 }
 
-function normalizeUrl(value: string | null | undefined, name: string) {
+export function normalizeUrl(value: string | null | undefined, name: string) {
   if (value === undefined || value === null || value === '') return null;
   const raw = value.trim();
   if (raw.length > 2048) throw bad(`${name} is too long`);
@@ -51,7 +51,7 @@ function normalizeUrl(value: string | null | undefined, name: string) {
   return url.toString();
 }
 
-function normalizeSupportEmail(value: string | null | undefined) {
+export function normalizeSupportEmail(value: string | null | undefined) {
   if (value === undefined || value === null || value === '') return null;
   const email = value.trim().toLowerCase();
   if (email.length > 320 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
@@ -79,7 +79,7 @@ function normalizeDomain(value: unknown) {
   return domain;
 }
 
-function businessName(value: unknown) {
+export function businessName(value: unknown) {
   if (typeof value !== 'string') throw bad('name is required');
   const name = value.trim();
   if (name.length < 2 || name.length > 80)

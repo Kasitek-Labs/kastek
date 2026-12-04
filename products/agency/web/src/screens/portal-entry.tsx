@@ -6,6 +6,8 @@ import Link from "@/lib/link";
 import { useRouter } from "@/lib/navigation";
 import { ArrowRight, Building2 } from "lucide-react";
 import { selectAgencyWorkspace, tenantFetch } from "@/lib/api";
+import { AgencyPortalView } from "@/components/agency-portal-view";
+import { usePublishedAgencyPortal } from "@/lib/use-published-agency-portal";
 
 type TenantContext = {
   workspace: { id: string; slug: string; displayName: string };
@@ -21,6 +23,7 @@ export default function PortalEntryPage({ slug }: { slug: string }) {
   const router = useRouter();
   const [context, setContext] = useState<TenantContext | null>(null);
   const [error, setError] = useState("");
+  const sharedPortal = usePublishedAgencyPortal(true, slug);
 
   useEffect(() => {
     let active = true;
@@ -52,12 +55,22 @@ export default function PortalEntryPage({ slug }: { slug: string }) {
         </div>
       </main>
     );
-  if (!context)
+  if (!context || sharedPortal.isPending)
     return (
       <main className="grid min-h-screen place-items-center bg-background text-muted-foreground">
         Loading branded portal…
       </main>
     );
+
+  if (sharedPortal.data) {
+    return (
+      <AgencyPortalView
+        design={sharedPortal.data}
+        page="welcome"
+        signInHref="/login?audience=tenant"
+      />
+    );
+  }
 
   const name = context.branding?.displayName || context.workspace.displayName;
   const primary = context.branding?.primaryColor || "#0f766e";

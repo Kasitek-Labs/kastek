@@ -6,8 +6,7 @@ import { ChevronRight, KeyRound, Monitor } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { AgencyShell } from "@/components/agency-shell";
 import { AppearanceSettings } from "@/components/appearance-settings";
-import { ColourInput } from "@/components/colour-input";
-import { LogoUpload } from "@/components/logo-upload";
+import { AgencyPortalEditor } from "@/components/agency-portal-editor";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,19 +23,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/hooks/use-toast";
-import { useAgencyContext } from "@/lib/agency-context-provider";
+import { cn } from "@/lib/utils";
 import { TenantApiError, tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
-
-type Branding = {
-  displayName: string;
-  logoUrl: string | null;
-  faviconUrl: string | null;
-  primaryColor: string | null;
-  secondaryColor: string | null;
-  supportEmail: string | null;
-  emailSenderName: string | null;
-};
 
 type Domain = {
   id: string;
@@ -63,9 +52,9 @@ type Session = {
   expiresAt: string;
 };
 
-const settingsSections = ["Brand", "Domains", "Passkeys", "Sessions"] as const;
+const settingsSections = ["Domains", "Passkeys", "Sessions"] as const;
 type SettingsSection = (typeof settingsSections)[number];
-const settingsTabs = [...settingsSections, "Appearance"] as const;
+const settingsTabs = ["Brand", ...settingsSections, "Appearance"] as const;
 
 function ConfirmSettingsAction({
   label,
@@ -120,8 +109,6 @@ export default function AgencySettingsScreen() {
   const router = useRouter();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = settingsTabs.find((tab) => tab.toLowerCase() === searchParams.get("tab")) ?? "Brand";
-  const { refresh } = useAgencyContext();
-  const [branding, setBranding] = useState<Branding | null>(null);
   const [domainSettings, setDomainSettings] = useState<{ hostedDomain: string | null; domains: Domain[] }>();
   const [passkeys, setPasskeys] = useState<Passkey[]>();
   const [sessions, setSessions] = useState<Session[]>();
@@ -129,8 +116,6 @@ export default function AgencySettingsScreen() {
   const [newDomain, setNewDomain] = useState("");
   const [actionErrors, setActionErrors] = useState<Partial<Record<SettingsSection, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [uploadingFavicon, setUploadingFavicon] = useState(false);
 
   function setActionError(section: SettingsSection, message: string) {
     setActionErrors((errors) => ({ ...errors, [section]: message }));
@@ -138,10 +123,6 @@ export default function AgencySettingsScreen() {
 
   const loadSection = useCallback(async (section: SettingsSection, signal?: AbortSignal) => {
     const loaders = {
-      Brand: async () => {
-        const result = await tenantFetch<{ branding: Branding }>("/api/agency/branding", { signal });
-        if (!signal?.aborted) setBranding(result.branding);
-      },
       Domains: async () => {
         const result = await tenantFetch<{ hostedDomain: string | null; domains: Domain[] }>("/api/agency/domains", { signal });
         if (!signal?.aborted) setDomainSettings(result);
@@ -173,33 +154,6 @@ export default function AgencySettingsScreen() {
     for (const section of settingsSections) void loadSection(section, controller.signal);
     return () => controller.abort();
   }, [loadSection]);
-
-  async function saveBrand(event: FormEvent) {
-    event.preventDefault();
-    if (!branding || busy || uploadingLogo || uploadingFavicon) return;
-    setBusy("brand");
-    setActionError("Brand", "");
-    try {
-      await tenantFetch("/api/agency/branding", {
-        method: "PATCH",
-        body: JSON.stringify({
-          displayName: branding.displayName,
-          logoUrl: branding.logoUrl || null,
-          faviconUrl: branding.faviconUrl || null,
-          primaryColor: branding.primaryColor || null,
-          secondaryColor: branding.secondaryColor || null,
-          supportEmail: branding.supportEmail || null,
-          emailSenderName: branding.emailSenderName || null,
-        }),
-      });
-      await refresh();
-      toast({ title: "Brand saved" });
-    } catch (reason) {
-      setActionError("Brand", reason instanceof Error ? reason.message : "Could not save brand.");
-    } finally {
-      setBusy(null);
-    }
-  }
 
   async function addDomain(event: FormEvent) {
     event.preventDefault();
@@ -347,7 +301,10 @@ export default function AgencySettingsScreen() {
 
   return (
     <AgencyShell mode="agency">
-      <div className="mx-auto max-w-6xl px-4 py-7 sm:px-8 sm:py-10 lg:px-12 lg:py-14">
+      <div className={cn(
+        "mx-auto px-4 py-7 sm:px-8 sm:py-10 lg:px-12 lg:py-14",
+        activeTab === "Brand" ? "max-w-[96rem]" : "max-w-6xl",
+      )}>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Settings</h1>
         <Tabs
           value={activeTab}
@@ -377,91 +334,7 @@ export default function AgencySettingsScreen() {
           </div>
 
           <TabsContent value="Brand" forceMount className="pt-6 data-[state=inactive]:hidden">
-            {branding ? (
-              <form onSubmit={saveBrand}>
-                <fieldset disabled={busy === "brand"} className="space-y-5">
-                  <div className="space-y-2">
-                    <Label htmlFor="agency-brand-name">Display name</Label>
-                    <Input
-                      id="agency-brand-name"
-                      required
-                      minLength={2}
-                      maxLength={80}
-                      value={branding.displayName}
-                      onChange={(event) => setBranding({ ...branding, displayName: event.target.value })}
-                      className="h-10"
-                    />
-                  </div>
-                  <div className="grid gap-5 lg:grid-cols-2 lg:gap-x-6">
-                    <LogoUpload
-                      compact
-                      label="Logo"
-                      value={branding.logoUrl}
-                      onChange={(url) => setBranding((current) => current && { ...current, logoUrl: url })}
-                      onUploadingChange={setUploadingLogo}
-                      uploadUrl="/api/agency/branding/logo"
-                      disabled={Boolean(busy)}
-                    />
-                    <LogoUpload
-                      compact
-                      label="Favicon"
-                      value={branding.faviconUrl}
-                      onChange={(url) => setBranding((current) => current && { ...current, faviconUrl: url })}
-                      onUploadingChange={setUploadingFavicon}
-                      uploadUrl="/api/agency/branding/favicon"
-                      disabled={Boolean(busy)}
-                    />
-                    <div className="space-y-2">
-                      <Label htmlFor="agency-primary">Primary colour</Label>
-                      <ColourInput
-                        id="agency-primary"
-                        value={branding.primaryColor || "#0f766e"}
-                        onChange={(primaryColor) => setBranding({ ...branding, primaryColor })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="agency-secondary">Secondary colour</Label>
-                      <ColourInput
-                        id="agency-secondary"
-                        value={branding.secondaryColor || "#e0f2f1"}
-                        onChange={(secondaryColor) => setBranding({ ...branding, secondaryColor })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="agency-support">Support email</Label>
-                      <Input
-                        id="agency-support"
-                        type="email"
-                        value={branding.supportEmail || ""}
-                        onChange={(event) => setBranding({ ...branding, supportEmail: event.target.value })}
-                        className="h-10"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="agency-sender">Email sender name</Label>
-                      <Input
-                        id="agency-sender"
-                        value={branding.emailSenderName || ""}
-                        onChange={(event) => setBranding({ ...branding, emailSenderName: event.target.value })}
-                        className="h-10"
-                      />
-                    </div>
-                  </div>
-                </fieldset>
-                <div className="mt-7 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
-                  <div className="mr-auto empty:hidden">{sectionActionError("Brand")}</div>
-                  <Button
-                    type="submit"
-                    size="lg"
-                    loading={busy === "brand"}
-                    loadingLabel="Saving…"
-                    disabled={Boolean(busy) || uploadingLogo || uploadingFavicon}
-                  >
-                    Save brand
-                  </Button>
-                </div>
-              </form>
-            ) : sectionStatus("Brand")}
+            <AgencyPortalEditor />
           </TabsContent>
 
           <TabsContent value="Domains" className="space-y-5 pt-6">

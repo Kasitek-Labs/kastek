@@ -35,6 +35,12 @@
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 28px 0; }
 .brand { display: inline-flex; align-items: baseline; gap: 6px; color: var(--auth-ink); font-size: 23px; font-weight: 650; letter-spacing: -0.05em; }
 .brand span { font-size: 14px; font-weight: 400; letter-spacing: -0.01em; color: var(--auth-muted); }
+.embedded {
+  --auth-accent: var(--portal-primary);
+  --auth-button-text: var(--portal-button-text);
+  min-height: 0;
+  background: transparent;
+}
 .home { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--auth-muted); }
 .home:hover { color: var(--auth-ink); }
 .main { display: flex; align-items: center; justify-content: center; min-height: calc(100dvh - 92px); padding: 36px 0; }
@@ -42,8 +48,9 @@
 .page :global(.auth-card-title) { margin: 0; font-size: clamp(28px, 4vw, 34px); line-height: 1.08; letter-spacing: -0.05em; font-weight: 500; color: var(--auth-ink); }
 .page :global(.auth-card-description) { margin: 10px 0 0; font-size: 14px; line-height: 1.6; color: var(--auth-muted); }
 .page :global(.auth-kicker) { margin: 0; font-size: 11px; line-height: 1.4; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; color: var(--auth-muted); }
-.page :global(.auth-primary) { display: inline-flex; align-items: center; justify-content: center; gap: 16px; width: 100%; min-height: 44px; padding: 11px 18px; border: 0; border-radius: 7px; background: var(--auth-accent); color: #fff !important; font-size: 14px; font-weight: 500; transition: background-color 0.18s ease, transform 0.18s ease; }
+.page :global(.auth-primary) { display: inline-flex; align-items: center; justify-content: center; gap: 16px; width: 100%; min-height: 44px; padding: 11px 18px; border: 0; border-radius: 7px; background: var(--auth-accent); color: var(--auth-button-text, #fff) !important; font-size: 14px; font-weight: 500; transition: background-color 0.18s ease, transform 0.18s ease; }
 .page :global(.auth-primary:hover) { background: #1c1c1c; transform: translateY(-1px); }
+.embedded :global(.auth-primary:hover) { background: var(--auth-accent); }
 .page :global(.auth-secondary) { display: block; margin-top: 16px; text-align: center; font-size: 13px; line-height: 1.5; color: var(--auth-muted); }
 .page :global(.auth-secondary a) { color: var(--auth-ink); text-decoration: underline; text-underline-offset: 3px; }
 .page :global(.auth-security) { display: flex; gap: 8px; align-items: flex-start; margin: 22px 0 0; padding-top: 16px; border-top: 1px solid var(--auth-line); font-size: 11px; line-height: 1.5; color: var(--auth-muted); }

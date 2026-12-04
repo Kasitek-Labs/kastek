@@ -29,6 +29,16 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/cjs/index.js"
       }
+    },
+    "./agency-portal": {
+      "import": {
+        "types": "./dist/agency-portal.d.ts",
+        "default": "./dist/agency-portal.js"
+      },
+      "require": {
+        "types": "./dist/agency-portal.d.ts",
+        "default": "./dist/cjs/agency-portal.js"
+      }
     }
   },
   "scripts": {

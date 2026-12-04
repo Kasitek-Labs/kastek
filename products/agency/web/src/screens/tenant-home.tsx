@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "@/lib/navigation";
 import DashboardPage from "@/screens/dashboard";
 import AgencyLandingScreen from "@/screens/agency-landing";
-import AgencyLoginScreen from "@/screens/agency-login";
+import AgencyPublicPortal from "@/screens/agency-public-portal";
 import { useAuth } from "@/lib/auth";
 import { useAgencyContext } from "@/lib/agency-context-provider";
 import { useTenantContext } from "@/lib/tenant-context-provider";
@@ -24,10 +24,8 @@ export default function TenantHome() {
   }, [agency, authLoading, context.workspace, router]);
 
   if (authLoading || agencyLoading) return <AgencyLandingScreen />;
+  if (!audience && agencyContext.agency) return <AgencyPublicPortal />;
   if (context.workspace) return <DashboardPage />;
-  if (agencyContext.agency) {
-    return agency ? <AgencyLandingScreen /> : <AgencyLoginScreen />;
-  }
   if (contextLoading) return <AgencyLandingScreen />;
   if (!audience) return <AgencyLandingScreen />;
   return <AgencyLandingScreen />;

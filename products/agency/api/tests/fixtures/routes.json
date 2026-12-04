@@ -144,5 +144,11 @@
     "POST /internal/agents/capabilities",
     "PUT /api/workspace/email-sending"
   ],
-  "typescriptExtensions": []
+  "typescriptExtensions": [
+    { "method": "GET", "path": "/api/agency/portal-editor" },
+    { "method": "GET", "path": "/api/public/agency-portal" },
+    { "method": "POST", "path": "/api/agency/portal-editor/assets" },
+    { "method": "POST", "path": "/api/agency/portal-editor/publish" },
+    { "method": "PUT", "path": "/api/agency/portal-editor" }
+  ]
 }

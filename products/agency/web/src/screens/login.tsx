@@ -11,6 +11,9 @@ import { useAuth } from "@/lib/auth";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 import { tenantFetch } from "@/lib/api";
 import { AuthShell } from "@/components/auth-shell";
+import authStyles from "@/components/auth-shell.module.css";
+import { AgencyPortalView } from "@/components/agency-portal-view";
+import { usePublishedAgencyPortal } from "@/lib/use-published-agency-portal";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 
 const emailSchema = z.object({
@@ -32,6 +35,8 @@ export default function Login() {
   const router = useRouter();
   const { login, isAuthenticated, defaultRoute } = useAuth();
   const { brandName, logoUrl, context, isLoading } = useTenantContext();
+  const workspaceSlug = context.workspace?.slug;
+  const { data: portalDesign } = usePublishedAgencyPortal(true, workspaceSlug);
   const [stage, setStage] = useState<"email" | "password" | "setup_link_sent" | "choose_audience">("email");
   const [email, setEmail] = useState("");
   const [audience, setAudience] = useState<"tenant" | "client" | null>(null);
@@ -168,8 +173,8 @@ export default function Login() {
           ? "This email has more than one account in this business."
           : "We have sent a secure setup link to finish creating your access.";
 
-  return (
-    <AuthShell brandName={brandName} logoUrl={logoUrl}>
+  const form = (
+    <>
       <h1 className="auth-card-title">{title}</h1>
       <p className="auth-card-description">{description}</p>
 
@@ -290,6 +295,18 @@ export default function Login() {
         <ShieldCheck size={15} aria-hidden="true" />
         Your access is scoped to this portal.
       </p>
-    </AuthShell>
+    </>
   );
+
+  if (portalDesign) {
+    return (
+      <AgencyPortalView design={portalDesign} page="sign-in">
+        <div className={`${authStyles.page} ${authStyles.embedded}`}>
+          {form}
+        </div>
+      </AgencyPortalView>
+    );
+  }
+
+  return <AuthShell brandName={brandName} logoUrl={logoUrl}>{form}</AuthShell>;
 }

@@ -17,6 +17,22 @@ Agency owns the tenant API, its database schema and migrations, and the tenant p
   Public sign-in and portal entry use the configured brand colours.
 - The account menu also contains theme switching and sign-out.
 
+### Shared client portal
+
+**Settings → Brand** edits one portal per agency. Owners and admins can change
+its identity, welcome page, and workspace heading. The live preview shows the
+welcome, sign-in, and workspace layouts at desktop or mobile width. The
+workspace preview uses sample content.
+
+Save a draft to keep work between sessions. Publish to update the shared portal
+on the agency's hosted or verified custom domain. Draft images are accessible
+to editors in the agency until they are published. Publishing records the
+revision in the agency's audit log.
+
+Clients can open a workspace link from their invitation. On the shared portal,
+they can also enter that link under **Sign in** to reach the workspace's existing
+sign-in flow. Workspace credentials and permissions still apply.
+
 ## Source layout
 
 - `api/` — Tenant Platform API and SQL migrations.
