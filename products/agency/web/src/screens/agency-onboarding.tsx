@@ -128,14 +128,12 @@ export default function AgencyOnboardingScreen() {
           <div className="mt-6 rounded-lg border border-border bg-card p-6 sm:p-8">
             <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary"><Check className="size-5" aria-hidden="true" /></span>
             <h1 id="new-client-title" className="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{created.business.displayName} is ready</h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">The client workspace has been created.</p>
             {created.adminInvite ? (
               <div className="mt-5 rounded-md border border-border bg-background p-4">
                 <div className="flex items-start gap-3">
                   <Mail className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{created.adminInvite.emailSent ? `Invite sent to ${created.adminInvite.email}` : `Invite created for ${created.adminInvite.email}`}</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{created.adminInvite.emailSent ? "They can use the link in the email to set a password and open the workspace." : "Email delivery is not configured here. Use the invite link below."}</p>
                     {created.adminInvite.activationUrl ? <a href={created.adminInvite.activationUrl} className="mt-3 inline-flex text-xs font-medium underline underline-offset-4">Open invite link</a> : null}
                   </div>
                 </div>
@@ -149,9 +147,7 @@ export default function AgencyOnboardingScreen() {
         ) : (
           <>
             <div className="mt-5">
-              <p className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase">New client</p>
-              <h1 id="new-client-title" className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Create a client workspace</h1>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">Set up the workspace and invite its first admin.</p>
+              <h1 id="new-client-title" className="text-3xl font-semibold tracking-tight sm:text-4xl">Create a client workspace</h1>
             </div>
 
             {sessionStatus === "loading" ? (
@@ -169,7 +165,6 @@ export default function AgencyOnboardingScreen() {
                 <fieldset disabled={saving} className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
                   <div className="border-b border-border px-5 py-4 sm:px-6">
                     <h2 className="text-sm font-semibold">Client</h2>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">The workspace name and reporting time zone.</p>
                   </div>
                   <div className="grid gap-5 px-5 py-5 sm:px-6">
                     <div className="grid gap-2">
@@ -185,12 +180,10 @@ export default function AgencyOnboardingScreen() {
                           {timezones.map((zone) => <SelectItem key={zone} value={zone}>{zone.replaceAll("_", " ")}</SelectItem>)}
                         </SelectContent>
                       </Select>
-                      <p className="text-xs text-muted-foreground">Used for reports and scheduled activity.</p>
                     </div>
                   </div>
                   <div className="border-t border-border px-5 py-4 sm:px-6">
                     <h2 className="text-sm font-semibold">Client admin</h2>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">This person receives the workspace invite.</p>
                   </div>
                   <div className="grid gap-5 px-5 py-5 sm:grid-cols-2 sm:px-6">
                     <div className="grid gap-2">

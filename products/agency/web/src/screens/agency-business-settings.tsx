@@ -100,13 +100,11 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
               <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{business.displayName}</h1>
               <Badge variant={business.status === "active" ? "default" : "outline"}>{business.status === "active" ? "Active" : business.status}</Badge>
             </div>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">Rename this client.</p>
           </header>
 
           <form onSubmit={save} className="mt-8 overflow-hidden rounded-lg border border-border bg-card">
             <div className="border-b border-border px-5 py-4 sm:px-6">
               <h2 className="text-sm font-semibold">Client name</h2>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">Used in the agency console and client workspace.</p>
             </div>
             <div className="grid gap-2 px-5 py-5 sm:px-6">
               <Label htmlFor="business-display-name">Name</Label>
@@ -122,7 +120,6 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
           <section aria-labelledby="client-admin-title" className="mt-6 overflow-hidden rounded-lg border border-border bg-card">
             <div className="border-b border-border px-5 py-4 sm:px-6">
               <h2 id="client-admin-title" className="text-sm font-semibold">Client admin</h2>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">The person who receives access to this workspace.</p>
             </div>
             <div className="px-5 py-5 sm:px-6">
               {business.primaryContact ? (
@@ -140,7 +137,7 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
                   </div>
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">No client admin is assigned to this workspace.</p>
+                <p className="text-sm text-muted-foreground">No client admin</p>
               )}
               {inviteLink ? <a href={inviteLink} className="mt-4 inline-flex text-xs font-medium underline underline-offset-4">Open invite link</a> : null}
             </div>
