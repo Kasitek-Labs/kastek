@@ -3,7 +3,7 @@
 import { AgencyShell } from "@/components/agency-shell";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "@/lib/link";
-import { notifyAgencyBusinessesChanged, openAgencyWorkspace, tenantFetch } from "@/lib/api";
+import { notifyAgencyBusinessesChanged, tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
 import { ArrowLeft, Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -77,15 +77,12 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
             Clients
           </Link>
 
-          <header className="mt-5 flex flex-wrap items-start justify-between gap-5">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-3">
-                <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{business.displayName}</h1>
-                <Badge variant={business.status === "active" ? "default" : "outline"}>{business.status === "active" ? "Active" : business.status}</Badge>
-              </div>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">Rename this client or open its workspace.</p>
+          <header className="mt-5">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{business.displayName}</h1>
+              <Badge variant={business.status === "active" ? "default" : "outline"}>{business.status === "active" ? "Active" : business.status}</Badge>
             </div>
-            <Button type="button" className="min-h-10" onClick={() => openAgencyWorkspace(business.slug)}>Open workspace</Button>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">Rename this client.</p>
           </header>
 
           <form onSubmit={save} className="mt-8 overflow-hidden rounded-lg border border-border bg-card">
