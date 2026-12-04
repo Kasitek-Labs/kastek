@@ -134,7 +134,7 @@ export default function AgencyOnboardingScreen() {
                   <Mail className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{created.adminInvite.emailSent ? `Invite sent to ${created.adminInvite.email}` : `Invite created for ${created.adminInvite.email}`}</p>
-                    {created.adminInvite.activationUrl ? <a href={created.adminInvite.activationUrl} className="mt-3 inline-flex text-xs font-medium underline underline-offset-4">Open invite link</a> : null}
+                    {!created.adminInvite.emailSent && created.adminInvite.activationUrl ? <a href={created.adminInvite.activationUrl} className="mt-3 inline-flex text-xs font-medium underline underline-offset-4">Open invite link</a> : null}
                   </div>
                 </div>
               </div>

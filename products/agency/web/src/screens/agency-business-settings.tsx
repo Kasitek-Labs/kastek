@@ -47,12 +47,12 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
     if (!business?.primaryContact) return;
     setError("");
     try {
-      const result = await tenantFetch<{ business: Business; adminInvite: { activationUrl?: string | null } }>(
+      const result = await tenantFetch<{ business: Business; adminInvite: { emailSent: boolean; activationUrl?: string | null } }>(
         `/api/agency/businesses/${encodeURIComponent(businessId)}/invite`,
         { method: "POST" },
       );
       setBusiness(result.business);
-      setInviteLink(result.adminInvite.activationUrl ?? null);
+      setInviteLink(result.adminInvite.emailSent ? null : result.adminInvite.activationUrl ?? null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not resend the invite.");
     }

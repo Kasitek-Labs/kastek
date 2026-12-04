@@ -80,6 +80,21 @@ export function platformFromEmail(context: TenantContext): string {
     end = value.lastIndexOf('>');
   return start >= 0 && start < end ? value.slice(start + 1, end).trim() : value;
 }
+
+function platformSender(context: TenantContext): WorkspaceEmailSender {
+  const value = context.config.resend_from_email.trim();
+  const start = value.lastIndexOf('<');
+  const sender_name = start > 0 ? value.slice(0, start).trim().replace(/^"|"$/g, "") : "KasiTek";
+  return {
+    sending_mode: "platform",
+    sender_name: sender_name || "KasiTek",
+    from_email: platformFromEmail(context),
+    reply_to_email: null,
+    domain_status: "shared",
+    active_domain_id: null,
+    active_domain: null,
+  };
+}
 async function providerFetch(
   context: TenantContext,
   method: string,
@@ -503,20 +518,14 @@ ${portal_line}What happens next:
 This link expires on ${expires_label}.
 `;
   const html = `<p><strong>Verify your email to finish setting up your admin access.</strong></p><p>Open the link below to confirm this address and create your password.</p><p><a href="${activation_url}">Verify email</a></p>${portal_html}<p><strong>What happens next:</strong></p><ol><li>Verify your email</li><li>Create your password</li><li>Sign in and complete portal setup</li><li>Start onboarding clients</li></ol><p>This link expires on ${expires_label}.</p>`;
-  const response = await providerFetch(
+  await sendEmail(
     context,
-    'POST',
-    '/emails',
-    {
-      from: context.config.resend_from_email,
-      to: [to],
-      subject: `Verify your email to access ${workspace_name}`,
-      text,
-      html,
-    },
+    platformSender(context),
+    [to],
+    `Verify your email to access ${workspace_name}`,
+    text,
+    html,
     options,
   );
-  if (response.status !== 200 && response.status !== 201)
-    throw internal('Failed to send tenant admin invite email');
   return true;
 }
