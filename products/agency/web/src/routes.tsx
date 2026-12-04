@@ -20,7 +20,6 @@ const Home = screen("tenant-home"),
   AgencySettings = screen("agency-settings"),
   AgencyMembers = screen("agency-members"),
   AgencyAcceptInvite = screen("agency-accept-invite"),
-  AgencyPublicPortal = screen("agency-public-portal"),
   Portal = screen("portal-entry"),
   ClientDetail = screen("client-detail"),
   ClientAgent = screen("client-agent"),
@@ -105,7 +104,6 @@ export function AgencyRoutes() {
         <Route path="/app/settings" element={<AgencySettings />} />
         <Route path="/app/members" element={<AgencyMembers />} />
         <Route path="/accept-invite" element={<AgencyAcceptInvite />} />
-        <Route path="/portal" element={<AgencyPublicPortal />} />
         <Route path="/portal/:slug" element={<Detail kind="portal" />} />
         <Route path="/clients/:id" element={<Detail kind="client" />} />
         <Route path="/clients/:id/agent" element={<Detail kind="client-agent" />} />

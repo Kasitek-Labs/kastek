@@ -19,19 +19,20 @@ Agency owns the tenant API, its database schema and migrations, and the tenant p
 
 ### Shared client portal
 
-**Settings → Brand** edits one portal per agency. Owners and admins can change
-its identity, welcome page, and workspace heading. The live preview shows the
-welcome, sign-in, and workspace layouts at desktop or mobile width. The
+**Settings → Brand** edits the client portal design. Owners and admins can change
+the agency identity, welcome page, and workspace heading. The live preview shows
+the welcome, sign-in, and workspace layouts at desktop or mobile width. The
 workspace preview uses sample content.
 
-Save a draft to keep work between sessions. Publish to update the shared portal
-on the agency's hosted or verified custom domain. Draft images are accessible
-to editors in the agency until they are published. Publishing records the
-revision in the agency's audit log.
+Save a draft to keep work between sessions. Publish to update the portal on each
+workspace's `/portal/<workspace>` link. Draft images are accessible to editors in
+the agency until they are published. Publishing records the revision in the
+agency's audit log.
 
-Clients can open a workspace link from their invitation. On the shared portal,
-they can also enter that link under **Sign in** to reach the workspace's existing
-sign-in flow. Workspace credentials and permissions still apply.
+Clients use the workspace link from their invitation. The workspace link selects
+the workspace, then opens its normal sign-in flow. Workspace credentials and
+permissions still apply. There is no agency-wide shared sign-in page; that
+required an extra workspace link and duplicated the invitation flow.
 
 ## Source layout
 

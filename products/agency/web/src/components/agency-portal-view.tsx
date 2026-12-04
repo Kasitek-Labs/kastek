@@ -76,7 +76,7 @@ export function AgencyPortalView({
   page,
   preview = false,
   children,
-  signInHref = "/portal?screen=sign-in",
+  signInHref = "/",
   workspaceName,
   onWorkspaceLink,
   workspaceError,
@@ -103,7 +103,7 @@ export function AgencyPortalView({
         {preview || page === "workspace" ? (
           <span className="agency-portal-wordmark">{wordmark}</span>
         ) : (
-          <Link href="/portal" className="agency-portal-wordmark">{wordmark}</Link>
+          <Link href="/" className="agency-portal-wordmark">{wordmark}</Link>
         )}
         {design.supportEmail ? (
           <a href={`mailto:${design.supportEmail}`}>Support</a>
