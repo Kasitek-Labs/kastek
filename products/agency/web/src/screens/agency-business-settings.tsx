@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "@/lib/link";
 import { notifyAgencyBusinessesChanged, tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, Check, Mail } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,8 @@ type Business = {
   slug: string;
   displayName: string;
   status: string;
+  primaryContact?: { id: string; name: string | null; email: string };
+  invite?: { email: string; state: "pending" | "accepted" | "revoked" | "expired"; sentAt: string; expiresAt: string };
 };
 
 export default function AgencyBusinessSettingsScreen({ businessId }: { businessId: string }) {
@@ -26,6 +28,7 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -39,6 +42,21 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [businessId, router]);
+
+  async function resendInvite() {
+    if (!business?.primaryContact) return;
+    setError("");
+    try {
+      const result = await tenantFetch<{ business: Business; adminInvite: { activationUrl?: string | null } }>(
+        `/api/agency/businesses/${encodeURIComponent(businessId)}/invite`,
+        { method: "POST" },
+      );
+      setBusiness(result.business);
+      setInviteLink(result.adminInvite.activationUrl ?? null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not resend the invite.");
+    }
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -100,6 +118,33 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
               <Button type="submit" loading={saving} loadingLabel="Saving…" className="min-h-10">Save changes</Button>
             </div>
           </form>
+
+          <section aria-labelledby="client-admin-title" className="mt-6 overflow-hidden rounded-lg border border-border bg-card">
+            <div className="border-b border-border px-5 py-4 sm:px-6">
+              <h2 id="client-admin-title" className="text-sm font-semibold">Client admin</h2>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">The person who receives access to this workspace.</p>
+            </div>
+            <div className="px-5 py-5 sm:px-6">
+              {business.primaryContact ? (
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"><Mail className="size-4" aria-hidden="true" /></span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{business.primaryContact.name || business.primaryContact.email}</p>
+                      <p className="truncate text-xs text-muted-foreground">{business.primaryContact.email}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {business.invite ? <Badge variant={business.invite.state === "accepted" ? "default" : business.invite.state === "pending" ? "secondary" : "outline"}>{business.invite.state === "pending" ? "Invite pending" : business.invite.state}</Badge> : null}
+                    <Button type="button" variant="outline" size="sm" onClick={() => void resendInvite()}>Resend invite</Button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No client admin is assigned to this workspace.</p>
+              )}
+              {inviteLink ? <a href={inviteLink} className="mt-4 inline-flex text-xs font-medium underline underline-offset-4">Open invite link</a> : null}
+            </div>
+          </section>
         </div>
       </main>
     </AgencyShell>

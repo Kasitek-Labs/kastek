@@ -140,10 +140,20 @@ test(
           cookie: ownerCookie,
           'idempotency-key': 'asset-business-request-0001',
         },
-        payload: { name: 'Asset Client', reportingTimezone: 'UTC' },
+        payload: { name: 'Asset Client', adminName: 'Asset Admin', adminEmail: 'client-admin@asset.test', reportingTimezone: 'UTC' },
       });
       assert.equal(business.statusCode, 201, business.body);
       const businessId = business.json().business.id as string;
+      assert.equal(business.json().business.primaryContact.email, 'client-admin@asset.test');
+      assert.equal(business.json().business.invite.state, 'pending');
+      assert.equal(business.json().adminInvite.email, 'client-admin@asset.test');
+      assert.ok(business.json().adminInvite.activationUrl);
+      const resent = await inject({
+        method: 'POST', url: `/api/agency/businesses/${businessId}/invite`, headers: { host, origin, cookie: ownerCookie },
+      });
+      assert.equal(resent.statusCode, 200, resent.body);
+      assert.equal(resent.json().adminInvite.email, 'client-admin@asset.test');
+      assert.ok(resent.json().adminInvite.activationUrl);
 
       const businessBoundary = `----business-${randomUUID()}`;
       const businessUpload = await inject({

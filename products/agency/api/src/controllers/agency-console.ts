@@ -12,6 +12,8 @@ import {
   requireAgencySession,
 } from '../agency-session.js';
 import { hostedAgencyDomain } from '../agency-context.js';
+import { issueAdminInvite } from './admin-invites.js';
+import { hashPassword } from './auth.js';
 
 export type AgencyDnsResolver = {
   resolveTxt(host: string): Promise<string[][]>;
@@ -127,9 +129,26 @@ function requestFingerprint(
   name: string,
   reportingTimezone: string,
   primaryColor: string | null,
+  adminName: string,
+  adminEmail: string,
 ) {
-  const payload = JSON.stringify({ name, reportingTimezone, primaryColor });
+  const payload = JSON.stringify({ name, reportingTimezone, primaryColor, adminName, adminEmail });
   return createHash('sha256').update(payload).digest('hex');
+}
+
+function clientAdminEmail(value: unknown) {
+  if (typeof value !== 'string' || !value.trim()) throw bad('client admin email is required');
+  const email = normalizeSupportEmail(value);
+  if (!email) throw bad('client admin email is required');
+  return email;
+}
+
+function clientAdminName(value: unknown, email: string) {
+  if (value === undefined || value === null) return email.split('@')[0]!.slice(0, 120);
+  if (typeof value !== 'string') throw bad('client admin name must be text');
+  const name = value.trim();
+  if (name.length < 2 || name.length > 120) throw bad('client admin name must be between 2 and 120 characters');
+  return name;
 }
 
 export async function ownedBusiness(
@@ -141,13 +160,24 @@ export async function ownedBusiness(
     await context.pool.query(
       `SELECT w.id,w.slug,w.display_name,w.status,w.created_at,
               b.primary_color,b.secondary_color,b.logo_url,
-              (SELECT COUNT(*) FROM tenant_users u
-                WHERE u.workspace_id=w.id AND u.agency_identity_id IS NULL) AS staff_count,
+              m.primary_contact_user_id AS primary_contact_id,
+              u.name AS primary_contact_name,u.email AS primary_contact_email,
+              i.id AS invite_id,i.email AS invite_email,i.accepted_at AS invite_accepted_at,
+              i.revoked_at AS invite_revoked_at,i.expires_at AS invite_expires_at,i.created_at AS invite_created_at,
+              (SELECT COUNT(*) FROM tenant_users u2
+                WHERE u2.workspace_id=w.id AND u2.agency_identity_id IS NULL) AS staff_count,
               (SELECT COUNT(*) FROM tenant_clients c
                 WHERE c.workspace_id=w.id AND c.status='active') AS client_count
        FROM agency_businesses m
        JOIN workspaces w ON w.id=m.workspace_id
        LEFT JOIN workspace_branding b ON b.workspace_id=w.id
+       LEFT JOIN tenant_users u ON u.id=m.primary_contact_user_id
+       LEFT JOIN LATERAL (
+         SELECT id,email,accepted_at,revoked_at,expires_at,created_at
+         FROM tenant_user_invites
+         WHERE workspace_id=w.id AND tenant_user_id=m.primary_contact_user_id
+         ORDER BY created_at DESC LIMIT 1
+       ) i ON true
        WHERE m.agency_id=$1 AND (w.id=$2 OR w.slug=$2) AND w.status='active'
        LIMIT 1`,
       [agencyId, id],
@@ -170,6 +200,18 @@ function businessView(row: Record<string, unknown>) {
       secondaryColor: row.secondary_color ?? null,
       logoUrl: row.logo_url ?? null,
     },
+    ...(row.primary_contact_id
+      ? { primaryContact: { id: row.primary_contact_id, name: row.primary_contact_name, email: row.primary_contact_email } }
+      : {}),
+    ...(row.invite_id
+      ? { invite: {
+          email: row.invite_email,
+          state: row.invite_accepted_at ? "accepted" : row.invite_revoked_at ? "revoked"
+            : new Date(String(row.invite_expires_at)).getTime() <= Date.now() ? "expired" : "pending",
+          sentAt: row.invite_created_at,
+          expiresAt: row.invite_expires_at,
+        } }
+      : {}),
     ...(row.staff_count !== undefined
       ? { staffCount: Number(row.staff_count) }
       : {}),
@@ -189,6 +231,8 @@ async function createBusiness(
   name: string,
   reportingTimezone: string,
   initialPrimaryColor: string | null,
+  adminName: string,
+  adminEmail: string,
 ) {
   const rawKey = request.headers['idempotency-key'];
   if (typeof rawKey !== 'string' || rawKey.length < 16 || rawKey.length > 100)
@@ -198,6 +242,8 @@ async function createBusiness(
     name,
     reportingTimezone,
     initialPrimaryColor,
+    adminName,
+    adminEmail,
   );
   const time = new Date();
   return transaction(context.pool, async (tx) => {
@@ -211,10 +257,13 @@ async function createBusiness(
     const existing = (
       await tx.query(
         `SELECT w.id,w.slug,w.display_name,w.status,w.created_at,
-                b.primary_color,b.secondary_color,b.logo_url,r.request_fingerprint
+                b.primary_color,b.secondary_color,b.logo_url,r.request_fingerprint,
+                m.primary_contact_user_id,u.email AS primary_contact_email
          FROM agency_business_requests r
          JOIN workspaces w ON w.id=r.workspace_id
+         JOIN agency_businesses m ON m.workspace_id=w.id
          LEFT JOIN workspace_branding b ON b.workspace_id=w.id
+         LEFT JOIN tenant_users u ON u.id=m.primary_contact_user_id
          WHERE r.agency_id=$1 AND r.request_key=$2 LIMIT 1`,
         [agencyId, rawKey],
       )
@@ -228,7 +277,8 @@ async function createBusiness(
           409,
           'Idempotency-Key was already used for a different business',
         );
-      return { row: existing, replayed: true };
+      return { workspaceId: existing.id, slug: existing.slug, adminUserId: existing.primary_contact_user_id ?? null,
+        adminEmail: existing.primary_contact_email ?? null, replayed: true };
     }
     const count = Number(
       (
@@ -275,10 +325,23 @@ async function createBusiness(
        VALUES($1,'owner',NOW())`,
       [ownerUserId],
     );
+    const adminUserId = createId();
+    const adminPassword = await hashPassword(randomBytes(24).toString('base64url'));
     await tx.query(
-      `INSERT INTO agency_businesses(agency_id,workspace_id,created_by_identity_id,created_at)
-       VALUES($1,$2,$3,NOW())`,
-      [agencyId, workspaceId, identityId],
+      `INSERT INTO tenant_users(
+         id,workspace_id,email,password_hash,name,status,agency_identity_id,created_at,updated_at
+       ) VALUES($1,$2,$3,$4,$5,'pending',NULL,NOW(),NOW())`,
+      [adminUserId, workspaceId, adminEmail, adminPassword, adminName],
+    );
+    await tx.query(
+      `INSERT INTO tenant_user_roles(tenant_user_id,role,created_at)
+       VALUES($1,'owner',NOW())`,
+      [adminUserId],
+    );
+    await tx.query(
+      `INSERT INTO agency_businesses(agency_id,workspace_id,created_by_identity_id,primary_contact_user_id,created_at)
+       VALUES($1,$2,$3,$4,NOW())`,
+      [agencyId, workspaceId, identityId, adminUserId],
     );
     await tx.query(
       `INSERT INTO agency_business_requests(
@@ -292,19 +355,7 @@ async function createBusiness(
        ) VALUES($1,$2,'agency_identity',$3,'business.created','workspace',$4,$5,NOW())`,
       [createId(), workspaceId, identityId, workspaceId, JSON.stringify({ slug })],
     );
-    return {
-      row: {
-        id: workspaceId,
-        slug,
-        display_name: name,
-        status: 'active',
-        created_at: time,
-        primary_color: initialPrimaryColor ?? '#0f766e',
-        secondary_color: '#e0f2f1',
-        logo_url: null,
-      },
-      replayed: false,
-    };
+    return { workspaceId, slug, adminUserId, adminEmail, replayed: false };
   });
 }
 
@@ -661,10 +712,21 @@ export function registerAgencyConsoleRoutes(
       businesses: (
         await context.pool.query(
           `SELECT w.id,w.slug,w.display_name,w.status,w.created_at,
-                  b.primary_color,b.secondary_color,b.logo_url
+                  b.primary_color,b.secondary_color,b.logo_url,
+                  m.primary_contact_user_id AS primary_contact_id,
+                  u.name AS primary_contact_name,u.email AS primary_contact_email,
+                  i.id AS invite_id,i.email AS invite_email,i.accepted_at AS invite_accepted_at,
+                  i.revoked_at AS invite_revoked_at,i.expires_at AS invite_expires_at,i.created_at AS invite_created_at
            FROM agency_businesses m
            JOIN workspaces w ON w.id=m.workspace_id
            LEFT JOIN workspace_branding b ON b.workspace_id=w.id
+           LEFT JOIN tenant_users u ON u.id=m.primary_contact_user_id
+           LEFT JOIN LATERAL (
+             SELECT id,email,accepted_at,revoked_at,expires_at,created_at
+             FROM tenant_user_invites
+             WHERE workspace_id=w.id AND tenant_user_id=m.primary_contact_user_id
+             ORDER BY created_at DESC LIMIT 1
+           ) i ON true
            WHERE m.agency_id=$1 AND w.status='active'
            ORDER BY m.created_at ASC`,
           [session.agency_id],
@@ -674,12 +736,16 @@ export function registerAgencyConsoleRoutes(
   });
 
   app.post<{
-    Body: { name: string; reportingTimezone?: string; primaryColor?: string | null };
+    Body: { name: string; adminName?: string | null; adminEmail: string; reportingTimezone?: string; primaryColor?: string | null };
   }>('/api/agency/businesses', async (request, reply) => {
     requireAgencySameOrigin(request, context);
     const session = await requireAgencySession(request, context);
     requireAgencyRole(session, ['owner', 'admin']);
     const name = businessName(request.body.name);
+    const adminEmail = clientAdminEmail(request.body.adminEmail);
+    if (adminEmail === session.email.trim().toLowerCase())
+      throw bad('Use a different email for the client admin');
+    const adminName = clientAdminName(request.body.adminName, adminEmail);
     const timezone = normalizeReportingTimezone(request.body.reportingTimezone);
     const primaryColor = normalizeColor(request.body.primaryColor, 'primaryColor');
     const created = await createBusiness(
@@ -692,10 +758,38 @@ export function registerAgencyConsoleRoutes(
       name,
       timezone,
       primaryColor,
+      adminName,
+      adminEmail,
     );
+    let adminInvite = null;
+    if (!created.replayed && created.adminUserId) {
+      try {
+        const issued = await issueAdminInvite(context, created.workspaceId, created.slug, name, created.adminUserId, adminEmail);
+        adminInvite = { email: adminEmail, state: issued.email_sent ? "sent" : "pending", emailSent: issued.email_sent,
+          activationUrl: issued.activation_url, expiresAt: issued.expires_at };
+      } catch {
+        adminInvite = { email: adminEmail, state: "pending", emailSent: false, activationUrl: null, expiresAt: null, error: "INVITE_FAILED" };
+      }
+    }
+    const business = await ownedBusiness(context, session.agency_id, created.workspaceId);
     return reply
       .code(created.replayed ? 200 : 201)
-      .send({ business: businessView(created.row) });
+      .send({ business: businessView(business), adminInvite: adminInvite ?? (business.invite ?? null) });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/agency/businesses/:id/invite', async (request) => {
+    requireAgencySameOrigin(request, context);
+    const session = await requireAgencySession(request, context);
+    requireAgencyRole(session, ['owner', 'admin']);
+    const current = await ownedBusiness(context, session.agency_id, request.params.id);
+    if (!current.primary_contact_id || !current.primary_contact_email)
+      throw bad('This client has no primary contact');
+    const issued = await issueAdminInvite(context, current.id, current.slug, current.display_name,
+      current.primary_contact_id, current.primary_contact_email);
+    const updated = await ownedBusiness(context, session.agency_id, current.id);
+    return { business: businessView(updated), adminInvite: { email: current.primary_contact_email,
+      state: issued.email_sent ? "sent" : "pending", emailSent: issued.email_sent,
+      activationUrl: issued.activation_url, expiresAt: issued.expires_at } };
   });
 
   app.get<{ Params: { id: string } }>(

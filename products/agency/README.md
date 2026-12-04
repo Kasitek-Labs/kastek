@@ -29,6 +29,11 @@ workspace's `/portal/<workspace>` link. Draft images are accessible to editors i
 the agency until they are published. Publishing records the revision in the
 agency's audit log.
 
+Creating a client creates its workspace, adds the client admin as the primary
+contact and issues a workspace invite in the same operation. The invite uses the
+existing tenant admin setup flow. The client page shows the primary contact and
+invite state, with a resend action.
+
 Clients use the workspace link from their invitation. The workspace link selects
 the workspace, then opens its normal sign-in flow. Workspace credentials and
 permissions still apply. There is no agency-wide shared sign-in page; that

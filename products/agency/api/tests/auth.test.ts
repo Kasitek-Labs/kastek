@@ -255,6 +255,8 @@ test(
         },
         payload: {
           name: 'Northstar Creative',
+          adminName: 'Northstar Admin',
+          adminEmail: 'client-owner@northstar.test',
           reportingTimezone: 'Africa/Johannesburg',
           primaryColor: '#123456',
         },

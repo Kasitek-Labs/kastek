@@ -58,16 +58,21 @@ export async function issueAdminInvite(
     tokenHash(token),
     expires_at,
   ]);
-  const email_sent = activation_url
-    ? await sendTenantAdminInviteEmail(
+  let email_sent = false;
+  if (activation_url) {
+    try {
+      email_sent = await sendTenantAdminInviteEmail(
         context,
         email,
         name,
         activation_url,
         portal_url,
         expires_at,
-      )
-    : false;
+      );
+    } catch {
+      email_sent = false;
+    }
+  }
   return { activation_url, portal_url, email_sent, expires_at };
 }
 export function registerAdminInvitesRoutes(

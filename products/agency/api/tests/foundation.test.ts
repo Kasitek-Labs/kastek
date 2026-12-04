@@ -21,7 +21,7 @@ test('native migrations retain all twelve source scripts and append Agency migra
  const source=migrations.filter(m=>BigInt(m.version)<20261006090000n);
  assert.equal(source.length,12);
  assert.equal(source[0]!.version,'20260409120000');assert.equal(source.at(-1)!.version,'20260824120000');
- assert.equal(migrations.at(-1)!.version,'20261204150000');
+ assert.equal(migrations.at(-1)!.version,'20261204170000');
  assert.ok(migrations.every(m=>m.checksum.length===48&&!m.down&&!m.noTransaction));
  // CRC32('123456789') = cbf43926, the standard ISO-HDLC check value.
  assert.equal(migrationLockId('123456789'),(0xcbf43926n*0x3d32ad9en).toString());
