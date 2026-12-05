@@ -43,6 +43,22 @@ the workspace, then opens its normal sign-in flow. Workspace credentials and
 permissions still apply. There is no agency-wide shared sign-in page; that
 required an extra workspace link and duplicated the invitation flow.
 
+## Engagement workflow
+
+The workspace now runs the client engagement:
+
+- **Brief** records the business, audience, offers, channels, goals and voice.
+- **Campaigns** hold the objective, dates, budget, channels and deliverables.
+- **Work** is the deliverable board. Each deliverable has content, versions, comments, an assignee and a status.
+- **Approvals** shows work awaiting a decision. Submitting a deliverable moves it to client review; approving or requesting changes records the decision and notifies the team.
+- **Reports** records campaign metrics by period.
+
+The agency console has an overview at `/app`, a client hub at `/app/businesses/:id`, and a cross-client approval queue at `/app/approvals`. The hub can open the client workspace; the workspace sidebar returns to the agency console through **My clients**.
+
+The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting navigation entries were removed because they were not backed by real data. Their routes remain in the source but are not linked. Customer portal users still use `/client`, which remains separate from the client workspace.
+
+See [engagement workflow](docs/architecture/engagement-workflow.md) for the data model, routes, statuses and permissions.
+
 ## Source layout
 
 - `api/` — Tenant Platform API and SQL migrations.

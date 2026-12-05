@@ -1,0 +1,120 @@
+# Agency engagement workflow
+
+The engagement workflow turns an agency client workspace into a record of the work the agency is doing for that client.
+
+## Terminology
+
+- **Agency** — the business using the product.
+- **Client** — an agency client workspace. The agency console lists clients.
+- **Customer** — a customer of the agency's client. These remain in `tenant_clients` and use the customer portal.
+- **Campaign** — a bounded piece of marketing work with an objective, dates, channels, budget and deliverables.
+- **Deliverable** — one unit of work in a campaign.
+
+## Surfaces
+
+### Agency console
+
+- `/app` — cross-client overview.
+- `/app/businesses/:id` — client hub with overview, brief, campaigns, approvals and team.
+- `/app/businesses/:id/settings` — existing rename, invite and archive controls.
+- `/app/approvals` — work waiting on a client decision across all clients.
+
+### Client workspace
+
+- `/` — workspace overview with the work that needs attention.
+- `/brief` — client context, audience, offers, channels, goals, voice and website.
+- `/campaigns` and `/campaigns/:id` — campaign plan and deliverables.
+- `/work` and `/work/:id` — deliverable board, content, versions, comments and approvals.
+- `/approvals` — work awaiting a decision.
+- `/reports` and `/reports/:id` — campaign metrics and reporting periods.
+
+The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting navigation entries were removed. Their routes remain in the bundle for source compatibility but are not linked. Content and ad work now lives in deliverables, and reporting lives in Reports.
+
+### Customer portal
+
+`/client` remains the portal for the agency client's customers. It is separate from the client workspace and is not used for agency approvals.
+
+## Data model
+
+Migration `20261205120000_engagement_workflow.sql` adds:
+
+- `workspace_briefs`
+- `workspace_campaigns`
+- `workspace_deliverables`
+- `workspace_deliverable_versions`
+- `workspace_deliverable_comments`
+- `workspace_approval_events`
+- `workspace_assets`
+- `workspace_campaign_metrics`
+- `notifications`
+- `agency_business_assignments`
+
+All tables are additive and scoped by `workspace_id`. Campaign and deliverable tables use `ON DELETE CASCADE` from the workspace and campaign. Audit rows and notifications retain bounded identifiers rather than content.
+
+## Campaign and deliverable status
+
+Campaigns: `draft`, `active`, `paused`, `completed`, `archived`.
+
+Deliverables: `draft`, `internal_review`, `changes_requested`, `client_review`, `approved`, `scheduled`, `published`, `archived`.
+
+Allowed deliverable transitions:
+
+- `draft` → `internal_review`, `client_review`, `archived`
+- `internal_review` → `draft`, `client_review`, `archived`
+- `changes_requested` → `draft`, `internal_review`, `client_review`, `archived`
+- `client_review` → `draft`, `approved`, `changes_requested`, `archived`
+- `approved` → `draft`, `scheduled`, `published`, `archived`
+- `scheduled` → `approved`, `published`, `archived`
+- `published` → `archived`
+- `archived` → `draft`
+
+Submitting a deliverable moves it to `client_review` and records a `submitted` approval event. Approving or requesting changes records the decision and notifies the creator and assignee. Every action writes an audit log row.
+
+## API
+
+Workspace routes:
+
+- `GET/PUT /api/workspace/brief`
+- `GET/POST /api/workspace/campaigns`
+- `GET/PATCH/DELETE /api/workspace/campaigns/:id`
+- `GET/POST /api/workspace/deliverables`
+- `GET/PATCH /api/workspace/deliverables/:id`
+- `POST /api/workspace/deliverables/:id/submit`
+- `POST /api/workspace/deliverables/:id/approve`
+- `POST /api/workspace/deliverables/:id/request-changes`
+- `GET/POST /api/workspace/deliverables/:id/comments`
+- `POST /api/workspace/deliverables/:id/versions`
+- `GET /api/workspace/engagement/summary`
+- `GET /api/workspace/notifications`
+- `POST /api/workspace/notifications/:id/read`
+- `GET /api/workspace/reports`
+- `GET /api/workspace/reports/:id`
+- `POST /api/workspace/reports/:id/metrics`
+
+Agency routes:
+
+- `GET /api/agency/overview`
+- `GET /api/agency/businesses/:id/summary`
+- `GET /api/agency/approvals`
+- `GET/POST /api/agency/businesses/:id/assignments`
+- `DELETE /api/agency/businesses/:id/assignments/:identityId`
+
+## Permissions
+
+- Workspace owner, admin and account manager: brief, campaigns, deliverables, approvals, reports and team.
+- Content manager: brief, campaigns, deliverables and internal review.
+- Viewer: read-only.
+- Agency owner/admin: agency overview, client hub, cross-client approvals and assignments.
+- Agency member: read-only agency surfaces.
+- Customer portal users: customer-scoped leads, conversations and published portal content only.
+
+## Agency workspace mode
+
+An agency owner can open a client workspace from the client hub. The web client stores the selected workspace slug and a session-scoped workspace-mode flag, then reloads `/`. The API accepts the agency session as the workspace owner projection through the normal tenant-session fallback. The workspace sidebar then shows **My clients**, which clears workspace mode and returns to `/app/businesses`.
+
+## Known gaps
+
+- Asset upload endpoints and the asset library UI are not implemented yet. `workspace_assets` exists but is unused.
+- Customer portal work, approvals and reports are not part of the customer portal. Those actions belong to the client workspace.
+- Campaign metrics are manual only. Ad-platform imports and automated publishing are not implemented.
+- The old placeholder modules are hidden, not deleted.
