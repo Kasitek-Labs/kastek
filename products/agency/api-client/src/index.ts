@@ -587,3 +587,583 @@ export function useListVoiceCalls(..._args: any[]) {
     queryFn: async () => placeholder([]),
   });
 }
+
+// Engagement workflow hooks. These are backed by the Agency engagement API.
+export type WorkspaceBrief = {
+  workspaceId: string | null;
+  businessSummary: string;
+  audience: string;
+  offers: string[];
+  channels: string[];
+  goals: string[];
+  brandVoice: string;
+  website: string | null;
+  updatedAt: string | null;
+};
+
+export type EngagementCampaign = {
+  id: string;
+  workspaceId: string;
+  name: string;
+  objective: string;
+  brief: string;
+  status: "draft" | "active" | "paused" | "completed" | "archived";
+  startDate: string | null;
+  endDate: string | null;
+  budgetMinor: string | null;
+  currency: string;
+  channels: string[];
+  kpi: Record<string, unknown>;
+  deliverableCount: number;
+  pendingApprovalCount: number;
+  completedCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type EngagementDeliverable = {
+  id: string;
+  workspaceId: string;
+  campaignId: string;
+  campaignName: string | null;
+  title: string;
+  type: string;
+  channel: string | null;
+  status:
+    | "draft"
+    | "internal_review"
+    | "changes_requested"
+    | "client_review"
+    | "approved"
+    | "scheduled"
+    | "published"
+    | "archived";
+  assignee: { id: string; name: string | null; email: string | null } | null;
+  dueAt: string | null;
+  content: Record<string, unknown>;
+  externalUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type EngagementComment = {
+  id: string;
+  body: string;
+  author: { type: string; id: string; name: string | null; email: string | null };
+  resolvedAt: string | null;
+  createdAt: string;
+};
+
+export type EngagementDeliverableDetail = {
+  deliverable: EngagementDeliverable;
+  versions: Array<{
+    id: string;
+    version: number;
+    content: Record<string, unknown>;
+    note: string | null;
+    author: { id: string | null; name: string | null; email: string | null };
+    createdAt: string;
+  }>;
+  comments: EngagementComment[];
+  approvals: Array<{
+    id: string;
+    actor_type: string;
+    actor_id: string;
+    decision: string;
+    note: string | null;
+    created_at: string;
+  }>;
+};
+
+export type EngagementNotification = {
+  id: string;
+  kind: string;
+  entityType: string;
+  entityId: string;
+  title: string;
+  body: string;
+  readAt: string | null;
+  createdAt: string;
+};
+
+export type WorkspaceEngagementSummary = {
+  activeCampaigns: number;
+  pendingApprovals: number;
+  changesRequested: number;
+  dueSoon: number;
+  completed: number;
+};
+
+export type AgencyOverviewClient = {
+  id: string;
+  slug: string;
+  displayName: string;
+  status: string;
+  activeCampaigns: number;
+  pendingApprovals: number;
+  dueSoon: number;
+  lastActivityAt: string | null;
+};
+
+export type AgencyOverview = {
+  overview: {
+    clients: number;
+    activeCampaigns: number;
+    pendingApprovals: number;
+    completed: number;
+    dueSoon: number;
+  };
+  clients: AgencyOverviewClient[];
+  recentActivity: Array<{
+    id: string;
+    action: string;
+    entityType: string;
+    entityId: string;
+    workspaceId: string;
+    clientName: string | null;
+    createdAt: string;
+  }>;
+};
+
+export type AgencyClientSummary = {
+  client: {
+    id: string;
+    slug: string;
+    displayName: string;
+    status: string;
+    primaryContact: { id: string; name: string | null; email: string | null } | null;
+    invite: { state: string; expiresAt: string | null } | null;
+  };
+  brief: {
+    businessSummary: string;
+    audience: string;
+    offers: string[];
+    channels: string[];
+    goals: string[];
+    brandVoice: string;
+    website: string | null;
+    updatedAt: string | null;
+    complete: boolean;
+  };
+  summary: WorkspaceEngagementSummary & {
+    completedCampaigns?: number;
+  };
+  campaigns: EngagementCampaign[];
+  approvals: AgencyApproval[];
+  activity: AgencyOverview["recentActivity"];
+};
+
+export type AgencyApproval = {
+  id: string;
+  workspaceId: string;
+  clientId: string;
+  clientName: string;
+  clientSlug: string;
+  campaignId: string;
+  campaignName: string;
+  title: string;
+  type: string;
+  channel: string | null;
+  status: string;
+  dueAt: string | null;
+  updatedAt: string;
+};
+
+export function getWorkspaceStaffQueryKey() {
+  return ["tenant", "engagement", "staff"];
+}
+export function useListWorkspaceStaff() {
+  return useQuery({
+    queryKey: getWorkspaceStaffQueryKey(),
+    queryFn: async () =>
+      fetchTenantJson<{
+        staff: Array<{
+          id: string;
+          email: string;
+          name: string | null;
+          status: string;
+          roles: string[];
+          createdAt: string;
+          lastLoginAt: string | null;
+        }>;
+      }>("/api/workspace/staff").then((payload) => payload.staff),
+  });
+}
+
+export function getWorkspaceBriefQueryKey() {
+  return ["tenant", "engagement", "brief"];
+}
+export function getWorkspaceEngagementSummaryQueryKey() {
+  return ["tenant", "engagement", "summary"];
+}
+export function getWorkspaceCampaignsQueryKey(status?: string) {
+  return ["tenant", "engagement", "campaigns", status ?? "all"];
+}
+export function getWorkspaceCampaignQueryKey(id: string) {
+  return ["tenant", "engagement", "campaign", id];
+}
+export function getWorkspaceDeliverablesQueryKey(filters?: Record<string, string | undefined>) {
+  return ["tenant", "engagement", "deliverables", filters ?? {}];
+}
+export function getWorkspaceDeliverableQueryKey(id: string) {
+  return ["tenant", "engagement", "deliverable", id];
+}
+export function getWorkspaceNotificationsQueryKey() {
+  return ["tenant", "engagement", "notifications"];
+}
+export function getWorkspaceReportsQueryKey() {
+  return ["tenant", "engagement", "reports"];
+}
+export function getWorkspaceReportQueryKey(id: string) {
+  return ["tenant", "engagement", "report", id];
+}
+export function getAgencyOverviewQueryKey() {
+  return ["agency", "engagement", "overview"];
+}
+export function getAgencyClientSummaryQueryKey(id: string) {
+  return ["agency", "engagement", "client", id];
+}
+export function getAgencyApprovalsQueryKey() {
+  return ["agency", "engagement", "approvals"];
+}
+export function getAgencyAssignmentsQueryKey(id: string) {
+  return ["agency", "engagement", "assignments", id];
+}
+
+export function useGetWorkspaceBrief() {
+  return useQuery({
+    queryKey: getWorkspaceBriefQueryKey(),
+    queryFn: async () =>
+      fetchTenantJson<{ brief: WorkspaceBrief }>("/api/workspace/brief").then((payload) => payload.brief),
+  });
+}
+
+export function useSaveWorkspaceBrief() {
+  return useMutation({
+    mutationFn: async (input: Partial<WorkspaceBrief>) =>
+      fetchTenantJson<{ brief: WorkspaceBrief }>("/api/workspace/brief", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      }).then((payload) => payload.brief),
+  });
+}
+
+export function useGetWorkspaceEngagementSummary() {
+  return useQuery({
+    queryKey: getWorkspaceEngagementSummaryQueryKey(),
+    queryFn: async () =>
+      fetchTenantJson<{ summary: WorkspaceEngagementSummary }>("/api/workspace/engagement/summary").then(
+        (payload) => payload.summary,
+      ),
+  });
+}
+
+export function useListWorkspaceCampaigns(status?: string) {
+  return useQuery({
+    queryKey: getWorkspaceCampaignsQueryKey(status),
+    queryFn: async () => {
+      const query = status ? `?status=${encodeURIComponent(status)}` : "";
+      return fetchTenantJson<{ campaigns: EngagementCampaign[] }>(`/api/workspace/campaigns${query}`).then(
+        (payload) => payload.campaigns,
+      );
+    },
+  });
+}
+
+export function useGetWorkspaceCampaign(id: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: getWorkspaceCampaignQueryKey(id),
+    enabled: options?.enabled ?? !!id,
+    queryFn: async () =>
+      fetchTenantJson<{ campaign: EngagementCampaign; deliverables: EngagementDeliverable[] }>(
+        `/api/workspace/campaigns/${id}`,
+      ),
+  });
+}
+
+export function useCreateWorkspaceCampaign() {
+  return useMutation({
+    mutationFn: async (input: {
+      name: string;
+      objective?: string;
+      brief?: string;
+      status?: string;
+      startDate?: string | null;
+      endDate?: string | null;
+      budgetMinor?: string | number | null;
+      currency?: string;
+      channels?: string[];
+      kpi?: Record<string, unknown>;
+    }) =>
+      fetchTenantJson<{ campaign: EngagementCampaign }>("/api/workspace/campaigns", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }).then((payload) => payload.campaign),
+  });
+}
+
+export function useUpdateWorkspaceCampaign() {
+  return useMutation({
+    mutationFn: async (input: Partial<EngagementCampaign> & { id: string }) =>
+      fetchTenantJson<{ campaign: EngagementCampaign }>(`/api/workspace/campaigns/${input.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }).then((payload) => payload.campaign),
+  });
+}
+
+export function useArchiveWorkspaceCampaign() {
+  return useMutation({
+    mutationFn: async (id: string) =>
+      fetchTenantJson<{ archived: boolean }>(`/api/workspace/campaigns/${id}`, {
+        method: "DELETE",
+        body: JSON.stringify({}),
+      }),
+  });
+}
+
+export function useListWorkspaceDeliverables(filters?: {
+  campaignId?: string;
+  status?: string;
+  assigneeId?: string;
+}) {
+  return useQuery({
+    queryKey: getWorkspaceDeliverablesQueryKey(filters),
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(filters ?? {}))
+        if (value) params.set(key, value);
+      const query = params.toString();
+      return fetchTenantJson<{ deliverables: EngagementDeliverable[] }>(
+        `/api/workspace/deliverables${query ? `?${query}` : ""}`,
+      ).then((payload) => payload.deliverables);
+    },
+  });
+}
+
+export function useGetWorkspaceDeliverable(id: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: getWorkspaceDeliverableQueryKey(id),
+    enabled: options?.enabled ?? !!id,
+    queryFn: async () =>
+      fetchTenantJson<EngagementDeliverableDetail>(`/api/workspace/deliverables/${id}`),
+  });
+}
+
+export function useCreateWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: async (input: {
+      campaignId: string;
+      title: string;
+      type?: string;
+      channel?: string | null;
+      assigneeId?: string | null;
+      dueAt?: string | null;
+      content?: Record<string, unknown>;
+      externalUrl?: string | null;
+    }) =>
+      fetchTenantJson<{ deliverable: EngagementDeliverable }>("/api/workspace/deliverables", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }).then((payload) => payload.deliverable),
+  });
+}
+
+export function useUpdateWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: async (
+      input: Partial<EngagementDeliverable> & {
+        id: string;
+        assigneeId?: string | null;
+      },
+    ) =>
+      fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+        `/api/workspace/deliverables/${input.id}`,
+        { method: "PATCH", body: JSON.stringify(input) },
+      ).then((payload) => payload.deliverable),
+  });
+}
+
+export function useSubmitWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: async (input: { id: string; note?: string }) =>
+      fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+        `/api/workspace/deliverables/${input.id}/submit`,
+        { method: "POST", body: JSON.stringify({ note: input.note }) },
+      ).then((payload) => payload.deliverable),
+  });
+}
+
+export function useApproveWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: async (input: { id: string; note?: string }) =>
+      fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+        `/api/workspace/deliverables/${input.id}/approve`,
+        { method: "POST", body: JSON.stringify({ note: input.note }) },
+      ).then((payload) => payload.deliverable),
+  });
+}
+
+export function useRequestWorkspaceDeliverableChanges() {
+  return useMutation({
+    mutationFn: async (input: { id: string; note: string }) =>
+      fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+        `/api/workspace/deliverables/${input.id}/request-changes`,
+        { method: "POST", body: JSON.stringify({ note: input.note }) },
+      ).then((payload) => payload.deliverable),
+  });
+}
+
+export function useCreateWorkspaceDeliverableComment() {
+  return useMutation({
+    mutationFn: async (input: { id: string; body: string }) =>
+      fetchTenantJson<{ comment: EngagementComment }>(
+        `/api/workspace/deliverables/${input.id}/comments`,
+        { method: "POST", body: JSON.stringify({ body: input.body }) },
+      ).then((payload) => payload.comment),
+  });
+}
+
+export function useWorkspaceNotifications() {
+  return useQuery({
+    queryKey: getWorkspaceNotificationsQueryKey(),
+    queryFn: async () =>
+      fetchTenantJson<{ notifications: EngagementNotification[] }>(
+        "/api/workspace/notifications",
+      ).then((payload) => payload.notifications),
+  });
+}
+
+export function useReadWorkspaceNotification() {
+  return useMutation({
+    mutationFn: async (id: string) =>
+      fetchTenantJson<{ read: boolean }>(`/api/workspace/notifications/${id}/read`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+  });
+}
+
+export function useListWorkspaceReports() {
+  return useQuery({
+    queryKey: getWorkspaceReportsQueryKey(),
+    queryFn: async () =>
+      fetchTenantJson<{
+        campaigns: Array<EngagementCampaign & { metricCount: number }>;
+      }>("/api/workspace/reports").then((payload) => payload.campaigns),
+  });
+}
+
+export function useGetWorkspaceReport(id: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: getWorkspaceReportQueryKey(id),
+    enabled: options?.enabled ?? !!id,
+    queryFn: async () =>
+      fetchTenantJson<{
+        campaign: EngagementCampaign;
+        metrics: Array<{
+          id: string;
+          periodStart: string;
+          periodEnd: string;
+          source: string;
+          metrics: Record<string, unknown>;
+          createdAt: string;
+          updatedAt: string;
+        }>;
+      }>(`/api/workspace/reports/${id}`),
+  });
+}
+
+export function useCreateWorkspaceCampaignMetric() {
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      periodStart: string;
+      periodEnd: string;
+      metrics: Record<string, unknown>;
+    }) =>
+      fetchTenantJson(
+        `/api/workspace/reports/${input.id}/metrics`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            periodStart: input.periodStart,
+            periodEnd: input.periodEnd,
+            metrics: input.metrics,
+          }),
+        },
+      ),
+  });
+}
+
+export function useGetAgencyOverview() {
+  return useQuery({
+    queryKey: getAgencyOverviewQueryKey(),
+    queryFn: async () => fetchTenantJson<AgencyOverview>("/api/agency/overview"),
+  });
+}
+
+export function useGetAgencyClientSummary(id: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: getAgencyClientSummaryQueryKey(id),
+    enabled: options?.enabled ?? !!id,
+    queryFn: async () =>
+      fetchTenantJson<AgencyClientSummary>(`/api/agency/businesses/${id}/summary`),
+  });
+}
+
+export function useGetAgencyApprovals() {
+  return useQuery({
+    queryKey: getAgencyApprovalsQueryKey(),
+    queryFn: async () =>
+      fetchTenantJson<{ approvals: AgencyApproval[] }>("/api/agency/approvals").then(
+        (payload) => payload.approvals,
+      ),
+  });
+}
+
+export function useGetAgencyAssignments(id: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: getAgencyAssignmentsQueryKey(id),
+    enabled: options?.enabled ?? !!id,
+    queryFn: async () =>
+      fetchTenantJson<{
+        assignments: Array<{
+          identityId: string;
+          role: string;
+          displayName: string | null;
+          email: string;
+          createdAt: string;
+        }>;
+        members: Array<{
+          id: string;
+          displayName: string | null;
+          email: string;
+          role: string;
+        }>;
+      }>(`/api/agency/businesses/${id}/assignments`),
+  });
+}
+
+export function useSaveAgencyAssignment() {
+  return useMutation({
+    mutationFn: async (input: { id: string; identityId: string; role: string }) =>
+      fetchTenantJson<{ assigned: boolean }>(
+        `/api/agency/businesses/${input.id}/assignments`,
+        {
+          method: "POST",
+          body: JSON.stringify({ identityId: input.identityId, role: input.role }),
+        },
+      ),
+  });
+}
+
+export function useRemoveAgencyAssignment() {
+  return useMutation({
+    mutationFn: async (input: { id: string; identityId: string }) =>
+      fetchTenantJson<{ removed: boolean }>(
+        `/api/agency/businesses/${input.id}/assignments/${input.identityId}`,
+        { method: "DELETE", body: JSON.stringify({}) },
+      ),
+  });
+}

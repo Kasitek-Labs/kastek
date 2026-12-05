@@ -145,13 +145,153 @@
     "PUT /api/workspace/email-sending"
   ],
   "typescriptExtensions": [
-    { "method": "GET", "path": "/api/agency/portal-editor" },
-    { "method": "GET", "path": "/api/public/agency-portal" },
-    { "method": "POST", "path": "/api/agency/portal-editor/assets" },
-    { "method": "POST", "path": "/api/agency/portal-editor/publish" },
-    { "method": "PUT", "path": "/api/agency/portal-editor" },
-    { "method": "POST", "path": "/api/agency/businesses/:id/invite" },
-    { "method": "POST", "path": "/api/agency/businesses/:id/archive" },
-    { "method": "DELETE", "path": "/api/workspace" }
+    {
+      "method": "GET",
+      "path": "/api/agency/portal-editor"
+    },
+    {
+      "method": "GET",
+      "path": "/api/public/agency-portal"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agency/portal-editor/assets"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agency/portal-editor/publish"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agency/portal-editor"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agency/businesses/:id/invite"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agency/businesses/:id/archive"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/workspace"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agency/overview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agency/businesses/:id/summary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agency/approvals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agency/businesses/:id/assignments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agency/businesses/:id/assignments"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/agency/businesses/:id/assignments/:identityId"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/brief"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/workspace/brief"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/campaigns"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/campaigns"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/campaigns/:id"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspace/campaigns/:id"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/workspace/campaigns/:id"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/deliverables"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/deliverables/:id"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspace/deliverables/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/submit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/request-changes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/deliverables/:id/comments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/comments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/versions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/engagement/summary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/notifications"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/notifications/:id/read"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/reports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/reports/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/reports/:id/metrics"
+    }
   ]
 }
