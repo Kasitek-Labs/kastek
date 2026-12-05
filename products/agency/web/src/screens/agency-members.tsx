@@ -207,7 +207,7 @@ export default function AgencyMembersScreen() {
             <form onSubmit={invite} className="space-y-4 rounded-lg border border-border bg-card p-6">
               <h2 className="text-lg font-semibold">Invite a member</h2>
               <div className="grid gap-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-                <div>
+                <div className="flex flex-col gap-2">
                   <label htmlFor="invite-email" className="text-sm font-medium">
                     Email
                   </label>
@@ -217,10 +217,10 @@ export default function AgencyMembersScreen() {
                     required
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
-                    className="mt-2 h-10 w-full rounded-md border border-input bg-card px-3 text-sm outline-none focus:border-ring"
+                    className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm outline-none focus:border-ring"
                   />
                 </div>
-                <div>
+                <div className="flex flex-col gap-2">
                   <label htmlFor="invite-role" className="text-sm font-medium">
                     Role
                   </label>
@@ -228,7 +228,7 @@ export default function AgencyMembersScreen() {
                     id="invite-role"
                     value={role}
                     onChange={(event) => setRole(event.target.value as Role)}
-                    className="mt-2 h-10 rounded-md border border-input bg-card px-3 text-sm outline-none focus:border-ring"
+                    className="h-10 rounded-md border border-input bg-card px-3 text-sm outline-none focus:border-ring"
                   >
                     {isOwner ? <option value="owner">Owner</option> : null}
                     <option value="admin">Admin</option>
