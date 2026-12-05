@@ -57,6 +57,7 @@ export default function WorkspaceDeliverableScreen() {
   const [changesOpen, setChangesOpen] = useState(false);
   const [changeNote, setChangeNote] = useState("");
   const [versionPreview, setVersionPreview] = useState<{ version: number; content: Record<string, unknown> } | null>(null);
+  const [versionCompare, setVersionCompare] = useState<{ left: number; right: number; leftContent: Record<string, unknown>; rightContent: Record<string, unknown> } | null>(null);
 
   useEffect(() => {
     if (data) setCaption(captionFromContent(data.deliverable.content));
@@ -285,15 +286,21 @@ export default function WorkspaceDeliverableScreen() {
                   <section className="rounded-lg border border-border bg-card p-5">
                     <h2 className="text-sm font-semibold">Versions</h2>
                     <div className="mt-3 space-y-2">
-                      {data.versions.map((version) => (
-                        <div key={version.id} className="text-xs text-muted-foreground">
-                          <div className="flex items-center justify-between gap-2">
-                            <span><span className="font-medium text-foreground">Version {version.version}</span> · {formatDateTime(version.createdAt)}</span>
-                            <button type="button" className="underline underline-offset-2" onClick={() => setVersionPreview({ version: version.version, content: version.content })}>View</button>
+                      {data.versions.map((version, index) => {
+                        const previous = data.versions[index + 1];
+                        return (
+                          <div key={version.id} className="text-xs text-muted-foreground">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span><span className="font-medium text-foreground">Version {version.version}</span> · {formatDateTime(version.createdAt)}</span>
+                              <span className="flex gap-2">
+                                {previous ? <button type="button" className="underline underline-offset-2" onClick={() => setVersionCompare({ left: version.version, right: previous.version, leftContent: version.content, rightContent: previous.content })}>Compare</button> : null}
+                                <button type="button" className="underline underline-offset-2" onClick={() => setVersionPreview({ version: version.version, content: version.content })}>View</button>
+                              </span>
+                            </div>
+                            {version.note ? <p className="mt-1">{version.note}</p> : null}
                           </div>
-                          {version.note ? <p className="mt-1">{version.note}</p> : null}
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </section>
                 </aside>
@@ -306,6 +313,25 @@ export default function WorkspaceDeliverableScreen() {
                     <DialogDescription>Saved content for this version.</DialogDescription>
                   </DialogHeader>
                   <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-xs">{JSON.stringify(versionPreview?.content ?? {}, null, 2)}</pre>
+                </DialogContent>
+              </Dialog>
+
+              <Dialog open={!!versionCompare} onOpenChange={(open) => { if (!open) setVersionCompare(null); }}>
+                <DialogContent className="sm:max-w-4xl">
+                  <DialogHeader>
+                    <DialogTitle>Compare versions</DialogTitle>
+                    <DialogDescription>Version {versionCompare?.left} against version {versionCompare?.right}.</DialogDescription>
+                  </DialogHeader>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <p className="mb-2 text-xs font-semibold">Version {versionCompare?.left}</p>
+                      <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-xs">{JSON.stringify(versionCompare?.leftContent ?? {}, null, 2)}</pre>
+                    </div>
+                    <div>
+                      <p className="mb-2 text-xs font-semibold">Version {versionCompare?.right}</p>
+                      <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-xs">{JSON.stringify(versionCompare?.rightContent ?? {}, null, 2)}</pre>
+                    </div>
+                  </div>
                 </DialogContent>
               </Dialog>
 

@@ -189,6 +189,13 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await clientPage.getByRole("link", { name: /Implant offer social post/ }).click();
     await clientPage.waitForURL(/\/work\/[^/]+$/, { timeout: 15_000 });
 
+    await clientPage.locator("textarea").first().fill("A new smile starts here. Book today. Second version.");
+    await clientPage.getByRole("button", { name: "Save content" }).click();
+    await expect(clientPage.getByText("Deliverable saved", { exact: true })).toBeVisible();
+    await clientPage.getByRole("button", { name: "Compare" }).click();
+    await expect(clientPage.getByRole("heading", { name: "Compare versions" })).toBeVisible();
+    await clientPage.keyboard.press("Escape");
+
     await clientPage.getByRole("button", { name: "Move to internal review" }).click();
     await expect(clientPage.getByText("Internal review", { exact: true }).first()).toBeVisible();
     await clientPage.getByRole("button", { name: "Submit for client review" }).click();
