@@ -60,6 +60,18 @@ The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting na
 
 See [engagement workflow](docs/architecture/engagement-workflow.md) for the data model, routes, statuses and permissions. Set `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes.
 
+## Verification
+
+```sh
+pnpm --dir products/agency/api test
+pnpm --dir products/agency/web lint
+pnpm --dir products/agency/web build
+pnpm verify:boundaries
+pnpm --dir products/agency/web test:e2e
+```
+
+The Playwright flow needs the local Agency API, web server and Mailpit. It defaults to `http://agency.localhost:3010` and `http://127.0.0.1:8025`. Set `AGENCY_E2E_BASE_URL`, `AGENCY_E2E_MAILPIT_URL` and `AGENCY_E2E_DATABASE_URL` when those differ. The test reads `api/.env` for the database when `AGENCY_E2E_DATABASE_URL` is unset, and removes its agency and workspace when it finishes.
+
 ## Source layout
 
 - `api/` — Tenant Platform API and SQL migrations.
