@@ -52,7 +52,7 @@ test('admin invite query preserves Actix typed-query extraction', async () => {
   }
 });
 
-test('client invite HashMap query keeps the last repeated value', async () => {
+test('client invite HashMap query keeps the last repeated value and uses the token alone', async () => {
   const calls: Array<{ sql: string; values?: unknown[] }> = [];
   const context = {
     config: readConfig({
@@ -91,7 +91,7 @@ test('client invite HashMap query keeps the last repeated value', async () => {
     const inviteLookup = calls.find((call) =>
       call.sql.includes('FROM tenant_client_invites i'),
     );
-    assert.deepEqual(inviteLookup?.values, [tokenHash('last'), 'workspace-1']);
+    assert.deepEqual(inviteLookup?.values, [tokenHash('last')]);
   } finally {
     await app.close();
   }

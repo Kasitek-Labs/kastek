@@ -1,6 +1,6 @@
 import { dtoSchema } from './auth.js';
 const SQL = [
-  '\n        SELECT\n            i.id,\n            i.workspace_id,\n            w.slug AS workspace_slug,\n            w.display_name AS workspace_display_name,\n            i.tenant_client_id,\n            c.name AS tenant_client_name,\n            i.tenant_client_user_id,\n            i.email AS invite_email,\n            u.name AS user_name,\n            i.revoked_at AS revoked_at,\n            i.accepted_at AS accepted_at,\n            i.expires_at AS expires_at\n        FROM tenant_client_invites i\n        JOIN tenant_client_users u ON u.id = i.tenant_client_user_id\n        JOIN tenant_clients c ON c.id = i.tenant_client_id\n        JOIN workspaces w ON w.id = i.workspace_id\n        WHERE i.token_hash = $1\n          AND i.workspace_id = $2\n        LIMIT 1\n        ',
+  '\n        SELECT\n            i.id,\n            i.workspace_id,\n            w.slug AS workspace_slug,\n            w.display_name AS workspace_display_name,\n            i.tenant_client_id,\n            c.name AS tenant_client_name,\n            i.tenant_client_user_id,\n            i.email AS invite_email,\n            u.name AS user_name,\n            i.revoked_at AS revoked_at,\n            i.accepted_at AS accepted_at,\n            i.expires_at AS expires_at\n        FROM tenant_client_invites i\n        JOIN tenant_client_users u ON u.id = i.tenant_client_user_id\n        JOIN tenant_clients c ON c.id = i.tenant_client_id\n        JOIN workspaces w ON w.id = i.workspace_id\n        WHERE i.token_hash = $1\n        LIMIT 1\n        ',
   '\n        UPDATE tenant_client_invites\n        SET revoked_at = NOW(), updated_at = NOW()\n        WHERE tenant_client_user_id = $1\n          AND accepted_at IS NULL\n          AND revoked_at IS NULL\n        ',
   '\n        INSERT INTO tenant_client_invites (\n            id,\n            workspace_id,\n            tenant_client_id,\n            tenant_client_user_id,\n            email,\n            token_hash,\n            invited_by_tenant_user_id,\n            expires_at,\n            created_at,\n            updated_at\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())\n        ',
   '\n        SELECT\n            i.id,\n            i.workspace_id,\n            w.slug AS workspace_slug,\n            w.display_name AS workspace_display_name,\n            i.tenant_client_id,\n            c.name AS tenant_client_name,\n            i.tenant_client_user_id,\n            i.email AS invite_email,\n            u.name AS user_name,\n            i.revoked_at AS revoked_at,\n            i.accepted_at AS accepted_at,\n            i.expires_at AS expires_at\n        FROM tenant_client_invites i\n        JOIN tenant_client_users u ON u.id = i.tenant_client_user_id\n        JOIN tenant_clients c ON c.id = i.tenant_client_id\n        JOIN workspaces w ON w.id = i.workspace_id\n        WHERE i.id = $1\n        LIMIT 1\n        ',
@@ -20,6 +20,7 @@ import { bad, unauthorized } from '../error.js';
 import { queryStringField } from '../query.js';
 import * as middleware from '../middleware.js';
 import { workspacePortalUrl, sendClientInviteEmail } from '../mail.js';
+import { requestHost } from '../agency-context.js';
 import {
   newToken,
   cookieOptions,
@@ -72,12 +73,23 @@ async function findInvite(
   context: TenantContext,
   token: string,
 ) {
-  const workspace = await middleware.resolveWorkspaceFromRequest(
-    request,
-    context,
+  const host = requestHost(request, context);
+  const sharedLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  if (sharedLocalHost) {
+    return (await context.pool.query(SQL[0], [middleware.tokenHash(token)])).rows[0];
+  }
+  let workspace;
+  try {
+    workspace = await middleware.resolveWorkspaceFromRequest(request, context);
+  } catch {
+    throw unauthorized();
+  }
+  const sql = SQL[0].replace(
+    'WHERE i.token_hash = $1',
+    'WHERE i.token_hash = $1 AND i.workspace_id = $2',
   );
   return (
-    await context.pool.query(SQL[0], [
+    await context.pool.query(sql, [
       middleware.tokenHash(token),
       workspace.workspace_id,
     ])

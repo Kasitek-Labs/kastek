@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from "@/lib/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@/lib/zod-resolver";
-import { tenantFetch } from "@/lib/api";
+import { selectAgencyWorkspace, tenantFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -106,7 +106,9 @@ export default function AcceptInviteScreen() {
     }
 
     try {
-      await tenantFetch("/api/client-auth/accept-invite", {
+      const result = await tenantFetch<{
+        clientUser?: { workspaceSlug?: string };
+      }>("/api/client-auth/accept-invite", {
         method: "POST",
         body: JSON.stringify({
           token,
@@ -114,6 +116,9 @@ export default function AcceptInviteScreen() {
           name: values.name,
         }),
       });
+      if (result.clientUser?.workspaceSlug) {
+        selectAgencyWorkspace(result.clientUser.workspaceSlug);
+      }
       await refresh();
       setSuccess(true);
       setTimeout(() => router.replace("/client"), 900);

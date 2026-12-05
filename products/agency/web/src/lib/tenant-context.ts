@@ -178,7 +178,11 @@ export function normalizeTenantContext(payload: unknown): PublicTenantContext {
       }
     : null;
 
-  return { workspace, branding };
+  return {
+    workspace,
+    branding,
+    features: { engagement: data.features?.engagement !== false },
+  };
 }
 
 export function getTenantDisplayName(context: PublicTenantContext | null | undefined) {
