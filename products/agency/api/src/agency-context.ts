@@ -194,6 +194,7 @@ export async function agencyContextPayload(
 ) {
   const agency = await resolveAgencyFromRequest(request, context);
   return {
+    features: { engagement: context.config.engagement_ui_enabled },
     agency: {
       id: agency.agency_id,
       name: agency.agency_name,

@@ -51,11 +51,12 @@ Use `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and r
 
 ## Validation
 
-- API: `pnpm --dir products/agency/api test` — 32 passed, 4 skipped.
+- API: `pnpm --dir products/agency/api test` — 33 passed, 4 skipped.
+- Playwright: `pnpm --dir products/agency/web test:e2e` — 1 passed.
 - Web lint: `pnpm --dir products/agency/web lint` — pass.
 - Web build: `pnpm --dir products/agency/web build` — pass.
 - Boundaries: `pnpm verify:boundaries` — pass.
-- Browser: client invite accepted; brief saved; campaign created, edited and activated; deliverable created, moved through internal review, client review, changes requested, approved, scheduled and published; workspace assets uploaded and attached; agency overview and client hub rendered; agency opened the client workspace and returned to the console.
+- Browser and Playwright: agency signup, email verification, client creation and invite, client setup, brief, campaign activation, deliverable internal review, client approval, publish, report, version comparison and agency overview.
 
 ## Rollback
 
