@@ -158,6 +158,7 @@ function briefView(row: Row | undefined) {
     brandVoice: row?.brand_voice ?? "",
     website: row?.website ?? null,
     updatedAt: row?.updated_at ?? null,
+    updatedByName: row?.updated_by_name ?? null,
   };
 }
 
@@ -392,7 +393,10 @@ export function registerWorkspaceEngagementRoutes(
     const session = await access(request, context, WORKSPACE_READ_ROLES);
     const row = (
       await context.pool.query(
-        `SELECT * FROM workspace_briefs WHERE workspace_id=$1 LIMIT 1`,
+        `SELECT b.*, COALESCE(NULLIF(u.name, ''), u.email) AS updated_by_name
+         FROM workspace_briefs b
+         LEFT JOIN tenant_users u ON u.id=b.updated_by_tenant_user_id
+         WHERE b.workspace_id=$1 LIMIT 1`,
         [session.workspace_id],
       )
     ).rows[0];
@@ -415,33 +419,39 @@ export function registerWorkspaceEngagementRoutes(
     const offers = stringArray(body.offers, "offers");
     const channels = stringArray(body.channels, "channels");
     const goals = stringArray(body.goals, "goals");
+    await context.pool.query(
+      `INSERT INTO workspace_briefs(
+         workspace_id,business_summary,audience,offers,channels,goals,brand_voice,website,updated_by_tenant_user_id,created_at,updated_at
+       ) VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,NOW(),NOW())
+       ON CONFLICT(workspace_id) DO UPDATE SET
+         business_summary=EXCLUDED.business_summary,
+         audience=EXCLUDED.audience,
+         offers=EXCLUDED.offers,
+         channels=EXCLUDED.channels,
+         goals=EXCLUDED.goals,
+         brand_voice=EXCLUDED.brand_voice,
+         website=EXCLUDED.website,
+         updated_by_tenant_user_id=EXCLUDED.updated_by_tenant_user_id,
+         updated_at=NOW()`,
+      [
+        workspaceId,
+        businessSummary,
+        audience,
+        JSON.stringify(offers),
+        channels,
+        goals,
+        brandVoice,
+        website,
+        actor,
+      ],
+    );
     const row = (
       await context.pool.query(
-        `INSERT INTO workspace_briefs(
-           workspace_id,business_summary,audience,offers,channels,goals,brand_voice,website,updated_by_tenant_user_id,created_at,updated_at
-         ) VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,NOW(),NOW())
-         ON CONFLICT(workspace_id) DO UPDATE SET
-           business_summary=EXCLUDED.business_summary,
-           audience=EXCLUDED.audience,
-           offers=EXCLUDED.offers,
-           channels=EXCLUDED.channels,
-           goals=EXCLUDED.goals,
-           brand_voice=EXCLUDED.brand_voice,
-           website=EXCLUDED.website,
-           updated_by_tenant_user_id=EXCLUDED.updated_by_tenant_user_id,
-           updated_at=NOW()
-         RETURNING *`,
-        [
-          workspaceId,
-          businessSummary,
-          audience,
-          JSON.stringify(offers),
-          channels,
-          goals,
-          brandVoice,
-          website,
-          actor,
-        ],
+        `SELECT b.*, COALESCE(NULLIF(u.name, ''), u.email) AS updated_by_name
+         FROM workspace_briefs b
+         LEFT JOIN tenant_users u ON u.id=b.updated_by_tenant_user_id
+         WHERE b.workspace_id=$1 LIMIT 1`,
+        [workspaceId],
       )
     ).rows[0]!;
     await audit(context, workspaceId, actor, "brief.saved", "workspace", workspaceId);

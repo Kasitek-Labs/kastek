@@ -636,6 +636,7 @@ export type WorkspaceBrief = {
   brandVoice: string;
   website: string | null;
   updatedAt: string | null;
+  updatedByName: string | null;
 };
 
 export type EngagementCampaign = {

@@ -49,14 +49,14 @@ required an extra workspace link and duplicated the invitation flow.
 
 The workspace now runs the client engagement:
 
-- **Brief** records the business, audience, offers, channels, goals and voice.
+- **Business profile** records the business, audience, offers, channels, goals and voice. It is a read-only document with one edit action.
 - **Campaigns** hold the objective, dates, budget, channels and deliverables.
 - **Work** is the deliverable board. Each deliverable has content, versions, comments, assets, an assignee and a status.
 - **Assets** holds images and documents for a campaign or deliverable.
 - **Approvals** lives inside the client workspace. It shows work awaiting a decision. Submitting a deliverable moves it to client review; approving or requesting changes records the decision and notifies the team.
 - **Reports** records campaign metrics by period.
 
-The agency console has an overview at `/app` and a client hub at `/app/businesses/:id`. The client hub is the working client dashboard: its Brief, Campaigns, Work, Approvals and Reports tabs operate in place inside the agency console. It does not switch into the client workspace UI. The client workspace is the surface the client signs into. The agency overview shows pending approvals, but the approval queue itself is inside the client hub.
+The agency console has an overview at `/app` and a client hub at `/app/businesses/:id`. The client hub is the working client dashboard: its Business profile, Campaigns, Work, Approvals, Reports, Team and Portal tabs operate in place inside the agency console. It does not switch into the client workspace UI. The client workspace is the surface the client signs into. The agency overview shows pending approvals, but the approval queue itself is inside the client hub.
 
 The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting navigation entries were removed because they were not backed by real data. Their routes remain in the source but are not linked. Customer portal users still use `/client`, which remains separate from the client workspace.
 

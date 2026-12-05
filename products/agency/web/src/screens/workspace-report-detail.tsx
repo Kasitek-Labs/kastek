@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { PageHeader, StatusBadge } from "@/components/engagement-ui";
+import { EmptyPanel, PageHeader, PageSection, StatusBadge, WorkspacePage } from "@/components/engagement-ui";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";
 
 const METRIC_FIELDS = [
@@ -80,11 +80,7 @@ export default function WorkspaceReportDetailScreen() {
   return (
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.reports}>
       <Layout>
-        <div className="space-y-8 p-4 sm:p-8">
-          <Link to={workspaceHref("/reports")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-4" />
-            Reports
-          </Link>
+        <WorkspacePage>
           {error ? (
             <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               {error instanceof Error ? error.message : "Could not load the report."}
@@ -100,6 +96,12 @@ export default function WorkspaceReportDetailScreen() {
               <PageHeader
                 title={data.campaign.name}
                 description="Campaign results"
+                back={
+                  <Link to={workspaceHref("/reports")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+                    <ArrowLeft className="size-4" />
+                    Reports
+                  </Link>
+                }
                 action={
                   <div className="flex items-center gap-3">
                     <StatusBadge status={data.campaign.status} />
@@ -138,67 +140,74 @@ export default function WorkspaceReportDetailScreen() {
               />
 
               {latest ? (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-6 border-y border-border py-5 sm:grid-cols-2 lg:grid-cols-4">
                   {METRIC_FIELDS.slice(0, 4).map(([key, label]) => (
-                    <div key={key} className="rounded-lg border border-border bg-card p-4">
+                    <div key={key}>
                       <p className="text-sm text-muted-foreground">{label}</p>
-                      <p className="mt-2 text-2xl font-semibold">{formatMetric(latest.metrics[key] ?? 0)}</p>
+                      <p className="mt-1 text-2xl font-semibold">
+                        {latest.metrics[key] == null ? "—" : formatMetric(latest.metrics[key])}
+                      </p>
                     </div>
                   ))}
                 </div>
               ) : null}
 
               {data.metrics.length ? (
-                <section className="rounded-lg border border-border bg-card p-5">
-                  <h2 className="text-sm font-semibold">Performance</h2>
-                  <div className="mt-4 h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={[...data.metrics].reverse().map((metric) => ({
-                        period: metric.periodEnd,
-                        impressions: Number(metric.metrics.impressions ?? 0),
-                        clicks: Number(metric.metrics.clicks ?? 0),
-                        leads: Number(metric.metrics.leads ?? 0),
-                      }))}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="period" fontSize={11} />
-                        <YAxis fontSize={11} />
-                        <Tooltip />
-                        <Bar dataKey="impressions" fill="var(--chart-1)" radius={[3, 3, 0, 0]} />
-                        <Bar dataKey="clicks" fill="var(--chart-2)" radius={[3, 3, 0, 0]} />
-                        <Bar dataKey="leads" fill="var(--chart-3)" radius={[3, 3, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </section>
-              ) : null}
+                <>
+                  <PageSection title="Performance">
+                    <div className="h-64 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={[...data.metrics].reverse().map((metric) => ({
+                          period: metric.periodEnd,
+                          impressions: Number(metric.metrics.impressions ?? 0),
+                          clicks: Number(metric.metrics.clicks ?? 0),
+                          leads: Number(metric.metrics.leads ?? 0),
+                        }))}>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                          <XAxis dataKey="period" fontSize={11} />
+                          <YAxis fontSize={11} />
+                          <Tooltip />
+                          <Bar dataKey="impressions" fill="var(--chart-1)" radius={[3, 3, 0, 0]} />
+                          <Bar dataKey="clicks" fill="var(--chart-2)" radius={[3, 3, 0, 0]} />
+                          <Bar dataKey="leads" fill="var(--chart-3)" radius={[3, 3, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </PageSection>
 
-              {data.metrics.length ? (
-                <div className="overflow-x-auto rounded-lg border border-border">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/40 text-left">
-                      <tr>
-                        <th className="px-4 py-3 font-medium">Period</th>
-                        <th className="px-4 py-3 font-medium">Source</th>
-                        {METRIC_FIELDS.map(([key, label]) => <th key={key} className="px-4 py-3 font-medium">{label}</th>)}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {data.metrics.map((metric) => (
-                        <tr key={metric.id}>
-                          <td className="whitespace-nowrap px-4 py-3">{metric.periodStart} – {metric.periodEnd}</td>
-                          <td className="px-4 py-3 capitalize">{metric.source}</td>
-                          {METRIC_FIELDS.map(([key]) => <td key={key} className="px-4 py-3">{formatMetric(metric.metrics[key] ?? "—")}</td>)}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                  <PageSection title="Reporting periods">
+                    <div className="overflow-x-auto border-y border-border">
+                      <table className="w-full min-w-[720px] text-sm">
+                        <thead className="bg-muted/40 text-left">
+                          <tr>
+                            <th className="px-4 py-3 font-medium">Period</th>
+                            <th className="px-4 py-3 font-medium">Source</th>
+                            {METRIC_FIELDS.map(([key, label]) => <th key={key} className="px-4 py-3 font-medium">{label}</th>)}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {data.metrics.map((metric) => (
+                            <tr key={metric.id}>
+                              <td className="whitespace-nowrap px-4 py-3">{metric.periodStart} – {metric.periodEnd}</td>
+                              <td className="px-4 py-3 capitalize">{metric.source}</td>
+                              {METRIC_FIELDS.map(([key]) => <td key={key} className="px-4 py-3">{formatMetric(metric.metrics[key] ?? "—")}</td>)}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </PageSection>
+                </>
               ) : (
-                <p className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">No metrics recorded yet.</p>
+                <EmptyPanel
+                  title="No metrics yet"
+                  description="Record the first reporting period."
+                  action={<Button type="button" onClick={() => setOpen(true)}>Add metrics</Button>}
+                />
               )}
             </>
           )}
-        </div>
+        </WorkspacePage>
       </Layout>
     </ProtectedRoute>
   );

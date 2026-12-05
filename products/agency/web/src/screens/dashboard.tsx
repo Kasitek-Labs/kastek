@@ -16,7 +16,7 @@ import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 import { EmptyPanel, formatDate, PageHeader, StatCard, StatusBadge } from "@/components/engagement-ui";
 
 const QUICK_LINKS = [
-  { href: "/brief", label: "Brief", description: "Client context and brand", icon: FileText },
+  { href: "/brief", label: "Business profile", description: "Client context and brand", icon: FileText },
   { href: "/campaigns", label: "Campaigns", description: "Plan the work", icon: Megaphone },
   { href: "/work", label: "Work", description: "Deliverables and progress", icon: ListChecks },
   { href: "/approvals", label: "Approvals", description: "Decisions waiting", icon: ClipboardCheck },
@@ -68,7 +68,7 @@ export default function Dashboard() {
 
           {(() => {
             const steps = [
-              { label: "Complete the client brief", done: Boolean(brief.data?.businessSummary && brief.data?.audience && brief.data?.offers.length), href: "/brief" },
+              { label: "Complete the business profile", done: Boolean(brief.data?.businessSummary && brief.data?.audience && brief.data?.offers.length), href: "/brief" },
               { label: "Create a campaign", done: Boolean(campaigns.data?.length), href: "/campaigns" },
               { label: "Add a deliverable", done: Boolean(deliverables.data?.length), href: "/work" },
               { label: "Send work for approval", done: Boolean(summary.data && (summary.data.completed > 0 || summary.data.pendingApprovals > 0)), href: "/approvals" },

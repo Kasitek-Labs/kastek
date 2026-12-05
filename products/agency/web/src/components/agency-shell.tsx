@@ -63,7 +63,7 @@ function initials(name: string) {
 
 const workspaceItems = [
   ["/", "Overview", LayoutDashboard, "dashboard"],
-  ["/brief", "Brief", FileText, "brief"],
+  ["/brief", "Business profile", FileText, "brief"],
   ["/campaigns", "Campaigns", Megaphone, "campaigns"],
   ["/work", "Work", ListChecks, "work"],
   ["/assets", "Assets", FolderOpen, "work"],
@@ -121,6 +121,9 @@ export function AgencyShell({
   }, [agency, mode, location.pathname]);
   const agencyMode = mode === "agency";
   const client = mode === "client";
+  useEffect(() => {
+    document.getElementById("main-content")?.scrollTo({ top: 0 });
+  }, [location.pathname]);
   const items = agencyMode
     ? [
         ...(agencyEngagement
@@ -272,7 +275,7 @@ export function AgencyShell({
         </section>
       </nav>
       {agencyMode ? (
-        <div className="p-3">
+        <div className="shrink-0 bg-sidebar p-3">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button
@@ -310,7 +313,7 @@ export function AgencyShell({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      ) : <div className="border-t border-border p-3">
+      ) : <div className="shrink-0 border-t border-border bg-sidebar p-3">
         {!compact && (
           <div className="mb-3 truncate px-2 text-xs text-muted-foreground">
             {agency?.identity.email || user?.email || clientUser?.email}
@@ -336,42 +339,38 @@ export function AgencyShell({
     </>
   );
   return (
-    <div className="dashboard-theme min-h-dvh bg-background text-foreground">
+    <div className="dashboard-theme h-dvh overflow-hidden bg-background text-foreground">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-card focus:p-3"
       >
         Skip to content
       </a>
-      <aside
-        className={cn(
-          "fixed inset-y-0 left-0 z-20 hidden flex-col border-r border-border bg-sidebar transition-[width] md:flex",
-          agencyMode ? "w-56" : collapsed ? "w-[68px]" : "w-[264px]",
-        )}
-      >
-        {sidebar(!agencyMode && collapsed)}
-      </aside>
-      <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-        <DialogContent
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            trigger.current?.focus();
-          }}
-          className="inset-y-0 left-0 flex h-dvh max-h-dvh w-[264px] max-w-[85vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-sidebar p-0 sm:max-w-[264px]"
+      <div className="flex h-full min-h-0">
+        <aside
+          className={cn(
+            "hidden h-full shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar transition-[width] md:flex",
+            agencyMode ? "w-56" : collapsed ? "w-[68px]" : "w-[264px]",
+          )}
         >
-          <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
-          <DialogDescription className="sr-only">
-            Navigate your Agency workspace.
-          </DialogDescription>
-          {sidebar(false)}
-        </DialogContent>
-      </Dialog>
-      <div
-        className={cn(
-          "min-w-0 transition-[padding]",
-          agencyMode ? "md:pl-56" : collapsed ? "md:pl-[68px]" : "md:pl-[264px]",
-        )}
-      >
+          {sidebar(!agencyMode && collapsed)}
+        </aside>
+        <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
+          <DialogContent
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              trigger.current?.focus();
+            }}
+            className="inset-y-0 left-0 flex h-dvh max-h-dvh w-[264px] max-w-[85vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-sidebar p-0 sm:max-w-[264px]"
+          >
+            <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
+            <DialogDescription className="sr-only">
+              Navigate your Agency workspace.
+            </DialogDescription>
+            {sidebar(false)}
+          </DialogContent>
+        </Dialog>
+        <div className="flex h-full min-w-0 flex-1 flex-col">
         {agencyMode ? (
           <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b border-border bg-background px-3 md:hidden">
             <Button ref={trigger} variant="ghost" size="icon" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
@@ -447,9 +446,10 @@ export function AgencyShell({
             {error}
           </p>
         )}
-        <main id="main-content" className="min-w-0">
+        <main id="main-content" className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           {children}
         </main>
+        </div>
       </div>
     </div>
   );

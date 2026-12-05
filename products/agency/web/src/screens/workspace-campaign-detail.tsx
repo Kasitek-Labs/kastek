@@ -26,9 +26,12 @@ import {
   EmptyPanel,
   formatBudget,
   formatDate,
+  MetaList,
   PageHeader,
+  PageSection,
   StatusBadge,
   statusLabel,
+  WorkspacePage,
 } from "@/components/engagement-ui";
 
 const TYPES = ["social_post", "ad_creative", "email", "landing_page", "blog_post", "report", "other"] as const;
@@ -136,12 +139,7 @@ export default function WorkspaceCampaignDetailScreen() {
   return (
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.campaigns}>
       <Layout>
-        <div className="space-y-8 p-4 sm:p-8">
-          <Link to={workspaceHref("/campaigns")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-4" />
-            Campaigns
-          </Link>
-
+        <WorkspacePage>
           {error ? (
             <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               {error instanceof Error ? error.message : "Could not load the campaign."}
@@ -157,6 +155,12 @@ export default function WorkspaceCampaignDetailScreen() {
               <PageHeader
                 title={data.campaign.name}
                 description={data.campaign.objective || "No objective set."}
+                back={
+                  <Link to={workspaceHref("/campaigns")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+                    <ArrowLeft className="size-4" />
+                    Campaigns
+                  </Link>
+                }
                 action={
                   <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" onClick={openEdit}><Pencil className="mr-2 size-4" />Edit</Button>
@@ -246,46 +250,35 @@ export default function WorkspaceCampaignDetailScreen() {
                 </DialogContent>
               </Dialog>
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-lg border border-border bg-card p-4">
-                  <p className="text-sm text-muted-foreground">Status</p>
-                  <div className="mt-2"><StatusBadge status={data.campaign.status} /></div>
-                </div>
-                <div className="rounded-lg border border-border bg-card p-4">
-                  <p className="text-sm text-muted-foreground">Dates</p>
-                  <p className="mt-2 text-sm font-medium">{formatDate(data.campaign.startDate)} – {formatDate(data.campaign.endDate)}</p>
-                </div>
-                <div className="rounded-lg border border-border bg-card p-4">
-                  <p className="text-sm text-muted-foreground">Budget</p>
-                  <p className="mt-2 text-sm font-medium">{formatBudget(data.campaign.budgetMinor, data.campaign.currency)}</p>
-                </div>
-                <div className="rounded-lg border border-border bg-card p-4">
-                  <p className="text-sm text-muted-foreground">Channels</p>
-                  <p className="mt-2 text-sm font-medium">{data.campaign.channels.length ? data.campaign.channels.join(", ") : "None set"}</p>
-                </div>
-              </div>
+              <MetaList
+                items={[
+                  { label: "Status", value: <StatusBadge status={data.campaign.status} /> },
+                  { label: "Dates", value: `${formatDate(data.campaign.startDate)} – ${formatDate(data.campaign.endDate)}` },
+                  { label: "Budget", value: formatBudget(data.campaign.budgetMinor, data.campaign.currency) },
+                  { label: "Channels", value: data.campaign.channels.length ? data.campaign.channels.join(", ") : "None set" },
+                ]}
+              />
 
               {data.campaign.brief ? (
-                <section className="rounded-lg border border-border bg-card p-5">
-                  <h2 className="text-sm font-semibold">Campaign brief</h2>
-                  <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">{data.campaign.brief}</p>
-                </section>
+                <PageSection title="Brief">
+                  <p className="whitespace-pre-wrap text-[15px] leading-7">{data.campaign.brief}</p>
+                </PageSection>
               ) : null}
 
-              <section className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-xl font-semibold">Deliverables</h2>
-                  <span className="text-sm text-muted-foreground">{data.deliverables.length} total</span>
-                </div>
+              <PageSection title="Deliverables" description={`${data.deliverables.length} total`}>
                 {data.deliverables.length ? (
                   <div className="divide-y divide-border border-y border-border">
                     {data.deliverables.map((deliverable) => (
-                      <Link key={deliverable.id} to={workspaceHref(`/work/${deliverable.id}`)} className="flex flex-wrap items-center justify-between gap-3 py-4 hover:text-primary">
+                      <Link
+                        key={deliverable.id}
+                        to={workspaceHref(`/work/${deliverable.id}`)}
+                        className="flex flex-col gap-2 py-4 transition-colors hover:bg-muted/30 md:flex-row md:items-center md:justify-between md:gap-6 md:px-2"
+                      >
                         <div className="min-w-0">
                           <p className="font-medium">{deliverable.title}</p>
                           <p className="mt-1 text-sm text-muted-foreground">{statusLabel(deliverable.type)}{deliverable.channel ? ` · ${deliverable.channel}` : ""}</p>
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-4">
                           <span className="text-sm text-muted-foreground">{formatDate(deliverable.dueAt)}</span>
                           <StatusBadge status={deliverable.status} />
                         </div>
@@ -295,10 +288,10 @@ export default function WorkspaceCampaignDetailScreen() {
                 ) : (
                   <EmptyPanel title="No deliverables yet" description="Add the first piece of work for this campaign." action={<Button type="button" onClick={() => setOpen(true)}>Add deliverable</Button>} />
                 )}
-              </section>
+              </PageSection>
             </>
           )}
-        </div>
+        </WorkspacePage>
       </Layout>
     </ProtectedRoute>
   );

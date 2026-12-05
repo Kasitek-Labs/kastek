@@ -89,6 +89,7 @@ async function cleanupAgency(email: string) {
 }
 
 async function fillBrief(page: Page) {
+  await page.getByRole("button", { name: "Edit profile" }).click();
   await page.locator("#brief-summary").fill("A neighborhood dental practice.");
   await page.locator("#brief-audience").fill("Local families who want a calm, modern practice.");
   await page.locator("#brief-offers").fill("Cleanings, Implants");
@@ -96,8 +97,8 @@ async function fillBrief(page: Page) {
   await page.locator("#brief-goals").fill("More booked consultations");
   await page.locator("#brief-voice").fill("Warm and direct.");
   await page.locator("#brief-website").fill("https://harbor-dental.example");
-  await page.getByRole("button", { name: "Save brief" }).first().click();
-  await expect(page.getByText("Brief saved", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Business profile saved", { exact: true })).toBeVisible();
 }
 
 test("agency engagement flow from signup through publish and report", async ({ browser }) => {
@@ -212,7 +213,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await expect(clientPage.getByText("Published", { exact: true }).first()).toBeVisible();
 
     await clientPage.goto(`${workspaceOrigin}/reports/${campaignId}`);
-    await clientPage.getByRole("button", { name: "Add metrics" }).click();
+    await clientPage.getByRole("button", { name: "Add metrics" }).first().click();
     await clientPage.locator("#metric-start").fill("2026-12-10");
     await clientPage.locator("#metric-end").fill("2026-12-31");
     await clientPage.locator("#metric-impressions").fill("12000");
@@ -237,7 +238,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await customerPage.getByRole("button", { name: "Activate customer access" }).click();
     await customerPage.waitForURL("**/client", { timeout: 30_000 });
     await expect(customerPage.getByRole("link", { name: "Account", exact: true })).toBeVisible();
-    await expect(customerPage.getByRole("link", { name: "Brief" })).toHaveCount(0);
+    await expect(customerPage.getByRole("link", { name: "Business profile" })).toHaveCount(0);
     await customerPage.getByRole("link", { name: "Account", exact: true }).click();
     await expect(customerPage.locator("#main-content").getByText(customerEmail)).toBeVisible();
     await customerPage.getByRole("link", { name: "Work", exact: true }).click();
@@ -253,9 +254,10 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await expect(agencyPage.getByText("Active campaigns")).toBeVisible();
     await expect(agencyPage.getByRole("button", { name: /Open workspace/ })).toHaveCount(0);
     await expect(agencyPage.getByRole("link", { name: "My clients" })).toHaveCount(0);
-    await agencyPage.getByRole("link", { name: "Brief", exact: true }).click();
-    await expect(agencyPage.getByRole("heading", { name: "Client brief" })).toBeVisible();
-    await expect(agencyPage.locator("#brief-summary")).toHaveValue("A neighborhood dental practice.");
+    await agencyPage.getByRole("link", { name: "Business profile", exact: true }).click();
+    await expect(agencyPage.getByRole("heading", { name: "Business profile" })).toBeVisible();
+    await expect(agencyPage.getByText("A neighborhood dental practice.")).toBeVisible();
+    await expect(agencyPage.getByText("Cleanings", { exact: true })).toBeVisible();
     await agencyPage.getByRole("link", { name: "Campaigns", exact: true }).click();
     await expect(agencyPage.getByText("Spring consultations").first()).toBeVisible();
     await agencyPage.getByRole("link", { name: /Spring consultations/ }).first().click();
@@ -271,7 +273,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
       await route.fulfill({ response, json: payload });
     });
     await clientPage.goto(`${workspaceOrigin}/`);
-    await expect(clientPage.getByRole("link", { name: "Brief" })).toHaveCount(0);
+    await expect(clientPage.getByRole("link", { name: "Business profile" })).toHaveCount(0);
     await expect(clientPage.getByRole("link", { name: "Campaigns" })).toHaveCount(0);
     await clientPage.goto(`${workspaceOrigin}/brief`);
     await clientPage.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });

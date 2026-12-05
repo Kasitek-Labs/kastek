@@ -27,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
-import { AssetThumbnail, formatDateTime, PageHeader, StatusBadge, statusLabel } from "@/components/engagement-ui";
+import { AssetThumbnail, DetailList, formatDateTime, PageHeader, PageSection, StatusBadge, statusLabel, WorkspacePage } from "@/components/engagement-ui";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";
 
 function captionFromContent(content: Record<string, unknown>) {
@@ -144,12 +144,7 @@ export default function WorkspaceDeliverableScreen() {
   return (
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.work}>
       <Layout>
-        <div className="space-y-8 p-4 sm:p-8">
-          <Link to={workspaceHref("/work")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-4" />
-            Work
-          </Link>
-
+        <WorkspacePage>
           {error ? (
             <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               {error instanceof Error ? error.message : "Could not load the deliverable."}
@@ -168,90 +163,109 @@ export default function WorkspaceDeliverableScreen() {
               <PageHeader
                 title={data.deliverable.title}
                 description={[data.deliverable.campaignName, data.deliverable.channel, statusLabel(data.deliverable.type)].filter(Boolean).join(" · ")}
+                back={
+                  <Link to={workspaceHref("/work")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+                    <ArrowLeft className="size-4" />
+                    Work
+                  </Link>
+                }
                 action={<StatusBadge status={data.deliverable.status} />}
               />
 
-              <div className="grid gap-6 xl:grid-cols-[1.4fr_0.6fr]">
-                <section className="space-y-4 rounded-lg border border-border bg-card p-5">
-                  <h2 className="text-sm font-semibold">Working content</h2>
-                  <Textarea value={caption} onChange={(event) => setCaption(event.target.value)} className="min-h-56" placeholder="Write the caption, copy or brief for this deliverable." />
-                  <div className="flex justify-end">
-                    <Button type="button" onClick={() => void saveContent()} disabled={updateDeliverable.isPending}>
-                      {updateDeliverable.isPending ? "Saving..." : "Save content"}
-                    </Button>
-                  </div>
+              <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_300px]">
+                <div className="space-y-8">
+                  <PageSection title="Working content">
+                    <Textarea
+                      value={caption}
+                      onChange={(event) => setCaption(event.target.value)}
+                      className="min-h-56"
+                      placeholder="Write the caption, copy or brief for this deliverable."
+                    />
+                    <div className="flex justify-end">
+                      <Button type="button" onClick={() => void saveContent()} disabled={updateDeliverable.isPending}>
+                        {updateDeliverable.isPending ? "Saving..." : "Save content"}
+                      </Button>
+                    </div>
+                  </PageSection>
 
-                  <div className="border-t border-border pt-5">
-                    <h2 className="text-sm font-semibold">Comments</h2>
-                    <div className="mt-3 space-y-3">
+                  <PageSection
+                    title="Comments"
+                    description={data.comments.length ? `${data.comments.length} ${data.comments.length === 1 ? "comment" : "comments"}` : undefined}
+                  >
+                    <div className="divide-y divide-border border-y border-border">
                       {data.comments.length ? data.comments.map((entry) => (
-                        <div key={entry.id} className={`rounded-md px-3 py-3 text-sm ${entry.resolvedAt ? "bg-muted/20 opacity-70" : "bg-muted/40"}`}>
+                        <div key={entry.id} className={`py-4 ${entry.resolvedAt ? "opacity-70" : ""}`}>
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-medium">{entry.author.name || entry.author.email || "Workspace user"}</p>
-                            <div className="flex items-center gap-2">
-                              {entry.resolvedAt ? <span className="text-xs text-muted-foreground">Resolved</span> : null}
-                              <p className="text-xs text-muted-foreground">{formatDateTime(entry.createdAt)}</p>
-                              <button type="button" className="text-xs underline underline-offset-2" onClick={() => void toggleComment(entry.id, !entry.resolvedAt)}>
+                            <p className="text-sm font-medium">{entry.author.name || entry.author.email || "Workspace user"}</p>
+                            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                              {entry.resolvedAt ? <span>Resolved</span> : null}
+                              <span>{formatDateTime(entry.createdAt)}</span>
+                              <button type="button" className="underline underline-offset-2" onClick={() => void toggleComment(entry.id, !entry.resolvedAt)}>
                                 {entry.resolvedAt ? "Reopen" : "Resolve"}
                               </button>
                             </div>
                           </div>
-                          <p className="mt-2 whitespace-pre-wrap text-muted-foreground">{entry.body}</p>
+                          <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{entry.body}</p>
                         </div>
-                      )) : <p className="text-sm text-muted-foreground">No comments yet.</p>}
+                      )) : <p className="py-6 text-sm text-muted-foreground">No comments yet.</p>}
                     </div>
-                    <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <Textarea value={comment} onChange={(event) => setComment(event.target.value)} className="min-h-10 flex-1" placeholder="Add a comment" />
                       <Button type="button" variant="outline" onClick={() => void addComment()} disabled={!comment.trim() || createComment.isPending}>Comment</Button>
                     </div>
-                  </div>
-                </section>
+                  </PageSection>
+                </div>
 
-                <aside className="space-y-4">
-                  <section className="rounded-lg border border-border bg-card p-5">
+                <aside className="space-y-6 xl:sticky xl:top-8 xl:self-start">
+                  <section>
                     <h2 className="text-sm font-semibold">Details</h2>
-                    <dl className="mt-3 space-y-3 text-sm">
-                      <div><dt className="text-muted-foreground">Assignee</dt><dd className="mt-1 font-medium">{data.deliverable.assignee?.name || data.deliverable.assignee?.email || "Unassigned"}</dd></div>
-                      <div><dt className="text-muted-foreground">Due</dt><dd className="mt-1 font-medium">{data.deliverable.dueAt ? formatDateTime(data.deliverable.dueAt) : "No date"}</dd></div>
-                      <div><dt className="text-muted-foreground">Type</dt><dd className="mt-1 font-medium">{statusLabel(data.deliverable.type)}</dd></div>
-                      <div><dt className="text-muted-foreground">Channel</dt><dd className="mt-1 font-medium">{data.deliverable.channel || "None"}</dd></div>
-                    </dl>
+                    <DetailList
+                      className="mt-3"
+                      items={[
+                        { label: "Assignee", value: data.deliverable.assignee?.name || data.deliverable.assignee?.email || "Unassigned" },
+                        { label: "Due", value: data.deliverable.dueAt ? formatDateTime(data.deliverable.dueAt) : "No date" },
+                        { label: "Type", value: statusLabel(data.deliverable.type) },
+                        { label: "Channel", value: data.deliverable.channel || "None" },
+                      ]}
+                    />
                   </section>
 
-                  <section className="space-y-3 rounded-lg border border-border bg-card p-5">
+                  <section className="border-t border-border pt-6">
                     <h2 className="text-sm font-semibold">Approval</h2>
-                    {data.deliverable.status === "draft" ? (
-                      <Button type="button" className="w-full" variant="outline" onClick={() => void run(() => updateDeliverable.mutateAsync({ id, status: "internal_review" }), "Moved to internal review")} disabled={updateDeliverable.isPending}>
-                        Move to internal review
-                      </Button>
-                    ) : null}
-                    {["internal_review", "changes_requested"].includes(data.deliverable.status) ? (
-                      <Button type="button" className="w-full" onClick={() => void run(() => submitDeliverable.mutateAsync({ id }), "Submitted for client review")} disabled={submitDeliverable.isPending}>
-                        Submit for client review
-                      </Button>
-                    ) : null}
-                    {data.deliverable.status === "client_review" ? (
-                      <>
-                        <Button type="button" className="w-full" onClick={() => void run(() => approveDeliverable.mutateAsync({ id }), "Deliverable approved")} disabled={approveDeliverable.isPending}>
-                          Approve
+                    <div className="mt-3 space-y-2">
+                      {data.deliverable.status === "draft" ? (
+                        <Button type="button" className="w-full" variant="outline" onClick={() => void run(() => updateDeliverable.mutateAsync({ id, status: "internal_review" }), "Moved to internal review")} disabled={updateDeliverable.isPending}>
+                          Move to internal review
                         </Button>
-                        <Button type="button" variant="outline" className="w-full" onClick={() => setChangesOpen(true)}>
-                          Request changes
+                      ) : null}
+                      {["internal_review", "changes_requested"].includes(data.deliverable.status) ? (
+                        <Button type="button" className="w-full" onClick={() => void run(() => submitDeliverable.mutateAsync({ id }), "Submitted for client review")} disabled={submitDeliverable.isPending}>
+                          Submit for client review
                         </Button>
-                      </>
-                    ) : null}
-                    {data.deliverable.status === "approved" ? (
-                      <Button type="button" className="w-full" onClick={() => void run(() => updateDeliverable.mutateAsync({ id, status: "scheduled" }), "Marked as scheduled")} disabled={updateDeliverable.isPending}>
-                        Mark as scheduled
-                      </Button>
-                    ) : null}
-                    {data.deliverable.status === "scheduled" ? (
-                      <Button type="button" className="w-full" onClick={() => void run(() => updateDeliverable.mutateAsync({ id, status: "published" }), "Marked as published")} disabled={updateDeliverable.isPending}>
-                        Mark as published
-                      </Button>
-                    ) : null}
+                      ) : null}
+                      {data.deliverable.status === "client_review" ? (
+                        <>
+                          <Button type="button" className="w-full" onClick={() => void run(() => approveDeliverable.mutateAsync({ id }), "Deliverable approved")} disabled={approveDeliverable.isPending}>
+                            Approve
+                          </Button>
+                          <Button type="button" variant="outline" className="w-full" onClick={() => setChangesOpen(true)}>
+                            Request changes
+                          </Button>
+                        </>
+                      ) : null}
+                      {data.deliverable.status === "approved" ? (
+                        <Button type="button" className="w-full" onClick={() => void run(() => updateDeliverable.mutateAsync({ id, status: "scheduled" }), "Marked as scheduled")} disabled={updateDeliverable.isPending}>
+                          Mark as scheduled
+                        </Button>
+                      ) : null}
+                      {data.deliverable.status === "scheduled" ? (
+                        <Button type="button" className="w-full" onClick={() => void run(() => updateDeliverable.mutateAsync({ id, status: "published" }), "Marked as published")} disabled={updateDeliverable.isPending}>
+                          Mark as published
+                        </Button>
+                      ) : null}
+                    </div>
                     {data.approvals.length ? (
-                      <div className="space-y-2 border-t border-border pt-3">
+                      <div className="mt-4 space-y-2 border-t border-border pt-4">
                         {data.approvals.map((entry) => (
                           <div key={entry.id} className="text-xs text-muted-foreground">
                             <span className="font-medium text-foreground">{statusLabel(entry.decision)}</span> · {formatDateTime(entry.created_at)}
@@ -262,7 +276,7 @@ export default function WorkspaceDeliverableScreen() {
                     ) : null}
                   </section>
 
-                  <section className="space-y-3 rounded-lg border border-border bg-card p-5">
+                  <section className="border-t border-border pt-6">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-sm font-semibold">Assets</h2>
                       <input ref={assetInput} id="deliverable-asset" type="file" className="sr-only" onChange={(event) => void uploadDeliverableAsset(event.target.files?.[0])} />
@@ -271,7 +285,7 @@ export default function WorkspaceDeliverableScreen() {
                       </Button>
                     </div>
                     {assets.data?.length ? (
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="mt-3 grid grid-cols-2 gap-2">
                         {assets.data.map((asset) => (
                           <div key={asset.id} className="space-y-1">
                             <AssetThumbnail url={asset.url} filename={asset.filename} className="h-24 w-full rounded-md" />
@@ -282,16 +296,16 @@ export default function WorkspaceDeliverableScreen() {
                           </div>
                         ))}
                       </div>
-                    ) : <p className="text-sm text-muted-foreground">No assets attached.</p>}
+                    ) : <p className="mt-3 text-sm text-muted-foreground">No assets attached.</p>}
                   </section>
 
-                  <section className="rounded-lg border border-border bg-card p-5">
+                  <section className="border-t border-border pt-6">
                     <h2 className="text-sm font-semibold">Versions</h2>
-                    <div className="mt-3 space-y-2">
+                    <div className="mt-3 divide-y divide-border">
                       {data.versions.map((version, index) => {
                         const previous = data.versions[index + 1];
                         return (
-                          <div key={version.id} className="text-xs text-muted-foreground">
+                          <div key={version.id} className="py-2.5 text-xs text-muted-foreground first:pt-0 last:pb-0">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span><span className="font-medium text-foreground">Version {version.version}</span> · {formatDateTime(version.createdAt)}</span>
                               <span className="flex gap-2">
@@ -303,6 +317,7 @@ export default function WorkspaceDeliverableScreen() {
                           </div>
                         );
                       })}
+                      {!data.versions.length ? <p className="py-3 text-sm text-muted-foreground">No versions yet.</p> : null}
                     </div>
                   </section>
                 </aside>
@@ -314,7 +329,9 @@ export default function WorkspaceDeliverableScreen() {
                     <DialogTitle>Version {versionPreview?.version}</DialogTitle>
                     <DialogDescription>Saved content for this version.</DialogDescription>
                   </DialogHeader>
-                  <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-xs">{JSON.stringify(versionPreview?.content ?? {}, null, 2)}</pre>
+                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                    {captionFromContent(versionPreview?.content ?? {}) || "No content."}
+                  </p>
                 </DialogContent>
               </Dialog>
 
@@ -324,14 +341,18 @@ export default function WorkspaceDeliverableScreen() {
                     <DialogTitle>Compare versions</DialogTitle>
                     <DialogDescription>Version {versionCompare?.left} against version {versionCompare?.right}.</DialogDescription>
                   </DialogHeader>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid gap-6 sm:grid-cols-2">
                     <div>
                       <p className="mb-2 text-xs font-semibold">Version {versionCompare?.left}</p>
-                      <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-xs">{JSON.stringify(versionCompare?.leftContent ?? {}, null, 2)}</pre>
+                      <p className="whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-sm text-muted-foreground">
+                        {captionFromContent(versionCompare?.leftContent ?? {}) || "No content."}
+                      </p>
                     </div>
                     <div>
                       <p className="mb-2 text-xs font-semibold">Version {versionCompare?.right}</p>
-                      <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-xs">{JSON.stringify(versionCompare?.rightContent ?? {}, null, 2)}</pre>
+                      <p className="whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-sm text-muted-foreground">
+                        {captionFromContent(versionCompare?.rightContent ?? {}) || "No content."}
+                      </p>
                     </div>
                   </div>
                 </DialogContent>
@@ -364,7 +385,7 @@ export default function WorkspaceDeliverableScreen() {
               </Dialog>
             </>
           )}
-        </div>
+        </WorkspacePage>
       </Layout>
     </ProtectedRoute>
   );

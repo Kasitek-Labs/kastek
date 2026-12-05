@@ -15,14 +15,14 @@ The engagement workflow turns an agency client workspace into a record of the wo
 ### Agency console
 
 - `/app` — cross-client overview.
-- `/app/businesses/:id` — client dashboard with Overview, Brief, Campaigns, Work, Approvals, Reports, Team and Portal tabs. These tabs are embedded in the agency console; they do not switch into the client workspace shell.
+- `/app/businesses/:id` — client dashboard with Overview, Campaigns, Work, Approvals, Reports, Team, Portal and Business profile tabs. These tabs are embedded in the agency console; they do not switch into the client workspace shell.
 - `/app/businesses/:id/settings` — existing rename, invite and archive controls.
 The agency overview surfaces work waiting on a client decision. The approval queue itself is inside each client workspace; there is no agency-level approvals page.
 
 ### Client workspace
 
 - `/` — workspace overview with the work that needs attention.
-- `/brief` — client context, audience, offers, channels, goals, voice and website.
+- `/brief` — the business profile: a read-only account of the client's context, audience, offers, channels, goals, voice and website. One edit action opens the profile form.
 - `/campaigns` and `/campaigns/:id` — campaign plan and deliverables.
 - `/work` and `/work/:id` — deliverable board, content, versions, comments and approvals.
 - `/approvals` — work awaiting a decision.

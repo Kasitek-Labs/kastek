@@ -125,6 +125,7 @@ test(
       assert.equal(savedBrief.statusCode, 200, savedBrief.body);
       assert.equal(savedBrief.json().brief.businessSummary, "A neighborhood dental practice.");
       assert.deepEqual(savedBrief.json().brief.channels, ["Meta", "Google"]);
+      assert.equal(savedBrief.json().brief.updatedByName, "Workspace Owner");
 
       const createdCampaign = await app.inject({
         method: "POST",
@@ -189,6 +190,7 @@ test(
       });
       assert.equal(contentBrief.statusCode, 200, contentBrief.body);
       assert.equal(contentBrief.json().brief.businessSummary, "Updated by the content manager.");
+      assert.equal(contentBrief.json().brief.updatedByName, "Content Manager");
 
       const createdDeliverable = await app.inject({
         method: "POST",

@@ -1,6 +1,7 @@
 "use client";
 
-import { Link, NavLink, Outlet, useParams } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { useGetAgencyClientSummary } from "@workspace/api-client-react";
@@ -10,22 +11,24 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmbeddedWorkspaceProvider } from "@/lib/embedded-workspace";
 import { tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
-import { PageHeader, StatCard } from "@/components/engagement-ui";
+import { PageHeader } from "@/components/engagement-ui";
 
 const tabs = [
   ["", "Overview"],
-  ["brief", "Brief"],
   ["campaigns", "Campaigns"],
   ["work", "Work"],
   ["approvals", "Approvals"],
   ["reports", "Reports"],
   ["team", "Team"],
   ["portal", "Portal"],
+  ["brief", "Business profile"],
 ] as const;
 
 export default function AgencyClientLayout() {
   const params = useParams();
   const businessId = params.id ?? "";
+  const location = useLocation();
+  const tabsRef = useRef<HTMLElement>(null);
   const { data, isLoading, error } = useGetAgencyClientSummary(businessId, { enabled: !!businessId });
   const router = useRouter();
   const { data: businesses } = useQuery({
@@ -36,6 +39,11 @@ export default function AgencyClientLayout() {
       ),
   });
   const base = `/app/businesses/${encodeURIComponent(businessId)}`;
+
+  useEffect(() => {
+    const active = tabsRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    active?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [location.pathname]);
 
   if (error) {
     return (
@@ -64,13 +72,17 @@ export default function AgencyClientLayout() {
     <AgencyShell mode="agency">
       <EmbeddedWorkspaceProvider clientId={data.client.id} clientSlug={data.client.slug}>
         <div className="space-y-8 p-4 sm:p-8">
-          <Link to="/app" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+          <Link to="/app/businesses" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-4" />
-            Overview
+            Clients
           </Link>
           <PageHeader
             title={data.client.displayName}
-            description={data.client.primaryContact?.email || "No primary contact"}
+            description={
+              data.brief.website?.replace(/^https?:\/\//, "") ||
+              data.client.primaryContact?.email ||
+              "No primary contact"
+            }
             action={
               <div className="flex flex-wrap items-center gap-2">
                 {businesses && businesses.length > 1 ? (
@@ -91,13 +103,7 @@ export default function AgencyClientLayout() {
               </div>
             }
           />
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="Active campaigns" value={data.summary.activeCampaigns} />
-            <StatCard label="Awaiting approval" value={data.summary.pendingApprovals} />
-            <StatCard label="Changes requested" value={data.summary.changesRequested} />
-            <StatCard label="Due this week" value={data.summary.dueSoon} />
-          </div>
-          <nav aria-label="Client sections" className="flex gap-1 overflow-x-auto border-b border-border">
+          <nav ref={tabsRef} aria-label="Client sections" className="flex gap-1 overflow-x-auto border-b border-border">
             {tabs.map(([slug, label]) => (
               <NavLink
                 key={slug || "overview"}

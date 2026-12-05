@@ -5,7 +5,7 @@ import { useGetAgencyClientSummary } from "@workspace/api-client-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";
-import { EmptyPanel, formatBudget, formatDate, formatDateTime, StatusBadge } from "@/components/engagement-ui";
+import { EmptyPanel, formatBudget, formatDate, formatDateTime, StatCard, StatusBadge } from "@/components/engagement-ui";
 
 export default function AgencyClientOverview() {
   const params = useParams();
@@ -24,6 +24,13 @@ export default function AgencyClientOverview() {
 
   return (
     <div className="space-y-8">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Active campaigns" value={data.summary.activeCampaigns} />
+        <StatCard label="Awaiting approval" value={data.summary.pendingApprovals} />
+        <StatCard label="Changes requested" value={data.summary.changesRequested} />
+        <StatCard label="Due this week" value={data.summary.dueSoon} />
+      </div>
+
       <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
@@ -46,8 +53,8 @@ export default function AgencyClientOverview() {
         </section>
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Brief</h2>
-            <Link to={workspaceHref("/brief")} className="text-sm text-muted-foreground hover:text-foreground">Edit</Link>
+            <h2 className="text-lg font-semibold">Business profile</h2>
+            <Link to={workspaceHref("/brief")} className="text-sm text-muted-foreground hover:text-foreground">Open</Link>
           </div>
           {data.brief.businessSummary ? (
             <div className="rounded-lg border border-border bg-card p-5 text-sm">
@@ -56,7 +63,7 @@ export default function AgencyClientOverview() {
                 {data.brief.channels.map((channel) => <Badge key={channel} variant="outline">{channel}</Badge>)}
               </div>
             </div>
-          ) : <EmptyPanel title="Brief is empty" description="Add the client context before planning work." action={<Link to={workspaceHref("/brief")} className="text-sm font-medium underline underline-offset-4">Open brief</Link>} />}
+          ) : <EmptyPanel title="Business profile is empty" description="Add the client context before planning work." action={<Link to={workspaceHref("/brief")} className="text-sm font-medium underline underline-offset-4">Open business profile</Link>} />}
         </section>
       </div>
 
