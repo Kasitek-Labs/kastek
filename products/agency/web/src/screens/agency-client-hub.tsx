@@ -119,7 +119,7 @@ export default function AgencyClientHubScreen() {
 
         <Tabs defaultValue="overview">
           <TabsList className="h-auto min-w-full justify-start gap-0 rounded-none bg-transparent p-0 sm:gap-3">
-            {["overview", "brief", "campaigns", "approvals", "team"].map((tab) => (
+            {["overview", "brief", "campaigns", "reports", "approvals", "team", "portal"].map((tab) => (
               <TabsTrigger key={tab} value={tab} className="h-10 shrink-0 rounded-none border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-2 text-xs capitalize text-muted-foreground data-[state=active]:border-ring data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none sm:px-3 sm:text-sm">
                 {tab}
               </TabsTrigger>
@@ -199,6 +199,23 @@ export default function AgencyClientHubScreen() {
                 ))}
               </div>
             ) : <EmptyPanel title="No campaigns yet" />}
+          </TabsContent>
+
+          <TabsContent value="reports" className="space-y-4 pt-6">
+            <div className="flex justify-end"><Button type="button" onClick={() => openAgencyWorkspace(data.client.slug, "/reports")}>Open reports</Button></div>
+            <p className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">Campaign results are recorded in the client workspace.</p>
+          </TabsContent>
+
+          <TabsContent value="portal" className="space-y-4 pt-6">
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <Link to={`/portal/${encodeURIComponent(data.client.slug)}`} target="_blank" rel="noreferrer">Open portal</Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link to="/app/settings?tab=Brand">Portal settings</Link>
+              </Button>
+            </div>
+            <p className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">The portal uses the agency identity and the client workspace name.</p>
           </TabsContent>
 
           <TabsContent value="approvals" className="space-y-4 pt-6">
