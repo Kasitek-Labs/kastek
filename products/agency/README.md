@@ -40,7 +40,9 @@ state, with a resend action.
 
 Clients use the workspace link from their invitation. The workspace link selects
 the workspace, then opens its normal sign-in flow. Workspace credentials and
-permissions still apply. There is no agency-wide shared sign-in page; that
+permissions still apply. Customer invitations can be opened from the shared local
+host because the invite token is resolved globally; accepting the invitation
+selects its workspace before opening the customer portal. There is no agency-wide shared sign-in page; that
 required an extra workspace link and duplicated the invitation flow.
 
 ## Engagement workflow
@@ -70,7 +72,7 @@ pnpm verify:boundaries
 pnpm --dir products/agency/web test:e2e
 ```
 
-The Playwright flow needs the local Agency API, web server and Mailpit. It defaults to `http://agency.localhost:3010` and `http://127.0.0.1:8025`. Set `AGENCY_E2E_BASE_URL`, `AGENCY_E2E_MAILPIT_URL` and `AGENCY_E2E_DATABASE_URL` when those differ. The test reads `api/.env` for the database when `AGENCY_E2E_DATABASE_URL` is unset, and removes its agency and workspace when it finishes.
+The Playwright flow needs the local Agency API, web server and Mailpit. It defaults to `http://agency.localhost:3010` and `http://127.0.0.1:8025`. It covers the agency console, client workspace, customer portal and flag-off navigation/route behavior. Set `AGENCY_E2E_BASE_URL`, `AGENCY_E2E_MAILPIT_URL` and `AGENCY_E2E_DATABASE_URL` when those differ. The test reads `api/.env` for the database when `AGENCY_E2E_DATABASE_URL` is unset, and removes its agency and workspace when it finishes.
 
 ## Source layout
 

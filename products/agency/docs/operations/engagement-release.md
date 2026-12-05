@@ -52,7 +52,7 @@ Use `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and r
 ## Validation
 
 - API: `pnpm --dir products/agency/api test` — 33 passed, 4 skipped.
-- Playwright: `pnpm --dir products/agency/web test:e2e` — 1 passed.
+- Playwright: `pnpm --dir products/agency/web test:e2e` — 1 passed. Covers the agency console, client workspace, customer portal and flag-off navigation/route behavior.
 - Web lint: `pnpm --dir products/agency/web lint` — pass.
 - Web build: `pnpm --dir products/agency/web build` — pass.
 - Boundaries: `pnpm verify:boundaries` — pass.

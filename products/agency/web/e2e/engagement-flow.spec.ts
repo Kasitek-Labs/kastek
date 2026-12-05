@@ -105,6 +105,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
   const agencyName = `E2E Agency ${suffix}`;
   const agencyEmail = `agency-${suffix}@example.test`;
   const clientEmail = `client-${suffix}@example.test`;
+  const customerEmail = `customer-${suffix}@example.test`;
   const password = "correct horse battery staple";
   const agencyContext = await browser.newContext({
     baseURL: process.env.AGENCY_E2E_BASE_URL ?? "http://agency.localhost:3010",
@@ -112,6 +113,8 @@ test("agency engagement flow from signup through publish and report", async ({ b
   const agencyPage = await agencyContext.newPage();
   const clientContext = await browser.newContext();
   const clientPage = await clientContext.newPage();
+  const customerContext = await browser.newContext();
+  const customerPage = await customerContext.newPage();
 
   try {
     await resetSignupAttempts();
@@ -219,15 +222,67 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await expect(clientPage.getByText("Metrics added", { exact: true })).toBeVisible();
     await expect(clientPage.getByRole("columnheader", { name: "Impressions" })).toBeVisible();
 
+    await clientPage.goto(`${workspaceOrigin}/clients`);
+    await clientPage.getByRole("button", { name: "Add Customer" }).click();
+    await clientPage.getByLabel("Customer Name").fill("Harbor Patient");
+    await clientPage.getByLabel("Customer Admin Email").fill(customerEmail);
+    await clientPage.getByRole("button", { name: "Create Customer" }).click();
+    await clientPage.waitForURL(/\/clients\/[^/?]+/, { timeout: 15_000 });
+    const customerInviteUrl = await waitForEmailLink(customerEmail, "/activate?token=");
+    await customerPage.goto(customerInviteUrl);
+    await expect(customerPage.getByText("Customer invitation")).toBeVisible();
+    await customerPage.getByPlaceholder("Jane Doe").fill("Customer Owner");
+    await customerPage.locator("#invite-password").fill(password);
+    await customerPage.locator("#invite-confirm-password").fill(password);
+    await customerPage.getByRole("button", { name: "Activate customer access" }).click();
+    await customerPage.waitForURL("**/client", { timeout: 30_000 });
+    await expect(customerPage.getByRole("link", { name: "Account", exact: true })).toBeVisible();
+    await expect(customerPage.getByRole("link", { name: "Brief" })).toHaveCount(0);
+    await customerPage.getByRole("link", { name: "Account", exact: true }).click();
+    await expect(customerPage.locator("#main-content").getByText(customerEmail)).toBeVisible();
+
     await agencyPage.goto(`${agencyOrigin}/app`);
     await expect(agencyPage.getByText("Harbor Dental E2E").first()).toBeVisible();
     await expect(agencyPage.getByText(/1 active/).first()).toBeVisible();
     await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}`);
     await expect(agencyPage.getByRole("heading", { name: "Harbor Dental E2E" })).toBeVisible();
     await expect(agencyPage.getByText("Active campaigns")).toBeVisible();
+
+    // Flag-off UI: navigation hides the engagement surfaces and direct routes redirect.
+    await clientPage.route("**/public/tenant-context", async (route) => {
+      const response = await route.fetch();
+      const payload = (await response.json()) as { features?: unknown };
+      payload.features = { engagement: false };
+      await route.fulfill({ response, json: payload });
+    });
+    await clientPage.goto(`${workspaceOrigin}/`);
+    await expect(clientPage.getByRole("link", { name: "Brief" })).toHaveCount(0);
+    await expect(clientPage.getByRole("link", { name: "Campaigns" })).toHaveCount(0);
+    await clientPage.goto(`${workspaceOrigin}/brief`);
+    await clientPage.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
+
+    await agencyPage.route("**/public/agency-context", async (route) => {
+      const response = await route.fetch();
+      const payload = (await response.json()) as { features?: unknown };
+      payload.features = { engagement: false };
+      await route.fulfill({ response, json: payload });
+    });
+    await agencyPage.route("**/api/tenant/api/agency/session", async (route) => {
+      const response = await route.fetch();
+      const payload = (await response.json()) as {
+        agency?: { features?: unknown } | null;
+      };
+      if (payload.agency) payload.agency.features = { engagement: false };
+      await route.fulfill({ response, json: payload });
+    });
+    await agencyPage.goto(`${agencyOrigin}/app`);
+    await agencyPage.waitForURL("**/app/businesses", { timeout: 15_000 });
+    await expect(agencyPage.getByRole("link", { name: "Approvals" })).toHaveCount(0);
+    await expect(agencyPage.getByRole("link", { name: "Overview" })).toHaveCount(0);
   } finally {
     await agencyContext.close();
     await clientContext.close();
+    await customerContext.close();
     await cleanupAgency(agencyEmail).catch((error) => {
       console.warn("E2E cleanup failed:", error instanceof Error ? error.message : error);
     });
