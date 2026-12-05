@@ -165,7 +165,7 @@ export default function AgencyClientHubScreen() {
                 <div className="divide-y divide-border border-y border-border">
                   {data.activity.map((entry) => (
                     <div key={entry.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
-                      <span>{entry.action.replaceAll(".", " ")}</span>
+                      <span>{entry.action.replaceAll(/[._]/g, " ")}</span>
                       <span className="text-xs text-muted-foreground">{formatDateTime(entry.createdAt)}</span>
                     </div>
                   ))}

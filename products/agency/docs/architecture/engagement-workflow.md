@@ -84,6 +84,9 @@ Workspace routes:
 - `POST /api/workspace/deliverables/:id/request-changes`
 - `GET/POST /api/workspace/deliverables/:id/comments`
 - `POST /api/workspace/deliverables/:id/versions`
+- `GET/POST /api/workspace/assets`
+- `GET /api/workspace/assets/:id/content`
+- `DELETE /api/workspace/assets/:id`
 - `GET /api/workspace/engagement/summary`
 - `GET /api/workspace/notifications`
 - `POST /api/workspace/notifications/:id/read`
@@ -112,9 +115,12 @@ Agency routes:
 
 An agency owner can open a client workspace from the client hub. The web client stores the selected workspace slug and a session-scoped workspace-mode flag, then reloads `/`. The API accepts the agency session as the workspace owner projection through the normal tenant-session fallback. The workspace sidebar then shows **My clients**, which clears workspace mode and returns to `/app/businesses`.
 
+## Assets
+
+Workspace members can upload images, documents and other files up to 2 MB. Assets can be attached to a campaign or a deliverable, previewed from the authenticated content endpoint and removed by a workspace editor. Files are stored in the `workspace_assets` row for this slice. Object storage is not wired yet.
+
 ## Known gaps
 
-- Asset upload endpoints and the asset library UI are not implemented yet. `workspace_assets` exists but is unused.
 - Customer portal work, approvals and reports are not part of the customer portal. Those actions belong to the client workspace.
 - Campaign metrics are manual only. Ad-platform imports and automated publishing are not implemented.
 - The old placeholder modules are hidden, not deleted.

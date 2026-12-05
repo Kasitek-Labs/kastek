@@ -49,7 +49,8 @@ The workspace now runs the client engagement:
 
 - **Brief** records the business, audience, offers, channels, goals and voice.
 - **Campaigns** hold the objective, dates, budget, channels and deliverables.
-- **Work** is the deliverable board. Each deliverable has content, versions, comments, an assignee and a status.
+- **Work** is the deliverable board. Each deliverable has content, versions, comments, assets, an assignee and a status.
+- **Assets** holds images and documents for a campaign or deliverable.
 - **Approvals** shows work awaiting a decision. Submitting a deliverable moves it to client review; approving or requesting changes records the decision and notifies the team.
 - **Reports** records campaign metrics by period.
 

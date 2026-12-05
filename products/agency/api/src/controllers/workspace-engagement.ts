@@ -878,12 +878,6 @@ export function registerWorkspaceEngagementRoutes(
       ).rows[0]!;
       if (contentChanged)
         await insertVersion(context, request.params.id, content as Record<string, unknown>, actor, "Updated");
-      if (requestedStatus !== current.status)
-        await context.pool.query(
-          `INSERT INTO workspace_approval_events(id,deliverable_id,actor_type,actor_id,decision,note,created_at)
-           VALUES($1,$2,'tenant_user',$3,'submitted',$4,NOW())`,
-          [createId(), request.params.id, actor, `Status changed to ${requestedStatus}`],
-        );
       await audit(context, workspaceId, actor, "deliverable.updated", "deliverable", request.params.id, {
         status: requestedStatus,
       });

@@ -125,7 +125,7 @@ export default function AgencyOverviewScreen() {
                     <div key={activity.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                       <div>
                         <p className="font-medium">{activity.clientName || "Client"}</p>
-                        <p className="mt-1 text-muted-foreground">{activity.action.replaceAll(".", " ")}</p>
+                        <p className="mt-1 text-muted-foreground">{activity.action.replaceAll(/[._]/g, " ")}</p>
                       </div>
                       <span className="text-xs text-muted-foreground">{formatDateTime(activity.createdAt)}</span>
                     </div>

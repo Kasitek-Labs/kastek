@@ -202,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPreferredAudience(null);
       setUser(null);
       setClientUser(null);
+      setWorkspaceMode(false);
       setIsLoading(false);
       router.replace("/login");
     }
