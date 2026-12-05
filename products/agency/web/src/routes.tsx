@@ -98,6 +98,7 @@ const others = [
   ["/client", "client-home"],
   ["/client/leads", "client-leads"],
   ["/client/conversations", "client-conversations"],
+  ["/client/account", "client-account"],
   ["*", "not-found"],
 ].map(([path, name]) => ({ path, Component: screen(name) }));
 export function AgencyRoutes() {

@@ -1066,6 +1066,35 @@ export function registerWorkspaceEngagementRoutes(
     },
   );
 
+  app.post<{ Params: { id: string; commentId: string } }>(
+    "/api/workspace/deliverables/:id/comments/:commentId/resolve",
+    async (request) => {
+      const { workspaceId, actor } = await requireWorkspaceUser(
+        request,
+        context,
+        WORKSPACE_EDIT_ROLES,
+      );
+      await ensureDeliverable(context, workspaceId, request.params.id);
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const resolved = body.resolved !== false;
+      const row = (
+        await context.pool.query(
+          `UPDATE workspace_deliverable_comments
+           SET resolved_at=${resolved ? "NOW()" : "NULL"},updated_at=NOW()
+           WHERE id=$1 AND deliverable_id=$2
+           RETURNING *`,
+          [request.params.commentId, request.params.id],
+        )
+      ).rows[0];
+      if (!row) throw missing("comment not found");
+      await audit(context, workspaceId, actor, "deliverable.comment_resolved", "deliverable", request.params.id, {
+        commentId: request.params.commentId,
+        resolved,
+      });
+      return { comment: commentView(row) };
+    },
+  );
+
   app.post<{ Params: { id: string } }>(
     "/api/workspace/deliverables/:id/versions",
     async (request, reply) => {

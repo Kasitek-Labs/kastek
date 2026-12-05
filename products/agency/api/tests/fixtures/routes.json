@@ -308,6 +308,10 @@
     {
       "method": "DELETE",
       "path": "/api/workspace/assets/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/comments/:commentId/resolve"
     }
   ]
 }

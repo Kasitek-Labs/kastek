@@ -1103,6 +1103,16 @@ export function useCreateWorkspaceDeliverableComment() {
   });
 }
 
+export function useResolveWorkspaceDeliverableComment() {
+  return useMutation({
+    mutationFn: async (input: { id: string; commentId: string; resolved: boolean }) =>
+      fetchTenantJson<{ comment: EngagementComment }>(
+        `/api/workspace/deliverables/${input.id}/comments/${input.commentId}/resolve`,
+        { method: "POST", body: JSON.stringify({ resolved: input.resolved }) },
+      ).then((payload) => payload.comment),
+  });
+}
+
 export function useWorkspaceNotifications() {
   return useQuery({
     queryKey: getWorkspaceNotificationsQueryKey(),

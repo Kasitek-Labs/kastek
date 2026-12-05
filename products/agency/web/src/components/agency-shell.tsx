@@ -18,6 +18,7 @@ import {
   Megaphone,
   MessageSquare,
   CreditCard,
+  UserRound,
   ClipboardCheck,
 } from "lucide-react";
 import {
@@ -135,6 +136,7 @@ export function AgencyShell({
             name: "Conversations",
             icon: MessageSquare,
           },
+          { path: "/client/account", name: "Account", icon: UserRound },
         ]
       : workspaceItems
           .filter(

@@ -15,6 +15,7 @@ import {
   useUploadWorkspaceAsset,
   useGetWorkspaceDeliverable,
   useRequestWorkspaceDeliverableChanges,
+  useResolveWorkspaceDeliverableComment,
   useSubmitWorkspaceDeliverable,
   useUpdateWorkspaceDeliverable,
 } from "@workspace/api-client-react";
@@ -45,6 +46,7 @@ export default function WorkspaceDeliverableScreen() {
   const approveDeliverable = useApproveWorkspaceDeliverable();
   const requestChanges = useRequestWorkspaceDeliverableChanges();
   const createComment = useCreateWorkspaceDeliverableComment();
+  const resolveComment = useResolveWorkspaceDeliverableComment();
   const assets = useListWorkspaceAssets({ deliverableId: id });
   const uploadAsset = useUploadWorkspaceAsset();
   const deleteAsset = useDeleteWorkspaceAsset();
@@ -54,6 +56,7 @@ export default function WorkspaceDeliverableScreen() {
   const [actionError, setActionError] = useState("");
   const [changesOpen, setChangesOpen] = useState(false);
   const [changeNote, setChangeNote] = useState("");
+  const [versionPreview, setVersionPreview] = useState<{ version: number; content: Record<string, unknown> } | null>(null);
 
   useEffect(() => {
     if (data) setCaption(captionFromContent(data.deliverable.content));
@@ -125,6 +128,16 @@ export default function WorkspaceDeliverableScreen() {
     }
   }
 
+  async function toggleComment(commentId: string, resolved: boolean) {
+    setActionError("");
+    try {
+      await resolveComment.mutateAsync({ id, commentId, resolved });
+      await invalidate();
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "Could not update the comment.");
+    }
+  }
+
   return (
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.work}>
       <Layout>
@@ -169,10 +182,16 @@ export default function WorkspaceDeliverableScreen() {
                     <h2 className="text-sm font-semibold">Comments</h2>
                     <div className="mt-3 space-y-3">
                       {data.comments.length ? data.comments.map((entry) => (
-                        <div key={entry.id} className="rounded-md bg-muted/40 px-3 py-3 text-sm">
+                        <div key={entry.id} className={`rounded-md px-3 py-3 text-sm ${entry.resolvedAt ? "bg-muted/20 opacity-70" : "bg-muted/40"}`}>
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="font-medium">{entry.author.name || entry.author.email || "Workspace user"}</p>
-                            <p className="text-xs text-muted-foreground">{formatDateTime(entry.createdAt)}</p>
+                            <div className="flex items-center gap-2">
+                              {entry.resolvedAt ? <span className="text-xs text-muted-foreground">Resolved</span> : null}
+                              <p className="text-xs text-muted-foreground">{formatDateTime(entry.createdAt)}</p>
+                              <button type="button" className="text-xs underline underline-offset-2" onClick={() => void toggleComment(entry.id, !entry.resolvedAt)}>
+                                {entry.resolvedAt ? "Reopen" : "Resolve"}
+                              </button>
+                            </div>
                           </div>
                           <p className="mt-2 whitespace-pre-wrap text-muted-foreground">{entry.body}</p>
                         </div>
@@ -268,7 +287,10 @@ export default function WorkspaceDeliverableScreen() {
                     <div className="mt-3 space-y-2">
                       {data.versions.map((version) => (
                         <div key={version.id} className="text-xs text-muted-foreground">
-                          <span className="font-medium text-foreground">Version {version.version}</span> · {formatDateTime(version.createdAt)}
+                          <div className="flex items-center justify-between gap-2">
+                            <span><span className="font-medium text-foreground">Version {version.version}</span> · {formatDateTime(version.createdAt)}</span>
+                            <button type="button" className="underline underline-offset-2" onClick={() => setVersionPreview({ version: version.version, content: version.content })}>View</button>
+                          </div>
                           {version.note ? <p className="mt-1">{version.note}</p> : null}
                         </div>
                       ))}
@@ -276,6 +298,16 @@ export default function WorkspaceDeliverableScreen() {
                   </section>
                 </aside>
               </div>
+
+              <Dialog open={!!versionPreview} onOpenChange={(open) => { if (!open) setVersionPreview(null); }}>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Version {versionPreview?.version}</DialogTitle>
+                    <DialogDescription>Saved content for this version.</DialogDescription>
+                  </DialogHeader>
+                  <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-xs">{JSON.stringify(versionPreview?.content ?? {}, null, 2)}</pre>
+                </DialogContent>
+              </Dialog>
 
               <Dialog open={changesOpen} onOpenChange={setChangesOpen}>
                 <DialogContent>

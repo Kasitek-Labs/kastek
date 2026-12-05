@@ -207,6 +207,14 @@ test(
         payload: { body: "Please add the booking link." },
       });
       assert.equal(comment.statusCode, 201, comment.body);
+      const resolvedComment = await app.inject({
+        method: "POST",
+        url: `/api/workspace/deliverables/${deliverable.id}/comments/${comment.json().comment.id}/resolve`,
+        headers: { host, cookie },
+        payload: { resolved: true },
+      });
+      assert.equal(resolvedComment.statusCode, 200, resolvedComment.body);
+      assert.ok(resolvedComment.json().comment.resolvedAt);
 
       const approved = await app.inject({
         method: "POST",

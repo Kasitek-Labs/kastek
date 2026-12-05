@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageHeader, StatusBadge } from "@/components/engagement-ui";
 
 const METRIC_FIELDS = [
@@ -143,6 +144,30 @@ export default function WorkspaceReportDetailScreen() {
                     </div>
                   ))}
                 </div>
+              ) : null}
+
+              {data.metrics.length ? (
+                <section className="rounded-lg border border-border bg-card p-5">
+                  <h2 className="text-sm font-semibold">Performance</h2>
+                  <div className="mt-4 h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={[...data.metrics].reverse().map((metric) => ({
+                        period: metric.periodEnd,
+                        impressions: Number(metric.metrics.impressions ?? 0),
+                        clicks: Number(metric.metrics.clicks ?? 0),
+                        leads: Number(metric.metrics.leads ?? 0),
+                      }))}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="period" fontSize={11} />
+                        <YAxis fontSize={11} />
+                        <Tooltip />
+                        <Bar dataKey="impressions" fill="var(--chart-1)" radius={[3, 3, 0, 0]} />
+                        <Bar dataKey="clicks" fill="var(--chart-2)" radius={[3, 3, 0, 0]} />
+                        <Bar dataKey="leads" fill="var(--chart-3)" radius={[3, 3, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </section>
               ) : null}
 
               {data.metrics.length ? (
