@@ -70,6 +70,22 @@ test(
       await pool.query(
         "INSERT INTO tenant_user_roles(tenant_user_id,role) VALUES ('staff-b','admin')",
       );
+      await pool.query(
+        `INSERT INTO tenant_users(id,workspace_id,email,password_hash,name,status,agency_identity_id)
+         VALUES('staff-viewer','tenant-a','viewer@tenant-a.test',$1,'Viewer','active',NULL)`,
+        [passwordHash],
+      );
+      await pool.query(
+        "INSERT INTO tenant_user_roles(tenant_user_id,role) VALUES ('staff-viewer','viewer')",
+      );
+      await pool.query(
+        `INSERT INTO tenant_users(id,workspace_id,email,password_hash,name,status,agency_identity_id)
+         VALUES('staff-content','tenant-a','content@tenant-a.test',$1,'Content Manager','active',NULL)`,
+        [passwordHash],
+      );
+      await pool.query(
+        "INSERT INTO tenant_user_roles(tenant_user_id,role) VALUES ('staff-content','content_manager')",
+      );
 
       const login = await app.inject({
         method: "POST",
@@ -133,6 +149,47 @@ test(
       assert.equal(campaign.status, "active");
       assert.equal(campaign.budgetMinor, "250000");
 
+      const viewerLogin = await app.inject({
+        method: "POST",
+        url: "/api/auth/session/login",
+        headers: { host, origin: `http://${host}` },
+        payload: { email: "viewer@tenant-a.test", password },
+      });
+      assert.equal(viewerLogin.statusCode, 200, viewerLogin.body);
+      const viewerCookie = viewerLogin.cookies.find((entry) => entry.name === config.session_cookie_name);
+      assert.ok(viewerCookie);
+      const viewerRead = await app.inject({
+        method: "GET",
+        url: "/api/workspace/campaigns",
+        headers: { host, cookie: `${viewerCookie.name}=${viewerCookie.value}` },
+      });
+      assert.equal(viewerRead.statusCode, 200, viewerRead.body);
+      const viewerWrite = await app.inject({
+        method: "POST",
+        url: "/api/workspace/campaigns",
+        headers: { host, cookie: `${viewerCookie.name}=${viewerCookie.value}` },
+        payload: { name: "Should not be created" },
+      });
+      assert.equal(viewerWrite.statusCode, 403);
+
+      const contentLogin = await app.inject({
+        method: "POST",
+        url: "/api/auth/session/login",
+        headers: { host, origin: `http://${host}` },
+        payload: { email: "content@tenant-a.test", password },
+      });
+      assert.equal(contentLogin.statusCode, 200, contentLogin.body);
+      const contentCookie = contentLogin.cookies.find((entry) => entry.name === config.session_cookie_name);
+      assert.ok(contentCookie);
+      const contentBrief = await app.inject({
+        method: "PUT",
+        url: "/api/workspace/brief",
+        headers: { host, cookie: `${contentCookie.name}=${contentCookie.value}` },
+        payload: { businessSummary: "Updated by the content manager." },
+      });
+      assert.equal(contentBrief.statusCode, 200, contentBrief.body);
+      assert.equal(contentBrief.json().brief.businessSummary, "Updated by the content manager.");
+
       const createdDeliverable = await app.inject({
         method: "POST",
         url: "/api/workspace/deliverables",
@@ -151,6 +208,14 @@ test(
       const deliverable = createdDeliverable.json().deliverable;
       assert.equal(deliverable.status, "draft");
       assert.equal(deliverable.assignee.email, "reviewer@tenant-a.test");
+
+      const contentApprove = await app.inject({
+        method: "POST",
+        url: `/api/workspace/deliverables/${deliverable.id}/approve`,
+        headers: { host, cookie: `${contentCookie.name}=${contentCookie.value}` },
+        payload: {},
+      });
+      assert.equal(contentApprove.statusCode, 403);
 
       const detail = await app.inject({
         method: "GET",
@@ -341,7 +406,7 @@ test(
       });
       assert.equal(clientSummary.statusCode, 200, clientSummary.body);
       assert.equal(clientSummary.json().client.displayName, "Tenant A");
-      assert.equal(clientSummary.json().brief.businessSummary, "A neighborhood dental practice.");
+      assert.equal(clientSummary.json().brief.businessSummary, "Updated by the content manager.");
       assert.equal(clientSummary.json().summary.activeCampaigns, 1);
       assert.equal(clientSummary.json().campaigns[0].name, "Spring consultations");
 
