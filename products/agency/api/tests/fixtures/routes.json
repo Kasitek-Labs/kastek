@@ -312,6 +312,14 @@
     {
       "method": "POST",
       "path": "/api/workspace/deliverables/:id/comments/:commentId/resolve"
+    },
+    {
+      "method": "GET",
+      "path": "/api/client/work"
+    },
+    {
+      "method": "GET",
+      "path": "/api/client/reports"
     }
   ]
 }

@@ -135,6 +135,8 @@ export function AgencyShell({
     : client
       ? [
           { path: "/client", name: "Overview", icon: LayoutDashboard },
+          { path: "/client/work", name: "Work", icon: ListChecks },
+          { path: "/client/reports", name: "Reports", icon: BarChart3 },
           { path: "/client/leads", name: "Leads", icon: Users },
           {
             path: "/client/conversations",

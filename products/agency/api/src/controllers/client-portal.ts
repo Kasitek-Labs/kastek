@@ -32,6 +32,57 @@ export function registerClientPortalRoutes(
       },
     };
   });
+  app.get("/api/client/work", async (request) => {
+    const s = await extractTenantClientUserSession(request, context);
+    return {
+      work: (
+        await context.pool.query(
+          `SELECT d.id,c.name AS campaign_name,d.title,d.type,d.channel,d.content,d.external_url,d.updated_at
+           FROM workspace_deliverables d
+           JOIN workspace_campaigns c ON c.id=d.campaign_id
+           WHERE d.workspace_id=$1 AND d.status='published'
+           ORDER BY d.updated_at DESC`,
+          [s.workspace_id],
+        )
+      ).rows.map((row) => ({
+        id: row.id,
+        campaignName: row.campaign_name,
+        title: row.title,
+        type: row.type,
+        channel: row.channel,
+        content: row.content ?? {},
+        externalUrl: row.external_url,
+        updatedAt: row.updated_at,
+      })),
+    };
+  });
+
+  app.get("/api/client/reports", async (request) => {
+    const s = await extractTenantClientUserSession(request, context);
+    return {
+      campaigns: (
+        await context.pool.query(
+          `SELECT c.id,c.name,c.objective,c.status,
+                  (SELECT COUNT(*) FROM workspace_campaign_metrics m WHERE m.campaign_id=c.id) AS metric_count,
+                  (SELECT m.period_end FROM workspace_campaign_metrics m WHERE m.campaign_id=c.id ORDER BY m.period_end DESC LIMIT 1) AS latest_period,
+                  (SELECT m.metrics FROM workspace_campaign_metrics m WHERE m.campaign_id=c.id ORDER BY m.period_end DESC LIMIT 1) AS latest_metrics
+           FROM workspace_campaigns c
+           WHERE c.workspace_id=$1 AND c.status<>'archived'
+           ORDER BY c.updated_at DESC`,
+          [s.workspace_id],
+        )
+      ).rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        objective: row.objective ?? "",
+        status: row.status,
+        metricCount: Number(row.metric_count ?? 0),
+        latestPeriod: row.latest_period,
+        latestMetrics: row.latest_metrics ?? {},
+      })),
+    };
+  });
+
   app.get("/api/client/conversations", async (request) => {
     const s = await extractTenantClientUserSession(request, context);
     return {

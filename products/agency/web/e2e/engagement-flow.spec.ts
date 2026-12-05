@@ -240,6 +240,10 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await expect(customerPage.getByRole("link", { name: "Brief" })).toHaveCount(0);
     await customerPage.getByRole("link", { name: "Account", exact: true }).click();
     await expect(customerPage.locator("#main-content").getByText(customerEmail)).toBeVisible();
+    await customerPage.getByRole("link", { name: "Work", exact: true }).click();
+    await expect(customerPage.getByText("Implant offer social post")).toBeVisible();
+    await customerPage.getByRole("link", { name: "Reports", exact: true }).click();
+    await expect(customerPage.getByText("Spring consultations")).toBeVisible();
 
     await agencyPage.goto(`${agencyOrigin}/app`);
     await expect(agencyPage.getByText("Harbor Dental E2E").first()).toBeVisible();

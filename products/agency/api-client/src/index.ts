@@ -267,6 +267,43 @@ export function useGetClientOverview(..._args: any[]) {
   });
 }
 
+export function useListClientWork(..._args: any[]) {
+  return useQuery({
+    queryKey: ["tenant", "client", "work"],
+    queryFn: async () =>
+      fetchTenantJson<{
+        work: Array<{
+          id: string;
+          campaignName: string;
+          title: string;
+          type: string;
+          channel: string | null;
+          content: Record<string, unknown>;
+          externalUrl: string | null;
+          updatedAt: string;
+        }>;
+      }>("/api/client/work").then((payload) => payload.work),
+  });
+}
+
+export function useListClientReports(..._args: any[]) {
+  return useQuery({
+    queryKey: ["tenant", "client", "reports"],
+    queryFn: async () =>
+      fetchTenantJson<{
+        campaigns: Array<{
+          id: string;
+          name: string;
+          objective: string;
+          status: string;
+          metricCount: number;
+          latestPeriod: string | null;
+          latestMetrics: Record<string, unknown>;
+        }>;
+      }>("/api/client/reports").then((payload) => payload.campaigns),
+  });
+}
+
 export function useListClientConversations(..._args: any[]) {
   return useQuery({
     queryKey: getClientConversationsQueryKey(),
