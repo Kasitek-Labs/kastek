@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { createId } from "@paralleldrive/cuid2";
 import type { TenantContext } from "../context.js";
 import { transaction } from "../db.js";
+import { agencyObjectStore } from "../object-store.js";
 import { bad, forbidden, missing } from "../error.js";
 import * as middleware from "../middleware.js";
 import {
@@ -1256,11 +1257,20 @@ export function registerWorkspaceEngagementRoutes(
           ? "document"
           : "other";
     const id = createId();
+    const store = agencyObjectStore(context);
+    let storageKey: string | null = null;
+    let storedBytes: Buffer | null = bytes;
+    if (store) {
+      const extension = (String(upload.filename || "").match(/\.[A-Za-z0-9]{1,8}$/)?.[0] ?? "").toLowerCase();
+      storageKey = `agency/workspace/${workspaceId}/${id}${extension}`;
+      await store.put(storageKey, bytes, contentType);
+      storedBytes = null;
+    }
     const row = (
       await context.pool.query(
         `INSERT INTO workspace_assets(
-           id,workspace_id,campaign_id,deliverable_id,kind,filename,content_type,byte_size,bytes,uploaded_by_tenant_user_id,created_at
-         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW()) RETURNING *`,
+           id,workspace_id,campaign_id,deliverable_id,kind,filename,content_type,byte_size,storage_key,bytes,uploaded_by_tenant_user_id,created_at
+         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW()) RETURNING *`,
         [
           id,
           workspaceId,
@@ -1270,7 +1280,8 @@ export function registerWorkspaceEngagementRoutes(
           String(upload.filename || "file").slice(0, 200),
           contentType,
           bytes.length,
-          bytes,
+          storageKey,
+          storedBytes,
           actor,
         ],
       )
@@ -1302,16 +1313,23 @@ export function registerWorkspaceEngagementRoutes(
       const session = await access(request, context, WORKSPACE_READ_ROLES);
       const row = (
         await context.pool.query(
-          `SELECT filename,content_type,bytes FROM workspace_assets WHERE id=$1 AND workspace_id=$2 LIMIT 1`,
+          `SELECT filename,content_type,bytes,storage_key FROM workspace_assets WHERE id=$1 AND workspace_id=$2 LIMIT 1`,
           [request.params.id, session.workspace_id],
         )
       ).rows[0];
       if (!row) throw missing("asset not found");
+      let assetBytes = row.bytes as Buffer | null;
+      if (!assetBytes && row.storage_key) {
+        const store = agencyObjectStore(context);
+        if (!store) throw missing("asset not found");
+        assetBytes = await store.get(String(row.storage_key));
+      }
+      if (!assetBytes) throw missing("asset not found");
       const filename = String(row.filename).replace(/["\r\n]/g, "_");
       return reply
         .type(String(row.content_type || "application/octet-stream"))
         .header("Content-Disposition", `inline; filename="${filename}"`)
-        .send(row.bytes);
+        .send(assetBytes);
     },
   );
 
@@ -1323,10 +1341,20 @@ export function registerWorkspaceEngagementRoutes(
         context,
         WORKSPACE_EDIT_ROLES,
       );
+      const asset = (
+        await context.pool.query(
+          "SELECT storage_key FROM workspace_assets WHERE id=$1 AND workspace_id=$2 LIMIT 1",
+          [request.params.id, workspaceId],
+        )
+      ).rows[0];
       await context.pool.query(
         "DELETE FROM workspace_assets WHERE id=$1 AND workspace_id=$2",
         [request.params.id, workspaceId],
       );
+      if (asset?.storage_key) {
+        const store = agencyObjectStore(context);
+        if (store) await store.delete(String(asset.storage_key)).catch(() => {});
+      }
       await audit(context, workspaceId, actor, "asset.removed", "asset", request.params.id);
       return { removed: true };
     },

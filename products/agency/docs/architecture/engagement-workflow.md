@@ -117,7 +117,7 @@ An agency owner can open a client workspace from the client hub. The web client 
 
 ## Assets
 
-Workspace members can upload images, documents and other files up to 2 MB. Assets can be attached to a campaign or a deliverable, previewed from the authenticated content endpoint and removed by a workspace editor. Files are stored in the `workspace_assets` row for this slice. Object storage is not wired yet.
+Workspace members can upload images, documents and other files up to 2 MB. Assets can be attached to a campaign or a deliverable, previewed from the authenticated content endpoint and removed by a workspace editor. When the Agency S3 configuration is present, the bytes are written to object storage and `workspace_assets.storage_key` is set; otherwise the bytes stay in the row for local development.
 
 ## Known gaps
 

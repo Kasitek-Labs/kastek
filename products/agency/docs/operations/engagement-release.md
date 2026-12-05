@@ -20,7 +20,7 @@ The customer portal (`/client`) remains customer-scoped. It is not the agency ap
 - Platform release version: not assigned.
 - Migration: `20261205120000_engagement_workflow.sql`.
 - The migration is additive. No existing column or table is replaced.
-- Asset bytes are stored in `workspace_assets` for this slice. Files are limited to 2 MB.
+- Asset bytes are limited to 2 MB. They use the configured Agency object store when present, with a PostgreSQL byte fallback for local development.
 
 ## Rollout
 
