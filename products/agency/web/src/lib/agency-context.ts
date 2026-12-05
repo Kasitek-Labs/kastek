@@ -18,11 +18,13 @@ export type AgencySummary = {
 export type AgencyContext = {
   agency: AgencySummary | null;
   branding: AgencyBranding | null;
+  features: { engagement: boolean };
 };
 
 export const EMPTY_AGENCY_CONTEXT: AgencyContext = {
   agency: null,
   branding: null,
+  features: { engagement: true },
 };
 
 export function normalizeAgencyContext(payload: unknown): AgencyContext {
@@ -43,6 +45,7 @@ export function normalizeAgencyContext(payload: unknown): AgencyContext {
       secondaryColor?: unknown;
       supportEmail?: unknown;
     } | null;
+    features?: { engagement?: unknown } | null;
   };
   if (!data.agency || typeof data.agency.id !== "string") return EMPTY_AGENCY_CONTEXT;
   const agencyName =
@@ -56,6 +59,9 @@ export function normalizeAgencyContext(payload: unknown): AgencyContext {
         typeof data.agency.hostedDomain === "string" ? data.agency.hostedDomain : null,
       primaryDomain:
         typeof data.agency.primaryDomain === "string" ? data.agency.primaryDomain : null,
+    },
+    features: {
+      engagement: data.features?.engagement !== false,
     },
     branding: data.branding
       ? {

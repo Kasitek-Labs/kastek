@@ -21,6 +21,7 @@ export interface TenantConfig {
   agency_session_absolute_days: number;
   agency_max_businesses: number;
   agency_base_domain: string | null;
+  engagement_ui_enabled: boolean;
   proxy_secret: string | null;
   s3_endpoint: string | null;
   s3_region: string | null;
@@ -105,6 +106,7 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   agency_session_absolute_days:n('TENANT_AGENCY_SESSION_ABSOLUTE_DAYS',30),
   agency_max_businesses:n('TENANT_AGENCY_MAX_BUSINESSES',10),
   agency_base_domain,proxy_secret,
+  engagement_ui_enabled:bool('TENANT_ENGAGEMENT_UI_ENABLED',true),
   s3_endpoint,s3_region,s3_bucket,s3_access_key_id,s3_secret_access_key,s3_public_base_url,
   webauthn_rp_name:str('TENANT_WEBAUTHN_RP_NAME','KasiTek Agency'),
   invite_ttl_hours:n('TENANT_INVITE_TTL_HOURS',168),

@@ -34,7 +34,7 @@ For a future production release:
 4. Verify client invite acceptance, workspace mode, campaign creation, deliverable submission, approval and reporting.
 5. Expand to the remaining active agencies.
 
-A navigation flag is not implemented yet. Until it is, a production rollout should use a deployment-level switch or an agency-scoped gate.
+Use `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes before rollout, then set it to `true` for the first release. The flag is global to the API process; per-agency gating is not implemented.
 
 ## Analytics and logs
 

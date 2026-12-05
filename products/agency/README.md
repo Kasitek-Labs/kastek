@@ -58,7 +58,7 @@ The agency console has an overview at `/app`, a client hub at `/app/businesses/:
 
 The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting navigation entries were removed because they were not backed by real data. Their routes remain in the source but are not linked. Customer portal users still use `/client`, which remains separate from the client workspace.
 
-See [engagement workflow](docs/architecture/engagement-workflow.md) for the data model, routes, statuses and permissions.
+See [engagement workflow](docs/architecture/engagement-workflow.md) for the data model, routes, statuses and permissions. Set `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes.
 
 ## Source layout
 

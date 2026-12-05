@@ -71,6 +71,20 @@ function Detail({
     />
   );
 }
+function TenantEngagementRoute({ children }: { children: React.ReactNode }) {
+  const { engagementEnabled, isLoading } = useTenantContext();
+  if (isLoading) return <RouteLoading />;
+  if (!engagementEnabled) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+function AgencyEngagementRoute({ children }: { children: React.ReactNode }) {
+  const { context, isLoading } = useAgencyContext();
+  if (isLoading) return <RouteLoading />;
+  if (!context.features.engagement) return <Navigate to="/app/businesses" replace />;
+  return <>{children}</>;
+}
+
 export function RouteLoading() {
   return (
     <div
@@ -107,25 +121,25 @@ export function AgencyRoutes() {
       <Routes>
         <Route path="/app/appearance" element={<Navigate to="/app/settings?tab=appearance" replace />} />
         <Route path="/" element={<Home />} />
-        <Route path="/brief" element={<WorkspaceBrief />} />
-        <Route path="/campaigns" element={<WorkspaceCampaigns />} />
-        <Route path="/campaigns/:id" element={<WorkspaceCampaignDetail />} />
-        <Route path="/work" element={<WorkspaceWork />} />
-        <Route path="/assets" element={<WorkspaceAssets />} />
-        <Route path="/work/:id" element={<WorkspaceDeliverable />} />
-        <Route path="/approvals" element={<WorkspaceApprovals />} />
-        <Route path="/reports" element={<WorkspaceReports />} />
-        <Route path="/reports/:id" element={<WorkspaceReportDetail />} />
+        <Route path="/brief" element={<TenantEngagementRoute><WorkspaceBrief /></TenantEngagementRoute>} />
+        <Route path="/campaigns" element={<TenantEngagementRoute><WorkspaceCampaigns /></TenantEngagementRoute>} />
+        <Route path="/campaigns/:id" element={<TenantEngagementRoute><WorkspaceCampaignDetail /></TenantEngagementRoute>} />
+        <Route path="/work" element={<TenantEngagementRoute><WorkspaceWork /></TenantEngagementRoute>} />
+        <Route path="/assets" element={<TenantEngagementRoute><WorkspaceAssets /></TenantEngagementRoute>} />
+        <Route path="/work/:id" element={<TenantEngagementRoute><WorkspaceDeliverable /></TenantEngagementRoute>} />
+        <Route path="/approvals" element={<TenantEngagementRoute><WorkspaceApprovals /></TenantEngagementRoute>} />
+        <Route path="/reports" element={<TenantEngagementRoute><WorkspaceReports /></TenantEngagementRoute>} />
+        <Route path="/reports/:id" element={<TenantEngagementRoute><WorkspaceReportDetail /></TenantEngagementRoute>} />
         <Route path="/login" element={<SignIn />} />
         <Route path="/register" element={<AgencySignup />} />
         <Route path="/verify-email" element={<AgencyVerifyEmail />} />
         <Route path="/auth/magic" element={<AgencyMagicLink />} />
         <Route path="/onboarding" element={<AgencyOnboarding />} />
-        <Route path="/app" element={<AgencyOverview />} />
+        <Route path="/app" element={<AgencyEngagementRoute><AgencyOverview /></AgencyEngagementRoute>} />
         <Route path="/app/businesses" element={<AgencyBusinesses />} />
-        <Route path="/app/businesses/:id" element={<AgencyClientHub />} />
+        <Route path="/app/businesses/:id" element={<AgencyEngagementRoute><AgencyClientHub /></AgencyEngagementRoute>} />
         <Route path="/app/businesses/:id/settings" element={<BusinessSettings />} />
-        <Route path="/app/approvals" element={<AgencyApprovals />} />
+        <Route path="/app/approvals" element={<AgencyEngagementRoute><AgencyApprovals /></AgencyEngagementRoute>} />
         <Route path="/app/settings" element={<AgencySettings />} />
         <Route path="/app/members" element={<AgencyMembers />} />
         <Route path="/accept-invite" element={<AgencyAcceptInvite />} />

@@ -26,6 +26,7 @@ type TenantContextValue = {
   logoUrl: string | null;
   themeStyle: TenantThemeStyle;
   features: TenantFeatureConfig;
+  engagementEnabled: boolean;
 };
 
 const DEFAULT_CONTEXT: PublicTenantContext = {
@@ -108,6 +109,7 @@ export function TenantContextProvider({
       logoUrl: getTenantLogoUrl(context),
       themeStyle: buildTenantThemeStyle(context),
       features: getTenantFeatureConfig(context),
+      engagementEnabled: context.features?.engagement !== false,
     };
   }, [context, isLoading, refresh]);
 

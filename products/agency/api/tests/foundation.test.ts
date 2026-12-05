@@ -26,3 +26,12 @@ test('native migrations retain all twelve source scripts and append Agency migra
  // CRC32('123456789') = cbf43926, the standard ISO-HDLC check value.
  assert.equal(migrationLockId('123456789'),(0xcbf43926n*0x3d32ad9en).toString());
 });
+
+test('engagement UI flag defaults on and can be disabled', () => {
+  const base = { KASITEK_TENANTS_DATABASE_URL: 'postgres://fixture' };
+  assert.equal(readConfig(base).engagement_ui_enabled, true);
+  assert.equal(
+    readConfig({ ...base, TENANT_ENGAGEMENT_UI_ENABLED: 'false' }).engagement_ui_enabled,
+    false,
+  );
+});

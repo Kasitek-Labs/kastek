@@ -18,6 +18,7 @@ export type PublicBrandingContext = {
 export type PublicTenantContext = {
   workspace: PublicWorkspaceContext | null;
   branding: PublicBrandingContext | null;
+  features?: { engagement?: boolean } | null;
 };
 
 export type TenantThemeStyle = CSSProperties & Record<string, string>;
@@ -141,6 +142,7 @@ export function normalizeTenantContext(payload: unknown): PublicTenantContext {
   }
 
   const data = payload as {
+    features?: { engagement?: unknown } | null;
     workspace?: {
       id?: string;
       slug?: string;

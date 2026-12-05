@@ -119,6 +119,12 @@ An agency owner can open a client workspace from the client hub. The web client 
 
 Workspace members can upload images, documents and other files up to 2 MB. Assets can be attached to a campaign or a deliverable, previewed from the authenticated content endpoint and removed by a workspace editor. When the Agency S3 configuration is present, the bytes are written to object storage and `workspace_assets.storage_key` is set; otherwise the bytes stay in the row for local development.
 
+## Rollout flag
+
+`TENANT_ENGAGEMENT_UI_ENABLED` controls the engagement navigation and routes. It defaults to `true`. Set it to `false` to hide the agency overview, client hub tabs and the workspace Brief, Campaigns, Work, Assets, Approvals and Reports surfaces. The public agency and tenant context responses expose the same flag, and the web redirects direct engagement routes to the existing client list or workspace home.
+
+The flag is global to the API process. Per-agency rollout is not implemented.
+
 ## Known gaps
 
 - Customer portal work, approvals and reports are not part of the customer portal. Those actions belong to the client workspace.

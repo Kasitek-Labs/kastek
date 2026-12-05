@@ -82,8 +82,9 @@ export function AgencyShell({
   mode?: "agency" | "workspace" | "client";
 }) {
   const { user, clientUser, agency, logout } = useAuth();
-  const { brandName, logoUrl, features, context } = useTenantContext();
+  const { brandName, logoUrl, features, context, engagementEnabled } = useTenantContext();
   const agencyContext = useAgencyContext();
+  const agencyEngagement = agencyContext.context.features.engagement;
   const location = useLocation();
   const appearance = useAppearance();
   const [collapsed, setCollapsed] = useState(() => {
@@ -122,9 +123,13 @@ export function AgencyShell({
   const client = mode === "client";
   const items = agencyMode
     ? [
-        { path: "/app", name: "Overview", icon: LayoutDashboard },
+        ...(agencyEngagement
+          ? [
+              { path: "/app", name: "Overview", icon: LayoutDashboard },
+              { path: "/app/approvals", name: "Approvals", icon: ClipboardCheck },
+            ]
+          : []),
         { path: "/app/businesses", name: "Clients", icon: Building2 },
-        { path: "/app/approvals", name: "Approvals", icon: ClipboardCheck },
         { path: "/app/members", name: "Members", icon: Users },
       ]
     : client
@@ -141,6 +146,7 @@ export function AgencyShell({
       : workspaceItems
           .filter(
             ([, , , key]) =>
+              (engagementEnabled || !["brief", "campaigns", "work", "approvals", "reports"].includes(key)) &&
               (key === "billing" || features[key]) &&
               hasAnyTenantRole(user?.roles, [...TENANT_ROUTE_ACCESS[key]]),
           )

@@ -578,6 +578,7 @@ export function registerWorkspaceRoutes(
         )
       ).rows[0];
     return {
+      features: { engagement: context.config.engagement_ui_enabled },
       workspace: {
         id: w.workspace_id,
         slug: w.workspace_slug,

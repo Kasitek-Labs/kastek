@@ -15,6 +15,7 @@ export type AgencyContext = {
   support_email: string | null;
   hosted_domain: string | null;
   primary_domain: string | null;
+  features: { engagement: boolean };
 };
 
 export function normalizeHost(host: string): string {
@@ -139,6 +140,7 @@ function view(
     support_email: (row.support_email as string | null) ?? null,
     hosted_domain: hostedAgencyDomain(slug, context.config.agency_base_domain),
     primary_domain: (row.primary_domain as string | null) ?? null,
+    features: { engagement: context.config.engagement_ui_enabled },
   };
 }
 

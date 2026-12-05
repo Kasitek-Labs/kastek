@@ -53,6 +53,7 @@ async function fetchAgencyContext() {
         support_email?: string | null;
         hosted_domain?: string | null;
         primary_domain?: string | null;
+        features?: { engagement?: boolean } | null;
       } | null;
     }>("/api/agency/session");
     const agency = session.agency;
@@ -65,6 +66,7 @@ async function fetchAgencyContext() {
           hostedDomain: agency.hosted_domain ?? null,
           primaryDomain: agency.primary_domain ?? null,
         },
+        features: { engagement: agency.features?.engagement !== false },
         branding: {
           displayName:
             agency.display_name ?? agency.agency_name ?? "Agency",
