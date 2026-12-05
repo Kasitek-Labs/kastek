@@ -24,6 +24,7 @@ const Home = screen("tenant-home"),
   WorkspaceCampaigns = screen("workspace-campaigns"),
   WorkspaceCampaignDetail = screen("workspace-campaign-detail"),
   WorkspaceWork = screen("workspace-work"),
+  WorkspaceAssets = screen("workspace-assets"),
   WorkspaceDeliverable = screen("workspace-deliverable"),
   WorkspaceApprovals = screen("workspace-approvals"),
   WorkspaceReports = screen("workspace-reports"),
@@ -109,6 +110,7 @@ export function AgencyRoutes() {
         <Route path="/campaigns" element={<WorkspaceCampaigns />} />
         <Route path="/campaigns/:id" element={<WorkspaceCampaignDetail />} />
         <Route path="/work" element={<WorkspaceWork />} />
+        <Route path="/assets" element={<WorkspaceAssets />} />
         <Route path="/work/:id" element={<WorkspaceDeliverable />} />
         <Route path="/approvals" element={<WorkspaceApprovals />} />
         <Route path="/reports" element={<WorkspaceReports />} />

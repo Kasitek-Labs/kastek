@@ -292,6 +292,22 @@
     {
       "method": "POST",
       "path": "/api/workspace/reports/:id/metrics"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/assets"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/assets"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/assets/:id/content"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/workspace/assets/:id"
     }
   ]
 }

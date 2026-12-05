@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { getAgencyWorkspaceSlug } from "@/lib/api";
 
 export const CAMPAIGN_STATUSES = ["draft", "active", "paused", "completed", "archived"] as const;
 export const DELIVERABLE_STATUSES = [
@@ -134,4 +135,44 @@ export function formatBudget(value: string | null, currency: string) {
     currency: currency || "USD",
     maximumFractionDigits: 0,
   }).format(amount / 100);
+}
+
+
+export function AssetThumbnail({
+  url,
+  filename,
+  className = "h-40 w-full",
+}: {
+  url: string;
+  filename: string;
+  className?: string;
+}) {
+  const [source, setSource] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    const slug = getAgencyWorkspaceSlug();
+    void fetch(url, {
+      credentials: "include",
+      headers: slug ? { "x-kasitek-tenant-slug": slug } : undefined,
+    })
+      .then((response) => (response.ok ? response.blob() : Promise.reject(new Error("Could not load asset"))))
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSource(objectUrl);
+      })
+      .catch(() => {
+        if (active) setSource(null);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [url]);
+  return source ? (
+    <img src={source} alt="" className={`${className} bg-muted object-cover`} />
+  ) : (
+    <div className={`${className} grid place-items-center bg-muted/40 px-3 text-center text-xs text-muted-foreground`}>{filename}</div>
+  );
 }

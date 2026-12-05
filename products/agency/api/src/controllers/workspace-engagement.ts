@@ -1165,6 +1165,149 @@ export function registerWorkspaceEngagementRoutes(
     },
   );
 
+  app.get("/api/workspace/assets", async (request) => {
+    const session = await access(request, context, WORKSPACE_READ_ROLES);
+    const query = request.query as { campaignId?: string; deliverableId?: string };
+    const values: unknown[] = [session.workspace_id];
+    let where = "workspace_id=$1";
+    if (query.campaignId) {
+      values.push(query.campaignId);
+      where += ` AND campaign_id=$${values.length}`;
+    }
+    if (query.deliverableId) {
+      values.push(query.deliverableId);
+      where += ` AND deliverable_id=$${values.length}`;
+    }
+    return {
+      assets: (
+        await context.pool.query(
+          `SELECT id,workspace_id,campaign_id,deliverable_id,kind,filename,content_type,byte_size,created_at
+           FROM workspace_assets WHERE ${where} ORDER BY created_at DESC`,
+          values,
+        )
+      ).rows.map((row) => ({
+        id: row.id,
+        workspaceId: row.workspace_id,
+        campaignId: row.campaign_id,
+        deliverableId: row.deliverable_id,
+        kind: row.kind,
+        filename: row.filename,
+        contentType: row.content_type,
+        byteSize: Number(row.byte_size),
+        createdAt: row.created_at,
+        url: `/api/tenant/api/workspace/assets/${row.id}/content`,
+      })),
+    };
+  });
+
+  app.post("/api/workspace/assets", async (request, reply) => {
+    const { workspaceId, actor } = await requireWorkspaceUser(
+      request,
+      context,
+      WORKSPACE_EDIT_ROLES,
+    );
+    const query = request.query as { campaignId?: string; deliverableId?: string };
+    if (query.campaignId) await ensureCampaign(context, workspaceId, query.campaignId);
+    if (query.deliverableId) await ensureDeliverable(context, workspaceId, query.deliverableId);
+    if (!request.isMultipart()) throw bad("Choose a file to upload.");
+    const upload = await request.file();
+    if (!upload) throw bad("Choose a file to upload.");
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of upload.file) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buffer.length;
+      if (size > 2 * 1024 * 1024) throw bad("File must be 2 MB or smaller.");
+      chunks.push(buffer);
+    }
+    if (upload.file.truncated) throw bad("File must be 2 MB or smaller.");
+    const bytes = Buffer.concat(chunks);
+    if (!bytes.length) throw bad("Choose a file to upload.");
+    const contentType = upload.mimetype || "application/octet-stream";
+    const kind = contentType.startsWith("image/")
+      ? "image"
+      : contentType.startsWith("video/")
+        ? "video"
+        : contentType === "application/pdf" || contentType.startsWith("text/")
+          ? "document"
+          : "other";
+    const id = createId();
+    const row = (
+      await context.pool.query(
+        `INSERT INTO workspace_assets(
+           id,workspace_id,campaign_id,deliverable_id,kind,filename,content_type,byte_size,bytes,uploaded_by_tenant_user_id,created_at
+         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW()) RETURNING *`,
+        [
+          id,
+          workspaceId,
+          query.campaignId ?? null,
+          query.deliverableId ?? null,
+          kind,
+          String(upload.filename || "file").slice(0, 200),
+          contentType,
+          bytes.length,
+          bytes,
+          actor,
+        ],
+      )
+    ).rows[0]!;
+    await audit(context, workspaceId, actor, "asset.uploaded", "asset", id, {
+      filename: row.filename,
+      campaignId: row.campaign_id,
+      deliverableId: row.deliverable_id,
+    });
+    return reply.code(201).send({
+      asset: {
+        id: row.id,
+        workspaceId: row.workspace_id,
+        campaignId: row.campaign_id,
+        deliverableId: row.deliverable_id,
+        kind: row.kind,
+        filename: row.filename,
+        contentType: row.content_type,
+        byteSize: Number(row.byte_size),
+        createdAt: row.created_at,
+        url: `/api/tenant/api/workspace/assets/${row.id}/content`,
+      },
+    });
+  });
+
+  app.get<{ Params: { id: string } }>(
+    "/api/workspace/assets/:id/content",
+    async (request, reply) => {
+      const session = await access(request, context, WORKSPACE_READ_ROLES);
+      const row = (
+        await context.pool.query(
+          `SELECT filename,content_type,bytes FROM workspace_assets WHERE id=$1 AND workspace_id=$2 LIMIT 1`,
+          [request.params.id, session.workspace_id],
+        )
+      ).rows[0];
+      if (!row) throw missing("asset not found");
+      const filename = String(row.filename).replace(/["\r\n]/g, "_");
+      return reply
+        .type(String(row.content_type || "application/octet-stream"))
+        .header("Content-Disposition", `inline; filename="${filename}"`)
+        .send(row.bytes);
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/api/workspace/assets/:id",
+    async (request) => {
+      const { workspaceId, actor } = await requireWorkspaceUser(
+        request,
+        context,
+        WORKSPACE_EDIT_ROLES,
+      );
+      await context.pool.query(
+        "DELETE FROM workspace_assets WHERE id=$1 AND workspace_id=$2",
+        [request.params.id, workspaceId],
+      );
+      await audit(context, workspaceId, actor, "asset.removed", "asset", request.params.id);
+      return { removed: true };
+    },
+  );
+
   app.get("/api/workspace/reports", async (request) => {
     const session = await access(request, context, WORKSPACE_READ_ROLES);
     return {

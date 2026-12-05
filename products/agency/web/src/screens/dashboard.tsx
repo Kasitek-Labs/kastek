@@ -1,8 +1,13 @@
 "use client";
 
 import Link from "@/lib/link";
-import { ArrowRight, FileText, ListChecks, Megaphone, ClipboardCheck } from "lucide-react";
-import { useGetWorkspaceEngagementSummary, useListWorkspaceDeliverables } from "@workspace/api-client-react";
+import { ArrowRight, CheckCircle2, Circle, ClipboardCheck, FileText, ListChecks, Megaphone } from "lucide-react";
+import {
+  useGetWorkspaceBrief,
+  useGetWorkspaceEngagementSummary,
+  useListWorkspaceCampaigns,
+  useListWorkspaceDeliverables,
+} from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { Layout } from "@/components/layout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,6 +25,8 @@ const QUICK_LINKS = [
 export default function Dashboard() {
   const summary = useGetWorkspaceEngagementSummary();
   const deliverables = useListWorkspaceDeliverables();
+  const brief = useGetWorkspaceBrief();
+  const campaigns = useListWorkspaceCampaigns();
 
   const attention = (deliverables.data ?? []).filter((deliverable) =>
     ["client_review", "changes_requested"].includes(deliverable.status),
@@ -58,6 +65,29 @@ export default function Dashboard() {
               <StatCard label="Completed" value={summary.data.completed} />
             </div>
           ) : null}
+
+          {(() => {
+            const steps = [
+              { label: "Complete the client brief", done: Boolean(brief.data?.businessSummary && brief.data?.audience && brief.data?.offers.length), href: "/brief" },
+              { label: "Create a campaign", done: Boolean(campaigns.data?.length), href: "/campaigns" },
+              { label: "Add a deliverable", done: Boolean(deliverables.data?.length), href: "/work" },
+              { label: "Send work for approval", done: Boolean(summary.data && (summary.data.completed > 0 || summary.data.pendingApprovals > 0)), href: "/approvals" },
+            ];
+            if (steps.every((step) => step.done)) return null;
+            return (
+              <section className="rounded-lg border border-border bg-card p-5">
+                <h2 className="text-sm font-semibold">Set up this workspace</h2>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {steps.map((step) => (
+                    <Link key={step.label} href={step.href} className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+                      {step.done ? <CheckCircle2 className="size-4 text-primary" /> : <Circle className="size-4" />}
+                      {step.label}
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
 
           <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
             <Card>

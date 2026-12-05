@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import {
+  getWorkspaceAssetsQueryKey,
   getWorkspaceDeliverableQueryKey,
   getWorkspaceDeliverablesQueryKey,
   useApproveWorkspaceDeliverable,
   useCreateWorkspaceDeliverableComment,
+  useDeleteWorkspaceAsset,
+  useListWorkspaceAssets,
+  useUploadWorkspaceAsset,
   useGetWorkspaceDeliverable,
   useRequestWorkspaceDeliverableChanges,
   useSubmitWorkspaceDeliverable,
@@ -22,7 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
-import { formatDateTime, PageHeader, StatusBadge, statusLabel } from "@/components/engagement-ui";
+import { AssetThumbnail, formatDateTime, PageHeader, StatusBadge, statusLabel } from "@/components/engagement-ui";
 
 function captionFromContent(content: Record<string, unknown>) {
   const caption = content.caption;
@@ -41,6 +45,10 @@ export default function WorkspaceDeliverableScreen() {
   const approveDeliverable = useApproveWorkspaceDeliverable();
   const requestChanges = useRequestWorkspaceDeliverableChanges();
   const createComment = useCreateWorkspaceDeliverableComment();
+  const assets = useListWorkspaceAssets({ deliverableId: id });
+  const uploadAsset = useUploadWorkspaceAsset();
+  const deleteAsset = useDeleteWorkspaceAsset();
+  const assetInput = useRef<HTMLInputElement>(null);
   const [caption, setCaption] = useState("");
   const [comment, setComment] = useState("");
   const [actionError, setActionError] = useState("");
@@ -80,6 +88,28 @@ export default function WorkspaceDeliverableScreen() {
       toast({ title: message });
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : "Could not update the deliverable.");
+    }
+  }
+
+  async function uploadDeliverableAsset(file: File | undefined) {
+    if (!file) return;
+    setActionError("");
+    try {
+      await uploadAsset.mutateAsync({ file, deliverableId: id });
+      await queryClient.invalidateQueries({ queryKey: getWorkspaceAssetsQueryKey() });
+      if (assetInput.current) assetInput.current.value = "";
+      toast({ title: "Asset uploaded" });
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "Could not upload the asset.");
+    }
+  }
+
+  async function removeDeliverableAsset(assetId: string) {
+    try {
+      await deleteAsset.mutateAsync(assetId);
+      await queryClient.invalidateQueries({ queryKey: getWorkspaceAssetsQueryKey() });
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "Could not remove the asset.");
     }
   }
 
@@ -168,7 +198,12 @@ export default function WorkspaceDeliverableScreen() {
 
                   <section className="space-y-3 rounded-lg border border-border bg-card p-5">
                     <h2 className="text-sm font-semibold">Approval</h2>
-                    {["draft", "internal_review", "changes_requested"].includes(data.deliverable.status) ? (
+                    {data.deliverable.status === "draft" ? (
+                      <Button type="button" className="w-full" variant="outline" onClick={() => void run(() => updateDeliverable.mutateAsync({ id, status: "internal_review" }), "Moved to internal review")} disabled={updateDeliverable.isPending}>
+                        Move to internal review
+                      </Button>
+                    ) : null}
+                    {["internal_review", "changes_requested"].includes(data.deliverable.status) ? (
                       <Button type="button" className="w-full" onClick={() => void run(() => submitDeliverable.mutateAsync({ id }), "Submitted for client review")} disabled={submitDeliverable.isPending}>
                         Submit for client review
                       </Button>
@@ -203,6 +238,29 @@ export default function WorkspaceDeliverableScreen() {
                         ))}
                       </div>
                     ) : null}
+                  </section>
+
+                  <section className="space-y-3 rounded-lg border border-border bg-card p-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold">Assets</h2>
+                      <input ref={assetInput} id="deliverable-asset" type="file" className="sr-only" onChange={(event) => void uploadDeliverableAsset(event.target.files?.[0])} />
+                      <Button asChild type="button" variant="outline" size="sm" disabled={uploadAsset.isPending}>
+                        <label htmlFor="deliverable-asset" className="cursor-pointer">{uploadAsset.isPending ? "Uploading..." : "Upload"}</label>
+                      </Button>
+                    </div>
+                    {assets.data?.length ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        {assets.data.map((asset) => (
+                          <div key={asset.id} className="space-y-1">
+                            <AssetThumbnail url={asset.url} filename={asset.filename} className="h-24 w-full rounded-md" />
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="truncate text-[10px] text-muted-foreground" title={asset.filename}>{asset.filename}</span>
+                              <button type="button" className="text-[10px] text-destructive" onClick={() => void removeDeliverableAsset(asset.id)}>Remove</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : <p className="text-sm text-muted-foreground">No assets attached.</p>}
                   </section>
 
                   <section className="rounded-lg border border-border bg-card p-5">

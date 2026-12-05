@@ -100,6 +100,10 @@ export function registerAgencyEngagementRoutes(
              WHERE b.agency_id=$1 AND c.status='active') AS active_campaigns,
            (SELECT COUNT(*) FROM workspace_deliverables d JOIN agency_businesses b ON b.workspace_id=d.workspace_id
              WHERE b.agency_id=$1 AND d.status='client_review') AS pending_approvals,
+           (SELECT COUNT(*) FROM workspace_campaigns c JOIN agency_businesses b ON b.workspace_id=c.workspace_id
+             WHERE b.agency_id=$1 AND c.status<>'archived') AS total_campaigns,
+           (SELECT COUNT(*) FROM workspace_deliverables d JOIN agency_businesses b ON b.workspace_id=d.workspace_id
+             WHERE b.agency_id=$1 AND d.status<>'archived') AS total_deliverables,
            (SELECT COUNT(*) FROM workspace_deliverables d JOIN agency_businesses b ON b.workspace_id=d.workspace_id
              WHERE b.agency_id=$1 AND d.status IN ('approved','scheduled','published')) AS completed,
            (SELECT COUNT(*) FROM workspace_deliverables d JOIN agency_businesses b ON b.workspace_id=d.workspace_id
@@ -158,6 +162,8 @@ export function registerAgencyEngagementRoutes(
         pendingApprovals: number(totals.pending_approvals),
         completed: number(totals.completed),
         dueSoon: number(totals.due_soon),
+        totalCampaigns: number(totals.total_campaigns),
+        totalDeliverables: number(totals.total_deliverables),
       },
       clients,
       recentActivity,

@@ -646,6 +646,39 @@ export type EngagementDeliverable = {
   updatedAt: string;
 };
 
+export type WorkspaceAsset = {
+  id: string;
+  workspaceId: string;
+  campaignId: string | null;
+  deliverableId: string | null;
+  kind: string;
+  filename: string;
+  contentType: string;
+  byteSize: number;
+  createdAt: string;
+  url: string;
+};
+
+async function fetchTenantForm<T>(path: string, form: FormData): Promise<T> {
+  const headers = new Headers();
+  if (typeof window !== "undefined") {
+    const routeSlug = window.location.pathname.match(/^\/portal\/([^/]+)/)?.[1];
+    const selectedSlug = routeSlug
+      ? decodeURIComponent(routeSlug)
+      : window.localStorage.getItem(ACTIVE_WORKSPACE_KEY);
+    if (selectedSlug) headers.set("x-kasitek-tenant-slug", selectedSlug);
+  }
+  const response = await fetch(tenantApiUrl(path), {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: form,
+  });
+  const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) throw new Error(payload.error || `Request failed with status ${response.status}`);
+  return payload;
+}
+
 export type EngagementComment = {
   id: string;
   body: string;
@@ -712,6 +745,8 @@ export type AgencyOverview = {
     pendingApprovals: number;
     completed: number;
     dueSoon: number;
+    totalCampaigns: number;
+    totalDeliverables: number;
   };
   clients: AgencyOverviewClient[];
   recentActivity: Array<{
@@ -787,6 +822,50 @@ export function useListWorkspaceStaff() {
           lastLoginAt: string | null;
         }>;
       }>("/api/workspace/staff").then((payload) => payload.staff),
+  });
+}
+
+export function getWorkspaceAssetsQueryKey(filters?: Record<string, string | undefined>) {
+  return ["tenant", "engagement", "assets", filters ?? {}];
+}
+
+export function useListWorkspaceAssets(filters?: { campaignId?: string; deliverableId?: string }) {
+  return useQuery({
+    queryKey: getWorkspaceAssetsQueryKey(filters),
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(filters ?? {})) if (value) params.set(key, value);
+      const query = params.toString();
+      return fetchTenantJson<{ assets: WorkspaceAsset[] }>(
+        `/api/workspace/assets${query ? `?${query}` : ""}`,
+      ).then((payload) => payload.assets);
+    },
+  });
+}
+
+export function useUploadWorkspaceAsset() {
+  return useMutation({
+    mutationFn: async (input: { file: File; campaignId?: string; deliverableId?: string }) => {
+      const params = new URLSearchParams();
+      if (input.campaignId) params.set("campaignId", input.campaignId);
+      if (input.deliverableId) params.set("deliverableId", input.deliverableId);
+      const form = new FormData();
+      form.append("file", input.file);
+      return fetchTenantForm<{ asset: WorkspaceAsset }>(
+        `/api/workspace/assets${params.toString() ? `?${params.toString()}` : ""}`,
+        form,
+      ).then((payload) => payload.asset);
+    },
+  });
+}
+
+export function useDeleteWorkspaceAsset() {
+  return useMutation({
+    mutationFn: async (id: string) =>
+      fetchTenantJson<{ removed: boolean }>(`/api/workspace/assets/${id}`, {
+        method: "DELETE",
+        body: JSON.stringify({}),
+      }),
   });
 }
 

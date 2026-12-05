@@ -1,6 +1,7 @@
 "use client";
 
 import { Link } from "react-router-dom";
+import { CheckCircle2, Circle } from "lucide-react";
 import { useGetAgencyApprovals, useGetAgencyOverview } from "@workspace/api-client-react";
 import { AgencyShell } from "@/components/agency-shell";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,6 +41,29 @@ export default function AgencyOverviewScreen() {
               <StatCard label="Awaiting approval" value={overview.data.overview.pendingApprovals} hint="Work blocked on a client decision" />
               <StatCard label="Due this week" value={overview.data.overview.dueSoon} />
             </div>
+
+            {(() => {
+              const steps = [
+                { label: "Add your first client", done: overview.data!.overview.clients > 0, href: "/onboarding" },
+                { label: "Create a campaign", done: overview.data!.overview.totalCampaigns > 0, href: "/app/businesses" },
+                { label: "Add a deliverable", done: overview.data!.overview.totalDeliverables > 0, href: "/app/businesses" },
+                { label: "Send work for approval", done: overview.data!.overview.completed > 0 || overview.data!.overview.pendingApprovals > 0, href: "/app/approvals" },
+              ];
+              if (steps.every((step) => step.done)) return null;
+              return (
+                <section className="rounded-lg border border-border bg-card p-5">
+                  <h2 className="text-sm font-semibold">Get started</h2>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {steps.map((step) => (
+                      <Link key={step.label} to={step.href} className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+                        {step.done ? <CheckCircle2 className="size-4 text-primary" /> : <Circle className="size-4" />}
+                        {step.label}
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
 
             <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
               <section className="space-y-4">

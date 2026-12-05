@@ -247,6 +247,53 @@ test(
       assert.equal(report.json().metrics.length, 1);
       assert.equal(report.json().metrics[0].metrics.consultations, 18);
 
+      const boundary = "engagement-asset-boundary";
+      const png = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=",
+        "base64",
+      );
+      const multipartBody = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="asset-test.png"\r\nContent-Type: image/png\r\n\r\n`,
+        ),
+        png,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]);
+      const uploadedAsset = await app.inject({
+        method: "POST",
+        url: `/api/workspace/assets?campaignId=${campaign.id}`,
+        headers: {
+          host,
+          cookie,
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+        },
+        payload: multipartBody,
+      });
+      assert.equal(uploadedAsset.statusCode, 201, uploadedAsset.body);
+      const assetId = uploadedAsset.json().asset.id;
+      assert.equal(uploadedAsset.json().asset.filename, "asset-test.png");
+      const assetList = await app.inject({
+        method: "GET",
+        url: "/api/workspace/assets",
+        headers: { host, cookie },
+      });
+      assert.equal(assetList.statusCode, 200, assetList.body);
+      assert.equal(assetList.json().assets.length, 1);
+      const assetContent = await app.inject({
+        method: "GET",
+        url: `/api/workspace/assets/${assetId}/content`,
+        headers: { host, cookie },
+      });
+      assert.equal(assetContent.statusCode, 200);
+      assert.equal(assetContent.headers["content-type"], "image/png");
+      assert.deepEqual(assetContent.rawPayload, png);
+      const removedAsset = await app.inject({
+        method: "DELETE",
+        url: `/api/workspace/assets/${assetId}`,
+        headers: { host, cookie },
+      });
+      assert.equal(removedAsset.statusCode, 200, removedAsset.body);
+
       // The agency console sees the same work through its client summary.
       await pool.query(
         "INSERT INTO agencies(id,name,slug) VALUES ('agency-a','Agency A','agency-a')",
