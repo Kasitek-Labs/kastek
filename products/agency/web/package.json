@@ -9,7 +9,8 @@
     "typecheck": "pnpm --filter @kasitek-labs/ui build && tsc -p tsconfig.json --noEmit",
     "lint": "eslint",
     "preview": "vite preview --host 127.0.0.1",
-    "test:server": "node --test tests/portal-server.test.mjs"
+    "test:server": "node --test tests/portal-server.test.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@fontsource/geist": "^5.0.0",
@@ -72,13 +73,16 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.1",
     "@tailwindcss/vite": "^4.0.0",
     "@types/node": "^20.19.22",
+    "@types/pg": "8.15.5",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@vitejs/plugin-react": "^5.0.0",
     "eslint": "^9",
     "eslint-plugin-react-hooks": "^7.0.0",
+    "pg": "8.16.3",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.0.0",
     "vite": "^7.1.12"
