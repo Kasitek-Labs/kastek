@@ -48,7 +48,7 @@ export type TenantNavItem = {
 
 export const TENANT_ROUTE_ACCESS = {
   dashboard: DASHBOARD_ROLES,
-  brief: CLIENT_ADMIN_ROLES,
+  brief: CONTENT_ROLES,
   campaigns: CONTENT_ROLES,
   work: CONTENT_ROLES,
   approvals: CLIENT_ADMIN_ROLES,

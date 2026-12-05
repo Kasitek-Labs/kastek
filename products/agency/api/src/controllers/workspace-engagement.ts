@@ -13,6 +13,7 @@ const WORKSPACE_BRIEF_ROLES = [
   "owner",
   "admin",
   "account_manager",
+  "content_manager",
 ] as const;
 const WORKSPACE_EDIT_ROLES = [
   "owner",
