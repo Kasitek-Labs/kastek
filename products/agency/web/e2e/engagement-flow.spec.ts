@@ -251,6 +251,17 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}`);
     await expect(agencyPage.getByRole("heading", { name: "Harbor Dental E2E" })).toBeVisible();
     await expect(agencyPage.getByText("Active campaigns")).toBeVisible();
+    await expect(agencyPage.getByRole("button", { name: /Open workspace/ })).toHaveCount(0);
+    await expect(agencyPage.getByRole("link", { name: "My clients" })).toHaveCount(0);
+    await agencyPage.getByRole("link", { name: "Brief", exact: true }).click();
+    await expect(agencyPage.getByRole("heading", { name: "Client brief" })).toBeVisible();
+    await expect(agencyPage.locator("#brief-summary")).toHaveValue("A neighborhood dental practice.");
+    await agencyPage.getByRole("link", { name: "Campaigns", exact: true }).click();
+    await expect(agencyPage.getByText("Spring consultations").first()).toBeVisible();
+    await agencyPage.getByRole("link", { name: /Spring consultations/ }).first().click();
+    await expect(agencyPage.getByRole("heading", { name: "Spring consultations" })).toBeVisible();
+    await agencyPage.getByRole("link", { name: "Work", exact: true }).click();
+    await expect(agencyPage.getByText("Implant offer social post").first()).toBeVisible();
 
     // Flag-off UI: navigation hides the engagement surfaces and direct routes redirect.
     await clientPage.route("**/public/tenant-context", async (route) => {

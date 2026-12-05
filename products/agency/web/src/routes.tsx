@@ -17,7 +17,10 @@ const Home = screen("tenant-home"),
   AgencyOnboarding = screen("agency-onboarding"),
   AgencyBusinesses = screen("agency-businesses"),
   AgencyOverview = screen("agency-overview"),
-  AgencyClientHub = screen("agency-client-hub"),
+  AgencyClientLayout = screen("agency-client-layout"),
+  AgencyClientOverview = screen("agency-client-overview"),
+  AgencyClientTeam = screen("agency-client-team"),
+  AgencyClientPortal = screen("agency-client-portal"),
   AgencyBusinessSettings = screen("agency-business-settings"),
   WorkspaceBrief = screen("workspace-brief"),
   WorkspaceCampaigns = screen("workspace-campaigns"),
@@ -138,7 +141,19 @@ export function AgencyRoutes() {
         <Route path="/onboarding" element={<AgencyOnboarding />} />
         <Route path="/app" element={<AgencyEngagementRoute><AgencyOverview /></AgencyEngagementRoute>} />
         <Route path="/app/businesses" element={<AgencyBusinesses />} />
-        <Route path="/app/businesses/:id" element={<AgencyEngagementRoute><AgencyClientHub /></AgencyEngagementRoute>} />
+        <Route path="/app/businesses/:id" element={<AgencyEngagementRoute><AgencyClientLayout /></AgencyEngagementRoute>}>
+          <Route index element={<AgencyClientOverview />} />
+          <Route path="brief" element={<WorkspaceBrief />} />
+          <Route path="campaigns" element={<WorkspaceCampaigns />} />
+          <Route path="campaigns/:campaignId" element={<WorkspaceCampaignDetail />} />
+          <Route path="work" element={<WorkspaceWork />} />
+          <Route path="work/:deliverableId" element={<WorkspaceDeliverable />} />
+          <Route path="approvals" element={<WorkspaceApprovals />} />
+          <Route path="reports" element={<WorkspaceReports />} />
+          <Route path="reports/:reportId" element={<WorkspaceReportDetail />} />
+          <Route path="team" element={<AgencyClientTeam />} />
+          <Route path="portal" element={<AgencyClientPortal />} />
+        </Route>
         <Route path="/app/businesses/:id/settings" element={<BusinessSettings />} />
         <Route path="/app/settings" element={<AgencySettings />} />
         <Route path="/app/members" element={<AgencyMembers />} />

@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
+import { useWorkspaceHref } from "@/lib/embedded-workspace";
 import {
   EmptyPanel,
   formatBudget,
@@ -34,7 +35,8 @@ const TYPES = ["social_post", "ad_creative", "email", "landing_page", "blog_post
 
 export default function WorkspaceCampaignDetailScreen() {
   const params = useParams();
-  const id = params.id ?? "";
+  const id = params.campaignId ?? params.id ?? "";
+  const workspaceHref = useWorkspaceHref();
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useGetWorkspaceCampaign(id, { enabled: !!id });
   const { data: staff } = useListWorkspaceStaff();
@@ -135,7 +137,7 @@ export default function WorkspaceCampaignDetailScreen() {
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.campaigns}>
       <Layout>
         <div className="space-y-8 p-4 sm:p-8">
-          <Link to="/campaigns" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+          <Link to={workspaceHref("/campaigns")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-4" />
             Campaigns
           </Link>
@@ -278,7 +280,7 @@ export default function WorkspaceCampaignDetailScreen() {
                 {data.deliverables.length ? (
                   <div className="divide-y divide-border border-y border-border">
                     {data.deliverables.map((deliverable) => (
-                      <Link key={deliverable.id} to={`/work/${deliverable.id}`} className="flex flex-wrap items-center justify-between gap-3 py-4 hover:text-primary">
+                      <Link key={deliverable.id} to={workspaceHref(`/work/${deliverable.id}`)} className="flex flex-wrap items-center justify-between gap-3 py-4 hover:text-primary">
                         <div className="min-w-0">
                           <p className="font-medium">{deliverable.title}</p>
                           <p className="mt-1 text-sm text-muted-foreground">{statusLabel(deliverable.type)}{deliverable.channel ? ` · ${deliverable.channel}` : ""}</p>

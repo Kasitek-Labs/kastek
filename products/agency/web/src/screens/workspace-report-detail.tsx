@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageHeader, StatusBadge } from "@/components/engagement-ui";
+import { useWorkspaceHref } from "@/lib/embedded-workspace";
 
 const METRIC_FIELDS = [
   ["impressions", "Impressions"],
@@ -39,7 +40,8 @@ function formatMetric(value: unknown) {
 
 export default function WorkspaceReportDetailScreen() {
   const params = useParams();
-  const id = params.id ?? "";
+  const id = params.reportId ?? params.id ?? "";
+  const workspaceHref = useWorkspaceHref();
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useGetWorkspaceReport(id, { enabled: !!id });
   const createMetric = useCreateWorkspaceCampaignMetric();
@@ -79,7 +81,7 @@ export default function WorkspaceReportDetailScreen() {
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.reports}>
       <Layout>
         <div className="space-y-8 p-4 sm:p-8">
-          <Link to="/reports" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+          <Link to={workspaceHref("/reports")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-4" />
             Reports
           </Link>

@@ -8,6 +8,7 @@ import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyPanel, formatDate, PageHeader, StatusBadge } from "@/components/engagement-ui";
+import { useWorkspaceHref } from "@/lib/embedded-workspace";
 
 const FILTERS = [
   ["client_review", "Awaiting approval"],
@@ -17,6 +18,7 @@ const FILTERS = [
 
 export default function WorkspaceApprovalsScreen() {
   const [status, setStatus] = useState<string>("client_review");
+  const workspaceHref = useWorkspaceHref();
   const { data, isLoading, error } = useListWorkspaceDeliverables({ status });
 
   return (
@@ -56,7 +58,7 @@ export default function WorkspaceApprovalsScreen() {
           ) : data?.length ? (
             <div className="divide-y divide-border border-y border-border">
               {data.map((deliverable) => (
-                <Link key={deliverable.id} to={`/work/${deliverable.id}`} className="flex flex-wrap items-center justify-between gap-3 py-4 transition-colors hover:bg-muted/30">
+                <Link key={deliverable.id} to={workspaceHref(`/work/${deliverable.id}`)} className="flex flex-wrap items-center justify-between gap-3 py-4 transition-colors hover:bg-muted/30">
                   <div className="min-w-0">
                     <p className="font-medium">{deliverable.title}</p>
                     <p className="mt-1 text-sm text-muted-foreground">

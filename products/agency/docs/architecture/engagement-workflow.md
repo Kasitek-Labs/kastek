@@ -15,7 +15,7 @@ The engagement workflow turns an agency client workspace into a record of the wo
 ### Agency console
 
 - `/app` — cross-client overview.
-- `/app/businesses/:id` — client hub with overview, brief, campaigns, approvals and team.
+- `/app/businesses/:id` — client dashboard with Overview, Brief, Campaigns, Work, Approvals, Reports, Team and Portal tabs. These tabs are embedded in the agency console; they do not switch into the client workspace shell.
 - `/app/businesses/:id/settings` — existing rename, invite and archive controls.
 The agency overview surfaces work waiting on a client decision. The approval queue itself is inside each client workspace; there is no agency-level approvals page.
 
@@ -111,9 +111,9 @@ Agency routes:
 - Agency member: read-only agency surfaces.
 - Customer portal users: customer-scoped leads, conversations and published portal content only.
 
-## Agency workspace mode
+## Agency client dashboard mode
 
-An agency owner can open a client workspace from the client hub. The web client stores the selected workspace slug and a session-scoped workspace-mode flag, then reloads `/`. The API accepts the agency session as the workspace owner projection through the normal tenant-session fallback. The workspace sidebar then shows **My clients**, which clears workspace mode and returns to `/app/businesses`.
+The agency client hub embeds the existing workspace panels under `/app/businesses/:id/...`. The embedded provider selects the client workspace slug so the workspace APIs resolve against that client. `Layout` renders the panels without a second workspace shell, and `ProtectedRoute` accepts the agency session for these embedded routes. The client workspace remains a separate surface for the client's own sign-in.
 
 ## Assets
 

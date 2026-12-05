@@ -7,7 +7,8 @@ import { Layout } from "@/components/layout";
 import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyPanel, formatDate, PageHeader, StatusBadge, statusLabel } from "@/components/engagement-ui";
+import { EmptyPanel, formatDate, PageHeader, StatusBadge } from "@/components/engagement-ui";
+import { useWorkspaceHref } from "@/lib/embedded-workspace";
 
 const COLUMNS = [
   { key: "draft", label: "Draft" },
@@ -19,9 +20,10 @@ const COLUMNS = [
 ];
 
 function DeliverableCard({ deliverable }: { deliverable: EngagementDeliverable }) {
+  const workspaceHref = useWorkspaceHref();
   return (
     <Link
-      to={`/work/${deliverable.id}`}
+      to={workspaceHref(`/work/${deliverable.id}`)}
       className="block rounded-md border border-border bg-card p-3 transition-colors hover:border-primary/40 hover:bg-muted/30"
     >
       <p className="line-clamp-2 text-sm font-medium">{deliverable.title}</p>
@@ -36,6 +38,7 @@ function DeliverableCard({ deliverable }: { deliverable: EngagementDeliverable }
 
 export default function WorkspaceWorkScreen() {
   const [campaignId, setCampaignId] = useState("");
+  const workspaceHref = useWorkspaceHref();
   const { data: campaigns } = useListWorkspaceCampaigns();
   const { data: deliverables, isLoading, error } = useListWorkspaceDeliverables({
     campaignId: campaignId || undefined,
@@ -87,7 +90,7 @@ export default function WorkspaceWorkScreen() {
             <EmptyPanel
               title="No deliverables yet"
               description="Create a campaign and add its first deliverable."
-              action={<Link to="/campaigns" className="text-sm font-medium underline underline-offset-4">Go to campaigns</Link>}
+              action={<Link to={workspaceHref("/campaigns")} className="text-sm font-medium underline underline-offset-4">Go to campaigns</Link>}
             />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

@@ -14,6 +14,7 @@ import { Layout } from "@/components/layout";
 import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 import { useRouter } from "@/lib/navigation";
+import { useWorkspaceHref } from "@/lib/embedded-workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,9 +25,10 @@ import { toast } from "@/hooks/use-toast";
 import { EmptyPanel, formatBudget, formatDate, PageHeader, StatusBadge } from "@/components/engagement-ui";
 
 function CampaignCard({ campaign }: { campaign: EngagementCampaign }) {
+  const workspaceHref = useWorkspaceHref();
   return (
     <Link
-      to={`/campaigns/${campaign.id}`}
+      to={workspaceHref(`/campaigns/${campaign.id}`)}
       className="block rounded-lg border border-border bg-card p-5 transition-colors hover:border-primary/40 hover:bg-muted/30"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">

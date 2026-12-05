@@ -7,9 +7,11 @@ import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyPanel, PageHeader, StatusBadge } from "@/components/engagement-ui";
+import { useWorkspaceHref } from "@/lib/embedded-workspace";
 
 export default function WorkspaceReportsScreen() {
   const { data, isLoading, error } = useListWorkspaceReports();
+  const workspaceHref = useWorkspaceHref();
 
   return (
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.reports}>
@@ -29,7 +31,7 @@ export default function WorkspaceReportsScreen() {
           ) : data?.length ? (
             <div className="divide-y divide-border border-y border-border">
               {data.map((campaign) => (
-                <Link key={campaign.id} to={`/reports/${campaign.id}`} className="flex flex-wrap items-center justify-between gap-3 py-4 transition-colors hover:bg-muted/30">
+                <Link key={campaign.id} to={workspaceHref(`/reports/${campaign.id}`)} className="flex flex-wrap items-center justify-between gap-3 py-4 transition-colors hover:bg-muted/30">
                   <div className="min-w-0">
                     <p className="font-medium">{campaign.name}</p>
                     <p className="mt-1 text-sm text-muted-foreground">

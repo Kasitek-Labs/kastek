@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { AssetThumbnail, formatDateTime, PageHeader, StatusBadge, statusLabel } from "@/components/engagement-ui";
+import { useWorkspaceHref } from "@/lib/embedded-workspace";
 
 function captionFromContent(content: Record<string, unknown>) {
   const caption = content.caption;
@@ -38,7 +39,8 @@ function captionFromContent(content: Record<string, unknown>) {
 
 export default function WorkspaceDeliverableScreen() {
   const params = useParams();
-  const id = params.id ?? "";
+  const id = params.deliverableId ?? params.id ?? "";
+  const workspaceHref = useWorkspaceHref();
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useGetWorkspaceDeliverable(id, { enabled: !!id });
   const updateDeliverable = useUpdateWorkspaceDeliverable();
@@ -143,7 +145,7 @@ export default function WorkspaceDeliverableScreen() {
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.work}>
       <Layout>
         <div className="space-y-8 p-4 sm:p-8">
-          <Link to="/work" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+          <Link to={workspaceHref("/work")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-4" />
             Work
           </Link>

@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "@/lib/navigation";
 import { isWorkspaceMode, setWorkspaceMode, tenantFetch } from "@/lib/api";
+import { useEmbeddedWorkspace } from "@/lib/embedded-workspace";
 
 type TenantUser = {
   id: string;
@@ -259,6 +260,8 @@ export function ProtectedRoute({
   const auth = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const embedded = useEmbeddedWorkspace();
+  const requiredAudience = embedded ? "agency" : audience;
   const activeRoles =
     auth.audience === "agency"
       ? auth.agency
@@ -267,8 +270,9 @@ export function ProtectedRoute({
       : auth.audience === "tenant"
         ? auth.user?.roles
         : auth.clientUser?.roles;
-  const hasAllowedRole =
-    !allowedRoles?.length || allowedRoles.some((role) => activeRoles?.includes(role));
+  const hasAllowedRole = embedded
+    ? auth.audience === "agency"
+    : !allowedRoles?.length || allowedRoles.some((role) => activeRoles?.includes(role));
 
   useEffect(() => {
     if (auth.isLoading) return;
@@ -276,16 +280,16 @@ export function ProtectedRoute({
       router.replace("/login");
       return;
     }
-    if (auth.isAuthenticated && auth.audience !== audience) {
+    if (auth.isAuthenticated && auth.audience !== requiredAudience) {
       router.replace(auth.defaultRoute);
       return;
     }
-    if (auth.isAuthenticated && auth.audience === audience && !hasAllowedRole) {
+    if (auth.isAuthenticated && auth.audience === requiredAudience && !hasAllowedRole) {
       router.replace(auth.defaultRoute);
     }
-  }, [audience, auth, hasAllowedRole, pathname, router]);
+  }, [auth, hasAllowedRole, pathname, requiredAudience, router]);
 
-  if (auth.isLoading || !auth.isAuthenticated || auth.audience !== audience || !hasAllowedRole) {
+  if (auth.isLoading || !auth.isAuthenticated || auth.audience !== requiredAudience || !hasAllowedRole) {
     return null;
   }
   return <>{children}</>;
