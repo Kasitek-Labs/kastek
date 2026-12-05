@@ -2,6 +2,7 @@
 
 export const DEFAULT_TENANT_API_BASE_URL = "/api/tenant";
 const ACTIVE_WORKSPACE_KEY = "kasitek.agency.selected-workspace-slug";
+const WORKSPACE_MODE_KEY = "kasitek.agency.workspace-mode";
 export const AGENCY_BUSINESSES_CHANGED = "kasitek-agency-businesses-changed";
 
 export class TenantApiError extends Error {
@@ -29,8 +30,20 @@ export function selectAgencyWorkspace(slug: string) {
   }
 }
 
+export function setWorkspaceMode(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  if (enabled) window.sessionStorage.setItem(WORKSPACE_MODE_KEY, "1");
+  else window.sessionStorage.removeItem(WORKSPACE_MODE_KEY);
+}
+
+export function isWorkspaceMode() {
+  if (typeof window === "undefined") return false;
+  return window.sessionStorage.getItem(WORKSPACE_MODE_KEY) === "1";
+}
+
 export function openAgencyWorkspace(slug: string, path = "/") {
   selectAgencyWorkspace(slug);
+  setWorkspaceMode(true);
   if (typeof window !== "undefined") window.location.assign(path);
 }
 

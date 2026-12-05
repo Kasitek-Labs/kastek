@@ -1,0 +1,178 @@
+"use client";
+
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Plus } from "lucide-react";
+import {
+  getWorkspaceReportQueryKey,
+  useCreateWorkspaceCampaignMetric,
+  useGetWorkspaceReport,
+} from "@workspace/api-client-react";
+import { Layout } from "@/components/layout";
+import { ProtectedRoute } from "@/lib/auth";
+import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/hooks/use-toast";
+import { PageHeader, StatusBadge } from "@/components/engagement-ui";
+
+const METRIC_FIELDS = [
+  ["impressions", "Impressions"],
+  ["reach", "Reach"],
+  ["clicks", "Clicks"],
+  ["leads", "Leads"],
+  ["conversions", "Conversions"],
+  ["spendMinor", "Spend (minor)"],
+  ["revenueMinor", "Revenue (minor)"],
+] as const;
+
+function formatMetric(value: unknown) {
+  if (typeof value === "number") return new Intl.NumberFormat().format(value);
+  if (typeof value === "string") return value;
+  return JSON.stringify(value);
+}
+
+export default function WorkspaceReportDetailScreen() {
+  const params = useParams();
+  const id = params.id ?? "";
+  const queryClient = useQueryClient();
+  const { data, isLoading, error } = useGetWorkspaceReport(id, { enabled: !!id });
+  const createMetric = useCreateWorkspaceCampaignMetric();
+  const [open, setOpen] = useState(false);
+  const [periodStart, setPeriodStart] = useState("");
+  const [periodEnd, setPeriodEnd] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState("");
+
+  async function addMetric() {
+    setFormError("");
+    if (!periodStart || !periodEnd) {
+      setFormError("Choose a start and end date.");
+      return;
+    }
+    const metrics: Record<string, number> = {};
+    for (const [key] of METRIC_FIELDS) {
+      const value = values[key]?.trim();
+      if (value) metrics[key] = Number(value);
+    }
+    try {
+      await createMetric.mutateAsync({ id, periodStart, periodEnd, metrics });
+      await queryClient.invalidateQueries({ queryKey: getWorkspaceReportQueryKey(id) });
+      setOpen(false);
+      setPeriodStart("");
+      setPeriodEnd("");
+      setValues({});
+      toast({ title: "Metrics added" });
+    } catch (reason) {
+      setFormError(reason instanceof Error ? reason.message : "Could not add metrics.");
+    }
+  }
+
+  const latest = data?.metrics[0];
+
+  return (
+    <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.reports}>
+      <Layout>
+        <div className="space-y-8 p-4 sm:p-8">
+          <Link to="/reports" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="size-4" />
+            Reports
+          </Link>
+          {error ? (
+            <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+              {error instanceof Error ? error.message : "Could not load the report."}
+            </p>
+          ) : null}
+          {isLoading || !data ? (
+            <div className="space-y-4">
+              <Skeleton className="h-12 w-1/2" />
+              <Skeleton className="h-64 w-full" />
+            </div>
+          ) : (
+            <>
+              <PageHeader
+                title={data.campaign.name}
+                description="Campaign results"
+                action={
+                  <div className="flex items-center gap-3">
+                    <StatusBadge status={data.campaign.status} />
+                    <Dialog open={open} onOpenChange={setOpen}>
+                      <DialogTrigger asChild>
+                        <Button type="button"><Plus className="mr-2 size-4" />Add metrics</Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>Add reporting period</DialogTitle>
+                          <DialogDescription>Record the numbers for a date range.</DialogDescription>
+                        </DialogHeader>
+                        <div className="space-y-4">
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2"><Label htmlFor="metric-start">Start</Label><Input id="metric-start" type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} /></div>
+                            <div className="grid gap-2"><Label htmlFor="metric-end">End</Label><Input id="metric-end" type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} /></div>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {METRIC_FIELDS.map(([key, label]) => (
+                              <div key={key} className="grid gap-2">
+                                <Label htmlFor={`metric-${key}`}>{label}</Label>
+                                <Input id={`metric-${key}`} type="number" min="0" value={values[key] ?? ""} onChange={(event) => setValues((current) => ({ ...current, [key]: event.target.value }))} />
+                              </div>
+                            ))}
+                          </div>
+                          {formError ? <p role="alert" className="text-sm text-destructive">{formError}</p> : null}
+                          <div className="flex justify-end gap-3 border-t border-border pt-4">
+                            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+                            <Button type="button" onClick={() => void addMetric()} disabled={createMetric.isPending}>{createMetric.isPending ? "Saving..." : "Save period"}</Button>
+                          </div>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
+                  </div>
+                }
+              />
+
+              {latest ? (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {METRIC_FIELDS.slice(0, 4).map(([key, label]) => (
+                    <div key={key} className="rounded-lg border border-border bg-card p-4">
+                      <p className="text-sm text-muted-foreground">{label}</p>
+                      <p className="mt-2 text-2xl font-semibold">{formatMetric(latest.metrics[key] ?? 0)}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {data.metrics.length ? (
+                <div className="overflow-x-auto rounded-lg border border-border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40 text-left">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Period</th>
+                        <th className="px-4 py-3 font-medium">Source</th>
+                        {METRIC_FIELDS.map(([key, label]) => <th key={key} className="px-4 py-3 font-medium">{label}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {data.metrics.map((metric) => (
+                        <tr key={metric.id}>
+                          <td className="whitespace-nowrap px-4 py-3">{metric.periodStart} – {metric.periodEnd}</td>
+                          <td className="px-4 py-3 capitalize">{metric.source}</td>
+                          {METRIC_FIELDS.map(([key]) => <td key={key} className="px-4 py-3">{formatMetric(metric.metrics[key] ?? "—")}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">No metrics recorded yet.</p>
+              )}
+            </>
+          )}
+        </div>
+      </Layout>
+    </ProtectedRoute>
+  );
+}

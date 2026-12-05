@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "@/lib/navigation";
-import { tenantFetch } from "@/lib/api";
+import { isWorkspaceMode, setWorkspaceMode, tenantFetch } from "@/lib/api";
 
 type TenantUser = {
   id: string;
@@ -91,19 +91,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<TenantUser | null>(null);
   const [clientUser, setClientUser] = useState<ClientUser | null>(null);
   const [agency, setAgency] = useState<AgencySession | null>(null);
+  const [preferredAudience, setPreferredAudience] = useState<AuthAudience | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const refresh = async () => {
     try {
+      const pathname = typeof window !== "undefined" ? window.location.pathname : "";
+      const agencyPath =
+        pathname.startsWith("/app/") ||
+        ["/onboarding", "/register", "/verify-email", "/accept-invite", "/auth/magic"].includes(pathname);
+      if (agencyPath) setWorkspaceMode(false);
+      if (!agencyPath && isWorkspaceMode()) {
+        const session = await fetchPortalSession();
+        if (session) {
+          const agencySession = await fetchAgencySession();
+          setAgency(agencySession);
+          setPreferredAudience(session.audience === "tenant" ? "tenant" : "client");
+          setUser(session.audience === "tenant" ? session.user : null);
+          setClientUser(session.audience === "client" ? session.clientUser : null);
+          return;
+        }
+      }
       const agencySession = await fetchAgencySession();
       if (agencySession) {
         setAgency(agencySession);
+        setPreferredAudience("agency");
         setUser(null);
         setClientUser(null);
         return;
       }
       const session = await fetchPortalSession();
       setAgency(null);
+      setPreferredAudience(
+        session?.audience === "tenant" ? "tenant" : session?.audience === "client" ? "client" : null,
+      );
       setUser(session?.audience === "tenant" ? session.user : null);
       setClientUser(session?.audience === "client" ? session.clientUser : null);
     } finally {
@@ -126,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       );
       setAgency(null);
+      setPreferredAudience(payload.audience);
       if (payload.audience === "tenant") {
         setUser(payload.user);
         setClientUser(null);
@@ -147,6 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ email, password }),
       });
       setAgency(payload);
+      setPreferredAudience("agency");
       setUser(null);
       setClientUser(null);
     } finally {
@@ -164,7 +187,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     setIsLoading(true);
     try {
-      if (agency) {
+      const activeAudience = preferredAudience ?? (agency ? "agency" : user ? "tenant" : clientUser ? "client" : null);
+      if (activeAudience === "agency") {
         await tenantFetch<{ message: string }>("/api/agency/auth/logout", {
           method: "POST",
         });
@@ -175,20 +199,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     } finally {
       setAgency(null);
+      setPreferredAudience(null);
       setUser(null);
       setClientUser(null);
       setIsLoading(false);
-      router.replace(agency ? "/login" : "/login");
+      router.replace("/login");
     }
   };
 
-  const audience: AuthAudience | null = agency
-    ? "agency"
-    : user
-      ? "tenant"
-      : clientUser
-        ? "client"
-        : null;
+  const audience: AuthAudience | null =
+    preferredAudience ??
+    (agency ? "agency" : user ? "tenant" : clientUser ? "client" : null);
   const defaultRoute =
     audience === "agency"
       ? "/app/businesses"
@@ -211,7 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refresh,
       defaultRoute,
     }),
-    [agency, audience, clientUser, isLoading, user],
+    [agency, audience, clientUser, isLoading, preferredAudience, user],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

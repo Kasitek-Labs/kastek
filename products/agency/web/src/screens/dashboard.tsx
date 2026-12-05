@@ -1,149 +1,135 @@
+"use client";
+
+import Link from "@/lib/link";
+import { ArrowRight, FileText, ListChecks, Megaphone, ClipboardCheck } from "lucide-react";
+import { useGetWorkspaceEngagementSummary, useListWorkspaceDeliverables } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { Layout } from "@/components/layout";
-import { useGetDashboardSummary, useGetDashboardActivity, useListServices } from "@workspace/api-client-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Activity, BarChart, Users, Zap } from "lucide-react";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
+import { EmptyPanel, formatDate, PageHeader, StatCard, StatusBadge } from "@/components/engagement-ui";
+
+const QUICK_LINKS = [
+  { href: "/brief", label: "Brief", description: "Client context and brand", icon: FileText },
+  { href: "/campaigns", label: "Campaigns", description: "Plan the work", icon: Megaphone },
+  { href: "/work", label: "Work", description: "Deliverables and progress", icon: ListChecks },
+  { href: "/approvals", label: "Approvals", description: "Decisions waiting", icon: ClipboardCheck },
+];
 
 export default function Dashboard() {
-  const { data: summary, isLoading: loadingSummary } = useGetDashboardSummary();
-  const { data: activity, isLoading: loadingActivity } = useGetDashboardActivity();
-  const { data: services, isLoading: loadingServices } = useListServices();
+  const summary = useGetWorkspaceEngagementSummary();
+  const deliverables = useListWorkspaceDeliverables();
+
+  const attention = (deliverables.data ?? []).filter((deliverable) =>
+    ["client_review", "changes_requested"].includes(deliverable.status),
+  );
+  const recent = (deliverables.data ?? []).slice(0, 6);
 
   return (
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.dashboard}>
       <Layout>
-        <div className="p-8 space-y-8 animate-in fade-in duration-500">
-          <div className="flex justify-between items-end">
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight">Overview</h1>
-              <p className="text-muted-foreground mt-1">Platform overview and active services.</p>
+        <div className="space-y-8 p-4 sm:p-8">
+          <PageHeader
+            title="Overview"
+            description="What needs attention in this workspace."
+            action={
+              <Link href="/work" className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-4 text-sm font-medium hover:bg-muted">
+                Open work
+                <ArrowRight className="size-4" />
+              </Link>
+            }
+          />
+
+          {summary.isLoading ? (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-28 w-full" />
             </div>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="flex h-2 w-2 rounded-full bg-green-500"></span>
-              All systems operational
+          ) : summary.data ? (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+              <StatCard label="Active campaigns" value={summary.data.activeCampaigns} />
+              <StatCard label="Awaiting approval" value={summary.data.pendingApprovals} />
+              <StatCard label="Changes requested" value={summary.data.changesRequested} />
+              <StatCard label="Due this week" value={summary.data.dueSoon} />
+              <StatCard label="Completed" value={summary.data.completed} />
+            </div>
+          ) : null}
+
+          <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+            <Card>
+              <CardHeader>
+                <CardTitle>Needs attention</CardTitle>
+                <CardDescription>Work waiting on a decision or a revision.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {deliverables.isLoading ? (
+                  <div className="space-y-3">
+                    <Skeleton className="h-16 w-full" />
+                    <Skeleton className="h-16 w-full" />
+                  </div>
+                ) : attention.length ? (
+                  <div className="divide-y divide-border">
+                    {attention.map((deliverable) => (
+                      <Link key={deliverable.id} href={`/work/${deliverable.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 hover:text-primary">
+                        <div className="min-w-0">
+                          <p className="font-medium">{deliverable.title}</p>
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            {deliverable.campaignName || "No campaign"}{deliverable.dueAt ? ` · ${formatDate(deliverable.dueAt)}` : ""}
+                          </p>
+                        </div>
+                        <StatusBadge status={deliverable.status} />
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="py-6 text-center text-sm text-muted-foreground">Nothing is waiting.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+              {QUICK_LINKS.map((item) => (
+                <Link key={item.href} href={item.href} className="flex items-center gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary/40 hover:bg-muted/30">
+                  <item.icon className="size-5 text-muted-foreground" />
+                  <div>
+                    <p className="font-medium">{item.label}</p>
+                    <p className="text-sm text-muted-foreground">{item.description}</p>
+                  </div>
+                </Link>
+              ))}
             </div>
           </div>
 
-          {/* Stats Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {loadingSummary ? (
-              Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-32 rounded-xl" />
-              ))
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold">Recent work</h2>
+              <Link href="/work" className="text-sm text-muted-foreground hover:text-foreground">View all</Link>
+            </div>
+            {deliverables.isLoading ? (
+              <Skeleton className="h-40 w-full" />
+            ) : recent.length ? (
+              <div className="divide-y divide-border border-y border-border">
+                {recent.map((deliverable) => (
+                  <Link key={deliverable.id} href={`/work/${deliverable.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 hover:bg-muted/30">
+                    <div className="min-w-0">
+                      <p className="font-medium">{deliverable.title}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">{deliverable.campaignName || "No campaign"}</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm text-muted-foreground">{formatDate(deliverable.dueAt)}</span>
+                      <StatusBadge status={deliverable.status} />
+                    </div>
+                  </Link>
+                ))}
+              </div>
             ) : (
-              <>
-                <Card className="bg-card border-border/50">
-                  <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Total Customers</CardTitle>
-                    <Users className="w-4 h-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-3xl font-bold">{summary?.totalClients || 0}</div>
-                    <p className="text-xs text-muted-foreground mt-1">Active customer accounts</p>
-                  </CardContent>
-                </Card>
-                <Card className="bg-card border-border/50">
-                  <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Active Agents</CardTitle>
-                    <BarChart className="w-4 h-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-3xl font-bold">{summary?.activeAgents || 0}</div>
-                  </CardContent>
-                </Card>
-                <Card className="bg-card border-border/50">
-                  <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Conversations</CardTitle>
-                    <Zap className="w-4 h-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-3xl font-bold">{summary?.totalConversations || 0}</div>
-                  </CardContent>
-                </Card>
-                <Card className="bg-card border-border/50">
-                  <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Requests This Month</CardTitle>
-                    <Activity className="w-4 h-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-3xl font-bold text-primary">{summary?.requestsThisMonth || 0}</div>
-                  </CardContent>
-                </Card>
-              </>
+              <EmptyPanel title="No work yet" description="Create a campaign and add its first deliverable." action={<Link href="/campaigns" className="text-sm font-medium underline underline-offset-4">Go to campaigns</Link>} />
             )}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Activity Feed */}
-            <Card className="lg:col-span-2 border-border/50 bg-card">
-              <CardHeader>
-                <CardTitle>Recent Activity</CardTitle>
-                <CardDescription>Latest events across your AI stack</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {loadingActivity ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <Skeleton key={i} className="h-16 w-full" />
-                    ))
-                  ) : activity && activity.length > 0 ? (
-                    activity.map((item) => (
-                      <div key={item.id} className="flex items-start space-x-4 p-3 rounded-lg hover:bg-muted/50 transition-colors">
-                        <div className="mt-1 bg-primary/10 p-2 rounded-full">
-                          <Activity className="w-4 h-4 text-primary" />
-                        </div>
-                        <div className="flex-1 space-y-1">
-                          <p className="text-sm font-medium leading-none">{item.title}</p>
-                          <p className="text-sm text-muted-foreground">{item.description}</p>
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-center py-8 text-muted-foreground">No recent activity</div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Services Status */}
-            <Card className="border-border/50 bg-card">
-              <CardHeader>
-                <CardTitle>Services</CardTitle>
-                <CardDescription>Active platform modules</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {loadingServices ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <Skeleton key={i} className="h-12 w-full" />
-                    ))
-                  ) : services && services.length > 0 ? (
-                    services.map((service) => (
-                      <div key={service.id} className="flex items-center justify-between border-b border-border pb-3 last:border-0 last:pb-0">
-                        <div className="flex items-center space-x-3">
-                          <div className={`w-2 h-2 rounded-full ${service.isActive ? 'bg-green-500' : 'bg-muted'}`} />
-                          <span className="font-medium text-sm">{service.name}</span>
-                        </div>
-                        {service.isActive ? (
-                          <Badge variant="outline" className="text-xs text-primary border-primary/20 bg-primary/10">Active</Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-xs">Inactive</Badge>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-center py-8 text-muted-foreground">No services configured</div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+          </section>
         </div>
       </Layout>
     </ProtectedRoute>

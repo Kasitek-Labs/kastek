@@ -16,7 +16,18 @@ const Home = screen("tenant-home"),
   AgencyMagicLink = screen("agency-magic-link"),
   AgencyOnboarding = screen("agency-onboarding"),
   AgencyBusinesses = screen("agency-businesses"),
+  AgencyOverview = screen("agency-overview"),
+  AgencyClientHub = screen("agency-client-hub"),
+  AgencyApprovals = screen("agency-approvals"),
   AgencyBusinessSettings = screen("agency-business-settings"),
+  WorkspaceBrief = screen("workspace-brief"),
+  WorkspaceCampaigns = screen("workspace-campaigns"),
+  WorkspaceCampaignDetail = screen("workspace-campaign-detail"),
+  WorkspaceWork = screen("workspace-work"),
+  WorkspaceDeliverable = screen("workspace-deliverable"),
+  WorkspaceApprovals = screen("workspace-approvals"),
+  WorkspaceReports = screen("workspace-reports"),
+  WorkspaceReportDetail = screen("workspace-report-detail"),
   AgencySettings = screen("agency-settings"),
   AgencyMembers = screen("agency-members"),
   AgencyAcceptInvite = screen("agency-accept-invite"),
@@ -94,13 +105,24 @@ export function AgencyRoutes() {
       <Routes>
         <Route path="/app/appearance" element={<Navigate to="/app/settings?tab=appearance" replace />} />
         <Route path="/" element={<Home />} />
+        <Route path="/brief" element={<WorkspaceBrief />} />
+        <Route path="/campaigns" element={<WorkspaceCampaigns />} />
+        <Route path="/campaigns/:id" element={<WorkspaceCampaignDetail />} />
+        <Route path="/work" element={<WorkspaceWork />} />
+        <Route path="/work/:id" element={<WorkspaceDeliverable />} />
+        <Route path="/approvals" element={<WorkspaceApprovals />} />
+        <Route path="/reports" element={<WorkspaceReports />} />
+        <Route path="/reports/:id" element={<WorkspaceReportDetail />} />
         <Route path="/login" element={<SignIn />} />
         <Route path="/register" element={<AgencySignup />} />
         <Route path="/verify-email" element={<AgencyVerifyEmail />} />
         <Route path="/auth/magic" element={<AgencyMagicLink />} />
         <Route path="/onboarding" element={<AgencyOnboarding />} />
+        <Route path="/app" element={<AgencyOverview />} />
         <Route path="/app/businesses" element={<AgencyBusinesses />} />
-        <Route path="/app/businesses/:id" element={<BusinessSettings />} />
+        <Route path="/app/businesses/:id" element={<AgencyClientHub />} />
+        <Route path="/app/businesses/:id/settings" element={<BusinessSettings />} />
+        <Route path="/app/approvals" element={<AgencyApprovals />} />
         <Route path="/app/settings" element={<AgencySettings />} />
         <Route path="/app/members" element={<AgencyMembers />} />
         <Route path="/accept-invite" element={<AgencyAcceptInvite />} />

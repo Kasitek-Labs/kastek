@@ -11,15 +11,13 @@ import {
   LogOut,
   LayoutDashboard,
   Users,
-  PenTool,
+  FileText,
   BarChart3,
-  Mail,
-  SearchCheck,
-  Mic,
-  Star,
+  ListChecks,
   Megaphone,
   MessageSquare,
   CreditCard,
+  ClipboardCheck,
 } from "lucide-react";
 import {
   Dialog,
@@ -37,6 +35,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher";
 import { cn } from "@/lib/utils";
+import { NotificationBell } from "@/components/notification-bell";
 import { setTheme, useAppearance, resolveTheme } from "@/lib/appearance";
 import { useAuth } from "@/lib/auth";
 import { useTenantContext } from "@/lib/tenant-context-provider";
@@ -45,6 +44,7 @@ import {
   AGENCY_BUSINESSES_CHANGED,
   getAgencyWorkspaceSlug,
   openAgencyWorkspace,
+  setWorkspaceMode,
   tenantFetch,
 } from "@/lib/api";
 import { TENANT_ROUTE_ACCESS, hasAnyTenantRole } from "@/lib/tenant-access";
@@ -61,15 +61,13 @@ function initials(name: string) {
 
 const workspaceItems = [
   ["/", "Overview", LayoutDashboard, "dashboard"],
+  ["/brief", "Brief", FileText, "brief"],
+  ["/campaigns", "Campaigns", Megaphone, "campaigns"],
+  ["/work", "Work", ListChecks, "work"],
+  ["/approvals", "Approvals", ClipboardCheck, "approvals"],
   ["/clients", "Customers", Building2, "clients"],
+  ["/reports", "Reports", BarChart3, "reports"],
   ["/leads", "Leads", Users, "leads"],
-  ["/content", "Content", PenTool, "content"],
-  ["/reporting", "Reporting", BarChart3, "reporting"],
-  ["/nurturing", "Nurturing", Mail, "nurturing"],
-  ["/aeo", "AEO", SearchCheck, "aeo"],
-  ["/voice", "Voice", Mic, "voice"],
-  ["/reviews", "Reputation", Star, "reviews"],
-  ["/adcreative", "Ad creatives", Megaphone, "adcreative"],
   ["/billing", "Billing", CreditCard, "billing"],
   ["/settings", "Settings", Settings, "settings"],
 ] as const;
@@ -121,7 +119,9 @@ export function AgencyShell({
   const client = mode === "client";
   const items = agencyMode
     ? [
+        { path: "/app", name: "Overview", icon: LayoutDashboard },
         { path: "/app/businesses", name: "Clients", icon: Building2 },
+        { path: "/app/approvals", name: "Approvals", icon: ClipboardCheck },
         { path: "/app/members", name: "Members", icon: Users },
       ]
     : client
@@ -149,8 +149,10 @@ export function AgencyShell({
     });
   const title =
     agencyMode && location.pathname.startsWith("/app/businesses/")
-      ? "Client settings"
-      : [...items]
+      ? "Client"
+      : agencyMode && location.pathname === "/app"
+        ? "Overview"
+        : [...items]
           .reverse()
           .find((item) =>
             item.path === "/" || item.path === "/client"
@@ -190,7 +192,7 @@ export function AgencyShell({
   const sidebar = (compact: boolean) => (
     <>
       <NavLink
-        to={agencyMode ? "/app/businesses" : "/"}
+        to={agencyMode ? "/app" : "/"}
         className={cn(
           "flex h-16 shrink-0 items-center gap-3 px-5 font-semibold tracking-tight",
           !agencyMode && "border-b border-border",
@@ -220,6 +222,20 @@ export function AgencyShell({
           )}
           <div className="space-y-1">
             {items.map((item) => (
+              item.path === "/app/businesses" && !agencyMode ? (
+                <a
+                  key={item.path}
+                  href="/app/businesses"
+                  onClick={() => {
+                    setWorkspaceMode(false);
+                    setMobileOpen(false);
+                  }}
+                  className="group relative flex h-10 items-center gap-3 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  <item.icon className="size-[18px] shrink-0" />
+                  {!compact && item.name}
+                </a>
+              ) : (
               <NavLink
                 key={item.path}
                 to={item.path}
@@ -241,6 +257,7 @@ export function AgencyShell({
                 <item.icon className="size-[18px] shrink-0 group-aria-[current=page]:text-ring" />
                 {!compact && item.name}
               </NavLink>
+              )
             ))}
           </div>
         </section>
@@ -392,6 +409,7 @@ export function AgencyShell({
             <span className="truncate text-sm font-medium">{title}</span>
           </div>
           <div className="flex items-center gap-2">
+            {!agencyMode && !client ? <NotificationBell /> : null}
             <AppSwitcher current="agency" apps={appLinks} />
             <Button
               variant="ghost"

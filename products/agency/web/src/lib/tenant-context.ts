@@ -32,6 +32,11 @@ export type TenantThemeStyle = CSSProperties & Record<string, string>;
  */
 export type TenantFeatureConfig = {
   dashboard: boolean;
+  brief: boolean;
+  campaigns: boolean;
+  work: boolean;
+  approvals: boolean;
+  reports: boolean;
   clients: boolean;
   leads: boolean;
   content: boolean;
@@ -48,6 +53,11 @@ export type TenantFeatureKey = keyof TenantFeatureConfig;
 
 const ALL_FEATURES_ENABLED: TenantFeatureConfig = {
   dashboard: true,
+  brief: true,
+  campaigns: true,
+  work: true,
+  approvals: true,
+  reports: true,
   clients: true,
   leads: true,
   content: true,
@@ -77,6 +87,11 @@ export function getTenantFeatureConfig(
     const f = featuresEntry as Record<string, unknown>;
     return {
       dashboard: f["dashboard"] !== false,
+      brief: f["brief"] !== false,
+      campaigns: f["campaigns"] !== false,
+      work: f["work"] !== false,
+      approvals: f["approvals"] !== false,
+      reports: f["reports"] !== false,
       clients: f["clients"] !== false,
       leads: f["leads"] !== false,
       content: f["content"] !== false,
@@ -96,6 +111,11 @@ export function getTenantFeatureConfig(
     const moduleSet = new Set(enabledModules as string[]);
     return {
       dashboard: moduleSet.has("dashboard"),
+      brief: moduleSet.has("brief"),
+      campaigns: moduleSet.has("campaigns"),
+      work: moduleSet.has("work"),
+      approvals: moduleSet.has("approvals"),
+      reports: moduleSet.has("reports"),
       clients: moduleSet.has("clients"),
       leads: moduleSet.has("leads"),
       content: moduleSet.has("content"),
