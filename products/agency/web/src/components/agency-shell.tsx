@@ -124,10 +124,7 @@ export function AgencyShell({
   const items = agencyMode
     ? [
         ...(agencyEngagement
-          ? [
-              { path: "/app", name: "Overview", icon: LayoutDashboard },
-              { path: "/app/approvals", name: "Approvals", icon: ClipboardCheck },
-            ]
+          ? [{ path: "/app", name: "Overview", icon: LayoutDashboard }]
           : []),
         { path: "/app/businesses", name: "Clients", icon: Building2 },
         { path: "/app/members", name: "Members", icon: Users },

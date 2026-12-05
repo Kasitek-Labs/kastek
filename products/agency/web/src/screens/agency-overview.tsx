@@ -47,7 +47,7 @@ export default function AgencyOverviewScreen() {
                 { label: "Add your first client", done: overview.data!.overview.clients > 0, href: "/onboarding" },
                 { label: "Create a campaign", done: overview.data!.overview.totalCampaigns > 0, href: "/app/businesses" },
                 { label: "Add a deliverable", done: overview.data!.overview.totalDeliverables > 0, href: "/app/businesses" },
-                { label: "Send work for approval", done: overview.data!.overview.completed > 0 || overview.data!.overview.pendingApprovals > 0, href: "/app/approvals" },
+                { label: "Send work for approval", done: overview.data!.overview.completed > 0 || overview.data!.overview.pendingApprovals > 0, href: "/app/businesses" },
               ];
               if (steps.every((step) => step.done)) return null;
               return (
@@ -91,10 +91,7 @@ export default function AgencyOverviewScreen() {
               </section>
 
               <section className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-xl font-semibold">Awaiting approval</h2>
-                  <Link to="/app/approvals" className="text-sm text-muted-foreground hover:text-foreground">View all</Link>
-                </div>
+                <h2 className="text-xl font-semibold">Awaiting approval</h2>
                 {approvals.isLoading ? (
                   <Skeleton className="h-40 w-full" />
                 ) : approvals.data?.length ? (

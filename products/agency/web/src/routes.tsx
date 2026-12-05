@@ -18,7 +18,6 @@ const Home = screen("tenant-home"),
   AgencyBusinesses = screen("agency-businesses"),
   AgencyOverview = screen("agency-overview"),
   AgencyClientHub = screen("agency-client-hub"),
-  AgencyApprovals = screen("agency-approvals"),
   AgencyBusinessSettings = screen("agency-business-settings"),
   WorkspaceBrief = screen("workspace-brief"),
   WorkspaceCampaigns = screen("workspace-campaigns"),
@@ -141,7 +140,6 @@ export function AgencyRoutes() {
         <Route path="/app/businesses" element={<AgencyBusinesses />} />
         <Route path="/app/businesses/:id" element={<AgencyEngagementRoute><AgencyClientHub /></AgencyEngagementRoute>} />
         <Route path="/app/businesses/:id/settings" element={<BusinessSettings />} />
-        <Route path="/app/approvals" element={<AgencyEngagementRoute><AgencyApprovals /></AgencyEngagementRoute>} />
         <Route path="/app/settings" element={<AgencySettings />} />
         <Route path="/app/members" element={<AgencyMembers />} />
         <Route path="/accept-invite" element={<AgencyAcceptInvite />} />

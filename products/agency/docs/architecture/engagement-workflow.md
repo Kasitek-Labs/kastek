@@ -17,7 +17,7 @@ The engagement workflow turns an agency client workspace into a record of the wo
 - `/app` — cross-client overview.
 - `/app/businesses/:id` — client hub with overview, brief, campaigns, approvals and team.
 - `/app/businesses/:id/settings` — existing rename, invite and archive controls.
-- `/app/approvals` — work waiting on a client decision across all clients.
+The agency overview surfaces work waiting on a client decision. The approval queue itself is inside each client workspace; there is no agency-level approvals page.
 
 ### Client workspace
 
@@ -98,7 +98,7 @@ Agency routes:
 
 - `GET /api/agency/overview`
 - `GET /api/agency/businesses/:id/summary`
-- `GET /api/agency/approvals`
+- `GET /api/agency/approvals` — overview count and list; there is no agency approvals page.
 - `GET/POST /api/agency/businesses/:id/assignments`
 - `DELETE /api/agency/businesses/:id/assignments/:identityId`
 
@@ -107,7 +107,7 @@ Agency routes:
 - Workspace owner, admin and account manager: brief, campaigns, deliverables, approvals, reports and team.
 - Content manager: brief, campaigns, deliverables and internal review.
 - Viewer: read-only.
-- Agency owner/admin: agency overview, client hub, cross-client approvals and assignments.
+- Agency owner/admin: agency overview, client hub, assignments and opening the client workspace.
 - Agency member: read-only agency surfaces.
 - Customer portal users: customer-scoped leads, conversations and published portal content only.
 
