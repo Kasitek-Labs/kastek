@@ -34,7 +34,7 @@ For a future production release:
 4. Verify client invite acceptance, workspace mode, campaign creation, deliverable submission, approval and reporting.
 5. Expand to the remaining active agencies.
 
-Use `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes before rollout, then set it to `true` for the first release. The flag is global to the API process; per-agency gating is not implemented.
+Use `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes before rollout. `TENANT_ENGAGEMENT_UI_AGENCIES` limits the UI to an agency slug allowlist; add the first agency, verify it, then expand the list.
 
 ## Analytics and logs
 

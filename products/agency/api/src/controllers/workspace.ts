@@ -11,6 +11,7 @@ import { bad, forbidden, missing } from "../error.js";
 import * as middleware from "../middleware.js";
 import { issueAdminInvite } from "./admin-invites.js";
 import { clearSessionCookie } from "./auth.js";
+import { engagementUiEnabled } from "../config.js";
 export const asciiLower = (s: string) =>
   s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 export function hostedWorkspaceDomain(slug: string, base: string | null) {
@@ -576,9 +577,16 @@ export function registerWorkspaceRoutes(
           `SELECT workspace_id,display_name,primary_color,secondary_color,logo_url,widget_config FROM workspace_branding WHERE workspace_id=$1 LIMIT 1`,
           [w.workspace_id],
         )
+      ).rows[0],
+      agency = (
+        await context.pool.query(
+          `SELECT a.slug FROM agency_businesses b JOIN agencies a ON a.id=b.agency_id
+           WHERE b.workspace_id=$1 ORDER BY a.created_at ASC LIMIT 1`,
+          [w.workspace_id],
+        )
       ).rows[0];
     return {
-      features: { engagement: context.config.engagement_ui_enabled },
+      features: { engagement: engagementUiEnabled(context.config, agency?.slug ?? null) },
       workspace: {
         id: w.workspace_id,
         slug: w.workspace_slug,

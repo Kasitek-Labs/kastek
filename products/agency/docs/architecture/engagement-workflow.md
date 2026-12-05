@@ -125,9 +125,9 @@ A customer invite token is resolved without a host workspace lookup, so the invi
 
 ## Rollout flag
 
-`TENANT_ENGAGEMENT_UI_ENABLED` controls the engagement navigation and routes. It defaults to `true`. Set it to `false` to hide the agency overview, client hub tabs and the workspace Brief, Campaigns, Work, Assets, Approvals and Reports surfaces. The public agency and tenant context responses expose the same flag, and the web redirects direct engagement routes to the existing client list or workspace home.
+`TENANT_ENGAGEMENT_UI_ENABLED` controls the engagement navigation and routes. It defaults to `true`. `TENANT_ENGAGEMENT_UI_AGENCIES` optionally limits the UI to a comma-separated agency slug allowlist. Set the global flag to `false` to hide the agency overview, client hub tabs and the workspace Brief, Campaigns, Work, Assets, Approvals and Reports surfaces. The public agency and tenant context responses expose the same flag, and the web redirects direct engagement routes to the existing client list or workspace home.
 
-The flag is global to the API process. Per-agency rollout is not implemented.
+The public agency context evaluates the flag for the resolved agency. The workspace context evaluates it for the agency linked to the workspace; standalone workspaces require the global flag and an empty allowlist.
 
 ## Known gaps
 

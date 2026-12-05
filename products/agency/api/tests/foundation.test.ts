@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readConfig } from '../src/config.js';
+import { engagementUiEnabled, readConfig } from '../src/config.js';
 import { UtcTimestamp } from '../src/db.js';
 import { migrationLockId, readMigrations } from '../src/migrate.js';
 
@@ -27,11 +27,17 @@ test('native migrations retain all twelve source scripts and append Agency migra
  assert.equal(migrationLockId('123456789'),(0xcbf43926n*0x3d32ad9en).toString());
 });
 
-test('engagement UI flag defaults on and can be disabled', () => {
+test('engagement UI flag defaults on, supports an agency allowlist, and can be disabled', () => {
   const base = { KASITEK_TENANTS_DATABASE_URL: 'postgres://fixture' };
-  assert.equal(readConfig(base).engagement_ui_enabled, true);
+  const enabled = readConfig(base);
+  assert.equal(enabled.engagement_ui_enabled, true);
+  assert.equal(engagementUiEnabled(enabled, 'eno-agency'), true);
+  const allowlisted = readConfig({ ...base, TENANT_ENGAGEMENT_UI_AGENCIES: 'eno-agency,beta' });
+  assert.equal(engagementUiEnabled(allowlisted, 'eno-agency'), true);
+  assert.equal(engagementUiEnabled(allowlisted, 'other'), false);
+  assert.equal(engagementUiEnabled(allowlisted, null), false);
   assert.equal(
-    readConfig({ ...base, TENANT_ENGAGEMENT_UI_ENABLED: 'false' }).engagement_ui_enabled,
+    engagementUiEnabled(readConfig({ ...base, TENANT_ENGAGEMENT_UI_ENABLED: 'false' }), 'eno-agency'),
     false,
   );
 });

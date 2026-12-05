@@ -22,6 +22,7 @@ export interface TenantConfig {
   agency_max_businesses: number;
   agency_base_domain: string | null;
   engagement_ui_enabled: boolean;
+  engagement_ui_agencies: string[];
   proxy_secret: string | null;
   s3_endpoint: string | null;
   s3_region: string | null;
@@ -72,6 +73,8 @@ export function readConfig(source: Record<string,string|undefined> = process.env
  if(new Set([session_cookie_name,client_session_cookie_name,agency_session_cookie_name]).size!==3)
   throw Error('Tenant, client, and agency session cookies must use different names');
  const agency_base_domain=optional('TENANT_AGENCY_BASE_DOMAIN')?.replace(/^\.+|\.+$/g,'').toLowerCase() || null;
+ const engagement_ui_agencies=(env.TENANT_ENGAGEMENT_UI_AGENCIES ?? '')
+  .split(',').map(value=>value.trim().toLowerCase()).filter(Boolean);
  const proxy_secret=optional('TENANT_PROXY_SECRET');
  const s3_endpoint=optional('AGENCY_S3_ENDPOINT')?.replace(/\/+$/,'') ?? null;
  const s3_region=optional('AGENCY_S3_REGION') ?? null;
@@ -107,6 +110,7 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   agency_max_businesses:n('TENANT_AGENCY_MAX_BUSINESSES',10),
   agency_base_domain,proxy_secret,
   engagement_ui_enabled:bool('TENANT_ENGAGEMENT_UI_ENABLED',true),
+  engagement_ui_agencies,
   s3_endpoint,s3_region,s3_bucket,s3_access_key_id,s3_secret_access_key,s3_public_base_url,
   webauthn_rp_name:str('TENANT_WEBAUTHN_RP_NAME','KasiTek Agency'),
   invite_ttl_hours:n('TENANT_INVITE_TTL_HOURS',168),
@@ -126,4 +130,15 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   billing_enforcement:bool('AGENCY_BILLING_ENFORCEMENT',false),
   env,
  };
+}
+
+
+/** Global flag plus optional agency allowlist. An empty allowlist means all agencies. */
+export function engagementUiEnabled(
+  config: TenantConfig,
+  agencySlug: string | null | undefined,
+): boolean {
+  if (!config.engagement_ui_enabled) return false;
+  if (!config.engagement_ui_agencies.length) return true;
+  return !!agencySlug && config.engagement_ui_agencies.includes(agencySlug.toLowerCase());
 }

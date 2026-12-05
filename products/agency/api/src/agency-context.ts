@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { TenantContext } from './context.js';
 import { forbidden, missing } from './error.js';
+import { engagementUiEnabled } from './config.js';
 
 export type AgencyContext = {
   agency_id: string;
@@ -140,7 +141,7 @@ function view(
     support_email: (row.support_email as string | null) ?? null,
     hosted_domain: hostedAgencyDomain(slug, context.config.agency_base_domain),
     primary_domain: (row.primary_domain as string | null) ?? null,
-    features: { engagement: context.config.engagement_ui_enabled },
+    features: { engagement: engagementUiEnabled(context.config, slug) },
   };
 }
 
@@ -194,7 +195,7 @@ export async function agencyContextPayload(
 ) {
   const agency = await resolveAgencyFromRequest(request, context);
   return {
-    features: { engagement: context.config.engagement_ui_enabled },
+    features: { engagement: engagementUiEnabled(context.config, agency.agency_slug) },
     agency: {
       id: agency.agency_id,
       name: agency.agency_name,
