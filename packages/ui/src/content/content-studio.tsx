@@ -57,6 +57,17 @@ export type ContentStudioProps = {
   initialSection?: ContentStudioSection;
   initialView?: DomainStudioView;
   initialQuery?: DomainStudioQuery<ContentStudioFilters>;
+  headingLevel?: "h1" | "h2";
+  initialEditId?: string | null;
+  initialNewDraft?: Partial<ContentDraft> | null;
+  initialTemplateId?: string | null;
+  initialCreateTemplateDraft?: {
+    name?: string;
+    category?: string | null;
+    content?: string;
+    channels?: ChannelPlatform[];
+  } | null;
+  onDraftOpened?: () => void;
   onError?: (error: unknown) => void;
   className?: string;
 };
@@ -104,6 +115,12 @@ export function ContentStudio({
   initialSection,
   initialView,
   initialQuery,
+  headingLevel = "h2",
+  initialEditId = null,
+  initialNewDraft = null,
+  initialTemplateId = null,
+  initialCreateTemplateDraft = null,
+  onDraftOpened,
   onError,
   className,
 }: ContentStudioProps) {
@@ -132,9 +149,11 @@ export function ContentStudio({
   const [editingItem, setEditingItem] = React.useState<ContentItem | null>(null);
   const [editingDraft, setEditingDraft] = React.useState<ContentDraft | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<ContentItem | null>(null);
+  const [deleteFromPlatforms, setDeleteFromPlatforms] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState("");
+  const openedDeepLinkRef = React.useRef<string | null>(null);
 
   const supportedTypes = React.useMemo<readonly ContentType[]>(
     () =>
@@ -175,6 +194,65 @@ export function ContentStudio({
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  React.useEffect(() => {
+    if (loading) return;
+    if (initialEditId) {
+      const token = `edit:${initialEditId}`;
+      if (openedDeepLinkRef.current === token) return;
+      const found = items.find((item) => item.id === initialEditId);
+      if (found) {
+        openedDeepLinkRef.current = token;
+        setEditingItem(found);
+        setEditingDraft(draftFromItem(found));
+        onDraftOpened?.();
+        return;
+      }
+      if (adapter.get) {
+        openedDeepLinkRef.current = token;
+        void adapter
+          .get(initialEditId)
+          .then((fetched) => {
+            setEditingItem(fetched);
+            setEditingDraft(draftFromItem(fetched));
+            onDraftOpened?.();
+          })
+          .catch((reason) => reportError(reason, "Could not load content item."));
+      }
+      return;
+    }
+
+    if (initialNewDraft) {
+      const token = `new:${JSON.stringify(initialNewDraft)}`;
+      if (openedDeepLinkRef.current === token) return;
+      openedDeepLinkRef.current = token;
+      const initialType =
+        initialNewDraft.type ?? supportedTypes[0] ?? "social_post";
+      const base = emptyDraft(
+        initialType,
+        adapter.config.timezone,
+        initialNewDraft.publishAt ?? null,
+      );
+      setEditingItem(null);
+      setEditingDraft({
+        ...base,
+        ...initialNewDraft,
+        type: initialType,
+        payload: initialNewDraft.payload ?? base.payload,
+        media: initialNewDraft.media ?? base.media,
+      });
+      onDraftOpened?.();
+    }
+  }, [
+    adapter,
+    initialEditId,
+    initialNewDraft,
+    items,
+    loading,
+    onDraftOpened,
+    reportError,
+    supportedTypes,
+  ]);
 
   const context: ContentStudioContext = React.useMemo(
     () => ({
@@ -250,6 +328,10 @@ export function ContentStudio({
           ? await adapter.create(normalizedDraft)
           : null;
 
+      if (saved) {
+        setEditingItem(saved);
+      }
+
       if (saved && intent === "publish" && adapter.publishNow) {
         await adapter.publishNow(
           saved.id,
@@ -273,9 +355,11 @@ export function ContentStudio({
   async function handleConfirmDelete() {
     if (!deleteTarget || !adapter.remove) return;
     const id = deleteTarget.id;
+    const removeFromPlatforms = deleteFromPlatforms;
     setDeleteTarget(null);
+    setDeleteFromPlatforms(false);
     try {
-      await adapter.remove(id);
+      await adapter.remove(id, removeFromPlatforms ? { deleteFromPlatforms: true } : undefined);
       if (selectedItem?.id === id) setSelectedItem(null);
       await refresh();
     } catch (reason) {
@@ -370,14 +454,16 @@ export function ContentStudio({
     }
   };
 
+  const HeadingTag = headingLevel === "h1" ? "h1" : "h2";
+
   return (
     <div className={cn("space-y-5", className)}>
       {/* Top Studio Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
+          <HeadingTag className="text-xl font-semibold tracking-tight text-foreground">
             {adapter.config.title}
-          </h2>
+          </HeadingTag>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {adapter.slots?.headerActions
@@ -600,6 +686,8 @@ export function ContentStudio({
       {section === "templates" && adapter.templates ? (
         <ContentTemplateLibrary
           templatesAdapter={adapter.templates}
+          initialTemplateId={initialTemplateId}
+          initialCreateDraft={initialCreateTemplateDraft}
           onInstantiated={(item) => {
             void refresh();
             openEditComposer(item);
@@ -611,7 +699,10 @@ export function ContentStudio({
       <AlertDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+          if (!open) {
+            setDeleteTarget(null);
+            setDeleteFromPlatforms(false);
+          }
         }}
       >
         <AlertDialogContent>
@@ -620,6 +711,18 @@ export function ContentStudio({
             <AlertDialogDescription>
               This removes "{deleteTarget?.title || "Untitled content"}" from the content studio.
             </AlertDialogDescription>
+            {deleteTarget?.publishJobs?.some(
+              (job) => job.status === "published" && Boolean(job.externalPostId),
+            ) ? (
+              <label className="mt-2 flex items-center gap-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={deleteFromPlatforms}
+                  onChange={(event) => setDeleteFromPlatforms(event.target.checked)}
+                />
+                Also delete from connected social platforms (where supported)
+              </label>
+            ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

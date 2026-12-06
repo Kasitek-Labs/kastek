@@ -505,7 +505,7 @@ export function ContentComposer({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      onClick={() => void channelsAdapter.beginConnect?.("instagram")}
+                      onClick={() => void channelsAdapter.beginConnect?.("instagram", draft)}
                     >
                       Manage connections
                     </Button>
@@ -515,36 +515,137 @@ export function ContentComposer({
                 {slots?.channelPicker ? (
                   slots.channelPicker.render(slotDraftProps)
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {CHANNEL_PLATFORMS.map((platform) => {
-                      const active = selectedChannels.includes(platform);
-                      const matched = channels.filter(
-                        (c) => c.platform === platform && c.status === "connected",
-                      );
-                      return (
-                        <button
-                          key={platform}
-                          type="button"
-                          disabled={isReadOnly}
-                          onClick={() => toggleSocialPlatform(platform)}
-                          aria-pressed={active}
-                          className={cn(
-                            "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-                            active
-                              ? "border-primary bg-primary/10 text-foreground"
-                              : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-                          )}
-                        >
-                          <ChannelPlatformIcon platform={platform} className="size-3.5" />
-                          <span>{getChannelLabel(platform)}</span>
-                          {matched.length > 0 ? (
-                            <span className="rounded-full bg-status-success-soft px-1.5 py-0.5 text-[10px] text-status-success">
-                              {matched[0]?.handle || "Connected"}
-                            </span>
-                          ) : null}
-                        </button>
-                      );
-                    })}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap gap-2">
+                      {CHANNEL_PLATFORMS.map((platform) => {
+                        const active = selectedChannels.includes(platform);
+                        const matched = channels.filter(
+                          (c) => c.platform === platform && c.status === "connected",
+                        );
+                        return (
+                          <button
+                            key={platform}
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => toggleSocialPlatform(platform)}
+                            aria-pressed={active}
+                            className={cn(
+                              "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+                              active
+                                ? "border-primary bg-primary/10 text-foreground"
+                                : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                            )}
+                          >
+                            <ChannelPlatformIcon platform={platform} className="size-3.5" />
+                            <span>{getChannelLabel(platform)}</span>
+                            {matched.length > 0 ? (
+                              <span className="rounded-full bg-status-success-soft px-1.5 py-0.5 text-[10px] text-status-success">
+                                {matched.length > 1
+                                  ? `${matched.length} accounts`
+                                  : matched[0]?.handle || "Connected"}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedChannels.some(
+                      (platform) =>
+                        channels.filter((c) => c.platform === platform && c.status === "connected")
+                          .length > 1,
+                    ) ? (
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {selectedChannels.map((platform) => {
+                          const matchingAccounts = channels.filter(
+                            (c) => c.platform === platform && c.status === "connected",
+                          );
+                          if (matchingAccounts.length <= 1) return null;
+                          const selectedAccountId =
+                            (draft.payload.type === "social_post"
+                              ? draft.payload.channelSelections?.[platform]
+                              : undefined) ??
+                            draft.channelSelections?.[platform] ??
+                            matchingAccounts[0]?.id ??
+                            "";
+                          return (
+                            <label
+                              key={`acct-${platform}`}
+                              className="block space-y-1 text-xs font-medium text-foreground"
+                            >
+                              <span>{getChannelLabel(platform)} account</span>
+                              <Select
+                                disabled={isReadOnly}
+                                value={selectedAccountId}
+                                onValueChange={(nextId) =>
+                                  onChangeDraft((current) => {
+                                    if (current.payload.type !== "social_post") return current;
+                                    const nextSelections = {
+                                      ...(current.payload.channelSelections ??
+                                        current.channelSelections ??
+                                        {}),
+                                      [platform]: nextId,
+                                    };
+                                    return {
+                                      ...current,
+                                      channelSelections: nextSelections,
+                                      payload: {
+                                        ...current.payload,
+                                        channelSelections: nextSelections,
+                                      },
+                                    };
+                                  })
+                                }
+                              >
+                                <SelectTrigger aria-label={`${getChannelLabel(platform)} account`}>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {matchingAccounts.map((account) => (
+                                    <SelectItem key={account.id} value={account.id}>
+                                      {account.displayName || account.handle || account.id}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+
+                    {!isReadOnly &&
+                    channelsAdapter?.beginConnect &&
+                    selectedChannels.some(
+                      (platform) =>
+                        !channels.some(
+                          (c) => c.platform === platform && c.status === "connected",
+                        ),
+                    ) ? (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
+                        <span className="text-xs text-muted-foreground">
+                          Connect missing accounts:
+                        </span>
+                        {selectedChannels
+                          .filter(
+                            (platform) =>
+                              !channels.some(
+                                (c) => c.platform === platform && c.status === "connected",
+                              ),
+                          )
+                          .map((platform) => (
+                            <Button
+                              key={`connect-${platform}`}
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void channelsAdapter.beginConnect?.(platform, draft)}
+                            >
+                              Connect {getChannelLabel(platform)}
+                            </Button>
+                          ))}
+                      </div>
+                    ) : null}
                   </div>
                 )}
               </section>
@@ -704,11 +805,41 @@ export function ContentComposer({
                   </label>
                 </div>
 
+                {selectedChannels.includes("instagram") ? (
+                  <div className="rounded-lg border border-border bg-muted/30 p-3">
+                    <label className="block space-y-1 text-xs font-medium">
+                      <span>Instagram image URL override (optional)</span>
+                      <Input
+                        disabled={isReadOnly}
+                        placeholder="https://... (uses attached cover image by default)"
+                        value={draft.payload.platformOptions?.instagramImageUrl ?? ""}
+                        onChange={(event) =>
+                          onChangeDraft((current) =>
+                            current.payload.type === "social_post"
+                              ? {
+                                  ...current,
+                                  payload: {
+                                    ...current.payload,
+                                    platformOptions: {
+                                      ...current.payload.platformOptions,
+                                      instagramImageUrl: event.target.value,
+                                    },
+                                  },
+                                }
+                              : current,
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                ) : null}
+
                 {selectedChannels.includes("tiktok") ? (
                   <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-2">
                     <label className="block space-y-1 text-xs font-medium">
                       <span>TikTok privacy</span>
                       <Select
+                        disabled={isReadOnly}
                         value={draft.payload.platformOptions?.tiktokPrivacyLevel ?? "PUBLIC_TO_EVERYONE"}
                         onValueChange={(value) =>
                           onChangeDraft((current) =>
@@ -751,9 +882,65 @@ export function ContentComposer({
                         </SelectContent>
                       </Select>
                     </label>
-                    <label className="flex items-center gap-2 self-end pb-2 text-xs text-foreground">
+                    <label className="block space-y-1 text-xs font-medium">
+                      <span>TikTok media type</span>
+                      <Select
+                        disabled={isReadOnly}
+                        value={draft.payload.platformOptions?.tiktokMediaType ?? "VIDEO"}
+                        onValueChange={(value) =>
+                          onChangeDraft((current) =>
+                            current.payload.type === "social_post"
+                              ? {
+                                  ...current,
+                                  payload: {
+                                    ...current.payload,
+                                    platformOptions: {
+                                      ...current.payload.platformOptions,
+                                      tiktokMediaType: value as "VIDEO" | "PHOTO",
+                                    },
+                                  },
+                                }
+                              : current,
+                          )
+                        }
+                      >
+                        <SelectTrigger aria-label="TikTok media type">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="VIDEO">Video</SelectItem>
+                          <SelectItem value="PHOTO">Photo</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </label>
+                    <label className="block space-y-1 text-xs font-medium sm:col-span-2">
+                      <span>TikTok media URL override (optional)</span>
+                      <Input
+                        disabled={isReadOnly}
+                        placeholder="https://... (uses attached video/photo by default)"
+                        value={draft.payload.platformOptions?.tiktokMediaUrl ?? ""}
+                        onChange={(event) =>
+                          onChangeDraft((current) =>
+                            current.payload.type === "social_post"
+                              ? {
+                                  ...current,
+                                  payload: {
+                                    ...current.payload,
+                                    platformOptions: {
+                                      ...current.payload.platformOptions,
+                                      tiktokMediaUrl: event.target.value,
+                                    },
+                                  },
+                                }
+                              : current,
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 sm:col-span-2 text-xs text-foreground">
                       <input
                         type="checkbox"
+                        disabled={isReadOnly}
                         checked={Boolean(draft.payload.platformOptions?.tiktokConsent)}
                         onChange={(event) =>
                           onChangeDraft((current) =>

@@ -1,4 +1,6 @@
 import { ContentSourceLinks } from "./content-source-links";
+import { ChannelPreview } from "@kasitek-labs/ui/content";
+import { socialPostToContentItem, toCanonicalPlatform } from "@/lib/content-studio-adapter";
 import { contentOperation } from "@/lib/content-library";
 import { AskGrowthAgent } from "@/components/dashboard/agents/agent-context";
 
@@ -107,6 +109,8 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteScope, setDeleteScope] = useState<"local" | "platforms">("local");
   const [deleteProviderResults, setDeleteProviderResults] = useState<PostDeleteProviderResult[]>([]);
+  const [previewPlatform, setPreviewPlatform] = useState<SocialPlatform | null>(initialPost.channels[0] ?? null);
+  const canonicalPost = useMemo(() => socialPostToContentItem(post), [post]);
 
   const status = getPostStatusMeta(post.status);
   const StatusIcon = status.icon;
@@ -445,6 +449,52 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
                 </CardContent>
               </Card>
             ) : null}
+
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>Channel preview</CardTitle>
+                    <CardDescription>Live platform formatting preview.</CardDescription>
+                  </div>
+                  {post.channels.length > 1 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {post.channels.map((platform) => {
+                        const Icon = getPlatformIcon(platform);
+                        const active = (previewPlatform ?? post.channels[0]) === platform;
+                        return (
+                          <Button
+                            key={`preview-${platform}`}
+                            type="button"
+                            size="sm"
+                            variant={active ? "secondary" : "ghost"}
+                            onClick={() => setPreviewPlatform(platform)}
+                          >
+                            <Icon className={`mr-1.5 h-3.5 w-3.5 ${getPlatformIconClass(platform)}`} />
+                            {getPlatformLabel(platform)}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              </CardHeader>
+              <CardContent>
+                <ChannelPreview
+                  payload={canonicalPost.payload}
+                  media={canonicalPost.media}
+                  platform={previewPlatform ? toCanonicalPlatform(previewPlatform) : undefined}
+                  connection={post.primaryChannel ? {
+                    id: post.primaryChannel.id,
+                    platform: toCanonicalPlatform(post.primaryChannel.platform),
+                    status: "connected",
+                    displayName: post.primaryChannel.displayName,
+                    handle: post.primaryChannel.handle,
+                  } : null}
+                  resolveMediaUrl={(assetId) => mediaUrl(assetId)}
+                />
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader>

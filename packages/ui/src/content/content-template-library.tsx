@@ -24,12 +24,21 @@ import type { ContentStudioTemplatesAdapter } from "./content-types.js";
 
 export type ContentTemplateLibraryProps = {
   templatesAdapter: ContentStudioTemplatesAdapter;
+  initialTemplateId?: string | null;
+  initialCreateDraft?: {
+    name?: string;
+    category?: string | null;
+    content?: string;
+    channels?: ChannelPlatform[];
+  } | null;
   onInstantiated?: (item: ContentItem) => void;
   className?: string;
 };
 
 export function ContentTemplateLibrary({
   templatesAdapter,
+  initialTemplateId = null,
+  initialCreateDraft = null,
   onInstantiated,
   className,
 }: ContentTemplateLibraryProps) {
@@ -48,6 +57,8 @@ export function ContentTemplateLibrary({
   const [draftCategory, setDraftCategory] = React.useState("");
   const [draftContent, setDraftContent] = React.useState("");
   const [draftChannels, setDraftChannels] = React.useState<ChannelPlatform[]>(["instagram"]);
+  const appliedInitialTemplateRef = React.useRef<string | null>(null);
+  const appliedInitialCreateRef = React.useRef<string | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -71,7 +82,7 @@ export function ContentTemplateLibrary({
     return () => clearTimeout(timer);
   }, [load]);
 
-  function handleSelect(template: ContentTemplateSummary) {
+  const handleSelect = React.useCallback((template: ContentTemplateSummary) => {
     setSelected(template);
     setValues(
       Object.fromEntries(
@@ -80,7 +91,39 @@ export function ContentTemplateLibrary({
     );
     setRenderedText(null);
     setError("");
-  }
+  }, []);
+
+  React.useEffect(() => {
+    if (!initialCreateDraft) return;
+    const token = JSON.stringify(initialCreateDraft);
+    if (appliedInitialCreateRef.current === token) return;
+    appliedInitialCreateRef.current = token;
+    if (initialCreateDraft.name !== undefined) setDraftName(initialCreateDraft.name);
+    if (initialCreateDraft.category != null) setDraftCategory(initialCreateDraft.category);
+    if (initialCreateDraft.content !== undefined) setDraftContent(initialCreateDraft.content);
+    if (initialCreateDraft.channels?.length) setDraftChannels(initialCreateDraft.channels);
+    setCreatingOpen(true);
+  }, [initialCreateDraft]);
+
+  React.useEffect(() => {
+    if (!initialTemplateId || loading) return;
+    if (appliedInitialTemplateRef.current === initialTemplateId) return;
+    const match = templates.find((item) => item.id === initialTemplateId);
+    if (match) {
+      appliedInitialTemplateRef.current = initialTemplateId;
+      handleSelect(match);
+      return;
+    }
+    if (templatesAdapter.get) {
+      appliedInitialTemplateRef.current = initialTemplateId;
+      void templatesAdapter
+        .get(initialTemplateId)
+        .then((fetched) => handleSelect(fetched))
+        .catch(() => {
+          // Template not found or inaccessible; ignore silently.
+        });
+    }
+  }, [handleSelect, initialTemplateId, loading, templates, templatesAdapter]);
 
   async function handlePreview() {
     if (!selected) return;

@@ -119,6 +119,10 @@ export type ContentStudioMediaAdapter = {
   mediaUrl?: (assetId: string) => string;
 };
 
+export type ContentStudioRemoveOptions = {
+  deleteFromPlatforms?: boolean;
+};
+
 export type ContentStudioTemplateInput = {
   name: string;
   description?: string | null;
@@ -129,6 +133,7 @@ export type ContentStudioTemplateInput = {
   variants: ContentTemplateSummary["variants"];
   fields: ContentTemplateSummary["fields"];
   media: ContentTemplateSummary["media"];
+  sourcePostId?: string | null;
 };
 
 export type ContentStudioTemplatesAdapter = {
@@ -138,6 +143,7 @@ export type ContentStudioTemplatesAdapter = {
     archived?: boolean;
     cursor?: string | null;
   }) => Promise<{ items: ContentTemplateSummary[]; nextCursor?: string | null }>;
+  get?: (id: string) => Promise<ContentTemplateSummary>;
   create?: (input: ContentStudioTemplateInput) => Promise<ContentTemplateSummary>;
   update?: (
     id: string,
@@ -163,13 +169,13 @@ export type ContentStudioTemplatesAdapter = {
 
 export type ContentStudioChannelsAdapter = {
   list: () => Promise<ChannelConnectionSummary[]>;
-  beginConnect?: (platform: ChannelPlatform) => Promise<void> | void;
+  beginConnect?: (platform: ChannelPlatform, draft?: ContentDraft) => Promise<void> | void;
   loadTikTokPrivacyOptions?: (connectionId: string) => Promise<string[]>;
 };
 
 export type ContentStudioAdapter = Omit<
   DomainStudioAdapter<ContentItem, ContentDraft, ContentStudioFilters>,
-  "capabilities" | "slots"
+  "capabilities" | "slots" | "remove"
 > & {
   config: DomainStudioConfig & {
     sections?: readonly ContentStudioSection[];
@@ -182,6 +188,8 @@ export type ContentStudioAdapter = Omit<
   channels?: ContentStudioChannelsAdapter;
   media?: ContentStudioMediaAdapter;
   templates?: ContentStudioTemplatesAdapter;
+  get?: (id: string) => Promise<ContentItem>;
+  remove?: (id: string, options?: ContentStudioRemoveOptions) => Promise<void>;
   duplicate?: (id: string) => Promise<ContentItem>;
   reschedule?: (id: string, publishAt: string | null) => Promise<ContentItem>;
   publishNow?: (id: string, targetPlatforms?: ChannelPlatform[]) => Promise<ContentItem>;
