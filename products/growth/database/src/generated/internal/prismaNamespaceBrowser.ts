@@ -60,6 +60,7 @@ export const ModelName = {
   ExternalConnectionPermission: 'ExternalConnectionPermission',
   ExternalConnectionAuthorizationAttempt: 'ExternalConnectionAuthorizationAttempt',
   GrowthAgentChannelGrant: 'GrowthAgentChannelGrant',
+  GrowthAgentChannelConversation: 'GrowthAgentChannelConversation',
   GrowthAgentChannelLinkIntent: 'GrowthAgentChannelLinkIntent',
   GrowthAgentChannelSend: 'GrowthAgentChannelSend',
   GrowthAgentChannelEvent: 'GrowthAgentChannelEvent',
@@ -149,6 +150,7 @@ export const ModelName = {
   AdminSession: 'AdminSession',
   AdminCommercialAudit: 'AdminCommercialAudit',
   AdminOutreachSendAttempt: 'AdminOutreachSendAttempt',
+  GrowthAgentUsageCursor: 'GrowthAgentUsageCursor',
   GrowthAgentSetup: 'GrowthAgentSetup',
   GrowthAgentSourceHandle: 'GrowthAgentSourceHandle',
   GrowthOAuthClient: 'GrowthOAuthClient',
@@ -331,6 +333,7 @@ export const GrowthAgentChannelGrantScalarFieldEnum = {
   actorId: 'actorId',
   capabilities: 'capabilities',
   permissionRevision: 'permissionRevision',
+  assistantTarget: 'assistantTarget',
   expiresAt: 'expiresAt',
   state: 'state',
   routeOwner: 'routeOwner',
@@ -342,6 +345,19 @@ export const GrowthAgentChannelGrantScalarFieldEnum = {
 } as const
 
 export type GrowthAgentChannelGrantScalarFieldEnum = (typeof GrowthAgentChannelGrantScalarFieldEnum)[keyof typeof GrowthAgentChannelGrantScalarFieldEnum]
+
+
+export const GrowthAgentChannelConversationScalarFieldEnum = {
+  id: 'id',
+  orgId: 'orgId',
+  grantId: 'grantId',
+  externalConversationId: 'externalConversationId',
+  conversationId: 'conversationId',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GrowthAgentChannelConversationScalarFieldEnum = (typeof GrowthAgentChannelConversationScalarFieldEnum)[keyof typeof GrowthAgentChannelConversationScalarFieldEnum]
 
 
 export const GrowthAgentChannelLinkIntentScalarFieldEnum = {
@@ -2026,6 +2042,15 @@ export const AdminOutreachSendAttemptScalarFieldEnum = {
 } as const
 
 export type AdminOutreachSendAttemptScalarFieldEnum = (typeof AdminOutreachSendAttemptScalarFieldEnum)[keyof typeof AdminOutreachSendAttemptScalarFieldEnum]
+
+
+export const GrowthAgentUsageCursorScalarFieldEnum = {
+  orgId: 'orgId',
+  since: 'since',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GrowthAgentUsageCursorScalarFieldEnum = (typeof GrowthAgentUsageCursorScalarFieldEnum)[keyof typeof GrowthAgentUsageCursorScalarFieldEnum]
 
 
 export const GrowthAgentSetupScalarFieldEnum = {

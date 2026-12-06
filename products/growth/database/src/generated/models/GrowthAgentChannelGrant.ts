@@ -36,6 +36,7 @@ export type GrowthAgentChannelGrantMinAggregateOutputType = {
   intentId: string | null
   actorId: string | null
   permissionRevision: string | null
+  assistantTarget: boolean | null
   expiresAt: Date | null
   state: string | null
   routeOwner: string | null
@@ -58,6 +59,7 @@ export type GrowthAgentChannelGrantMaxAggregateOutputType = {
   intentId: string | null
   actorId: string | null
   permissionRevision: string | null
+  assistantTarget: boolean | null
   expiresAt: Date | null
   state: string | null
   routeOwner: string | null
@@ -81,6 +83,7 @@ export type GrowthAgentChannelGrantCountAggregateOutputType = {
   actorId: number
   capabilities: number
   permissionRevision: number
+  assistantTarget: number
   expiresAt: number
   state: number
   routeOwner: number
@@ -105,6 +108,7 @@ export type GrowthAgentChannelGrantMinAggregateInputType = {
   intentId?: true
   actorId?: true
   permissionRevision?: true
+  assistantTarget?: true
   expiresAt?: true
   state?: true
   routeOwner?: true
@@ -127,6 +131,7 @@ export type GrowthAgentChannelGrantMaxAggregateInputType = {
   intentId?: true
   actorId?: true
   permissionRevision?: true
+  assistantTarget?: true
   expiresAt?: true
   state?: true
   routeOwner?: true
@@ -150,6 +155,7 @@ export type GrowthAgentChannelGrantCountAggregateInputType = {
   actorId?: true
   capabilities?: true
   permissionRevision?: true
+  assistantTarget?: true
   expiresAt?: true
   state?: true
   routeOwner?: true
@@ -246,6 +252,7 @@ export type GrowthAgentChannelGrantGroupByOutputType = {
   actorId: string
   capabilities: runtime.JsonValue
   permissionRevision: string
+  assistantTarget: boolean
   expiresAt: Date | null
   state: string
   routeOwner: string
@@ -290,6 +297,7 @@ export type GrowthAgentChannelGrantWhereInput = {
   actorId?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
   capabilities?: Prisma.JsonFilter<"GrowthAgentChannelGrant">
   permissionRevision?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
+  assistantTarget?: Prisma.BoolFilter<"GrowthAgentChannelGrant"> | boolean
   expiresAt?: Prisma.DateTimeNullableFilter<"GrowthAgentChannelGrant"> | Date | string | null
   state?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
   routeOwner?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
@@ -300,6 +308,7 @@ export type GrowthAgentChannelGrantWhereInput = {
   revokedAt?: Prisma.DateTimeNullableFilter<"GrowthAgentChannelGrant"> | Date | string | null
   org?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
   connection?: Prisma.XOR<Prisma.ExternalConnectionScalarRelationFilter, Prisma.ExternalConnectionWhereInput>
+  conversations?: Prisma.GrowthAgentChannelConversationListRelationFilter
   actor?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   sends?: Prisma.GrowthAgentChannelSendListRelationFilter
   events?: Prisma.GrowthAgentChannelEventListRelationFilter
@@ -318,6 +327,7 @@ export type GrowthAgentChannelGrantOrderByWithRelationInput = {
   actorId?: Prisma.SortOrder
   capabilities?: Prisma.SortOrder
   permissionRevision?: Prisma.SortOrder
+  assistantTarget?: Prisma.SortOrder
   expiresAt?: Prisma.SortOrderInput | Prisma.SortOrder
   state?: Prisma.SortOrder
   routeOwner?: Prisma.SortOrder
@@ -328,6 +338,7 @@ export type GrowthAgentChannelGrantOrderByWithRelationInput = {
   revokedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   org?: Prisma.OrganizationOrderByWithRelationInput
   connection?: Prisma.ExternalConnectionOrderByWithRelationInput
+  conversations?: Prisma.GrowthAgentChannelConversationOrderByRelationAggregateInput
   actor?: Prisma.UserOrderByWithRelationInput
   sends?: Prisma.GrowthAgentChannelSendOrderByRelationAggregateInput
   events?: Prisma.GrowthAgentChannelEventOrderByRelationAggregateInput
@@ -352,6 +363,7 @@ export type GrowthAgentChannelGrantWhereUniqueInput = Prisma.AtLeast<{
   actorId?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
   capabilities?: Prisma.JsonFilter<"GrowthAgentChannelGrant">
   permissionRevision?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
+  assistantTarget?: Prisma.BoolFilter<"GrowthAgentChannelGrant"> | boolean
   expiresAt?: Prisma.DateTimeNullableFilter<"GrowthAgentChannelGrant"> | Date | string | null
   state?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
   routeOwner?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
@@ -362,6 +374,7 @@ export type GrowthAgentChannelGrantWhereUniqueInput = Prisma.AtLeast<{
   revokedAt?: Prisma.DateTimeNullableFilter<"GrowthAgentChannelGrant"> | Date | string | null
   org?: Prisma.XOR<Prisma.OrganizationScalarRelationFilter, Prisma.OrganizationWhereInput>
   connection?: Prisma.XOR<Prisma.ExternalConnectionScalarRelationFilter, Prisma.ExternalConnectionWhereInput>
+  conversations?: Prisma.GrowthAgentChannelConversationListRelationFilter
   actor?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   sends?: Prisma.GrowthAgentChannelSendListRelationFilter
   events?: Prisma.GrowthAgentChannelEventListRelationFilter
@@ -380,6 +393,7 @@ export type GrowthAgentChannelGrantOrderByWithAggregationInput = {
   actorId?: Prisma.SortOrder
   capabilities?: Prisma.SortOrder
   permissionRevision?: Prisma.SortOrder
+  assistantTarget?: Prisma.SortOrder
   expiresAt?: Prisma.SortOrderInput | Prisma.SortOrder
   state?: Prisma.SortOrder
   routeOwner?: Prisma.SortOrder
@@ -409,6 +423,7 @@ export type GrowthAgentChannelGrantScalarWhereWithAggregatesInput = {
   actorId?: Prisma.StringWithAggregatesFilter<"GrowthAgentChannelGrant"> | string
   capabilities?: Prisma.JsonWithAggregatesFilter<"GrowthAgentChannelGrant">
   permissionRevision?: Prisma.StringWithAggregatesFilter<"GrowthAgentChannelGrant"> | string
+  assistantTarget?: Prisma.BoolWithAggregatesFilter<"GrowthAgentChannelGrant"> | boolean
   expiresAt?: Prisma.DateTimeNullableWithAggregatesFilter<"GrowthAgentChannelGrant"> | Date | string | null
   state?: Prisma.StringWithAggregatesFilter<"GrowthAgentChannelGrant"> | string
   routeOwner?: Prisma.StringWithAggregatesFilter<"GrowthAgentChannelGrant"> | string
@@ -429,6 +444,7 @@ export type GrowthAgentChannelGrantCreateInput = {
   intentId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -439,6 +455,7 @@ export type GrowthAgentChannelGrantCreateInput = {
   revokedAt?: Date | string | null
   org: Prisma.OrganizationCreateNestedOneWithoutAgentChannelGrantsInput
   connection: Prisma.ExternalConnectionCreateNestedOneWithoutAgentChannelGrantsInput
+  conversations?: Prisma.GrowthAgentChannelConversationCreateNestedManyWithoutGrantInput
   actor: Prisma.UserCreateNestedOneWithoutCreatedAgentChannelGrantsInput
   sends?: Prisma.GrowthAgentChannelSendCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventCreateNestedManyWithoutGrantInput
@@ -457,6 +474,7 @@ export type GrowthAgentChannelGrantUncheckedCreateInput = {
   actorId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -465,6 +483,7 @@ export type GrowthAgentChannelGrantUncheckedCreateInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   revokedAt?: Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedCreateNestedManyWithoutGrantInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventUncheckedCreateNestedManyWithoutGrantInput
 }
@@ -479,6 +498,7 @@ export type GrowthAgentChannelGrantUpdateInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -489,6 +509,7 @@ export type GrowthAgentChannelGrantUpdateInput = {
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   org?: Prisma.OrganizationUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
   connection?: Prisma.ExternalConnectionUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
+  conversations?: Prisma.GrowthAgentChannelConversationUpdateManyWithoutGrantNestedInput
   actor?: Prisma.UserUpdateOneRequiredWithoutCreatedAgentChannelGrantsNestedInput
   sends?: Prisma.GrowthAgentChannelSendUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUpdateManyWithoutGrantNestedInput
@@ -507,6 +528,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateInput = {
   actorId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -515,6 +537,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedUpdateManyWithoutGrantNestedInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUncheckedUpdateManyWithoutGrantNestedInput
 }
@@ -532,6 +555,7 @@ export type GrowthAgentChannelGrantCreateManyInput = {
   actorId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -552,6 +576,7 @@ export type GrowthAgentChannelGrantUpdateManyMutationInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -575,6 +600,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateManyInput = {
   actorId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -623,6 +649,7 @@ export type GrowthAgentChannelGrantCountOrderByAggregateInput = {
   actorId?: Prisma.SortOrder
   capabilities?: Prisma.SortOrder
   permissionRevision?: Prisma.SortOrder
+  assistantTarget?: Prisma.SortOrder
   expiresAt?: Prisma.SortOrder
   state?: Prisma.SortOrder
   routeOwner?: Prisma.SortOrder
@@ -645,6 +672,7 @@ export type GrowthAgentChannelGrantMaxOrderByAggregateInput = {
   intentId?: Prisma.SortOrder
   actorId?: Prisma.SortOrder
   permissionRevision?: Prisma.SortOrder
+  assistantTarget?: Prisma.SortOrder
   expiresAt?: Prisma.SortOrder
   state?: Prisma.SortOrder
   routeOwner?: Prisma.SortOrder
@@ -667,6 +695,7 @@ export type GrowthAgentChannelGrantMinOrderByAggregateInput = {
   intentId?: Prisma.SortOrder
   actorId?: Prisma.SortOrder
   permissionRevision?: Prisma.SortOrder
+  assistantTarget?: Prisma.SortOrder
   expiresAt?: Prisma.SortOrder
   state?: Prisma.SortOrder
   routeOwner?: Prisma.SortOrder
@@ -766,6 +795,20 @@ export type GrowthAgentChannelGrantUncheckedUpdateManyWithoutConnectionNestedInp
   deleteMany?: Prisma.GrowthAgentChannelGrantScalarWhereInput | Prisma.GrowthAgentChannelGrantScalarWhereInput[]
 }
 
+export type GrowthAgentChannelGrantCreateNestedOneWithoutConversationsInput = {
+  create?: Prisma.XOR<Prisma.GrowthAgentChannelGrantCreateWithoutConversationsInput, Prisma.GrowthAgentChannelGrantUncheckedCreateWithoutConversationsInput>
+  connectOrCreate?: Prisma.GrowthAgentChannelGrantCreateOrConnectWithoutConversationsInput
+  connect?: Prisma.GrowthAgentChannelGrantWhereUniqueInput
+}
+
+export type GrowthAgentChannelGrantUpdateOneRequiredWithoutConversationsNestedInput = {
+  create?: Prisma.XOR<Prisma.GrowthAgentChannelGrantCreateWithoutConversationsInput, Prisma.GrowthAgentChannelGrantUncheckedCreateWithoutConversationsInput>
+  connectOrCreate?: Prisma.GrowthAgentChannelGrantCreateOrConnectWithoutConversationsInput
+  upsert?: Prisma.GrowthAgentChannelGrantUpsertWithoutConversationsInput
+  connect?: Prisma.GrowthAgentChannelGrantWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.GrowthAgentChannelGrantUpdateToOneWithWhereWithoutConversationsInput, Prisma.GrowthAgentChannelGrantUpdateWithoutConversationsInput>, Prisma.GrowthAgentChannelGrantUncheckedUpdateWithoutConversationsInput>
+}
+
 export type GrowthAgentChannelGrantCreateNestedOneWithoutSendsInput = {
   create?: Prisma.XOR<Prisma.GrowthAgentChannelGrantCreateWithoutSendsInput, Prisma.GrowthAgentChannelGrantUncheckedCreateWithoutSendsInput>
   connectOrCreate?: Prisma.GrowthAgentChannelGrantCreateOrConnectWithoutSendsInput
@@ -846,6 +889,7 @@ export type GrowthAgentChannelGrantCreateWithoutOrgInput = {
   intentId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -855,6 +899,7 @@ export type GrowthAgentChannelGrantCreateWithoutOrgInput = {
   updatedAt?: Date | string
   revokedAt?: Date | string | null
   connection: Prisma.ExternalConnectionCreateNestedOneWithoutAgentChannelGrantsInput
+  conversations?: Prisma.GrowthAgentChannelConversationCreateNestedManyWithoutGrantInput
   actor: Prisma.UserCreateNestedOneWithoutCreatedAgentChannelGrantsInput
   sends?: Prisma.GrowthAgentChannelSendCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventCreateNestedManyWithoutGrantInput
@@ -872,6 +917,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutOrgInput = {
   actorId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -880,6 +926,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutOrgInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   revokedAt?: Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedCreateNestedManyWithoutGrantInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventUncheckedCreateNestedManyWithoutGrantInput
 }
@@ -926,6 +973,7 @@ export type GrowthAgentChannelGrantScalarWhereInput = {
   actorId?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
   capabilities?: Prisma.JsonFilter<"GrowthAgentChannelGrant">
   permissionRevision?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
+  assistantTarget?: Prisma.BoolFilter<"GrowthAgentChannelGrant"> | boolean
   expiresAt?: Prisma.DateTimeNullableFilter<"GrowthAgentChannelGrant"> | Date | string | null
   state?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
   routeOwner?: Prisma.StringFilter<"GrowthAgentChannelGrant"> | string
@@ -946,6 +994,7 @@ export type GrowthAgentChannelGrantCreateWithoutConnectionInput = {
   intentId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -955,6 +1004,7 @@ export type GrowthAgentChannelGrantCreateWithoutConnectionInput = {
   updatedAt?: Date | string
   revokedAt?: Date | string | null
   org: Prisma.OrganizationCreateNestedOneWithoutAgentChannelGrantsInput
+  conversations?: Prisma.GrowthAgentChannelConversationCreateNestedManyWithoutGrantInput
   actor: Prisma.UserCreateNestedOneWithoutCreatedAgentChannelGrantsInput
   sends?: Prisma.GrowthAgentChannelSendCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventCreateNestedManyWithoutGrantInput
@@ -972,6 +1022,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutConnectionInput = {
   actorId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -980,6 +1031,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutConnectionInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   revokedAt?: Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedCreateNestedManyWithoutGrantInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventUncheckedCreateNestedManyWithoutGrantInput
 }
@@ -1010,7 +1062,7 @@ export type GrowthAgentChannelGrantUpdateManyWithWhereWithoutConnectionInput = {
   data: Prisma.XOR<Prisma.GrowthAgentChannelGrantUpdateManyMutationInput, Prisma.GrowthAgentChannelGrantUncheckedUpdateManyWithoutConnectionInput>
 }
 
-export type GrowthAgentChannelGrantCreateWithoutSendsInput = {
+export type GrowthAgentChannelGrantCreateWithoutConversationsInput = {
   id: string
   provider: string
   providerAssetId: string
@@ -1020,6 +1072,7 @@ export type GrowthAgentChannelGrantCreateWithoutSendsInput = {
   intentId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1030,6 +1083,127 @@ export type GrowthAgentChannelGrantCreateWithoutSendsInput = {
   revokedAt?: Date | string | null
   org: Prisma.OrganizationCreateNestedOneWithoutAgentChannelGrantsInput
   connection: Prisma.ExternalConnectionCreateNestedOneWithoutAgentChannelGrantsInput
+  actor: Prisma.UserCreateNestedOneWithoutCreatedAgentChannelGrantsInput
+  sends?: Prisma.GrowthAgentChannelSendCreateNestedManyWithoutGrantInput
+  events?: Prisma.GrowthAgentChannelEventCreateNestedManyWithoutGrantInput
+}
+
+export type GrowthAgentChannelGrantUncheckedCreateWithoutConversationsInput = {
+  id: string
+  orgId: string
+  connectionId: string
+  provider: string
+  providerAssetId: string
+  agentsWorkspaceId: string
+  agentsAgentId: string
+  agentsConnectionId: string
+  intentId: string
+  actorId: string
+  capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
+  permissionRevision: string
+  assistantTarget?: boolean
+  expiresAt?: Date | string | null
+  state: string
+  routeOwner: string
+  requestId: string
+  requestDigest: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  revokedAt?: Date | string | null
+  sends?: Prisma.GrowthAgentChannelSendUncheckedCreateNestedManyWithoutGrantInput
+  events?: Prisma.GrowthAgentChannelEventUncheckedCreateNestedManyWithoutGrantInput
+}
+
+export type GrowthAgentChannelGrantCreateOrConnectWithoutConversationsInput = {
+  where: Prisma.GrowthAgentChannelGrantWhereUniqueInput
+  create: Prisma.XOR<Prisma.GrowthAgentChannelGrantCreateWithoutConversationsInput, Prisma.GrowthAgentChannelGrantUncheckedCreateWithoutConversationsInput>
+}
+
+export type GrowthAgentChannelGrantUpsertWithoutConversationsInput = {
+  update: Prisma.XOR<Prisma.GrowthAgentChannelGrantUpdateWithoutConversationsInput, Prisma.GrowthAgentChannelGrantUncheckedUpdateWithoutConversationsInput>
+  create: Prisma.XOR<Prisma.GrowthAgentChannelGrantCreateWithoutConversationsInput, Prisma.GrowthAgentChannelGrantUncheckedCreateWithoutConversationsInput>
+  where?: Prisma.GrowthAgentChannelGrantWhereInput
+}
+
+export type GrowthAgentChannelGrantUpdateToOneWithWhereWithoutConversationsInput = {
+  where?: Prisma.GrowthAgentChannelGrantWhereInput
+  data: Prisma.XOR<Prisma.GrowthAgentChannelGrantUpdateWithoutConversationsInput, Prisma.GrowthAgentChannelGrantUncheckedUpdateWithoutConversationsInput>
+}
+
+export type GrowthAgentChannelGrantUpdateWithoutConversationsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  provider?: Prisma.StringFieldUpdateOperationsInput | string
+  providerAssetId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentsWorkspaceId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentsAgentId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentsConnectionId?: Prisma.StringFieldUpdateOperationsInput | string
+  intentId?: Prisma.StringFieldUpdateOperationsInput | string
+  capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
+  permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  state?: Prisma.StringFieldUpdateOperationsInput | string
+  routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
+  requestId?: Prisma.StringFieldUpdateOperationsInput | string
+  requestDigest?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  org?: Prisma.OrganizationUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
+  connection?: Prisma.ExternalConnectionUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
+  actor?: Prisma.UserUpdateOneRequiredWithoutCreatedAgentChannelGrantsNestedInput
+  sends?: Prisma.GrowthAgentChannelSendUpdateManyWithoutGrantNestedInput
+  events?: Prisma.GrowthAgentChannelEventUpdateManyWithoutGrantNestedInput
+}
+
+export type GrowthAgentChannelGrantUncheckedUpdateWithoutConversationsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  orgId?: Prisma.StringFieldUpdateOperationsInput | string
+  connectionId?: Prisma.StringFieldUpdateOperationsInput | string
+  provider?: Prisma.StringFieldUpdateOperationsInput | string
+  providerAssetId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentsWorkspaceId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentsAgentId?: Prisma.StringFieldUpdateOperationsInput | string
+  agentsConnectionId?: Prisma.StringFieldUpdateOperationsInput | string
+  intentId?: Prisma.StringFieldUpdateOperationsInput | string
+  actorId?: Prisma.StringFieldUpdateOperationsInput | string
+  capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
+  permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  state?: Prisma.StringFieldUpdateOperationsInput | string
+  routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
+  requestId?: Prisma.StringFieldUpdateOperationsInput | string
+  requestDigest?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sends?: Prisma.GrowthAgentChannelSendUncheckedUpdateManyWithoutGrantNestedInput
+  events?: Prisma.GrowthAgentChannelEventUncheckedUpdateManyWithoutGrantNestedInput
+}
+
+export type GrowthAgentChannelGrantCreateWithoutSendsInput = {
+  id: string
+  provider: string
+  providerAssetId: string
+  agentsWorkspaceId: string
+  agentsAgentId: string
+  agentsConnectionId: string
+  intentId: string
+  capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
+  permissionRevision: string
+  assistantTarget?: boolean
+  expiresAt?: Date | string | null
+  state: string
+  routeOwner: string
+  requestId: string
+  requestDigest: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  revokedAt?: Date | string | null
+  org: Prisma.OrganizationCreateNestedOneWithoutAgentChannelGrantsInput
+  connection: Prisma.ExternalConnectionCreateNestedOneWithoutAgentChannelGrantsInput
+  conversations?: Prisma.GrowthAgentChannelConversationCreateNestedManyWithoutGrantInput
   actor: Prisma.UserCreateNestedOneWithoutCreatedAgentChannelGrantsInput
   events?: Prisma.GrowthAgentChannelEventCreateNestedManyWithoutGrantInput
 }
@@ -1047,6 +1221,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutSendsInput = {
   actorId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1055,6 +1230,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutSendsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   revokedAt?: Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventUncheckedCreateNestedManyWithoutGrantInput
 }
 
@@ -1084,6 +1260,7 @@ export type GrowthAgentChannelGrantUpdateWithoutSendsInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1094,6 +1271,7 @@ export type GrowthAgentChannelGrantUpdateWithoutSendsInput = {
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   org?: Prisma.OrganizationUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
   connection?: Prisma.ExternalConnectionUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
+  conversations?: Prisma.GrowthAgentChannelConversationUpdateManyWithoutGrantNestedInput
   actor?: Prisma.UserUpdateOneRequiredWithoutCreatedAgentChannelGrantsNestedInput
   events?: Prisma.GrowthAgentChannelEventUpdateManyWithoutGrantNestedInput
 }
@@ -1111,6 +1289,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutSendsInput = {
   actorId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1119,6 +1298,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutSendsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUncheckedUpdateManyWithoutGrantNestedInput
 }
 
@@ -1132,6 +1312,7 @@ export type GrowthAgentChannelGrantCreateWithoutEventsInput = {
   intentId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1142,6 +1323,7 @@ export type GrowthAgentChannelGrantCreateWithoutEventsInput = {
   revokedAt?: Date | string | null
   org: Prisma.OrganizationCreateNestedOneWithoutAgentChannelGrantsInput
   connection: Prisma.ExternalConnectionCreateNestedOneWithoutAgentChannelGrantsInput
+  conversations?: Prisma.GrowthAgentChannelConversationCreateNestedManyWithoutGrantInput
   actor: Prisma.UserCreateNestedOneWithoutCreatedAgentChannelGrantsInput
   sends?: Prisma.GrowthAgentChannelSendCreateNestedManyWithoutGrantInput
 }
@@ -1159,6 +1341,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutEventsInput = {
   actorId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1167,6 +1350,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutEventsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   revokedAt?: Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedCreateNestedManyWithoutGrantInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedCreateNestedManyWithoutGrantInput
 }
 
@@ -1196,6 +1380,7 @@ export type GrowthAgentChannelGrantUpdateWithoutEventsInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1206,6 +1391,7 @@ export type GrowthAgentChannelGrantUpdateWithoutEventsInput = {
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   org?: Prisma.OrganizationUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
   connection?: Prisma.ExternalConnectionUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
+  conversations?: Prisma.GrowthAgentChannelConversationUpdateManyWithoutGrantNestedInput
   actor?: Prisma.UserUpdateOneRequiredWithoutCreatedAgentChannelGrantsNestedInput
   sends?: Prisma.GrowthAgentChannelSendUpdateManyWithoutGrantNestedInput
 }
@@ -1223,6 +1409,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutEventsInput = {
   actorId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1231,6 +1418,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutEventsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedUpdateManyWithoutGrantNestedInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedUpdateManyWithoutGrantNestedInput
 }
 
@@ -1244,6 +1432,7 @@ export type GrowthAgentChannelGrantCreateWithoutActorInput = {
   intentId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1254,6 +1443,7 @@ export type GrowthAgentChannelGrantCreateWithoutActorInput = {
   revokedAt?: Date | string | null
   org: Prisma.OrganizationCreateNestedOneWithoutAgentChannelGrantsInput
   connection: Prisma.ExternalConnectionCreateNestedOneWithoutAgentChannelGrantsInput
+  conversations?: Prisma.GrowthAgentChannelConversationCreateNestedManyWithoutGrantInput
   sends?: Prisma.GrowthAgentChannelSendCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventCreateNestedManyWithoutGrantInput
 }
@@ -1270,6 +1460,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutActorInput = {
   intentId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1278,6 +1469,7 @@ export type GrowthAgentChannelGrantUncheckedCreateWithoutActorInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   revokedAt?: Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedCreateNestedManyWithoutGrantInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedCreateNestedManyWithoutGrantInput
   events?: Prisma.GrowthAgentChannelEventUncheckedCreateNestedManyWithoutGrantInput
 }
@@ -1320,6 +1512,7 @@ export type GrowthAgentChannelGrantCreateManyOrgInput = {
   actorId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1340,6 +1533,7 @@ export type GrowthAgentChannelGrantUpdateWithoutOrgInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1349,6 +1543,7 @@ export type GrowthAgentChannelGrantUpdateWithoutOrgInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   connection?: Prisma.ExternalConnectionUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
+  conversations?: Prisma.GrowthAgentChannelConversationUpdateManyWithoutGrantNestedInput
   actor?: Prisma.UserUpdateOneRequiredWithoutCreatedAgentChannelGrantsNestedInput
   sends?: Prisma.GrowthAgentChannelSendUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUpdateManyWithoutGrantNestedInput
@@ -1366,6 +1561,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutOrgInput = {
   actorId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1374,6 +1570,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutOrgInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedUpdateManyWithoutGrantNestedInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUncheckedUpdateManyWithoutGrantNestedInput
 }
@@ -1390,6 +1587,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateManyWithoutOrgInput = {
   actorId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1412,6 +1610,7 @@ export type GrowthAgentChannelGrantCreateManyConnectionInput = {
   actorId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1432,6 +1631,7 @@ export type GrowthAgentChannelGrantUpdateWithoutConnectionInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1441,6 +1641,7 @@ export type GrowthAgentChannelGrantUpdateWithoutConnectionInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   org?: Prisma.OrganizationUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
+  conversations?: Prisma.GrowthAgentChannelConversationUpdateManyWithoutGrantNestedInput
   actor?: Prisma.UserUpdateOneRequiredWithoutCreatedAgentChannelGrantsNestedInput
   sends?: Prisma.GrowthAgentChannelSendUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUpdateManyWithoutGrantNestedInput
@@ -1458,6 +1659,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutConnectionInput = {
   actorId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1466,6 +1668,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutConnectionInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedUpdateManyWithoutGrantNestedInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUncheckedUpdateManyWithoutGrantNestedInput
 }
@@ -1482,6 +1685,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateManyWithoutConnectionInput = {
   actorId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1504,6 +1708,7 @@ export type GrowthAgentChannelGrantCreateManyActorInput = {
   intentId: string
   capabilities: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision: string
+  assistantTarget?: boolean
   expiresAt?: Date | string | null
   state: string
   routeOwner: string
@@ -1524,6 +1729,7 @@ export type GrowthAgentChannelGrantUpdateWithoutActorInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1534,6 +1740,7 @@ export type GrowthAgentChannelGrantUpdateWithoutActorInput = {
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   org?: Prisma.OrganizationUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
   connection?: Prisma.ExternalConnectionUpdateOneRequiredWithoutAgentChannelGrantsNestedInput
+  conversations?: Prisma.GrowthAgentChannelConversationUpdateManyWithoutGrantNestedInput
   sends?: Prisma.GrowthAgentChannelSendUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUpdateManyWithoutGrantNestedInput
 }
@@ -1550,6 +1757,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutActorInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1558,6 +1766,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateWithoutActorInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  conversations?: Prisma.GrowthAgentChannelConversationUncheckedUpdateManyWithoutGrantNestedInput
   sends?: Prisma.GrowthAgentChannelSendUncheckedUpdateManyWithoutGrantNestedInput
   events?: Prisma.GrowthAgentChannelEventUncheckedUpdateManyWithoutGrantNestedInput
 }
@@ -1574,6 +1783,7 @@ export type GrowthAgentChannelGrantUncheckedUpdateManyWithoutActorInput = {
   intentId?: Prisma.StringFieldUpdateOperationsInput | string
   capabilities?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   permissionRevision?: Prisma.StringFieldUpdateOperationsInput | string
+  assistantTarget?: Prisma.BoolFieldUpdateOperationsInput | boolean
   expiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   state?: Prisma.StringFieldUpdateOperationsInput | string
   routeOwner?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1590,11 +1800,13 @@ export type GrowthAgentChannelGrantUncheckedUpdateManyWithoutActorInput = {
  */
 
 export type GrowthAgentChannelGrantCountOutputType = {
+  conversations: number
   sends: number
   events: number
 }
 
 export type GrowthAgentChannelGrantCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  conversations?: boolean | GrowthAgentChannelGrantCountOutputTypeCountConversationsArgs
   sends?: boolean | GrowthAgentChannelGrantCountOutputTypeCountSendsArgs
   events?: boolean | GrowthAgentChannelGrantCountOutputTypeCountEventsArgs
 }
@@ -1607,6 +1819,13 @@ export type GrowthAgentChannelGrantCountOutputTypeDefaultArgs<ExtArgs extends ru
    * Select specific fields to fetch from the GrowthAgentChannelGrantCountOutputType
    */
   select?: Prisma.GrowthAgentChannelGrantCountOutputTypeSelect<ExtArgs> | null
+}
+
+/**
+ * GrowthAgentChannelGrantCountOutputType without action
+ */
+export type GrowthAgentChannelGrantCountOutputTypeCountConversationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.GrowthAgentChannelConversationWhereInput
 }
 
 /**
@@ -1637,6 +1856,7 @@ export type GrowthAgentChannelGrantSelect<ExtArgs extends runtime.Types.Extensio
   actorId?: boolean
   capabilities?: boolean
   permissionRevision?: boolean
+  assistantTarget?: boolean
   expiresAt?: boolean
   state?: boolean
   routeOwner?: boolean
@@ -1647,6 +1867,7 @@ export type GrowthAgentChannelGrantSelect<ExtArgs extends runtime.Types.Extensio
   revokedAt?: boolean
   org?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   connection?: boolean | Prisma.ExternalConnectionDefaultArgs<ExtArgs>
+  conversations?: boolean | Prisma.GrowthAgentChannelGrant$conversationsArgs<ExtArgs>
   actor?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   sends?: boolean | Prisma.GrowthAgentChannelGrant$sendsArgs<ExtArgs>
   events?: boolean | Prisma.GrowthAgentChannelGrant$eventsArgs<ExtArgs>
@@ -1666,6 +1887,7 @@ export type GrowthAgentChannelGrantSelectCreateManyAndReturn<ExtArgs extends run
   actorId?: boolean
   capabilities?: boolean
   permissionRevision?: boolean
+  assistantTarget?: boolean
   expiresAt?: boolean
   state?: boolean
   routeOwner?: boolean
@@ -1692,6 +1914,7 @@ export type GrowthAgentChannelGrantSelectUpdateManyAndReturn<ExtArgs extends run
   actorId?: boolean
   capabilities?: boolean
   permissionRevision?: boolean
+  assistantTarget?: boolean
   expiresAt?: boolean
   state?: boolean
   routeOwner?: boolean
@@ -1718,6 +1941,7 @@ export type GrowthAgentChannelGrantSelectScalar = {
   actorId?: boolean
   capabilities?: boolean
   permissionRevision?: boolean
+  assistantTarget?: boolean
   expiresAt?: boolean
   state?: boolean
   routeOwner?: boolean
@@ -1728,10 +1952,11 @@ export type GrowthAgentChannelGrantSelectScalar = {
   revokedAt?: boolean
 }
 
-export type GrowthAgentChannelGrantOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "orgId" | "connectionId" | "provider" | "providerAssetId" | "agentsWorkspaceId" | "agentsAgentId" | "agentsConnectionId" | "intentId" | "actorId" | "capabilities" | "permissionRevision" | "expiresAt" | "state" | "routeOwner" | "requestId" | "requestDigest" | "createdAt" | "updatedAt" | "revokedAt", ExtArgs["result"]["growthAgentChannelGrant"]>
+export type GrowthAgentChannelGrantOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "orgId" | "connectionId" | "provider" | "providerAssetId" | "agentsWorkspaceId" | "agentsAgentId" | "agentsConnectionId" | "intentId" | "actorId" | "capabilities" | "permissionRevision" | "assistantTarget" | "expiresAt" | "state" | "routeOwner" | "requestId" | "requestDigest" | "createdAt" | "updatedAt" | "revokedAt", ExtArgs["result"]["growthAgentChannelGrant"]>
 export type GrowthAgentChannelGrantInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   org?: boolean | Prisma.OrganizationDefaultArgs<ExtArgs>
   connection?: boolean | Prisma.ExternalConnectionDefaultArgs<ExtArgs>
+  conversations?: boolean | Prisma.GrowthAgentChannelGrant$conversationsArgs<ExtArgs>
   actor?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   sends?: boolean | Prisma.GrowthAgentChannelGrant$sendsArgs<ExtArgs>
   events?: boolean | Prisma.GrowthAgentChannelGrant$eventsArgs<ExtArgs>
@@ -1753,6 +1978,7 @@ export type $GrowthAgentChannelGrantPayload<ExtArgs extends runtime.Types.Extens
   objects: {
     org: Prisma.$OrganizationPayload<ExtArgs>
     connection: Prisma.$ExternalConnectionPayload<ExtArgs>
+    conversations: Prisma.$GrowthAgentChannelConversationPayload<ExtArgs>[]
     actor: Prisma.$UserPayload<ExtArgs>
     sends: Prisma.$GrowthAgentChannelSendPayload<ExtArgs>[]
     events: Prisma.$GrowthAgentChannelEventPayload<ExtArgs>[]
@@ -1770,6 +1996,7 @@ export type $GrowthAgentChannelGrantPayload<ExtArgs extends runtime.Types.Extens
     actorId: string
     capabilities: runtime.JsonValue
     permissionRevision: string
+    assistantTarget: boolean
     expiresAt: Date | null
     state: string
     routeOwner: string
@@ -2174,6 +2401,7 @@ export interface Prisma__GrowthAgentChannelGrantClient<T, Null = never, ExtArgs 
   readonly [Symbol.toStringTag]: "PrismaPromise"
   org<T extends Prisma.OrganizationDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.OrganizationDefaultArgs<ExtArgs>>): Prisma.Prisma__OrganizationClient<runtime.Types.Result.GetResult<Prisma.$OrganizationPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   connection<T extends Prisma.ExternalConnectionDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.ExternalConnectionDefaultArgs<ExtArgs>>): Prisma.Prisma__ExternalConnectionClient<runtime.Types.Result.GetResult<Prisma.$ExternalConnectionPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+  conversations<T extends Prisma.GrowthAgentChannelGrant$conversationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.GrowthAgentChannelGrant$conversationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GrowthAgentChannelConversationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   actor<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   sends<T extends Prisma.GrowthAgentChannelGrant$sendsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.GrowthAgentChannelGrant$sendsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GrowthAgentChannelSendPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   events<T extends Prisma.GrowthAgentChannelGrant$eventsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.GrowthAgentChannelGrant$eventsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GrowthAgentChannelEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -2218,6 +2446,7 @@ export interface GrowthAgentChannelGrantFieldRefs {
   readonly actorId: Prisma.FieldRef<"GrowthAgentChannelGrant", 'String'>
   readonly capabilities: Prisma.FieldRef<"GrowthAgentChannelGrant", 'Json'>
   readonly permissionRevision: Prisma.FieldRef<"GrowthAgentChannelGrant", 'String'>
+  readonly assistantTarget: Prisma.FieldRef<"GrowthAgentChannelGrant", 'Boolean'>
   readonly expiresAt: Prisma.FieldRef<"GrowthAgentChannelGrant", 'DateTime'>
   readonly state: Prisma.FieldRef<"GrowthAgentChannelGrant", 'String'>
   readonly routeOwner: Prisma.FieldRef<"GrowthAgentChannelGrant", 'String'>
@@ -2619,6 +2848,30 @@ export type GrowthAgentChannelGrantDeleteManyArgs<ExtArgs extends runtime.Types.
    * Limit how many GrowthAgentChannelGrants to delete.
    */
   limit?: number
+}
+
+/**
+ * GrowthAgentChannelGrant.conversations
+ */
+export type GrowthAgentChannelGrant$conversationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the GrowthAgentChannelConversation
+   */
+  select?: Prisma.GrowthAgentChannelConversationSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the GrowthAgentChannelConversation
+   */
+  omit?: Prisma.GrowthAgentChannelConversationOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.GrowthAgentChannelConversationInclude<ExtArgs> | null
+  where?: Prisma.GrowthAgentChannelConversationWhereInput
+  orderBy?: Prisma.GrowthAgentChannelConversationOrderByWithRelationInput | Prisma.GrowthAgentChannelConversationOrderByWithRelationInput[]
+  cursor?: Prisma.GrowthAgentChannelConversationWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.GrowthAgentChannelConversationScalarFieldEnum | Prisma.GrowthAgentChannelConversationScalarFieldEnum[]
 }
 
 /**

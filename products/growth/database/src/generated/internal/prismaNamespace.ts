@@ -393,6 +393,7 @@ export const ModelName = {
   ExternalConnectionPermission: 'ExternalConnectionPermission',
   ExternalConnectionAuthorizationAttempt: 'ExternalConnectionAuthorizationAttempt',
   GrowthAgentChannelGrant: 'GrowthAgentChannelGrant',
+  GrowthAgentChannelConversation: 'GrowthAgentChannelConversation',
   GrowthAgentChannelLinkIntent: 'GrowthAgentChannelLinkIntent',
   GrowthAgentChannelSend: 'GrowthAgentChannelSend',
   GrowthAgentChannelEvent: 'GrowthAgentChannelEvent',
@@ -482,6 +483,7 @@ export const ModelName = {
   AdminSession: 'AdminSession',
   AdminCommercialAudit: 'AdminCommercialAudit',
   AdminOutreachSendAttempt: 'AdminOutreachSendAttempt',
+  GrowthAgentUsageCursor: 'GrowthAgentUsageCursor',
   GrowthAgentSetup: 'GrowthAgentSetup',
   GrowthAgentSourceHandle: 'GrowthAgentSourceHandle',
   GrowthOAuthClient: 'GrowthOAuthClient',
@@ -507,7 +509,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "organization" | "organizationMember" | "organizationOnboardingProfile" | "organizationInvitation" | "externalConnection" | "externalConnectionCapability" | "externalConnectionPermission" | "externalConnectionAuthorizationAttempt" | "growthAgentChannelGrant" | "growthAgentChannelLinkIntent" | "growthAgentChannelSend" | "growthAgentChannelEvent" | "externalConnectionConsumer" | "emailConnection" | "emailInboxBinding" | "emailOAuthState" | "userProductTour" | "publicApiRequest" | "developerApiKey" | "publicApiWebhookSubscription" | "publicApiWebhookDelivery" | "user" | "pushSubscription" | "account" | "session" | "externalIdentity" | "oidcTransaction" | "oidcLogoutReplay" | "verificationToken" | "adminUser" | "adminSavedReport" | "adminReportExportAuditEvent" | "adminSupportAccessGrant" | "adminSupportAccessAuditEvent" | "adminWebhookReplayCommand" | "adminCustomerReplayApproval" | "adminWebhookReplayAuditEvent" | "businessProfile" | "onboardingConversation" | "quoteRequest" | "productWaitlistEntry" | "earlyAccessInvitation" | "productWaitlistEvent" | "quotation" | "invoice" | "invoiceRun" | "outreachCampaign" | "outreachLead" | "outreachEmailDeliveryLog" | "webServiceLead" | "customer" | "customerIdentity" | "bookingService" | "booking" | "conversation" | "communicationCall" | "communicationCallLeg" | "message" | "messageAttachment" | "messageReference" | "messageReaction" | "messageEvent" | "notificationEvent" | "notification" | "notificationPreference" | "notificationDeliveryLog" | "whatsappConnection" | "whatsappCallSession" | "whatsappCallEvent" | "socialChannelConnection" | "socialDataDeletionRequest" | "socialWebhookEvent" | "socialOAuthAuthorization" | "socialPost" | "socialPostVariant" | "socialPublishJob" | "socialPublishBatch" | "socialPublishBatchItem" | "socialPostInsightObservation" | "socialPostInsightSyncState" | "contentMediaLibraryMutation" | "contentTemplate" | "contentTemplateMedia" | "contentTemplateMutation" | "contentMediaAsset" | "contentMediaRendition" | "socialPostMedia" | "socialPostVariantMedia" | "whatsappContact" | "whatsappContactListMembership" | "whatsappTemplate" | "whatsappCampaign" | "whatsappCampaignRecipient" | "whatsappSendEvent" | "growthAgentReview" | "adminSession" | "adminCommercialAudit" | "adminOutreachSendAttempt" | "growthAgentSetup" | "growthAgentSourceHandle" | "growthOAuthClient" | "growthOAuthRequest" | "growthOAuthCode" | "growthOAuthConnection" | "growthOAuthRefresh" | "growthOperationReview" | "growthMediaTransfer" | "billingUsageOutbox"
+    modelProps: "organization" | "organizationMember" | "organizationOnboardingProfile" | "organizationInvitation" | "externalConnection" | "externalConnectionCapability" | "externalConnectionPermission" | "externalConnectionAuthorizationAttempt" | "growthAgentChannelGrant" | "growthAgentChannelConversation" | "growthAgentChannelLinkIntent" | "growthAgentChannelSend" | "growthAgentChannelEvent" | "externalConnectionConsumer" | "emailConnection" | "emailInboxBinding" | "emailOAuthState" | "userProductTour" | "publicApiRequest" | "developerApiKey" | "publicApiWebhookSubscription" | "publicApiWebhookDelivery" | "user" | "pushSubscription" | "account" | "session" | "externalIdentity" | "oidcTransaction" | "oidcLogoutReplay" | "verificationToken" | "adminUser" | "adminSavedReport" | "adminReportExportAuditEvent" | "adminSupportAccessGrant" | "adminSupportAccessAuditEvent" | "adminWebhookReplayCommand" | "adminCustomerReplayApproval" | "adminWebhookReplayAuditEvent" | "businessProfile" | "onboardingConversation" | "quoteRequest" | "productWaitlistEntry" | "earlyAccessInvitation" | "productWaitlistEvent" | "quotation" | "invoice" | "invoiceRun" | "outreachCampaign" | "outreachLead" | "outreachEmailDeliveryLog" | "webServiceLead" | "customer" | "customerIdentity" | "bookingService" | "booking" | "conversation" | "communicationCall" | "communicationCallLeg" | "message" | "messageAttachment" | "messageReference" | "messageReaction" | "messageEvent" | "notificationEvent" | "notification" | "notificationPreference" | "notificationDeliveryLog" | "whatsappConnection" | "whatsappCallSession" | "whatsappCallEvent" | "socialChannelConnection" | "socialDataDeletionRequest" | "socialWebhookEvent" | "socialOAuthAuthorization" | "socialPost" | "socialPostVariant" | "socialPublishJob" | "socialPublishBatch" | "socialPublishBatchItem" | "socialPostInsightObservation" | "socialPostInsightSyncState" | "contentMediaLibraryMutation" | "contentTemplate" | "contentTemplateMedia" | "contentTemplateMutation" | "contentMediaAsset" | "contentMediaRendition" | "socialPostMedia" | "socialPostVariantMedia" | "whatsappContact" | "whatsappContactListMembership" | "whatsappTemplate" | "whatsappCampaign" | "whatsappCampaignRecipient" | "whatsappSendEvent" | "growthAgentReview" | "adminSession" | "adminCommercialAudit" | "adminOutreachSendAttempt" | "growthAgentUsageCursor" | "growthAgentSetup" | "growthAgentSourceHandle" | "growthOAuthClient" | "growthOAuthRequest" | "growthOAuthCode" | "growthOAuthConnection" | "growthOAuthRefresh" | "growthOperationReview" | "growthMediaTransfer" | "billingUsageOutbox"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1174,6 +1176,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.GrowthAgentChannelGrantCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.GrowthAgentChannelGrantCountAggregateOutputType> | number
+        }
+      }
+    }
+    GrowthAgentChannelConversation: {
+      payload: Prisma.$GrowthAgentChannelConversationPayload<ExtArgs>
+      fields: Prisma.GrowthAgentChannelConversationFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.GrowthAgentChannelConversationFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.GrowthAgentChannelConversationFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>
+        }
+        findFirst: {
+          args: Prisma.GrowthAgentChannelConversationFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.GrowthAgentChannelConversationFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>
+        }
+        findMany: {
+          args: Prisma.GrowthAgentChannelConversationFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>[]
+        }
+        create: {
+          args: Prisma.GrowthAgentChannelConversationCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>
+        }
+        createMany: {
+          args: Prisma.GrowthAgentChannelConversationCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.GrowthAgentChannelConversationCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>[]
+        }
+        delete: {
+          args: Prisma.GrowthAgentChannelConversationDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>
+        }
+        update: {
+          args: Prisma.GrowthAgentChannelConversationUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>
+        }
+        deleteMany: {
+          args: Prisma.GrowthAgentChannelConversationDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.GrowthAgentChannelConversationUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.GrowthAgentChannelConversationUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>[]
+        }
+        upsert: {
+          args: Prisma.GrowthAgentChannelConversationUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentChannelConversationPayload>
+        }
+        aggregate: {
+          args: Prisma.GrowthAgentChannelConversationAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateGrowthAgentChannelConversation>
+        }
+        groupBy: {
+          args: Prisma.GrowthAgentChannelConversationGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GrowthAgentChannelConversationGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.GrowthAgentChannelConversationCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GrowthAgentChannelConversationCountAggregateOutputType> | number
         }
       }
     }
@@ -7763,6 +7839,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    GrowthAgentUsageCursor: {
+      payload: Prisma.$GrowthAgentUsageCursorPayload<ExtArgs>
+      fields: Prisma.GrowthAgentUsageCursorFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.GrowthAgentUsageCursorFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.GrowthAgentUsageCursorFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>
+        }
+        findFirst: {
+          args: Prisma.GrowthAgentUsageCursorFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.GrowthAgentUsageCursorFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>
+        }
+        findMany: {
+          args: Prisma.GrowthAgentUsageCursorFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>[]
+        }
+        create: {
+          args: Prisma.GrowthAgentUsageCursorCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>
+        }
+        createMany: {
+          args: Prisma.GrowthAgentUsageCursorCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.GrowthAgentUsageCursorCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>[]
+        }
+        delete: {
+          args: Prisma.GrowthAgentUsageCursorDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>
+        }
+        update: {
+          args: Prisma.GrowthAgentUsageCursorUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>
+        }
+        deleteMany: {
+          args: Prisma.GrowthAgentUsageCursorDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.GrowthAgentUsageCursorUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.GrowthAgentUsageCursorUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>[]
+        }
+        upsert: {
+          args: Prisma.GrowthAgentUsageCursorUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GrowthAgentUsageCursorPayload>
+        }
+        aggregate: {
+          args: Prisma.GrowthAgentUsageCursorAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateGrowthAgentUsageCursor>
+        }
+        groupBy: {
+          args: Prisma.GrowthAgentUsageCursorGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GrowthAgentUsageCursorGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.GrowthAgentUsageCursorCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GrowthAgentUsageCursorCountAggregateOutputType> | number
+        }
+      }
+    }
     GrowthAgentSetup: {
       payload: Prisma.$GrowthAgentSetupPayload<ExtArgs>
       fields: Prisma.GrowthAgentSetupFieldRefs
@@ -8696,6 +8846,7 @@ export const GrowthAgentChannelGrantScalarFieldEnum = {
   actorId: 'actorId',
   capabilities: 'capabilities',
   permissionRevision: 'permissionRevision',
+  assistantTarget: 'assistantTarget',
   expiresAt: 'expiresAt',
   state: 'state',
   routeOwner: 'routeOwner',
@@ -8707,6 +8858,19 @@ export const GrowthAgentChannelGrantScalarFieldEnum = {
 } as const
 
 export type GrowthAgentChannelGrantScalarFieldEnum = (typeof GrowthAgentChannelGrantScalarFieldEnum)[keyof typeof GrowthAgentChannelGrantScalarFieldEnum]
+
+
+export const GrowthAgentChannelConversationScalarFieldEnum = {
+  id: 'id',
+  orgId: 'orgId',
+  grantId: 'grantId',
+  externalConversationId: 'externalConversationId',
+  conversationId: 'conversationId',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GrowthAgentChannelConversationScalarFieldEnum = (typeof GrowthAgentChannelConversationScalarFieldEnum)[keyof typeof GrowthAgentChannelConversationScalarFieldEnum]
 
 
 export const GrowthAgentChannelLinkIntentScalarFieldEnum = {
@@ -10393,6 +10557,15 @@ export const AdminOutreachSendAttemptScalarFieldEnum = {
 export type AdminOutreachSendAttemptScalarFieldEnum = (typeof AdminOutreachSendAttemptScalarFieldEnum)[keyof typeof AdminOutreachSendAttemptScalarFieldEnum]
 
 
+export const GrowthAgentUsageCursorScalarFieldEnum = {
+  orgId: 'orgId',
+  since: 'since',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GrowthAgentUsageCursorScalarFieldEnum = (typeof GrowthAgentUsageCursorScalarFieldEnum)[keyof typeof GrowthAgentUsageCursorScalarFieldEnum]
+
+
 export const GrowthAgentSetupScalarFieldEnum = {
   orgId: 'orgId',
   requestId: 'requestId',
@@ -11151,6 +11324,7 @@ export type GlobalOmitConfig = {
   externalConnectionPermission?: Prisma.ExternalConnectionPermissionOmit
   externalConnectionAuthorizationAttempt?: Prisma.ExternalConnectionAuthorizationAttemptOmit
   growthAgentChannelGrant?: Prisma.GrowthAgentChannelGrantOmit
+  growthAgentChannelConversation?: Prisma.GrowthAgentChannelConversationOmit
   growthAgentChannelLinkIntent?: Prisma.GrowthAgentChannelLinkIntentOmit
   growthAgentChannelSend?: Prisma.GrowthAgentChannelSendOmit
   growthAgentChannelEvent?: Prisma.GrowthAgentChannelEventOmit
@@ -11240,6 +11414,7 @@ export type GlobalOmitConfig = {
   adminSession?: Prisma.AdminSessionOmit
   adminCommercialAudit?: Prisma.AdminCommercialAuditOmit
   adminOutreachSendAttempt?: Prisma.AdminOutreachSendAttemptOmit
+  growthAgentUsageCursor?: Prisma.GrowthAgentUsageCursorOmit
   growthAgentSetup?: Prisma.GrowthAgentSetupOmit
   growthAgentSourceHandle?: Prisma.GrowthAgentSourceHandleOmit
   growthOAuthClient?: Prisma.GrowthOAuthClientOmit
