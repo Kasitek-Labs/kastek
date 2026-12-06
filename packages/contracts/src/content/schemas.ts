@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   CHANNEL_PLATFORMS,
   ChannelPlatformSchema,
+  ChannelSelectionsSchema,
   getChannelCapabilities,
   type ChannelPlatform,
 } from "./platforms.js";
@@ -85,7 +86,7 @@ export const SocialPostPayloadSchema = z.object({
   linkUrl: z.string().max(2048).nullable().optional(),
   hashtags: z.array(z.string().max(120)).max(50).optional(),
   channels: z.array(ChannelPlatformSchema).max(CHANNEL_PLATFORMS.length).default([]),
-  channelSelections: z.partialRecord(ChannelPlatformSchema, z.string().min(1).max(256)).optional(),
+  channelSelections: ChannelSelectionsSchema.optional(),
   variants: z.array(SocialPostVariantSchema).max(CHANNEL_PLATFORMS.length).default([]),
   platformOptions: SocialPlatformOptionsSchema.optional(),
 });

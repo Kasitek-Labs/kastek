@@ -24,6 +24,7 @@ import {
   listWorkspaceChannels,
   listWorkspaceDeliverables,
   publishWorkspaceDeliverable,
+  repurposeWorkspaceDeliverable,
   rescheduleWorkspaceDeliverable,
   startWorkspaceChannelOAuth,
   updateWorkspaceAsset,
@@ -290,7 +291,7 @@ export function createAgencyContentStudioAdapter(options: {
       reschedule: true,
       mediaLibrary: true,
       templates: false,
-      repurpose: false,
+      repurpose: true,
       publish: options.publishEnabled ?? true,
       multiFormat: true,
       supportedTypes: CONTENT_TYPES,
@@ -444,6 +445,19 @@ export function createAgencyContentStudioAdapter(options: {
       const deliverable = await duplicateWorkspaceDeliverable(id);
       options.onDataChanged?.();
       return deliverableToContentItem(deliverable, workspaceAssetUrl);
+    },
+    repurpose: async (id, targets) => {
+      const deliverables = await repurposeWorkspaceDeliverable({
+        id,
+        targets: targets.map((target) => ({
+          type: target.type,
+          platform: target.platform,
+        })),
+      });
+      options.onDataChanged?.();
+      return deliverables.map((deliverable) =>
+        deliverableToContentItem(deliverable, workspaceAssetUrl),
+      );
     },
     reschedule: async (id, publishAt) => {
       const deliverable = await rescheduleWorkspaceDeliverable({

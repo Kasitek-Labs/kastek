@@ -89,6 +89,95 @@ function jsonRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
+type InsightMetrics =
+  | Array<{ metricKey: string; value: number | null }>
+  | Record<string, number | null>;
+
+function insightMetricTotals(insights: {
+  platforms?: Array<{ metrics?: InsightMetrics }>;
+}): {
+  impressions: number;
+  engagements: number;
+  clicks: number;
+  likes: number;
+  comments: number;
+  shares: number;
+} {
+  const totals: {
+    impressions: number;
+    engagements: number;
+    clicks: number;
+    likes: number;
+    comments: number;
+    shares: number;
+  } = {
+    impressions: 0,
+    engagements: 0,
+    clicks: 0,
+    likes: 0,
+    comments: 0,
+    shares: 0,
+  };
+  for (const platform of insights.platforms ?? []) {
+    const metrics = Array.isArray(platform.metrics)
+      ? platform.metrics
+      : Object.entries(platform.metrics ?? {}).map(([metricKey, value]) => ({
+          metricKey,
+          value,
+        }));
+    for (const metric of metrics) {
+      const value = metric.value;
+      if (value === null || !Number.isFinite(value)) continue;
+      const key = metric.metricKey.toLowerCase();
+      if (key.includes("impression") || key === "views") totals.impressions += value;
+      else if (key.includes("engagement")) totals.engagements += value;
+      else if (key.includes("click")) totals.clicks += value;
+      else if (key.includes("like") || key.includes("reaction")) totals.likes += value;
+      else if (key.includes("comment") || key.includes("reply")) totals.comments += value;
+      else if (key.includes("share") || key.includes("repost")) totals.shares += value;
+    }
+  }
+  return totals;
+}
+
+async function recordChannelsCampaignMetrics(
+  context: TenantContext,
+  campaignId: string | null,
+  insights: { platforms?: Array<{ metrics?: InsightMetrics }> },
+): Promise<void> {
+  if (!campaignId) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const totals = insightMetricTotals(insights);
+  const aggregate = {
+    ...totals,
+    engagements:
+      totals.engagements ||
+      totals.likes + totals.comments + totals.shares + totals.clicks,
+    platforms: insights.platforms?.length ?? 0,
+    lastSyncedAt: new Date().toISOString(),
+  };
+  const existing = (
+    await context.pool.query(
+      `SELECT id,metrics FROM workspace_campaign_metrics
+        WHERE campaign_id=$1 AND source='integration' AND period_start=$2 AND period_end=$2
+        LIMIT 1`,
+      [campaignId, today],
+    )
+  ).rows[0];
+  if (existing) {
+    await context.pool.query(
+      `UPDATE workspace_campaign_metrics SET metrics=$1::jsonb,updated_at=NOW() WHERE id=$2`,
+      [JSON.stringify({ ...jsonRecord(existing.metrics), ...aggregate }), existing.id],
+    );
+    return;
+  }
+  await context.pool.query(
+    `INSERT INTO workspace_campaign_metrics(id,campaign_id,period_start,period_end,source,metrics,created_at,updated_at)
+     VALUES($1,$2,$3,$3,'integration',$4::jsonb,NOW(),NOW())`,
+    [createId(), campaignId, today, JSON.stringify(aggregate)],
+  );
+}
+
 function deliverableTextForPlatform(
   row: Record<string, unknown>,
   platform: ChannelPlatform,
@@ -1286,6 +1375,11 @@ export function registerAgencyChannelRoutes(
             workspaceId,
             request.params.id,
           ],
+        );
+        await recordChannelsCampaignMetrics(
+          context,
+          (current.campaign_id as string | null) ?? null,
+          insights,
         );
         return { results: synced.results, insights };
       } catch (error) {

@@ -13,6 +13,20 @@ export const CHANNEL_PLATFORMS = [
 export const ChannelPlatformSchema = z.enum(CHANNEL_PLATFORMS);
 export type ChannelPlatform = z.infer<typeof ChannelPlatformSchema>;
 
+/**
+ * Per-platform connection selection. Kept as an explicit optional object so the
+ * contract works in both Zod 3 and Zod 4 browsers and servers.
+ */
+export const ChannelSelectionsSchema = z.object({
+  facebook: z.string().min(1).max(256).optional(),
+  instagram: z.string().min(1).max(256).optional(),
+  threads: z.string().min(1).max(256).optional(),
+  tiktok: z.string().min(1).max(256).optional(),
+  bluesky: z.string().min(1).max(256).optional(),
+  linkedin: z.string().min(1).max(256).optional(),
+  x: z.string().min(1).max(256).optional(),
+});
+
 export const CHANNEL_APP_PROVIDERS = [
   "meta",
   "instagram",

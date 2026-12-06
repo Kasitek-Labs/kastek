@@ -174,7 +174,7 @@ export default function WorkspaceContentScreen() {
           publishPanel: {
             id: "agency-publish-panel",
             render: ({ item }) =>
-              channelsData?.configured === false ? null : (
+              item.type === "social_post" && channelsData?.configured === false ? null : (
                 <DeliverablePublishPanel item={item} onUpdated={triggerRefresh} />
               ),
           },
@@ -279,7 +279,6 @@ export default function WorkspaceContentScreen() {
           },
         },
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [campaignFilter, campaigns, channelsData, refreshNonce],
   );
 

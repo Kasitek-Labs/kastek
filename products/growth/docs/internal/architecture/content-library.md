@@ -67,6 +67,14 @@ asset identity, ordering, alt text and crop. Template mutation receipts preserve
 through subsequent edits. Templates with archived/missing/unready media must be restored or have
 those references explicitly removed/replaced before reuse. Archive does not rewrite older drafts.
 
+## Repurpose
+
+The shared Content Studio's Repurpose dialog creates a new Growth draft from an existing post. A
+target social platform can be selected; the draft copies the selected variant or source caption,
+media order and campaign, receives a fresh post ID and remains unscheduled. `contentGroupId` links
+the variants. Growth only advertises `social_post` in its supported types, so email, blog and ad
+targets stay in Agency.
+
 ## Duplicate and transport parity
 
 `content.posts.duplicate` uses the existing draft service with a fresh draft ID, draft versions and

@@ -68,13 +68,15 @@ The Agency Client Hub runs the client engagement:
 - **Work** is the deliverable board. Each deliverable has content, versions, comments, assets, an assignee and a status.
 - **Assets** holds images and documents for a campaign or deliverable.
 - **Approvals** is the client decision queue. It shows work awaiting a decision. Submitting a deliverable moves it to client review; approving or requesting changes records the decision and notifies the team.
-- **Reports** records campaign metrics by period.
+- **Reports** records campaign metrics by period. Social insights sync into campaign metrics.
+- **Content** supports social posts, ad creatives, emails and blogs. Repurpose creates linked drafts across formats and channels.
+- Approved email, blog and ad content can be exported or pushed through the configured delivery hook. Ad exports stay paused and never activate spend.
 
-The agency console has an overview at `/app` and a client hub at `/clients/:id`. The client hub has its own sidebar and shell; it does not use the agency sidebar or the Client Portal shell. Its Business profile, Campaigns, Work, Approvals, Reports, Team and Portal sections operate in place. A Clients button returns to the clients list. The Agency Client Hub is where agency staff manage everything. The Client Portal is the separate client-facing review surface. The agency overview shows pending approvals, but the approval queue itself is inside the client hub and the Client Portal.
+The agency console has an overview at `/app`, a cross-client content queue at `/app/content`, and a client hub at `/clients/:id`. The client hub has its own sidebar and shell; it does not use the agency sidebar or the Client Portal shell. Its Business profile, Content, Campaigns, Work, Approvals, Reports, Team and Portal sections operate in place. A Clients button returns to the clients list. The Agency Client Hub is where agency staff manage everything. The Client Portal is the separate client-facing review surface. The agency overview shows pending approvals, and `/app/content` shows upcoming scheduled content and approval bottlenecks across clients.
 
 The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting screens remain in the source but are not routed. Customer portal users still use `/client`, which remains separate from the Client Portal. The current agency UI has no customer management screen.
 
-See [engagement workflow](docs/architecture/engagement-workflow.md) for the data model, routes, statuses and permissions. Set `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes. Set `TENANT_ENGAGEMENT_UI_AGENCIES` to a comma-separated agency slug allowlist for a per-agency rollout.
+See [engagement workflow](docs/architecture/engagement-workflow.md) for the data model, routes, statuses and permissions, [content delivery](docs/architecture/content-delivery.md) for repurposing, the agency queue and delivery exports, and [channels](docs/architecture/channels.md) for social connections. Set `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes. Set `TENANT_ENGAGEMENT_UI_AGENCIES` to a comma-separated agency slug allowlist for a per-agency rollout.
 
 ## Verification
 

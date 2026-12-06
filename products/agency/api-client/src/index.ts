@@ -785,6 +785,33 @@ export type AgencyOverview = {
   }>;
 };
 
+export type AgencyContentItem = {
+  id: string;
+  workspaceId: string;
+  clientId: string;
+  clientName: string;
+  clientSlug: string;
+  campaignId: string | null;
+  campaignName: string | null;
+  title: string;
+  type: string;
+  channel: string | null;
+  channelFormat: string | null;
+  status: string;
+  publishAt: string | null;
+  publishedAt: string | null;
+  dueAt: string | null;
+  updatedAt: string;
+};
+
+export type AgencyContentOverview = {
+  from: string;
+  to: string;
+  items: AgencyContentItem[];
+  approvals: AgencyContentItem[];
+  scheduled: AgencyContentItem[];
+};
+
 export type AgencyClientSummary = {
   client: {
     id: string;
@@ -1053,6 +1080,9 @@ export function getWorkspaceReportQueryKey(id: string) {
 export function getAgencyOverviewQueryKey() {
   return ["agency", "engagement", "overview"];
 }
+export function getAgencyContentQueryKey() {
+  return ["agency", "engagement", "content"];
+}
 export function getAgencyClientSummaryQueryKey(id: string) {
   return ["agency", "engagement", "client", id];
 }
@@ -1218,6 +1248,21 @@ export async function duplicateWorkspaceDeliverable(id: string): Promise<Engagem
   ).then((payload) => payload.deliverable);
 }
 
+export type RepurposeWorkspaceDeliverableTarget = {
+  type: string;
+  platform?: string;
+};
+
+export async function repurposeWorkspaceDeliverable(input: {
+  id: string;
+  targets: RepurposeWorkspaceDeliverableTarget[];
+}): Promise<EngagementDeliverable[]> {
+  return fetchTenantJson<{ deliverables: EngagementDeliverable[] }>(
+    `/api/workspace/deliverables/${input.id}/repurpose`,
+    { method: "POST", body: JSON.stringify({ targets: input.targets }) },
+  ).then((payload) => payload.deliverables);
+}
+
 export async function submitWorkspaceDeliverable(input: {
   id: string;
   note?: string;
@@ -1324,6 +1369,12 @@ export function useRescheduleWorkspaceDeliverable() {
 export function useDuplicateWorkspaceDeliverable() {
   return useMutation({
     mutationFn: duplicateWorkspaceDeliverable,
+  });
+}
+
+export function useRepurposeWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: repurposeWorkspaceDeliverable,
   });
 }
 
@@ -1468,6 +1519,14 @@ export function useGetAgencyOverview() {
   return useQuery({
     queryKey: getAgencyOverviewQueryKey(),
     queryFn: async () => fetchTenantJson<AgencyOverview>("/api/agency/overview"),
+  });
+}
+
+export function useGetAgencyContent() {
+  return useQuery({
+    queryKey: getAgencyContentQueryKey(),
+    queryFn: async () =>
+      fetchTenantJson<AgencyContentOverview>("/api/agency/content"),
   });
 }
 
@@ -1849,6 +1908,31 @@ export async function publishWorkspaceDeliverable(input: {
   );
 }
 
+export type WorkspaceContentDelivery = {
+  kind: "email" | "blog" | "ad";
+  markdown?: string;
+  html?: string;
+  subject?: string;
+  title?: string;
+  status?: string;
+  spendActivated?: boolean;
+  [key: string]: unknown;
+};
+
+export async function deliverWorkspaceDeliverable(input: {
+  id: string;
+  kind: "email" | "blog" | "ad";
+  deliver?: boolean;
+}): Promise<{ delivery: WorkspaceContentDelivery; delivered: boolean }> {
+  return fetchTenantJson(
+    `/api/workspace/deliverables/${encodeURIComponent(input.id)}/deliver`,
+    {
+      method: "POST",
+      body: JSON.stringify({ kind: input.kind, deliver: input.deliver }),
+    },
+  );
+}
+
 export async function actOnWorkspaceDeliverablePublishJob(input: {
   id: string;
   jobId: string;
@@ -1929,6 +2013,12 @@ export function usePreflightWorkspaceDeliverable() {
 export function usePublishWorkspaceDeliverable() {
   return useMutation({
     mutationFn: publishWorkspaceDeliverable,
+  });
+}
+
+export function useDeliverWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: deliverWorkspaceDeliverable,
   });
 }
 

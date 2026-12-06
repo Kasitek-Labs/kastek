@@ -3,9 +3,11 @@
 import { useState } from "react";
 import {
   useActOnWorkspaceDeliverablePublishJob,
+  useDeliverWorkspaceDeliverable,
   usePreflightWorkspaceDeliverable,
   usePublishWorkspaceDeliverable,
   useSyncWorkspaceDeliverableInsights,
+  type WorkspaceContentDelivery,
   type WorkspaceDeliverableInsights,
   type WorkspaceDeliverablePreflight,
   type WorkspacePublishJob,
@@ -14,6 +16,88 @@ import type { ContentItem } from "@kasitek-labs/contracts/content";
 import { Badge } from "@kasitek-labs/ui/badge";
 import { Button } from "@kasitek-labs/ui/button";
 import { toast } from "@/hooks/use-toast";
+
+const DELIVERY_LABELS = {
+  email: "Send to ESP",
+  blog: "Push to CMS",
+  ad: "Push paused draft",
+} as const;
+
+function downloadDelivery(delivery: WorkspaceContentDelivery) {
+  const isBlog = delivery.kind === "blog";
+  const body =
+    isBlog && typeof delivery.markdown === "string"
+      ? delivery.markdown
+      : JSON.stringify(delivery, null, 2);
+  const blob = new Blob([body], {
+    type: isBlog ? "text/markdown;charset=utf-8" : "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = isBlog ? "blog-post.md" : `${delivery.kind}-delivery.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function ContentDeliveryPanel({ item }: { item: ContentItem }) {
+  const deliveryMutation = useDeliverWorkspaceDeliverable();
+  const kind =
+    item.type === "email" ? "email" : item.type === "blog_post" ? "blog" : "ad";
+
+  async function run(deliver: boolean) {
+    try {
+      const result = await deliveryMutation.mutateAsync({ id: item.id, kind, deliver });
+      downloadDelivery(result.delivery);
+      toast({
+        title: result.delivered
+          ? "Delivery sent"
+          : deliver
+            ? "Delivery hook is not configured; exported instead"
+            : "Export ready",
+      });
+    } catch (reason) {
+      toast({
+        title: "Delivery failed",
+        description: reason instanceof Error ? reason.message : undefined,
+      });
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-foreground">Delivery</span>
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={deliveryMutation.isPending}
+            onClick={() => void run(false)}
+          >
+            Export
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={deliveryMutation.isPending}
+            onClick={() => void run(true)}
+          >
+            {DELIVERY_LABELS[kind]}
+          </Button>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {kind === "blog"
+          ? "Exports Markdown and HTML for a CMS."
+          : kind === "email"
+            ? "Exports ESP-ready email content."
+            : "Exports a paused ad draft. Spend is never activated."}
+      </p>
+    </div>
+  );
+}
 
 export function DeliverablePublishPanel({
   item,
@@ -30,6 +114,9 @@ export function DeliverablePublishPanel({
   const [preflight, setPreflight] = useState<WorkspaceDeliverablePreflight | null>(null);
   const [insightsOverride, setInsightsOverride] = useState<WorkspaceDeliverableInsights | null>(null);
 
+  if (item.type === "email" || item.type === "blog_post" || item.type === "ad_creative") {
+    return <ContentDeliveryPanel item={item} />;
+  }
   if (item.type !== "social_post") return null;
 
   const metadata = (item.metadata ?? {}) as Record<string, unknown>;

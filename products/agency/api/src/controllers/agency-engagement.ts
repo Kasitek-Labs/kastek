@@ -170,6 +170,64 @@ export function registerAgencyEngagementRoutes(
     };
   });
 
+  app.get("/api/agency/content", async (request) => {
+    const session = await requireAgencySession(request, context);
+    requireAgencyRole(session, ["owner", "admin", "member"]);
+    const query = request.query as { from?: string; to?: string; limit?: string };
+    const from = query.from ? new Date(query.from) : new Date();
+    const to = query.to
+      ? new Date(query.to)
+      : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) {
+      throw bad("from and to must be valid dates with from before to");
+    }
+    const limit = Math.min(Math.max(Number(query.limit ?? 100), 1), 200);
+    const rows = (
+      await context.pool.query(
+        `SELECT d.id,d.workspace_id,w.id AS client_id,w.display_name AS client_name,w.slug AS client_slug,
+                d.campaign_id,c.name AS campaign_name,d.title,d.type,d.channel,d.channel_format,
+                d.status,d.publish_at,d.published_at,d.due_at,d.updated_at
+           FROM workspace_deliverables d
+           JOIN agency_businesses b ON b.workspace_id=d.workspace_id
+           JOIN workspaces w ON w.id=d.workspace_id
+           LEFT JOIN workspace_campaigns c ON c.id=d.campaign_id
+          WHERE b.agency_id=$1 AND w.status='active' AND d.status<>'archived'
+            AND (
+              (d.publish_at IS NOT NULL AND d.publish_at >= $2 AND d.publish_at <= $3)
+              OR d.status='client_review'
+            )
+          ORDER BY COALESCE(d.publish_at,d.due_at,d.updated_at) ASC
+          LIMIT $4`,
+        [session.agency_id, from.toISOString(), to.toISOString(), limit],
+      )
+    ).rows;
+    const items = rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      clientId: row.client_id,
+      clientName: row.client_name,
+      clientSlug: row.client_slug,
+      campaignId: row.campaign_id ?? null,
+      campaignName: row.campaign_name ?? null,
+      title: row.title,
+      type: row.type,
+      channel: row.channel ?? null,
+      channelFormat: row.channel_format ?? null,
+      status: row.status,
+      publishAt: row.publish_at ?? null,
+      publishedAt: row.published_at ?? null,
+      dueAt: row.due_at ?? null,
+      updatedAt: row.updated_at,
+    }));
+    return {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      items,
+      approvals: items.filter((item) => item.status === "client_review"),
+      scheduled: items.filter((item) => item.publishAt && item.status !== "client_review"),
+    };
+  });
+
   app.get<{ Params: { id: string } }>(
     "/api/agency/businesses/:id/summary",
     async (request) => {

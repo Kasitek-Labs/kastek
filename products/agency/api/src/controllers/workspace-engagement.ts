@@ -207,6 +207,151 @@ function assetView(row: Row) {
   };
 }
 
+function slugifyContent(value: string): string {
+  const slug = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 180);
+  return slug || "content";
+}
+
+function sourceBody(content: Record<string, unknown>, fallback: string): string {
+  if (typeof content.caption === "string" && content.caption.trim()) return content.caption;
+  if (typeof content.bodyMarkdown === "string" && content.bodyMarkdown.trim()) return content.bodyMarkdown;
+  if (typeof content.primaryText === "string" && content.primaryText.trim()) return content.primaryText;
+  return fallback;
+}
+
+function repurposedPayload(
+  targetType: string,
+  sourceTitle: string,
+  sourceContent: Record<string, unknown>,
+  platform: string | null,
+): Record<string, unknown> {
+  const title = sourceTitle.trim() || "Untitled content";
+  const body = sourceBody(sourceContent, title);
+  if (targetType === "social_post") {
+    return {
+      type: "social_post",
+      caption: body,
+      channels: platform ? [platform] : [],
+      variants: [],
+      platformOptions: {},
+    };
+  }
+  if (targetType === "email") {
+    return {
+      type: "email",
+      subject: title,
+      previewText: body.slice(0, 160),
+      bodyMarkdown: body,
+      ctaLabel: typeof sourceContent.callToAction === "string" ? sourceContent.callToAction : null,
+      ctaUrl: typeof sourceContent.linkUrl === "string" ? sourceContent.linkUrl : null,
+    };
+  }
+  if (targetType === "blog_post") {
+    return {
+      type: "blog_post",
+      headline: title,
+      slug: slugifyContent(title),
+      excerpt: body.slice(0, 280),
+      bodyMarkdown: body,
+    };
+  }
+  if (targetType === "ad_creative") {
+    return {
+      type: "ad_creative",
+      objective: null,
+      format: "single_image",
+      adPlatform: "meta",
+      primaryText: body,
+      headline: title.slice(0, 120),
+      description: body.slice(0, 240),
+      callToAction: typeof sourceContent.callToAction === "string" ? sourceContent.callToAction : null,
+      destinationUrl: typeof sourceContent.linkUrl === "string" ? sourceContent.linkUrl : null,
+    };
+  }
+  return sourceContent;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function markdownToHtml(value: string): string {
+  return value
+    .split(/\n{2,}/)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replaceAll("\n", "<br />")}</p>`)
+    .join("\n");
+}
+
+function contentDeliveryPackage(
+  kind: "email" | "blog" | "ad",
+  deliverable: Row,
+): Record<string, unknown> {
+  const content = (deliverable.content as Record<string, unknown>) ?? {};
+  const title = String(deliverable.title ?? "");
+  const body =
+    typeof content.bodyMarkdown === "string"
+      ? content.bodyMarkdown
+      : typeof content.caption === "string"
+        ? content.caption
+        : typeof content.primaryText === "string"
+          ? content.primaryText
+          : "";
+  if (kind === "email") {
+    return {
+      kind: "email",
+      subject: typeof content.subject === "string" ? content.subject : title,
+      previewText: content.previewText ?? null,
+      markdown: body,
+      html: markdownToHtml(body),
+      ctaLabel: content.ctaLabel ?? null,
+      ctaUrl: content.ctaUrl ?? null,
+      audienceSegment: content.audienceSegment ?? null,
+      sender: {
+        fromName: content.fromName ?? null,
+        replyTo: content.replyTo ?? null,
+      },
+    };
+  }
+  if (kind === "blog") {
+    return {
+      kind: "blog",
+      title: typeof content.headline === "string" ? content.headline : title,
+      slug: content.slug ?? deliverable.channel ?? null,
+      excerpt: content.excerpt ?? null,
+      markdown: body,
+      html: markdownToHtml(body),
+      seo: {
+        title: content.seoTitle ?? null,
+        description: content.seoDescription ?? null,
+        canonicalUrl: content.canonicalUrl ?? null,
+      },
+      tags: Array.isArray(content.tags) ? content.tags : [],
+    };
+  }
+  return {
+    kind: "ad",
+    status: "paused_draft",
+    objective: content.objective ?? null,
+    format: content.format ?? "single_image",
+    adPlatform: content.adPlatform ?? "meta",
+    primaryText: content.primaryText ?? body,
+    headline: content.headline ?? title,
+    description: content.description ?? null,
+    callToAction: content.callToAction ?? null,
+    destinationUrl: content.destinationUrl ?? content.linkUrl ?? null,
+    utmParams: content.utmParams ?? {},
+    spendActivated: false,
+  };
+}
+
 export function deliverableView(row: Row, assets: Array<Record<string, unknown>> = []) {
   return {
     id: row.id,
@@ -1300,6 +1445,164 @@ export function registerWorkspaceEngagementRoutes(
       return reply.code(201).send({
         deliverable: deliverableView(refreshed ?? row, assetsMap.get(id) ?? []),
       });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/workspace/deliverables/:id/repurpose",
+    async (request, reply) => {
+      const { workspaceId, actor } = await requireWorkspaceUser(
+        request,
+        context,
+        WORKSPACE_EDIT_ROLES,
+      );
+      const current = await ensureDeliverable(context, workspaceId, request.params.id);
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const targets = Array.isArray(body.targets) ? body.targets : [];
+      if (!targets.length || targets.length > 8) throw bad("targets must contain 1 to 8 items");
+      const groupId = String(current.content_group_id ?? createId());
+      if (!current.content_group_id) {
+        await context.pool.query(
+          `UPDATE workspace_deliverables
+              SET content_group_id=$1,updated_by_tenant_user_id=$2,updated_at=NOW()
+            WHERE workspace_id=$3 AND id=$4`,
+          [groupId, actor, workspaceId, request.params.id],
+        );
+      }
+      const assets = (await loadDeliverableAssetsMap(context, workspaceId, [request.params.id])).get(request.params.id) ?? [];
+      const createdIds: string[] = [];
+      for (const target of targets) {
+        if (!target || typeof target !== "object" || Array.isArray(target)) {
+          throw bad("each target must be an object");
+        }
+        const targetRecord = target as Record<string, unknown>;
+        const targetType = textValue(targetRecord.type, "target.type", { required: true, max: 40 });
+        if (!DELIVERABLE_TYPES.includes(targetType)) {
+          throw bad(`target.type must be one of ${DELIVERABLE_TYPES.join(", ")}`);
+        }
+        const platform = optionalText(targetRecord.platform, "target.platform", 80)?.toLowerCase() ?? null;
+        const id = createId();
+        const title = `${String(current.title)} (${targetType.replaceAll("_", " ")})`.slice(0, 160);
+        const content = repurposedPayload(
+          targetType,
+          String(current.title),
+          (current.content as Record<string, unknown>) ?? {},
+          platform,
+        );
+        await context.pool.query(
+          `INSERT INTO workspace_deliverables(
+             id,workspace_id,campaign_id,title,type,channel,channel_format,content_group_id,status,
+             assignee_tenant_user_id,due_at,publish_at,timezone,content,metadata,external_url,
+             created_by_tenant_user_id,updated_by_tenant_user_id,created_at,updated_at
+           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'draft',$9,NULL,NULL,$10,$11::jsonb,$12::jsonb,NULL,$13,$13,NOW(),NOW())
+           RETURNING id`,
+          [
+            id,
+            workspaceId,
+            current.campaign_id ?? null,
+            title,
+            targetType,
+            platform ?? (targetType === "social_post" ? current.channel ?? null : null),
+            targetType === "social_post" ? "feed" : null,
+            groupId,
+            current.assignee_tenant_user_id ?? null,
+            current.timezone ?? "UTC",
+            JSON.stringify(content),
+            JSON.stringify({
+              repurposedFrom: request.params.id,
+              repurposedAt: new Date().toISOString(),
+            }),
+            actor,
+          ],
+        );
+        if (assets.length) {
+          await syncDeliverableAssets(
+            context,
+            workspaceId,
+            id,
+            assets.map((item, position) => ({
+              assetId: String(item.id),
+              position,
+              altText: typeof item.altText === "string" ? item.altText : null,
+            })),
+          );
+        }
+        await insertVersion(context, id, content, actor, `Repurposed from ${request.params.id}`);
+        createdIds.push(id);
+      }
+      await audit(context, workspaceId, actor, "deliverable.repurposed", "deliverable", request.params.id, {
+        targetIds: createdIds,
+        groupId,
+      });
+      const rows = createdIds.length
+        ? (
+            await context.pool.query(
+              `SELECT * FROM workspace_deliverables WHERE workspace_id=$1 AND id=ANY($2::text[])`,
+              [workspaceId, createdIds],
+            )
+          ).rows
+        : [];
+      const assetsMap = await loadDeliverableAssetsMap(context, workspaceId, createdIds);
+      return reply.code(201).send({
+        deliverables: rows.map((row) => deliverableView(row, assetsMap.get(String(row.id)) ?? [])),
+      });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/workspace/deliverables/:id/deliver",
+    async (request) => {
+      const { workspaceId, actor } = await requireWorkspaceUser(
+        request,
+        context,
+        WORKSPACE_EDIT_ROLES,
+      );
+      const current = await ensureDeliverable(context, workspaceId, request.params.id);
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const kind = textValue(body.kind, "kind", { required: true, max: 20 });
+      if (!["email", "blog", "ad"].includes(kind)) {
+        throw bad("kind must be email, blog or ad");
+      }
+      const deliveryKind = kind as "email" | "blog" | "ad";
+      const expectedType =
+        deliveryKind === "email"
+          ? "email"
+          : deliveryKind === "blog"
+            ? "blog_post"
+            : "ad_creative";
+      if (String(current.type) !== expectedType) {
+        throw bad(`this deliverable is not a ${expectedType.replaceAll("_", " ")}`);
+      }
+      if (!["approved", "scheduled", "published"].includes(String(current.status))) {
+        throw bad("approve the deliverable before exporting or delivering it");
+      }
+      const delivery = contentDeliveryPackage(deliveryKind, current);
+      const webhook = context.config.env.CONTENT_DELIVERY_WEBHOOK_URL?.trim();
+      let delivered = false;
+      if (body.deliver === true && webhook) {
+        const response = await fetch(webhook, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(context.config.env.CONTENT_DELIVERY_WEBHOOK_SECRET
+              ? { "x-kasitek-delivery-secret": context.config.env.CONTENT_DELIVERY_WEBHOOK_SECRET }
+              : {}),
+          },
+          body: JSON.stringify({
+            workspaceId,
+            deliverableId: request.params.id,
+            delivery,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw bad(`delivery hook failed with ${response.status}`);
+        delivered = true;
+      }
+      await audit(context, workspaceId, actor, "deliverable.delivery_exported", "deliverable", request.params.id, {
+        kind,
+        delivered,
+      });
+      return { delivery, delivered };
     },
   );
 

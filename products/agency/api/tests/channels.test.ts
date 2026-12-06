@@ -15,6 +15,7 @@ import { hashPassword, registerAuthRoutes } from "../src/controllers/auth.js";
 import { registerSessionRoutes } from "../src/controllers/session.js";
 import { registerWorkspaceEngagementRoutes } from "../src/controllers/workspace-engagement.js";
 import { registerAgencyChannelRoutes } from "../src/controllers/agency-channels.js";
+import { registerAgencyEngagementRoutes } from "../src/controllers/agency-engagement.js";
 import { hashAgencyToken, newAgencyToken } from "../src/agency-session.js";
 
 const dbUrl = process.env.TENANT_TEST_DATABASE_URL;
@@ -261,6 +262,7 @@ test(
       registerSessionRoutes,
       registerWorkspaceEngagementRoutes,
       registerAgencyChannelRoutes,
+      registerAgencyEngagementRoutes,
     ]);
 
     try {
@@ -366,13 +368,17 @@ test(
 
       // 3. Create asset & deliverable, verify signed asset URL + preflight + publish + webhook + insights
       await pool.query(
+        `INSERT INTO workspace_campaigns(id,workspace_id,name,status,created_at,updated_at)
+         VALUES('campaign-1','tenant-ch','Launch','active',NOW(),NOW())`,
+      );
+      await pool.query(
         `INSERT INTO workspace_assets(id,workspace_id,kind,filename,display_name,content_type,byte_size,bytes,created_at)
          VALUES('asset-1','tenant-ch','image','hero.png','Hero Image','image/png',4,$1,NOW())`,
         [Buffer.from([1, 2, 3, 4])],
       );
       await pool.query(
-        `INSERT INTO workspace_deliverables(id,workspace_id,title,type,channel,status,content,metadata,created_by_tenant_user_id,updated_by_tenant_user_id,created_at,updated_at)
-         VALUES('deliv-1','tenant-ch','Launch announcement','social_post','x','approved',$1::jsonb,'{}'::jsonb,'staff-ch','staff-ch',NOW(),NOW())`,
+        `INSERT INTO workspace_deliverables(id,workspace_id,campaign_id,title,type,channel,status,content,metadata,created_by_tenant_user_id,updated_by_tenant_user_id,created_at,updated_at)
+         VALUES('deliv-1','tenant-ch','campaign-1','Launch announcement','social_post','x','approved',$1::jsonb,'{}'::jsonb,'staff-ch','staff-ch',NOW(),NOW())`,
         [
           JSON.stringify({
             body: "Hello from Agency ContentStudio!",
@@ -384,6 +390,64 @@ test(
         `INSERT INTO workspace_deliverable_assets(deliverable_id,asset_id,position,alt_text,created_at)
          VALUES('deliv-1','asset-1',0,'Hero alt text',NOW())`,
       );
+
+      const repurpose = await app.inject({
+        method: "POST",
+        url: "/api/workspace/deliverables/deliv-1/repurpose",
+        headers: { host: tenantHost, cookie },
+        payload: { targets: [{ type: "email" }, { type: "blog_post" }] },
+      });
+      assert.equal(repurpose.statusCode, 201, repurpose.body);
+      assert.equal(repurpose.json().deliverables.length, 2);
+      assert.equal(repurpose.json().deliverables[0].content.type, "email");
+      assert.equal(repurpose.json().deliverables[1].content.type, "blog_post");
+      assert.equal(
+        repurpose.json().deliverables[0].contentGroupId,
+        repurpose.json().deliverables[1].contentGroupId,
+      );
+
+      await pool.query(
+        `INSERT INTO workspace_deliverables(id,workspace_id,title,type,status,content,metadata,created_by_tenant_user_id,updated_by_tenant_user_id,created_at,updated_at)
+         VALUES
+           ('deliv-email','tenant-ch','Newsletter','email','approved',$1::jsonb,'{}'::jsonb,'staff-ch','staff-ch',NOW(),NOW()),
+           ('deliv-blog','tenant-ch','Blog','blog_post','approved',$2::jsonb,'{}'::jsonb,'staff-ch','staff-ch',NOW(),NOW()),
+           ('deliv-ad','tenant-ch','Ad','ad_creative','approved',$3::jsonb,'{}'::jsonb,'staff-ch','staff-ch',NOW(),NOW())`,
+        [
+          JSON.stringify({ type: "email", subject: "Hello", bodyMarkdown: "Email body" }),
+          JSON.stringify({ type: "blog_post", headline: "Blog", bodyMarkdown: "Blog body" }),
+          JSON.stringify({ type: "ad_creative", primaryText: "Ad body", headline: "Ad" }),
+        ],
+      );
+      for (const [id, kind, marker] of [
+        ["deliv-email", "email", "<p>Email body</p>"],
+        ["deliv-blog", "blog", "Blog body"],
+        ["deliv-ad", "ad", "paused_draft"],
+      ] as const) {
+        const delivery = await app.inject({
+          method: "POST",
+          url: `/api/workspace/deliverables/${id}/deliver`,
+          headers: { host: tenantHost, cookie },
+          payload: { kind },
+        });
+        assert.equal(delivery.statusCode, 200, delivery.body);
+        const serialized = JSON.stringify(delivery.json().delivery);
+        assert.ok(serialized.includes(marker), serialized);
+      }
+
+      await pool.query(
+        `INSERT INTO workspace_deliverables(id,workspace_id,title,type,status,publish_at,content,metadata,created_by_tenant_user_id,updated_by_tenant_user_id,created_at,updated_at)
+         VALUES
+           ('deliv-approval','tenant-ch','Needs review','social_post','client_review',NOW() + INTERVAL '1 day','{}'::jsonb,'{}'::jsonb,'staff-ch','staff-ch',NOW(),NOW()),
+           ('deliv-scheduled','tenant-ch','Scheduled post','social_post','scheduled',NOW() + INTERVAL '2 days','{}'::jsonb,'{}'::jsonb,'staff-ch','staff-ch',NOW(),NOW())`,
+      );
+      const agencyContent = await app.inject({
+        method: "GET",
+        url: "/api/agency/content",
+        headers: { host: agencyHost, cookie: agencyCookie },
+      });
+      assert.equal(agencyContent.statusCode, 200, agencyContent.body);
+      assert.equal(agencyContent.json().approvals.length, 1);
+      assert.equal(agencyContent.json().scheduled.length, 1);
 
       const preflight = await app.inject({
         method: "POST",
@@ -486,6 +550,12 @@ test(
       });
       assert.equal(synced.statusCode, 200, synced.body);
       assert.equal(synced.json().insights.totalImpressions, 420);
+      const campaignMetrics = await pool.query(
+        `SELECT source,metrics FROM workspace_campaign_metrics WHERE campaign_id='campaign-1'`,
+      );
+      assert.equal(campaignMetrics.rows.length, 1);
+      assert.equal(campaignMetrics.rows[0].source, "integration");
+      assert.equal(campaignMetrics.rows[0].metrics.impressions, 420);
 
       // 6. Disconnect + delete BYOA app
       const disc = await app.inject({

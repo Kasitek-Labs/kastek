@@ -34,6 +34,14 @@ import {
   AlertDialogTitle,
 } from "../alert-dialog.js";
 import { Button } from "../button.js";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../dialog.js";
 import { Input } from "../input.js";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select.js";
 import { cn } from "../utils.js";
@@ -150,6 +158,10 @@ export function ContentStudio({
   const [editingDraft, setEditingDraft] = React.useState<ContentDraft | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<ContentItem | null>(null);
   const [deleteFromPlatforms, setDeleteFromPlatforms] = React.useState(false);
+  const [repurposeTarget, setRepurposeTarget] = React.useState<ContentItem | null>(null);
+  const [repurposeType, setRepurposeType] = React.useState<ContentType>("social_post");
+  const [repurposePlatform, setRepurposePlatform] = React.useState<ChannelPlatform | "same">("same");
+  const [repurposePending, setRepurposePending] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState("");
@@ -388,6 +400,37 @@ export function ContentStudio({
       await refresh();
     } catch (reason) {
       reportError(reason, "Failed to duplicate content.");
+    }
+  }
+
+  function openRepurpose(item: ContentItem) {
+    if (!adapter.repurpose) return;
+    const supported = adapter.capabilities.supportedTypes ?? CONTENT_TYPES;
+    setRepurposeTarget(item);
+    setRepurposeType(supported.includes("social_post") ? "social_post" : supported[0] ?? item.type);
+    setRepurposePlatform(item.channels[0] ?? "same");
+  }
+
+  async function handleRepurpose() {
+    if (!repurposeTarget || !adapter.repurpose) return;
+    setRepurposePending(true);
+    try {
+      const created = await adapter.repurpose(repurposeTarget.id, [
+        {
+          type: repurposeType,
+          platform:
+            repurposeType === "social_post" && repurposePlatform !== "same"
+              ? repurposePlatform
+              : undefined,
+        },
+      ]);
+      setSelectedItem(created[0] ?? null);
+      setRepurposeTarget(null);
+      await refresh();
+    } catch (reason) {
+      reportError(reason, "Failed to repurpose content.");
+    } finally {
+      setRepurposePending(false);
     }
   }
 
@@ -639,15 +682,7 @@ export function ContentStudio({
             onDuplicateItem={adapter.duplicate ? (item) => void handleDuplicate(item) : undefined}
             onDeleteItem={adapter.remove ? (item) => setDeleteTarget(item) : undefined}
             onPublishItem={adapter.publishNow ? (item) => void handlePublishItem(item) : undefined}
-            onRepurposeItem={
-              adapter.repurpose
-                ? (item) =>
-                    void adapter
-                      .repurpose!(item.id, [{ type: item.type === "blog_post" ? "social_post" : "email" }])
-                      .then(() => refresh())
-                      .catch((reason) => reportError(reason, "Repurpose failed."))
-                : undefined
-            }
+            onRepurposeItem={adapter.repurpose ? openRepurpose : undefined}
             resolveMediaUrl={adapter.media?.mediaUrl}
           />
         )
@@ -694,6 +729,71 @@ export function ContentStudio({
           }}
         />
       ) : null}
+
+      <Dialog
+        open={Boolean(repurposeTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRepurposeTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Repurpose content</DialogTitle>
+            <DialogDescription>
+              Create a linked draft from "{repurposeTarget?.title || "Untitled content"}".
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <label className="block space-y-2 text-sm">
+              <span className="font-medium">Format</span>
+              <Select
+                value={repurposeType}
+                onValueChange={(value) => setRepurposeType(value as ContentType)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(adapter.capabilities.supportedTypes ?? CONTENT_TYPES).map((type) => (
+                    <SelectItem key={type} value={type}>
+                      {getContentTypeLabel(type)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            {repurposeType === "social_post" ? (
+              <label className="block space-y-2 text-sm">
+                <span className="font-medium">Channel</span>
+                <Select
+                  value={repurposePlatform}
+                  onValueChange={(value) => setRepurposePlatform(value as ChannelPlatform | "same")}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="same">Keep current channel</SelectItem>
+                    {CHANNEL_PLATFORMS.map((platform) => (
+                      <SelectItem key={platform} value={platform}>
+                        {getChannelLabel(platform)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRepurposeTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="button" loading={repurposePending} onClick={() => void handleRepurpose()}>
+              Create draft
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete confirmation modal (never window.confirm) */}
       <AlertDialog

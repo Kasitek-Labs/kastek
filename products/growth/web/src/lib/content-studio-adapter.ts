@@ -489,7 +489,7 @@ export function createGrowthContentStudioAdapter(
       duplicate: true,
       mediaLibrary: true,
       templates: true,
-      repurpose: false,
+      repurpose: true,
       multiFormat: false,
       supportedTypes: ["social_post"],
     },
@@ -704,6 +704,59 @@ export function createGrowthContentStudioAdapter(
       const post = await getEditablePost(duplicatedId);
       postCache.set(post.id, post);
       return socialPostToContentItem(post);
+    },
+
+    async repurpose(id, targets) {
+      const sourcePost = postCache.get(id) ?? (await getEditablePost(id));
+      const source = socialPostToContentItem(sourcePost);
+      if (source.payload.type !== "social_post") {
+        throw new Error("Only social posts can be repurposed in Growth.");
+      }
+      const groupId = source.contentGroupId || crypto.randomUUID();
+      const created: ContentItem[] = [];
+      for (const target of targets) {
+        if (target.type !== "social_post") continue;
+        const platform = target.platform ?? source.channels[0] ?? "facebook";
+        const variant = source.payload.variants.find((entry) => entry.platform === platform);
+        const caption =
+          variant?.content?.trim() ||
+          source.payload.caption ||
+          source.title ||
+          "Untitled post";
+        const draft: ContentDraft = {
+          id: null,
+          title: `${source.title || caption.slice(0, 80)} (${getPlatformLabel(platform.toUpperCase() as SocialPlatform)})`,
+          type: "social_post",
+          status: "draft",
+          channels: [platform],
+          channelSelections: {},
+          contentGroupId: groupId,
+          campaignId: source.campaignId ?? null,
+          dueAt: null,
+          publishAt: null,
+          timezone: source.timezone ?? null,
+          payload: {
+            type: "social_post",
+            caption,
+            channels: [platform],
+            variants: [],
+            platformOptions: {},
+          },
+          media: source.media.map((item, index) => ({
+            ...item,
+            id: null,
+            sortOrder: index,
+            isCover: index === 0,
+          })),
+          metadata: {
+            ...(source.metadata ?? {}),
+            contentGroupId: groupId,
+            repurposedFrom: source.id,
+          },
+        };
+        created.push(await this.create!(draft));
+      }
+      return created;
     },
 
     async reschedule(id, publishAt) {

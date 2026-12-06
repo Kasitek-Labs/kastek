@@ -20,6 +20,7 @@ const Home = screen("tenant-home"),
   AgencyOnboarding = screen("agency-onboarding"),
   AgencyBusinesses = screen("agency-businesses"),
   AgencyOverview = screen("agency-overview"),
+  AgencyContent = screen("agency-content"),
   AgencyClientLayout = screen("agency-client-layout"),
   AgencyClientOverview = screen("agency-client-overview"),
   AgencyClientTeam = screen("agency-client-team"),
@@ -147,6 +148,7 @@ export function AgencyRoutes() {
         <Route path="/auth/magic" element={<AgencyMagicLink />} />
         <Route path="/onboarding" element={<AgencyOnboarding />} />
         <Route path="/app" element={<AgencyEngagementRoute><AgencyOverview /></AgencyEngagementRoute>} />
+        <Route path="/app/content" element={<AgencyEngagementRoute><AgencyContent /></AgencyEngagementRoute>} />
         <Route path="/app/businesses" element={<Navigate to="/clients" replace />} />
         <Route path="/app/businesses/:id/*" element={<LegacyClientRedirect />} />
         <Route path="/clients" element={<AgencyBusinesses />} />

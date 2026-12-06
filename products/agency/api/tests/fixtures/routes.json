@@ -440,6 +440,18 @@
     {
       "method": "POST",
       "path": "/api/webhooks/channels"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agency/content"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/deliver"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/repurpose"
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChannelAppProviderSchema, ChannelPlatformSchema } from "./platforms.js";
+import { ChannelAppProviderSchema, ChannelPlatformSchema, ChannelSelectionsSchema } from "./platforms.js";
 import {
   ContentMediaAttachmentSchema,
   ContentMediaKindSchema,
@@ -96,7 +96,7 @@ export const ContentDraftSchema = z.object({
   type: ContentTypeSchema,
   status: ContentStatusSchema.default("draft"),
   channels: z.array(ChannelPlatformSchema).default([]),
-  channelSelections: z.partialRecord(ChannelPlatformSchema, z.string().min(1).max(256)).optional(),
+  channelSelections: ChannelSelectionsSchema.optional(),
   contentGroupId: z.string().max(256).nullable().optional(),
   campaignId: z.string().max(256).nullable().optional(),
   dueAt: z.string().nullable().optional(),
