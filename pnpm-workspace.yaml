@@ -17,6 +17,7 @@ packages:
   - packages/server-support
   - services/analytics
   - services/billing
+  - services/channels
   - services/evals
   - services/operations
 
