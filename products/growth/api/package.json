@@ -23,6 +23,7 @@
     "@fastify/cors": "^11.1.0",
     "@fastify/formbody": "^8.0.2",
     "@fastify/multipart": "^9.4.0",
+    "@kasitek-labs/channel-providers": "workspace:*",
     "@kasitek-labs/contracts": "workspace:*",
     "@kasitek-labs/server-support": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
