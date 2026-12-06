@@ -5,6 +5,7 @@ import { Link, NavLink } from "react-router-dom";
 import {
   BarChart3,
   Building2,
+  CalendarDays,
   ClipboardCheck,
   FileText,
   Globe,
@@ -60,6 +61,7 @@ export function ClientHubShell({
   const items: HubItem[] = [
     { to: basePath, label: "Overview", icon: LayoutDashboard, end: true },
     { to: `${basePath}/brief`, label: "Business profile", icon: FileText },
+    { to: `${basePath}/content`, label: "Content", icon: CalendarDays },
     { to: `${basePath}/campaigns`, label: "Campaigns", icon: Megaphone },
     { to: `${basePath}/work`, label: "Work", icon: ListChecks },
     { to: `${basePath}/approvals`, label: "Approvals", icon: ClipboardCheck },

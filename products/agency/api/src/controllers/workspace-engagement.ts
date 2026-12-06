@@ -2,8 +2,8 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { createId } from "@paralleldrive/cuid2";
 import type { TenantContext } from "../context.js";
 import { transaction } from "../db.js";
-import { agencyObjectStore } from "../object-store.js";
-import { bad, forbidden, missing } from "../error.js";
+import { agencyObjectStore, DEFAULT_S3_MEDIA_MAX_BYTES } from "../object-store.js";
+import { bad, forbidden, missing, TenantError } from "../error.js";
 import * as middleware from "../middleware.js";
 import {
   WORKSPACE_READ_ROLES,
@@ -41,7 +41,9 @@ const DELIVERABLE_STATUSES = [
   "client_review",
   "approved",
   "scheduled",
+  "processing",
   "published",
+  "failed",
   "archived",
 ] as const;
 const DELIVERABLE_TYPES: readonly string[] = [
@@ -54,12 +56,14 @@ const DELIVERABLE_TYPES: readonly string[] = [
   "other",
 ];
 const DELIVERABLE_TRANSITIONS: Record<string, string[]> = {
-  draft: ["internal_review", "client_review", "archived"],
-  internal_review: ["draft", "client_review", "archived"],
-  changes_requested: ["draft", "internal_review", "client_review", "archived"],
+  draft: ["internal_review", "client_review", "approved", "scheduled", "archived"],
+  internal_review: ["draft", "client_review", "approved", "scheduled", "archived"],
+  changes_requested: ["draft", "internal_review", "client_review", "approved", "scheduled", "archived"],
   client_review: ["draft", "approved", "changes_requested", "archived"],
-  approved: ["draft", "scheduled", "published", "archived"],
-  scheduled: ["approved", "published", "archived"],
+  approved: ["draft", "scheduled", "processing", "published", "archived"],
+  scheduled: ["draft", "approved", "processing", "published", "failed", "archived"],
+  processing: ["published", "failed"],
+  failed: ["draft", "scheduled", "processing", "archived"],
   published: ["archived"],
   archived: ["draft"],
 };
@@ -184,15 +188,36 @@ function campaignView(row: Row) {
   };
 }
 
-function deliverableView(row: Row) {
+function assetView(row: Row) {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
-    campaignId: row.campaign_id,
+    campaignId: row.campaign_id ?? null,
+    deliverableId: row.deliverable_id ?? null,
+    kind: row.kind,
+    filename: row.filename,
+    displayName: row.display_name ?? null,
+    defaultAltText: row.default_alt_text ?? null,
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    contentType: row.content_type,
+    byteSize: Number(row.byte_size),
+    archivedAt: row.archived_at ?? null,
+    createdAt: row.created_at,
+    url: `/api/tenant/api/workspace/assets/${row.id}/content`,
+  };
+}
+
+function deliverableView(row: Row, assets: Array<Record<string, unknown>> = []) {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    campaignId: row.campaign_id ?? null,
     campaignName: row.campaign_name ?? null,
     title: row.title,
     type: row.type,
     channel: row.channel ?? null,
+    channelFormat: row.channel_format ?? null,
+    contentGroupId: row.content_group_id ?? null,
     status: row.status,
     assignee: row.assignee_tenant_user_id
       ? {
@@ -202,8 +227,13 @@ function deliverableView(row: Row) {
         }
       : null,
     dueAt: row.due_at ?? null,
+    publishAt: row.publish_at ?? null,
+    publishedAt: row.published_at ?? null,
+    timezone: row.timezone ?? "UTC",
     content: row.content ?? {},
+    metadata: row.metadata ?? {},
     externalUrl: row.external_url ?? null,
+    assets,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -326,13 +356,133 @@ async function deliverableRow(
     await context.pool.query(
       `SELECT d.*,c.name AS campaign_name,u.name AS assignee_name,u.email AS assignee_email
        FROM workspace_deliverables d
-       JOIN workspace_campaigns c ON c.id=d.campaign_id
+       LEFT JOIN workspace_campaigns c ON c.id=d.campaign_id
        LEFT JOIN tenant_users u ON u.id=d.assignee_tenant_user_id
        WHERE d.workspace_id=$1 AND d.id=$2
        LIMIT 1`,
       [workspaceId, deliverableId],
     )
   ).rows[0];
+}
+
+async function loadDeliverableAssetsMap(
+  context: TenantContext,
+  workspaceId: string,
+  deliverableIds: string[],
+) {
+  const map = new Map<string, Array<Record<string, unknown>>>();
+  if (!deliverableIds.length) return map;
+  const rows = (
+    await context.pool.query(
+      `SELECT DISTINCT ON (link.deliverable_id, a.id)
+              link.deliverable_id, link.position, link.alt_text,
+              a.id, a.kind, a.filename, a.display_name, a.content_type, a.byte_size, a.default_alt_text
+       FROM (
+         SELECT deliverable_id, asset_id, position, alt_text FROM workspace_deliverable_assets WHERE deliverable_id = ANY($1::text[])
+         UNION ALL
+         SELECT deliverable_id, id AS asset_id, 0 AS position, default_alt_text AS alt_text FROM workspace_assets WHERE deliverable_id = ANY($1::text[])
+       ) link
+       JOIN workspace_assets a ON a.id = link.asset_id
+       WHERE a.workspace_id=$2 AND a.archived_at IS NULL
+       ORDER BY link.deliverable_id, a.id, link.position ASC`,
+      [deliverableIds, workspaceId],
+    )
+  ).rows;
+  for (const asset of rows) {
+    const key = String(asset.deliverable_id);
+    const list = map.get(key) ?? [];
+    list.push({
+      id: asset.id,
+      kind: asset.kind,
+      filename: asset.filename,
+      displayName: asset.display_name ?? null,
+      contentType: asset.content_type,
+      byteSize: Number(asset.byte_size),
+      position: Number(asset.position ?? 0),
+      altText: asset.alt_text ?? asset.default_alt_text ?? null,
+      url: `/api/tenant/api/workspace/assets/${asset.id}/content`,
+    });
+    map.set(key, list);
+  }
+  for (const [key, list] of map.entries()) {
+    list.sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0));
+    map.set(key, list);
+  }
+  return map;
+}
+
+type AssetAttachmentInput = { assetId: string; position: number; altText: string | null };
+
+function parseAssetIdsInput(raw: unknown): AssetAttachmentInput[] | null {
+  if (raw === undefined) return null;
+  if (!Array.isArray(raw)) throw bad("assetIds must be an array");
+  const result: AssetAttachmentInput[] = [];
+  const seen = new Set<string>();
+  for (let idx = 0; idx < raw.length; idx += 1) {
+    const entry = raw[idx];
+    let assetId = "";
+    let altText: string | null = null;
+    if (typeof entry === "string") {
+      assetId = entry.trim();
+    } else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      const obj = entry as Record<string, unknown>;
+      if (typeof obj.assetId === "string") assetId = obj.assetId.trim();
+      if (typeof obj.altText === "string" && obj.altText.trim()) {
+        altText = obj.altText.trim().slice(0, 2000);
+      }
+    } else {
+      throw bad("assetIds entries must be asset ids or { assetId, altText }");
+    }
+    if (!assetId || seen.has(assetId)) continue;
+    seen.add(assetId);
+    result.push({ assetId, position: result.length, altText });
+  }
+  return result.slice(0, 20);
+}
+
+async function syncDeliverableAssets(
+  context: TenantContext,
+  workspaceId: string,
+  deliverableId: string,
+  items: AssetAttachmentInput[],
+) {
+  if (items.length) {
+    const ids = items.map((item) => item.assetId);
+    const validRows = (
+      await context.pool.query<{ id: string }>(
+        `SELECT id FROM workspace_assets WHERE workspace_id=$1 AND id = ANY($2::text[]) AND archived_at IS NULL`,
+        [workspaceId, ids],
+      )
+    ).rows;
+    if (validRows.length !== ids.length) {
+      throw bad("One or more selected assets were not found in this workspace");
+    }
+  }
+  await transaction(context.pool, async (client) => {
+    await client.query(
+      `DELETE FROM workspace_deliverable_assets WHERE deliverable_id=$1`,
+      [deliverableId],
+    );
+    const ids = items.map((item) => item.assetId);
+    if (ids.length) {
+      await client.query(
+        `UPDATE workspace_assets SET deliverable_id=NULL WHERE workspace_id=$1 AND deliverable_id=$2 AND NOT (id = ANY($3::text[]))`,
+        [workspaceId, deliverableId, ids],
+      );
+    } else {
+      await client.query(
+        `UPDATE workspace_assets SET deliverable_id=NULL WHERE workspace_id=$1 AND deliverable_id=$2`,
+        [workspaceId, deliverableId],
+      );
+    }
+    for (const item of items) {
+      await client.query(
+        `INSERT INTO workspace_deliverable_assets(deliverable_id, asset_id, position, alt_text, created_at)
+         VALUES($1,$2,$3,$4,NOW())`,
+        [deliverableId, item.assetId, item.position, item.altText],
+      );
+    }
+  });
 }
 
 async function ensureCampaign(
@@ -544,17 +694,25 @@ export function registerWorkspaceEngagementRoutes(
         request.params.id,
       );
       if (!campaign) throw missing("campaign not found");
-      const deliverables = (
+      const deliverableRows = (
         await context.pool.query(
           `SELECT d.*,c.name AS campaign_name,u.name AS assignee_name,u.email AS assignee_email
            FROM workspace_deliverables d
-           JOIN workspace_campaigns c ON c.id=d.campaign_id
+           LEFT JOIN workspace_campaigns c ON c.id=d.campaign_id
            LEFT JOIN tenant_users u ON u.id=d.assignee_tenant_user_id
            WHERE d.workspace_id=$1 AND d.campaign_id=$2 AND d.status<>'archived'
-           ORDER BY d.due_at NULLS LAST, d.updated_at DESC`,
+           ORDER BY COALESCE(d.publish_at, d.due_at) NULLS LAST, d.updated_at DESC`,
           [session.workspace_id, campaign.id],
         )
-      ).rows.map(deliverableView);
+      ).rows;
+      const assetsMap = await loadDeliverableAssetsMap(
+        context,
+        session.workspace_id,
+        deliverableRows.map((row) => String(row.id)),
+      );
+      const deliverables = deliverableRows.map((row) =>
+        deliverableView(row, assetsMap.get(String(row.id)) ?? []),
+      );
       return { campaign: campaignView(campaign), deliverables };
     },
   );
@@ -662,12 +820,22 @@ export function registerWorkspaceEngagementRoutes(
       campaignId?: string;
       status?: string;
       assigneeId?: string;
+      type?: string;
+      channel?: string;
+      from?: string;
+      to?: string;
+      search?: string;
+      contentGroupId?: string;
     };
     const values: unknown[] = [session.workspace_id];
     let where = "d.workspace_id=$1 AND d.status<>'archived'";
     if (query.campaignId) {
-      values.push(query.campaignId);
-      where += ` AND d.campaign_id=$${values.length}`;
+      if (query.campaignId === "none") {
+        where += " AND d.campaign_id IS NULL";
+      } else {
+        values.push(query.campaignId);
+        where += ` AND d.campaign_id=$${values.length}`;
+      }
     }
     if (query.status) {
       const status = statusValue(query.status, DELIVERABLE_STATUSES, "draft");
@@ -678,18 +846,64 @@ export function registerWorkspaceEngagementRoutes(
       values.push(query.assigneeId);
       where += ` AND d.assignee_tenant_user_id=$${values.length}`;
     }
+    if (query.type) {
+      if (!DELIVERABLE_TYPES.includes(query.type)) {
+        throw bad(`type must be one of ${DELIVERABLE_TYPES.join(", ")}`);
+      }
+      values.push(query.type);
+      where += ` AND d.type=$${values.length}`;
+    }
+    if (query.channel) {
+      const channel = query.channel.trim();
+      if (channel) {
+        values.push(channel.toLowerCase());
+        values.push(JSON.stringify([channel.toLowerCase()]));
+        where += ` AND (LOWER(COALESCE(d.channel, ''))=$${values.length - 1} OR COALESCE(d.content->'channels', '[]'::jsonb) @> $${values.length}::jsonb)`;
+      }
+    }
+    if (query.contentGroupId) {
+      values.push(query.contentGroupId.trim());
+      where += ` AND d.content_group_id=$${values.length}`;
+    }
+    if (query.from) {
+      const fromTs = timestampValue(query.from, "from");
+      if (fromTs) {
+        values.push(fromTs);
+        where += ` AND COALESCE(d.publish_at, d.due_at, d.created_at) >= $${values.length}::timestamptz`;
+      }
+    }
+    if (query.to) {
+      const toTs = timestampValue(query.to, "to");
+      if (toTs) {
+        values.push(toTs);
+        where += ` AND COALESCE(d.publish_at, d.due_at, d.created_at) <= $${values.length}::timestamptz`;
+      }
+    }
+    if (query.search) {
+      const term = `%${query.search.trim()}%`;
+      values.push(term);
+      where += ` AND (d.title ILIKE $${values.length} OR d.content::text ILIKE $${values.length})`;
+    }
+    const rows = (
+      await context.pool.query(
+        `SELECT d.*,c.name AS campaign_name,u.name AS assignee_name,u.email AS assignee_email
+         FROM workspace_deliverables d
+         LEFT JOIN workspace_campaigns c ON c.id=d.campaign_id
+         LEFT JOIN tenant_users u ON u.id=d.assignee_tenant_user_id
+         WHERE ${where}
+         ORDER BY COALESCE(d.publish_at, d.due_at) NULLS LAST, d.updated_at DESC`,
+        values,
+      )
+    ).rows;
+    const assetsMap = await loadDeliverableAssetsMap(
+      context,
+      session.workspace_id,
+      rows.map((row) => String(row.id)),
+    );
     return {
-      deliverables: (
-        await context.pool.query(
-          `SELECT d.*,c.name AS campaign_name,u.name AS assignee_name,u.email AS assignee_email
-           FROM workspace_deliverables d
-           JOIN workspace_campaigns c ON c.id=d.campaign_id
-           LEFT JOIN tenant_users u ON u.id=d.assignee_tenant_user_id
-           WHERE ${where}
-           ORDER BY d.due_at NULLS LAST, d.updated_at DESC`,
-          values,
-        )
-      ).rows.map(deliverableView),
+      deliverables: rows.map((row) =>
+        deliverableView(row, assetsMap.get(String(row.id)) ?? []),
+      ),
     };
   });
 
@@ -700,29 +914,38 @@ export function registerWorkspaceEngagementRoutes(
       WORKSPACE_EDIT_ROLES,
     );
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const campaignId = textValue(body.campaignId, "campaignId", {
-      required: true,
-      max: 64,
-    });
-    await ensureCampaign(context, workspaceId, campaignId);
+    const campaignId = optionalText(body.campaignId, "campaignId", 64);
+    if (campaignId) await ensureCampaign(context, workspaceId, campaignId);
     const title = textValue(body.title, "title", { required: true, max: 160 });
     const type =
       typeof body.type === "string" && DELIVERABLE_TYPES.includes(body.type)
         ? body.type
         : "other";
     const channel = optionalText(body.channel, "channel", 80);
+    const channelFormat = optionalText(body.channelFormat, "channelFormat", 120);
+    const contentGroupId = optionalText(body.contentGroupId, "contentGroupId", 64);
     const assigneeId = optionalText(body.assigneeId, "assigneeId", 64);
     await ensureAssignee(context, workspaceId, assigneeId);
     const dueAt = timestampValue(body.dueAt, "dueAt");
+    const publishAt = timestampValue(body.publishAt, "publishAt");
+    const timezone = optionalText(body.timezone, "timezone", 120) ?? "UTC";
     const content = objectValue(body.content, "content");
+    const metadata = objectValue(body.metadata, "metadata");
     const externalUrl = optionalText(body.externalUrl, "externalUrl", 2000);
+    const initialStatus = statusValue(
+      body.status,
+      ["draft", "internal_review", "client_review", "approved", "scheduled"],
+      publishAt ? "scheduled" : "draft",
+    );
+    const assetInputs = parseAssetIdsInput(body.assetIds);
     const id = createId();
     const row = (
       await context.pool.query(
         `INSERT INTO workspace_deliverables(
-           id,workspace_id,campaign_id,title,type,channel,status,assignee_tenant_user_id,due_at,content,external_url,
+           id,workspace_id,campaign_id,title,type,channel,channel_format,content_group_id,status,
+           assignee_tenant_user_id,due_at,publish_at,timezone,content,metadata,external_url,
            created_by_tenant_user_id,updated_by_tenant_user_id,created_at,updated_at
-         ) VALUES($1,$2,$3,$4,$5,$6,'draft',$7,$8,$9::jsonb,$10,$11,$11,NOW(),NOW())
+         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17,$17,NOW(),NOW())
          RETURNING *`,
         [
           id,
@@ -731,21 +954,34 @@ export function registerWorkspaceEngagementRoutes(
           title,
           type,
           channel,
+          channelFormat,
+          contentGroupId,
+          initialStatus,
           assigneeId,
           dueAt,
+          publishAt,
+          timezone,
           JSON.stringify(content),
+          JSON.stringify(metadata),
           externalUrl,
           actor,
         ],
       )
     ).rows[0]!;
+    if (assetInputs) {
+      await syncDeliverableAssets(context, workspaceId, id, assetInputs);
+    }
     await insertVersion(context, id, content, actor, "Created");
     const refreshed = await deliverableRow(context, workspaceId, id);
+    const assetsMap = await loadDeliverableAssetsMap(context, workspaceId, [id]);
     await audit(context, workspaceId, actor, "deliverable.created", "deliverable", id, {
       title,
       campaignId,
+      status: initialStatus,
     });
-    return reply.code(201).send({ deliverable: deliverableView(refreshed ?? row) });
+    return reply.code(201).send({
+      deliverable: deliverableView(refreshed ?? row, assetsMap.get(id) ?? []),
+    });
   });
 
   app.get<{ Params: { id: string } }>(
@@ -756,6 +992,11 @@ export function registerWorkspaceEngagementRoutes(
         context,
         session.workspace_id,
         request.params.id,
+      );
+      const assetsMap = await loadDeliverableAssetsMap(
+        context,
+        session.workspace_id,
+        [request.params.id],
       );
       const versions = (
         await context.pool.query(
@@ -808,7 +1049,7 @@ export function registerWorkspaceEngagementRoutes(
         )
       ).rows;
       return {
-        deliverable: deliverableView(row),
+        deliverable: deliverableView(row, assetsMap.get(request.params.id) ?? []),
         versions,
         comments,
         approvals,
@@ -826,6 +1067,11 @@ export function registerWorkspaceEngagementRoutes(
       );
       const current = await ensureDeliverable(context, workspaceId, request.params.id);
       const body = (request.body ?? {}) as Record<string, unknown>;
+      let campaignId = (current.campaign_id as string | null) ?? null;
+      if (body.campaignId !== undefined) {
+        campaignId = optionalText(body.campaignId, "campaignId", 64);
+        if (campaignId) await ensureCampaign(context, workspaceId, campaignId);
+      }
       const title =
         body.title === undefined
           ? String(current.title)
@@ -840,6 +1086,14 @@ export function registerWorkspaceEngagementRoutes(
         body.channel === undefined
           ? current.channel
           : optionalText(body.channel, "channel", 80);
+      const channelFormat =
+        body.channelFormat === undefined
+          ? current.channel_format
+          : optionalText(body.channelFormat, "channelFormat", 120);
+      const contentGroupId =
+        body.contentGroupId === undefined
+          ? current.content_group_id
+          : optionalText(body.contentGroupId, "contentGroupId", 64);
       const assigneeId =
         body.assigneeId === undefined
           ? current.assignee_tenant_user_id
@@ -849,8 +1103,18 @@ export function registerWorkspaceEngagementRoutes(
         body.dueAt === undefined
           ? current.due_at
           : timestampValue(body.dueAt, "dueAt");
+      const publishAt =
+        body.publishAt === undefined
+          ? current.publish_at
+          : timestampValue(body.publishAt, "publishAt");
+      const timezone =
+        body.timezone === undefined
+          ? (current.timezone ?? "UTC")
+          : optionalText(body.timezone, "timezone", 120) ?? "UTC";
       const content =
         body.content === undefined ? current.content : objectValue(body.content, "content");
+      const metadata =
+        body.metadata === undefined ? (current.metadata ?? {}) : objectValue(body.metadata, "metadata");
       const externalUrl =
         body.externalUrl === undefined
           ? current.external_url
@@ -864,22 +1128,31 @@ export function registerWorkspaceEngagementRoutes(
         if (!allowed.includes(String(requestedStatus)))
           throw bad(`cannot move a deliverable from ${current.status} to ${requestedStatus}`);
       }
+      const assetInputs = parseAssetIdsInput(body.assetIds);
       const contentChanged =
         JSON.stringify(content ?? {}) !== JSON.stringify(current.content ?? {});
       const row = (
         await context.pool.query(
           `UPDATE workspace_deliverables
-           SET title=$1,type=$2,channel=$3,status=$4,assignee_tenant_user_id=$5,due_at=$6,content=$7::jsonb,external_url=$8,updated_by_tenant_user_id=$9,updated_at=NOW()
-           WHERE workspace_id=$10 AND id=$11
+           SET campaign_id=$1,title=$2,type=$3,channel=$4,channel_format=$5,content_group_id=$6,
+               status=$7,assignee_tenant_user_id=$8,due_at=$9,publish_at=$10,timezone=$11,
+               content=$12::jsonb,metadata=$13::jsonb,external_url=$14,updated_by_tenant_user_id=$15,updated_at=NOW()
+           WHERE workspace_id=$16 AND id=$17
            RETURNING *`,
           [
+            campaignId,
             title,
             type,
             channel,
+            channelFormat,
+            contentGroupId,
             requestedStatus,
             assigneeId,
             dueAt,
+            publishAt,
+            timezone,
             JSON.stringify(content ?? {}),
+            JSON.stringify(metadata ?? {}),
             externalUrl,
             actor,
             workspaceId,
@@ -887,13 +1160,146 @@ export function registerWorkspaceEngagementRoutes(
           ],
         )
       ).rows[0]!;
+      if (assetInputs) {
+        await syncDeliverableAssets(context, workspaceId, request.params.id, assetInputs);
+      }
       if (contentChanged)
         await insertVersion(context, request.params.id, content as Record<string, unknown>, actor, "Updated");
       await audit(context, workspaceId, actor, "deliverable.updated", "deliverable", request.params.id, {
         status: requestedStatus,
       });
       const refreshed = await deliverableRow(context, workspaceId, request.params.id);
-      return { deliverable: deliverableView(refreshed ?? row) };
+      const assetsMap = await loadDeliverableAssetsMap(context, workspaceId, [request.params.id]);
+      return {
+        deliverable: deliverableView(refreshed ?? row, assetsMap.get(request.params.id) ?? []),
+      };
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/api/workspace/deliverables/:id",
+    async (request) => {
+      const { workspaceId, actor } = await requireWorkspaceUser(
+        request,
+        context,
+        WORKSPACE_EDIT_ROLES,
+      );
+      await ensureDeliverable(context, workspaceId, request.params.id);
+      await context.pool.query(
+        `UPDATE workspace_deliverables SET status='archived',updated_by_tenant_user_id=$1,updated_at=NOW()
+         WHERE workspace_id=$2 AND id=$3`,
+        [actor, workspaceId, request.params.id],
+      );
+      await audit(context, workspaceId, actor, "deliverable.archived", "deliverable", request.params.id);
+      return { archived: true };
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/workspace/deliverables/:id/reschedule",
+    async (request) => {
+      const { workspaceId, actor } = await requireWorkspaceUser(
+        request,
+        context,
+        WORKSPACE_EDIT_ROLES,
+      );
+      const current = await ensureDeliverable(context, workspaceId, request.params.id);
+      if (["published", "processing", "archived"].includes(String(current.status))) {
+        throw bad(`cannot reschedule a deliverable that is ${current.status}`);
+      }
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const publishAt = timestampValue(body.publishAt, "publishAt");
+      const timezone =
+        body.timezone === undefined
+          ? (current.timezone ?? "UTC")
+          : optionalText(body.timezone, "timezone", 120) ?? "UTC";
+      const nextStatus = publishAt
+        ? ["draft", "approved", "failed"].includes(String(current.status))
+          ? "scheduled"
+          : String(current.status)
+        : current.status === "scheduled"
+          ? "draft"
+          : String(current.status);
+      const row = (
+        await context.pool.query(
+          `UPDATE workspace_deliverables
+           SET publish_at=$1,timezone=$2,status=$3,updated_by_tenant_user_id=$4,updated_at=NOW()
+           WHERE workspace_id=$5 AND id=$6
+           RETURNING *`,
+          [publishAt, timezone, nextStatus, actor, workspaceId, request.params.id],
+        )
+      ).rows[0]!;
+      await audit(context, workspaceId, actor, "deliverable.rescheduled", "deliverable", request.params.id, {
+        publishAt,
+        status: nextStatus,
+      });
+      const refreshed = await deliverableRow(context, workspaceId, request.params.id);
+      const assetsMap = await loadDeliverableAssetsMap(context, workspaceId, [request.params.id]);
+      return {
+        deliverable: deliverableView(refreshed ?? row, assetsMap.get(request.params.id) ?? []),
+      };
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/api/workspace/deliverables/:id/duplicate",
+    async (request, reply) => {
+      const { workspaceId, actor } = await requireWorkspaceUser(
+        request,
+        context,
+        WORKSPACE_EDIT_ROLES,
+      );
+      const current = await ensureDeliverable(context, workspaceId, request.params.id);
+      const id = createId();
+      const title = `${String(current.title)} (Copy)`.slice(0, 160);
+      const row = (
+        await context.pool.query(
+          `INSERT INTO workspace_deliverables(
+             id,workspace_id,campaign_id,title,type,channel,channel_format,content_group_id,status,
+             assignee_tenant_user_id,due_at,publish_at,timezone,content,metadata,external_url,
+             created_by_tenant_user_id,updated_by_tenant_user_id,created_at,updated_at
+           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'draft',$9,NULL,NULL,$10,$11::jsonb,$12::jsonb,$13,$14,$14,NOW(),NOW())
+           RETURNING *`,
+          [
+            id,
+            workspaceId,
+            current.campaign_id ?? null,
+            title,
+            current.type,
+            current.channel ?? null,
+            current.channel_format ?? null,
+            current.content_group_id ?? null,
+            current.assignee_tenant_user_id ?? null,
+            current.timezone ?? "UTC",
+            JSON.stringify(current.content ?? {}),
+            JSON.stringify(current.metadata ?? {}),
+            current.external_url ?? null,
+            actor,
+          ],
+        )
+      ).rows[0]!;
+      const existingAssets = (await loadDeliverableAssetsMap(context, workspaceId, [request.params.id])).get(request.params.id) ?? [];
+      if (existingAssets.length) {
+        await syncDeliverableAssets(
+          context,
+          workspaceId,
+          id,
+          existingAssets.map((item, position) => ({
+            assetId: String(item.id),
+            position,
+            altText: typeof item.altText === "string" ? item.altText : null,
+          })),
+        );
+      }
+      await insertVersion(context, id, (current.content as Record<string, unknown>) ?? {}, actor, "Duplicated");
+      const refreshed = await deliverableRow(context, workspaceId, id);
+      const assetsMap = await loadDeliverableAssetsMap(context, workspaceId, [id]);
+      await audit(context, workspaceId, actor, "deliverable.duplicated", "deliverable", id, {
+        sourceId: request.params.id,
+      });
+      return reply.code(201).send({
+        deliverable: deliverableView(refreshed ?? row, assetsMap.get(id) ?? []),
+      });
     },
   );
 
@@ -933,7 +1339,8 @@ export function registerWorkspaceEngagementRoutes(
       );
       await audit(context, workspaceId, actor, "deliverable.submitted", "deliverable", request.params.id);
       const refreshed = await deliverableRow(context, workspaceId, request.params.id);
-      return { deliverable: deliverableView(refreshed ?? row) };
+      const assetsMap = await loadDeliverableAssetsMap(context, workspaceId, [request.params.id]);
+      return { deliverable: deliverableView(refreshed ?? row, assetsMap.get(request.params.id) ?? []) };
     },
   );
 
@@ -975,7 +1382,8 @@ export function registerWorkspaceEngagementRoutes(
       );
       await audit(context, workspaceId, actor, "deliverable.approved", "deliverable", request.params.id);
       const refreshed = await deliverableRow(context, workspaceId, request.params.id);
-      return { deliverable: deliverableView(refreshed ?? row) };
+      const assetsMap = await loadDeliverableAssetsMap(context, workspaceId, [request.params.id]);
+      return { deliverable: deliverableView(refreshed ?? row, assetsMap.get(request.params.id) ?? []) };
     },
   );
 
@@ -1018,7 +1426,8 @@ export function registerWorkspaceEngagementRoutes(
       );
       await audit(context, workspaceId, actor, "deliverable.changes_requested", "deliverable", request.params.id, { note });
       const refreshed = await deliverableRow(context, workspaceId, request.params.id);
-      return { deliverable: deliverableView(refreshed ?? row) };
+      const assetsMap = await loadDeliverableAssetsMap(context, workspaceId, [request.params.id]);
+      return { deliverable: deliverableView(refreshed ?? row, assetsMap.get(request.params.id) ?? []) };
     },
   );
 
@@ -1202,36 +1611,45 @@ export function registerWorkspaceEngagementRoutes(
 
   app.get("/api/workspace/assets", async (request) => {
     const session = await access(request, context, WORKSPACE_READ_ROLES);
-    const query = request.query as { campaignId?: string; deliverableId?: string };
+    const query = request.query as {
+      campaignId?: string;
+      deliverableId?: string;
+      search?: string;
+      kind?: string;
+      archived?: string;
+    };
     const values: unknown[] = [session.workspace_id];
     let where = "workspace_id=$1";
+    if (query.archived === "true") {
+      where += " AND archived_at IS NOT NULL";
+    } else if (query.archived !== "all") {
+      where += " AND archived_at IS NULL";
+    }
     if (query.campaignId) {
       values.push(query.campaignId);
       where += ` AND campaign_id=$${values.length}`;
     }
     if (query.deliverableId) {
       values.push(query.deliverableId);
-      where += ` AND deliverable_id=$${values.length}`;
+      where += ` AND (deliverable_id=$${values.length} OR EXISTS (SELECT 1 FROM workspace_deliverable_assets wda WHERE wda.asset_id=workspace_assets.id AND wda.deliverable_id=$${values.length}))`;
+    }
+    if (query.kind) {
+      values.push(query.kind);
+      where += ` AND kind=$${values.length}`;
+    }
+    if (query.search) {
+      const term = `%${query.search.trim()}%`;
+      values.push(term);
+      where += ` AND (filename ILIKE $${values.length} OR COALESCE(display_name, '') ILIKE $${values.length})`;
     }
     return {
       assets: (
         await context.pool.query(
-          `SELECT id,workspace_id,campaign_id,deliverable_id,kind,filename,content_type,byte_size,created_at
+          `SELECT id,workspace_id,campaign_id,deliverable_id,kind,filename,display_name,default_alt_text,tags,content_type,byte_size,archived_at,created_at
            FROM workspace_assets WHERE ${where} ORDER BY created_at DESC`,
           values,
         )
-      ).rows.map((row) => ({
-        id: row.id,
-        workspaceId: row.workspace_id,
-        campaignId: row.campaign_id,
-        deliverableId: row.deliverable_id,
-        kind: row.kind,
-        filename: row.filename,
-        contentType: row.content_type,
-        byteSize: Number(row.byte_size),
-        createdAt: row.created_at,
-        url: `/api/tenant/api/workspace/assets/${row.id}/content`,
-      })),
+      ).rows.map(assetView),
     };
   });
 
@@ -1241,21 +1659,29 @@ export function registerWorkspaceEngagementRoutes(
       context,
       WORKSPACE_EDIT_ROLES,
     );
-    const query = request.query as { campaignId?: string; deliverableId?: string };
+    const query = request.query as {
+      campaignId?: string;
+      deliverableId?: string;
+      displayName?: string;
+      defaultAltText?: string;
+    };
     if (query.campaignId) await ensureCampaign(context, workspaceId, query.campaignId);
     if (query.deliverableId) await ensureDeliverable(context, workspaceId, query.deliverableId);
     if (!request.isMultipart()) throw bad("Choose a file to upload.");
     const upload = await request.file();
     if (!upload) throw bad("Choose a file to upload.");
+    const store = agencyObjectStore(context, DEFAULT_S3_MEDIA_MAX_BYTES);
+    const maxBytes = store ? DEFAULT_S3_MEDIA_MAX_BYTES : 2 * 1024 * 1024;
+    const limitLabel = store ? "25 MB" : "2 MB";
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of upload.file) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += buffer.length;
-      if (size > 2 * 1024 * 1024) throw bad("File must be 2 MB or smaller.");
+      if (size > maxBytes) throw bad(`File must be ${limitLabel} or smaller.`);
       chunks.push(buffer);
     }
-    if (upload.file.truncated) throw bad("File must be 2 MB or smaller.");
+    if (upload.file.truncated) throw bad(`File must be ${limitLabel} or smaller.`);
     const bytes = Buffer.concat(chunks);
     if (!bytes.length) throw bad("Choose a file to upload.");
     const contentType = upload.mimetype || "application/octet-stream";
@@ -1267,11 +1693,13 @@ export function registerWorkspaceEngagementRoutes(
           ? "document"
           : "other";
     const id = createId();
-    const store = agencyObjectStore(context);
+    const filename = String(upload.filename || "file").slice(0, 200);
+    const displayName = optionalText(query.displayName, "displayName", 240) ?? filename;
+    const defaultAltText = optionalText(query.defaultAltText, "defaultAltText", 2000);
     let storageKey: string | null = null;
     let storedBytes: Buffer | null = bytes;
     if (store) {
-      const extension = (String(upload.filename || "").match(/\.[A-Za-z0-9]{1,8}$/)?.[0] ?? "").toLowerCase();
+      const extension = (filename.match(/\.[A-Za-z0-9]{1,8}$/)?.[0] ?? "").toLowerCase();
       storageKey = `agency/workspace/${workspaceId}/${id}${extension}`;
       await store.put(storageKey, bytes, contentType);
       storedBytes = null;
@@ -1279,15 +1707,18 @@ export function registerWorkspaceEngagementRoutes(
     const row = (
       await context.pool.query(
         `INSERT INTO workspace_assets(
-           id,workspace_id,campaign_id,deliverable_id,kind,filename,content_type,byte_size,storage_key,bytes,uploaded_by_tenant_user_id,created_at
-         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW()) RETURNING *`,
+           id,workspace_id,campaign_id,deliverable_id,kind,filename,display_name,default_alt_text,tags,content_type,byte_size,storage_key,bytes,uploaded_by_tenant_user_id,created_at
+         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NOW()) RETURNING *`,
         [
           id,
           workspaceId,
           query.campaignId ?? null,
           query.deliverableId ?? null,
           kind,
-          String(upload.filename || "file").slice(0, 200),
+          filename,
+          displayName,
+          defaultAltText,
+          [],
           contentType,
           bytes.length,
           storageKey,
@@ -1296,30 +1727,150 @@ export function registerWorkspaceEngagementRoutes(
         ],
       )
     ).rows[0]!;
+    if (query.deliverableId) {
+      await context.pool.query(
+        `INSERT INTO workspace_deliverable_assets(deliverable_id, asset_id, position, alt_text, created_at)
+         SELECT $1, $2, COALESCE(MAX(position) + 1, 0), $3, NOW()
+         FROM workspace_deliverable_assets WHERE deliverable_id=$1
+         ON CONFLICT (deliverable_id, asset_id) DO NOTHING`,
+        [query.deliverableId, id, defaultAltText],
+      );
+    }
     await audit(context, workspaceId, actor, "asset.uploaded", "asset", id, {
       filename: row.filename,
       campaignId: row.campaign_id,
       deliverableId: row.deliverable_id,
     });
+    return reply.code(201).send({ asset: assetView(row) });
+  });
+
+  app.post("/api/workspace/assets/presign", async (request, reply) => {
+    const { workspaceId, actor } = await requireWorkspaceUser(
+      request,
+      context,
+      WORKSPACE_EDIT_ROLES,
+    );
+    const store = agencyObjectStore(context, DEFAULT_S3_MEDIA_MAX_BYTES);
+    if (!store) {
+      throw new TenantError(503, "Object storage is not configured");
+    }
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const filename = textValue(body.filename, "filename", { required: true, max: 200 });
+    const contentType = textValue(body.contentType, "contentType", { required: true, max: 128 });
+    const byteSize = typeof body.byteSize === "number" ? body.byteSize : Number(body.byteSize ?? 0);
+    if (!Number.isFinite(byteSize) || byteSize < 0) throw bad("byteSize must be a non-negative number");
+    if (byteSize > DEFAULT_S3_MEDIA_MAX_BYTES) throw bad("File must be 25 MB or smaller.");
+    const campaignId = optionalText(body.campaignId, "campaignId", 64);
+    const deliverableId = optionalText(body.deliverableId, "deliverableId", 64);
+    if (campaignId) await ensureCampaign(context, workspaceId, campaignId);
+    if (deliverableId) await ensureDeliverable(context, workspaceId, deliverableId);
+    const kind = contentType.startsWith("image/")
+      ? "image"
+      : contentType.startsWith("video/")
+        ? "video"
+        : contentType === "application/pdf" || contentType.startsWith("text/")
+          ? "document"
+          : "other";
+    const id = createId();
+    const extension = (filename.match(/\.[A-Za-z0-9]{1,8}$/)?.[0] ?? "").toLowerCase();
+    const storageKey = `agency/workspace/${workspaceId}/${id}${extension}`;
+    const displayName = optionalText(body.displayName, "displayName", 240) ?? filename;
+    const defaultAltText = optionalText(body.defaultAltText, "defaultAltText", 2000);
+    const uploadUrl = store.presignUrl("PUT", storageKey, { expiresSeconds: 900 });
+    const row = (
+      await context.pool.query(
+        `INSERT INTO workspace_assets(
+           id,workspace_id,campaign_id,deliverable_id,kind,filename,display_name,default_alt_text,tags,content_type,byte_size,storage_key,bytes,uploaded_by_tenant_user_id,created_at
+         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,$13,NOW()) RETURNING *`,
+        [
+          id,
+          workspaceId,
+          campaignId,
+          deliverableId,
+          kind,
+          filename,
+          displayName,
+          defaultAltText,
+          [],
+          contentType,
+          Math.trunc(byteSize),
+          storageKey,
+          actor,
+        ],
+      )
+    ).rows[0]!;
+    if (deliverableId) {
+      await context.pool.query(
+        `INSERT INTO workspace_deliverable_assets(deliverable_id, asset_id, position, alt_text, created_at)
+         SELECT $1, $2, COALESCE(MAX(position) + 1, 0), $3, NOW()
+         FROM workspace_deliverable_assets WHERE deliverable_id=$1
+         ON CONFLICT (deliverable_id, asset_id) DO NOTHING`,
+        [deliverableId, id, defaultAltText],
+      );
+    }
+    await audit(context, workspaceId, actor, "asset.presigned", "asset", id, { filename });
     return reply.code(201).send({
-      asset: {
-        id: row.id,
-        workspaceId: row.workspace_id,
-        campaignId: row.campaign_id,
-        deliverableId: row.deliverable_id,
-        kind: row.kind,
-        filename: row.filename,
-        contentType: row.content_type,
-        byteSize: Number(row.byte_size),
-        createdAt: row.created_at,
-        url: `/api/tenant/api/workspace/assets/${row.id}/content`,
-      },
+      uploadUrl,
+      method: "PUT",
+      storageKey,
+      asset: assetView(row),
     });
   });
+
+  app.patch<{ Params: { id: string } }>(
+    "/api/workspace/assets/:id",
+    async (request) => {
+      const { workspaceId, actor } = await requireWorkspaceUser(
+        request,
+        context,
+        WORKSPACE_EDIT_ROLES,
+      );
+      const current = (
+        await context.pool.query(
+          `SELECT * FROM workspace_assets WHERE id=$1 AND workspace_id=$2 LIMIT 1`,
+          [request.params.id, workspaceId],
+        )
+      ).rows[0];
+      if (!current) throw missing("asset not found");
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const displayName =
+        body.displayName === undefined
+          ? current.display_name
+          : optionalText(body.displayName, "displayName", 240);
+      const defaultAltText =
+        body.defaultAltText === undefined
+          ? current.default_alt_text
+          : optionalText(body.defaultAltText, "defaultAltText", 2000);
+      const tags =
+        body.tags === undefined
+          ? (Array.isArray(current.tags) ? current.tags : [])
+          : stringArray(body.tags, "tags");
+      const archivedExpr =
+        body.archived === true
+          ? "NOW()"
+          : body.archived === false
+            ? "NULL"
+            : "archived_at";
+      const row = (
+        await context.pool.query(
+          `UPDATE workspace_assets
+           SET display_name=$1,default_alt_text=$2,tags=$3,archived_at=${archivedExpr}
+           WHERE id=$4 AND workspace_id=$5 RETURNING *`,
+          [displayName, defaultAltText, tags, request.params.id, workspaceId],
+        )
+      ).rows[0]!;
+      await audit(context, workspaceId, actor, "asset.updated", "asset", request.params.id);
+      return { asset: assetView(row) };
+    },
+  );
 
   app.get<{ Params: { id: string } }>(
     "/api/workspace/assets/:id/content",
     async (request, reply) => {
+      const q = request.query as { workspace?: string };
+      if (!request.headers["x-kasitek-tenant-slug"] && typeof q.workspace === "string" && q.workspace.trim()) {
+        request.headers["x-kasitek-tenant-slug"] = q.workspace.trim();
+      }
       const session = await access(request, context, WORKSPACE_READ_ROLES);
       const row = (
         await context.pool.query(
@@ -1330,7 +1881,7 @@ export function registerWorkspaceEngagementRoutes(
       if (!row) throw missing("asset not found");
       let assetBytes = row.bytes as Buffer | null;
       if (!assetBytes && row.storage_key) {
-        const store = agencyObjectStore(context);
+        const store = agencyObjectStore(context, DEFAULT_S3_MEDIA_MAX_BYTES);
         if (!store) throw missing("asset not found");
         assetBytes = await store.get(String(row.storage_key));
       }
@@ -1362,7 +1913,7 @@ export function registerWorkspaceEngagementRoutes(
         [request.params.id, workspaceId],
       );
       if (asset?.storage_key) {
-        const store = agencyObjectStore(context);
+        const store = agencyObjectStore(context, DEFAULT_S3_MEDIA_MAX_BYTES);
         if (store) await store.delete(String(asset.storage_key)).catch(() => {});
       }
       await audit(context, workspaceId, actor, "asset.removed", "asset", request.params.id);

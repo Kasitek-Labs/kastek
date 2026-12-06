@@ -79,7 +79,7 @@ export async function buildApp(context:TenantContext,registrars:RouteRegistrar[]
  app.setNotFoundHandler((_request,reply)=>reply.code(404).send());
  app.addHook('onRequest',async(request,reply)=>{if(request.is404)return reply.code(404).send();});
  await app.register(cookie);
- await app.register(multipart,{limits:{fileSize:2*1024*1024,files:1}});
+ await app.register(multipart,{limits:{fileSize:context.config.s3_endpoint?25*1024*1024:2*1024*1024,files:1}});
  const config=context.config;
  await app.register(cors,{origin:(origin,done)=>done(null,!!origin&&(config.allowed_origins.includes(origin)||
   (environmentAllowsLoopbackOrigins(config.environment)&&isLoopbackOrigin(origin))||

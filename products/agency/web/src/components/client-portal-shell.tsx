@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { ClipboardCheck, LayoutDashboard, LogOut, Menu, UserRound } from "lucide-react";
+import { CalendarDays, ClipboardCheck, LayoutDashboard, LogOut, Menu, UserRound } from "lucide-react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@kasitek-labs/ui/dialog";
 import { InitialsAvatar } from "@/components/engagement-ui";
@@ -47,12 +47,18 @@ function ClientPortalShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const displayName = user?.name?.trim() || user?.email || "Client account";
+  const showContent =
+    engagementEnabled &&
+    hasAnyTenantRole(user?.roles, [...TENANT_ROUTE_ACCESS.content]);
   const showApprovals =
     engagementEnabled &&
     hasAnyTenantRole(user?.roles, [...TENANT_ROUTE_ACCESS.approvals]);
 
   const items: PortalItem[] = [
     { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+    ...(showContent
+      ? [{ to: "/content", label: "Content", icon: CalendarDays } as PortalItem]
+      : []),
     ...(showApprovals
       ? [{ to: "/approvals", label: "Approvals", icon: ClipboardCheck } as PortalItem]
       : []),

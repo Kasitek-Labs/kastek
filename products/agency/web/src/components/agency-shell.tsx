@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   Building2,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Menu,
@@ -63,6 +64,7 @@ function initials(name: string) {
 const workspaceItems = [
   ["/", "Overview", LayoutDashboard, "dashboard"],
   ["/brief", "Business profile", FileText, "brief"],
+  ["/content", "Content", CalendarDays, "content"],
   ["/campaigns", "Campaigns", Megaphone, "campaigns"],
   ["/work", "Work", ListChecks, "work"],
   ["/assets", "Assets", FolderOpen, "work"],
@@ -133,6 +135,7 @@ export function AgencyShell({
     : client
       ? [
           { path: "/client", name: "Overview", icon: LayoutDashboard },
+          { path: "/client/content", name: "Content", icon: CalendarDays },
           { path: "/client/work", name: "Work", icon: ListChecks },
           { path: "/client/reports", name: "Reports", icon: BarChart3 },
           { path: "/client/leads", name: "Leads", icon: Users },
@@ -146,7 +149,7 @@ export function AgencyShell({
       : workspaceItems
           .filter(
             ([, , , key]) =>
-              (engagementEnabled || !["brief", "campaigns", "work", "approvals", "reports"].includes(key)) &&
+              (engagementEnabled || !["brief", "content", "campaigns", "work", "approvals", "reports"].includes(key)) &&
               (key === "billing" || features[key]) &&
               hasAnyTenantRole(user?.roles, [...TENANT_ROUTE_ACCESS[key]]),
           )

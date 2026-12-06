@@ -61,7 +61,7 @@ export class AgencyObjectStore {
     contentType?: string,
   ): Promise<Buffer> {
     if (
-      !/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,511}$/.test(key) ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9/._-]{0,511}$/.test(key) ||
       key.split('/').some((part) => !part || part === '.' || part === '..')
     )
       throw new TenantError(400, 'Invalid image reference');
@@ -136,6 +136,57 @@ export class AgencyObjectStore {
     return this.request('DELETE', key);
   }
 
+  presignUrl(
+    method: 'GET' | 'PUT',
+    key: string,
+    opts?: { expiresSeconds?: number },
+  ): string {
+    if (
+      !/^[a-zA-Z0-9][a-zA-Z0-9/._-]{0,511}$/.test(key) ||
+      key.split('/').some((part) => !part || part === '.' || part === '..')
+    ) {
+      throw new TenantError(400, 'Invalid image reference');
+    }
+    const expiresSeconds = Math.max(60, Math.min(7 * 24 * 3600, opts?.expiresSeconds ?? 900));
+    const date = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const day = date.slice(0, 8);
+    const path = `/${encode(this.config.bucket)}/${key
+      .split('/')
+      .map(encode)
+      .join('/')}`;
+    const scope = `${day}/${this.config.region}/s3/aws4_request`;
+    const queryEntries: Array<[string, string]> = [
+      ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+      ['X-Amz-Credential', `${this.config.accessKeyId}/${scope}`],
+      ['X-Amz-Date', date],
+      ['X-Amz-Expires', String(expiresSeconds)],
+      ['X-Amz-SignedHeaders', 'host'],
+    ];
+    queryEntries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const canonicalQuery = queryEntries
+      .map(([k, v]) => `${encode(k)}=${encode(v)}`)
+      .join('&');
+    const canonicalRequest = [
+      method,
+      path,
+      canonicalQuery,
+      `host:${this.endpoint.host}\n`,
+      'host',
+      'UNSIGNED-PAYLOAD',
+    ].join('\n');
+    const stringToSign = `AWS4-HMAC-SHA256\n${date}\n${scope}\n${sha(canonicalRequest)}`;
+    const signingKey = hmac(
+      hmac(hmac(hmac(`AWS4${this.config.secretAccessKey}`, day), this.config.region), 's3'),
+      'aws4_request',
+    );
+    const signature = createHmac('sha256', signingKey)
+      .update(stringToSign)
+      .digest('hex');
+    const url = new URL(path, this.endpoint);
+    url.search = `${canonicalQuery}&X-Amz-Signature=${signature}`;
+    return url.toString();
+  }
+
   publicUrl(key: string) {
     return this.config.publicBaseUrl
       ? `${this.config.publicBaseUrl}/${key}`
@@ -143,7 +194,12 @@ export class AgencyObjectStore {
   }
 }
 
-export function agencyObjectStore(context: TenantContext): AgencyObjectStore | null {
+export const DEFAULT_S3_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
+
+export function agencyObjectStore(
+  context: TenantContext,
+  maxBytes?: number,
+): AgencyObjectStore | null {
   const config = context.config;
   if (
     !config.s3_endpoint ||
@@ -160,5 +216,6 @@ export function agencyObjectStore(context: TenantContext): AgencyObjectStore | n
     accessKeyId: config.s3_access_key_id,
     secretAccessKey: config.s3_secret_access_key,
     publicBaseUrl: config.s3_public_base_url,
+    maxBytes,
   });
 }

@@ -217,7 +217,7 @@ export function registerAgencyEngagementRoutes(
           `SELECT d.id,d.workspace_id,w.id AS client_id,w.display_name AS client_name,w.slug AS client_slug,
                   d.campaign_id,c.name AS campaign_name,d.title,d.type,d.channel,d.status,d.due_at,d.updated_at
            FROM workspace_deliverables d
-           JOIN workspace_campaigns c ON c.id=d.campaign_id
+           LEFT JOIN workspace_campaigns c ON c.id=d.campaign_id
            JOIN workspaces w ON w.id=d.workspace_id
            WHERE d.workspace_id=$1 AND d.status='client_review'
            ORDER BY d.due_at NULLS LAST, d.updated_at DESC LIMIT 8`,
@@ -299,7 +299,7 @@ export function registerAgencyEngagementRoutes(
           `SELECT d.id,d.workspace_id,w.id AS client_id,w.display_name AS client_name,w.slug AS client_slug,
                   d.campaign_id,c.name AS campaign_name,d.title,d.type,d.channel,d.status,d.due_at,d.updated_at
            FROM workspace_deliverables d
-           JOIN workspace_campaigns c ON c.id=d.campaign_id
+           LEFT JOIN workspace_campaigns c ON c.id=d.campaign_id
            JOIN workspaces w ON w.id=d.workspace_id
            JOIN agency_businesses b ON b.workspace_id=w.id AND b.agency_id=$1
            WHERE d.status='client_review' AND w.status='active'

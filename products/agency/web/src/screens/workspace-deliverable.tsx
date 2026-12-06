@@ -23,18 +23,35 @@ import { Layout } from "@/components/layout";
 import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 import { Button } from "@kasitek-labs/ui/button";
+import { ChannelPreview } from "@kasitek-labs/ui/content";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@kasitek-labs/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { AssetThumbnail, DetailList, formatDateTime, PageHeader, PageSection, StatusBadge, statusLabel, WorkspacePage } from "@/components/engagement-ui";
+import {
+  deliverableAssetToMediaAttachment,
+  deliverableToContentPayload,
+  isStudioContentType,
+  workspaceAssetUrl,
+} from "@/lib/content-adapter";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";
 
 function captionFromContent(content: Record<string, unknown>) {
-  const caption = content.caption;
-  if (typeof caption === "string") return caption;
-  const text = content.text;
-  return typeof text === "string" ? text : "";
+  for (const key of ["caption", "bodyMarkdown", "primaryText", "text"] as const) {
+    if (typeof content[key] === "string") return content[key];
+  }
+  return "";
+}
+
+function withUpdatedCopy(type: string, existing: Record<string, unknown>, copy: string): Record<string, unknown> {
+  if (type === "email" || type === "blog_post" || typeof existing.bodyMarkdown === "string") {
+    return { ...existing, bodyMarkdown: copy };
+  }
+  if (type === "ad_creative" || typeof existing.primaryText === "string") {
+    return { ...existing, primaryText: copy };
+  }
+  return { ...existing, caption: copy };
 }
 
 export default function WorkspaceDeliverableScreen() {
@@ -77,7 +94,7 @@ export default function WorkspaceDeliverableScreen() {
     try {
       await updateDeliverable.mutateAsync({
         id,
-        content: { ...(data?.deliverable.content ?? {}), caption },
+        content: withUpdatedCopy(data?.deliverable.type ?? "other", data?.deliverable.content ?? {}, caption),
       });
       await invalidate();
       toast({ title: "Deliverable saved" });
@@ -162,7 +179,7 @@ export default function WorkspaceDeliverableScreen() {
             <>
               <PageHeader
                 title={data.deliverable.title}
-                description={[data.deliverable.campaignName, data.deliverable.channel, statusLabel(data.deliverable.type)].filter(Boolean).join(" · ")}
+                description={[data.deliverable.campaignName || "Standalone", data.deliverable.channel, statusLabel(data.deliverable.type)].filter(Boolean).join(" · ")}
                 back={
                   <Link to={workspaceHref("/work")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
                     <ArrowLeft className="size-4" />
@@ -174,6 +191,42 @@ export default function WorkspaceDeliverableScreen() {
 
               <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_300px]">
                 <div className="space-y-8">
+                  {isStudioContentType(data.deliverable.type) ? (
+                    <PageSection title="Channel preview">
+                      {(() => {
+                        const converted = deliverableToContentPayload({
+                          ...data.deliverable,
+                          content: withUpdatedCopy(data.deliverable.type, data.deliverable.content ?? {}, caption),
+                        });
+                        const media = (assets.data ?? []).map((asset, index) =>
+                          deliverableAssetToMediaAttachment(
+                            {
+                              id: asset.id,
+                              kind: asset.kind,
+                              filename: asset.filename,
+                              displayName: asset.displayName,
+                              altText: asset.defaultAltText,
+                              contentType: asset.contentType,
+                              byteSize: asset.byteSize,
+                              url: asset.url,
+                              position: index,
+                            },
+                            index,
+                            workspaceAssetUrl,
+                          ),
+                        );
+                        return (
+                          <ChannelPreview
+                            payload={converted.payload}
+                            platform={converted.channels[0]}
+                            media={media}
+                            resolveMediaUrl={workspaceAssetUrl}
+                          />
+                        );
+                      })()}
+                    </PageSection>
+                  ) : null}
+
                   <PageSection title="Working content">
                     <Textarea
                       value={caption}
@@ -222,8 +275,12 @@ export default function WorkspaceDeliverableScreen() {
                     <DetailList
                       className="mt-3"
                       items={[
+                        { label: "Campaign", value: data.deliverable.campaignName || "Standalone" },
                         { label: "Assignee", value: data.deliverable.assignee?.name || data.deliverable.assignee?.email || "Unassigned" },
                         { label: "Due", value: data.deliverable.dueAt ? formatDateTime(data.deliverable.dueAt) : "No date" },
+                        ...(data.deliverable.publishAt
+                          ? [{ label: "Scheduled", value: formatDateTime(data.deliverable.publishAt) }]
+                          : []),
                         { label: "Type", value: statusLabel(data.deliverable.type) },
                         { label: "Channel", value: data.deliverable.channel || "None" },
                       ]}

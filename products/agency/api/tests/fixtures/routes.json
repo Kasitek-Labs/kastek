@@ -314,8 +314,48 @@
       "path": "/api/workspace/deliverables/:id/comments/:commentId/resolve"
     },
     {
+      "method": "DELETE",
+      "path": "/api/workspace/deliverables/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/reschedule"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/duplicate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/assets/presign"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspace/assets/:id"
+    },
+    {
       "method": "GET",
       "path": "/api/client/work"
+    },
+    {
+      "method": "GET",
+      "path": "/api/client/content"
+    },
+    {
+      "method": "GET",
+      "path": "/api/client/deliverables/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/api/client/deliverables/:id/decision"
+    },
+    {
+      "method": "POST",
+      "path": "/api/client/deliverables/:id/comments"
+    },
+    {
+      "method": "GET",
+      "path": "/api/client/assets/:id/content"
     },
     {
       "method": "GET",

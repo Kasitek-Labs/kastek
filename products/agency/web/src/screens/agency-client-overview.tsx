@@ -81,7 +81,7 @@ export default function AgencyClientOverview() {
           <div className="divide-y divide-border border-y border-border">
             {data.approvals.map((approval) => (
               <Link key={approval.id} to={workspaceHref(`/work/${approval.id}`)} className="flex flex-wrap items-center justify-between gap-3 py-3 hover:bg-muted/30">
-                <div><p className="font-medium">{approval.title}</p><p className="mt-1 text-sm text-muted-foreground">{approval.campaignName}</p></div>
+                <div><p className="font-medium">{approval.title}</p><p className="mt-1 text-sm text-muted-foreground">{approval.campaignName || "Standalone"}</p></div>
                 <StatusBadge status={approval.status} />
               </Link>
             ))}

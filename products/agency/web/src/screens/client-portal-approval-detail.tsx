@@ -14,19 +14,26 @@ import {
   useRequestWorkspaceDeliverableChanges,
 } from "@workspace/api-client-react";
 import { Button } from "@kasitek-labs/ui/button";
+import { ChannelPreview } from "@kasitek-labs/ui/content";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@kasitek-labs/ui/dialog";
 import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { AssetThumbnail, formatDateTime, PageHeader, PageSection, StatusBadge, statusLabel } from "@/components/engagement-ui";
 import { ClientPortalPage } from "@/components/client-portal-shell";
 import { toast } from "@/hooks/use-toast";
+import {
+  deliverableAssetToMediaAttachment,
+  deliverableToContentPayload,
+  isStudioContentType,
+  workspaceAssetUrl,
+} from "@/lib/content-adapter";
 import { useRouter } from "@/lib/navigation";
 
 function captionFromContent(content: Record<string, unknown>) {
-  const caption = content.caption;
-  if (typeof caption === "string") return caption;
-  const text = content.text;
-  return typeof text === "string" ? text : "";
+  for (const key of ["caption", "bodyMarkdown", "primaryText", "text"] as const) {
+    if (typeof content[key] === "string") return content[key];
+  }
+  return "";
 }
 
 export default function ClientPortalApprovalDetail() {
@@ -93,6 +100,26 @@ export default function ClientPortalApprovalDetail() {
   const deliverable = data?.deliverable;
   const content = deliverable ? captionFromContent(deliverable.content) : "";
   const canDecide = deliverable?.status === "client_review";
+  const converted = deliverable && isStudioContentType(deliverable.type)
+    ? deliverableToContentPayload(deliverable)
+    : null;
+  const previewMedia = (assets.data ?? []).map((asset, index) =>
+    deliverableAssetToMediaAttachment(
+      {
+        id: asset.id,
+        kind: asset.kind,
+        filename: asset.filename,
+        displayName: asset.displayName,
+        altText: asset.defaultAltText,
+        contentType: asset.contentType,
+        byteSize: asset.byteSize,
+        url: asset.url,
+        position: index,
+      },
+      index,
+      workspaceAssetUrl,
+    ),
+  );
 
   return (
     <ClientPortalPage>
@@ -120,12 +147,19 @@ export default function ClientPortalApprovalDetail() {
               </Link>
             }
             title={deliverable.title}
-            description={[deliverable.campaignName, deliverable.channel, statusLabel(deliverable.type)].filter(Boolean).join(" · ")}
+            description={[deliverable.campaignName || "Standalone", deliverable.channel, statusLabel(deliverable.type)].filter(Boolean).join(" · ")}
             action={<StatusBadge status={deliverable.status} />}
           />
 
           <PageSection title="Content">
-            {content ? (
+            {converted ? (
+              <ChannelPreview
+                payload={converted.payload}
+                platform={converted.channels[0]}
+                media={previewMedia}
+                resolveMediaUrl={workspaceAssetUrl}
+              />
+            ) : content ? (
               <p className="whitespace-pre-wrap text-[15px] leading-7">{content}</p>
             ) : (
               <p className="text-sm text-muted-foreground">No content added.</p>
@@ -140,7 +174,7 @@ export default function ClientPortalApprovalDetail() {
                 Open item
               </a>
             ) : null}
-            {assets.data?.length ? (
+            {!converted && assets.data?.length ? (
               <div className="mt-5 grid gap-3 sm:grid-cols-2">
                 {assets.data.map((asset) => (
                   <AssetThumbnail

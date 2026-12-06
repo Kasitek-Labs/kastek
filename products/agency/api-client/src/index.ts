@@ -65,13 +65,10 @@ export const getListNurturingSequencesQueryKey = () => ["tenant", "nurturing", "
 export const getGetNurturingStatsQueryKey = () => ["tenant", "nurturing", "stats"];
 export const getListAeoContentQueryKey = () => ["tenant", "aeo", "content"];
 export const getGetAeoCitationsQueryKey = () => ["tenant", "aeo", "citations"];
-export const getListContentHistoryQueryKey = () => ["tenant", "content", "history"];
 export const getListLeadsQueryKey = () => ["tenant", "leads"];
 export const getGetLeadsStatsQueryKey = () => ["tenant", "leads", "stats"];
 export const getListReviewCampaignsQueryKey = () => ["tenant", "reviews", "campaigns"];
 export const getGetReviewStatsQueryKey = () => ["tenant", "reviews", "stats"];
-export const getListAdCampaignsQueryKey = () => ["tenant", "ads", "campaigns"];
-export const getListAdCreativesQueryKey = () => ["tenant", "ads", "creatives"];
 export const getListVoiceAgentsQueryKey = () => ["tenant", "voice", "agents"];
 export const getListVoiceCallsQueryKey = () => ["tenant", "voice", "calls"];
 
@@ -274,7 +271,7 @@ export function useListClientWork(..._args: any[]) {
       fetchTenantJson<{
         work: Array<{
           id: string;
-          campaignName: string;
+          campaignName: string | null;
           title: string;
           type: string;
           channel: string | null;
@@ -454,23 +451,6 @@ export function useGetClientLeadStats(..._args: any[]) {
   });
 }
 
-export function useGenerateContent(..._args: any[]) {
-  return useMutation<any, any, any>({
-    mutationFn: async (input: unknown) =>
-      placeholder({
-        input,
-        content: "Generated content placeholder",
-      }),
-  });
-}
-
-export function useListContentHistory(..._args: any[]) {
-  return useQuery<any>({
-    queryKey: getListContentHistoryQueryKey(),
-    queryFn: async () => placeholder([]),
-  });
-}
-
 export function useListReportingDashboards(..._args: any[]) {
   return useQuery<any>({
     queryKey: getListReportingDashboardsQueryKey(),
@@ -585,26 +565,6 @@ export function useGetReviewStats(..._args: any[]) {
   });
 }
 
-export function useListAdCampaigns(..._args: any[]) {
-  return useQuery<any>({
-    queryKey: getListAdCampaignsQueryKey(),
-    queryFn: async () => placeholder([]),
-  });
-}
-
-export function useCreateAdCampaign(..._args: any[]) {
-  return useMutation<any, any, any>({
-    mutationFn: async (input: unknown) => placeholder(input),
-  });
-}
-
-export function useListAdCreatives(..._args: any[]) {
-  return useQuery<any>({
-    queryKey: getListAdCreativesQueryKey(),
-    queryFn: async () => placeholder([]),
-  });
-}
-
 export function useListVoiceAgents(..._args: any[]) {
   return useQuery<any>({
     queryKey: getListVoiceAgentsQueryKey(),
@@ -659,27 +619,50 @@ export type EngagementCampaign = {
   updatedAt: string;
 };
 
+export type DeliverableAsset = {
+  id: string;
+  kind: string;
+  filename: string;
+  displayName: string | null;
+  contentType: string;
+  byteSize: number;
+  position: number;
+  altText: string | null;
+  url: string;
+};
+
+export type DeliverableStatus =
+  | "draft"
+  | "internal_review"
+  | "changes_requested"
+  | "client_review"
+  | "approved"
+  | "scheduled"
+  | "processing"
+  | "published"
+  | "failed"
+  | "archived";
+
 export type EngagementDeliverable = {
   id: string;
   workspaceId: string;
-  campaignId: string;
+  campaignId: string | null;
   campaignName: string | null;
   title: string;
   type: string;
   channel: string | null;
-  status:
-    | "draft"
-    | "internal_review"
-    | "changes_requested"
-    | "client_review"
-    | "approved"
-    | "scheduled"
-    | "published"
-    | "archived";
+  channelFormat: string | null;
+  contentGroupId: string | null;
+  status: DeliverableStatus;
   assignee: { id: string; name: string | null; email: string | null } | null;
   dueAt: string | null;
+  publishAt: string | null;
+  publishedAt: string | null;
+  timezone: string;
   content: Record<string, unknown>;
+  metadata: Record<string, unknown>;
   externalUrl: string | null;
+  assets: DeliverableAsset[];
   createdAt: string;
   updatedAt: string;
 };
@@ -691,8 +674,12 @@ export type WorkspaceAsset = {
   deliverableId: string | null;
   kind: string;
   filename: string;
+  displayName: string | null;
+  defaultAltText: string | null;
+  tags: string[];
   contentType: string;
   byteSize: number;
+  archivedAt: string | null;
   createdAt: string;
   url: string;
 };
@@ -832,14 +819,96 @@ export type AgencyApproval = {
   clientId: string;
   clientName: string;
   clientSlug: string;
-  campaignId: string;
-  campaignName: string;
+  campaignId: string | null;
+  campaignName: string | null;
   title: string;
   type: string;
   channel: string | null;
   status: string;
   dueAt: string | null;
   updatedAt: string;
+};
+
+export type ClientContentItem = {
+  id: string;
+  workspaceId: string;
+  campaignId: string | null;
+  campaignName: string | null;
+  title: string;
+  type: string;
+  channel: string | null;
+  channelFormat: string | null;
+  contentGroupId: string | null;
+  status: DeliverableStatus;
+  dueAt: string | null;
+  publishAt: string | null;
+  publishedAt: string | null;
+  timezone: string;
+  content: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  externalUrl: string | null;
+  assets: DeliverableAsset[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ClientDeliverableDetail = {
+  deliverable: ClientContentItem;
+  comments: EngagementComment[];
+  approvals: Array<{
+    id: string;
+    actor_type: string;
+    actor_id: string;
+    decision: string;
+    note: string | null;
+    created_at: string;
+  }>;
+};
+
+export type WorkspaceAssetFilters = {
+  campaignId?: string;
+  deliverableId?: string;
+  search?: string;
+  kind?: string;
+  archived?: boolean | "true" | "false" | "all";
+};
+
+export type WorkspaceDeliverableFilters = {
+  campaignId?: string;
+  status?: string;
+  assigneeId?: string;
+  type?: string;
+  channel?: string;
+  from?: string;
+  to?: string;
+  search?: string;
+  contentGroupId?: string;
+};
+
+export type AssetAttachmentInput = string | { assetId: string; altText?: string | null };
+
+export type CreateWorkspaceDeliverableInput = {
+  campaignId?: string | null;
+  title: string;
+  type?: string;
+  channel?: string | null;
+  channelFormat?: string | null;
+  contentGroupId?: string | null;
+  status?: DeliverableStatus;
+  assigneeId?: string | null;
+  dueAt?: string | null;
+  publishAt?: string | null;
+  timezone?: string;
+  content?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  externalUrl?: string | null;
+  assetIds?: AssetAttachmentInput[];
+};
+
+export type UpdateWorkspaceDeliverableInput = Partial<Omit<EngagementDeliverable, "assets">> & {
+  id: string;
+  assigneeId?: string | null;
+  assetIds?: AssetAttachmentInput[];
 };
 
 export function getWorkspaceStaffQueryKey() {
@@ -863,47 +932,88 @@ export function useListWorkspaceStaff() {
   });
 }
 
-export function getWorkspaceAssetsQueryKey(filters?: Record<string, string | undefined>) {
+export function getWorkspaceAssetsQueryKey(filters?: WorkspaceAssetFilters) {
   return ["tenant", "engagement", "assets", filters ?? {}];
 }
 
-export function useListWorkspaceAssets(filters?: { campaignId?: string; deliverableId?: string }) {
+export async function listWorkspaceAssets(filters?: WorkspaceAssetFilters): Promise<WorkspaceAsset[]> {
+  const params = new URLSearchParams();
+  if (filters?.campaignId) params.set("campaignId", filters.campaignId);
+  if (filters?.deliverableId) params.set("deliverableId", filters.deliverableId);
+  if (filters?.search) params.set("search", filters.search);
+  if (filters?.kind) params.set("kind", filters.kind);
+  if (filters?.archived !== undefined) {
+    params.set("archived", String(filters.archived));
+  }
+  const query = params.toString();
+  return fetchTenantJson<{ assets: WorkspaceAsset[] }>(
+    `/api/workspace/assets${query ? `?${query}` : ""}`,
+  ).then((payload) => payload.assets);
+}
+
+export async function uploadWorkspaceAsset(input: {
+  file: File;
+  campaignId?: string;
+  deliverableId?: string;
+  displayName?: string;
+  defaultAltText?: string;
+}): Promise<WorkspaceAsset> {
+  const params = new URLSearchParams();
+  if (input.campaignId) params.set("campaignId", input.campaignId);
+  if (input.deliverableId) params.set("deliverableId", input.deliverableId);
+  if (input.displayName) params.set("displayName", input.displayName);
+  if (input.defaultAltText) params.set("defaultAltText", input.defaultAltText);
+  const form = new FormData();
+  form.append("file", input.file);
+  return fetchTenantForm<{ asset: WorkspaceAsset }>(
+    `/api/workspace/assets${params.toString() ? `?${params.toString()}` : ""}`,
+    form,
+  ).then((payload) => payload.asset);
+}
+
+export async function updateWorkspaceAsset(input: {
+  id: string;
+  displayName?: string | null;
+  defaultAltText?: string | null;
+  tags?: string[];
+  archived?: boolean;
+}): Promise<WorkspaceAsset> {
+  const { id, ...patch } = input;
+  return fetchTenantJson<{ asset: WorkspaceAsset }>(`/api/workspace/assets/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  }).then((payload) => payload.asset);
+}
+
+export async function deleteWorkspaceAsset(id: string) {
+  return fetchTenantJson<{ removed: boolean }>(`/api/workspace/assets/${id}`, {
+    method: "DELETE",
+    body: JSON.stringify({}),
+  });
+}
+
+export function useListWorkspaceAssets(filters?: WorkspaceAssetFilters) {
   return useQuery({
     queryKey: getWorkspaceAssetsQueryKey(filters),
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(filters ?? {})) if (value) params.set(key, value);
-      const query = params.toString();
-      return fetchTenantJson<{ assets: WorkspaceAsset[] }>(
-        `/api/workspace/assets${query ? `?${query}` : ""}`,
-      ).then((payload) => payload.assets);
-    },
+    queryFn: async () => listWorkspaceAssets(filters),
   });
 }
 
 export function useUploadWorkspaceAsset() {
   return useMutation({
-    mutationFn: async (input: { file: File; campaignId?: string; deliverableId?: string }) => {
-      const params = new URLSearchParams();
-      if (input.campaignId) params.set("campaignId", input.campaignId);
-      if (input.deliverableId) params.set("deliverableId", input.deliverableId);
-      const form = new FormData();
-      form.append("file", input.file);
-      return fetchTenantForm<{ asset: WorkspaceAsset }>(
-        `/api/workspace/assets${params.toString() ? `?${params.toString()}` : ""}`,
-        form,
-      ).then((payload) => payload.asset);
-    },
+    mutationFn: uploadWorkspaceAsset,
+  });
+}
+
+export function useUpdateWorkspaceAsset() {
+  return useMutation({
+    mutationFn: updateWorkspaceAsset,
   });
 }
 
 export function useDeleteWorkspaceAsset() {
   return useMutation({
-    mutationFn: async (id: string) =>
-      fetchTenantJson<{ removed: boolean }>(`/api/workspace/assets/${id}`, {
-        method: "DELETE",
-        body: JSON.stringify({}),
-      }),
+    mutationFn: deleteWorkspaceAsset,
   });
 }
 
@@ -919,11 +1029,17 @@ export function getWorkspaceCampaignsQueryKey(status?: string) {
 export function getWorkspaceCampaignQueryKey(id: string) {
   return ["tenant", "engagement", "campaign", id];
 }
-export function getWorkspaceDeliverablesQueryKey(filters?: Record<string, string | undefined>) {
+export function getWorkspaceDeliverablesQueryKey(filters?: WorkspaceDeliverableFilters) {
   return ["tenant", "engagement", "deliverables", filters ?? {}];
 }
 export function getWorkspaceDeliverableQueryKey(id: string) {
   return ["tenant", "engagement", "deliverable", id];
+}
+export function getClientContentQueryKey() {
+  return ["tenant", "client", "content"];
+}
+export function getClientDeliverableQueryKey(id: string) {
+  return ["tenant", "client", "deliverable", id];
 }
 export function getWorkspaceNotificationsQueryKey() {
   return ["tenant", "engagement", "notifications"];
@@ -1039,22 +1155,137 @@ export function useArchiveWorkspaceCampaign() {
   });
 }
 
-export function useListWorkspaceDeliverables(filters?: {
-  campaignId?: string;
-  status?: string;
-  assigneeId?: string;
+export async function listWorkspaceDeliverables(
+  filters?: WorkspaceDeliverableFilters,
+): Promise<EngagementDeliverable[]> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters ?? {})) {
+    if (value) params.set(key, value);
+  }
+  const query = params.toString();
+  return fetchTenantJson<{ deliverables: EngagementDeliverable[] }>(
+    `/api/workspace/deliverables${query ? `?${query}` : ""}`,
+  ).then((payload) => payload.deliverables);
+}
+
+export async function getWorkspaceDeliverable(id: string): Promise<EngagementDeliverableDetail> {
+  return fetchTenantJson<EngagementDeliverableDetail>(`/api/workspace/deliverables/${id}`);
+}
+
+export async function createWorkspaceDeliverable(
+  input: CreateWorkspaceDeliverableInput,
+): Promise<EngagementDeliverable> {
+  return fetchTenantJson<{ deliverable: EngagementDeliverable }>("/api/workspace/deliverables", {
+    method: "POST",
+    body: JSON.stringify(input),
+  }).then((payload) => payload.deliverable);
+}
+
+export async function updateWorkspaceDeliverable(
+  input: UpdateWorkspaceDeliverableInput,
+): Promise<EngagementDeliverable> {
+  return fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+    `/api/workspace/deliverables/${input.id}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+  ).then((payload) => payload.deliverable);
+}
+
+export async function deleteWorkspaceDeliverable(id: string): Promise<{ archived: boolean }> {
+  return fetchTenantJson<{ archived: boolean }>(`/api/workspace/deliverables/${id}`, {
+    method: "DELETE",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function rescheduleWorkspaceDeliverable(input: {
+  id: string;
+  publishAt: string | null;
+  timezone?: string;
+}): Promise<EngagementDeliverable> {
+  return fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+    `/api/workspace/deliverables/${input.id}/reschedule`,
+    {
+      method: "POST",
+      body: JSON.stringify({ publishAt: input.publishAt, timezone: input.timezone }),
+    },
+  ).then((payload) => payload.deliverable);
+}
+
+export async function duplicateWorkspaceDeliverable(id: string): Promise<EngagementDeliverable> {
+  return fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+    `/api/workspace/deliverables/${id}/duplicate`,
+    { method: "POST", body: JSON.stringify({}) },
+  ).then((payload) => payload.deliverable);
+}
+
+export async function submitWorkspaceDeliverable(input: {
+  id: string;
+  note?: string;
+}): Promise<EngagementDeliverable> {
+  return fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+    `/api/workspace/deliverables/${input.id}/submit`,
+    { method: "POST", body: JSON.stringify({ note: input.note }) },
+  ).then((payload) => payload.deliverable);
+}
+
+export async function approveWorkspaceDeliverable(input: {
+  id: string;
+  note?: string;
+}): Promise<EngagementDeliverable> {
+  return fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+    `/api/workspace/deliverables/${input.id}/approve`,
+    { method: "POST", body: JSON.stringify({ note: input.note }) },
+  ).then((payload) => payload.deliverable);
+}
+
+export async function requestWorkspaceDeliverableChanges(input: {
+  id: string;
+  note: string;
+}): Promise<EngagementDeliverable> {
+  return fetchTenantJson<{ deliverable: EngagementDeliverable }>(
+    `/api/workspace/deliverables/${input.id}/request-changes`,
+    { method: "POST", body: JSON.stringify({ note: input.note }) },
+  ).then((payload) => payload.deliverable);
+}
+
+export async function listClientContent(): Promise<ClientContentItem[]> {
+  return fetchTenantJson<{ items: ClientContentItem[] }>("/api/client/content").then(
+    (payload) => payload.items,
+  );
+}
+
+export async function getClientDeliverable(id: string): Promise<ClientDeliverableDetail> {
+  return fetchTenantJson<ClientDeliverableDetail>(`/api/client/deliverables/${id}`);
+}
+
+export async function decideClientDeliverable(input: {
+  id: string;
+  decision: "approved" | "changes_requested";
+  note?: string;
 }) {
+  return fetchTenantJson<{ deliverable: { id: string; status: DeliverableStatus; updatedAt: string } }>(
+    `/api/client/deliverables/${input.id}/decision`,
+    {
+      method: "POST",
+      body: JSON.stringify({ decision: input.decision, note: input.note }),
+    },
+  );
+}
+
+export async function commentClientDeliverable(input: { id: string; body: string }) {
+  return fetchTenantJson<{ comment: EngagementComment }>(
+    `/api/client/deliverables/${input.id}/comments`,
+    {
+      method: "POST",
+      body: JSON.stringify({ body: input.body }),
+    },
+  ).then((payload) => payload.comment);
+}
+
+export function useListWorkspaceDeliverables(filters?: WorkspaceDeliverableFilters) {
   return useQuery({
     queryKey: getWorkspaceDeliverablesQueryKey(filters),
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(filters ?? {}))
-        if (value) params.set(key, value);
-      const query = params.toString();
-      return fetchTenantJson<{ deliverables: EngagementDeliverable[] }>(
-        `/api/workspace/deliverables${query ? `?${query}` : ""}`,
-      ).then((payload) => payload.deliverables);
-    },
+    queryFn: async () => listWorkspaceDeliverables(filters),
   });
 }
 
@@ -1062,72 +1293,82 @@ export function useGetWorkspaceDeliverable(id: string, options?: { enabled?: boo
   return useQuery({
     queryKey: getWorkspaceDeliverableQueryKey(id),
     enabled: options?.enabled ?? !!id,
-    queryFn: async () =>
-      fetchTenantJson<EngagementDeliverableDetail>(`/api/workspace/deliverables/${id}`),
+    queryFn: async () => getWorkspaceDeliverable(id),
   });
 }
 
 export function useCreateWorkspaceDeliverable() {
   return useMutation({
-    mutationFn: async (input: {
-      campaignId: string;
-      title: string;
-      type?: string;
-      channel?: string | null;
-      assigneeId?: string | null;
-      dueAt?: string | null;
-      content?: Record<string, unknown>;
-      externalUrl?: string | null;
-    }) =>
-      fetchTenantJson<{ deliverable: EngagementDeliverable }>("/api/workspace/deliverables", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }).then((payload) => payload.deliverable),
+    mutationFn: createWorkspaceDeliverable,
   });
 }
 
 export function useUpdateWorkspaceDeliverable() {
   return useMutation({
-    mutationFn: async (
-      input: Partial<EngagementDeliverable> & {
-        id: string;
-        assigneeId?: string | null;
-      },
-    ) =>
-      fetchTenantJson<{ deliverable: EngagementDeliverable }>(
-        `/api/workspace/deliverables/${input.id}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      ).then((payload) => payload.deliverable),
+    mutationFn: updateWorkspaceDeliverable,
+  });
+}
+
+export function useDeleteWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: deleteWorkspaceDeliverable,
+  });
+}
+
+export function useRescheduleWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: rescheduleWorkspaceDeliverable,
+  });
+}
+
+export function useDuplicateWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: duplicateWorkspaceDeliverable,
   });
 }
 
 export function useSubmitWorkspaceDeliverable() {
   return useMutation({
-    mutationFn: async (input: { id: string; note?: string }) =>
-      fetchTenantJson<{ deliverable: EngagementDeliverable }>(
-        `/api/workspace/deliverables/${input.id}/submit`,
-        { method: "POST", body: JSON.stringify({ note: input.note }) },
-      ).then((payload) => payload.deliverable),
+    mutationFn: submitWorkspaceDeliverable,
   });
 }
 
 export function useApproveWorkspaceDeliverable() {
   return useMutation({
-    mutationFn: async (input: { id: string; note?: string }) =>
-      fetchTenantJson<{ deliverable: EngagementDeliverable }>(
-        `/api/workspace/deliverables/${input.id}/approve`,
-        { method: "POST", body: JSON.stringify({ note: input.note }) },
-      ).then((payload) => payload.deliverable),
+    mutationFn: approveWorkspaceDeliverable,
   });
 }
 
 export function useRequestWorkspaceDeliverableChanges() {
   return useMutation({
-    mutationFn: async (input: { id: string; note: string }) =>
-      fetchTenantJson<{ deliverable: EngagementDeliverable }>(
-        `/api/workspace/deliverables/${input.id}/request-changes`,
-        { method: "POST", body: JSON.stringify({ note: input.note }) },
-      ).then((payload) => payload.deliverable),
+    mutationFn: requestWorkspaceDeliverableChanges,
+  });
+}
+
+export function useListClientContent() {
+  return useQuery({
+    queryKey: getClientContentQueryKey(),
+    queryFn: listClientContent,
+  });
+}
+
+export function useGetClientDeliverable(id: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: getClientDeliverableQueryKey(id),
+    enabled: options?.enabled ?? !!id,
+    queryFn: async () => getClientDeliverable(id),
+  });
+}
+
+export function useDecideClientDeliverable() {
+  return useMutation({
+    mutationFn: decideClientDeliverable,
+  });
+}
+
+export function useCommentClientDeliverable() {
+  return useMutation({
+    mutationFn: commentClientDeliverable,
   });
 }
 

@@ -26,6 +26,7 @@ const Home = screen("tenant-home"),
   AgencyClientPortal = screen("agency-client-portal"),
   AgencyBusinessSettings = screen("agency-business-settings"),
   WorkspaceBrief = screen("workspace-brief"),
+  WorkspaceContent = screen("workspace-content"),
   WorkspaceCampaigns = screen("workspace-campaigns"),
   WorkspaceCampaignDetail = screen("workspace-campaign-detail"),
   WorkspaceWork = screen("workspace-work"),
@@ -34,6 +35,7 @@ const Home = screen("tenant-home"),
   WorkspaceApprovals = screen("workspace-approvals"),
   WorkspaceReports = screen("workspace-reports"),
   WorkspaceReportDetail = screen("workspace-report-detail"),
+  ClientPortalContent = screen("client-portal-content"),
   ClientPortalApprovals = screen("client-portal-approvals"),
   ClientPortalApprovalDetail = screen("client-portal-approval-detail"),
   ClientPortalAccount = screen("client-portal-account"),
@@ -97,6 +99,7 @@ const others = [
   ["/setup", "admin-setup"],
   ["/activate", "accept-invite"],
   ["/client", "client-home"],
+  ["/client/content", "client-content"],
   ["/client/leads", "client-leads"],
   ["/client/conversations", "client-conversations"],
   ["/client/work", "client-work"],
@@ -115,13 +118,11 @@ const legacyWorkspacePaths = [
   "reports",
   "reports/:id",
   "leads",
-  "content",
   "reporting",
   "nurturing",
   "aeo",
   "voice",
   "reviews",
-  "adcreative",
 ];
 
 export function AgencyRoutes() {
@@ -130,6 +131,8 @@ export function AgencyRoutes() {
       <Routes>
         <Route path="/app/appearance" element={<Navigate to="/app/settings?tab=appearance" replace />} />
         <Route path="/" element={<Home />} />
+        <Route path="/content" element={<TenantEngagementRoute><ClientPortalLayout><ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.content}><ClientPortalContent /></ProtectedRoute></ClientPortalLayout></TenantEngagementRoute>} />
+        <Route path="/adcreative" element={<Navigate to="/content" replace />} />
         <Route path="/approvals" element={<TenantEngagementRoute><ClientPortalLayout><ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.approvals}><ClientPortalApprovals /></ProtectedRoute></ClientPortalLayout></TenantEngagementRoute>} />
         <Route path="/approvals/:id" element={<TenantEngagementRoute><ClientPortalLayout><ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.approvals}><ClientPortalApprovalDetail /></ProtectedRoute></ClientPortalLayout></TenantEngagementRoute>} />
         <Route path="/account" element={<ClientPortalLayout><ClientPortalAccount /></ClientPortalLayout>} />
@@ -150,6 +153,7 @@ export function AgencyRoutes() {
         <Route path="/clients/:id" element={<AgencyEngagementRoute><AgencyClientLayout /></AgencyEngagementRoute>}>
           <Route index element={<AgencyClientOverview />} />
           <Route path="brief" element={<WorkspaceBrief />} />
+          <Route path="content" element={<WorkspaceContent />} />
           <Route path="campaigns" element={<WorkspaceCampaigns />} />
           <Route path="campaigns/:campaignId" element={<WorkspaceCampaignDetail />} />
           <Route path="work" element={<WorkspaceWork />} />

@@ -10,6 +10,9 @@ import { hashPassword, registerAuthRoutes } from "../src/controllers/auth.js";
 import { registerSessionRoutes } from "../src/controllers/session.js";
 import { registerWorkspaceEngagementRoutes } from "../src/controllers/workspace-engagement.js";
 import { registerAgencyEngagementRoutes } from "../src/controllers/agency-engagement.js";
+import { registerClientPortalRoutes } from "../src/controllers/client-portal.js";
+import { issueClientInvite, registerClientAuthRoutes } from "../src/controllers/client-auth.js";
+import { AgencyObjectStore } from "../src/object-store.js";
 import { hashAgencyToken, newAgencyToken } from "../src/agency-session.js";
 
 const url = process.env.TENANT_TEST_DATABASE_URL;
@@ -438,6 +441,331 @@ test(
       });
       assert.equal(assignments.statusCode, 200, assignments.body);
       assert.equal(assignments.json().assignments[0].role, "lead");
+
+      await app.close();
+    } finally {
+      await pool.end();
+      await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await admin.end();
+    }
+  },
+);
+
+test(
+  "Shared content management supports standalone deliverables, asset junction, scheduling, presign, and client portal approvals",
+  { skip: !url },
+  async () => {
+    installPgTimestampParsers();
+    const admin = new pg.Pool({ connectionString: url });
+    const schema = `tenant_content_m2_${randomUUID().replaceAll("-", "")}`;
+    await admin.query(`CREATE SCHEMA "${schema}"`);
+    const pool = new pg.Pool({
+      connectionString: url,
+      options: `-c search_path=${schema} -c timezone=UTC`,
+    });
+    const config = readConfig({
+      TENANT_DATABASE_URL: url,
+      TENANT_PLATFORM_BASE_DOMAIN: "business.example",
+      TENANT_AGENCY_BASE_DOMAIN: "agencies.example",
+      TENANT_APP_BASE_URL: "http://localhost:3010",
+      TENANT_SESSION_COOKIE_SECURE: "false",
+      TENANT_RESEND_API_KEY: "",
+    });
+    try {
+      await runMigrations(pool);
+      const app = await buildApp(
+        { pool, config },
+        [
+          registerAuthRoutes,
+          registerSessionRoutes,
+          registerClientAuthRoutes,
+          registerWorkspaceEngagementRoutes,
+          registerAgencyEngagementRoutes,
+          registerClientPortalRoutes,
+        ],
+      );
+      const host = "tenant-m2.business.example";
+      const password = "content-m2-password";
+      const passwordHash = await hashPassword(password);
+      await pool.query(
+        "INSERT INTO workspaces(id,slug,display_name) VALUES ('tenant-m2','tenant-m2','Tenant M2')",
+      );
+      await pool.query(
+        "INSERT INTO workspace_branding(workspace_id,display_name) VALUES ('tenant-m2','Tenant M2')",
+      );
+      await pool.query(
+        `INSERT INTO tenant_users(id,workspace_id,email,password_hash,name,status,agency_identity_id)
+         VALUES('staff-m2','tenant-m2','editor@tenant-m2.test',$1,'Editor','active',NULL)`,
+        [passwordHash],
+      );
+      await pool.query(
+        "INSERT INTO tenant_user_roles(tenant_user_id,role) VALUES ('staff-m2','owner')",
+      );
+      await pool.query(
+        "INSERT INTO tenant_clients(id,workspace_id,name,slug) VALUES ('client-m2','tenant-m2','Client M2','client-m2')",
+      );
+      await pool.query(
+        `INSERT INTO tenant_client_users(id,workspace_id,tenant_client_id,email,password_hash,name,status)
+         VALUES('client-user-m2','tenant-m2','client-m2','client@tenant-m2.test',$1,'Client Reviewer','active')`,
+        [passwordHash],
+      );
+      await pool.query(
+        "INSERT INTO tenant_client_user_roles(tenant_client_user_id,role) VALUES ('client-user-m2','client')",
+      );
+      await pool.query(
+        "INSERT INTO agencies(id,name,slug) VALUES ('agency-m2','Agency M2','agency-m2')",
+      );
+      await pool.query(
+        "INSERT INTO agency_branding(agency_id,display_name) VALUES ('agency-m2','Agency M2')",
+      );
+      await pool.query(
+        `INSERT INTO agency_identities(id,agency_id,email,email_verified_at,role,status,display_name)
+         VALUES('identity-m2','agency-m2','agency@agency-m2.test',NOW(),'owner','active','Agency Lead')`,
+      );
+      await pool.query(
+        "INSERT INTO agency_businesses(agency_id,workspace_id) VALUES ('agency-m2','tenant-m2')",
+      );
+      const agencyToken = newAgencyToken();
+      await pool.query(
+        `INSERT INTO agency_sessions(id,agency_id,identity_id,token_hash,auth_method,expires_at,last_used_at,created_at,updated_at)
+         VALUES('agency-session-m2','agency-m2','identity-m2',$1,'password',NOW()+INTERVAL '1 day',NOW(),NOW(),NOW())`,
+        [hashAgencyToken(agencyToken)],
+      );
+      const agencyCookie = `${config.agency_session_cookie_name}=${agencyToken}`;
+
+      const staffLogin = await app.inject({
+        method: "POST",
+        url: "/api/auth/session/login",
+        headers: { host, origin: `http://${host}` },
+        payload: { email: "editor@tenant-m2.test", password },
+      });
+      assert.equal(staffLogin.statusCode, 200, staffLogin.body);
+      const staffCookieObj = staffLogin.cookies.find(
+        (entry) => entry.name === config.session_cookie_name,
+      );
+      assert.ok(staffCookieObj);
+      const cookie = `${staffCookieObj.name}=${staffCookieObj.value}`;
+
+      const clientLogin = await app.inject({
+        method: "POST",
+        url: "/api/client-auth/login",
+        headers: { host, origin: `http://${host}` },
+        payload: { email: "client@tenant-m2.test", password },
+      });
+      assert.equal(clientLogin.statusCode, 200, clientLogin.body);
+      const clientCookieObj = clientLogin.cookies.find(
+        (entry) => entry.name === config.client_session_cookie_name,
+      );
+      assert.ok(clientCookieObj);
+      const clientCookie = `${clientCookieObj.name}=${clientCookieObj.value}`;
+
+      // Upload asset and verify metadata patch + filtering
+      const boundary = "m2-asset-boundary";
+      const png = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=",
+        "base64",
+      );
+      const multipartBody = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="hero-shot.png"\r\nContent-Type: image/png\r\n\r\n`,
+        ),
+        png,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]);
+      const uploaded = await app.inject({
+        method: "POST",
+        url: "/api/workspace/assets",
+        headers: {
+          host,
+          cookie,
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+        },
+        payload: multipartBody,
+      });
+      assert.equal(uploaded.statusCode, 201, uploaded.body);
+      const assetId = uploaded.json().asset.id as string;
+
+      const patchedAsset = await app.inject({
+        method: "PATCH",
+        url: `/api/workspace/assets/${assetId}`,
+        headers: { host, cookie },
+        payload: {
+          displayName: "Holiday Hero Shot",
+          defaultAltText: "Bright clinic banner",
+          tags: ["holiday", "instagram"],
+        },
+      });
+      assert.equal(patchedAsset.statusCode, 200, patchedAsset.body);
+      assert.equal(patchedAsset.json().asset.displayName, "Holiday Hero Shot");
+      assert.equal(patchedAsset.json().asset.defaultAltText, "Bright clinic banner");
+      assert.deepEqual(patchedAsset.json().asset.tags, ["holiday", "instagram"]);
+
+      const assetSearch = await app.inject({
+        method: "GET",
+        url: "/api/workspace/assets?search=Holiday&kind=image",
+        headers: { host, cookie },
+      });
+      assert.equal(assetSearch.statusCode, 200, assetSearch.body);
+      assert.equal(assetSearch.json().assets.length, 1);
+
+      // Presign fails cleanly with 503 when S3 is not configured
+      const presignUnavailable = await app.inject({
+        method: "POST",
+        url: "/api/workspace/assets/presign",
+        headers: { host, cookie },
+        payload: { filename: "clip.mp4", contentType: "video/mp4", byteSize: 5_000_000 },
+      });
+      assert.equal(presignUnavailable.statusCode, 503);
+
+      // Standalone deliverable WITHOUT campaignId + scheduled timestamp + assetIds junction
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/workspace/deliverables",
+        headers: { host, cookie },
+        payload: {
+          title: "Standalone Launch Post",
+          type: "social_post",
+          channel: "instagram",
+          channelFormat: "reel",
+          contentGroupId: "grp-launch-1",
+          publishAt: "2026-12-20T14:30:00.000Z",
+          timezone: "Africa/Johannesburg",
+          content: {
+            caption: "Behind the scenes of our new clinic.",
+            channels: ["instagram", "linkedin"],
+          },
+          metadata: { campaignTag: "standalone" },
+          assetIds: [{ assetId, altText: "Clinic BTS" }],
+        },
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const deliverable = created.json().deliverable;
+      assert.equal(deliverable.campaignId, null);
+      assert.equal(deliverable.campaignName, null);
+      assert.equal(deliverable.status, "scheduled");
+      assert.equal(deliverable.channelFormat, "reel");
+      assert.equal(deliverable.contentGroupId, "grp-launch-1");
+      assert.equal(deliverable.timezone, "Africa/Johannesburg");
+      assert.equal(deliverable.assets.length, 1);
+      assert.equal(deliverable.assets[0].altText, "Clinic BTS");
+
+      // Filters & calendar range
+      const filteredByChannel = await app.inject({
+        method: "GET",
+        url: "/api/workspace/deliverables?type=social_post&channel=linkedin&campaignId=none&from=2026-12-19T00:00:00.000Z&to=2026-12-21T00:00:00.000Z&search=Behind",
+        headers: { host, cookie },
+      });
+      assert.equal(filteredByChannel.statusCode, 200, filteredByChannel.body);
+      assert.equal(filteredByChannel.json().deliverables.length, 1);
+      assert.equal(filteredByChannel.json().deliverables[0].id, deliverable.id);
+
+      // Reschedule & unschedule
+      const rescheduled = await app.inject({
+        method: "POST",
+        url: `/api/workspace/deliverables/${deliverable.id}/reschedule`,
+        headers: { host, cookie },
+        payload: { publishAt: "2026-12-22T09:00:00.000Z", timezone: "UTC" },
+      });
+      assert.equal(rescheduled.statusCode, 200, rescheduled.body);
+      assert.equal(
+        new Date(rescheduled.json().deliverable.publishAt).toISOString(),
+        "2026-12-22T09:00:00.000Z",
+      );
+
+      const unscheduled = await app.inject({
+        method: "POST",
+        url: `/api/workspace/deliverables/${deliverable.id}/reschedule`,
+        headers: { host, cookie },
+        payload: { publishAt: null },
+      });
+      assert.equal(unscheduled.statusCode, 200, unscheduled.body);
+      assert.equal(unscheduled.json().deliverable.status, "draft");
+
+      // Duplicate preserves assets and resets schedule
+      const duplicated = await app.inject({
+        method: "POST",
+        url: `/api/workspace/deliverables/${deliverable.id}/duplicate`,
+        headers: { host, cookie },
+        payload: {},
+      });
+      assert.equal(duplicated.statusCode, 201, duplicated.body);
+      const copyId = duplicated.json().deliverable.id as string;
+      assert.equal(duplicated.json().deliverable.title, "Standalone Launch Post (Copy)");
+      assert.equal(duplicated.json().deliverable.assets.length, 1);
+      assert.equal(duplicated.json().deliverable.publishAt, null);
+
+      const archivedCopy = await app.inject({
+        method: "DELETE",
+        url: `/api/workspace/deliverables/${copyId}`,
+        headers: { host, cookie },
+      });
+      assert.equal(archivedCopy.statusCode, 200, archivedCopy.body);
+
+      // Submit standalone deliverable for client review and verify agency + client portal see it
+      const submitted = await app.inject({
+        method: "POST",
+        url: `/api/workspace/deliverables/${deliverable.id}/submit`,
+        headers: { host, cookie },
+        payload: { note: "Please review" },
+      });
+      assert.equal(submitted.statusCode, 200, submitted.body);
+
+      const agencyApprovals = await app.inject({
+        method: "GET",
+        url: "/api/agency/approvals",
+        headers: { host: "agency-m2.agencies.example", cookie: agencyCookie },
+      });
+      assert.equal(agencyApprovals.statusCode, 200, agencyApprovals.body);
+      assert.equal(agencyApprovals.json().approvals.length, 1);
+      assert.equal(agencyApprovals.json().approvals[0].campaignName, null);
+
+      const clientFeed = await app.inject({
+        method: "GET",
+        url: "/api/client/content",
+        headers: { host, cookie: clientCookie },
+      });
+      assert.equal(clientFeed.statusCode, 200, clientFeed.body);
+      assert.equal(clientFeed.json().items.length, 1);
+      assert.equal(clientFeed.json().items[0].assets.length, 1);
+
+      const clientAssetBytes = await app.inject({
+        method: "GET",
+        url: `/api/client/assets/${assetId}/content`,
+        headers: { host, cookie: clientCookie },
+      });
+      assert.equal(clientAssetBytes.statusCode, 200);
+      assert.deepEqual(clientAssetBytes.rawPayload, png);
+
+      const clientComment = await app.inject({
+        method: "POST",
+        url: `/api/client/deliverables/${deliverable.id}/comments`,
+        headers: { host, cookie: clientCookie },
+        payload: { body: "Looks great!" },
+      });
+      assert.equal(clientComment.statusCode, 201, clientComment.body);
+
+      const clientApprove = await app.inject({
+        method: "POST",
+        url: `/api/client/deliverables/${deliverable.id}/decision`,
+        headers: { host, cookie: clientCookie },
+        payload: { decision: "approved", note: "Ship it" },
+      });
+      assert.equal(clientApprove.statusCode, 200, clientApprove.body);
+      assert.equal(clientApprove.json().deliverable.status, "approved");
+
+      // Presign URL signing works when store is configured
+      const store = new AgencyObjectStore({
+        endpoint: "https://s3.us-east-1.amazonaws.com",
+        region: "us-east-1",
+        bucket: "kasitek-media",
+        accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+        secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      });
+      const signed = store.presignUrl("PUT", "agency/workspace/tenant-m2/test.mp4", {
+        expiresSeconds: 600,
+      });
+      assert.ok(signed.includes("X-Amz-Signature="));
+      assert.ok(signed.includes("X-Amz-Expires=600"));
 
       await app.close();
     } finally {

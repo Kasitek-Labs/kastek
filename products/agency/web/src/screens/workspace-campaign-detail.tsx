@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Pencil, Plus } from "lucide-react";
+import { ArrowLeft, CalendarDays, Pencil, Plus } from "lucide-react";
 import {
   getWorkspaceCampaignQueryKey,
   useCreateWorkspaceDeliverable,
@@ -163,6 +163,12 @@ export default function WorkspaceCampaignDetailScreen() {
                 }
                 action={
                   <div className="flex flex-wrap gap-2">
+                  <Button asChild type="button" variant="outline">
+                    <Link to={workspaceHref(`/content?campaignId=${encodeURIComponent(id)}`)}>
+                      <CalendarDays className="mr-2 size-4" />
+                      Open in Content Studio
+                    </Link>
+                  </Button>
                   <Button type="button" variant="outline" onClick={openEdit}><Pencil className="mr-2 size-4" />Edit</Button>
                   <Dialog open={open} onOpenChange={setOpen}>
                     <DialogTrigger asChild>
