@@ -536,7 +536,7 @@ export function registerAgencyMemberRoutes(
         role: result.role,
         displayName,
       },
-      redirect: '/app/businesses',
+      redirect: '/clients',
     };
   });
 }

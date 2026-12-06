@@ -15,8 +15,9 @@ The engagement workflow turns an agency client workspace into a record of the wo
 ### Agency console
 
 - `/app` — cross-client overview.
-- `/app/businesses/:id` — client dashboard with Overview, Campaigns, Work, Approvals, Reports, Team, Portal and Business profile tabs. These tabs are embedded in the agency console; they do not switch into the Client Portal shell.
-- `/app/businesses/:id/settings` — existing rename, invite and archive controls.
+- `/clients` — clients list.
+- `/clients/:id` — client hub with its own sidebar and shell: Overview, Business profile, Campaigns, Work, Approvals, Reports, Team and Portal. A Clients button returns to the list.
+- `/clients/:id/settings` — existing rename, invite and archive controls.
 The agency overview surfaces work waiting on a client decision. The approval queue itself is inside each Client Portal and the agency client hub; there is no agency-level approvals page.
 
 ### Client portal
@@ -28,11 +29,11 @@ The Client Portal is the client team's signed-in surface on the workspace's own 
 - `/approvals/:id` — review, comment, approve or request changes.
 - `/account` — profile, workspace and sign out.
 
-Campaigns, Work, Assets, Business profile, Customers, Leads, Reports, Billing, full Settings, the agency switcher and the client switcher are not part of the Client Portal. They stay in the Agency Client Hub. Legacy workspace paths redirect to the Client Portal. Viewer-role users see Overview and Account but not the approval queue.
+Campaigns, Work, Business profile, Reports, Team, Portal, full Settings, the agency switcher and the client switcher are not part of the Client Portal. The Agency Client Hub provides those sections. Legacy workspace paths redirect to the Client Portal. Viewer-role users see Overview and Account but not the approval queue.
 
 ### Customer portal
 
-`/client` and `/portal/:slug` remain the portal for the agency client's customers. It is separate from the Client Portal and the agency client hub and is not used for agency or client approvals.
+`/client` and `/portal/:slug` remain the portal for the agency client's customers. It is separate from the Client Portal and the agency client hub and is not used for agency or client approvals. The current agency UI has no customer management screen.
 
 ## Data model
 
@@ -113,7 +114,7 @@ Agency routes:
 
 ## Agency client dashboard mode
 
-The agency client hub embeds the existing workspace panels under `/app/businesses/:id/...`. The embedded provider selects the client workspace slug so the workspace APIs resolve against that client. `Layout` renders the panels without a second workspace shell, and `ProtectedRoute` accepts the agency session for these embedded routes. The client workspace remains a separate surface for the client's own sign-in.
+The agency client hub mounts the existing workspace panels under `/clients/:id/...` inside `ClientHubShell`. The embedded provider selects the client workspace slug so the workspace APIs resolve against that client. `Layout` renders the panels without a second workspace shell, and `ProtectedRoute` accepts the agency session for these embedded routes. The Client Portal remains a separate surface for the client's own sign-in.
 
 ## Assets
 

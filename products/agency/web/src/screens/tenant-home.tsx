@@ -22,7 +22,7 @@ export default function TenantHome() {
   }, [audience, authLoading, router]);
 
   useEffect(() => {
-    if (!authLoading && agency && !context.workspace) router.replace("/app/businesses");
+    if (!authLoading && agency && !context.workspace) router.replace("/clients");
   }, [agency, authLoading, context.workspace, router]);
 
   if (authLoading || agencyLoading || contextLoading) return <AgencyLandingScreen />;

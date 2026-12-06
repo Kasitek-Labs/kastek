@@ -20,7 +20,7 @@ export function EmbeddedWorkspaceProvider({
   clientSlug: string;
   children: ReactNode;
 }) {
-  const basePath = `/app/businesses/${encodeURIComponent(clientId)}`;
+  const basePath = `/clients/${encodeURIComponent(clientId)}`;
   useLayoutEffect(() => {
     selectAgencyWorkspace(clientSlug);
   }, [clientSlug]);

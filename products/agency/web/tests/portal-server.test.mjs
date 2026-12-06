@@ -28,7 +28,7 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
     for await (const chunk of req) body += chunk;
     observed = { url: req.url, method: req.method, headers: req.headers, body };
     res.writeHead(302, {
-      location: "/app/businesses",
+      location: "/clients",
       "set-cookie": [
         "flow=one; HttpOnly; Path=/",
         "session=two; HttpOnly; Path=/",
@@ -58,7 +58,7 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
     assert.equal(result.status, 302);
     assert.equal(
       result.headers.get("location"),
-      "/app/businesses",
+      "/clients",
     );
     assert.equal(result.headers.getSetCookie().length, 2);
     assert.equal(observed.url, "/api/agency/auth/password");
@@ -73,7 +73,7 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
     assert.equal(observed.headers["idempotency-key"], "request-one");
     assert.equal(
       await (
-        await fetch(origin + "/app/businesses/one", {
+        await fetch(origin + "/clients/one", {
           headers: { accept: "text/html" },
         })
       ).text(),
@@ -97,7 +97,7 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
     );
     assert.equal(
       (
-        await fetch(origin + "/app/businesses/one", {
+        await fetch(origin + "/clients/one", {
           method: "POST",
           headers: { accept: "text/html" },
         })

@@ -411,7 +411,7 @@ export function registerAgencyAuthRoutes(
         'magic_link',
       );
       setAgencySessionCookie(reply, context, session.token, session.expiresAt);
-      return { agency, identity, redirect: '/app/businesses' };
+      return { agency, identity, redirect: '/clients' };
     },
   );
 
@@ -551,7 +551,7 @@ export function registerAgencyAuthRoutes(
         'magic_link',
       );
       setAgencySessionCookie(reply, context, session.token, session.expiresAt);
-      return { agency, identity, redirect: '/app/businesses' };
+      return { agency, identity, redirect: '/clients' };
     },
   );
 

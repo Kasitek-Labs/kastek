@@ -5,7 +5,7 @@ import { useGetAgencyClientSummary } from "@workspace/api-client-react";
 import { Badge } from "@kasitek-labs/ui/badge";
 import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";
-import { EmptyPanel, formatBudget, formatDate, formatDateTime, StatCard, StatusBadge } from "@/components/engagement-ui";
+import { EmptyPanel, formatBudget, formatDate, formatDateTime, PageHeader, StatCard, StatusBadge, WorkspacePage } from "@/components/engagement-ui";
 
 export default function AgencyClientOverview() {
   const params = useParams();
@@ -23,7 +23,12 @@ export default function AgencyClientOverview() {
   }
 
   return (
-    <div className="space-y-8">
+    <WorkspacePage>
+      <PageHeader
+        title="Overview"
+        description="What needs attention for this client."
+      />
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Active campaigns" value={data.summary.activeCampaigns} />
         <StatCard label="Awaiting approval" value={data.summary.pendingApprovals} />
@@ -97,6 +102,6 @@ export default function AgencyClientOverview() {
           </div>
         ) : <p className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">No activity yet.</p>}
       </section>
-    </div>
+    </WorkspacePage>
   );
 }

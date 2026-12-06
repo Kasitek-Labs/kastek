@@ -134,7 +134,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
       : await waitForEmailLink(agencyEmail, "/verify-email?token=");
     console.log("E2E verify url", verificationUrl);
     await agencyPage.goto(verificationUrl, { waitUntil: "domcontentloaded", timeout: 20_000 });
-    await agencyPage.waitForURL("**/app/businesses", { timeout: 30_000 });
+    await agencyPage.waitForURL("**/clients", { timeout: 30_000 });
     const agencyOrigin = new URL(agencyPage.url()).origin;
 
     await agencyPage.goto(`${agencyOrigin}/onboarding`);
@@ -144,7 +144,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await agencyPage.getByRole("button", { name: /Create client/ }).click();
     await expect(agencyPage.getByText("Harbor Dental E2E is ready")).toBeVisible();
     await agencyPage.getByRole("button", { name: "Open client" }).click();
-    await agencyPage.waitForURL(/\/app\/businesses\/[^/]+$/, { timeout: 15_000 });
+    await agencyPage.waitForURL(/\/clients\/[^/]+$/, { timeout: 15_000 });
     const clientId = agencyPage.url().split("/").pop();
     expect(clientId).toBeTruthy();
 
@@ -167,10 +167,10 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await clientPage.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
     await expect(clientPage.getByRole("heading", { name: "Overview" })).toBeVisible();
 
-    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}/brief`);
+    await agencyPage.goto(`${agencyOrigin}/clients/${clientId}/brief`);
     await fillBrief(agencyPage);
 
-    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}/campaigns`);
+    await agencyPage.goto(`${agencyOrigin}/clients/${clientId}/campaigns`);
     await agencyPage.getByRole("button", { name: "New campaign" }).first().click();
     await agencyPage.locator("#campaign-name").fill("Spring consultations");
     await agencyPage.locator("#campaign-objective").fill("Book 30 consultations.");
@@ -180,7 +180,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await agencyPage.locator("#campaign-budget").fill("2500");
     await agencyPage.locator("#campaign-channels").fill("Meta, Google");
     await agencyPage.getByRole("button", { name: "Create campaign" }).click();
-    await agencyPage.waitForURL(/\/app\/businesses\/[^/]+\/campaigns\/[^/]+$/, { timeout: 15_000 });
+    await agencyPage.waitForURL(/\/clients\/[^/]+\/campaigns\/[^/]+$/, { timeout: 15_000 });
     const campaignId = new URL(agencyPage.url()).pathname.split("/").pop();
     expect(campaignId).toBeTruthy();
 
@@ -197,7 +197,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await agencyPage.getByRole("button", { name: "Add deliverable" }).last().click();
     await expect(agencyPage.getByRole("link", { name: /Implant offer social post/ })).toBeVisible();
     await agencyPage.getByRole("link", { name: /Implant offer social post/ }).click();
-    await agencyPage.waitForURL(/\/app\/businesses\/[^/]+\/work\/[^/]+$/, { timeout: 15_000 });
+    await agencyPage.waitForURL(/\/clients\/[^/]+\/work\/[^/]+$/, { timeout: 15_000 });
     const deliverableId = new URL(agencyPage.url()).pathname.split("/").pop();
     expect(deliverableId).toBeTruthy();
 
@@ -221,14 +221,14 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await expect(clientPage.getByText("Work approved", { exact: true })).toBeVisible();
     await clientPage.waitForURL((url) => url.pathname === "/approvals", { timeout: 15_000 });
 
-    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}/work/${deliverableId}`);
+    await agencyPage.goto(`${agencyOrigin}/clients/${clientId}/work/${deliverableId}`);
     await expect(agencyPage.getByText("Approved", { exact: true }).first()).toBeVisible();
     await agencyPage.getByRole("button", { name: "Mark as scheduled" }).click();
     await expect(agencyPage.getByText("Scheduled", { exact: true }).first()).toBeVisible();
     await agencyPage.getByRole("button", { name: "Mark as published" }).click();
     await expect(agencyPage.getByText("Published", { exact: true }).first()).toBeVisible();
 
-    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}/reports/${campaignId}`);
+    await agencyPage.goto(`${agencyOrigin}/clients/${clientId}/reports/${campaignId}`);
     await agencyPage.getByRole("button", { name: "Add metrics" }).first().click();
     await agencyPage.locator("#metric-start").fill("2026-12-10");
     await agencyPage.locator("#metric-end").fill("2026-12-31");
@@ -246,11 +246,16 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await agencyPage.goto(`${agencyOrigin}/app`);
     await expect(agencyPage.getByText("Harbor Dental E2E").first()).toBeVisible();
     await expect(agencyPage.getByText(/1 active/).first()).toBeVisible();
-    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}`);
-    await expect(agencyPage.getByRole("heading", { name: "Harbor Dental E2E" })).toBeVisible();
+    await agencyPage.goto(`${agencyOrigin}/clients/${clientId}`);
+    await expect(agencyPage.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(agencyPage.getByRole("complementary").getByText("Harbor Dental E2E")).toBeVisible();
     await expect(agencyPage.getByText("Active campaigns")).toBeVisible();
     await expect(agencyPage.getByRole("button", { name: /Open workspace/ })).toHaveCount(0);
+    await expect(agencyPage.getByRole("link", { name: "Clients", exact: true })).toBeVisible();
     await expect(agencyPage.getByRole("link", { name: "My clients" })).toHaveCount(0);
+    await agencyPage.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(agencyPage.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    await expect(agencyPage.getByText("Client admin", { exact: true })).toBeVisible();
     await agencyPage.getByRole("link", { name: "Business profile", exact: true }).click();
     await expect(agencyPage.getByRole("heading", { name: "Business profile" })).toBeVisible();
     await expect(agencyPage.getByText("A neighborhood dental practice.")).toBeVisible();
@@ -290,7 +295,7 @@ test("agency engagement flow from signup through publish and report", async ({ b
       await route.fulfill({ response, json: payload });
     });
     await agencyPage.goto(`${agencyOrigin}/app`);
-    await agencyPage.waitForURL("**/app/businesses", { timeout: 15_000 });
+    await agencyPage.waitForURL("**/clients", { timeout: 15_000 });
     await expect(agencyPage.getByRole("link", { name: "Approvals" })).toHaveCount(0);
     await expect(agencyPage.getByRole("link", { name: "Overview" })).toHaveCount(0);
   } finally {

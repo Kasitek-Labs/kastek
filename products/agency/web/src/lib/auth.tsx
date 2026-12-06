@@ -100,6 +100,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const pathname = typeof window !== "undefined" ? window.location.pathname : "";
       const agencyPath =
         pathname.startsWith("/app/") ||
+        pathname === "/clients" ||
+        pathname.startsWith("/clients/") ||
         ["/onboarding", "/register", "/verify-email", "/accept-invite", "/auth/magic"].includes(pathname);
       if (agencyPath) setWorkspaceMode(false);
       if (!agencyPath && isWorkspaceMode()) {
@@ -214,7 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (agency ? "agency" : user ? "tenant" : clientUser ? "client" : null);
   const defaultRoute =
     audience === "agency"
-      ? "/app/businesses"
+      ? "/clients"
       : audience === "client"
         ? "/client"
         : "/";

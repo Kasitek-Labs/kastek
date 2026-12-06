@@ -119,7 +119,7 @@ export default function AgencyOnboardingScreen() {
   return (
     <AgencyShell mode="agency">
       <section aria-labelledby="new-client-title" className="mx-auto w-full max-w-3xl px-4 py-7 sm:px-8 sm:py-10 lg:px-12 lg:py-14">
-        <Link href="/app/businesses" className="inline-flex min-h-9 items-center gap-2 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <Link href="/clients" className="inline-flex min-h-9 items-center gap-2 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           <ArrowLeft className="size-4" aria-hidden="true" />
           Clients
         </Link>
@@ -140,7 +140,7 @@ export default function AgencyOnboardingScreen() {
               </div>
             ) : null}
             <div className="mt-6 flex flex-wrap gap-3">
-              <Button type="button" onClick={() => router.push(`/app/businesses/${encodeURIComponent(created.business.id)}`)}>Open client</Button>
+              <Button type="button" onClick={() => router.push(`/clients/${encodeURIComponent(created.business.id)}`)}>Open client</Button>
               <Button type="button" variant="outline" onClick={reset}>Create another</Button>
             </div>
           </div>
@@ -200,7 +200,7 @@ export default function AgencyOnboardingScreen() {
                 </fieldset>
                 {error ? <p role="alert" className="mt-4 text-sm text-destructive">{error}</p> : null}
                 <div className="mt-4 flex flex-wrap justify-end gap-3">
-                  <Button asChild variant="ghost" className="min-h-10"><Link href="/app/businesses">Cancel</Link></Button>
+                  <Button asChild variant="ghost" className="min-h-10"><Link href="/clients">Cancel</Link></Button>
                   <Button type="submit" loading={saving} loadingLabel="Creating…" className="min-h-10">Create client <ArrowRight className="size-4" aria-hidden="true" /></Button>
                 </div>
               </form>

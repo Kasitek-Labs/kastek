@@ -28,7 +28,7 @@ function ClientRow({ business }: { business: Business }) {
   return (
     <li className="flex min-w-0 items-center gap-1 border-b border-border hover:bg-accent/40">
       <Link
-        href={`/app/businesses/${encodeURIComponent(id)}`}
+        href={`/clients/${encodeURIComponent(id)}`}
         className="flex min-h-[calc(var(--density-table-row)+16px)] min-w-0 flex-1 items-center gap-3 rounded-sm px-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         aria-label={`Manage ${displayName}`}
       >

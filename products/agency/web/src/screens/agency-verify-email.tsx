@@ -54,7 +54,7 @@ export default function AgencyVerifyEmailScreen() {
         if (!active) return;
         setStatus("success");
         await refresh();
-        window.setTimeout(() => router.replace("/app/businesses"), 700);
+        window.setTimeout(() => router.replace("/clients"), 700);
       })
       .catch((reason) => {
         if (!active) return;

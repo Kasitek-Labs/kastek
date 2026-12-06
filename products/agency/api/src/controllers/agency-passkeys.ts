@@ -159,7 +159,7 @@ export function registerAgencyPasskeyRoutes(
         role: credential.role,
         displayName: credential.display_name,
       },
-      redirect: '/app/businesses',
+      redirect: '/clients',
     };
   });
 

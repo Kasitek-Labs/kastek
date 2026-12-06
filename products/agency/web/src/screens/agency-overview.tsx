@@ -17,7 +17,7 @@ export default function AgencyOverviewScreen() {
         <PageHeader
           title="Overview"
           description="What needs attention across your clients."
-          action={<Link to="/app/businesses" className="inline-flex h-9 items-center rounded-md border border-border px-4 text-sm font-medium hover:bg-muted">Clients</Link>}
+          action={<Link to="/clients" className="inline-flex h-9 items-center rounded-md border border-border px-4 text-sm font-medium hover:bg-muted">Clients</Link>}
         />
 
         {overview.error ? (
@@ -45,9 +45,9 @@ export default function AgencyOverviewScreen() {
             {(() => {
               const steps = [
                 { label: "Add your first client", done: overview.data!.overview.clients > 0, href: "/onboarding" },
-                { label: "Create a campaign", done: overview.data!.overview.totalCampaigns > 0, href: "/app/businesses" },
-                { label: "Add a deliverable", done: overview.data!.overview.totalDeliverables > 0, href: "/app/businesses" },
-                { label: "Send work for approval", done: overview.data!.overview.completed > 0 || overview.data!.overview.pendingApprovals > 0, href: "/app/businesses" },
+                { label: "Create a campaign", done: overview.data!.overview.totalCampaigns > 0, href: "/clients" },
+                { label: "Add a deliverable", done: overview.data!.overview.totalDeliverables > 0, href: "/clients" },
+                { label: "Send work for approval", done: overview.data!.overview.completed > 0 || overview.data!.overview.pendingApprovals > 0, href: "/clients" },
               ];
               if (steps.every((step) => step.done)) return null;
               return (
@@ -69,12 +69,12 @@ export default function AgencyOverviewScreen() {
               <section className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-xl font-semibold">Clients</h2>
-                  <Link to="/app/businesses" className="text-sm text-muted-foreground hover:text-foreground">View all</Link>
+                  <Link to="/clients" className="text-sm text-muted-foreground hover:text-foreground">View all</Link>
                 </div>
                 {overview.data.clients.length ? (
                   <div className="divide-y divide-border border-y border-border">
                     {overview.data.clients.map((client) => (
-                      <Link key={client.id} to={`/app/businesses/${encodeURIComponent(client.id)}`} className="flex flex-wrap items-center justify-between gap-3 py-4 transition-colors hover:bg-muted/30">
+                      <Link key={client.id} to={`/clients/${encodeURIComponent(client.id)}`} className="flex flex-wrap items-center justify-between gap-3 py-4 transition-colors hover:bg-muted/30">
                         <div className="min-w-0">
                           <p className="font-medium">{client.displayName}</p>
                           <p className="mt-1 text-sm text-muted-foreground">
@@ -97,7 +97,7 @@ export default function AgencyOverviewScreen() {
                 ) : approvals.data?.length ? (
                   <div className="divide-y divide-border border-y border-border">
                     {approvals.data.slice(0, 6).map((approval) => (
-                      <Link key={approval.id} to={`/app/businesses/${encodeURIComponent(approval.clientId)}`} className="block py-3 transition-colors hover:bg-muted/30">
+                      <Link key={approval.id} to={`/clients/${encodeURIComponent(approval.clientId)}`} className="block py-3 transition-colors hover:bg-muted/30">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="truncate text-sm font-medium">{approval.title}</p>

@@ -46,7 +46,6 @@ import {
   AGENCY_BUSINESSES_CHANGED,
   getAgencyWorkspaceSlug,
   openAgencyWorkspace,
-  setWorkspaceMode,
   tenantFetch,
 } from "@/lib/api";
 import { TENANT_ROUTE_ACCESS, hasAnyTenantRole } from "@/lib/tenant-access";
@@ -68,7 +67,6 @@ const workspaceItems = [
   ["/work", "Work", ListChecks, "work"],
   ["/assets", "Assets", FolderOpen, "work"],
   ["/approvals", "Approvals", ClipboardCheck, "approvals"],
-  ["/clients", "Customers", Building2, "clients"],
   ["/reports", "Reports", BarChart3, "reports"],
   ["/leads", "Leads", Users, "leads"],
   ["/billing", "Billing", CreditCard, "billing"],
@@ -129,7 +127,7 @@ export function AgencyShell({
         ...(agencyEngagement
           ? [{ path: "/app", name: "Overview", icon: LayoutDashboard }]
           : []),
-        { path: "/app/businesses", name: "Clients", icon: Building2 },
+        { path: "/clients", name: "Clients", icon: Building2 },
         { path: "/app/members", name: "Members", icon: Users },
       ]
     : client
@@ -153,14 +151,8 @@ export function AgencyShell({
               hasAnyTenantRole(user?.roles, [...TENANT_ROUTE_ACCESS[key]]),
           )
           .map(([path, name, icon]) => ({ path, name, icon }));
-  if (!agencyMode && !client && agency)
-    items.unshift({
-      path: "/app/businesses",
-      name: "My clients",
-      icon: Building2,
-    });
   const title =
-    agencyMode && location.pathname.startsWith("/app/businesses/")
+    agencyMode && location.pathname.startsWith("/clients/")
       ? "Client"
       : agencyMode && location.pathname === "/app"
         ? "Overview"
@@ -234,20 +226,6 @@ export function AgencyShell({
           )}
           <div className="space-y-1">
             {items.map((item) => (
-              item.path === "/app/businesses" && !agencyMode ? (
-                <a
-                  key={item.path}
-                  href="/app/businesses"
-                  onClick={() => {
-                    setWorkspaceMode(false);
-                    setMobileOpen(false);
-                  }}
-                  className="group relative flex h-10 items-center gap-3 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                >
-                  <item.icon className="size-[18px] shrink-0" />
-                  {!compact && item.name}
-                </a>
-              ) : (
               <NavLink
                 key={item.path}
                 to={item.path}
@@ -260,7 +238,7 @@ export function AgencyShell({
                     "group relative flex h-10 items-center gap-3 rounded-md px-3 text-sm transition-colors",
                     appearance.density === "compact" && "md:h-9",
                     compact && "justify-center px-0",
-                    isActive || (agencyMode && item.path === "/app/businesses" && location.pathname === "/onboarding")
+                    isActive || (agencyMode && item.path === "/clients" && location.pathname === "/onboarding")
                       ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                   )
@@ -269,7 +247,6 @@ export function AgencyShell({
                 <item.icon className="size-[18px] shrink-0 group-aria-[current=page]:text-ring" />
                 {!compact && item.name}
               </NavLink>
-              )
             ))}
           </div>
         </section>

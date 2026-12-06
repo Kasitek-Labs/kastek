@@ -73,7 +73,7 @@ export default function AgencyAcceptInviteScreen() {
         body: JSON.stringify({ token, password, displayName: displayName || undefined }),
       });
       await refresh();
-      router.replace("/app/businesses");
+      router.replace("/clients");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not accept the invite.");
     } finally {

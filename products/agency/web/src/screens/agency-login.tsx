@@ -22,7 +22,7 @@ export default function AgencyLoginScreen() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    if (agency) router.replace("/app/businesses");
+    if (agency) router.replace("/clients");
   }, [agency, router]);
 
   async function onPassword(event: FormEvent) {
@@ -33,7 +33,7 @@ export default function AgencyLoginScreen() {
     try {
       await agencyLogin(email, password);
       await refresh();
-      router.replace("/app/businesses");
+      router.replace("/clients");
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : "Could not sign in.";
       if (message.toLowerCase().includes("verify your email")) {
@@ -81,7 +81,7 @@ export default function AgencyLoginScreen() {
         method: "POST",
         body: JSON.stringify({ flowId, response }),
       });
-      router.replace("/app/businesses");
+      router.replace("/clients");
     } catch {
       setError("Passkey sign-in was cancelled or is unavailable.");
     } finally {

@@ -55,7 +55,8 @@ The client team signs in on the workspace's own host. The Client Portal is delib
 
 The Client Portal has its own shell and sidebar. It does not expose campaigns,
 work, assets, business profile, customers, leads, reports, billing, agency settings,
-the agency switcher or the client switcher. Those stay in the Agency Client Hub.
+the agency switcher or the client switcher. The Agency Client Hub provides Overview,
+Business profile, Campaigns, Work, Approvals, Reports, Team, Portal and Settings.
 Legacy workspace paths redirect to the Client Portal.
 
 ## Engagement workflow
@@ -69,9 +70,9 @@ The Agency Client Hub runs the client engagement:
 - **Approvals** is the client decision queue. It shows work awaiting a decision. Submitting a deliverable moves it to client review; approving or requesting changes records the decision and notifies the team.
 - **Reports** records campaign metrics by period.
 
-The agency console has an overview at `/app` and a client hub at `/app/businesses/:id`. The client hub is the working client dashboard: its Business profile, Campaigns, Work, Approvals, Reports, Team and Portal tabs operate in place inside the agency console. It does not switch into the Client Portal shell. The Agency Client Hub is where agency staff manage everything. The Client Portal is the separate client-facing review surface. The agency overview shows pending approvals, but the approval queue itself is inside the client hub and the Client Portal.
+The agency console has an overview at `/app` and a client hub at `/clients/:id`. The client hub has its own sidebar and shell; it does not use the agency sidebar or the Client Portal shell. Its Business profile, Campaigns, Work, Approvals, Reports, Team and Portal sections operate in place. A Clients button returns to the clients list. The Agency Client Hub is where agency staff manage everything. The Client Portal is the separate client-facing review surface. The agency overview shows pending approvals, but the approval queue itself is inside the client hub and the Client Portal.
 
-The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting screens remain in the source but are not routed. Customer portal users still use `/client`, which remains separate from the Client Portal.
+The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting screens remain in the source but are not routed. Customer portal users still use `/client`, which remains separate from the Client Portal. The current agency UI has no customer management screen.
 
 See [engagement workflow](docs/architecture/engagement-workflow.md) for the data model, routes, statuses and permissions. Set `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes. Set `TENANT_ENGAGEMENT_UI_AGENCIES` to a comma-separated agency slug allowlist for a per-agency rollout.
 

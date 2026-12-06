@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Routes, Route, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, Routes, Route, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 import { useAgencyContext } from "@/lib/agency-context-provider";
 import { ClientPortalLayout } from "@/components/client-portal-shell";
@@ -71,8 +71,16 @@ function TenantEngagementRoute({ children }: { children: React.ReactNode }) {
 function AgencyEngagementRoute({ children }: { children: React.ReactNode }) {
   const { context, isLoading } = useAgencyContext();
   if (isLoading) return <RouteLoading />;
-  if (!context.features.engagement) return <Navigate to="/app/businesses" replace />;
+  if (!context.features.engagement) return <Navigate to="/clients" replace />;
   return <>{children}</>;
+}
+
+function LegacyClientRedirect() {
+  const params = useParams();
+  const location = useLocation();
+  const id = params.id ?? "";
+  const suffix = location.pathname.replace(/^\/app\/businesses\/[^/]+/, "");
+  return <Navigate to={`/clients/${encodeURIComponent(id)}${suffix}${location.search}`} replace />;
 }
 
 export function RouteLoading() {
@@ -106,9 +114,6 @@ const legacyWorkspacePaths = [
   "assets",
   "reports",
   "reports/:id",
-  "clients",
-  "clients/:id",
-  "clients/:id/agent",
   "leads",
   "content",
   "reporting",
@@ -139,8 +144,10 @@ export function AgencyRoutes() {
         <Route path="/auth/magic" element={<AgencyMagicLink />} />
         <Route path="/onboarding" element={<AgencyOnboarding />} />
         <Route path="/app" element={<AgencyEngagementRoute><AgencyOverview /></AgencyEngagementRoute>} />
-        <Route path="/app/businesses" element={<AgencyBusinesses />} />
-        <Route path="/app/businesses/:id" element={<AgencyEngagementRoute><AgencyClientLayout /></AgencyEngagementRoute>}>
+        <Route path="/app/businesses" element={<Navigate to="/clients" replace />} />
+        <Route path="/app/businesses/:id/*" element={<LegacyClientRedirect />} />
+        <Route path="/clients" element={<AgencyBusinesses />} />
+        <Route path="/clients/:id" element={<AgencyEngagementRoute><AgencyClientLayout /></AgencyEngagementRoute>}>
           <Route index element={<AgencyClientOverview />} />
           <Route path="brief" element={<WorkspaceBrief />} />
           <Route path="campaigns" element={<WorkspaceCampaigns />} />
@@ -152,8 +159,8 @@ export function AgencyRoutes() {
           <Route path="reports/:reportId" element={<WorkspaceReportDetail />} />
           <Route path="team" element={<AgencyClientTeam />} />
           <Route path="portal" element={<AgencyClientPortal />} />
+          <Route path="settings" element={<BusinessSettings />} />
         </Route>
-        <Route path="/app/businesses/:id/settings" element={<BusinessSettings />} />
         <Route path="/app/settings" element={<AgencySettings />} />
         <Route path="/app/members" element={<AgencyMembers />} />
         <Route path="/accept-invite" element={<AgencyAcceptInvite />} />
