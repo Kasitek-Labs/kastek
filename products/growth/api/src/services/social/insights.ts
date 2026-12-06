@@ -20,6 +20,11 @@ import {
 import { withProviderErrorsAsync } from "../../integrations/provider-permissions.js";
 import { SQL } from "./insights-sql.js";
 import type { SocialPost, SocialPublishJob } from "./types.js";
+import {
+  extractChannelsConnectionId,
+  growthChannelsClient,
+  toChannelsPlatform,
+} from "../channels-client.js";
 export const NORMALIZED_INSIGHT_METRICS: readonly string[] = [...SHARED_NORMALIZED_INSIGHT_METRICS];
 export { numericValue };
 export interface SocialPostInsightsFilters {
@@ -483,6 +488,14 @@ async function writeJobObservations(
     job.channel_connection_id === null
       ? undefined
       : (await pool.query(SQL[8], [job.channel_connection_id, org])).rows[0];
+  const channelsClient = growthChannelsClient(config);
+  const managedByChannels = Boolean(
+    channelsClient &&
+    credentials &&
+    (credentials.metadata?.managedByChannelsService === true ||
+      typeof credentials.metadata?.channelsConnectionId === "string" ||
+      credentials.access_token === null),
+  );
   let readings: Map<string, Reading>, outcome: Outcome;
   if (!credentials) {
     readings = emptyReadings("not_configured");
@@ -491,6 +504,64 @@ async function writeJobObservations(
       retryable: false,
       errorCode: "connection_unavailable",
     };
+  } else if (managedByChannels && channelsClient) {
+    try {
+      const targetId =
+        credentials.platform === "FACEBOOK"
+          ? facebookPublishedMutationTarget(job.external_post_id ?? "", job.metadata)
+          : job.external_post_id ?? "";
+      const response = await channelsClient.syncInsights({
+        tenantId: org,
+        targets: [
+          {
+            connectionId: extractChannelsConnectionId(
+              job.channel_connection_id!,
+              credentials.metadata,
+            ),
+            platform: toChannelsPlatform(credentials.platform),
+            externalPostId: targetId,
+            externalSourceId: post.id,
+            metadata:
+              job.metadata && typeof job.metadata === "object" && !Array.isArray(job.metadata)
+                ? (job.metadata as Record<string, unknown>)
+                : null,
+          },
+        ],
+      });
+      const first = response.results[0];
+      if (!first || first.syncStatus.startsWith("failed:")) {
+        readings = emptyReadings("temporarily_unavailable");
+        const message = first?.syncStatus.toLowerCase() ?? "";
+        outcome = /401|403|unauthorized|forbidden|reauth/.test(message)
+          ? notAuthorized()
+          : {
+              status: "RETRYABLE_FAILURE",
+              retryable: true,
+              errorCode: "provider_fetch_failed",
+            };
+      } else {
+        readings = emptyReadings("unsupported");
+        for (const metric of first.metrics) {
+          readings.set(metric.metricKey, {
+            value:
+              metric.value === null ? null : BigInt(Math.trunc(metric.value)),
+            availability: metric.availability,
+            providerMetricKey: null,
+          });
+        }
+        outcome = success();
+      }
+    } catch (error) {
+      readings = emptyReadings("temporarily_unavailable");
+      const message = error instanceof Error ? error.message.toLowerCase() : "";
+      outcome = /401|403|unauthorized|forbidden/.test(message)
+        ? notAuthorized()
+        : {
+            status: "RETRYABLE_FAILURE",
+            retryable: true,
+            errorCode: "provider_fetch_failed",
+          };
+    }
   } else {
     let token: string | null;
     try {

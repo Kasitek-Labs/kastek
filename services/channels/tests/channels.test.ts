@@ -677,3 +677,36 @@ test("insights sync tracks previous_value and deltas, and provider webhooks veri
   assert.equal(webhookPost.statusCode, 200);
   assert.equal(JSON.parse(webhookPost.body).received, true);
 });
+
+test("partner-level BYOA appTenantId fallback works for child workspace OAuth flows", { skip }, async () => {
+  const partnerTenant = "agency:partner_99";
+  const childWorkspace = "ws_client_99";
+
+  await agencyClient.upsertProviderApp({
+    tenantId: partnerTenant,
+    provider: "x",
+    clientId: "partner-x-client-id",
+    clientSecret: "partner-x-client-secret",
+    callbackUrl: "https://agency.example.com/api/workspace/channels/oauth/x/callback",
+    enabled: true,
+  });
+
+  const started = await agencyClient.startOAuth({
+    tenantId: childWorkspace,
+    appTenantId: partnerTenant,
+    provider: "x",
+    returnUrl: "https://agency.example.com/clients/ws_client_99/settings",
+  });
+  assert.equal(started.mode, "byoa");
+  assert.ok(started.authorizeUrl.includes("client_id=partner-x-client-id"));
+
+  const completed = await agencyClient.completeOAuth({
+    tenantId: childWorkspace,
+    provider: "x",
+    state: started.state,
+    code: "partner-auth-code",
+  });
+  assert.equal(completed.connections.length, 1);
+  assert.equal(completed.connections[0]!.mode, "byoa");
+  assert.equal(completed.connections[0]!.metadata?.appTenantId, partnerTenant);
+});

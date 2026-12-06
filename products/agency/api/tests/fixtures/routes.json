@@ -360,6 +360,86 @@
     {
       "method": "GET",
       "path": "/api/client/reports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agency/channels/apps"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agency/channels/apps"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/agency/channels/apps/:provider"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/channels"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/channels/oauth/start"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/channels/oauth/:provider/callback"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/channels/:id/disconnect"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/workspace/channels/:id"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/channels/:id/meta-pages"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/channels/:id/linkedin-page"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/channels/:id/tiktok-creator-info"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/assets/:id/public"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/preflight"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/publish"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/publish-jobs/:jobId/action"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/published/update"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/published/delete"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/deliverables/:id/insights/sync"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/deliverables/:id/insights"
+    },
+    {
+      "method": "POST",
+      "path": "/api/webhooks/channels"
     }
   ]
 }

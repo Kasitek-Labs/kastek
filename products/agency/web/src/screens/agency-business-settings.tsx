@@ -5,6 +5,7 @@ import { notifyAgencyBusinessesChanged, tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
 import { Check, Mail } from "lucide-react";
 import { PageHeader, WorkspacePage } from "@/components/engagement-ui";
+import { WorkspaceChannelsCard } from "@/components/workspace-channels-card";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@kasitek-labs/ui/alert-dialog";
 import { Badge } from "@kasitek-labs/ui/badge";
 import { Button } from "@kasitek-labs/ui/button";
@@ -148,6 +149,8 @@ export default function AgencyBusinessSettingsScreen({ businessId }: { businessI
           {inviteLink ? <a href={inviteLink} className="mt-4 inline-flex text-xs font-medium underline underline-offset-4">Open invite link</a> : null}
         </div>
       </section>
+
+      <WorkspaceChannelsCard />
 
       <section aria-labelledby="danger-title" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-destructive/30 bg-card px-5 py-4 sm:px-6">
         <h2 id="danger-title" className="text-sm font-semibold">Danger zone</h2>

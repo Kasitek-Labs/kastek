@@ -120,29 +120,37 @@ export async function resolveProviderApp(
   config: ChannelsConfig,
   scope: ChannelProductScope,
   provider: ChannelAppProvider,
+  appTenantId?: string | null,
 ): Promise<ResolvedProviderApp> {
-  const result = await pool.query<ProviderAppRow>(
-    `SELECT id, scope_product, scope_tenant_id, provider, client_id, client_secret_enc,
-            callback_url, enabled, metadata, created_at, updated_at
-       FROM channels.provider_apps
-      WHERE scope_product = $1 AND scope_tenant_id = $2 AND provider = $3
-      LIMIT 1`,
-    [scope.product, scope.tenantId, provider],
-  );
-  const byoa = result.rows[0];
-  if (byoa) {
-    if (!byoa.enabled) {
-      bad(`${provider} app integration is disabled for this workspace`, "provider_app_disabled");
+  const candidates =
+    appTenantId && appTenantId !== scope.tenantId
+      ? [scope.tenantId, appTenantId]
+      : [scope.tenantId];
+
+  for (const tenantId of candidates) {
+    const result = await pool.query<ProviderAppRow>(
+      `SELECT id, scope_product, scope_tenant_id, provider, client_id, client_secret_enc,
+              callback_url, enabled, metadata, created_at, updated_at
+         FROM channels.provider_apps
+        WHERE scope_product = $1 AND scope_tenant_id = $2 AND provider = $3
+        LIMIT 1`,
+      [scope.product, tenantId, provider],
+    );
+    const byoa = result.rows[0];
+    if (byoa) {
+      if (!byoa.enabled) {
+        bad(`${provider} app integration is disabled for this workspace`, "provider_app_disabled");
+      }
+      const clientSecret = decryptWithAes256Gcm(config.encryptionKey, byoa.client_secret_enc);
+      return {
+        mode: "byoa",
+        provider,
+        clientId: byoa.client_id,
+        clientSecret,
+        callbackUrl: byoa.callback_url ?? `${config.publicUrl}/webhooks/${provider}/oauth`,
+        metadata: jsonObject(byoa.metadata),
+      };
     }
-    const clientSecret = decryptWithAes256Gcm(config.encryptionKey, byoa.client_secret_enc);
-    return {
-      mode: "byoa",
-      provider,
-      clientId: byoa.client_id,
-      clientSecret,
-      callbackUrl: byoa.callback_url ?? `${config.publicUrl}/webhooks/${provider}/oauth`,
-      metadata: jsonObject(byoa.metadata),
-    };
   }
 
   const platformDefault = config.defaultApps[provider];

@@ -53,6 +53,7 @@ interface OAuthStateRow {
   state: string;
   scope_product: "agency" | "growth";
   scope_tenant_id: string;
+  app_tenant_id: string | null;
   provider: ChannelOAuthStartRequest["provider"];
   target: string | null;
   actor_id: string | null;
@@ -82,7 +83,13 @@ export async function startOAuthFlow(
   input: ChannelOAuthStartRequest,
   deps: OAuthDeps = {},
 ): Promise<ChannelOAuthStartResponse> {
-  const app = await resolveProviderApp(pool, config, input.scope, input.provider);
+  const app = await resolveProviderApp(
+    pool,
+    config,
+    input.scope,
+    input.provider,
+    input.appTenantId ?? null,
+  );
   const capabilities = normalizeRequestedCapabilities(
     Array.isArray(input.capabilities) ? input.capabilities.join(",") : input.capabilities,
   );
@@ -113,18 +120,19 @@ export async function startOAuthFlow(
     );
     await pool.query(
       `INSERT INTO channels.oauth_states (
-         state, scope_product, scope_tenant_id, provider, target, actor_id,
+         state, scope_product, scope_tenant_id, app_tenant_id, provider, target, actor_id,
          connection_id, mode, redirect_uri, return_url, code_verifier,
          dpop_private_key_enc, dpop_nonce, pds_url, authorization_url,
          expected_did, requested_capabilities, expires_at
        ) VALUES (
-         $1, $2, $3, 'bluesky', NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-         $13, $14, $15::jsonb, $16
+         $1, $2, $3, $4, 'bluesky', NULL, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+         $14, $15, $16::jsonb, $17
        )`,
       [
         started.state,
         input.scope.product,
         input.scope.tenantId,
+        input.appTenantId ?? null,
         input.actorId ?? null,
         input.connectionId ?? null,
         app.mode,
@@ -223,14 +231,15 @@ export async function startOAuthFlow(
 
   await pool.query(
     `INSERT INTO channels.oauth_states (
-       state, scope_product, scope_tenant_id, provider, target, actor_id,
+       state, scope_product, scope_tenant_id, app_tenant_id, provider, target, actor_id,
        connection_id, mode, redirect_uri, return_url, code_verifier,
        requested_capabilities, expires_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)`,
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14)`,
     [
       state,
       input.scope.product,
       input.scope.tenantId,
+      input.appTenantId ?? null,
       input.provider,
       input.target ?? null,
       input.actorId ?? null,
@@ -259,6 +268,8 @@ export async function completeOAuthCallback(
   input: ChannelOAuthCallbackRequest,
   deps: OAuthDeps = {},
 ): Promise<{
+  scope: ChannelProductScope;
+  actorId?: string;
   connections: ChannelConnectionSummary[];
   returnUrl: string;
   target?: string;
@@ -295,7 +306,16 @@ export async function completeOAuthCallback(
     product: stateRow.scope_product,
     tenantId: stateRow.scope_tenant_id,
   };
-  const app = await resolveProviderApp(pool, config, scope, input.provider);
+  const app = await resolveProviderApp(
+    pool,
+    config,
+    scope,
+    input.provider,
+    stateRow.app_tenant_id ?? null,
+  );
+  const appMeta: Record<string, unknown> = stateRow.app_tenant_id
+    ? { appTenantId: stateRow.app_tenant_id }
+    : {};
   const http = deps.fetch ?? fetch;
   const created: ChannelConnectionSummary[] = [];
 
@@ -330,6 +350,7 @@ export async function completeOAuthCallback(
           : null,
         scopes: (tokenRes.scope ?? "").split(/\s+/).filter(Boolean),
         grantedCapabilities: stateRow.requested_capabilities,
+        metadata: appMeta,
       }),
     );
   } else if (input.provider === "linkedin") {
@@ -364,6 +385,7 @@ export async function completeOAuthCallback(
         scopes: (tokenRes.scope ?? "").split(/[\s,]+/).filter(Boolean),
         grantedCapabilities: stateRow.requested_capabilities,
         metadata: {
+          ...appMeta,
           accountType: "member",
           memberId,
           memberName: profile.name || "LinkedIn Member",
@@ -399,6 +421,7 @@ export async function completeOAuthCallback(
           ? new Date(Date.now() + tokenRes.expires_in * 1000)
           : null,
         grantedCapabilities: stateRow.requested_capabilities,
+        metadata: appMeta,
       }),
     );
   } else if (input.provider === "tiktok") {
@@ -430,6 +453,7 @@ export async function completeOAuthCallback(
           : null,
         scopes: (tokenRes.scope ?? "").split(",").filter(Boolean),
         grantedCapabilities: stateRow.requested_capabilities,
+        metadata: appMeta,
       }),
     );
   } else if (input.provider === "instagram") {
@@ -469,6 +493,7 @@ export async function completeOAuthCallback(
           : null,
         grantedCapabilities: stateRow.requested_capabilities,
         metadata: {
+          ...appMeta,
           authMethod: "instagram_login",
           followersCount: me.followers_count ?? null,
         },
@@ -519,6 +544,7 @@ export async function completeOAuthCallback(
             scopes: permissions,
             grantedCapabilities: stateRow.requested_capabilities,
             metadata: {
+              ...appMeta,
               pageId: page.id,
               userAccessTokenEnc: encryptSecret(config, longRes.access_token),
             },
@@ -541,6 +567,7 @@ export async function completeOAuthCallback(
             scopes: permissions,
             grantedCapabilities: stateRow.requested_capabilities,
             metadata: {
+              ...appMeta,
               authMethod: "meta_login",
               pageId: page.id,
             },
@@ -598,6 +625,7 @@ export async function completeOAuthCallback(
         scopes: (completed.scope ?? "").split(/\s+/).filter(Boolean),
         grantedCapabilities: stateRow.requested_capabilities,
         metadata: {
+          ...appMeta,
           did: completed.did,
           pdsUrl: stateRow.pds_url,
           authorizationUrl: stateRow.authorization_url,
@@ -609,6 +637,8 @@ export async function completeOAuthCallback(
   }
 
   return {
+    scope,
+    actorId: stateRow.actor_id ?? undefined,
     connections: created,
     returnUrl: stateRow.return_url,
     target: stateRow.target ?? undefined,

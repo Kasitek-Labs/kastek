@@ -17,6 +17,11 @@ import {
 import { ApiError } from "../error.js";
 import { typedQuery } from "../typed-query.js";
 import { completeGrowthAgentChannelOAuth } from "../agents/growth-agent-channel-oauth.js";
+import {
+  growthChannelsClient,
+  rethrowGrowthChannelsError,
+  syncChannelSummariesToGrowthDb,
+} from "../services/channels-client.js";
 interface StartQuery {
   connectionId?: string;
   capabilities?: string;
@@ -205,7 +210,49 @@ export function registerSocialOAuthRoutes(
         "handle",
       ]),
         { user, org } = await scope(request, core),
-        x = provider === "x" ? oauth.createXOAuthState() : null,
+        channelsClient = growthChannelsClient(core.config);
+      if (channelsClient) {
+        const requested =
+          query.connectionId !== undefined
+            ? permissions.parseRequestedCapabilities(query.capabilities)
+            : permissions.normalizeRequestedCapabilities(query.capabilities);
+        if (query.connectionId !== undefined) {
+          const plan = await permissions.planAccessRequest(
+            core.pool,
+            org,
+            query.connectionId,
+            requested,
+          );
+          if (plan.context.provider.toUpperCase() !== provider.toUpperCase()) {
+            throw bad("The access request provider does not match the connection");
+          }
+        }
+        let started;
+        try {
+          started = await channelsClient.startOAuth({
+            tenantId: org,
+            provider,
+            returnUrl: `${core.config.frontendUrl.replace(/\/+$/, "")}/connections`,
+            actorId: user.id,
+            connectionId: query.connectionId,
+            capabilities: requested,
+          });
+        } catch (error) {
+          rethrowGrowthChannelsError(error);
+        }
+        await prepare(
+          core,
+          org,
+          user.id,
+          query,
+          provider.toUpperCase(),
+          provider,
+          started.state,
+        );
+        setCookie(reply, core, cookie(provider), started.state);
+        return redirect(reply, started.authorizeUrl);
+      }
+      const x = provider === "x" ? oauth.createXOAuthState() : null,
         state = x?.state ?? oauth.createLinkedinOAuthState();
       let organization = false;
       if (provider === "linkedin" && query.connectionId !== undefined)
@@ -274,6 +321,71 @@ export function registerSocialOAuthRoutes(
         query.connectionId !== undefined
           ? permissions.parseRequestedCapabilities(query.capabilities)
           : permissions.normalizeRequestedCapabilities(query.capabilities);
+      const channelsClient = growthChannelsClient(core.config);
+      if (channelsClient) {
+        let effective = requested;
+        let planProvider: string | null = null;
+        let planMode: string | null = null;
+        if (query.connectionId !== undefined) {
+          const plan = await permissions.planAccessRequest(
+              core.pool,
+              org,
+              query.connectionId,
+              requested,
+            ),
+            mode = authMode(plan.adapter);
+          if (provider === "instagram") {
+            if (
+              plan.context.provider !== "INSTAGRAM" ||
+              mode !== "instagram_login"
+            )
+              throw bad(
+                "This connection must be authorized through Instagram Login",
+              );
+          } else if (
+            plan.context.provider !==
+              (target === "facebook" ? "FACEBOOK" : "INSTAGRAM") ||
+            mode !== "meta_login"
+          )
+            throw bad(
+              "The access request target does not match the connection authorization mode",
+            );
+          effective = plan.effectiveCapabilities;
+          planProvider = plan.context.provider;
+          planMode = mode;
+        }
+        let started;
+        try {
+          started = await channelsClient.startOAuth({
+            tenantId: org,
+            provider,
+            returnUrl: `${core.config.frontendUrl.replace(/\/+$/, "")}/connections`,
+            actorId: user.id,
+            target: target as "facebook" | "instagram",
+            connectionId: query.connectionId,
+            capabilities: effective,
+          });
+        } catch (error) {
+          rethrowGrowthChannelsError(error);
+        }
+        if (query.connectionId !== undefined && planProvider && planMode) {
+          await permissions.createAuthorizationAttempt(
+            core.pool,
+            org,
+            user.id,
+            query.connectionId,
+            planProvider,
+            planMode,
+            target,
+            effective,
+            started.state,
+          );
+        }
+        setCookie(reply, core, cookie(provider), started.state);
+        if (provider === "meta")
+          setCookie(reply, core, "kasitek_social_meta_target", target);
+        return redirect(reply, started.authorizeUrl);
+      }
       let state = oauth.createMetaOAuthState(),
         effective = requested;
       if (query.connectionId !== undefined) {
@@ -375,6 +487,75 @@ export function registerSocialOAuthRoutes(
           );
         }
         const { code, state } = validateCallback(request, provider, query);
+        const channelsClient = growthChannelsClient(core.config);
+        if (channelsClient) {
+          const metaTarget =
+            provider === "meta"
+              ? ((request.cookies.kasitek_social_meta_target as
+                  | "facebook"
+                  | "instagram"
+                  | undefined) ?? "facebook")
+              : undefined;
+          if (provider === "meta" && !["facebook", "instagram"].includes(metaTarget!))
+            throw bad("Invalid Meta connection target");
+          let completed;
+          try {
+            completed = await channelsClient.completeOAuth({
+              tenantId: org,
+              provider,
+              state,
+              code,
+              iss: query.iss,
+              actorId: user.id,
+              target: metaTarget,
+            });
+          } catch (error) {
+            rethrowGrowthChannelsError(error);
+          }
+          await syncChannelSummariesToGrowthDb(
+            core.pool,
+            org,
+            user.id,
+            completed.connections,
+          );
+          const attempt = await permissions.findAuthorizationAttempt(
+            core.pool,
+            org,
+            user.id,
+            state,
+          );
+          if (attempt) {
+            if (
+              provider !== "meta" &&
+              attempt.provider.toUpperCase() !== provider.toUpperCase()
+            ) {
+              throw bad("OAuth state does not match the requested provider");
+            }
+            await permissions.finishAuthorizationAttempt(
+              core.pool,
+              attempt.id,
+              "COMPLETED",
+              null,
+            );
+          }
+          let url: string;
+          if (provider === "linkedin") {
+            url = `${core.config.frontendUrl}/connections?connected=linkedin&pages_count=0&pages_status=ready&access=${attempt ? "granted" : "connected"}`;
+          } else if (provider === "meta") {
+            const facebookCount = completed.connections.filter(
+              (c) => c.platform === "facebook",
+            ).length;
+            const instagramCount = completed.connections.filter(
+              (c) => c.platform === "instagram",
+            ).length;
+            url = `${core.config.frontendUrl}/connections?connected=meta&facebook_count=${facebookCount}&instagram_count=${instagramCount}&access=${attempt ? "granted" : "connected"}`;
+            clearCookie(reply, "kasitek_social_meta_target");
+          } else {
+            url = `${core.config.frontendUrl}/connections?connected=${provider}${attempt ? "&access=granted" : ""}`;
+          }
+          clearCookie(reply, cookie(provider));
+          return redirect(reply, url);
+        }
         let url: string;
         if (provider === "x") {
           const verifier = request.cookies.kasitek_social_x_verifier;
@@ -753,6 +934,50 @@ export function registerSocialOAuthRoutes(
       { user, org } = await scope(request, core),
       handle = trimmed(query.handle);
     if (handle === null) throw bad("Bluesky handle is required");
+    const channelsClient = growthChannelsClient(core.config);
+    if (channelsClient) {
+      const requested =
+        query.connectionId !== undefined
+          ? permissions.parseRequestedCapabilities(query.capabilities)
+          : permissions.normalizeRequestedCapabilities(query.capabilities);
+      if (query.connectionId !== undefined) {
+        const plan = await permissions.planAccessRequest(
+          core.pool,
+          org,
+          query.connectionId,
+          requested,
+        );
+        if (plan.context.provider.toUpperCase() !== "BLUESKY") {
+          throw bad("The access request provider does not match the connection");
+        }
+      }
+      let started;
+      try {
+        started = await channelsClient.startOAuth({
+          tenantId: org,
+          provider: "bluesky",
+          returnUrl: `${core.config.frontendUrl.replace(/\/+$/, "")}/connections`,
+          actorId: user.id,
+          connectionId: query.connectionId,
+          capabilities: requested,
+          handle,
+        });
+      } catch (error) {
+        rethrowGrowthChannelsError(error);
+      }
+      if (query.connectionId !== undefined) {
+        await prepare(
+          core,
+          org,
+          user.id,
+          query,
+          "BLUESKY",
+          "bluesky",
+          started.state,
+        );
+      }
+      return redirect(reply, started.authorizeUrl);
+    }
     const prepared =
       query.connectionId !== undefined
         ? await prepare(
@@ -793,6 +1018,61 @@ export function registerSocialOAuthRoutes(
     if (query.state === undefined) throw bad("Missing Bluesky OAuth state");
     if (query.code === undefined) throw bad("Missing Bluesky OAuth code");
     if (query.iss === undefined) throw bad("Missing Bluesky OAuth issuer");
+    const channelsClient = growthChannelsClient(core.config);
+    if (channelsClient) {
+      let completed;
+      try {
+        completed = await channelsClient.completeOAuth({
+          provider: "bluesky",
+          state: query.state,
+          code: query.code,
+          iss: query.iss,
+        });
+      } catch (error) {
+        rethrowGrowthChannelsError(error);
+      }
+      const attemptRow = (
+        await core.pool.query<{ id: string; orgId: string; userId: string }>(
+          `SELECT id, "orgId", "userId"
+             FROM "ExternalConnectionAuthorizationAttempt"
+            WHERE state = $1 AND provider = 'BLUESKY' AND status = 'STARTED' AND "expiresAt" > NOW()
+            LIMIT 1`,
+          [query.state],
+        )
+      ).rows[0];
+      const orgId = completed.scope?.tenantId ?? attemptRow?.orgId;
+      if (orgId) {
+        const fallbackUserId =
+          attemptRow?.userId ??
+          completed.actorId ??
+          (
+            await core.pool.query<{ userId: string }>(
+              `SELECT "userId" FROM "OrganizationMember" WHERE "orgId" = $1 ORDER BY "joinedAt" ASC LIMIT 1`,
+              [orgId],
+            )
+          ).rows[0]?.userId;
+        if (fallbackUserId) {
+          await syncChannelSummariesToGrowthDb(
+            core.pool,
+            orgId,
+            fallbackUserId,
+            completed.connections,
+          );
+        }
+      }
+      if (attemptRow) {
+        await permissions.finishAuthorizationAttempt(
+          core.pool,
+          attemptRow.id,
+          "COMPLETED",
+          null,
+        );
+      }
+      return redirect(
+        reply,
+        `${core.config.frontendUrl}/connections?connected=bluesky${attemptRow ? "&access=granted" : ""}`,
+      );
+    }
     const authorization = await bluesky.complete(
       core.pool,
       core.config,

@@ -1535,3 +1535,422 @@ export function useRemoveAgencyAssignment() {
       ),
   });
 }
+
+// -----------------------------------------------------------------------------
+// Channels (Partner BYOA + Workspace Connections + Live Publishing + Insights)
+// -----------------------------------------------------------------------------
+
+export type AgencyChannelAppProvider =
+  | "meta"
+  | "instagram"
+  | "threads"
+  | "tiktok"
+  | "bluesky"
+  | "linkedin"
+  | "x";
+
+export type AgencyChannelPlatform =
+  | "facebook"
+  | "instagram"
+  | "threads"
+  | "tiktok"
+  | "bluesky"
+  | "linkedin"
+  | "x";
+
+export interface AgencyChannelProviderApp {
+  id: string;
+  scope: { product: "agency" | "growth"; tenantId: string };
+  provider: AgencyChannelAppProvider;
+  clientId: string;
+  hasSecret: boolean;
+  callbackUrl: string | null;
+  enabled: boolean;
+  metadata?: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceChannelConnection {
+  id: string;
+  scope: { product: "agency" | "growth"; tenantId: string };
+  platform: AgencyChannelPlatform;
+  appProvider: AgencyChannelAppProvider;
+  mode: "byoa" | "kasitek_default";
+  status: "connected" | "disconnected" | "needs_reauth";
+  displayName: string;
+  handle: string | null;
+  externalAccountId: string | null;
+  avatarUrl: string | null;
+  scopes: string[];
+  grantedCapabilities: string[];
+  capabilities: string[];
+  missingCapabilities: string[];
+  metadata?: Record<string, unknown> | null;
+  connectedAt: string | null;
+  updatedAt: string;
+}
+
+export interface WorkspacePublishJob {
+  jobId: string;
+  batchId?: string | null;
+  platform: AgencyChannelPlatform;
+  connectionId: string;
+  status: "pending" | "queued" | "processing" | "published" | "failed" | "canceled";
+  scheduledFor?: string | null;
+  externalPostId?: string | null;
+  externalUrl?: string | null;
+  publishedAt?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface WorkspaceDeliverablePreflight {
+  itemId: string;
+  status: "READY" | "BLOCKED";
+  snapshotHash: string;
+  mediaCount: number;
+  targets: Array<{
+    platform: AgencyChannelPlatform;
+    accountName: string;
+    handle?: string | null;
+    state: string;
+    status: "READY" | "BLOCKED";
+    reasonCode?: string | null;
+    message?: string | null;
+  }>;
+}
+
+export interface WorkspaceDeliverableInsights {
+  externalSourceId: string;
+  totalImpressions: number;
+  totalEngagements: number;
+  platforms: Array<{
+    platform: AgencyChannelPlatform;
+    externalPostId: string;
+    syncStatus: string;
+    observedAt: string | null;
+    metrics: {
+      impressions?: number | null;
+      reach?: number | null;
+      likes?: number | null;
+      comments?: number | null;
+      shares?: number | null;
+      saves?: number | null;
+      clicks?: number | null;
+    };
+  }>;
+}
+
+export const getAgencyChannelAppsQueryKey = () => ["agency", "channels", "apps"];
+export const getWorkspaceChannelsQueryKey = (platform?: AgencyChannelPlatform) => [
+  "tenant",
+  "channels",
+  platform ?? "all",
+];
+export const getWorkspaceDeliverableInsightsQueryKey = (id: string) => [
+  "tenant",
+  "deliverables",
+  id,
+  "insights",
+];
+
+export async function listAgencyChannelApps(): Promise<{
+  configured: boolean;
+  providerApps: AgencyChannelProviderApp[];
+}> {
+  return fetchTenantJson<{
+    configured: boolean;
+    providerApps: AgencyChannelProviderApp[];
+  }>("/api/agency/channels/apps");
+}
+
+export async function upsertAgencyChannelApp(input: {
+  provider: AgencyChannelAppProvider;
+  clientId: string;
+  clientSecret: string;
+  callbackUrl?: string | null;
+  enabled?: boolean;
+  metadata?: Record<string, unknown> | null;
+}): Promise<AgencyChannelProviderApp> {
+  return fetchTenantJson<{ providerApp: AgencyChannelProviderApp }>(
+    "/api/agency/channels/apps",
+    { method: "PUT", body: JSON.stringify(input) },
+  ).then((payload) => payload.providerApp);
+}
+
+export async function deleteAgencyChannelApp(
+  provider: AgencyChannelAppProvider,
+): Promise<{ deleted: boolean }> {
+  return fetchTenantJson<{ deleted: boolean }>(
+    `/api/agency/channels/apps/${encodeURIComponent(provider)}`,
+    { method: "DELETE", body: JSON.stringify({}) },
+  );
+}
+
+export function useListAgencyChannelApps() {
+  return useQuery({
+    queryKey: getAgencyChannelAppsQueryKey(),
+    queryFn: listAgencyChannelApps,
+  });
+}
+
+export function useUpsertAgencyChannelApp() {
+  return useMutation({
+    mutationFn: upsertAgencyChannelApp,
+  });
+}
+
+export function useDeleteAgencyChannelApp() {
+  return useMutation({
+    mutationFn: deleteAgencyChannelApp,
+  });
+}
+
+export async function listWorkspaceChannels(
+  platform?: AgencyChannelPlatform,
+): Promise<{
+  configured: boolean;
+  connections: WorkspaceChannelConnection[];
+}> {
+  const qs = platform ? `?platform=${encodeURIComponent(platform)}` : "";
+  return fetchTenantJson<{
+    configured: boolean;
+    connections: WorkspaceChannelConnection[];
+  }>(`/api/workspace/channels${qs}`);
+}
+
+export async function startWorkspaceChannelOAuth(input: {
+  provider: AgencyChannelAppProvider;
+  returnUrl?: string;
+  target?: "facebook" | "instagram";
+  connectionId?: string;
+  capabilities?: string[];
+  handle?: string;
+}): Promise<{
+  authorizeUrl: string;
+  state: string;
+  provider: AgencyChannelAppProvider;
+  mode: "byoa" | "kasitek_default";
+  expiresAt: string;
+}> {
+  return fetchTenantJson("/api/workspace/channels/oauth/start", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function disconnectWorkspaceChannel(
+  id: string,
+): Promise<WorkspaceChannelConnection> {
+  return fetchTenantJson<{ connection: WorkspaceChannelConnection }>(
+    `/api/workspace/channels/${encodeURIComponent(id)}/disconnect`,
+    { method: "POST", body: JSON.stringify({}) },
+  ).then((payload) => payload.connection);
+}
+
+export async function listWorkspaceChannelMetaPages(
+  id: string,
+): Promise<Array<Record<string, unknown>>> {
+  return fetchTenantJson<{ pages: Array<Record<string, unknown>> }>(
+    `/api/workspace/channels/${encodeURIComponent(id)}/meta-pages`,
+  ).then((payload) => payload.pages);
+}
+
+export async function selectWorkspaceChannelLinkedinPage(input: {
+  id: string;
+  organizationId: string | null;
+}): Promise<WorkspaceChannelConnection> {
+  return fetchTenantJson<{ connection: WorkspaceChannelConnection }>(
+    `/api/workspace/channels/${encodeURIComponent(input.id)}/linkedin-page`,
+    {
+      method: "POST",
+      body: JSON.stringify({ organizationId: input.organizationId }),
+    },
+  ).then((payload) => payload.connection);
+}
+
+export async function getWorkspaceChannelTiktokCreatorInfo(
+  id: string,
+): Promise<Record<string, unknown>> {
+  return fetchTenantJson<Record<string, unknown>>(
+    `/api/workspace/channels/${encodeURIComponent(id)}/tiktok-creator-info`,
+  );
+}
+
+export function useListWorkspaceChannels(platform?: AgencyChannelPlatform) {
+  return useQuery({
+    queryKey: getWorkspaceChannelsQueryKey(platform),
+    queryFn: async () => listWorkspaceChannels(platform),
+  });
+}
+
+export function useStartWorkspaceChannelOAuth() {
+  return useMutation({
+    mutationFn: startWorkspaceChannelOAuth,
+  });
+}
+
+export function useDisconnectWorkspaceChannel() {
+  return useMutation({
+    mutationFn: disconnectWorkspaceChannel,
+  });
+}
+
+export function useSelectWorkspaceChannelLinkedinPage() {
+  return useMutation({
+    mutationFn: selectWorkspaceChannelLinkedinPage,
+  });
+}
+
+export async function preflightWorkspaceDeliverable(input: {
+  id: string;
+  platforms?: AgencyChannelPlatform[];
+  channelSelections?: Record<string, string>;
+}): Promise<WorkspaceDeliverablePreflight> {
+  return fetchTenantJson<{ preflight: WorkspaceDeliverablePreflight }>(
+    `/api/workspace/deliverables/${encodeURIComponent(input.id)}/preflight`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        platforms: input.platforms,
+        channelSelections: input.channelSelections,
+      }),
+    },
+  ).then((payload) => payload.preflight);
+}
+
+export async function publishWorkspaceDeliverable(input: {
+  id: string;
+  platforms?: AgencyChannelPlatform[];
+  channelSelections?: Record<string, string>;
+  scheduledFor?: string | null;
+  executeImmediate?: boolean;
+  force?: boolean;
+  options?: Record<string, unknown>;
+}): Promise<{
+  deliverable: EngagementDeliverable;
+  batch: { batchId: string; status: string; jobs: WorkspacePublishJob[] };
+}> {
+  return fetchTenantJson(
+    `/api/workspace/deliverables/${encodeURIComponent(input.id)}/publish`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        platforms: input.platforms,
+        channelSelections: input.channelSelections,
+        scheduledFor: input.scheduledFor,
+        executeImmediate: input.executeImmediate,
+        force: input.force,
+        options: input.options,
+      }),
+    },
+  );
+}
+
+export async function actOnWorkspaceDeliverablePublishJob(input: {
+  id: string;
+  jobId: string;
+  action: "retry" | "cancel" | "run_now";
+}): Promise<{ deliverable: EngagementDeliverable; job: WorkspacePublishJob }> {
+  return fetchTenantJson(
+    `/api/workspace/deliverables/${encodeURIComponent(input.id)}/publish-jobs/${encodeURIComponent(input.jobId)}/action`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action: input.action }),
+    },
+  );
+}
+
+export async function updatePublishedWorkspaceDeliverable(input: {
+  id: string;
+  platform: AgencyChannelPlatform;
+  text: string;
+  removePhoto?: boolean;
+}): Promise<{
+  updated: boolean;
+  externalPostId: string;
+  deliverable: EngagementDeliverable;
+}> {
+  return fetchTenantJson(
+    `/api/workspace/deliverables/${encodeURIComponent(input.id)}/published/update`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        platform: input.platform,
+        text: input.text,
+        removePhoto: input.removePhoto,
+      }),
+    },
+  );
+}
+
+export async function deletePublishedWorkspaceDeliverable(input: {
+  id: string;
+  platform?: AgencyChannelPlatform;
+}): Promise<{
+  deleted: boolean;
+  deliverable: EngagementDeliverable;
+}> {
+  return fetchTenantJson(
+    `/api/workspace/deliverables/${encodeURIComponent(input.id)}/published/delete`,
+    {
+      method: "POST",
+      body: JSON.stringify({ platform: input.platform }),
+    },
+  );
+}
+
+export async function syncWorkspaceDeliverableInsights(id: string): Promise<{
+  results: Array<Record<string, unknown>>;
+  insights: WorkspaceDeliverableInsights;
+}> {
+  return fetchTenantJson(
+    `/api/workspace/deliverables/${encodeURIComponent(id)}/insights/sync`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
+export async function getWorkspaceDeliverableInsights(
+  id: string,
+): Promise<WorkspaceDeliverableInsights> {
+  return fetchTenantJson<{ insights: WorkspaceDeliverableInsights }>(
+    `/api/workspace/deliverables/${encodeURIComponent(id)}/insights`,
+  ).then((payload) => payload.insights);
+}
+
+export function usePreflightWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: preflightWorkspaceDeliverable,
+  });
+}
+
+export function usePublishWorkspaceDeliverable() {
+  return useMutation({
+    mutationFn: publishWorkspaceDeliverable,
+  });
+}
+
+export function useActOnWorkspaceDeliverablePublishJob() {
+  return useMutation({
+    mutationFn: actOnWorkspaceDeliverablePublishJob,
+  });
+}
+
+export function useSyncWorkspaceDeliverableInsights() {
+  return useMutation({
+    mutationFn: syncWorkspaceDeliverableInsights,
+  });
+}
+
+export function useGetWorkspaceDeliverableInsights(
+  id: string,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: getWorkspaceDeliverableInsightsQueryKey(id),
+    enabled: options?.enabled ?? !!id,
+    queryFn: async () => getWorkspaceDeliverableInsights(id),
+  });
+}

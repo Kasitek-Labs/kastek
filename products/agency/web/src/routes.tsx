@@ -165,6 +165,8 @@ export function AgencyRoutes() {
           <Route path="portal" element={<AgencyClientPortal />} />
           <Route path="settings" element={<BusinessSettings />} />
         </Route>
+        <Route path="/app/settings/channels" element={<Navigate to="/app/settings?tab=channels" replace />} />
+        <Route path="/settings/channels" element={<Navigate to="/app/settings?tab=channels" replace />} />
         <Route path="/app/settings" element={<AgencySettings />} />
         <Route path="/app/members" element={<AgencyMembers />} />
         <Route path="/accept-invite" element={<AgencyAcceptInvite />} />

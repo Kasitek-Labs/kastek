@@ -2,6 +2,7 @@ import {
   CHANNEL_PLATFORMS,
   CONTENT_TYPES,
   ContentPayloadSchema,
+  getChannelAppProvider,
   type ChannelConnectionSummary,
   type ChannelPlatform,
   type ContentDraft,
@@ -18,9 +19,13 @@ import {
   createWorkspaceDeliverable,
   deleteWorkspaceDeliverable,
   duplicateWorkspaceDeliverable,
+  getWorkspaceChannelTiktokCreatorInfo,
   listWorkspaceAssets,
+  listWorkspaceChannels,
   listWorkspaceDeliverables,
+  publishWorkspaceDeliverable,
   rescheduleWorkspaceDeliverable,
+  startWorkspaceChannelOAuth,
   updateWorkspaceAsset,
   updateWorkspaceDeliverable,
   uploadWorkspaceAsset,
@@ -253,6 +258,7 @@ export function createAgencyContentStudioAdapter(options: {
   campaignId?: string;
   timezone?: string;
   channels?: ChannelConnectionSummary[];
+  publishEnabled?: boolean;
   slots?: ContentStudioSlots;
   onDataChanged?: () => void;
 }): ContentStudioAdapter {
@@ -285,13 +291,46 @@ export function createAgencyContentStudioAdapter(options: {
       mediaLibrary: true,
       templates: false,
       repurpose: false,
-      publish: false,
+      publish: options.publishEnabled ?? true,
       multiFormat: true,
       supportedTypes: CONTENT_TYPES,
     },
     slots: options.slots,
     channels: {
-      list: async () => options.channels ?? [],
+      list: async () => {
+        if (options.channels) return options.channels;
+        const result = await listWorkspaceChannels().catch(() => ({
+          configured: false,
+          connections: [],
+        }));
+        return result.connections as unknown as ChannelConnectionSummary[];
+      },
+      beginConnect: async (platform) => {
+        if (platform === "bluesky") {
+          const settingsUrl = window.location.pathname.replace(/\/content$/, "/settings");
+          window.location.assign(settingsUrl);
+          return;
+        }
+        const provider = getChannelAppProvider(platform);
+        const started = await startWorkspaceChannelOAuth({
+          provider,
+          target:
+            platform === "facebook"
+              ? "facebook"
+              : platform === "instagram" && provider === "meta"
+                ? "instagram"
+                : undefined,
+          returnUrl: window.location.pathname + window.location.search,
+        });
+        window.location.assign(started.authorizeUrl);
+      },
+      loadTikTokPrivacyOptions: async (connectionId) => {
+        const info = await getWorkspaceChannelTiktokCreatorInfo(connectionId);
+        const opts = info.privacy_level_options ?? info.privacyLevelOptions;
+        return Array.isArray(opts)
+          ? opts.filter((item): item is string => typeof item === "string")
+          : [];
+      },
     },
     media: {
       mediaUrl: workspaceAssetUrl,
@@ -360,7 +399,10 @@ export function createAgencyContentStudioAdapter(options: {
         publishAt: draft.publishAt ?? null,
         timezone: draft.timezone || defaultTimezone,
         content: draft.payload as unknown as Record<string, unknown>,
-        metadata: (draft.metadata ?? {}) as Record<string, unknown>,
+        metadata: {
+          ...((draft.metadata ?? {}) as Record<string, unknown>),
+          ...(draft.channelSelections ? { channelSelections: draft.channelSelections } : {}),
+        },
         assetIds: draft.media.map((item) => ({
           assetId: item.assetId,
           altText: item.altText ?? null,
@@ -382,7 +424,10 @@ export function createAgencyContentStudioAdapter(options: {
         publishAt: draft.publishAt ?? null,
         timezone: draft.timezone || defaultTimezone,
         content: draft.payload as unknown as Record<string, unknown>,
-        metadata: (draft.metadata ?? {}) as Record<string, unknown>,
+        metadata: {
+          ...((draft.metadata ?? {}) as Record<string, unknown>),
+          ...(draft.channelSelections ? { channelSelections: draft.channelSelections } : {}),
+        },
         assetIds: draft.media.map((item) => ({
           assetId: item.assetId,
           altText: item.altText ?? null,
@@ -408,6 +453,15 @@ export function createAgencyContentStudioAdapter(options: {
       });
       options.onDataChanged?.();
       return deliverableToContentItem(deliverable, workspaceAssetUrl);
+    },
+    publishNow: async (id, targetPlatforms) => {
+      const result = await publishWorkspaceDeliverable({
+        id,
+        platforms: targetPlatforms,
+        executeImmediate: true,
+      });
+      options.onDataChanged?.();
+      return deliverableToContentItem(result.deliverable, workspaceAssetUrl);
     },
   };
 }

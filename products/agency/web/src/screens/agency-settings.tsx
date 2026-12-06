@@ -7,6 +7,7 @@ import { useSearchParams } from "react-router-dom";
 import { AgencyShell } from "@/components/agency-shell";
 import { AppearanceSettings } from "@/components/appearance-settings";
 import { AgencyPortalEditor } from "@/components/agency-portal-editor";
+import { AgencyChannelsSettings } from "@/components/agency-channels-settings";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -77,7 +78,7 @@ function DomainLink({ host }: { host: string }) {
 
 const settingsSections = ["Domains", "Passkeys", "Sessions"] as const;
 type SettingsSection = (typeof settingsSections)[number];
-const settingsTabs = ["Brand", ...settingsSections, "Appearance"] as const;
+const settingsTabs = ["Brand", "Channels", ...settingsSections, "Appearance"] as const;
 
 function ConfirmSettingsAction({
   label,
@@ -358,6 +359,10 @@ export default function AgencySettingsScreen() {
 
           <TabsContent value="Brand" forceMount className="pt-6 data-[state=inactive]:hidden">
             <AgencyPortalEditor />
+          </TabsContent>
+
+          <TabsContent value="Channels" className="pt-6">
+            <AgencyChannelsSettings />
           </TabsContent>
 
           <TabsContent value="Domains" className="space-y-5 pt-6">

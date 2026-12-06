@@ -7,6 +7,9 @@ export interface CoreConfig {
   adminFrontendUrl: string;
   publicApiUrl: string;
   mediaStoragePath: string;
+  channelsServiceUrl?: string;
+  channelsServiceSecret?: string;
+  channelsWebhookSecret?: string;
   env: Record<string, string | undefined>;
   rawEnv: Record<string, string | undefined>;
 }
@@ -42,6 +45,9 @@ export function readConfig(source: Record<string, string | undefined> = process.
       ? 'https://admin.kasitek.co.za' : 'http://localhost:3001'),
     publicApiUrl: origin(env.KASITEK_CORE_PUBLIC_URL ?? 'http://localhost:4000', 'KASITEK_CORE_PUBLIC_URL'),
     mediaStoragePath: env.KASITEK_MEDIA_STORAGE_PATH ?? '.data/media',
+    channelsServiceUrl: env.CHANNELS_SERVICE_URL,
+    channelsServiceSecret: env.CHANNELS_SERVICE_SECRET,
+    channelsWebhookSecret: env.CHANNELS_WEBHOOK_SECRET,
     env,
     rawEnv: { ...source },
   };

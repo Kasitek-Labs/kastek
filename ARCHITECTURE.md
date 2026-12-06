@@ -26,6 +26,7 @@ membership, database access or permission to call internal operations.
 | `packages/ui/` | Shared workspace theme, appearance definitions, generic React controls and the shared assistant launcher, panel, navigation, chat, settings, channels and conversation-library surfaces |
 | `services/analytics/` | Analytics ingestion, publishing, registry and query service |
 | `services/billing/` | Billing accounts, plan catalog, Paystack, subscriptions, invoices, credits, usage and entitlement snapshots |
+| `services/channels/` | Provider apps, OAuth connections, encrypted tokens, publish jobs, webhooks and post insights for Agency and Growth |
 | `services/evals/` | Evaluation control plane: sandbox, workspace, agent, outcome and session references; paired Growth/Agents local provisioner; operator API; terminal and browser clients |
 | `services/operations/` | Independent Labs admin sessions, durable monitoring, incidents, and notification intent |
 | `infra/identity/` | Keycloak development identity configuration |
@@ -92,6 +93,19 @@ micro-units and shown to customers as dollars.
 Growth has no legacy billing implementation or local billing tables. When
 `BILLING_SERVICE_URL`, `BILLING_SERVICE_SECRET`, and `BILLING_SNAPSHOT_SECRET` are absent,
 customer billing routes fail closed with `503` rather than using a local provider.
+
+## Channels boundary
+
+`services/channels/` owns provider application credentials, OAuth state and connections,
+encrypted access and refresh tokens, durable publish jobs, provider webhooks and post insights.
+Connections and jobs are scoped by `(product, tenant_id)`. Agency and Growth call the service over
+signed internal HTTP through `@kasitek-labs/server-support/channels-client`; neither product reads
+the channels database or stores provider tokens for service-managed connections.
+
+Agency BYOA credentials are stored per agency and provider. `resolveProviderApp` uses an active
+agency override for that provider and falls back to the KasiTek platform application otherwise.
+The service returns users to the originating product route, including white-label Agency hosts.
+Growth and Agency keep their own content, approval and reporting records.
 
 ## Growth browser boundary
 

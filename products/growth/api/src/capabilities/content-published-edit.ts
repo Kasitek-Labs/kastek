@@ -12,6 +12,11 @@ import { authorizationRequirement } from "../integrations/connection-permissions
 import { resolveFacebookPostForUpdate, readFacebookPostMessage, updateFacebookPostMessage, facebookPublishedMutationTarget, type ProviderOptions } from "../services/social/provider-publishing.js";
 import { CONTENT_POST_UPDATED_EVENT, enqueueDomainEvent } from "../services/public-webhooks.js";
 import type { SocialPost } from "../services/social/types.js";
+import {
+  extractChannelsConnectionId,
+  growthChannelsClient,
+  rethrowGrowthChannelsError,
+} from "../services/channels-client.js";
 
 type EditIntent = {
   idempotencyKey: string; actorId: string; contentDigest: string; content: string;
@@ -46,6 +51,7 @@ export async function updatePublishedFacebookPost(
   const removePhoto = input.removePhoto === true;
   const expected = parseOptionalDatetime(input.expectedUpdatedAt);
   if (!expected) throw new ApiError(400, "bad_request", "The current post revision is required");
+  const channelsClient = growthChannelsClient(config);
   const contentDigest = digest(content), actorId = ctx.principal.id;
   const plan = await transaction(pool, async tx => {
     await lockSocialPost(tx, ctx.organizationId, postId);
@@ -76,11 +82,19 @@ export async function updatePublishedFacebookPost(
     // Apply both revision fences if a reviewed operation supplies its own snapshot revision.
     await lockSocialPost(tx, ctx.organizationId, postId, { expectedPostRevision: input.expectedUpdatedAt });
     await lockReviewedSocialAccounts(tx, ctx.organizationId, options.expectedAccounts);
-    const account = (await tx.query<{ id: string; externalAccountId: string; accessToken: string; metadata: Record<string, unknown> | null }>(
+    const account = (await tx.query<{ id: string; externalAccountId: string; accessToken: string | null; metadata: Record<string, unknown> | null }>(
       `SELECT id,"externalAccountId","accessToken",metadata FROM "SocialChannelConnection" WHERE id=$1 AND "orgId"=$2 AND platform='FACEBOOK' AND status='CONNECTED' FOR SHARE`,
       [job.channel_connection_id, ctx.organizationId],
     )).rows[0];
-    if (!account?.accessToken || !account.externalAccountId) throw new ApiError(403, "forbidden", "Reconnect the Facebook Page before updating");
+    const managedByChannels = Boolean(
+      channelsClient &&
+      account &&
+      (account.metadata?.managedByChannelsService === true ||
+        typeof account.metadata?.channelsConnectionId === "string" ||
+        !account.accessToken),
+    );
+    if (!account || !account.externalAccountId || (!managedByChannels && !account.accessToken))
+      throw new ApiError(403, "forbidden", "Reconnect the Facebook Page before updating");
     if (authorizationRequirement("FACEBOOK", account.metadata, "SOCIAL_PUBLISH"))
       throw new ApiError(403, "forbidden", "Grant Facebook publishing access before updating");
     const intent: EditIntent = same ? prior as EditIntent : {
@@ -93,25 +107,48 @@ export async function updatePublishedFacebookPost(
     const reconcileOnly = same && ["executing", "uncertain"].includes(intent.state);
     if (!reconcileOnly) intent.state = "executing";
     await tx.query(`UPDATE "SocialPublishJob" SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{_kasitek_edit_intent}',$2::jsonb,true),"updatedAt"=NOW() WHERE id=$1`, [job.id, canonicalJson(intent)]);
-    return { post, job, account, intent, replay: false as const, reconcileOnly };
+    return { post, job, account, managedByChannels, intent, replay: false as const, reconcileOnly };
   });
   if (plan.replay) return plan.post;
-  const { job, account, intent } = plan;
+  const { job, account, managedByChannels, intent } = plan;
   let effectStarted = false;
   try {
-    if (!intent.graphPostId) {
-      const target = facebookPublishedMutationTarget(job.external_post_id!, job.metadata);
-      intent.graphPostId = await resolveFacebookPostForUpdate(config, account.accessToken, account.externalAccountId, target, target === job.external_post_id && plan.post.media.length > 0, options);
-      if (intent.graphPostId.includes("_") && !intent.graphPostId.startsWith(`${account.externalAccountId}_`))
-        throw new ApiError(403, "forbidden", "Facebook post does not belong to the connected Page");
-      await pool.query(`UPDATE "SocialPublishJob" SET metadata=jsonb_set(metadata,'{_kasitek_edit_intent}',$2::jsonb,true) WHERE id=$1`, [job.id, canonicalJson(intent)]);
-    }
-    if (plan.reconcileOnly) {
-      if (await readFacebookPostMessage(config, account.accessToken, intent.graphPostId, options, removePhoto) !== content)
+    if (managedByChannels && channelsClient) {
+      if (plan.reconcileOnly) {
         throw new ApiError(409, "published_update_unconfirmed", "The previous Facebook update is not confirmed. Reconcile it before another edit");
-    } else {
+      }
       effectStarted = true;
-      await updateFacebookPostMessage(config, account.accessToken, intent.graphPostId, content, options, removePhoto);
+      let updated;
+      try {
+        updated = await channelsClient.updatePublishedPost({
+          tenantId: ctx.organizationId,
+          connectionId: extractChannelsConnectionId(account.id, account.metadata),
+          platform: "facebook",
+          externalPostId: job.external_post_id!,
+          text: content,
+          removePhoto,
+          metadata: object(job.metadata),
+        });
+      } catch (err) {
+        rethrowGrowthChannelsError(err);
+      }
+      intent.graphPostId = updated.externalPostId;
+    } else {
+      const accessToken = account.accessToken!;
+      if (!intent.graphPostId) {
+        const target = facebookPublishedMutationTarget(job.external_post_id!, job.metadata);
+        intent.graphPostId = await resolveFacebookPostForUpdate(config, accessToken, account.externalAccountId, target, target === job.external_post_id && plan.post.media.length > 0, options);
+        if (intent.graphPostId.includes("_") && !intent.graphPostId.startsWith(`${account.externalAccountId}_`))
+          throw new ApiError(403, "forbidden", "Facebook post does not belong to the connected Page");
+        await pool.query(`UPDATE "SocialPublishJob" SET metadata=jsonb_set(metadata,'{_kasitek_edit_intent}',$2::jsonb,true) WHERE id=$1`, [job.id, canonicalJson(intent)]);
+      }
+      if (plan.reconcileOnly) {
+        if (await readFacebookPostMessage(config, accessToken, intent.graphPostId, options, removePhoto) !== content)
+          throw new ApiError(409, "published_update_unconfirmed", "The previous Facebook update is not confirmed. Reconcile it before another edit");
+      } else {
+        effectStarted = true;
+        await updateFacebookPostMessage(config, accessToken, intent.graphPostId, content, options, removePhoto);
+      }
     }
   } catch (error) {
     const uncertain = plan.reconcileOnly || effectStarted && (!(error instanceof ApiError) || error.status >= 500);

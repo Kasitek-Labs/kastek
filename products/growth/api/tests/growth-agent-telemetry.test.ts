@@ -24,7 +24,7 @@ test("Growth's actual agent command fetch carries its provider span and caller c
   }) as typeof fetch });
   try {
     await withCorrelationId("growth-caller-correlation", () => trace.getTracer("fixture").startActiveSpan("fixture.request", async span => {
-      try { await client.command({ tenantId: "PRIVATE-BUSINESS", actor: { issuer: "https://growth.kasitek.co.za/identity", subject: "PRIVATE-USER" } }, "tasks.list", {}, "stable-command-id"); }
+      try { await client.shared({ tenantId: "PRIVATE-BUSINESS", actor: { issuer: "https://growth.kasitek.co.za/identity", subject: "PRIVATE-USER" } }, "runs.list", {}, "stable-command-id"); }
       finally { span.end(); }
     }));
     await provider.forceFlush();

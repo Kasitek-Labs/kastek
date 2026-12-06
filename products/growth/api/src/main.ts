@@ -24,6 +24,7 @@ import { registerTelegramConnectionRoutes } from "./routes/telegram-connections.
 import { registerAssistantChannelRoutes } from "./routes/assistant-channels.js";
 import { registerWhatsappMarketingRoutes } from "./routes/whatsapp.js";
 import { registerSocialRoutes } from "./routes/social.js";
+import { registerGrowthChannelWebhookRoutes } from "./routes/channel-webhooks.js";
 import { registerEmailRoutes } from "./routes/email.js";
 import { registerIdentityEmailRoutes } from "./routes/identity-email.js";
 import { registerInboxRoutes } from "./routes/inbox.js";
@@ -199,6 +200,7 @@ export const CORE_REGISTRARS = [
   registerAssistantChannelRoutes,
   registerWhatsappMarketingRoutes,
   registerSocialRoutes,
+  registerGrowthChannelWebhookRoutes,
   registerEmailRoutes,
   registerIdentityEmailRoutes,
   registerUnifiedInboxRoutes,

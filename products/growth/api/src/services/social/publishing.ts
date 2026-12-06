@@ -157,6 +157,13 @@ import {
 import { publicMediaUrl, readContentMediaBytes } from "./media.js";
 import * as providers from "./provider-publishing.js";
 import { isValidPlatform, missing, internal, trimmed } from "./common.js";
+import {
+  channelsWebhookCallbackUrl,
+  extractChannelsConnectionId,
+  growthChannelsClient,
+  rethrowGrowthChannelsError,
+  toChannelsPlatform,
+} from "../channels-client.js";
 export interface SocialExecutionOptions extends providers.ProviderOptions {
   config?: CoreConfig;
   blueskyTransport?: bluesky.BlueskyTransport;
@@ -202,11 +209,22 @@ export function tokenExpiresWithin(
 }
 const PRIVATE_COLUMNS =
   'id,"userId" AS owner_user_id,"orgId" AS org_id,platform::text,"externalAccountId" AS external_account_id,"accessToken" AS access_token,"refreshToken" AS refresh_token,metadata';
+function isChannelsManagedChannel(channel: PrivateChannel): boolean {
+  const meta = channel.metadata;
+  return Boolean(
+    meta &&
+    typeof meta === "object" &&
+    !Array.isArray(meta) &&
+    (meta.managedByChannelsService === true ||
+      typeof meta.channelsConnectionId === "string"),
+  );
+}
 export async function resolveConnectedChannelForPlatform(
   pool: Pool,
   org: string,
   platform: string,
   id: string | null,
+  allowChannelsManaged = false,
 ): Promise<PrivateChannel> {
   if (id) {
     const row = (
@@ -215,7 +233,12 @@ export async function resolveConnectedChannelForPlatform(
         [id, org, platform],
       )
     ).rows[0];
-    if (row?.access_token !== null && row !== undefined) return row;
+    if (
+      row !== undefined &&
+      (row.access_token !== null || allowChannelsManaged)
+    ) {
+      return row;
+    }
   }
   const row = (
     await pool.query<PrivateChannel>(
@@ -223,7 +246,7 @@ export async function resolveConnectedChannelForPlatform(
       [org, platform],
     )
   ).rows[0];
-  if (!row || row.access_token === null)
+  if (!row || (row.access_token === null && !allowChannelsManaged))
     throw bad(`Connect a ${platform.toLowerCase()} account before publishing`);
   return row;
 }
@@ -311,14 +334,34 @@ export async function getTiktokCreatorInfo(
   options: SocialExecutionOptions = {},
 ): Promise<unknown> {
   const config = options.config ?? readConfig(),
-    channel = await resolveConnectedChannelForPlatform(pool, org, "TIKTOK", id),
-    access = await tiktokAccess(
+    channelsClient = growthChannelsClient(config),
+    channel = await resolveConnectedChannelForPlatform(
       pool,
-      config,
-      channel,
-      "Reconnect TikTok to refresh creator settings",
-      options,
+      org,
+      "TIKTOK",
+      id,
+      Boolean(channelsClient),
     );
+  if (
+    channelsClient &&
+    (isChannelsManagedChannel(channel) || channel.access_token === null)
+  ) {
+    try {
+      return await channelsClient.getTiktokCreatorInfo(
+        org,
+        extractChannelsConnectionId(channel.id, channel.metadata),
+      );
+    } catch (error) {
+      rethrowGrowthChannelsError(error);
+    }
+  }
+  const access = await tiktokAccess(
+    pool,
+    config,
+    channel,
+    "Reconnect TikTok to refresh creator settings",
+    options,
+  );
   const result = await providers.providerJson(
     providers.TIKTOK_CREATOR,
     {
@@ -353,7 +396,8 @@ export async function executeSocialPublishJob(
       "Social publish job does not have an organisation assignment",
     );
   const org = job.org_id,
-    config = options.config ?? readConfig();
+    config = options.config ?? readConfig(),
+    channelsClient = growthChannelsClient(config);
   if (job.status === "CANCELED") throw bad("Publish job is canceled");
   if (job.status === "PUBLISHED" && job.external_post_id === null || job.job_metadata?._kasitek_outcome === "UNKNOWN")
     throw new ApiError(409, "conflict", "This publish result is unknown; reconcile the provider before retrying");
@@ -386,12 +430,156 @@ export async function executeSocialPublishJob(
     throw error;
   }
   const resolveAdmittedChannel = async (pool: Pool, org: string, platform: string, id: string | null) => {
-    const channel = await resolveConnectedChannelForPlatform(pool, org, platform, id);
+    const channel = await resolveConnectedChannelForPlatform(
+      pool,
+      org,
+      platform,
+      id,
+      Boolean(channelsClient),
+    );
     if (admittedAccount && (channel.id !== admittedAccount.connectionId || channel.external_account_id !== admittedAccount.externalAccountId || channel.owner_user_id !== admittedAccount.userId || channel.org_id !== admittedAccount.orgId || channel.platform !== admittedAccount.platform))
       throw new ApiError(409, "publishing_account_changed", "The publishing account changed. Review this post again.");
     return channel;
   };
   try {
+    const channelsCandidate = channelsClient
+      ? await resolveAdmittedChannel(pool, org, job.platform, job.channel_connection_id)
+      : null;
+    if (
+      channelsClient &&
+      channelsCandidate &&
+      (isChannelsManagedChannel(channelsCandidate) ||
+        channelsCandidate.access_token === null)
+    ) {
+      channel = channelsCandidate;
+      const rawMeta = job.post_metadata ?? {};
+      if (
+        typeof rawMeta !== "object" ||
+        rawMeta instanceof SerdeFloat ||
+        Array.isArray(rawMeta)
+      ) {
+        throw bad("Post metadata must be an object");
+      }
+      const postOptions: Record<string, unknown> = { ...rawMeta };
+      if (
+        job.platform === "TIKTOK" &&
+        batchApprovalGrantsTiktokConsent(job.job_metadata)
+      ) {
+        postOptions.tiktokConsent = true;
+      }
+      const mediaInputs = job.media
+        .filter(
+          (item): item is Record<string, unknown> & { assetId: string } =>
+            typeof item.assetId === "string",
+        )
+        .map((item) => ({
+          kind: (item.kind === "VIDEO" ? "video" : "image") as "image" | "video",
+          mimeType:
+            typeof item.mimeType === "string" && item.mimeType.trim()
+              ? item.mimeType
+              : item.kind === "VIDEO"
+                ? "video/mp4"
+                : "image/jpeg",
+          fileName: typeof item.fileName === "string" ? item.fileName : null,
+          url: publicMediaUrl(config, item.assetId),
+          altText: typeof item.altText === "string" ? item.altText : null,
+        }));
+      let remoteJob;
+      try {
+        remoteJob = await channelsClient.publishTarget({
+          tenantId: org,
+          connectionId: extractChannelsConnectionId(channel.id, channel.metadata),
+          platform: toChannelsPlatform(job.platform),
+          idempotencyKey: job.id,
+          text,
+          media: mediaInputs,
+          externalSourceId: job.post_id,
+          externalSourceType: "social_post",
+          callbackUrl: channelsWebhookCallbackUrl(config),
+          options: postOptions,
+        });
+      } catch (error) {
+        rethrowGrowthChannelsError(error);
+      }
+      if (remoteJob.status === "failed") {
+        throw new ApiError(
+          422,
+          remoteJob.errorCode ?? "publish_failed",
+          remoteJob.errorMessage ?? "Publishing failed",
+        );
+      }
+      external = remoteJob.externalPostId ?? null;
+      provider = job.platform.toLowerCase();
+      published = text;
+      if (
+        remoteJob.status === "pending" ||
+        remoteJob.status === "queued" ||
+        remoteJob.status === "processing"
+      ) {
+        await pool.query(SQL.execute_social_publish_job[2], [
+          external,
+          channel.id,
+          canonicalJson({
+            provider,
+            publishId: external,
+            submittedText: published,
+            channelsJobId: remoteJob.jobId,
+            channelsStatus: remoteJob.status,
+          }),
+          job.id,
+        ]);
+        await pool.query(SQL.execute_social_publish_job[3], [job.post_id]);
+        return result("PROCESSING", external);
+      }
+      const now = remoteJob.publishedAt ?? new Date().toISOString();
+      await transaction(pool, async (tx) => {
+        await tx.query(SQL.execute_social_publish_job[4], [
+          now,
+          external,
+          channel.id,
+          canonicalJson({
+            provider,
+            publishedText: published,
+            channelsJobId: remoteJob.jobId,
+            externalUrl: remoteJob.externalUrl ?? null,
+          }),
+          job.id,
+        ]);
+        await tx.query(SQL.execute_social_publish_job[5], [
+          now,
+          channel.id,
+          canonicalJson({
+            latestPublishedPostId: external,
+            latestPublishedPlatform: job.platform,
+          }),
+          job.post_id,
+        ]);
+        await refreshSocialPostPublishState(tx, job.post_id);
+      });
+      try {
+        await recordMeterUsage(
+          pool,
+          org,
+          "social_publishes",
+          1,
+          "social_publish_job",
+          job.id,
+          `social-publish:${job.id}`,
+        );
+      } catch (error) {
+        options.log?.error(
+          {
+            event: "operation.failed",
+            operation: "social_publish.billing_record",
+            org_id: org,
+            job_id: job.id,
+            error_type: error instanceof Error ? error.name : "unknown",
+          },
+          "publish saved but usage recording failed",
+        );
+      }
+      return result("PUBLISHED", external);
+    }
     switch (job.platform) {
       case "FACEBOOK": {
         if (job.media.length > 1)
@@ -1015,7 +1203,26 @@ async function deletePlatforms(
         job.platform,
         job.channel_connection_id!,
       );
-      if (job.platform === "BLUESKY")
+      const channelsClient = growthChannelsClient(config);
+      if (
+        channelsClient &&
+        (isChannelsManagedChannel(channel) || channel.access_token === null)
+      ) {
+        try {
+          await channelsClient.deletePublishedPost({
+            tenantId: org,
+            connectionId: extractChannelsConnectionId(channel.id, channel.metadata),
+            platform: toChannelsPlatform(job.platform),
+            externalPostId: job.external_post_id!,
+            metadata:
+              job.metadata && typeof job.metadata === "object" && !Array.isArray(job.metadata)
+                ? (job.metadata as Record<string, unknown>)
+                : null,
+          });
+        } catch (error) {
+          rethrowGrowthChannelsError(error);
+        }
+      } else if (job.platform === "BLUESKY")
         await deleteBlueskyPost(
           pool,
           config,
@@ -1315,7 +1522,8 @@ export async function reconcileTiktokPublishJobs(
   limit: number,
   options: SocialExecutionOptions = {},
 ): Promise<number> {
-  const config = options.config ?? readConfig();
+  const config = options.config ?? readConfig(),
+    channelsClient = growthChannelsClient(config);
   const jobs = (
     await pool.query<PendingTiktok>(SQL.reconcile_tiktok_publish_jobs[0], [
       Math.max(1, limit),
@@ -1328,7 +1536,14 @@ export async function reconcileTiktokPublishJobs(
       job.org_id,
       "TIKTOK",
       job.channel_connection_id,
+      Boolean(channelsClient),
     );
+    if (
+      channelsClient &&
+      (isChannelsManagedChannel(channel) || channel.access_token === null)
+    ) {
+      continue;
+    }
     const access = await tiktokAccess(
       pool,
       config,

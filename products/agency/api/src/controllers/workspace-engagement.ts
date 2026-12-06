@@ -16,7 +16,7 @@ const WORKSPACE_BRIEF_ROLES = [
   "account_manager",
   "content_manager",
 ] as const;
-const WORKSPACE_EDIT_ROLES = [
+export const WORKSPACE_EDIT_ROLES = [
   "owner",
   "admin",
   "account_manager",
@@ -207,7 +207,7 @@ function assetView(row: Row) {
   };
 }
 
-function deliverableView(row: Row, assets: Array<Record<string, unknown>> = []) {
+export function deliverableView(row: Row, assets: Array<Record<string, unknown>> = []) {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
@@ -254,7 +254,7 @@ function commentView(row: Row) {
   };
 }
 
-async function requireWorkspaceUser(
+export async function requireWorkspaceUser(
   request: FastifyRequest,
   context: TenantContext,
   roles: readonly string[],
@@ -264,7 +264,7 @@ async function requireWorkspaceUser(
   return { workspaceId: session.workspace_id, actor: session.tenant_user_id };
 }
 
-async function audit(
+export async function audit(
   context: TenantContext,
   workspaceId: string,
   actor: string,
@@ -347,7 +347,7 @@ async function campaignRow(
   ).rows[0];
 }
 
-async function deliverableRow(
+export async function deliverableRow(
   context: TenantContext,
   workspaceId: string,
   deliverableId: string,
@@ -365,7 +365,7 @@ async function deliverableRow(
   ).rows[0];
 }
 
-async function loadDeliverableAssetsMap(
+export async function loadDeliverableAssetsMap(
   context: TenantContext,
   workspaceId: string,
   deliverableIds: string[],
@@ -495,7 +495,7 @@ async function ensureCampaign(
   return row;
 }
 
-async function ensureDeliverable(
+export async function ensureDeliverable(
   context: TenantContext,
   workspaceId: string,
   deliverableId: string,

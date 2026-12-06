@@ -283,6 +283,8 @@ export class ChannelsClient {
   async completeOAuth(
     input: Omit<ChannelOAuthCallbackRequest, "scope"> & { tenantId?: string },
   ): Promise<{
+    scope?: ChannelProductScope;
+    actorId?: string;
     connections: ChannelConnectionSummary[];
     returnUrl: string;
     target?: string;
@@ -290,6 +292,8 @@ export class ChannelsClient {
   }> {
     const { tenantId, ...rest } = input;
     return this.json<{
+      scope?: ChannelProductScope;
+      actorId?: string;
       connections: ChannelConnectionSummary[];
       returnUrl: string;
       target?: string;

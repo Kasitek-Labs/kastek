@@ -20,6 +20,12 @@ import { billingEnforcementEnabled, requireCapability } from "../services/billin
 import * as media from "../services/social/media.js";
 import type { SocialPostUpsertRequest } from "../services/social/types.js";
 import { socialChannelResponse, socialPostResponse } from "./social-post-response.js";
+import {
+  growthChannelsClient,
+  resolveGrowthChannelsConnectionId,
+  rethrowGrowthChannelsError,
+  syncChannelSummariesToGrowthDb,
+} from "../services/channels-client.js";
 interface InsightsQuery {
   platform?: string;
   metrics?: string;
@@ -206,8 +212,36 @@ export function registerSocialRoutes(
   );
   app.delete("/api/social/channels/:id", async (request) => {
     const { org } = await scope(request, context, true);
+    const channelsClient = growthChannelsClient(context.config);
+    if (channelsClient) {
+      const channelsConnId = await resolveGrowthChannelsConnectionId(
+        context.pool,
+        org,
+        id(request),
+      );
+      if (channelsConnId) {
+        try {
+          await channelsClient.disconnectConnection(org, channelsConnId);
+        } catch (error) {
+          if (
+            !(error instanceof ApiError) &&
+            !(
+              typeof error === "object" &&
+              error !== null &&
+              "status" in error &&
+              (error as { status?: number }).status === 404
+            )
+          ) {
+            rethrowGrowthChannelsError(error);
+          }
+        }
+      }
+    }
     if (!(await channels.deleteSocialChannel(context.pool, org, id(request))))
       throw missing("Channel not found");
+    if (channelsClient) {
+      await syncOrgConnections(context.pool, org);
+    }
     return { success: true };
   });
   app.get("/api/social/posts", async (request) => {
@@ -325,7 +359,25 @@ export function registerSocialRoutes(
       .send(result.bytes);
   });
   app.get("/api/social/channels", async (request) => {
-    const { org } = await scope(request, context);
+    const { user, org } = await scope(request, context);
+    const channelsClient = growthChannelsClient(context.config);
+    if (channelsClient) {
+      try {
+        const summaries = await channelsClient.listConnections(org);
+        await syncChannelSummariesToGrowthDb(context.pool, org, user.id, summaries);
+      } catch (error) {
+        request.log.warn(
+          {
+            event: "provider.call.failed",
+            operation: "channels.list_connections",
+            org_id: org,
+            error_type: error instanceof Error ? error.name : "unknown",
+          },
+          "failed to sync channels from channels service",
+        );
+      }
+      return { channels: (await channels.listSocialChannels(context.pool, org)).map(socialChannelResponse) };
+    }
     for (const [operation, ensure] of [
       ["page_app_webhooks.ensure", auth.ensureMetaPageAppWebhooks],
       ["instagram_app_webhooks.ensure", auth.ensureMetaInstagramAppWebhooks],
@@ -352,7 +404,26 @@ export function registerSocialRoutes(
     return { channels: (await channels.listSocialChannels(context.pool, org)).map(socialChannelResponse) };
   });
   app.post("/api/social/channels/:id/identity", async (request) => {
-    const { org } = await scope(request, context, true);
+    const { user, org } = await scope(request, context, true);
+    const channelsClient = growthChannelsClient(context.config);
+    if (channelsClient) {
+      const channelsConnId = await resolveGrowthChannelsConnectionId(
+        context.pool,
+        org,
+        id(request),
+      );
+      if (!channelsConnId) throw missing("Channel not found");
+      let summary;
+      try {
+        summary = await channelsClient.getConnection(org, channelsConnId);
+      } catch (error) {
+        rethrowGrowthChannelsError(error);
+      }
+      await syncChannelSummariesToGrowthDb(context.pool, org, user.id, [summary]);
+      const updated = await channels.getSocialChannel(context.pool, org, id(request));
+      if (!updated) throw missing("Channel not found");
+      return { channel: socialChannelResponse(updated) };
+    }
     return {
       channel: socialChannelResponse(await auth.refreshSocialChannelIdentity(
         context.pool,
@@ -595,9 +666,28 @@ export function registerSocialRoutes(
         )
       ).rows[0];
       if (!job) throw missing("Publish job not found");
-      if (action === "cancel")
+      if (action === "cancel") {
         await publishing.changePublishJobState(context.pool, org, id(request), "cancel");
-      else if (action === "retry" || action === "run_now") {
+        const channelsClient = growthChannelsClient(context.config);
+        const channelsJobId =
+          job.metadata && typeof job.metadata === "object" && !Array.isArray(job.metadata)
+            ? (job.metadata as Record<string, unknown>).channelsJobId
+            : null;
+        if (channelsClient && typeof channelsJobId === "string" && channelsJobId.trim()) {
+          await channelsClient.actOnJob(org, channelsJobId, "cancel").catch((error) => {
+            request.log.warn(
+              {
+                event: "provider.call.failed",
+                operation: "channels.act_on_job",
+                org_id: org,
+                job_id: channelsJobId,
+                error_type: error instanceof Error ? error.name : "unknown",
+              },
+              "failed to forward cancel to channels service",
+            );
+          });
+        }
+      } else if (action === "retry" || action === "run_now") {
         if (job.metadata?._kasitek_outcome === "UNKNOWN")
           throw conflict(
             "This publish result is unknown; reconcile the provider before retrying",

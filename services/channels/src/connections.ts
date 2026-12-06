@@ -400,11 +400,13 @@ export async function ensureFreshConnection(
     product: row.scope_product,
     tenantId: row.scope_tenant_id,
   };
+  const rowMeta = jsonObject(row.metadata);
+  const appTenantId = typeof rowMeta.appTenantId === "string" ? rowMeta.appTenantId : null;
   const http = deps.fetch ?? fetch;
 
   try {
     if (row.platform === "x" && current.refreshToken) {
-      const app = await resolveProviderApp(pool, config, scope, "x");
+      const app = await resolveProviderApp(pool, config, scope, "x", appTenantId);
       const rotated = await refreshXToken(
         {
           clientId: app.clientId,
@@ -427,7 +429,7 @@ export async function ensureFreshConnection(
     }
 
     if (row.platform === "tiktok" && current.refreshToken) {
-      const app = await resolveProviderApp(pool, config, scope, "tiktok");
+      const app = await resolveProviderApp(pool, config, scope, "tiktok", appTenantId);
       const rotated = await refreshTiktokToken(
         {
           clientKey: app.clientId,
@@ -464,8 +466,8 @@ export async function ensureFreshConnection(
     }
 
     if (row.platform === "bluesky" && current.refreshToken && current.dpopPrivateKey) {
-      const meta = jsonObject(row.metadata);
-      const app = await resolveProviderApp(pool, config, scope, "bluesky");
+      const meta = rowMeta;
+      const app = await resolveProviderApp(pool, config, scope, "bluesky", appTenantId);
       const rotated = await refreshBlueskySession(
         {
           clientId: app.clientId,

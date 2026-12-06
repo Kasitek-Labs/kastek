@@ -48,6 +48,9 @@ export interface TenantConfig {
   billing_service_secret: string | null;
   billing_snapshot_secret: string | null;
   billing_enforcement: boolean;
+  channels_service_url: string | null;
+  channels_service_secret: string | null;
+  channels_webhook_secret: string | null;
   env: Record<string, string | undefined>;
 }
 const uint = (value: string | undefined, max: number): number | undefined => {
@@ -128,6 +131,9 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   billing_service_secret:optional('BILLING_SERVICE_SECRET'),
   billing_snapshot_secret:optional('BILLING_SNAPSHOT_SECRET'),
   billing_enforcement:bool('AGENCY_BILLING_ENFORCEMENT',false),
+  channels_service_url:optional('CHANNELS_SERVICE_URL'),
+  channels_service_secret:optional('CHANNELS_SERVICE_SECRET'),
+  channels_webhook_secret:optional('CHANNELS_WEBHOOK_SECRET'),
   env,
  };
 }

@@ -9,10 +9,12 @@ import {
   getWorkspaceDeliverablesQueryKey,
   useApproveWorkspaceDeliverable,
   useListWorkspaceCampaigns,
+  useListWorkspaceChannels,
   useRequestWorkspaceDeliverableChanges,
   useSubmitWorkspaceDeliverable,
   useUpdateWorkspaceDeliverable,
 } from "@workspace/api-client-react";
+import { DeliverablePublishPanel } from "@/components/deliverable-publish-panel";
 import { Button } from "@kasitek-labs/ui/button";
 import { ContentStudio, getContentStatusMeta } from "@kasitek-labs/ui/content";
 import {
@@ -51,6 +53,7 @@ export default function WorkspaceContentScreen() {
   const queryClient = useQueryClient();
 
   const { data: campaigns } = useListWorkspaceCampaigns();
+  const { data: channelsData } = useListWorkspaceChannels();
   const updateDeliverable = useUpdateWorkspaceDeliverable();
   const submitDeliverable = useSubmitWorkspaceDeliverable();
   const approveDeliverable = useApproveWorkspaceDeliverable();
@@ -102,6 +105,8 @@ export default function WorkspaceContentScreen() {
     () =>
       createAgencyContentStudioAdapter({
         campaignId: campaignFilter || undefined,
+        channels: (channelsData?.connections ?? []) as unknown as import("@kasitek-labs/contracts/content").ChannelConnectionSummary[],
+        publishEnabled: channelsData?.configured !== false,
         onDataChanged: invalidateWorkspaceData,
         slots: {
           headerActions: {
@@ -165,6 +170,13 @@ export default function WorkspaceContentScreen() {
                 </Select>
               </div>
             ),
+          },
+          publishPanel: {
+            id: "agency-publish-panel",
+            render: ({ item }) =>
+              channelsData?.configured === false ? null : (
+                <DeliverablePublishPanel item={item} onUpdated={triggerRefresh} />
+              ),
           },
           approvalBar: {
             id: "agency-approval-bar",
@@ -268,7 +280,7 @@ export default function WorkspaceContentScreen() {
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [campaignFilter, campaigns, refreshNonce],
+    [campaignFilter, campaigns, channelsData, refreshNonce],
   );
 
   return (

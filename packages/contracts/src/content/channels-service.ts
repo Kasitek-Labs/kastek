@@ -21,6 +21,7 @@ export type ProviderAppUpsertRequest = z.infer<typeof ProviderAppUpsertRequestSc
 export const ChannelOAuthStartRequestSchema = z.object({
   scope: ChannelProductScopeSchema,
   provider: ChannelAppProviderSchema,
+  appTenantId: z.string().min(1).max(256).optional(),
   returnUrl: z.string().max(2048),
   actorId: z.string().max(256).optional(),
   target: z.enum(["facebook", "instagram"]).optional(),
