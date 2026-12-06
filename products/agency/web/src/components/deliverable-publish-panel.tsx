@@ -23,19 +23,37 @@ const DELIVERY_LABELS = {
   ad: "Push paused draft",
 } as const;
 
-function downloadDelivery(delivery: WorkspaceContentDelivery) {
-  const isBlog = delivery.kind === "blog";
+function downloadDelivery(
+  delivery: WorkspaceContentDelivery,
+  format: "markdown" | "html" | "json" = "json",
+) {
   const body =
-    isBlog && typeof delivery.markdown === "string"
+    format === "markdown" &&
+    delivery.kind === "blog" &&
+    typeof delivery.markdown === "string"
       ? delivery.markdown
-      : JSON.stringify(delivery, null, 2);
+      : format === "html" &&
+          delivery.kind === "blog" &&
+          typeof delivery.html === "string"
+        ? delivery.html
+        : JSON.stringify(delivery, null, 2);
   const blob = new Blob([body], {
-    type: isBlog ? "text/markdown;charset=utf-8" : "application/json",
+    type:
+      format === "markdown"
+        ? "text/markdown;charset=utf-8"
+        : format === "html"
+          ? "text/html;charset=utf-8"
+          : "application/json",
   });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = isBlog ? "blog-post.md" : `${delivery.kind}-delivery.json`;
+  anchor.download =
+    format === "markdown"
+      ? "blog-post.md"
+      : format === "html"
+        ? "blog-post.html"
+        : `${delivery.kind}-delivery.json`;
   anchor.click();
   URL.revokeObjectURL(url);
 }
@@ -45,10 +63,13 @@ function ContentDeliveryPanel({ item }: { item: ContentItem }) {
   const kind =
     item.type === "email" ? "email" : item.type === "blog_post" ? "blog" : "ad";
 
-  async function run(deliver: boolean) {
+  async function run(
+    deliver: boolean,
+    format: "markdown" | "html" | "json" = "json",
+  ) {
     try {
       const result = await deliveryMutation.mutateAsync({ id: item.id, kind, deliver });
-      downloadDelivery(result.delivery);
+      downloadDelivery(result.delivery, deliver ? "json" : format);
       toast({
         title: result.delivered
           ? "Delivery sent"
@@ -69,15 +90,38 @@ function ContentDeliveryPanel({ item }: { item: ContentItem }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-foreground">Delivery</span>
         <div className="flex flex-wrap gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={deliveryMutation.isPending}
-            onClick={() => void run(false)}
-          >
-            Export
-          </Button>
+          {kind === "blog" ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={deliveryMutation.isPending}
+                onClick={() => void run(false, "markdown")}
+              >
+                Markdown
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={deliveryMutation.isPending}
+                onClick={() => void run(false, "html")}
+              >
+                HTML
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={deliveryMutation.isPending}
+              onClick={() => void run(false)}
+            >
+              Export
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"
