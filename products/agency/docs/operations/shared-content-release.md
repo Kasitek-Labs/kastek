@@ -20,7 +20,7 @@ publishing paths, and cross-product content contracts.
 | M4a provider extraction | `4d47927af` | complete |
 | M4b channels service | `bac3eeffd` | complete |
 | M4c Agency/Growth channels cutover | `08c93ee20` | complete |
-| M5 repurposing, queue, delivery and metrics | this commit | complete |
+| M5 repurposing, queue, delivery and metrics | `d64bbba80`, `ebdad3ae2` | complete |
 
 Merging to `main` and production deployment are excluded until separately authorized.
 
