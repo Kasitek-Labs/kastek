@@ -65,8 +65,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         data-slot="button"
         data-size={size ?? 'default'}
         data-variant={variant ?? 'default'}
-        disabled={disabled || loading}
         {...props}
+        disabled={disabled || loading}
       >
         {content}
       </Comp>

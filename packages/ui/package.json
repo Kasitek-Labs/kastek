@@ -132,6 +132,10 @@
       "types": "./dist/studio/index.d.ts",
       "default": "./dist/studio/index.js"
     },
+    "./content": {
+      "types": "./dist/content/index.d.ts",
+      "default": "./dist/content/index.js"
+    },
     "./appearance": {
       "types": "./dist/appearance.d.ts",
       "default": "./dist/appearance.js"
@@ -171,6 +175,7 @@
     "react-dom": "^19.2.3"
   },
   "dependencies": {
+    "@kasitek-labs/contracts": "workspace:*",
     "@radix-ui/react-alert-dialog": "1.1.15",
     "@radix-ui/react-avatar": "1.1.11",
     "@radix-ui/react-checkbox": "1.3.3",
