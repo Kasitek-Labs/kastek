@@ -6,11 +6,11 @@ import Link from "@/lib/link";
 import { notifyAgencyBusinessesChanged, tenantFetch } from "@/lib/api";
 import { useRouter } from "@/lib/navigation";
 import { ArrowLeft, Check, Mail } from "lucide-react";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@kasitek-labs/ui/alert-dialog";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
 
 type Business = {
   id: string;

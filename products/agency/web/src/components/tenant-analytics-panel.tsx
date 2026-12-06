@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Database, RefreshCw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { fetchTenantAnalytics, type TenantAnalyticsAudience, type TenantAnalyticsCatalog, type TenantAnalyticsMetric, type TenantAnalyticsReport } from "@/lib/tenant-analytics";
 
 export function TenantAnalyticsPanel({ audience, includeDescendants = false }: { audience: TenantAnalyticsAudience; includeDescendants?: boolean }) {

@@ -10,9 +10,9 @@ import {
 import { ProtectedRoute, useAuth } from "@/lib/auth";
 import { ClientLayout } from "@/components/client-layout";
 import { PortalWorkspaceHero } from "@/components/agency-portal-view";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
+import { Badge } from "@kasitek-labs/ui/badge";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 import { TenantAnalyticsPanel } from "@/components/tenant-analytics-panel";
 import { usePublishedAgencyPortal } from "@/lib/use-published-agency-portal";

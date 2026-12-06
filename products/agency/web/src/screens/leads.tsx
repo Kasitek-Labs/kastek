@@ -18,9 +18,9 @@ import { Filter, Plus, Search, Target, Trophy, Users } from "lucide-react";
 import { Layout } from "@/components/layout";
 import { ProtectedRoute, useAuth } from "@/lib/auth";
 import { LEAD_OPERATOR_ROLES } from "@/lib/tenant-access";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -28,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
+} from "@kasitek-labs/ui/dialog";
 import {
   Form,
   FormControl,
@@ -37,10 +37,10 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Input } from "@kasitek-labs/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 
 const createLeadSchema = z.object({
   tenantClientId: z.string().min(1, "Client is required"),

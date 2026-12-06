@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
+import { PiCircleNotch as Loader2 } from 'react-icons/pi'
 import { cva, type VariantProps } from 'class-variance-authority'
 
 import { cn } from './utils.js'
@@ -36,27 +37,42 @@ const buttonVariants = cva(
   },
 )
 
-function Button({
-  className,
-  variant = 'default',
-  size = 'default',
-  asChild = false,
-  ...props
-}: React.ComponentProps<'button'> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-  }) {
-  const Comp = asChild ? Slot : 'button'
-
-  return (
-    <Comp
-      data-slot="button"
-      data-variant={variant}
-      data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
-  )
+export interface ButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
+    VariantProps<typeof buttonVariants> {
+  asChild?: boolean
+  loading?: boolean
+  loadingLabel?: React.ReactNode
 }
+
+const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
+  ({ className, variant, size, asChild = false, loading = false, loadingLabel, children, disabled, ...props }, ref) => {
+    const Comp = asChild ? Slot : 'button'
+    const content = loading ? (
+      <span className="inline-flex items-center gap-2">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        {loadingLabel ?? 'Loading...'}
+      </span>
+    ) : (
+      children
+    )
+
+    return (
+      <Comp
+        aria-busy={loading || undefined}
+        className={cn(buttonVariants({ variant, size, className }))}
+        ref={ref}
+        data-slot="button"
+        data-size={size ?? 'default'}
+        data-variant={variant ?? 'default'}
+        disabled={disabled || loading}
+        {...props}
+      >
+        {content}
+      </Comp>
+    )
+  },
+)
+Button.displayName = 'Button'
 
 export { Button, buttonVariants }

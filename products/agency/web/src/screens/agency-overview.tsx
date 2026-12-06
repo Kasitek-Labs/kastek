@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { CheckCircle2, Circle } from "lucide-react";
 import { useGetAgencyApprovals, useGetAgencyOverview } from "@workspace/api-client-react";
 import { AgencyShell } from "@/components/agency-shell";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { EmptyPanel, formatDate, formatDateTime, PageHeader, StatCard, StatusBadge } from "@/components/engagement-ui";
 
 export default function AgencyOverviewScreen() {

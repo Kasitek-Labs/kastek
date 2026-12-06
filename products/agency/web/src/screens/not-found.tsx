@@ -1,5 +1,5 @@
 import Link from "@/lib/link";
-import { Button } from "@/components/ui/button";
+import { Button } from "@kasitek-labs/ui/button";
 export default function NotFound() {
   return (
     <main className="grid min-h-dvh place-items-center bg-background px-6">

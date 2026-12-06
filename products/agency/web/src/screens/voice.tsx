@@ -2,20 +2,20 @@ import { useState } from "react";
 import { useListVoiceAgents, useCreateVoiceAgent, useListVoiceCalls } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@kasitek-labs/ui/card";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@kasitek-labs/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@kasitek-labs/ui/textarea";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@/lib/zod-resolver";
 import { Plus, Mic, PhoneCall, Clock, PlayCircle, Settings2, Activity } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getListVoiceAgentsQueryKey, getListVoiceCallsQueryKey } from "@workspace/api-client-react";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@kasitek-labs/ui/badge";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 
 const createAgentSchema = z.object({

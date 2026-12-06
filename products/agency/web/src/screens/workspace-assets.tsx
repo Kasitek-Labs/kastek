@@ -13,8 +13,8 @@ import {
 import { Layout } from "@/components/layout";
 import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@kasitek-labs/ui/button";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
 import { AssetThumbnail, EmptyPanel, formatDateTime, PageHeader } from "@/components/engagement-ui";
 export default function WorkspaceAssetsScreen() {

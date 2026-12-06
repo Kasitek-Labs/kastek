@@ -3,11 +3,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, Mail } from "lucide-react";
 import { AgencyShell } from "@/components/agency-shell";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { notifyAgencyBusinessesChanged, TenantApiError, tenantFetch } from "@/lib/api";
 import Link from "@/lib/link";
 import { useRouter } from "@/lib/navigation";

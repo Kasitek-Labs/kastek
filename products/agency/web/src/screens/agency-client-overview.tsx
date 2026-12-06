@@ -2,8 +2,8 @@
 
 import { Link, useParams } from "react-router-dom";
 import { useGetAgencyClientSummary } from "@workspace/api-client-react";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";
 import { EmptyPanel, formatBudget, formatDate, formatDateTime, StatCard, StatusBadge } from "@/components/engagement-ui";
 

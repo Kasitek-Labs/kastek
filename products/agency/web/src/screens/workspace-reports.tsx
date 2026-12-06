@@ -5,8 +5,8 @@ import { useListWorkspaceReports } from "@workspace/api-client-react";
 import { Layout } from "@/components/layout";
 import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
-import { Progress } from "@/components/ui/progress";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@kasitek-labs/ui/progress";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { EmptyPanel, PageHeader, StatusBadge, WorkspacePage } from "@/components/engagement-ui";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";
 

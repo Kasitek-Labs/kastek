@@ -5,10 +5,10 @@ import { useState } from "react";
 import { useListClientConversations } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { ClientLayout } from "@/components/client-layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Input } from "@kasitek-labs/ui/input";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
+import { Badge } from "@kasitek-labs/ui/badge";
 import { Search } from "lucide-react";
 
 export default function ClientConversationsScreen() {

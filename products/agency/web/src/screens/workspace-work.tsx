@@ -6,7 +6,7 @@ import { useListWorkspaceCampaigns, useListWorkspaceDeliverables, type Engagemen
 import { Layout } from "@/components/layout";
 import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { EmptyPanel, formatDate, PageHeader, WorkspacePage } from "@/components/engagement-ui";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";
 

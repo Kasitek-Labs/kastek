@@ -7,11 +7,11 @@ import type { PortalDesign, PortalEditorState } from "@kasitek-labs/contracts/ag
 import { AgencyPortalView } from "@/components/agency-portal-view";
 import { ColourInput } from "@/components/colour-input";
 import { LogoUpload } from "@/components/logo-upload";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "@/hooks/use-toast";
 import { useAgencyContext } from "@/lib/agency-context-provider";

@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Search } from "lucide-react";
 import { AgencyShell } from "@/components/agency-shell";
-import { Button } from "@/components/ui/button";
+import { Button } from "@kasitek-labs/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { TenantApiError, tenantFetch } from "@/lib/api";
 import Link from "@/lib/link";
 import { useRouter } from "@/lib/navigation";

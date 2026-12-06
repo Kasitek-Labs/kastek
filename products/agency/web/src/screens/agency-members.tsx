@@ -13,7 +13,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@kasitek-labs/ui/dialog";
 
 type Role = "owner" | "admin" | "member";
 

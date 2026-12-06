@@ -7,7 +7,7 @@ import { z } from "zod";
 import { zodResolver } from "@/lib/zod-resolver";
 import { selectAgencyWorkspace, tenantFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { Input } from "@/components/ui/input";
+import { Input } from "@kasitek-labs/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { AuthShell } from "@/components/auth-shell";
 import { PasswordField } from "@/components/password-field";

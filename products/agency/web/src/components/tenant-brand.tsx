@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { BrainCircuit } from "lucide-react";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
 import { cn } from "@/lib/utils";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 

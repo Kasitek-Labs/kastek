@@ -22,10 +22,10 @@ import {
 import { Layout } from "@/components/layout";
 import { ProtectedRoute } from "@/lib/auth";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@kasitek-labs/ui/button";
+import { Textarea } from "@kasitek-labs/ui/textarea";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@kasitek-labs/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { AssetThumbnail, DetailList, formatDateTime, PageHeader, PageSection, StatusBadge, statusLabel, WorkspacePage } from "@/components/engagement-ui";
 import { useWorkspaceHref } from "@/lib/embedded-workspace";

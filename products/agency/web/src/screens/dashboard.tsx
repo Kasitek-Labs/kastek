@@ -10,8 +10,8 @@ import {
 } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 import { EmptyPanel, formatDate, PageHeader, StatCard, StatusBadge } from "@/components/engagement-ui";
 

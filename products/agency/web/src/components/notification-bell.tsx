@@ -7,7 +7,7 @@ import {
   useReadWorkspaceNotification,
   useWorkspaceNotifications,
 } from "@workspace/api-client-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@kasitek-labs/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +15,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@kasitek-labs/ui/dropdown-menu";
 import { useRouter } from "@/lib/navigation";
 import { formatDateTime } from "@/components/engagement-ui";
 

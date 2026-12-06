@@ -6,7 +6,7 @@ import { z } from "zod";
 import { zodResolver } from "@/lib/zod-resolver";
 import { useRouter } from "@/lib/navigation";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+import { Input } from "@kasitek-labs/ui/input";
 import { useAuth } from "@/lib/auth";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 import { tenantFetch } from "@/lib/api";

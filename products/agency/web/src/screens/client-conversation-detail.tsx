@@ -9,9 +9,9 @@ import {
 import { ArrowLeft, Clock3, MessageSquareText } from "lucide-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { ClientLayout } from "@/components/client-layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 
 export default function ClientConversationDetailScreen({
   conversationId,

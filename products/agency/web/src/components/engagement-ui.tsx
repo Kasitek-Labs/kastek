@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@kasitek-labs/ui/empty";
 import { getAgencyWorkspaceSlug } from "@/lib/api";
 import { useEmbeddedWorkspace } from "@/lib/embedded-workspace";
 import { cn } from "@/lib/utils";

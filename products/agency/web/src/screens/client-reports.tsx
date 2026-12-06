@@ -3,7 +3,7 @@
 import { useListClientReports } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { ClientLayout } from "@/components/client-layout";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { EmptyPanel, PageHeader, StatusBadge } from "@/components/engagement-ui";
 
 const METRICS = [

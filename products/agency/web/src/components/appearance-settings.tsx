@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { AlignJustify, Check, Menu } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@kasitek-labs/ui/button";
+import { Switch } from "@kasitek-labs/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   THEME_PRESETS,

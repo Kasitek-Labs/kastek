@@ -11,9 +11,9 @@ import { zodResolver } from "@/lib/zod-resolver";
 import { Building2, Plus, Users, ArrowRight } from "lucide-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -21,11 +21,11 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
+} from "@kasitek-labs/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { CLIENT_ADMIN_ROLES } from "@/lib/tenant-access";
 
 const createClientSchema = z.object({
@@ -210,10 +210,7 @@ export default function ClientsScreen() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Customer Directory</CardTitle>
-              <CardDescription>
-                Each row opens a customer details page where you can manage its users and invitations.
-              </CardDescription>
+              <CardTitle>Customer directory</CardTitle>
             </CardHeader>
             <CardContent>
               {isLoadingClients ? (

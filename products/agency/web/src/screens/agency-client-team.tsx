@@ -12,9 +12,9 @@ import {
   useRemoveAgencyAssignment,
   useSaveAgencyAssignment,
 } from "@workspace/api-client-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@kasitek-labs/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,8 +24,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Skeleton } from "@/components/ui/skeleton";
+} from "@kasitek-labs/ui/alert-dialog";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
 import { EmptyPanel, InitialsAvatar, PageHeader, PageSection, WorkspacePage } from "@/components/engagement-ui";
 

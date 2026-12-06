@@ -26,15 +26,15 @@ import {
   DialogContent,
   DialogTitle,
   DialogDescription,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+} from "@kasitek-labs/ui/dialog";
+import { Button } from "@kasitek-labs/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@kasitek-labs/ui/dropdown-menu";
 import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher";
 import { cn } from "@/lib/utils";
 import { NotificationBell } from "@/components/notification-bell";

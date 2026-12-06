@@ -2,20 +2,20 @@ import { useState } from "react";
 import { useGenerateContent, useListContentHistory } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@kasitek-labs/ui/card";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@/lib/zod-resolver";
 import { Sparkles, Copy, Check, Clock } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getListContentHistoryQueryKey } from "@workspace/api-client-react";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { ScrollArea } from "@kasitek-labs/ui/scroll-area";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 
 const generateSchema = z.object({

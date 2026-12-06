@@ -3,8 +3,8 @@
 import { Link, useParams } from "react-router-dom";
 import { Copy, ExternalLink } from "lucide-react";
 import { useGetAgencyClientSummary } from "@workspace/api-client-react";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@kasitek-labs/ui/button";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { toast } from "@/hooks/use-toast";
 import { InitialsAvatar, PageHeader, PageSection, WorkspacePage } from "@/components/engagement-ui";
 

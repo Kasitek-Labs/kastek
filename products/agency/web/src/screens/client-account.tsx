@@ -3,7 +3,7 @@
 import { LogOut } from "lucide-react";
 import { ProtectedRoute, useAuth } from "@/lib/auth";
 import { ClientLayout } from "@/components/client-layout";
-import { Button } from "@/components/ui/button";
+import { Button } from "@kasitek-labs/ui/button";
 import { PageHeader } from "@/components/engagement-ui";
 
 export default function ClientAccountScreen() {

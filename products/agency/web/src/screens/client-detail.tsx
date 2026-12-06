@@ -16,11 +16,11 @@ import { zodResolver } from "@/lib/zod-resolver";
 import { ArrowLeft, Building2, Copy, MailPlus, Users } from "lucide-react";
 import { ProtectedRoute, useAuth } from "@/lib/auth";
 import { Layout } from "@/components/layout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Button } from "@kasitek-labs/ui/button";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
+import { Input } from "@kasitek-labs/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -28,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
+} from "@kasitek-labs/ui/dialog";
 import {
   Form,
   FormControl,
@@ -37,8 +37,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { CLIENT_ADMIN_ROLES, AGENT_ROLES, hasAnyTenantRole } from "@/lib/tenant-access";
 
 const inviteUserSchema = z.object({

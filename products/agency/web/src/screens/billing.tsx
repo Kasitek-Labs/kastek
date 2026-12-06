@@ -6,8 +6,8 @@ import { ProtectedRoute } from "@/lib/auth";
 import { Layout } from "@/components/layout";
 import { tenantFetch } from "@/lib/api";
 import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Badge } from "@kasitek-labs/ui/badge";
 
 type Invoice = {
   invoiceNumber: string;

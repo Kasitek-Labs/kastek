@@ -149,6 +149,9 @@ TypeScript, React Router and Vite. The visual foundation is copied from the
 Agents app, including Geist fonts, sidebar/header and appearance preferences.
 Business branding is separate from the agency brand and the agency's appearance preferences.
 
+Shared UI primitives and the domain studio contract are documented in
+[shared-ui](docs/architecture/shared-ui.md).
+
 Use Node 24. From the repository root run `pnpm dev:agency` for the frontend at `http://localhost:3010`.
 The Tenant API remains at port 8090. Vite forwards `/api/tenant/*` to it,
 including cookies and authentication redirects. Set `TENANT_BACKEND_URL` in
