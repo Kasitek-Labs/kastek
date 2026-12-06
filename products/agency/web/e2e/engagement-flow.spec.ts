@@ -106,7 +106,6 @@ test("agency engagement flow from signup through publish and report", async ({ b
   const agencyName = `E2E Agency ${suffix}`;
   const agencyEmail = `agency-${suffix}@example.test`;
   const clientEmail = `client-${suffix}@example.test`;
-  const customerEmail = `customer-${suffix}@example.test`;
   const password = "correct horse battery staple";
   const agencyContext = await browser.newContext({
     baseURL: process.env.AGENCY_E2E_BASE_URL ?? "http://agency.localhost:3010",
@@ -114,8 +113,6 @@ test("agency engagement flow from signup through publish and report", async ({ b
   const agencyPage = await agencyContext.newPage();
   const clientContext = await browser.newContext();
   const clientPage = await clientContext.newPage();
-  const customerContext = await browser.newContext();
-  const customerPage = await customerContext.newPage();
 
   try {
     await resetSignupAttempts();
@@ -161,90 +158,90 @@ test("agency engagement flow from signup through publish and report", async ({ b
     await clientPage.waitForURL((url) => url.pathname === "/", { timeout: 30_000 });
     await expect(clientPage.getByRole("heading", { name: "Overview" })).toBeVisible();
 
-    await clientPage.goto(`${workspaceOrigin}/brief`);
-    await fillBrief(clientPage);
+    await expect(clientPage.getByRole("link", { name: "Approvals", exact: true })).toBeVisible();
+    await expect(clientPage.getByRole("link", { name: "Account", exact: true })).toBeVisible();
+    await expect(clientPage.getByRole("link", { name: "Campaigns", exact: true })).toHaveCount(0);
+    await expect(clientPage.getByRole("link", { name: "Work", exact: true })).toHaveCount(0);
 
     await clientPage.goto(`${workspaceOrigin}/campaigns`);
-    await clientPage.getByRole("button", { name: "New campaign" }).first().click();
-    await clientPage.locator("#campaign-name").fill("Spring consultations");
-    await clientPage.locator("#campaign-objective").fill("Book 30 consultations.");
-    await clientPage.locator("#campaign-brief").fill("Lead with the implant offer.");
-    await clientPage.locator("#campaign-start").fill("2026-12-10");
-    await clientPage.locator("#campaign-end").fill("2026-12-31");
-    await clientPage.locator("#campaign-budget").fill("2500");
-    await clientPage.locator("#campaign-channels").fill("Meta, Google");
-    await clientPage.getByRole("button", { name: "Create campaign" }).click();
-    await clientPage.waitForURL(/\/campaigns\/[^/]+$/, { timeout: 15_000 });
-    const campaignId = clientPage.url().split("/").pop();
+    await clientPage.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
+    await expect(clientPage.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}/brief`);
+    await fillBrief(agencyPage);
+
+    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}/campaigns`);
+    await agencyPage.getByRole("button", { name: "New campaign" }).first().click();
+    await agencyPage.locator("#campaign-name").fill("Spring consultations");
+    await agencyPage.locator("#campaign-objective").fill("Book 30 consultations.");
+    await agencyPage.locator("#campaign-brief").fill("Lead with the implant offer.");
+    await agencyPage.locator("#campaign-start").fill("2026-12-10");
+    await agencyPage.locator("#campaign-end").fill("2026-12-31");
+    await agencyPage.locator("#campaign-budget").fill("2500");
+    await agencyPage.locator("#campaign-channels").fill("Meta, Google");
+    await agencyPage.getByRole("button", { name: "Create campaign" }).click();
+    await agencyPage.waitForURL(/\/app\/businesses\/[^/]+\/campaigns\/[^/]+$/, { timeout: 15_000 });
+    const campaignId = new URL(agencyPage.url()).pathname.split("/").pop();
     expect(campaignId).toBeTruthy();
 
-    await clientPage.getByRole("button", { name: "Edit" }).click();
-    await clientPage.locator("#edit-campaign-status").selectOption("active");
-    await clientPage.getByRole("button", { name: "Save campaign" }).click();
-    await expect(clientPage.getByText("Campaign updated", { exact: true })).toBeVisible();
+    await agencyPage.getByRole("button", { name: "Edit" }).click();
+    await agencyPage.locator("#edit-campaign-status").selectOption("active");
+    await agencyPage.getByRole("button", { name: "Save campaign" }).click();
+    await expect(agencyPage.getByText("Campaign updated", { exact: true })).toBeVisible();
 
-    await clientPage.getByRole("button", { name: "Add deliverable" }).first().click();
-    await clientPage.locator("#deliverable-title").fill("Implant offer social post");
-    await clientPage.locator("#deliverable-channel").fill("Meta");
-    await clientPage.locator("#deliverable-due").fill("2026-12-12T10:00");
-    await clientPage.locator("#deliverable-caption").fill("A new smile starts here. Book today.");
-    await clientPage.getByRole("button", { name: "Add deliverable" }).last().click();
-    await expect(clientPage.getByRole("link", { name: /Implant offer social post/ })).toBeVisible();
+    await agencyPage.getByRole("button", { name: "Add deliverable" }).first().click();
+    await agencyPage.locator("#deliverable-title").fill("Implant offer social post");
+    await agencyPage.locator("#deliverable-channel").fill("Meta");
+    await agencyPage.locator("#deliverable-due").fill("2026-12-12T10:00");
+    await agencyPage.locator("#deliverable-caption").fill("A new smile starts here. Book today.");
+    await agencyPage.getByRole("button", { name: "Add deliverable" }).last().click();
+    await expect(agencyPage.getByRole("link", { name: /Implant offer social post/ })).toBeVisible();
+    await agencyPage.getByRole("link", { name: /Implant offer social post/ }).click();
+    await agencyPage.waitForURL(/\/app\/businesses\/[^/]+\/work\/[^/]+$/, { timeout: 15_000 });
+    const deliverableId = new URL(agencyPage.url()).pathname.split("/").pop();
+    expect(deliverableId).toBeTruthy();
+
+    await agencyPage.locator("textarea").first().fill("A new smile starts here. Book today. Second version.");
+    await agencyPage.getByRole("button", { name: "Save content" }).click();
+    await expect(agencyPage.getByText("Deliverable saved", { exact: true })).toBeVisible();
+    await agencyPage.getByRole("button", { name: "Compare" }).click();
+    await expect(agencyPage.getByRole("heading", { name: "Compare versions" })).toBeVisible();
+    await agencyPage.keyboard.press("Escape");
+
+    await agencyPage.getByRole("button", { name: "Move to internal review" }).click();
+    await expect(agencyPage.getByText("Internal review", { exact: true }).first()).toBeVisible();
+    await agencyPage.getByRole("button", { name: "Submit for client review" }).click();
+    await expect(agencyPage.getByText("Awaiting approval", { exact: true }).first()).toBeVisible();
+
+    await clientPage.goto(`${workspaceOrigin}/approvals`);
+    await expect(clientPage.getByRole("heading", { name: "Approvals", exact: true })).toBeVisible();
     await clientPage.getByRole("link", { name: /Implant offer social post/ }).click();
-    await clientPage.waitForURL(/\/work\/[^/]+$/, { timeout: 15_000 });
-
-    await clientPage.locator("textarea").first().fill("A new smile starts here. Book today. Second version.");
-    await clientPage.getByRole("button", { name: "Save content" }).click();
-    await expect(clientPage.getByText("Deliverable saved", { exact: true })).toBeVisible();
-    await clientPage.getByRole("button", { name: "Compare" }).click();
-    await expect(clientPage.getByRole("heading", { name: "Compare versions" })).toBeVisible();
-    await clientPage.keyboard.press("Escape");
-
-    await clientPage.getByRole("button", { name: "Move to internal review" }).click();
-    await expect(clientPage.getByText("Internal review", { exact: true }).first()).toBeVisible();
-    await clientPage.getByRole("button", { name: "Submit for client review" }).click();
-    await expect(clientPage.getByText("Awaiting approval", { exact: true }).first()).toBeVisible();
-
+    await expect(clientPage.getByRole("heading", { name: "Implant offer social post" })).toBeVisible();
     await clientPage.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(clientPage.getByText("Approved", { exact: true }).first()).toBeVisible();
-    await clientPage.getByRole("button", { name: "Mark as scheduled" }).click();
-    await expect(clientPage.getByText("Scheduled", { exact: true }).first()).toBeVisible();
-    await clientPage.getByRole("button", { name: "Mark as published" }).click();
-    await expect(clientPage.getByText("Published", { exact: true }).first()).toBeVisible();
+    await expect(clientPage.getByText("Work approved", { exact: true })).toBeVisible();
+    await clientPage.waitForURL((url) => url.pathname === "/approvals", { timeout: 15_000 });
 
-    await clientPage.goto(`${workspaceOrigin}/reports/${campaignId}`);
-    await clientPage.getByRole("button", { name: "Add metrics" }).first().click();
-    await clientPage.locator("#metric-start").fill("2026-12-10");
-    await clientPage.locator("#metric-end").fill("2026-12-31");
-    await clientPage.locator("#metric-impressions").fill("12000");
-    await clientPage.locator("#metric-clicks").fill("240");
-    await clientPage.locator("#metric-leads").fill("18");
-    await clientPage.getByRole("button", { name: "Save period" }).click();
-    await expect(clientPage.getByText("Metrics added", { exact: true })).toBeVisible();
-    await expect(clientPage.getByRole("columnheader", { name: "Impressions" })).toBeVisible();
+    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}/work/${deliverableId}`);
+    await expect(agencyPage.getByText("Approved", { exact: true }).first()).toBeVisible();
+    await agencyPage.getByRole("button", { name: "Mark as scheduled" }).click();
+    await expect(agencyPage.getByText("Scheduled", { exact: true }).first()).toBeVisible();
+    await agencyPage.getByRole("button", { name: "Mark as published" }).click();
+    await expect(agencyPage.getByText("Published", { exact: true }).first()).toBeVisible();
 
-    await clientPage.goto(`${workspaceOrigin}/clients`);
-    await clientPage.getByRole("button", { name: "Add Customer" }).click();
-    await clientPage.getByLabel("Customer Name").fill("Harbor Patient");
-    await clientPage.getByLabel("Customer Admin Email").fill(customerEmail);
-    await clientPage.getByRole("button", { name: "Create Customer" }).click();
-    await clientPage.waitForURL(/\/clients\/[^/?]+/, { timeout: 15_000 });
-    const customerInviteUrl = await waitForEmailLink(customerEmail, "/activate?token=");
-    await customerPage.goto(customerInviteUrl);
-    await expect(customerPage.getByText("Customer invitation")).toBeVisible();
-    await customerPage.getByPlaceholder("Jane Doe").fill("Customer Owner");
-    await customerPage.locator("#invite-password").fill(password);
-    await customerPage.locator("#invite-confirm-password").fill(password);
-    await customerPage.getByRole("button", { name: "Activate customer access" }).click();
-    await customerPage.waitForURL("**/client", { timeout: 30_000 });
-    await expect(customerPage.getByRole("link", { name: "Account", exact: true })).toBeVisible();
-    await expect(customerPage.getByRole("link", { name: "Business profile" })).toHaveCount(0);
-    await customerPage.getByRole("link", { name: "Account", exact: true }).click();
-    await expect(customerPage.locator("#main-content").getByText(customerEmail)).toBeVisible();
-    await customerPage.getByRole("link", { name: "Work", exact: true }).click();
-    await expect(customerPage.getByText("Implant offer social post")).toBeVisible();
-    await customerPage.getByRole("link", { name: "Reports", exact: true }).click();
-    await expect(customerPage.getByText("Spring consultations")).toBeVisible();
+    await agencyPage.goto(`${agencyOrigin}/app/businesses/${clientId}/reports/${campaignId}`);
+    await agencyPage.getByRole("button", { name: "Add metrics" }).first().click();
+    await agencyPage.locator("#metric-start").fill("2026-12-10");
+    await agencyPage.locator("#metric-end").fill("2026-12-31");
+    await agencyPage.locator("#metric-impressions").fill("12000");
+    await agencyPage.locator("#metric-clicks").fill("240");
+    await agencyPage.locator("#metric-leads").fill("18");
+    await agencyPage.getByRole("button", { name: "Save period" }).click();
+    await expect(agencyPage.getByText("Metrics added", { exact: true })).toBeVisible();
+    await expect(agencyPage.getByRole("columnheader", { name: "Impressions" })).toBeVisible();
+
+    await clientPage.goto(`${workspaceOrigin}/account`);
+    await expect(clientPage.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+    await expect(clientPage.getByText(clientEmail).first()).toBeVisible();
 
     await agencyPage.goto(`${agencyOrigin}/app`);
     await expect(agencyPage.getByText("Harbor Dental E2E").first()).toBeVisible();
@@ -273,9 +270,9 @@ test("agency engagement flow from signup through publish and report", async ({ b
       await route.fulfill({ response, json: payload });
     });
     await clientPage.goto(`${workspaceOrigin}/`);
-    await expect(clientPage.getByRole("link", { name: "Business profile" })).toHaveCount(0);
+    await expect(clientPage.getByRole("link", { name: "Approvals" })).toHaveCount(0);
     await expect(clientPage.getByRole("link", { name: "Campaigns" })).toHaveCount(0);
-    await clientPage.goto(`${workspaceOrigin}/brief`);
+    await clientPage.goto(`${workspaceOrigin}/approvals`);
     await clientPage.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
 
     await agencyPage.route("**/public/agency-context", async (route) => {
@@ -299,7 +296,6 @@ test("agency engagement flow from signup through publish and report", async ({ b
   } finally {
     await agencyContext.close();
     await clientContext.close();
-    await customerContext.close();
     await cleanupAgency(agencyEmail).catch((error) => {
       console.warn("E2E cleanup failed:", error instanceof Error ? error.message : error);
     });

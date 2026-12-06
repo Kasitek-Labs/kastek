@@ -15,24 +15,24 @@ The engagement workflow turns an agency client workspace into a record of the wo
 ### Agency console
 
 - `/app` — cross-client overview.
-- `/app/businesses/:id` — client dashboard with Overview, Campaigns, Work, Approvals, Reports, Team, Portal and Business profile tabs. These tabs are embedded in the agency console; they do not switch into the client workspace shell.
+- `/app/businesses/:id` — client dashboard with Overview, Campaigns, Work, Approvals, Reports, Team, Portal and Business profile tabs. These tabs are embedded in the agency console; they do not switch into the Client Portal shell.
 - `/app/businesses/:id/settings` — existing rename, invite and archive controls.
-The agency overview surfaces work waiting on a client decision. The approval queue itself is inside each client workspace; there is no agency-level approvals page.
+The agency overview surfaces work waiting on a client decision. The approval queue itself is inside each Client Portal and the agency client hub; there is no agency-level approvals page.
 
-### Client workspace
+### Client portal
 
-- `/` — workspace overview with the work that needs attention.
-- `/brief` — the business profile: a read-only account of the client's context, audience, offers, channels, goals, voice and website. One edit action opens the profile form.
-- `/campaigns` and `/campaigns/:id` — campaign plan and deliverables.
-- `/work` and `/work/:id` — deliverable board, content, versions, comments and approvals.
+The Client Portal is the client team's signed-in surface on the workspace's own host. It has its own shell and sidebar.
+
+- `/` — Overview with pending approvals and recent decisions.
 - `/approvals` — work awaiting a decision.
-- `/reports` and `/reports/:id` — campaign metrics and reporting periods.
+- `/approvals/:id` — review, comment, approve or request changes.
+- `/account` — profile, workspace and sign out.
 
-The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting navigation entries were removed. Their routes remain in the bundle for source compatibility but are not linked. Content and ad work now lives in deliverables, and reporting lives in Reports.
+Campaigns, Work, Assets, Business profile, Customers, Leads, Reports, Billing, full Settings, the agency switcher and the client switcher are not part of the Client Portal. They stay in the Agency Client Hub. Legacy workspace paths redirect to the Client Portal. Viewer-role users see Overview and Account but not the approval queue.
 
 ### Customer portal
 
-`/client` remains the portal for the agency client's customers. It is separate from the client workspace and is not used for agency approvals.
+`/client` and `/portal/:slug` remain the portal for the agency client's customers. It is separate from the Client Portal and the agency client hub and is not used for agency or client approvals.
 
 ## Data model
 

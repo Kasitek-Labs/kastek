@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
+import { Navigate } from "react-router-dom";
 import { useRouter } from "@/lib/navigation";
-import DashboardPage from "@/screens/dashboard";
 import AgencyLandingScreen from "@/screens/agency-landing";
 import AgencyLoginScreen from "@/screens/agency-login";
+import ClientPortalOverview from "@/screens/client-portal-overview";
+import { ClientPortalLayout } from "@/components/client-portal-shell";
 import { useAuth } from "@/lib/auth";
 import { useAgencyContext } from "@/lib/agency-context-provider";
 import { useTenantContext } from "@/lib/tenant-context-provider";
@@ -24,11 +26,17 @@ export default function TenantHome() {
   }, [agency, authLoading, context.workspace, router]);
 
   if (authLoading || agencyLoading || contextLoading) return <AgencyLandingScreen />;
-  if (context.workspace && audience === "tenant") return <DashboardPage />;
+  if (context.workspace && audience === "tenant") {
+    return (
+      <ClientPortalLayout>
+        <ClientPortalOverview />
+      </ClientPortalLayout>
+    );
+  }
   if (agencyContext.agency) {
     return agency ? <AgencyLandingScreen /> : <AgencyLoginScreen />;
   }
-  if (context.workspace) return <DashboardPage />;
+  if (context.workspace) return <Navigate to="/login" replace />;
   if (!audience) return <AgencyLandingScreen />;
   return <AgencyLandingScreen />;
 }

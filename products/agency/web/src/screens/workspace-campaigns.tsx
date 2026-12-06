@@ -71,6 +71,7 @@ function CampaignRow({ campaign }: { campaign: EngagementCampaign }) {
 
 export default function WorkspaceCampaignsScreen() {
   const router = useRouter();
+  const workspaceHref = useWorkspaceHref();
   const queryClient = useQueryClient();
   const { data: campaigns, isLoading, error } = useListWorkspaceCampaigns();
   const createCampaign = useCreateWorkspaceCampaign();
@@ -114,7 +115,7 @@ export default function WorkspaceCampaignsScreen() {
       setBudget("");
       setChannels("");
       toast({ title: "Campaign created" });
-      router.push(`/campaigns/${campaign.id}`);
+      router.push(workspaceHref(`/campaigns/${campaign.id}`));
     } catch (reason) {
       setFormError(reason instanceof Error ? reason.message : "Could not create the campaign.");
     }

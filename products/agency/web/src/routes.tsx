@@ -2,6 +2,9 @@ import { lazy, Suspense } from "react";
 import { Navigate, Routes, Route, useParams, useSearchParams } from "react-router-dom";
 import { useTenantContext } from "@/lib/tenant-context-provider";
 import { useAgencyContext } from "@/lib/agency-context-provider";
+import { ClientPortalLayout } from "@/components/client-portal-shell";
+import { ProtectedRoute } from "@/lib/auth";
+import { TENANT_ROUTE_ACCESS } from "@/lib/tenant-access";
 const screens = import.meta.glob<{ default: React.ComponentType<any> }>(
   "./screens/*.tsx",
 );
@@ -31,12 +34,13 @@ const Home = screen("tenant-home"),
   WorkspaceApprovals = screen("workspace-approvals"),
   WorkspaceReports = screen("workspace-reports"),
   WorkspaceReportDetail = screen("workspace-report-detail"),
+  ClientPortalApprovals = screen("client-portal-approvals"),
+  ClientPortalApprovalDetail = screen("client-portal-approval-detail"),
+  ClientPortalAccount = screen("client-portal-account"),
   AgencySettings = screen("agency-settings"),
   AgencyMembers = screen("agency-members"),
   AgencyAcceptInvite = screen("agency-accept-invite"),
   Portal = screen("portal-entry"),
-  ClientDetail = screen("client-detail"),
-  ClientAgent = screen("client-agent"),
   Conversation = screen("client-conversation-detail");
 function SignIn() {
   const [query] = useSearchParams();
@@ -52,26 +56,10 @@ function BusinessSettings() {
   const params = useParams();
   return <AgencyBusinessSettings key={params.id} businessId={params.id!} />;
 }
-function Detail({
-  kind,
-}: {
-  kind: "client" | "conversation" | "portal" | "client-agent";
-}) {
+function Detail({ kind }: { kind: "conversation" | "portal" }) {
   const params = useParams();
-  const [query] = useSearchParams();
   if (kind === "portal") return <Portal key={params.slug} slug={params.slug!} />;
-  if (kind === "conversation")
-    return <Conversation key={params.id} conversationId={params.id!} />;
-  if (kind === "client-agent") return <ClientAgent key={params.id} clientId={params.id!} />;
-  return (
-    <ClientDetail
-      key={params.id}
-      clientId={params.id!}
-      initialAdminInviteEmail={query.get("adminInviteEmail")}
-      initialAdminInviteSent={query.get("adminInviteSent") === "1"}
-      initialAdminInviteUrl={query.get("adminInviteUrl")}
-    />
-  );
+  return <Conversation key={params.id} conversationId={params.id!} />;
 }
 function TenantEngagementRoute({ children }: { children: React.ReactNode }) {
   const { engagementEnabled, isLoading } = useTenantContext();
@@ -100,17 +88,6 @@ export function RouteLoading() {
 const others = [
   ["/setup", "admin-setup"],
   ["/activate", "accept-invite"],
-  ["/clients", "clients"],
-  ["/leads", "leads"],
-  ["/content", "content"],
-  ["/reporting", "reporting"],
-  ["/nurturing", "nurturing"],
-  ["/aeo", "aeo"],
-  ["/voice", "voice"],
-  ["/reviews", "reviews"],
-  ["/adcreative", "adcreative"],
-  ["/settings", "settings"],
-  ["/billing", "billing"],
   ["/client", "client-home"],
   ["/client/leads", "client-leads"],
   ["/client/conversations", "client-conversations"],
@@ -119,21 +96,43 @@ const others = [
   ["/client/account", "client-account"],
   ["*", "not-found"],
 ].map(([path, name]) => ({ path, Component: screen(name) }));
+
+const legacyWorkspacePaths = [
+  "brief",
+  "campaigns",
+  "campaigns/:id",
+  "work",
+  "work/:id",
+  "assets",
+  "reports",
+  "reports/:id",
+  "clients",
+  "clients/:id",
+  "clients/:id/agent",
+  "leads",
+  "content",
+  "reporting",
+  "nurturing",
+  "aeo",
+  "voice",
+  "reviews",
+  "adcreative",
+];
+
 export function AgencyRoutes() {
   return (
     <Suspense fallback={<RouteLoading />}>
       <Routes>
         <Route path="/app/appearance" element={<Navigate to="/app/settings?tab=appearance" replace />} />
         <Route path="/" element={<Home />} />
-        <Route path="/brief" element={<TenantEngagementRoute><WorkspaceBrief /></TenantEngagementRoute>} />
-        <Route path="/campaigns" element={<TenantEngagementRoute><WorkspaceCampaigns /></TenantEngagementRoute>} />
-        <Route path="/campaigns/:id" element={<TenantEngagementRoute><WorkspaceCampaignDetail /></TenantEngagementRoute>} />
-        <Route path="/work" element={<TenantEngagementRoute><WorkspaceWork /></TenantEngagementRoute>} />
-        <Route path="/assets" element={<TenantEngagementRoute><WorkspaceAssets /></TenantEngagementRoute>} />
-        <Route path="/work/:id" element={<TenantEngagementRoute><WorkspaceDeliverable /></TenantEngagementRoute>} />
-        <Route path="/approvals" element={<TenantEngagementRoute><WorkspaceApprovals /></TenantEngagementRoute>} />
-        <Route path="/reports" element={<TenantEngagementRoute><WorkspaceReports /></TenantEngagementRoute>} />
-        <Route path="/reports/:id" element={<TenantEngagementRoute><WorkspaceReportDetail /></TenantEngagementRoute>} />
+        <Route path="/approvals" element={<TenantEngagementRoute><ClientPortalLayout><ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.approvals}><ClientPortalApprovals /></ProtectedRoute></ClientPortalLayout></TenantEngagementRoute>} />
+        <Route path="/approvals/:id" element={<TenantEngagementRoute><ClientPortalLayout><ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.approvals}><ClientPortalApprovalDetail /></ProtectedRoute></ClientPortalLayout></TenantEngagementRoute>} />
+        <Route path="/account" element={<ClientPortalLayout><ClientPortalAccount /></ClientPortalLayout>} />
+        <Route path="/settings" element={<Navigate to="/account" replace />} />
+        <Route path="/billing" element={<Navigate to="/account" replace />} />
+        {legacyWorkspacePaths.map((path) => (
+          <Route key={path} path={`/${path}`} element={<Navigate to="/" replace />} />
+        ))}
         <Route path="/login" element={<SignIn />} />
         <Route path="/register" element={<AgencySignup />} />
         <Route path="/verify-email" element={<AgencyVerifyEmail />} />
@@ -159,8 +158,6 @@ export function AgencyRoutes() {
         <Route path="/app/members" element={<AgencyMembers />} />
         <Route path="/accept-invite" element={<AgencyAcceptInvite />} />
         <Route path="/portal/:slug" element={<Detail kind="portal" />} />
-        <Route path="/clients/:id" element={<Detail kind="client" />} />
-        <Route path="/clients/:id/agent" element={<Detail kind="client-agent" />} />
         <Route
           path="/client/conversations/:id"
           element={<Detail kind="conversation" />}

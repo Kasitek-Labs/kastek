@@ -17,14 +17,14 @@ Agency owns the tenant API, its database schema and migrations, and the tenant p
   Public sign-in and portal entry use the configured brand colours.
 - The account menu also contains theme switching and sign-out.
 
-### Shared client portal
+### Branded customer portal
 
-**Settings → Brand** edits the client portal design. Owners and admins can change
+**Settings → Brand** edits the customer portal design. Owners and admins can change
 the agency identity, welcome page, and workspace heading. The live preview shows
 the welcome, sign-in, and workspace layouts at desktop or mobile width. The
 workspace preview uses sample content.
 
-Save a draft to keep work between sessions. Publish to update the portal on each
+Save a draft to keep work between sessions. Publish to update the customer portal on each
 workspace's `/portal/<workspace>` link. Draft images are accessible to editors in
 the agency until they are published. Publishing records the revision in the
 agency's audit log.
@@ -34,31 +34,44 @@ contact and issues a workspace invite in the same operation. Agency owners and
 admins can archive a client; a workspace owner can delete their own workspace.
 Both actions revoke access and pending invites while keeping records. The invite uses the
 existing tenant admin setup flow. Accepting that invite signs the browser into
-the client workspace and clears any existing agency session, so the new account
+the Client Portal and clears any existing agency session, so the new account
 is the current principal. The client page shows the primary contact and invite
 state, with a resend action.
 
 Clients use the workspace link from their invitation. The workspace link selects
-the workspace, then opens its normal sign-in flow. Workspace credentials and
+the workspace, then opens the Client Portal sign-in flow. Workspace credentials and
 permissions still apply. Customer invitations can be opened from the shared local
 host because the invite token is resolved globally; accepting the invitation
 selects its workspace before opening the customer portal. There is no agency-wide shared sign-in page; that
 required an extra workspace link and duplicated the invitation flow.
 
+### Client portal
+
+The client team signs in on the workspace's own host. The Client Portal is deliberately small:
+
+- `/` — Overview: pending approvals and recent decisions.
+- `/approvals` and `/approvals/:id` — review, comment, approve or request changes.
+- `/account` — profile, workspace and sign out.
+
+The Client Portal has its own shell and sidebar. It does not expose campaigns,
+work, assets, business profile, customers, leads, reports, billing, agency settings,
+the agency switcher or the client switcher. Those stay in the Agency Client Hub.
+Legacy workspace paths redirect to the Client Portal.
+
 ## Engagement workflow
 
-The workspace now runs the client engagement:
+The Agency Client Hub runs the client engagement:
 
 - **Business profile** records the business, audience, offers, channels, goals and voice. It is a read-only document with one edit action.
 - **Campaigns** hold the objective, dates, budget, channels and deliverables.
 - **Work** is the deliverable board. Each deliverable has content, versions, comments, assets, an assignee and a status.
 - **Assets** holds images and documents for a campaign or deliverable.
-- **Approvals** lives inside the client workspace. It shows work awaiting a decision. Submitting a deliverable moves it to client review; approving or requesting changes records the decision and notifies the team.
+- **Approvals** is the client decision queue. It shows work awaiting a decision. Submitting a deliverable moves it to client review; approving or requesting changes records the decision and notifies the team.
 - **Reports** records campaign metrics by period.
 
-The agency console has an overview at `/app` and a client hub at `/app/businesses/:id`. The client hub is the working client dashboard: its Business profile, Campaigns, Work, Approvals, Reports, Team and Portal tabs operate in place inside the agency console. It does not switch into the client workspace UI. The client workspace is the surface the client signs into. The agency overview shows pending approvals, but the approval queue itself is inside the client hub.
+The agency console has an overview at `/app` and a client hub at `/app/businesses/:id`. The client hub is the working client dashboard: its Business profile, Campaigns, Work, Approvals, Reports, Team and Portal tabs operate in place inside the agency console. It does not switch into the Client Portal shell. The Agency Client Hub is where agency staff manage everything. The Client Portal is the separate client-facing review surface. The agency overview shows pending approvals, but the approval queue itself is inside the client hub and the Client Portal.
 
-The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting navigation entries were removed because they were not backed by real data. Their routes remain in the source but are not linked. Customer portal users still use `/client`, which remains separate from the client workspace.
+The old Content, Nurturing, AEO, Voice, Reputation, Ad creative and Reporting screens remain in the source but are not routed. Customer portal users still use `/client`, which remains separate from the Client Portal.
 
 See [engagement workflow](docs/architecture/engagement-workflow.md) for the data model, routes, statuses and permissions. Set `TENANT_ENGAGEMENT_UI_ENABLED=false` to hide the engagement navigation and routes. Set `TENANT_ENGAGEMENT_UI_AGENCIES` to a comma-separated agency slug allowlist for a per-agency rollout.
 
@@ -72,7 +85,7 @@ pnpm verify:boundaries
 pnpm --dir products/agency/web test:e2e
 ```
 
-The Playwright flow needs the local Agency API, web server and Mailpit. It defaults to `http://agency.localhost:3010` and `http://127.0.0.1:8025`. It covers the agency console, client workspace, customer portal and flag-off navigation/route behavior. Set `AGENCY_E2E_BASE_URL`, `AGENCY_E2E_MAILPIT_URL` and `AGENCY_E2E_DATABASE_URL` when those differ. The test reads `api/.env` for the database when `AGENCY_E2E_DATABASE_URL` is unset, and removes its agency and workspace when it finishes.
+The Playwright flow needs the local Agency API, web server and Mailpit. It defaults to `http://agency.localhost:3010` and `http://127.0.0.1:8025`. It covers the agency console, Client Portal, Agency Client Hub content flow and flag-off navigation/route behavior. The customer portal creation flow is not covered after the Client Portal v1 cut. Set `AGENCY_E2E_BASE_URL`, `AGENCY_E2E_MAILPIT_URL` and `AGENCY_E2E_DATABASE_URL` when those differ. The test reads `api/.env` for the database when `AGENCY_E2E_DATABASE_URL` is unset, and removes its agency and workspace when it finishes.
 
 ## Source layout
 
