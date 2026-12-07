@@ -35,7 +35,7 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
     const state = oidc.randomState();
     const nonce = oidc.randomNonce();
     const browser = randomBytes(32).toString('base64url');
-    const parameters: Record<string, string> = { redirect_uri: setting(context, 'OIDC_REDIRECT_URI'), scope: 'openid email profile', code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256', state, nonce, max_age: '2592000' };
+    const parameters: Record<string, string> = { redirect_uri: setting(context, 'OIDC_REDIRECT_URI'), scope: 'openid email profile offline_access', code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256', state, nonce, max_age: '2592000' };
     const existing = request.cookies[USER_SESSION_COOKIE];
     if (existing) {
       const valid = await context.pool.query<{ exists: boolean }>('SELECT EXISTS(SELECT 1 FROM "Session" WHERE "sessionToken"=$1 AND expires>NOW() AND "lastActivityAt">NOW()-INTERVAL \'7 days\')', [sha256(existing)]);
@@ -60,6 +60,7 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
     try {
       const browser = request.cookies.kasitek_login;
       const state = query.state;
+      request.log.info({ event: 'auth.callback.received', hasLoginCookie: Boolean(browser), hasState: Boolean(state), hasCode: Boolean(query.code) }, 'Shared login callback received');
       if (!browser || !state) throw unauthorized();
       const transactions = await context.pool.query<{ nonce: string; verifier: string; returnTo: string }>('DELETE FROM "OidcTransaction" WHERE state=$1 AND "browserHash"=$2 AND expires>NOW() RETURNING nonce,verifier,"returnTo"', [sha256(state), sha256(browser)]);
       const tx = transactions.rows[0];
@@ -98,7 +99,9 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
       return reply.redirect(`${context.config.frontendUrl.replace(/\/$/, '')}${tx.returnTo}`);
     } catch (error) {
       const code = error instanceof ApiError && error.status === 503 ? 'IDENTITY_UNAVAILABLE' : 'LOGIN_FAILED';
-      request.log.warn({ event: 'auth.callback.failed', errorCode: code }, 'Shared login callback failed');
+      const failure = error as { code?: unknown; cause?: { code?: unknown } };
+      const failureCode = typeof failure.code === 'string' ? failure.code : typeof failure.cause?.code === 'string' ? failure.cause.code : undefined;
+      request.log.warn({ event: 'auth.callback.failed', errorCode: code, ...(failureCode ? { failureCode } : {}) }, 'Shared login callback failed');
       clearLogin(reply, context);
       return reply.redirect(`${context.config.frontendUrl.replace(/\/$/, '')}/auth-error?code=${code}`);
     }
