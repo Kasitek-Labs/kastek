@@ -17,10 +17,10 @@ Local and deployable configuration for the Keycloak → Ory migration.
 docker compose up -d
 ```
 
-Open `https://localhost:3000`. Kratos health:
-`curl -k https://localhost:4433/health/alive`; Hydra admin health:
+Open `http://localhost:3000`. Kratos health:
+`curl http://localhost:4433/health/alive`; Hydra admin health:
 `curl http://127.0.0.1:4445/health/ready`; bridge health:
-`curl -k https://localhost:4455/health`.
+`curl http://localhost:4455/health`.
 
 The compose file pins Ory `v26.2.0`. The Kratos courier posts to
 `http://host.docker.internal:4500/internal/identity/email`, so the Growth Core
@@ -227,7 +227,7 @@ available.
 ```sh
 # The local stack uses localhost, not 127.0.0.1, because WebAuthn rejects IP RP IDs.
 TLS_CERT_PATH=/path/cert.pem TLS_KEY_PATH=/path/key.pem \
-KRATOS_PUBLIC_URL=https://localhost:4433 \
+KRATOS_PUBLIC_URL=http://localhost:4433 \
 DEFAULT_RETURN_URL=/signed-in PORT=3000 node ui/server.mjs
 ```
 

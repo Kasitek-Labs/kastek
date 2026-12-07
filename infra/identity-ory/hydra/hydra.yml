@@ -11,9 +11,9 @@ serve:
 urls:
   self:
     issuer: http://localhost:4444/
-  login: https://localhost:4455/login
-  consent: https://localhost:4455/consent
-  logout: https://localhost:4455/logout
+  login: http://localhost:4455/login
+  consent: http://localhost:4455/consent
+  logout: http://localhost:4455/logout
 
 secrets:
   system:

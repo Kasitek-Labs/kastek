@@ -8,7 +8,7 @@
  *
  * Environment:
  *   HYDRA_ADMIN_URL   default http://127.0.0.1:14445
- *   KRATOS_PUBLIC_URL default https://127.0.0.1:4433
+ *   KRATOS_PUBLIC_URL default http://127.0.0.1:4433
  *   LOGIN_UI_URL      where to send users without a Kratos session
  *   PORT              default 4455
  *   TLS_CERT_PATH, TLS_KEY_PATH  optional; HTTPS when both are set, HTTP otherwise
@@ -18,7 +18,7 @@ import https from "node:https";
 import { readFileSync } from "node:fs";
 
 const hydra = (process.env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:14445").replace(/\/$/, "");
-const kratos = (process.env.KRATOS_PUBLIC_URL ?? "https://127.0.0.1:4433").replace(/\/$/, "");
+const kratos = (process.env.KRATOS_PUBLIC_URL ?? "http://127.0.0.1:4433").replace(/\/$/, "");
 const loginUi = process.env.LOGIN_UI_URL ?? "https://auth.kasitek.co.za/login";
 const port = Number(process.env.PORT ?? 4455);
 const certPath = process.env.TLS_CERT_PATH;
@@ -62,7 +62,8 @@ async function login(response, url, cookie) {
   }
   const session = await whoami(cookie);
   if (!session) {
-    const returnTo = `https://${process.env.PUBLIC_HOST ?? "127.0.0.1:4455"}${url.pathname}${url.search}`;
+    const scheme = process.env.PUBLIC_SCHEME ?? (tls ? "https" : "http");
+    const returnTo = `${scheme}://${process.env.PUBLIC_HOST ?? "127.0.0.1:4455"}${url.pathname}${url.search}`;
     return redirect(response, `${loginUi}?return_to=${encodeURIComponent(returnTo)}`);
   }
   const accepted = await hydraRequest(`/admin/oauth2/auth/requests/login/accept?login_challenge=${encodeURIComponent(challenge)}`, "PUT", {

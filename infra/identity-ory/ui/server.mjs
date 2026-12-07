@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const root = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
-const kratosPublicUrl = process.env.KRATOS_PUBLIC_URL ?? "https://127.0.0.1:4433";
+const kratosPublicUrl = process.env.KRATOS_PUBLIC_URL ?? "http://127.0.0.1:4433";
 const defaultReturnUrl = process.env.DEFAULT_RETURN_URL ?? "/signed-in";
 
 const types = {

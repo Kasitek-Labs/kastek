@@ -34,7 +34,7 @@ services:
         condition: service_completed_successfully
     environment:
       DSN: postgres://ory:ory@postgres:5432/kratos?sslmode=disable
-      SERVE_PUBLIC_BASE_URL: https://localhost:4433/
+      SERVE_PUBLIC_BASE_URL: http://localhost:4433/
       SERVE_ADMIN_BASE_URL: http://127.0.0.1:4434/
       COURIER_HTTP_REQUEST_CONFIG_URL: http://host.docker.internal:4500/internal/identity/email
     extra_hosts:
@@ -66,9 +66,9 @@ services:
     environment:
       DSN: postgres://ory:ory@postgres:5432/hydra?sslmode=disable
       URLS_SELF_ISSUER: http://localhost:4444/
-      URLS_LOGIN: https://localhost:4455/login
-      URLS_CONSENT: https://localhost:4455/consent
-      URLS_LOGOUT: https://localhost:4455/logout
+      URLS_LOGIN: http://localhost:4455/login
+      URLS_CONSENT: http://localhost:4455/consent
+      URLS_LOGOUT: http://localhost:4455/logout
     volumes:
       - ./hydra:/etc/config/hydra
     ports:
@@ -84,14 +84,13 @@ services:
     working_dir: /app
     environment:
       HYDRA_ADMIN_URL: http://hydra:4445
-      KRATOS_PUBLIC_URL: https://kratos:4433
+      KRATOS_PUBLIC_URL: http://kratos:4433
       NODE_TLS_REJECT_UNAUTHORIZED: "0"
-      LOGIN_UI_URL: https://localhost:3000/login
+      LOGIN_UI_URL: http://localhost:3000/login
       PUBLIC_HOST: localhost:4455
+      PUBLIC_SCHEME: http
       PORT: "4455"
       HOST: 0.0.0.0
-      TLS_CERT_PATH: /etc/config/certs/cert.pem
-      TLS_KEY_PATH: /etc/config/certs/key.pem
     volumes:
       - ./bridge:/app:ro
       - ./dev/certs:/etc/config/certs:ro
@@ -105,12 +104,10 @@ services:
       - kratos
     working_dir: /app
     environment:
-      KRATOS_PUBLIC_URL: https://localhost:4433
+      KRATOS_PUBLIC_URL: http://localhost:4433
       DEFAULT_RETURN_URL: /signed-in
       PORT: "3000"
       HOST: 0.0.0.0
-      TLS_CERT_PATH: /etc/config/certs/cert.pem
-      TLS_KEY_PATH: /etc/config/certs/key.pem
     volumes:
       - ./ui:/app:ro
       - ./dev/certs:/etc/config/certs:ro
