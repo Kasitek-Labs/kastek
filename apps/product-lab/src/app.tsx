@@ -1,0 +1,201 @@
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
+
+import { WorkStoreProvider } from "@/shared/store/work-store";
+
+import { AgencyShell } from "@/products/agency/agency-shell";
+import {
+  AgencyAnalyticsPage,
+  AgencyCampaignsPage,
+  AgencyCampaignsPortfolioPage,
+  AgencyClientShell,
+  AgencyContentPage,
+  AgencyTemplatesPage,
+  ClientWorkspacePage,
+} from "@/products/agency/client-workspace";
+import { AgencyClientsPage } from "@/products/agency/screens/clients-page";
+import { AgentsShell } from "@/products/agents/agents-shell";
+import { GrowthShell } from "@/products/growth/growth-shell";
+import { MyWorkPage } from "@/products/growth/screens/work/my-work-page";
+import { TasksPage } from "@/products/growth/screens/work/tasks-page";
+import { AgentsPage } from "@/products/growth/screens/agents/agents-page";
+import { UpgradePage } from "@/products/growth/screens/billing/upgrade-page";
+import { BookingsPage } from "@/products/growth/screens/bookings/bookings-page";
+import { GrowthCalendarPage } from "@/products/growth/screens/calendar/calendar-page";
+import { CatalogPage } from "@/products/growth/screens/catalog/catalog-page";
+import { ConnectionsPage } from "@/products/growth/screens/connections/connections-page";
+import { ContactsPage } from "@/products/growth/screens/contacts/contacts-page";
+import { ContentCalendarPage } from "@/products/growth/screens/content/content-calendar-page";
+import { ContentHistoryPage } from "@/products/growth/screens/content/content-history-page";
+import { ContentMediaPage } from "@/products/growth/screens/content/content-media-page";
+import { ContentTemplatesPage } from "@/products/growth/screens/content/content-templates-page";
+import { DevelopersPage } from "@/products/growth/screens/developers/developers-page";
+import { InboxPage } from "@/products/growth/screens/inbox/inbox-page";
+import { OverviewPage } from "@/products/growth/screens/overview/overview-page";
+import { SettingsPage } from "@/products/growth/screens/settings/settings-page";
+import { TeamPage } from "@/products/growth/screens/settings/team-page";
+import { TemplatesPage } from "@/products/growth/screens/templates/templates-page";
+import { LabPanel } from "@/shared/lab-panel";
+import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-view";
+import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
+import { ContentWorkspace } from "@/shared/marketing/content-workspace";
+import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
+import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
+import { agencyProduct, agentsProduct, growthProduct } from "@/shared/products";
+import { PlaceholderPage } from "@/shared/screens/placeholder-page";
+
+const GROWTH_MARKETING_CONTEXT: MarketingWorkspaceContext = {
+  product: "growth",
+  workspaceName: "Fieldwork Coffee",
+  campaignsHref: "/growth/campaigns",
+  contentHref: "/growth/content",
+  templatesHref: "/growth/templates",
+  analyticsHref: "/growth/analytics",
+};
+
+function ContactDetailRedirect() {
+  const { id } = useParams();
+  return (
+    <Navigate to={`/growth/contacts?contact=${encodeURIComponent(id ?? "")}`} replace />
+  );
+}
+
+function PostDetailRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/growth/content?edit=${encodeURIComponent(id ?? "")}`} replace />;
+}
+
+function AgentDetailRedirect() {
+  const { featureId } = useParams();
+  return <Navigate to={`/growth/agents?agent=${encodeURIComponent(featureId ?? "")}`} replace />;
+}
+
+export function App() {
+  const { pathname } = useLocation();
+  const inProductShell = ["/growth", "/agency", "/agents"].some(
+    (base) => pathname === base || pathname.startsWith(`${base}/`),
+  );
+
+  return (
+    <WorkStoreProvider>
+      <Routes>
+        <Route path="/" element={<Navigate to="/growth/campaigns" replace />} />
+        <Route path="/catalog" element={<Navigate to="/growth/catalog" replace />} />
+        <Route path="/growth" element={<GrowthShell />}>
+          <Route index element={<Navigate to="/growth/campaigns" replace />} />
+          <Route path="workspace" element={<OverviewPage />} />
+          <Route path="work" element={<MyWorkPage />} />
+          <Route path="tasks" element={<TasksPage />} />
+          <Route path="workspace/settings" element={<SettingsPage />} />
+          <Route path="workspace/team" element={<TeamPage />} />
+          <Route
+            path="workspace/team/new"
+            element={<Navigate to="/growth/workspace/team?invite=1" replace />}
+          />
+          <Route
+            path="workspace/notifications"
+            element={<Navigate to="/growth/workspace/settings?section=notifications" replace />}
+          />
+          <Route
+            path="workspace/profile"
+            element={<Navigate to="/growth/workspace/settings?section=profile" replace />}
+          />
+          <Route path="upgrade" element={<UpgradePage />} />
+          <Route path="upgrade/:planKey" element={<Navigate to="/growth/upgrade" replace />} />
+          <Route
+            path="billing"
+            element={<Navigate to="/growth/workspace/settings?section=billing" replace />}
+          />
+
+          {/* Marketing section: Campaigns (2-level) · Content · Templates · Analytics */}
+          <Route
+            path="campaigns"
+            element={<CampaignsPortfolioView context={GROWTH_MARKETING_CONTEXT} />}
+          />
+          <Route
+            path="campaigns/create"
+            element={<Navigate to="/growth/campaigns" replace />}
+          />
+          <Route
+            path="campaigns/:campaignId"
+            element={<CampaignsWorkspace context={GROWTH_MARKETING_CONTEXT} />}
+          />
+          <Route
+            path="content"
+            element={<ContentWorkspace context={GROWTH_MARKETING_CONTEXT} />}
+          />
+          <Route path="content/posts" element={<Navigate to="/growth/content" replace />} />
+          <Route path="content/posts/:id" element={<PostDetailRedirect />} />
+          <Route path="content-studio" element={<Navigate to="/growth/content" replace />} />
+          <Route
+            path="content/planning-concept"
+            element={<Navigate to="/growth/content" replace />}
+          />
+          <Route path="content/calendar" element={<ContentCalendarPage />} />
+          <Route path="content/media" element={<ContentMediaPage />} />
+          <Route path="content/history" element={<ContentHistoryPage />} />
+          <Route path="content/templates" element={<ContentTemplatesPage />} />
+          <Route
+            path="content/analytics"
+            element={<MarketingAnalyticsView context={GROWTH_MARKETING_CONTEXT} />}
+          />
+          <Route
+            path="analytics"
+            element={<MarketingAnalyticsView context={GROWTH_MARKETING_CONTEXT} />}
+          />
+          <Route
+            path="templates"
+            element={<TemplatesPage campaignsHref={GROWTH_MARKETING_CONTEXT.campaignsHref} />}
+          />
+
+          {/* Customer */}
+          <Route path="inbox" element={<InboxPage />} />
+          <Route path="contacts" element={<ContactsPage />} />
+          <Route path="contacts/:id" element={<ContactDetailRedirect />} />
+          <Route path="calls" element={<Navigate to="/growth/inbox" replace />} />
+          <Route path="bookings" element={<BookingsPage />} />
+          <Route path="calendar" element={<GrowthCalendarPage />} />
+
+          {/* Manage & Home */}
+          <Route path="developers" element={<DevelopersPage />} />
+          <Route path="developers/api-keys" element={<DevelopersPage />} />
+          <Route path="developers/api" element={<DevelopersPage />} />
+          <Route path="developers/cli" element={<DevelopersPage />} />
+          <Route path="developers/mcp" element={<DevelopersPage />} />
+          <Route path="developers/resources" element={<DevelopersPage />} />
+          <Route path="connections" element={<ConnectionsPage />} />
+          <Route path="agents" element={<AgentsPage />} />
+          <Route path="agents/:featureId" element={<AgentDetailRedirect />} />
+          <Route path="catalog" element={<CatalogPage product={growthProduct} />} />
+          <Route path="*" element={<PlaceholderPage product={growthProduct} />} />
+        </Route>
+
+        {/* Agency client workspace — mirrors Marketing (Campaigns 2-level, Content, Templates, Analytics) */}
+        <Route path="/agency/clients/:clientId" element={<AgencyClientShell />}>
+          <Route index element={<Navigate to="overview" replace />} />
+          <Route path="campaigns" element={<AgencyCampaignsPortfolioPage />} />
+          <Route path="campaigns/:campaignId" element={<AgencyCampaignsPage />} />
+          <Route path="content" element={<AgencyContentPage />} />
+          <Route path="templates" element={<AgencyTemplatesPage />} />
+          <Route path="analytics" element={<AgencyAnalyticsPage />} />
+          <Route path="*" element={<ClientWorkspacePage />} />
+        </Route>
+
+        <Route path="/agency" element={<AgencyShell />}>
+          <Route index element={<Navigate to="/agency/overview" replace />} />
+          <Route path="overview" element={<PlaceholderPage product={agencyProduct} />} />
+          <Route path="clients" element={<AgencyClientsPage />} />
+          <Route path="members" element={<PlaceholderPage product={agencyProduct} />} />
+          <Route path="catalog" element={<CatalogPage product={agencyProduct} />} />
+          <Route path="settings" element={<PlaceholderPage product={agencyProduct} />} />
+        </Route>
+        <Route path="/agents" element={<AgentsShell />}>
+          <Route index element={<Navigate to="/agents/overview" replace />} />
+          <Route path="catalog" element={<CatalogPage product={agentsProduct} />} />
+          <Route path="*" element={<PlaceholderPage product={agentsProduct} />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/growth/campaigns" replace />} />
+      </Routes>
+      <LabPanel floating={!inProductShell} />
+    </WorkStoreProvider>
+  );
+}

@@ -22,6 +22,8 @@
     "dev:agency": "pnpm --filter tenant-portal dev",
     "dev:agency-api": "pnpm --filter @kasitek/agency-tenants dev",
     "dev:labs": "pnpm --filter labs dev",
+    "dev:product-lab": "pnpm --filter @kasitek/product-lab dev",
+    "build:product-lab": "pnpm --filter @kasitek/product-lab build",
     "dev:admin": "pnpm --filter @kasitek/admin-site dev",
     "dev:evals": "pnpm --filter @kasitek/evals dev",
     "build:evals": "pnpm --filter @kasitek/evals build",

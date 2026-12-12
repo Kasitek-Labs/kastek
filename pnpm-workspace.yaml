@@ -11,6 +11,7 @@ packages:
   - apps/admin-site
   - apps/evals
   - apps/labs-site
+  - apps/product-lab
   - packages/ui
   - packages/contracts
   - packages/channel-providers

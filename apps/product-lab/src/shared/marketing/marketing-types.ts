@@ -1,0 +1,212 @@
+import type { BrandKey } from "@/shared/components/brand-icon";
+
+export type CampaignDetailStage = "Overview" | "Plan" | "Create" | "Review" | "Publish";
+
+export type ContentStage = "Overview" | "Plan" | "Create" | "Review" | "Publish" | "Library";
+
+export type ChannelFormat =
+  | "social"
+  | "ad"
+  | "email"
+  | "whatsapp"
+  | "blog"
+  | "landing_page";
+
+export type DeliverableStatus =
+  | "draft"
+  | "needs_review"
+  | "changes_requested"
+  | "approved"
+  | "preloaded"
+  | "scheduled"
+  | "live"
+  | "published"
+  | "paused";
+
+export type CampaignPhaseKey =
+  | "warmup"
+  | "preload"
+  | "vip"
+  | "launch"
+  | "last_call"
+  | "rollback"
+  | "rotation";
+
+export type CampaignStatus = "ongoing" | "scheduled" | "planning" | "paused" | "completed";
+
+export type CampaignMode = "ongoing" | "multi_phase" | "quick_send";
+
+export type RecurringScheduleKind =
+  | "creative_refresh"
+  | "recurring_send"
+  | "pacing_check"
+  | "audience_sync";
+
+export type RecurringScheduleItem = {
+  id: string;
+  campaignId: string;
+  title: string;
+  cadence: string;
+  nextRunLabel: string;
+  channel: string;
+  owner: string;
+  kind: RecurringScheduleKind;
+  active: boolean;
+  dueSoon?: boolean;
+  lastRunLabel?: string;
+};
+
+export type CampaignBrief = {
+  goal: string;
+  targetRevenue: string;
+  windowLabel: string;
+  timezone: string;
+  offerSummary: string;
+  promoCode: string;
+  exclusions: string;
+  landingUrl: string;
+  utmCampaign: string;
+  segments: { name: string; count: number; channel: string }[];
+  budgetTotal: string;
+  budgetSplit: { channel: string; amount: string; share: number }[];
+};
+
+export type CampaignPhase = {
+  id: string;
+  key: CampaignPhaseKey;
+  title: string;
+  window: string;
+  leadTimeNote: string;
+  objective: string;
+};
+
+export type OperationalGate = {
+  id: string;
+  campaignId: string;
+  phaseKey: CampaignPhaseKey;
+  title: string;
+  detail: string;
+  owner: string;
+  dueLabel: string;
+  category: "qa" | "approval" | "tracking" | "audience" | "rollback";
+  done: boolean;
+  blocking: boolean;
+};
+
+export type ReviewComment = {
+  id: string;
+  author: string;
+  role: string;
+  body: string;
+  createdAt: string;
+};
+
+export type MarketingDeliverable = {
+  id: string;
+  campaignId: string | null;
+  phaseKey?: CampaignPhaseKey;
+  title: string;
+  format: ChannelFormat;
+  channelLabel: string;
+  thumbnail?: string;
+  status: DeliverableStatus;
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledDayLabel: string;
+  scheduledTime: string;
+  owner: string;
+  version: number;
+  headline?: string;
+  body: string;
+  ctaLabel?: string;
+  destinationUrl?: string;
+  utmTag?: string;
+  recipientSegment?: string;
+  recipientCount?: number;
+  suppressBuyers?: boolean;
+  templateName?: string;
+  externalReviewStatus?: "Not submitted" | "In review" | "Approved · Paused" | "Live";
+  fatigueAlert?: string;
+  deliveryStats?: {
+    sent?: number;
+    delivered?: number;
+    clicks?: number;
+    conversions?: number;
+    spend?: string;
+    roas?: string;
+  };
+  comments: ReviewComment[];
+};
+
+export type CampaignChannelMark =
+  | { kind: "brand"; brand: BrandKey }
+  | { kind: "format"; format: ChannelFormat };
+
+export type MarketingCampaign = {
+  id: string;
+  name: string;
+  subtitle: string;
+  mode: CampaignMode;
+  status: CampaignStatus;
+  startMonth: string;
+  dateRange: string;
+  nextActionLabel: string;
+  channels: ChannelFormat[];
+  channelMarks?: CampaignChannelMark[];
+  brief: CampaignBrief;
+  phases: CampaignPhase[];
+  suppressRecentBuyers: boolean;
+  emergencyPaused: boolean;
+  liveStats?: {
+    monthlyBudgetCap: string;
+    monthlySpendToDate: string;
+    pacingPercent: number;
+    primaryMetricLabel: string;
+    primaryMetricValue: string;
+    secondaryMetricLabel: string;
+    secondaryMetricValue: string;
+    healthNote: string;
+    healthTone: "success" | "warning" | "info";
+  };
+  results?: {
+    revenue: string;
+    orders: number;
+    roas: string;
+    whatsappDelivery: string;
+    emailOpenRate: string;
+    topPerformer: string;
+    takeaway: string;
+  };
+};
+
+export type SharedMediaAsset = {
+  id: string;
+  name: string;
+  kind: "Image" | "Video" | "Ad Kit" | "Banner";
+  dimensions: string;
+  tone: "stone" | "amber" | "emerald" | "slate" | "rose";
+  usedIn: string[];
+  updatedAt: string;
+};
+
+export type CampaignPlaybook = {
+  id: string;
+  name: string;
+  mode: CampaignMode;
+  duration: string;
+  summary: string;
+  channels: ChannelFormat[];
+  phaseCount: number;
+  gateCount: number;
+  defaultOffer: string;
+  defaultCode: string;
+};
+
+export type MarketingWorkspaceContext = {
+  product: "growth" | "agency";
+  workspaceName: string;
+  clientContact?: string;
+  campaignsHref: string;
+  contentHref: string;
+  templatesHref: string;
+  analyticsHref: string;
+};
