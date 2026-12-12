@@ -9,7 +9,11 @@
     <script>
       try {
         var theme = localStorage.getItem("kasitek-lab-theme");
-        if (theme === "dark") {
+        if (
+          theme === "dark" ||
+          (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+        ) {
+          document.documentElement.style.colorScheme = "dark";
           document.documentElement.dataset.theme = "dark";
           document.documentElement.classList.add("dark");
         }

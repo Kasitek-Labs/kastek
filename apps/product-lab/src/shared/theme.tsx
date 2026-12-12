@@ -3,6 +3,7 @@ import * as React from "react";
 import { LAB_ACCENTS, type LabAccentId, type LabAccentPreset } from "@/shared/accent-presets";
 
 export type LabTheme = "light" | "dark";
+export type LabThemePreference = LabTheme | "system";
 
 const THEME_STORAGE_KEY = "kasitek-lab-theme";
 const ACCENT_STORAGE_KEY = "kasitek-lab-accent";
@@ -84,7 +85,8 @@ type ThemeValue = {
   reduceMotion: boolean;
   setReduceMotion: (value: boolean) => void;
   theme: LabTheme;
-  setTheme: (theme: LabTheme) => void;
+  themePreference: LabThemePreference;
+  setTheme: (theme: LabThemePreference) => void;
   toggleTheme: () => void;
   accent: LabAccentId;
   setAccent: (accent: LabAccentId) => void;
@@ -115,15 +117,24 @@ function applyPalette(theme: LabTheme, accent: LabAccentId) {
   root.style.setProperty("--chart-1", tokens.base);
 }
 
-function initialTheme(): LabTheme {
-  if (typeof document !== "undefined" && document.documentElement.dataset.theme === "dark") {
-    return "dark";
-  }
+function initialThemePreference(): LabThemePreference {
   try {
-    return localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    return stored === "dark" || stored === "system" ? stored : "light";
   } catch {
     return "light";
   }
+}
+
+const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+
+function subscribeToScheme(onChange: () => void) {
+  darkScheme.addEventListener("change", onChange);
+  return () => darkScheme.removeEventListener("change", onChange);
+}
+
+function getSystemTheme(): LabTheme {
+  return darkScheme.matches ? "dark" : "light";
 }
 
 function initialAccent(): LabAccentId {
@@ -155,7 +166,9 @@ function initialAppearance() {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = React.useState<LabTheme>(initialTheme);
+  const [themePreference, setTheme] = React.useState(initialThemePreference);
+  const systemTheme = React.useSyncExternalStore(subscribeToScheme, getSystemTheme);
+  const theme = themePreference === "system" ? systemTheme : themePreference;
   const [accent, setAccentState] = React.useState<LabAccentId>(initialAccent);
   const [appearance, setAppearanceState] = React.useState(initialAppearance);
   const [reduceMotion, setReduceMotion] = React.useState(
@@ -174,7 +187,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
+      localStorage.setItem(THEME_STORAGE_KEY, themePreference);
       localStorage.setItem(ACCENT_STORAGE_KEY, accent);
       localStorage.setItem(MOTION_STORAGE_KEY, reduceMotion ? "1" : "0");
       for (const setting of settings) {
@@ -183,7 +196,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Keep live customization available when storage is blocked.
     }
-  }, [accent, appearance, reduceMotion, theme]);
+  }, [accent, appearance, reduceMotion, themePreference]);
 
   const setAccent = React.useCallback((next: LabAccentId) => {
     if (LAB_ACCENTS.some((preset) => preset.id === next)) setAccentState(next);
@@ -202,13 +215,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         }));
       },
       theme,
-      setTheme: setThemeState,
-      toggleTheme: () => setThemeState((current) => (current === "dark" ? "light" : "dark")),
+      themePreference,
+      setTheme,
+      toggleTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
       accent,
       setAccent,
       accentPreset: findAccent(accent),
     }),
-    [accent, appearance, reduceMotion, setAccent, theme],
+    [accent, appearance, reduceMotion, setAccent, theme, themePreference],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

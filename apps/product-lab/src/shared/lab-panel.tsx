@@ -8,10 +8,8 @@ import {
   Grid3X3,
   Inbox,
   LayoutDashboard,
-  Moon,
   RefreshCw,
   RotateCcw,
-  Sun,
   Trash2,
 } from "@/shared/icons";
 import { useLocation, useNavigate } from "react-router";
@@ -52,7 +50,7 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
     toggleNextSyncFailure,
     reset: resetCalendar,
   } = useCalendarStore();
-  const { theme, setTheme } = useTheme();
+  const { themePreference, setTheme } = useTheme();
   const [open, setOpen] = React.useState(false);
   const [hidden, setHidden] = React.useState(() => {
     try {
@@ -128,27 +126,20 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
 
           <div className="mt-6">
             <div className="lab-lab-row flex-wrap">
-              <div>
-                <p className="lab-lab-label">Theme</p>
-                <p className="lab-lab-hint">Switch the shared product theme.</p>
-              </div>
-              <div className="flex gap-1">
-                <Button
-                  size="sm"
-                  variant={theme === "light" ? "secondary" : "ghost"}
-                  onClick={() => setTheme("light")}
-                >
-                  <Sun className="size-4" />
-                  Light
-                </Button>
-                <Button
-                  size="sm"
-                  variant={theme === "dark" ? "secondary" : "ghost"}
-                  onClick={() => setTheme("dark")}
-                >
-                  <Moon className="size-4" />
-                  Dark
-                </Button>
+              <p className="lab-lab-label">Theme</p>
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Theme">
+                {(["system", "light", "dark"] as const).map((choice) => (
+                  <Button
+                    key={choice}
+                    size="sm"
+                    className="capitalize"
+                    variant={themePreference === choice ? "secondary" : "ghost"}
+                    aria-pressed={themePreference === choice}
+                    onClick={() => setTheme(choice)}
+                  >
+                    {choice}
+                  </Button>
+                ))}
               </div>
             </div>
 
