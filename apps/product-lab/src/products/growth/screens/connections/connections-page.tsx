@@ -227,7 +227,7 @@ export function ConnectionsPage() {
                         ) : (
                           <span className="lab-connection-brand is-large">
                             {brand ? (
-                              <BrandIcon brand={brand} className="size-7" />
+                              <BrandIcon brand={brand} className="is-large" />
                             ) : (
                               <Icon className="size-6" />
                             )}
@@ -327,7 +327,7 @@ export function ConnectionsPage() {
               <ProviderMark provider={calendarProviders[selected.id]} size="large" />
             ) : connectionBrands[selected.id] ? (
               <span className="lab-connection-brand size-12">
-                <BrandIcon brand={connectionBrands[selected.id]} className="size-7" />
+                <BrandIcon brand={connectionBrands[selected.id]} className="is-large" />
               </span>
             ) : null}
             <div className="flex items-center gap-2">

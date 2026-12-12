@@ -1635,6 +1635,21 @@
   object-fit: contain;
 }
 
+.lab-brand-icon.is-large {
+  width: 40px;
+  height: 40px;
+}
+
+.lab-provider-mark .lab-brand-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.lab-provider-mark .lab-brand-icon.is-large {
+  width: 40px;
+  height: 40px;
+}
+
 .lab-brand-stack {
   display: grid;
   width: 16px;
@@ -5004,10 +5019,17 @@ a.lab-stat-card:hover {
 }
 
 .lab-connection-brand.is-large {
-  width: 44px;
-  height: 44px;
-  flex-basis: 44px;
-  border-radius: 11px;
+  width: 48px;
+  height: 48px;
+  flex-basis: 48px;
+  border-radius: 12px;
+}
+
+.lab-provider-mark.is-large {
+  width: 48px;
+  height: 48px;
+  flex-basis: 48px;
+  border-radius: 12px;
 }
 
 @media (max-width: 899px) {
