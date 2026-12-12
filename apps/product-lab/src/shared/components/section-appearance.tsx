@@ -3,7 +3,7 @@ import { appearanceOptions, useTheme } from "@/shared/theme";
 
 const groups = {
   layout: ["gap", "radius"],
-  glass: ["glass", "opacity"],
+  glass: ["glass", "transparency", "blur", "overlay", "opacity"],
 } as const;
 
 export function SectionAppearance({ group }: { group: keyof typeof groups }) {
@@ -30,7 +30,7 @@ export function SectionAppearance({ group }: { group: keyof typeof groups }) {
               value={appearance[key]}
               aria-valuetext={`${appearance[key]}${unit === "px" ? " pixels" : "%"}`}
               onChange={(event) => setAppearance(key, event.target.valueAsNumber)}
-              className="mt-3 w-full accent-[var(--brand)]"
+              className="mt-1 block h-8 w-full cursor-pointer accent-[var(--brand)]"
             />
           </label>
         );

@@ -159,6 +159,7 @@ export function AppShell({
   return (
     <>
       <img src="/lab-bg.jpg" alt="" aria-hidden="true" className="lab-bg" />
+      <div className="lab-bg-overlay" aria-hidden="true" />
       <div className="lab-shell">
         <div className="hidden md:block">
           <SidebarContent product={product} brand={brand} sidebarLeading={sidebarLeading} />

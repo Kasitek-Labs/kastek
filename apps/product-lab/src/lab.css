@@ -8,12 +8,16 @@
   --lab-section-y: 16px;
   --lab-section-x: 18px;
   --lab-glass-strength: 50;
+  --lab-page-transparency: 56;
+  --lab-bg-blur: 0;
+  --lab-bg-overlay: 0;
   --lab-bg-opacity: 100;
   --lab-glass-rgb: 255 255 255;
   --lab-glass-blur: calc(var(--lab-glass-strength) * 0.5px);
   --lab-glass-saturate: calc(1 + var(--lab-glass-strength) * 0.002);
   --lab-glass-alpha: calc(1 - var(--lab-glass-strength) * 0.0038);
-  --lab-page-bg: rgb(244 246 249 / calc(0.88 - var(--lab-glass-strength) * 0.0088));
+  --lab-page-rgb: 244 246 249;
+  --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
   --lab-section-bg: rgb(255 255 255 / calc(1 - var(--lab-glass-strength) * 0.005));
   --lab-section-border: rgb(255 255 255 / 0.78);
   --lab-section-shadow:
@@ -45,7 +49,8 @@
   --muted-foreground: var(--ink-2);
 
   --lab-glass-rgb: 30 34 40;
-  --lab-page-bg: rgb(30 34 40 / calc(0.88 - var(--lab-glass-strength) * 0.0088));
+  --lab-page-rgb: 30 34 40;
+  --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
   --lab-section-bg: rgb(39 43 49 / calc(1 - var(--lab-glass-strength) * 0.003));
   --lab-section-border: rgb(255 255 255 / 0.13);
   --lab-section-shadow:
@@ -71,6 +76,17 @@
   object-position: center 70%;
   pointer-events: none;
   user-select: none;
+}
+
+/* Blur the wallpaper behind the overlay without softening the interface. */
+.lab-bg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: rgb(var(--lab-page-rgb) / calc(var(--lab-bg-overlay) / 100));
+  -webkit-backdrop-filter: blur(calc(var(--lab-bg-blur) * 0.4px));
+  backdrop-filter: blur(calc(var(--lab-bg-blur) * 0.4px));
 }
 
 .lab-shell {
@@ -657,7 +673,7 @@
   padding: var(--lab-page-inset);
   border: 1px solid var(--lab-border-soft);
   border-radius: calc(var(--lab-section-radius) + 6px);
-  background: var(--lab-page-bg);
+  background: rgb(var(--lab-page-rgb) / calc(1 - var(--lab-page-transparency) / 100));
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -3270,7 +3286,7 @@ a.lab-stat-card:hover {
   width: min(520px, 100%);
   border: 1px solid var(--lab-border-soft);
   border-radius: 18px;
-  background: var(--lab-page-bg);
+  background: var(--lab-floating-bg);
   -webkit-backdrop-filter: blur(var(--lab-glass-blur)) saturate(var(--lab-glass-saturate));
   backdrop-filter: blur(var(--lab-glass-blur)) saturate(var(--lab-glass-saturate));
   padding: 28px;
@@ -3315,7 +3331,7 @@ a.lab-stat-card:hover {
   gap: 6px;
   border: 1px solid var(--lab-border-soft);
   border-radius: 999px;
-  background: var(--lab-page-bg);
+  background: var(--lab-floating-bg);
   padding: 0 12px;
   color: var(--ink-2);
   font-size: 11px;

@@ -99,6 +99,8 @@ The shell and composition components are shared. Product-specific screens live u
 
 All data is in `src/shared/data/fixtures.ts`. Mutations go through `src/shared/store/demo-store.tsx` and last only for the current page session. Use the Lab panel to reset.
 
+Settings → Appearance and the Lab panel share browser-local sliders. Reset glass restores glass strength (50%), page transparency (56%), background blur (0%), background overlay (0%) and background opacity (100%). Blur ranges from 0 to 40px. The overlay uses the current theme’s page color.
+
 The background is a placeholder landscape in `public/lab-bg.jpg`. Replace it with the intended demo image before recording.
 
 ## Adding a screen
