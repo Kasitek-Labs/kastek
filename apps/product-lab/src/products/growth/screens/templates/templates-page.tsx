@@ -1,3 +1,4 @@
+import {useMarketingStore} from "@/shared/marketing/marketing-store";
 import * as React from "react";
 import { Check, Copy, Megaphone, Plus, SearchX, Trash2 } from "@/shared/icons";
 import { useNavigate } from "react-router";
@@ -34,7 +35,7 @@ import {
 } from "@/shared/components/lab-page";
 import { formatDate } from "@/shared/lib/format";
 import {
-  growthTemplates,
+
   type GrowthTemplate,
   type TemplateStatus,
 } from "../../data/growth-data";
@@ -57,7 +58,8 @@ const statusTone: Record<TemplateStatus, "success" | "warning" | "danger"> = {
 export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaignsHref?: string } = {}) {
   const navigate = useNavigate();
   const { confirm } = useConfirmationDialog();
-  const [templates, setTemplates] = React.useState<GrowthTemplate[]>(growthTemplates);
+  const {templates,mutate} = useMarketingStore();
+  const setTemplates=(change:(current:GrowthTemplate[])=>GrowthTemplate[])=>mutate("Updated WhatsApp templates",d=>{d.templates=change(d.templates)});
   const [filter, setFilter] = React.useState<TemplateFilter>("ALL");
   const [query, setQuery] = React.useState("");
   const [selected, setSelected] = React.useState<GrowthTemplate | null>(null);
@@ -102,7 +104,7 @@ export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaig
       updatedAt: new Date().toISOString(),
       usageCount: 0,
     };
-    setTemplates((current) => [template, ...current]);
+    if(!setTemplates((current) => [template, ...current]))return;
     setNewOpen(false);
     setName("");
     setBody("");
@@ -119,16 +121,16 @@ export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaig
       updatedAt: new Date().toISOString(),
       usageCount: 0,
     };
-    setTemplates((current) => [copy, ...current]);
+    if(!setTemplates((current) => [copy, ...current]))return;
     toast.success("Template duplicated.");
   }
 
   function approveTemplate(template: GrowthTemplate) {
-    setTemplates((current) =>
+    if(!setTemplates((current) =>
       current.map((item) =>
         item.id === template.id ? { ...item, status: "APPROVED" } : item,
       ),
-    );
+    ))return;
     setSelected((current) => (current ? { ...current, status: "APPROVED" } : current));
     toast.success("Template approved.");
   }
@@ -141,7 +143,7 @@ export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaig
       variant: "destructive",
     });
     if (!confirmed) return;
-    setTemplates((current) => current.filter((item) => item.id !== template.id));
+    if(!setTemplates((current) => current.filter((item) => item.id !== template.id)))return;
     setSelected(null);
     toast.success("Template deleted.");
   }
@@ -341,10 +343,10 @@ export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaig
                   <Copy className="size-4" />
                   Duplicate
                 </Button>
-                <Button
+                <Button disabled={selected?.status!=="APPROVED"}
                   onClick={() => {
                     setSelected(null);
-                    navigate(campaignsHref);
+                    navigate(campaignsHref+"?new=1&template="+encodeURIComponent(selected!.id));
                   }}
                 >
                   <Megaphone className="size-4" />

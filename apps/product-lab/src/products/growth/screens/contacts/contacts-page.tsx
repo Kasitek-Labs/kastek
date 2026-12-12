@@ -1,3 +1,4 @@
+import {useMarketingStore} from "@/shared/marketing/marketing-store";
 import * as React from "react";
 import {
   Download,
@@ -37,7 +38,7 @@ import {
   LabStatStrip,
 } from "@/shared/components/lab-page";
 import { formatDate } from "@/shared/lib/format";
-import { growthContacts, type GrowthContact } from "../../data/growth-data";
+import { type GrowthContact } from "../../data/growth-data";
 import { ContactFormDialog, type ContactFormValues } from "./contact-form";
 
 type OptInFilter = "all" | "opted-in" | "opted-out";
@@ -52,7 +53,20 @@ function createContactId() {
 export function ContactsPage() {
   const navigate = useNavigate();
   const { confirm } = useConfirmationDialog();
-  const [contacts, setContacts] = React.useState<GrowthContact[]>(growthContacts);
+  const {state,mutate}=useMarketingStore();
+ const contacts=React.useMemo(()=>state.delivery.contacts.map(c=>{
+ const saved=state.contacts.find(x=>x.id===c.id);
+ return {id:c.id,name:c.name,email:c.email,phone:c.phone,tags:saved?.tags??c.tags,location:c.city,list:saved?.list??c.tags[0]??"Imported",optIn:c.consent,excluded:saved?.excluded??false,notes:saved?.notes??"",lastActivity:saved?.lastActivity??"—",createdAt:saved?.createdAt??new Date(state.now).toISOString()};
+ }),[state]);
+ function setContacts(change:(current:GrowthContact[])=>GrowthContact[]){
+ return mutate("Updated contacts",d=>{
+ d.contacts=change(contacts);
+ d.delivery.contacts=d.contacts.map(c=>{
+ const old=d.delivery.contacts.find(x=>x.id===c.id);
+ return {stage:"Lead",booked:false,purchased:false,...old,id:c.id,name:c.name,phone:c.phone,email:c.email,tags:[...new Set([c.list,...c.tags])],city:c.location,consent:c.optIn&&!c.excluded}
+ })
+ })
+ }
   const [query, setQuery] = React.useState("");
   const [optInFilter, setOptInFilter] = React.useState<OptInFilter>("all");
   const [listFilter, setListFilter] = React.useState("all");
@@ -100,11 +114,11 @@ export function ContactsPage() {
 
   function upsertContact(values: ContactFormValues) {
     if (editing) {
-      setContacts((current) =>
+      if(!setContacts((current) =>
         current.map((contact) =>
           contact.id === editing.id ? { ...contact, ...values } : contact,
         ),
-      );
+      ))return;
       toast.success("Contact updated.");
       setEditing(null);
       return;
@@ -123,7 +137,7 @@ export function ContactsPage() {
       lastActivity: "Just now",
       createdAt: new Date().toISOString(),
     };
-    setContacts((current) => [contact, ...current]);
+    if(!setContacts((current) => [contact, ...current]))return;
     toast.success("Contact added.");
   }
 
@@ -135,7 +149,7 @@ export function ContactsPage() {
       variant: "destructive",
     });
     if (!confirmed) return;
-    setContacts((current) => current.filter((item) => item.id !== contact.id));
+    if(!setContacts((current) => current.filter((item) => item.id !== contact.id)))return;
     setSelected(null);
     toast.success("Contact deleted.");
   }

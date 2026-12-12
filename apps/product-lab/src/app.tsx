@@ -24,10 +24,6 @@ import { GrowthCalendarPage } from "@/products/growth/screens/calendar/calendar-
 import { CatalogPage } from "@/products/growth/screens/catalog/catalog-page";
 import { ConnectionsPage } from "@/products/growth/screens/connections/connections-page";
 import { ContactsPage } from "@/products/growth/screens/contacts/contacts-page";
-import { ContentCalendarPage } from "@/products/growth/screens/content/content-calendar-page";
-import { ContentHistoryPage } from "@/products/growth/screens/content/content-history-page";
-import { ContentMediaPage } from "@/products/growth/screens/content/content-media-page";
-import { ContentTemplatesPage } from "@/products/growth/screens/content/content-templates-page";
 import { DevelopersPage } from "@/products/growth/screens/developers/developers-page";
 import { InboxPage } from "@/products/growth/screens/inbox/inbox-page";
 import { OverviewPage } from "@/products/growth/screens/overview/overview-page";
@@ -113,7 +109,7 @@ export function App() {
           />
           <Route
             path="campaigns/create"
-            element={<Navigate to="/growth/campaigns" replace />}
+            element={<Navigate to="/growth/campaigns?new=1" replace />}
           />
           <Route
             path="campaigns/:campaignId"
@@ -130,10 +126,10 @@ export function App() {
             path="content/planning-concept"
             element={<Navigate to="/growth/content" replace />}
           />
-          <Route path="content/calendar" element={<ContentCalendarPage />} />
-          <Route path="content/media" element={<ContentMediaPage />} />
-          <Route path="content/history" element={<ContentHistoryPage />} />
-          <Route path="content/templates" element={<ContentTemplatesPage />} />
+          <Route path="content/calendar" element={<Navigate to="/growth/content?view=calendar" replace />} />
+          <Route path="content/media" element={<Navigate to="/growth/content?view=library" replace />} />
+          <Route path="content/history" element={<Navigate to="/growth/content?view=history" replace />} />
+          <Route path="content/templates" element={<Navigate to="/growth/content?view=templates" replace />} />
           <Route
             path="content/analytics"
             element={<MarketingAnalyticsView context={GROWTH_MARKETING_CONTEXT} />}

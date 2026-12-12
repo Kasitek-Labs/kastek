@@ -8,24 +8,16 @@ import {
   Columns3,
   Layers,
   List,
-  Pause,
-  Play,
   Plus,
   RefreshCw,
   Sparkles,
 } from "@/shared/icons";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@kasitek-labs/ui/dialog";
-
+import { CampaignBriefDialog, fieldStyle } from "./campaign-brief";
+import { campaignSummary, planFor } from "./campaign-planning";
+import { Input } from "@kasitek-labs/ui/input";
 import { BrandIcon, BRAND_LABEL } from "@/shared/components/brand-icon";
 import {
   LabDetailSheet,
@@ -73,27 +65,47 @@ const BOARD_COLUMNS: { status: CampaignStatus; label: string }[] = [
 
 export function CampaignsPortfolioView({ context }: { context: MarketingWorkspaceContext }) {
   const navigate = useNavigate();
-  const {
-    campaigns,
-    deliverables,
-    gates,
-    schedules,
-    playbooks,
-    setActiveCampaignId,
-    setCampaignStatus,
-    createCampaignFromPlaybook,
-    runScheduleNow,
-  } = useMarketingStore();
+  const { campaigns, deliverables, gates, schedules, playbooks, setActiveCampaignId, actor } =
+    useMarketingStore();
 
-  const [tab, setTab] = React.useState<PortfolioTab>("Overview");
+  const [params, setParams] = useSearchParams();
+  const tab = PORTFOLIO_TABS.find((t) => t.key === params.get("status"))?.key ?? "Overview";
+  function setParam(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
+  const canEdit = actor === "owner" || actor === "editor";
+  const [newCampaignOpen, setNewCampaignOpen] = React.useState(
+    params.get("new") === "1" || params.has("duplicate"),
+  );
+  const [selectedPlaybook, setSelectedPlaybook] = React.useState<CampaignPlaybook>();
+  const modeFilter = params.get("mode") || "all";
+  const owner = params.get("owner");
+  const channel = params.get("channel");
+  const query = params.get("q") ?? "";
+  const from = params.get("from");
+  const to = params.get("to");
+  const returnParams = new URLSearchParams(params);
+  for (const key of ["new", "duplicate", "template"]) returnParams.delete(key);
+  function closeDialog() {
+    setNewCampaignOpen(false);
+    setSelectedPlaybook(undefined);
+    setParams(returnParams, { replace: true });
+  }
+  function summary(c: MarketingCampaign) {
+    return campaignSummary(
+      c,
+      deliverables.filter((d) => d.campaignId === c.id),
+      gates.filter((g) => g.campaignId === c.id),
+    );
+  }
+
   const [viewMode, setViewMode] = React.useState<"list" | "board" | "roadmap">("list");
-  const [modeFilter, setModeFilter] = React.useState<CampaignMode | "all">("all");
+
   const [overlayAlwaysOn, setOverlayAlwaysOn] = React.useState(true);
   const [schedulesOpen, setSchedulesOpen] = React.useState(false);
-
-  const [newCampaignOpen, setNewCampaignOpen] = React.useState(false);
-  const [newCampaignName, setNewCampaignName] = React.useState("");
-  const [selectedPlaybook, setSelectedPlaybook] = React.useState<CampaignPlaybook>(playbooks[0]);
 
   const ongoingCampaigns = campaigns.filter((c) => c.status === "ongoing");
   const upcomingCampaigns = campaigns.filter((c) => ["scheduled", "planning"].includes(c.status));
@@ -105,10 +117,16 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
   ).length;
   const activeSchedules = schedules.filter((s) => s.active);
   const dueSoonSchedules = activeSchedules.filter((s) => s.dueSoon);
-  const alwaysOnContent = deliverables.filter((d) => d.campaignId === null);
+  const alwaysOnContent = deliverables.filter(
+    (d) => d.campaignId === null && d.scheduledDate && d.status === "scheduled",
+  );
 
   const collisionDates = React.useMemo(() => {
-    const campDates = new Set(deliverables.filter((d) => d.campaignId).map((d) => d.scheduledDate));
+    const campDates = new Set(
+      deliverables
+        .filter((d) => d.campaignId && d.status === "scheduled")
+        .map((d) => d.scheduledDate),
+    );
     return new Set(
       alwaysOnContent.filter((d) => campDates.has(d.scheduledDate)).map((d) => d.scheduledDate),
     );
@@ -118,20 +136,25 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
     return campaigns.filter((item) => {
       if (tab !== "Overview" && tab !== "Playbooks" && item.status !== tab) return false;
       if (modeFilter !== "all" && item.mode !== modeFilter) return false;
+      if (query && !item.name.toLowerCase().includes(query.toLowerCase().trim())) return false;
+      if (owner && planFor(item).owner !== owner) return false;
+      if (channel && !item.channels.some((f) => f === channel)) return false;
+      if (from || to) {
+        const dates = deliverables
+          .filter((d) => d.campaignId === item.id && d.scheduledDate)
+          .map((d) => d.scheduledDate)
+          .sort();
+        const start = item.plan?.start || dates[0] || item.plan?.end;
+        const end = item.plan?.end || dates.at(-1) || start;
+        if (!start || !end || (from && end < from) || (to && start > to)) return false;
+      }
       return true;
     });
-  }, [campaigns, tab, modeFilter]);
+  }, [campaigns, tab, modeFilter, query, owner, channel, from, to, deliverables]);
 
   function openCampaign(campaign: MarketingCampaign) {
     setActiveCampaignId(campaign.id);
-    navigate(`${context.campaignsHref}/${campaign.id}`);
-  }
-
-  function handleCreateCampaign() {
-    const created = createCampaignFromPlaybook(selectedPlaybook, newCampaignName);
-    setNewCampaignName("");
-    setNewCampaignOpen(false);
-    navigate(`${context.campaignsHref}/${created.id}`);
+    navigate(`${context.campaignsHref}/${campaign.id}?${returnParams}`);
   }
 
   function getRowSummary(campaign: MarketingCampaign) {
@@ -170,7 +193,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
             {campaign.name}
           </div>
           <div className="mt-0.5 truncate text-[13px] text-muted-foreground">
-            {campaign.nextActionLabel}
+            {summary(campaign).next} · {summary(campaign).progress}
           </div>
         </div>
 
@@ -269,31 +292,8 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
         </div>
 
         {/* Quiet hover action + chevron */}
-        <div
-          className="flex items-center justify-end gap-1 @min-[590px]:@max-[900px]:col-start-4 @min-[590px]:@max-[900px]:row-span-2 @min-[590px]:@max-[900px]:row-start-1"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {campaign.status === "ongoing" ? (
-            <button
-              type="button"
-              title="Pause campaign"
-              onClick={() => setCampaignStatus(campaign.id, "paused")}
-              className="rounded-md p-1.5 text-muted-foreground @min-[900px]:opacity-0 transition-opacity hover:bg-muted hover:text-foreground @min-[900px]:group-hover:opacity-100 @min-[900px]:focus-visible:opacity-100"
-            >
-              <Pause className="size-3.5" />
-            </button>
-          ) : campaign.status === "paused" ? (
-            <button
-              type="button"
-              title="Resume campaign"
-              onClick={() => setCampaignStatus(campaign.id, "ongoing")}
-              className="rounded-md p-1.5 text-muted-foreground @min-[900px]:opacity-0 transition-opacity hover:bg-muted hover:text-foreground @min-[900px]:group-hover:opacity-100 @min-[900px]:focus-visible:opacity-100"
-            >
-              <Play className="size-3.5" />
-            </button>
-          ) : (
-            <ChevronRight className="size-4 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-          )}
+        <div className="flex items-center justify-end gap-1 @min-[590px]:@max-[900px]:col-start-4 @min-[590px]:@max-[900px]:row-span-2 @min-[590px]:@max-[900px]:row-start-1">
+          <ChevronRight className="size-4 text-muted-foreground/70" />{" "}
         </div>
       </div>
     );
@@ -305,7 +305,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
         title="Campaigns"
         description={context.product === "agency" ? context.workspaceName : undefined}
         actions={
-          <Button size="sm" onClick={() => setNewCampaignOpen(true)}>
+          <Button disabled={!canEdit} size="sm" onClick={() => setNewCampaignOpen(true)}>
             <Plus className="size-4" />
             New campaign
           </Button>
@@ -324,7 +324,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setTab(item.key)}
+                onClick={() => setParam("status", item.key)}
                 className={tab === item.key ? "is-active" : ""}
                 aria-current={tab === item.key ? "page" : undefined}
               >
@@ -382,7 +382,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     variant="outline"
                     onClick={() => {
                       setSelectedPlaybook(playbook);
-                      setNewCampaignName(`${playbook.name} · Dec 2026`);
+
                       setNewCampaignOpen(true);
                     }}
                   >
@@ -405,7 +405,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 <LabStatCard
                   label="Upcoming"
                   value={upcomingCampaigns.length}
-                  hint="BFCM · VIP Drop"
+                  hint="Scheduled and planning"
                 />
                 <LabStatCard
                   label="Needs attention"
@@ -413,9 +413,9 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                   hint={`${totalPendingReviews} review · ${openLaunchGates} gates`}
                 />
                 <LabStatCard
-                  label="Monthly run-rate"
-                  value="R154,400"
-                  hint="4.6x ROAS"
+                  label="Completed"
+                  value={campaigns.filter((c) => c.status === "completed").length}
+                  hint="View analytics"
                   href={context.analyticsHref}
                 />
               </LabStatGrid>
@@ -448,6 +448,61 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
             ) : null}
 
             <section className="lab-section @container overflow-hidden" aria-label="Campaigns">
+              <div className="flex flex-wrap items-end gap-2 border-b px-[var(--lab-section-x)] py-3">
+                <Input
+                  className="min-w-36 flex-1"
+                  aria-label="Search campaigns"
+                  placeholder="Search campaigns"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setParam("q", e.target.value)}
+                />
+                <select
+                  className={fieldStyle + " max-w-40"}
+                  aria-label="Filter by owner"
+                  value={owner ?? ""}
+                  onChange={(e) => setParam("owner", e.target.value)}
+                >
+                  <option value="">All owners</option>
+                  {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
+                    <option key={o}>{o}</option>
+                  ))}
+                </select>
+                <select
+                  className={fieldStyle + " max-w-44"}
+                  aria-label="Filter by channel"
+                  value={channel ?? ""}
+                  onChange={(e) => setParam("channel", e.target.value)}
+                >
+                  <option value="">All channels</option>
+                  {Object.entries(CHANNEL_META).map(([key, info]) => (
+                    <option key={key} value={key}>
+                      {info.shortLabel}
+                    </option>
+                  ))}
+                </select>
+                <label className="text-xs">
+                  From
+                  <Input
+                    type="date"
+                    className="w-36"
+                    value={from ?? ""}
+                    onChange={(e) => setParam("from", e.target.value)}
+                  />
+                </label>
+                <label className="text-xs">
+                  To
+                  <Input
+                    type="date"
+                    className="w-36"
+                    value={to ?? ""}
+                    onChange={(e) => setParam("to", e.target.value)}
+                  />
+                </label>
+                <Button size="sm" variant="ghost" onClick={() => setParams({}, { replace: true })}>
+                  Clear
+                </Button>
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b px-[var(--lab-section-x)] py-3">
                 <div className="flex items-center gap-2">
                   <label className="sr-only" htmlFor="campaign-type-filter">
@@ -456,7 +511,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                   <select
                     id="campaign-type-filter"
                     value={modeFilter}
-                    onChange={(e) => setModeFilter(e.target.value as CampaignMode | "all")}
+                    onChange={(e) => setParam("mode", e.target.value)}
                     className="h-8 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
                     <option value="all">All types</option>
@@ -544,7 +599,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                                 {item.name}
                               </div>
                               <p className="mt-1 text-xs leading-4 text-muted-foreground">
-                                {item.nextActionLabel}
+                                {summary(item).next}
                               </p>
                               <div className="mt-3 flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
                                 <span>{item.brief.budgetTotal}</span>
@@ -569,10 +624,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-[13px]">
                       <div className="flex items-center gap-2.5 text-foreground">
                         <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                        <span>
-                          <strong>26 Nov overlap:</strong> <em>The Thursday Pour</em> newsletter
-                          overlaps with <em>Black Friday VIP Early Access</em>.
-                        </span>
+                        <span>Content and campaign posts share {collisionDates.size} dates.</span>
                       </div>
                       <Link
                         to={context.contentHref}
@@ -623,9 +675,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                                 </span>
                               </div>
                               <div className="flex items-center gap-2">
-                                {hasCollision ? (
-                                  <LabPill tone="warning">Overlaps BFCM</LabPill>
-                                ) : null}
+                                {hasCollision ? <LabPill tone="warning">Same day</LabPill> : null}
                                 <span
                                   className="lab-status-dot"
                                   data-tone={STATUS_META[entry.status].tone}
@@ -688,16 +738,6 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 <div className="flex items-center justify-between pt-1 text-xs">
                   <span className="font-medium text-foreground">{sch.nextRunLabel}</span>
                   <div className="flex items-center gap-3">
-                    {sch.dueSoon ? (
-                      <button
-                        type="button"
-                        onClick={() => runScheduleNow(sch.id)}
-                        className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-                      >
-                        <CheckCircle2 className="size-3.5" />
-                        Log done
-                      </button>
-                    ) : null}
                     {parent ? (
                       <button
                         type="button"
@@ -718,64 +758,19 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
         </div>
       </LabDetailSheet>
 
-      {/* Create New Campaign Dialog */}
-      <Dialog open={newCampaignOpen} onOpenChange={setNewCampaignOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>New campaign</DialogTitle>
-            <DialogDescription>
-              Pick an ongoing engine, a multi-phase launch, or a quick broadcast.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <label className="block text-xs font-medium text-foreground">
-              Campaign name
-              <input
-                className="mt-1.5 w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                value={newCampaignName}
-                onChange={(e) => setNewCampaignName(e.target.value)}
-                placeholder="e.g. Q1 Always-On Lead Gen or New Year Sale"
-              />
-            </label>
-            <div className="space-y-2">
-              <div className="text-xs font-medium text-foreground">Blueprint</div>
-              {playbooks.map((pb) => {
-                const active = selectedPlaybook.id === pb.id;
-                return (
-                  <button
-                    key={pb.id}
-                    type="button"
-                    onClick={() => setSelectedPlaybook(pb)}
-                    className={`w-full rounded-lg border p-3 text-left transition-colors ${
-                      active ? "border-primary bg-primary/[0.05]" : "hover:bg-muted/40"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
-                        <Layers className="size-3.5 text-primary" />
-                        {pb.name}
-                      </span>
-                      <span
-                        className="lab-status-dot"
-                        data-tone={pb.mode === "ongoing" ? "success" : "neutral"}
-                      >
-                        {CAMPAIGN_MODE_LABEL[pb.mode]}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs leading-4 text-muted-foreground">{pb.summary}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setNewCampaignOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreateCampaign}>Create campaign</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {newCampaignOpen && canEdit && (
+        <CampaignBriefDialog
+          playbook={selectedPlaybook}
+          duplicateId={params.get("duplicate")}
+          templateId={params.get("template")}
+          onClose={closeDialog}
+          onCreated={(created) => {
+            const query = new URLSearchParams(returnParams);
+            query.set("stage", created.mode === "quick_send" ? "Audience" : "Plan");
+            navigate(context.campaignsHref + "/" + created.id + "?" + query);
+          }}
+        />
+      )}
     </LabPageLayout>
   );
 }

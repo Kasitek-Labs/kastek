@@ -1,3 +1,4 @@
+import {MarketingTools} from "../marketing/marketing-tools";
 import * as React from "react";
 import { BarChart3, Grid3X3, Moon, Plus, RotateCcw } from "@/shared/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
@@ -194,6 +195,7 @@ export function AppShell({
           />
           <div className="lab-content" ref={contentRef}>
             <div key={pathname} className="lab-route-enter">
+              <MarketingTools />
               <Outlet />
             </div>
           </div>

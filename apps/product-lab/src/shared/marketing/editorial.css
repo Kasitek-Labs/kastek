@@ -1,0 +1,102 @@
+.editorial-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(270px, 1fr);
+  align-items: start;
+  gap: var(--lab-section-gap);
+}
+.editorial-fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+.editorial-fields label,
+.editorial-select {
+  display: grid;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 6px;
+}
+.editorial-fields select,
+.editorial-select select {
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--lab-line);
+  background: var(--lab-control-bg);
+  border-radius: 8px;
+  height: 36px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.editorial-fields input {
+  min-width: 0;
+  font-weight: 400;
+}
+.editorial-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-block: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.editorial-row > :first-child {
+  min-width: 0;
+}
+.editorial-panel {
+  container-type: inline-size;
+}
+.editorial-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.editorial-day {
+  min-width: 0;
+  min-height: 104px;
+  padding: 6px;
+  border-radius: 9px;
+  border: 1px solid var(--lab-line);
+  background: var(--lab-hover);
+}
+.editorial-day button {
+  width: 100%;
+  display: block;
+  text-align: left;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--brand-soft);
+  color: var(--ink-1);
+  border-radius: 6px;
+  padding: 6px;
+  margin-top: 4px;
+}
+.editorial-day button:hover {
+  outline: 1px solid var(--brand);
+}
+@container (max-width:630px) {
+  .editorial-grid {
+    grid-template-columns: 1fr;
+  }
+  .editorial-day {
+    min-height: 44px;
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    align-items: center;
+  }
+  .editorial-day button {
+    grid-column: 2;
+    margin-block: 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 1080px) {
+  .editorial-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

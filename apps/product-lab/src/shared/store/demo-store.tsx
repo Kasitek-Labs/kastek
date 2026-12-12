@@ -46,9 +46,11 @@ type DemoAction =
   | { type: "reset"; state: DemoState };
 
 export function createInitialState(): DemoState {
+  let saved: string | null = null;
+  try { saved=localStorage.getItem("kasitek-lab-org"); } catch { /* storage disabled */ }
   return {
     orgs: [...seedOrgs],
-    activeOrgId: seedOrgs[0]?.id ?? "labs",
+    activeOrgId: seedOrgs.find(o=>o.id===saved)?.id ?? seedOrgs[0]?.id ?? "labs",
     user: seedUser,
     campaigns: [...seedCampaigns],
     conversations: [...seedConversations],
@@ -224,6 +226,7 @@ const DemoStoreContext = React.createContext<DemoStoreValue | null>(null);
 export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = React.useReducer(demoReducer, undefined, createInitialState);
 
+  React.useEffect(()=>{try{localStorage.setItem("kasitek-lab-org",state.activeOrgId)}catch{ /* session only */ }},[state.activeOrgId]);
   const reset = React.useCallback(() => {
     dispatch({ type: "reset", state: createInitialState() });
   }, []);

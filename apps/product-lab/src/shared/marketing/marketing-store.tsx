@@ -1,623 +1,154 @@
 import * as React from "react";
-import { toast } from "sonner";
+import {useLocation} from "react-router";
+import {toast} from "sonner";
+import {useDemoStore} from "../store/demo-store";
+import {campaignPlaybooks} from "./marketing-fixtures";
+import {parseLab,seedLab,type LabState} from "./lab-state";
+import {processDue} from "./delivery-engine";
+import type {CampaignBrief,MarketingCampaign,MarketingDeliverable,OperationalGate,RecurringScheduleItem,SharedMediaAsset} from "./marketing-types";
+import type {Library} from "./editorial";
 
-import {
-  campaignPlaybooks,
-  CHANNEL_META,
-  initialCampaigns,
-  initialDeliverables,
-  initialGates,
-  initialSchedules,
-  initialSharedMedia,
-} from "./marketing-fixtures";
-import type {
-  CampaignBrief,
-  CampaignPhaseKey,
-  CampaignPlaybook,
-  CampaignStatus,
-  ChannelFormat,
-  DeliverableStatus,
-  MarketingCampaign,
-  MarketingDeliverable,
-  OperationalGate,
-  RecurringScheduleItem,
-  RecurringScheduleKind,
-  SharedMediaAsset,
-} from "./marketing-types";
+export type NewDeliverableInput = Pick<MarketingDeliverable,"campaignId"|"title"|"format"|"channelLabel"|"body"> & Partial<MarketingDeliverable>;
+type Change=(draft:LabState)=>void;
+type Write=(label:string,change:Change)=>boolean;
 
-export type NewDeliverableInput = {
-  campaignId: string | null;
-  phaseKey?: CampaignPhaseKey;
-  title: string;
-  format: ChannelFormat;
-  channelLabel: string;
-  headline?: string;
-  body: string;
-  ctaLabel?: string;
-  destinationUrl?: string;
-  utmTag?: string;
-  recipientSegment?: string;
-  recipientCount?: number;
-  suppressBuyers?: boolean;
-  templateName?: string;
-  scheduledDate?: string;
-  scheduledDayLabel?: string;
-  scheduledTime?: string;
-  status?: DeliverableStatus;
-};
-
-type MarketingStoreValue = {
-  campaigns: MarketingCampaign[];
-  deliverables: MarketingDeliverable[];
-  gates: OperationalGate[];
-  schedules: RecurringScheduleItem[];
-  media: SharedMediaAsset[];
-  playbooks: CampaignPlaybook[];
-  activeCampaignId: string;
-  setActiveCampaignId: (id: string) => void;
-  setCampaignStatus: (campaignId: string, status: CampaignStatus) => void;
-  updateCampaignBrief: (campaignId: string, patch: Partial<CampaignBrief>) => void;
-  toggleCampaignSafeguard: (
-    campaignId: string,
-    key: "suppressRecentBuyers" | "emergencyPaused",
-  ) => void;
-  createCampaignFromPlaybook: (playbook: CampaignPlaybook, customName?: string) => MarketingCampaign;
-  toggleGate: (gateId: string) => void;
-  addGate: (input: {
-    campaignId: string;
-    phaseKey: CampaignPhaseKey;
-    title: string;
-    detail: string;
-    owner: string;
-    dueLabel: string;
-    category: OperationalGate["category"];
-    blocking?: boolean;
-  }) => void;
-  toggleScheduleActive: (scheduleId: string) => void;
-  runScheduleNow: (scheduleId: string) => void;
-  addRecurringSchedule: (input: {
-    campaignId: string;
-    title: string;
-    cadence: string;
-    nextRunLabel: string;
-    channel: string;
-    owner: string;
-    kind: RecurringScheduleKind;
-  }) => void;
-  createDeliverable: (input: NewDeliverableInput) => MarketingDeliverable;
-  updateDeliverable: (id: string, patch: Partial<MarketingDeliverable>) => void;
-  approvePhasePack: (campaignId: string, phaseKey: CampaignPhaseKey) => void;
-  addComment: (deliverableId: string, author: string, role: string, body: string) => void;
-  addMediaAsset: (name: string, kind: SharedMediaAsset["kind"], usedInLabel: string) => void;
-};
-
-const MarketingStoreContext = React.createContext<MarketingStoreValue | null>(null);
-
-export function MarketingStoreProvider({ children }: { children: React.ReactNode }) {
-  const [campaigns, setCampaigns] = React.useState<MarketingCampaign[]>(initialCampaigns);
-  const [deliverables, setDeliverables] = React.useState<MarketingDeliverable[]>(initialDeliverables);
-  const [gates, setGates] = React.useState<OperationalGate[]>(initialGates);
-  const [schedules, setSchedules] = React.useState<RecurringScheduleItem[]>(initialSchedules);
-  const [media, setMedia] = React.useState<SharedMediaAsset[]>(initialSharedMedia);
-  const [activeCampaignId, setActiveCampaignId] = React.useState<string>("camp_bfcm_2026");
-
-  const setCampaignStatus = React.useCallback((campaignId: string, status: CampaignStatus) => {
-    setCampaigns((current) =>
-      current.map((campaign) => {
-        if (campaign.id !== campaignId) return campaign;
-        return {
-          ...campaign,
-          status,
-          emergencyPaused: status === "paused",
-        };
-      }),
-    );
-    const labels: Record<CampaignStatus, string> = {
-      ongoing: "Campaign is now Ongoing / Live.",
-      scheduled: "Campaign marked Scheduled.",
-      planning: "Campaign moved back to Planning.",
-      paused: "Campaign paused.",
-      completed: "Campaign marked Completed.",
-    };
-    toast.success(labels[status]);
-  }, []);
-
-  const updateCampaignBrief = React.useCallback(
-    (campaignId: string, patch: Partial<CampaignBrief>) => {
-      setCampaigns((current) =>
-        current.map((campaign) =>
-          campaign.id === campaignId
-            ? { ...campaign, brief: { ...campaign.brief, ...patch } }
-            : campaign,
-        ),
-      );
-      toast.success("Campaign source of truth updated.");
-    },
-    [],
-  );
-
-  const toggleCampaignSafeguard = React.useCallback(
-    (campaignId: string, key: "suppressRecentBuyers" | "emergencyPaused") => {
-      setCampaigns((current) =>
-        current.map((campaign) => {
-          if (campaign.id !== campaignId) return campaign;
-          const nextValue = !campaign[key];
-          toast.success(
-            key === "suppressRecentBuyers"
-              ? nextValue
-                ? "Recent buyers suppressed from remaining promo sends."
-                : "Buyer suppression disabled."
-              : nextValue
-                ? "Emergency pause enabled — remaining promo sends held."
-                : "Campaign sends resumed.",
-          );
-          return { ...campaign, [key]: nextValue };
-        }),
-      );
-    },
-    [],
-  );
-
-  const createCampaignFromPlaybook = React.useCallback(
-    (playbook: CampaignPlaybook, customName?: string) => {
-      const id = `camp_${Date.now()}`;
-      const name = customName?.trim() || `${playbook.name} (Draft)`;
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-      const isOngoing = playbook.mode === "ongoing";
-      const phases = isOngoing
-        ? [
-            {
-              id: `${id}_rotation`,
-              key: "rotation" as const,
-              title: "Active Rotation & Queued Refreshes",
-              window: "Continuous · Every 3 weeks",
-              leadTimeNote: "Swap fatigued creatives without stopping live sets",
-              objective: "Keep acquisition steady with recurring creative refreshes and pacing checks.",
-            },
-          ]
-        : playbook.mode === "quick_send"
-          ? [
-              {
-                id: `${id}_launch`,
-                key: "launch" as const,
-                title: "Quick Launch",
-                window: "Next 48 hours",
-                leadTimeNote: "Fast-track broadcast",
-                objective: "Approve template, verify segment, and launch.",
-              },
-            ]
-          : [
-              {
-                id: `${id}_warmup`,
-                key: "warmup" as const,
-                title: "1. Warm-Up & Offer Lock",
-                window: "Week -2",
-                leadTimeNote: "Lock URLs & UTMs first",
-                objective: "Publish destination URL and warm audience list.",
-              },
-              {
-                id: `${id}_preload`,
-                key: "preload" as const,
-                title: "2. Pre-Load & QA Gate",
-                window: "Week -1",
-                leadTimeNote: "5–7 days before launch",
-                objective: "Upload ads paused for review and verify checkout code.",
-              },
-              {
-                id: `${id}_launch`,
-                key: "launch" as const,
-                title: "3. Launch Window",
-                window: "Launch week",
-                leadTimeNote: "Coordinated cross-channel go-live",
-                objective: "Activate ads, send Email & WhatsApp, publish social arc.",
-              },
-              {
-                id: `${id}_rollback`,
-                key: "rollback" as const,
-                title: "4. Rollback & Retention",
-                window: "Day +1",
-                leadTimeNote: "Post-campaign cleanup",
-                objective: "Pause promo ads, remove promo banners, enroll buyers in retention.",
-              },
-            ];
-
-      const created: MarketingCampaign = {
-        id,
-        name,
-        subtitle: `${playbook.duration} · Created from ${playbook.name}`,
-        mode: playbook.mode,
-        status: "planning",
-        startMonth: "Dec 2026",
-        dateRange: isOngoing ? "Continuous · Monthly budget" : "14 Dec – 28 Dec 2026",
-        nextActionLabel: isOngoing
-          ? "Configure recurring schedule & first creative rotation"
-          : "Complete campaign brief & review launch deliverables",
-        channels: playbook.channels,
-        suppressRecentBuyers: playbook.mode !== "quick_send",
-        emergencyPaused: false,
-        liveStats: isOngoing
-          ? {
-              monthlyBudgetCap: "R15,000 / mo",
-              monthlySpendToDate: "R0",
-              pacingPercent: 0,
-              primaryMetricLabel: "Target ROAS",
-              primaryMetricValue: "4.5x",
-              secondaryMetricLabel: "Target leads / mo",
-              secondaryMetricValue: "300",
-              healthNote: "In planning — launch when initial creative batch and tracking gate are cleared.",
-              healthTone: "info",
-            }
-          : undefined,
-        brief: {
-          goal: `Drive conversions using ${playbook.name} blueprint`,
-          targetRevenue: isOngoing ? "R75,000 / mo recurring" : "R150,000 · 380 orders",
-          windowLabel: isOngoing ? "Continuous · Monthly reset" : "18 Dec – 24 Dec 2026",
-          timezone: "SAST (UTC+2)",
-          offerSummary: playbook.defaultOffer,
-          promoCode: playbook.defaultCode,
-          exclusions: "Gift cards excluded",
-          landingUrl: `https://fieldwork.co.za/${slug.slice(0, 24)}`,
-          utmCampaign: slug.slice(0, 28) || "new_campaign",
-          segments: [
-            { name: "VIP Customers (2+ orders)", count: 1420, channel: "WhatsApp · Email" },
-            { name: "Newsletter Subscribers", count: 8600, channel: "Email" },
-          ],
-          budgetTotal:
-            playbook.mode === "quick_send"
-              ? "R1,500"
-              : isOngoing
-                ? "R15,000 / mo"
-                : "R16,000",
-          budgetSplit:
-            playbook.mode === "quick_send"
-              ? [{ channel: "WhatsApp Conversation Fees", amount: "R1,500", share: 100 }]
-              : [
-                  { channel: "Meta Ads", amount: "R11,000", share: 69 },
-                  { channel: "Google Search", amount: "R5,000", share: 31 },
-                ],
-        },
-        phases,
-      };
-
-      const seedDeliverables: MarketingDeliverable[] = playbook.channels.slice(0, 3).map((format, idx) => ({
-        id: `del_${Date.now()}_${idx}`,
-        campaignId: id,
-        phaseKey: idx === 0 ? phases[0].key : phases[Math.min(idx, phases.length - 1)].key,
-        title: `${name} · ${CHANNEL_META[format].label}`,
-        format,
-        channelLabel: CHANNEL_META[format].defaultChannel,
-        status: "draft",
-        scheduledDate: "2026-12-18",
-        scheduledDayLabel: isOngoing ? "Rotation #1" : "FRI 18 Dec",
-        scheduledTime: isOngoing ? "Ongoing" : "09:00",
-        owner: "You",
-        version: 1,
-        headline: `${playbook.defaultOffer} · Code ${playbook.defaultCode}`,
-        body: `Draft ${CHANNEL_META[format].label.toLowerCase()} for ${name}. Use code ${playbook.defaultCode}.`,
-        destinationUrl: created.brief.landingUrl,
-        utmTag: `utm_campaign=${created.brief.utmCampaign}`,
-        comments: [],
-      }));
-
-      const seedGates: OperationalGate[] = [
-        {
-          id: `gate_${Date.now()}_1`,
-          campaignId: id,
-          phaseKey: phases[0].key,
-          title: `Confirm offer code ${playbook.defaultCode} & destination URL`,
-          detail: "Lock offer terms before channel copy enters final review.",
-          owner: "You",
-          dueLabel: "15 Dec",
-          category: "qa",
-          done: false,
-          blocking: true,
-        },
-        ...(playbook.mode === "multi_phase"
-          ? [
-              {
-                id: `gate_${Date.now()}_2`,
-                campaignId: id,
-                phaseKey: "rollback" as const,
-                title: "Pause promo ads & remove site banner after campaign closes",
-                detail: "Ensure expired discount copy does not stay live.",
-                owner: "You",
-                dueLabel: "25 Dec",
-                category: "rollback" as const,
-                done: false,
-                blocking: true,
-              },
-            ]
-          : []),
-      ];
-
-      const seedSchedules: RecurringScheduleItem[] = isOngoing
-        ? [
-            {
-              id: `sch_${Date.now()}_1`,
-              campaignId: id,
-              title: "Rotate fresh ad creatives to prevent fatigue",
-              cadence: "Every 3 weeks · Thursdays",
-              nextRunLabel: "Starts on launch",
-              channel: "Meta Ads",
-              owner: "You",
-              kind: "creative_refresh",
-              active: true,
-            },
-            {
-              id: `sch_${Date.now()}_2`,
-              campaignId: id,
-              title: "Weekly pacing & CPL health check",
-              cadence: "Every Monday · 09:00",
-              nextRunLabel: "Starts on launch",
-              channel: "Meta + Google",
-              owner: "You",
-              kind: "pacing_check",
-              active: true,
-            },
-          ]
-        : [];
-
-      setCampaigns((current) => [created, ...current]);
-      setDeliverables((current) => [...seedDeliverables, ...current]);
-      setGates((current) => [...seedGates, ...current]);
-      if (seedSchedules.length) {
-        setSchedules((current) => [...seedSchedules, ...current]);
-      }
-      setActiveCampaignId(id);
-      toast.success(`Campaign "${name}" created from playbook.`);
-      return created;
-    },
-    [],
-  );
-
-  const toggleGate = React.useCallback((gateId: string) => {
-    setGates((current) =>
-      current.map((gate) => (gate.id === gateId ? { ...gate, done: !gate.done } : gate)),
-    );
-  }, []);
-
-  const addGate = React.useCallback(
-    (input: {
-      campaignId: string;
-      phaseKey: CampaignPhaseKey;
-      title: string;
-      detail: string;
-      owner: string;
-      dueLabel: string;
-      category: OperationalGate["category"];
-      blocking?: boolean;
-    }) => {
-      const created: OperationalGate = {
-        id: `gate_${Date.now()}`,
-        campaignId: input.campaignId,
-        phaseKey: input.phaseKey,
-        title: input.title,
-        detail: input.detail,
-        owner: input.owner,
-        dueLabel: input.dueLabel,
-        category: input.category,
-        done: false,
-        blocking: input.blocking ?? true,
-      };
-      setGates((current) => [...current, created]);
-      toast.success("Readiness checkpoint added.");
-    },
-    [],
-  );
-
-  const toggleScheduleActive = React.useCallback((scheduleId: string) => {
-    setSchedules((current) =>
-      current.map((item) => {
-        if (item.id !== scheduleId) return item;
-        const nextActive = !item.active;
-        toast.info(nextActive ? `Resumed "${item.title}".` : `Paused "${item.title}".`);
-        return { ...item, active: nextActive };
-      }),
-    );
-  }, []);
-
-  const runScheduleNow = React.useCallback((scheduleId: string) => {
-    setSchedules((current) =>
-      current.map((item) =>
-        item.id === scheduleId
-          ? { ...item, dueSoon: false, lastRunLabel: "Just now" }
-          : item,
-      ),
-    );
-    toast.success("Scheduled run logged.");
-  }, []);
-
-  const addRecurringSchedule = React.useCallback(
-    (input: {
-      campaignId: string;
-      title: string;
-      cadence: string;
-      nextRunLabel: string;
-      channel: string;
-      owner: string;
-      kind: RecurringScheduleKind;
-    }) => {
-      const created: RecurringScheduleItem = {
-        id: `sch_${Date.now()}`,
-        ...input,
-        active: true,
-      };
-      setSchedules((current) => [created, ...current]);
-      toast.success(`Added recurring schedule "${created.title}".`);
-    },
-    [],
-  );
-
-  const createDeliverable = React.useCallback((input: NewDeliverableInput) => {
-    const created: MarketingDeliverable = {
-      id: `del_${Date.now()}`,
-      campaignId: input.campaignId,
-      phaseKey: input.phaseKey,
-      title: input.title.trim(),
-      format: input.format,
-      channelLabel: input.channelLabel,
-      status: input.status ?? "draft",
-      scheduledDate: input.scheduledDate ?? "2026-11-28",
-      scheduledDayLabel: input.scheduledDayLabel ?? "SAT 28 Nov",
-      scheduledTime: input.scheduledTime ?? "09:00",
-      owner: "You",
-      version: 1,
-      headline: input.headline,
-      body: input.body,
-      ctaLabel: input.ctaLabel,
-      destinationUrl: input.destinationUrl,
-      utmTag: input.utmTag,
-      recipientSegment: input.recipientSegment,
-      recipientCount: input.recipientCount,
-      suppressBuyers: input.suppressBuyers,
-      templateName: input.templateName,
-      externalReviewStatus: input.format === "ad" ? "Not submitted" : undefined,
-      comments: [],
-    };
-    setDeliverables((current) => [created, ...current]);
-    toast.success(
-      input.campaignId
-        ? `Added "${created.title}" to campaign.`
-        : `Saved "${created.title}" to Content.`,
-    );
-    return created;
-  }, []);
-
-  const updateDeliverable = React.useCallback(
-    (id: string, patch: Partial<MarketingDeliverable>) => {
-      setDeliverables((current) =>
-        current.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-      );
-    },
-    [],
-  );
-
-  const approvePhasePack = React.useCallback(
-    (campaignId: string, phaseKey: CampaignPhaseKey) => {
-      let count = 0;
-      setDeliverables((current) =>
-        current.map((item) => {
-          if (
-            item.campaignId === campaignId &&
-            item.phaseKey === phaseKey &&
-            ["draft", "needs_review", "changes_requested"].includes(item.status)
-          ) {
-            count += 1;
-            return { ...item, status: "approved" };
-          }
-          return item;
-        }),
-      );
-      toast.success(
-        count > 0
-          ? `Approved ${count} deliverable${count === 1 ? "" : "s"} in this phase pack.`
-          : "All deliverables in this phase pack are already approved.",
-      );
-    },
-    [],
-  );
-
-  const addComment = React.useCallback(
-    (deliverableId: string, author: string, role: string, body: string) => {
-      const trimmed = body.trim();
-      if (!trimmed) return;
-      setDeliverables((current) =>
-        current.map((item) =>
-          item.id === deliverableId
-            ? {
-                ...item,
-                comments: [
-                  ...item.comments,
-                  {
-                    id: `comment_${Date.now()}`,
-                    author,
-                    role,
-                    body: trimmed,
-                    createdAt: "Just now",
-                  },
-                ],
-              }
-            : item,
-        ),
-      );
-    },
-    [],
-  );
-
-  const addMediaAsset = React.useCallback(
-    (name: string, kind: SharedMediaAsset["kind"], usedInLabel: string) => {
-      const tones: SharedMediaAsset["tone"][] = ["amber", "stone", "emerald", "slate", "rose"];
-      const created: SharedMediaAsset = {
-        id: `med_${Date.now()}`,
-        name: name.trim(),
-        kind,
-        dimensions: kind === "Video" ? "1080×1920 · 0:15" : "2000×2500",
-        tone: tones[Math.floor(Math.random() * tones.length)],
-        usedIn: [usedInLabel],
-        updatedAt: "Just now",
-      };
-      setMedia((current) => [created, ...current]);
-      toast.success(`Added "${created.name}" to shared media library.`);
-    },
-    [],
-  );
-
-  const value = React.useMemo(
-    () => ({
-      campaigns,
-      deliverables,
-      gates,
-      schedules,
-      media,
-      playbooks: campaignPlaybooks,
-      activeCampaignId,
-      setActiveCampaignId,
-      setCampaignStatus,
-      updateCampaignBrief,
-      toggleCampaignSafeguard,
-      createCampaignFromPlaybook,
-      toggleGate,
-      addGate,
-      toggleScheduleActive,
-      runScheduleNow,
-      addRecurringSchedule,
-      createDeliverable,
-      updateDeliverable,
-      approvePhasePack,
-      addComment,
-      addMediaAsset,
-    }),
-    [
-      campaigns,
-      deliverables,
-      gates,
-      schedules,
-      media,
-      activeCampaignId,
-      setCampaignStatus,
-      updateCampaignBrief,
-      toggleCampaignSafeguard,
-      createCampaignFromPlaybook,
-      toggleGate,
-      addGate,
-      toggleScheduleActive,
-      runScheduleNow,
-      addRecurringSchedule,
-      createDeliverable,
-      updateDeliverable,
-      approvePhasePack,
-      addComment,
-      addMediaAsset,
-    ],
-  );
-
-  return (
-    <MarketingStoreContext.Provider value={value}>{children}</MarketingStoreContext.Provider>
-  );
+function openScope(key:string){
+ let raw:string|null=null;
+ try{
+ raw=localStorage.getItem(key);
+ const data=raw===null?seedLab():parseLab(raw);
+ if(raw===null){raw=JSON.stringify(data);localStorage.setItem(key,raw)}
+ return {data,raw,error:""};
+ }catch{
+ return {data:seedLab(),raw,error:"Marketing storage unavailable or incompatible. Saved data has not been replaced."}
+ }
 }
 
-export function useMarketingStore() {
-  const ctx = React.useContext(MarketingStoreContext);
-  if (!ctx) throw new Error("useMarketingStore must be used inside MarketingStoreProvider");
-  return ctx;
+function useLab(scopeKey:string){
+ const [snapshot,setSnapshot]=React.useState(()=>openScope(scopeKey));
+ const ref=React.useRef(snapshot);
+ const [activeCampaignId,setActiveCampaignId]=React.useState(snapshot.data.campaigns[0]?.id??"");
+ const [problem,setProblem]=React.useState(snapshot.error);
+ const [generation,setGeneration]=React.useState(0);
+ const replace=React.useCallback((reset:boolean)=>{
+ try{
+ if(reset){
+ if(localStorage.getItem(scopeKey)!==ref.current.raw)throw Error("Reload the latest workspace before resetting.");
+ const data=seedLab();
+ const raw=JSON.stringify(data);
+ localStorage.setItem(scopeKey,raw);
+ ref.current={data,raw,error:""};
+ }else ref.current=openScope(scopeKey);
+ setSnapshot(ref.current);setProblem(ref.current.error);setGeneration(n=>n+1);
+ setActiveCampaignId(ref.current.data.campaigns[0]?.id??"");
+ }catch(e){setProblem(String(e))}
+ },[scopeKey]);
+ const commit=React.useCallback((label:string,change:Change,origin:"user"|"clock"|"agent"|"simulation"="user")=>{
+ const current=ref.current;
+ try{
+ if(current.error)throw Error(current.error);
+ if(localStorage.getItem(scopeKey)!==current.raw){
+ setProblem("Another tab changed this workspace. Reload to continue.");
+ return false;
+ }
+ const d=structuredClone(current.data);
+ d.now=Date.now()+d.offset;
+ change(d);
+ if(origin==="clock"){
+ const previous=current.data.now;
+ const now=d.now; d.now=previous;
+ if(JSON.stringify(d)===current.raw)return true;
+ d.now=now;
+ }
+ if(origin==="user"||origin==="agent"){
+ if(d.actor!==current.data.actor)throw Error("Switch roles in Simulation.");
+ if(d.actor==="client"||d.actor==="reviewer"){
+ for(const key of ["campaigns","delivery","media","gates","schedules","outcomes","offline","proposals","templates"] as const){
+ if(JSON.stringify(current.data[key])!==JSON.stringify(d[key]))throw Error("Review access only.");
+ }
+ const {notes:currentNotes,...previousLibrary}=current.data.library; const {notes:nextNotes,...nextLibrary}=d.library; if(JSON.stringify(previousLibrary)!==JSON.stringify(nextLibrary))throw Error("Review access only.");
+ if(d.deliverables.length!==current.data.deliverables.length)throw Error("Review access only.");
+ for(const [i,item] of d.deliverables.entries()){
+ const before=current.data.deliverables[i];
+ const {comments,status,editorial,...rest}=item;
+ const {comments:_c,status:_s,editorial:_e,...old}=before;
+ if(JSON.stringify(rest)!==JSON.stringify(old)|| (before.status!==status && !["approved","changes_requested","needs_review"].includes(status)))throw Error("Review access only.");
+ }
+ }
+ }
+ d.revision++;
+ if(label)d.activity.unshift({actor:origin==="clock"?"Scheduler":origin==="agent"?"Assistant · "+d.actor:current.data.actor,at:d.now,label});
+ d.activity=d.activity.slice(0,500);
+ const raw=JSON.stringify(d);
+ localStorage.setItem(scopeKey,raw);
+ ref.current={raw,data:d,error:""};
+ setSnapshot(ref.current);setProblem("");return true;
+ }catch(error){
+ const message=error instanceof DOMException?"Storage unavailable or full. Changes were not saved.":error instanceof Error?error.message:"Could not save changes.";
+ if(error instanceof DOMException)setProblem(message);
+ if(origin!=="clock")toast.error(message);
+ return false;
+ }
+ },[scopeKey]);
+ React.useEffect(()=>{
+ function sync(e:StorageEvent){if(e.key===scopeKey||e.key===null)setProblem("Workspace changed in another tab. Reload to continue.")}
+ function tick(){if(!ref.current.error)commit("Processed scheduled work",processDue,"clock")}
+ window.addEventListener("storage",sync);
+ tick();
+ const timer=setInterval(tick,2000);
+ return ()=>{clearInterval(timer);window.removeEventListener("storage",sync)};
+ },[scopeKey,commit]);
+ const mutate:Write=React.useCallback((label,fn)=>commit(label,fn),[commit]);
+ const simulate:Write=React.useCallback((label,fn)=>commit(label,fn,"simulation"),[commit]);
+ const agentAction:Write=React.useCallback((label,fn)=>commit(label,fn,"agent"),[commit]);
+ const state=snapshot.data;
+ return React.useMemo(()=>{
+ function patch<T extends {id:string}>(list:T[],id:string,fields:Partial<T>){
+ const row=list.find(x=>x.id===id);if(!row)throw Error("Record no longer available.");
+ Object.assign(row,fields,{id});
+ }
+ function updateCampaign(id:string,fields:Partial<MarketingCampaign>){
+ return mutate("Updated campaign",d=>patch(d.campaigns,id,fields))
+ }
+ function updateDeliverable(id:string,fields:Partial<MarketingDeliverable>){
+ return mutate("Updated content · "+(fields.title??state.deliverables.find(x=>x.id===id)?.title??id),d=>patch(d.deliverables,id,fields))
+ }
+ return {...state,state,scopeKey,problem,generation,replace,mutate,simulate,agentAction,
+ playbooks:campaignPlaybooks,activeCampaignId,setActiveCampaignId,updateCampaign,
+ createCampaign:(campaign:MarketingCampaign)=>mutate("Created "+campaign.name,d=>{d.campaigns.unshift(campaign)}),
+ updateCampaignBrief:(id:string,fields:Partial<CampaignBrief>)=>mutate("Edited brief",d=>{const c=d.campaigns.find(c=>c.id===id);if(c)Object.assign(c.brief,fields)}),
+ toggleGate:(id:string)=>mutate("Changed checkpoint",d=>{const g=d.gates.find(g=>g.id===id);if(g)g.done=!g.done}),
+ addGate:(input:Omit<OperationalGate,"id"|"done"|"blocking">&Partial<OperationalGate>)=>mutate("Added "+input.title,d=>{d.gates.push({id:crypto.randomUUID(),done:false,blocking:true,...input})}),
+ updateGate:(id:string,fields:Partial<OperationalGate>)=>mutate("Edited task",d=>patch(d.gates,id,fields)),
+ removeGate:(id:string)=>mutate("Removed task",d=>{d.gates=d.gates.filter(g=>g.id!==id)}),
+ addRecurringSchedule:(input:Omit<RecurringScheduleItem,"id"|"active">&Partial<RecurringScheduleItem>)=>mutate("Added "+input.title,d=>{d.schedules.push({id:crypto.randomUUID(),active:true,...input})}),
+ toggleScheduleActive:(id:string)=>mutate("Changed recurrence",d=>{const r=d.schedules.find(s=>s.id===id);if(r)r.active=!r.active}),
+ updateSchedule:(id:string,fields:Partial<RecurringScheduleItem>)=>mutate("Edited schedule",d=>patch(d.schedules,id,fields)),
+ updateLibrary:(library:Library)=>mutate("Updated library",d=>{d.library=library}),
+ updateMedia:(id:string,fields:Partial<SharedMediaAsset>)=>mutate("Edited media",d=>patch(d.media,id,fields)),
+ createDeliverable:(input:NewDeliverableInput)=>{
+ const item:MarketingDeliverable={scheduledDate:"",scheduledDayLabel:"Unscheduled",scheduledTime:"",status:"draft",owner:state.actor,version:1,comments:[],...input,id:crypto.randomUUID()};
+ return mutate("Created "+item.title,d=>{d.deliverables.unshift(item)})?item:undefined
+ },updateDeliverable,
+ addComment:(id:string,author:string,role:string,body:string)=>mutate("Added feedback",d=>{d.deliverables.find(x=>x.id===id)?.comments.push({id:crypto.randomUUID(),author,role,body,createdAt:new Date(d.now).toISOString()})}),
+ };
+ },[state,scopeKey,problem,generation,replace,mutate,simulate,agentAction,activeCampaignId])
+}
+
+const Context=React.createContext<ReturnType<typeof useLab>|null>(null);
+function Scope({scopeKey,children}:{scopeKey:string;children:React.ReactNode}){
+ const value=useLab(scopeKey);
+ return <Context.Provider value={value}><React.Fragment key={value.generation}>{children}</React.Fragment></Context.Provider>
+}
+export function MarketingStoreProvider({children}:{children:React.ReactNode}){
+ const {activeOrg}=useDemoStore();
+ const {pathname}=useLocation();
+ const client=pathname.match(/^\/agency\/clients\/([^/]+)/)?.[1];
+ const scopeKey="kasitek-lab:marketing:"+(client?"agency:"+client:"growth:"+activeOrg.id);
+ return <Scope key={scopeKey} scopeKey={scopeKey}>{children}</Scope>
+}
+export function useMarketingStore(){
+ const store=React.useContext(Context);
+ if(!store)throw Error("Missing MarketingStoreProvider");
+ return store
 }

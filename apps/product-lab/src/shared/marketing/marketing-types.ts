@@ -1,6 +1,6 @@
 import type { BrandKey } from "@/shared/components/brand-icon";
 
-export type CampaignDetailStage = "Overview" | "Plan" | "Create" | "Review" | "Publish";
+export type CampaignDetailStage = "Overview" | "Plan" | "Audience" | "Content" | "Review" | "Launch" | "Results";
 
 export type ContentStage = "Overview" | "Plan" | "Create" | "Review" | "Publish" | "Library";
 
@@ -24,6 +24,7 @@ export type DeliverableStatus =
   | "paused";
 
 export type CampaignPhaseKey =
+  | `phase_${string}`
   | "warmup"
   | "preload"
   | "vip"
@@ -43,6 +44,13 @@ export type RecurringScheduleKind =
   | "audience_sync";
 
 export type RecurringScheduleItem = {
+  deliverableId?: string;
+  everyDays?: number;
+  nextAt?: number;
+  anchorAt?: number;
+  endDate?: string;
+  timezone?: string;
+  history?: { at: number; note: string }[];
   id: string;
   campaignId: string;
   title: string;
@@ -72,6 +80,8 @@ export type CampaignBrief = {
 };
 
 export type CampaignPhase = {
+  start?: string;
+  end?: string;
   id: string;
   key: CampaignPhaseKey;
   title: string;
@@ -81,6 +91,7 @@ export type CampaignPhase = {
 };
 
 export type OperationalGate = {
+  dependsOn?: string[];
   id: string;
   campaignId: string;
   phaseKey: CampaignPhaseKey;
@@ -102,6 +113,9 @@ export type ReviewComment = {
 };
 
 export type MarketingDeliverable = {
+  dependsOn?: string[];
+  fixedDate?: boolean;
+  editorial?: import("./editorial").EditorialFields;
   id: string;
   campaignId: string | null;
   phaseKey?: CampaignPhaseKey;
@@ -142,6 +156,9 @@ export type CampaignChannelMark =
   | { kind: "format"; format: ChannelFormat };
 
 export type MarketingCampaign = {
+  plan?: import("./campaign-planning").CampaignPlan;
+  cancelled?: boolean;
+  coordinated?: boolean;
   id: string;
   name: string;
   subtitle: string;
