@@ -80,9 +80,7 @@ export const growthProduct: ProductConfig = {
     },
     {
       label: "Schedule",
-      items: [
-        { name: "Calendar", href: "/growth/calendar", icon: CalendarDays },
-      ],
+      items: [{ name: "Calendar", href: "/growth/calendar", icon: CalendarDays }],
     },
     {
       label: "Marketing",
@@ -183,6 +181,9 @@ export function getSectionLabel(product: ProductConfig, pathname: string) {
     if (pathname === "/growth/upgrade") return "Upgrade";
     if (pathname === "/growth/billing") return "Billing";
     if (pathname === "/growth/calendar") return "Calendar";
+    if (pathname === "/growth/bookings" || pathname.startsWith("/growth/bookings/")) {
+      return "Bookings";
+    }
   }
   if (product.id === "growth") {
     if (pathname === "/growth/content/calendar") return "Calendar";
@@ -198,6 +199,8 @@ export function getSectionLabel(product: ProductConfig, pathname: string) {
 export function getNavItemForPathname(product: ProductConfig, pathname: string) {
   return (
     getActiveNavItem(product, pathname) ??
-    product.navGroups.flatMap((group) => group.items).find((item) => item.name === getSectionLabel(product, pathname))
+    product.navGroups
+      .flatMap((group) => group.items)
+      .find((item) => item.name === getSectionLabel(product, pathname))
   );
 }

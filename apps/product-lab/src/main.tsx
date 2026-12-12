@@ -10,6 +10,7 @@ import { Toaster } from "@kasitek-labs/ui/sonner";
 import { TooltipProvider } from "@kasitek-labs/ui/tooltip";
 
 import { App } from "@/app";
+import { CalendarStoreProvider } from "@/shared/calendar/calendar-store";
 import { MarketingStoreProvider } from "@/shared/marketing/marketing-store";
 import { DemoStoreProvider } from "@/shared/store/demo-store";
 import { ThemeProvider } from "@/shared/theme";
@@ -22,12 +23,14 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <ThemeProvider>
         <DemoStoreProvider>
           <MarketingStoreProvider>
-            <TooltipProvider>
-              <ConfirmationProvider>
-                <App />
-                <Toaster position="bottom-center" />
-              </ConfirmationProvider>
-            </TooltipProvider>
+            <CalendarStoreProvider>
+              <TooltipProvider>
+                <ConfirmationProvider>
+                  <App />
+                  <Toaster position="bottom-center" />
+                </ConfirmationProvider>
+              </TooltipProvider>
+            </CalendarStoreProvider>
           </MarketingStoreProvider>
         </DemoStoreProvider>
       </ThemeProvider>

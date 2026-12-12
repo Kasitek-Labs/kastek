@@ -12,6 +12,7 @@ import {
   PlugZap,
   SearchX,
 } from "@/shared/icons";
+import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
@@ -33,6 +34,7 @@ import {
   SelectValue,
 } from "@kasitek-labs/ui/select";
 
+import { useCalendarStore } from "@/shared/calendar/calendar-store";
 import { BrandIcon, type BrandKey } from "@/shared/components/brand-icon";
 import {
   LabDetailSheet,
@@ -83,7 +85,9 @@ function connectionIcon(connection: GrowthConnection) {
 }
 
 export function ConnectionsPage() {
+  const navigate = useNavigate();
   const { confirm } = useConfirmationDialog();
+  const { accounts } = useCalendarStore();
   const [connections, setConnections] = React.useState<GrowthConnection[]>(growthConnections);
   const [filter, setFilter] = React.useState<ConnectionFilter>("ALL");
   const [selected, setSelected] = React.useState<GrowthConnection | null>(null);
@@ -92,18 +96,54 @@ export function ConnectionsPage() {
     growthConnections.find((connection) => connection.status === "DISCONNECTED")?.id ?? "",
   );
 
-  const filtered = connections.filter(
+  const toConnectionStatus = (status: string): ConnectionStatus =>
+    status === "connected"
+      ? "CONNECTED"
+      : status === "needs_attention"
+        ? "NEEDS_ATTENTION"
+        : "DISCONNECTED";
+  const displayConnections: GrowthConnection[] = [
+    ...connections.map((connection) => {
+      if (connection.kind !== "Calendar") return connection;
+      const calendar = accounts.find((account) => account.provider === "google");
+      if (!calendar) return connection;
+      return {
+        ...connection,
+        status: toConnectionStatus(calendar.status),
+        detail: calendar.account || "Not connected",
+        meta: calendar.calendars.length
+          ? `${calendar.calendars.length} calendars · ${calendar.bookingCalendarId ? "Booking writes on" : "No booking calendar"}`
+          : "Calendar sources are managed in Calendar.",
+      };
+    }),
+    ...accounts
+      .filter((account) => account.provider !== "google")
+      .map((account) => ({
+        id: `calendar_${account.provider}`,
+        name: account.name,
+        kind: "Calendar",
+        status: toConnectionStatus(account.status),
+        detail: account.account || "Not connected",
+        meta: account.calendars.length
+          ? `${account.calendars.length} calendar${account.calendars.length === 1 ? "" : "s"} · ${account.bookingCalendarId ? "Booking writes on" : "Manage in Calendar"}`
+          : "Connect in Calendar sources.",
+        lastChecked: account.lastSyncedAt ? "Synced" : "—",
+      })),
+  ];
+  const filtered = displayConnections.filter(
     (connection) => filter === "ALL" || connection.status === filter,
   );
-  const connected = connections.filter((connection) => connection.status === "CONNECTED").length;
-  const attention = connections.filter(
+  const connected = displayConnections.filter(
+    (connection) => connection.status === "CONNECTED",
+  ).length;
+  const attention = displayConnections.filter(
     (connection) => connection.status === "NEEDS_ATTENTION",
   ).length;
-  const disconnected = connections.filter(
+  const disconnected = displayConnections.filter(
     (connection) => connection.status === "DISCONNECTED",
   ).length;
-  const disconnectedOptions = connections.filter(
-    (connection) => connection.status === "DISCONNECTED",
+  const disconnectedOptions = displayConnections.filter(
+    (connection) => connection.status === "DISCONNECTED" && connection.kind !== "Calendar",
   );
 
   function setStatus(connection: GrowthConnection, status: ConnectionStatus) {
@@ -113,9 +153,7 @@ export function ConnectionsPage() {
     );
     setSelected(updated);
     toast.success(
-      status === "CONNECTED"
-        ? `${connection.name} connected.`
-        : `${connection.name} disconnected.`,
+      status === "CONNECTED" ? `${connection.name} connected.` : `${connection.name} disconnected.`,
     );
   }
 
@@ -180,16 +218,15 @@ export function ConnectionsPage() {
         }
         summary={
           <LabStatStrip
-          items={[
-            { label: "Connected", value: connected },
-            { label: "Needs attention", value: attention },
-            { label: "Disconnected", value: disconnected },
-            { label: "Channels", value: connections.length },
-          ]}
-        />
+            items={[
+              { label: "Connected", value: connected },
+              { label: "Needs attention", value: attention },
+              { label: "Disconnected", value: disconnected },
+              { label: "Total", value: displayConnections.length },
+            ]}
+          />
         }
       >
-
         {filtered.length ? (
           <div className="lab-card-grid">
             {filtered.map((connection) => {
@@ -218,7 +255,9 @@ export function ConnectionsPage() {
                   </div>
                   <p className="mt-4 text-sm font-semibold text-foreground">{connection.name}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{connection.detail}</p>
-                  <p className="mt-3 text-[11px] leading-4 text-muted-foreground">{connection.meta}</p>
+                  <p className="mt-3 text-[11px] leading-4 text-muted-foreground">
+                    {connection.meta}
+                  </p>
                   <div className="mt-4 flex items-center justify-between border-t border-[var(--lab-line)] pt-3 text-[10px] text-muted-foreground">
                     <span>{connection.kind}</span>
                     <span>Checked {connection.lastChecked}</span>
@@ -273,7 +312,9 @@ export function ConnectionsPage() {
             </form>
           ) : (
             <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">All available channels are already connected.</p>
+              <p className="text-sm text-muted-foreground">
+                All available channels are already connected.
+              </p>
               <Button variant="outline" onClick={() => setAddOpen(false)}>
                 Close
               </Button>
@@ -292,17 +333,31 @@ export function ConnectionsPage() {
         footer={
           selected ? (
             <div className="flex flex-wrap justify-between gap-2">
-              <Button variant="outline" onClick={() => toast.info("Connection settings are next.")}>
-                Configure
-              </Button>
-              {selected.status === "CONNECTED" ? (
+              {selected.kind === "Calendar" ? (
                 <Button
-                  variant="ghost"
-                  className="text-destructive"
-                  onClick={() => void disconnect(selected)}
+                  onClick={() => {
+                    setSelected(null);
+                    navigate("/growth/calendar?calendars=1");
+                  }}
                 >
-                  Disconnect
+                  Manage calendars
                 </Button>
+              ) : selected.status === "CONNECTED" ? (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => toast.info("Connection settings are next.")}
+                  >
+                    Configure
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className="text-destructive"
+                    onClick={() => void disconnect(selected)}
+                  >
+                    Disconnect
+                  </Button>
+                </>
               ) : (
                 <Button onClick={() => setStatus(selected, "CONNECTED")}>
                   {selected.status === "NEEDS_ATTENTION" ? "Reconnect" : "Connect"}
@@ -316,10 +371,7 @@ export function ConnectionsPage() {
           <div className="space-y-5">
             {connectionBrands[selected.id] ? (
               <span className="lab-connection-brand size-12">
-                <BrandIcon
-                  brand={connectionBrands[selected.id]}
-                  className="size-7"
-                />
+                <BrandIcon brand={connectionBrands[selected.id]} className="size-7" />
               </span>
             ) : null}
             <div className="flex items-center gap-2">

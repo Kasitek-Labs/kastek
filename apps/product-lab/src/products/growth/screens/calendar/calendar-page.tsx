@@ -1,37 +1,52 @@
 import * as React from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "@/shared/icons";
-import { useNavigate } from "react-router";
+import {
+  ArrowUpRight,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Plus,
+  RefreshCw,
+} from "@/shared/icons";
+import { useNavigate, useSearchParams } from "react-router";
+import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
 
 import {
+  LabDetailSheet,
   LabPage,
   LabPageLayout,
   LabPill,
-  LabTableSurface,
   LabStatStrip,
+  LabTableSurface,
 } from "@/shared/components/lab-page";
+import { useCalendarStore } from "@/shared/calendar/calendar-store";
+import { CalendarSourcesSheet } from "@/shared/calendar/calendar-sources-sheet";
 import {
-  bookingServices,
-  growthBookings,
-  growthPosts,
-  type BookingStatus,
-  type PostStatus,
-} from "../../data/growth-data";
+  addDays,
+  addMinutesToIso,
+  dateKeyOf,
+  formatDateKey,
+  formatDayLabel,
+  formatMonthLabel,
+  formatTimeRange,
+  formatWeekLabel,
+  monthCells,
+  monthKeyOf,
+  shiftMonth,
+  timeOf,
+  weekDays,
+  weekStart,
+} from "@/shared/calendar/calendar-utils";
+import { CalendarSyncBadge, sourceMeta } from "@/shared/calendar/calendar-ui";
+import { CalendarWeekView } from "@/shared/calendar/calendar-week-view";
+import { downloadIcs } from "@/shared/calendar/ics";
+import type { CalendarEvent, CalendarEventSource } from "@/shared/calendar/types";
+import { growthPosts, type BookingStatus, type PostStatus } from "../../data/growth-data";
 
-const weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-const postStatusColor: Record<PostStatus, string> = {
-  DRAFT: "var(--ink-3)",
-  SCHEDULED: "var(--info)",
-  NEEDS_APPROVAL: "var(--warning)",
-  PUBLISHED: "var(--success)",
-};
-
-const monthFormatter = new Intl.DateTimeFormat("en-ZA", {
-  month: "long",
-  year: "numeric",
-});
+const weekDaysShort = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const sourceOrder: CalendarEventSource[] = ["google", "microsoft", "booking", "content"];
 
 const bookingStatusTone: Record<
   BookingStatus,
@@ -44,6 +59,13 @@ const bookingStatusTone: Record<
   NO_SHOW: "warning",
 };
 
+const postStatusColor: Record<PostStatus, string> = {
+  DRAFT: "var(--ink-3)",
+  SCHEDULED: "var(--success)",
+  NEEDS_APPROVAL: "var(--warning)",
+  PUBLISHED: "var(--success)",
+};
+
 function bookingStatusLabel(status: BookingStatus) {
   return status
     .replaceAll("_", " ")
@@ -51,177 +73,330 @@ function bookingStatusLabel(status: BookingStatus) {
     .replace(/^\w/, (value) => value.toUpperCase());
 }
 
-function formatBookingTime(value: string) {
-  return new Intl.DateTimeFormat("en-ZA", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
-
-type CalendarEvent = {
-  id: string;
-  type: "post" | "booking";
-  label: string;
-  color: string;
-};
-
-function buildMonthGrid(month: Date) {
-  const year = month.getFullYear();
-  const monthIndex = month.getMonth();
-  const first = new Date(year, monthIndex, 1);
-  const offset = (first.getDay() + 6) % 7;
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  const cells: Array<{ date: Date; inMonth: boolean }> = [];
-  for (let index = 0; index < offset; index += 1) {
-    cells.push({ date: new Date(year, monthIndex, index - offset + 1), inMonth: false });
-  }
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    cells.push({ date: new Date(year, monthIndex, day), inMonth: true });
-  }
-  while (cells.length % 7 !== 0) {
-    const next = cells.length - offset - daysInMonth + 1;
-    cells.push({ date: new Date(year, monthIndex + 1, next), inMonth: false });
-  }
-  return cells;
-}
+type CalendarView = "schedule" | "bookings" | "content";
 
 export function GrowthCalendarPage() {
   const navigate = useNavigate();
-  const [month, setMonth] = React.useState(() => new Date(2026, 11, 1));
-  const [view, setView] = React.useState<"bookings" | "content">("bookings");
-  const cells = React.useMemo(() => buildMonthGrid(month), [month]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const {
+    accounts,
+    bookings,
+    events,
+    postLinks,
+    addPostToCalendar,
+    retryBookingSync,
+    reconnectAccount,
+  } = useCalendarStore();
+  const [view, setView] = React.useState<CalendarView>("schedule");
+  const [anchor, setAnchor] = React.useState("2026-12-07");
+  const [sourcesOpen, setSourcesOpen] = React.useState(false);
+  const [selected, setSelected] = React.useState<CalendarEvent | null>(null);
+  const [activeSources, setActiveSources] = React.useState<Set<CalendarEventSource>>(
+    () => new Set(sourceOrder),
+  );
+
+  React.useEffect(() => {
+    if (searchParams.get("calendars") !== "1") return;
+    setSourcesOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("calendars");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  const weekStartKey = weekStart(anchor);
+  const days = weekDays(weekStartKey);
+  const monthKey = monthKeyOf(anchor);
+  const cells = React.useMemo(() => monthCells(monthKey), [monthKey]);
+
+  const connectedAccounts = accounts.filter((account) => account.status === "connected");
+  const attentionAccounts = accounts.filter((account) => account.status === "needs_attention");
+  const visibleSources = sourceOrder.filter(
+    (source) =>
+      source === "booking" ||
+      source === "content" ||
+      accounts.some((account) => account.provider === source && account.status === "connected"),
+  );
+
+  const allEvents = React.useMemo<CalendarEvent[]>(() => {
+    const external = events.filter((event) => {
+      const account = accounts.find((item) => item.id === event.accountId);
+      return account?.status === "connected";
+    });
+
+    const bookingEvents: CalendarEvent[] = bookings
+      .filter((booking) => ["SCHEDULED", "CONFIRMED"].includes(booking.status))
+      .map((booking) => ({
+        id: `booking_event_${booking.id}`,
+        source: "booking",
+        title: `${booking.customerName} · ${booking.serviceName}`,
+        start: booking.scheduledStart,
+        end: booking.scheduledEnd,
+        busy: true,
+        bookingId: booking.id,
+      }));
+
+    const contentEvents: CalendarEvent[] = growthPosts
+      .filter((post) => post.scheduledAt)
+      .map((post) => ({
+        id: `content_event_${post.id}`,
+        source: "content",
+        title: post.content,
+        start: post.scheduledAt!,
+        end: addMinutesToIso(post.scheduledAt!, 30),
+        busy: false,
+        postId: post.id,
+      }));
+
+    return [...external, ...bookingEvents, ...contentEvents];
+  }, [accounts, bookings, events]);
+
+  const visibleEvents = React.useMemo(
+    () => allEvents.filter((event) => activeSources.has(event.source)),
+    [activeSources, allEvents],
+  );
 
   const eventsByDay = React.useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
-    for (const post of growthPosts) {
-      if (!post.scheduledAt) continue;
-      const key = post.scheduledAt.slice(0, 10);
-      map.set(key, [
-        ...(map.get(key) ?? []),
-        {
-          id: post.id,
-          type: "post",
-          label: post.content,
-          color: postStatusColor[post.status],
-        },
-      ]);
-    }
-    for (const booking of growthBookings) {
-      const key = booking.scheduledStart.slice(0, 10);
-      map.set(key, [
-        ...(map.get(key) ?? []),
-        {
-          id: booking.id,
-          type: "booking",
-          label: booking.customerName,
-          color: "var(--brand)",
-        },
-      ]);
+    for (const event of visibleEvents) {
+      const key = dateKeyOf(event.start);
+      map.set(key, [...(map.get(key) ?? []), event]);
     }
     return map;
-  }, []);
+  }, [visibleEvents]);
 
-  const upcomingBookings = React.useMemo(
-    () =>
-      [...growthBookings]
-        .filter(
-          (booking) =>
-            booking.status === "SCHEDULED" || booking.status === "CONFIRMED",
-        )
-        .sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart))
-        .slice(0, 6),
-    [],
-  );
-  const activeServices = bookingServices.length;
+  const upcomingBookings = bookings
+    .filter((booking) => ["SCHEDULED", "CONFIRMED"].includes(booking.status))
+    .sort((left, right) => left.scheduledStart.localeCompare(right.scheduledStart));
+  const weekEventCount = visibleEvents.filter((event) =>
+    days.includes(dateKeyOf(event.start)),
+  ).length;
 
-  function shiftMonth(delta: number) {
-    setMonth((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1));
+  const selectedBooking = selected?.bookingId
+    ? (bookings.find((booking) => booking.id === selected.bookingId) ?? null)
+    : null;
+  const selectedPost = selected?.postId
+    ? (growthPosts.find((post) => post.id === selected.postId) ?? null)
+    : null;
+  const selectedAccount = selected?.accountId
+    ? (accounts.find((account) => account.id === selected.accountId) ?? null)
+    : null;
+  const selectedMasked = selected
+    ? selected.source !== "booking" &&
+      selected.source !== "content" &&
+      (selected.private || selectedAccount?.access === "busy")
+    : false;
+
+  function shift(delta: number) {
+    if (view === "content") {
+      setAnchor(`${shiftMonth(monthKey, delta)}-01`);
+      return;
+    }
+    setAnchor(addDays(anchor, delta * 7));
+  }
+
+  function goToday() {
+    setAnchor("2026-12-07");
+  }
+
+  function toggleSource(source: CalendarEventSource) {
+    setActiveSources((current) => {
+      const next = new Set(current);
+      if (next.has(source)) next.delete(source);
+      else next.add(source);
+      return next;
+    });
+  }
+
+  function eventCalendarLabel(event: CalendarEvent) {
+    if (!event.accountId || !event.calendarId) return "Growth";
+    const account = accounts.find((item) => item.id === event.accountId);
+    const calendar = account?.calendars.find((item) => item.id === event.calendarId);
+    return [account?.name, calendar?.name].filter(Boolean).join(" · ");
+  }
+
+  function exportContentCalendar() {
+    const items = growthPosts
+      .filter((post) => post.scheduledAt)
+      .map((post) => ({
+        id: `content_${post.id}`,
+        title: post.content.slice(0, 80),
+        description: `Content · ${post.status.toLowerCase().replaceAll("_", " ")}`,
+        start: post.scheduledAt!,
+        end: addMinutesToIso(post.scheduledAt!, 30),
+      }));
+    downloadIcs(items, "growth-content-calendar.ics");
+    toast.success("Content calendar exported.");
   }
 
   return (
     <LabPageLayout>
       <LabPage
         title="Calendar"
-        description="Bookings and content in one calendar."
+        description="Bookings, content and connected calendars."
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => navigate("/growth/bookings?new=1")}>
+            <Button variant="outline" onClick={() => setSourcesOpen(true)}>
               <CalendarDays className="size-4" />
+              Calendars
+            </Button>
+            <Button onClick={() => navigate("/growth/bookings?new=1")}>
+              <Plus className="size-4" />
               New booking
             </Button>
-            {view === "content" ? (
-              <Button onClick={() => navigate("/growth/content?new=1")}>
-                <Plus className="size-4" />
-                New post
-              </Button>
-            ) : null}
           </div>
         }
         toolbar={
           <div className="lab-toolbar">
-            <div className="lab-tabs" role="tablist" aria-label="Schedule view" style={{ borderBottom: 0, padding: 0 }}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "bookings"}
-                className={`lab-tab${view === "bookings" ? " is-active" : ""}`}
-                onClick={() => setView("bookings")}
-              >
-                Bookings
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "content"}
-                className={`lab-tab${view === "content" ? " is-active" : ""}`}
-                onClick={() => setView("content")}
-              >
-                Content
-              </button>
+            <div
+              className="lab-tabs"
+              role="tablist"
+              aria-label="Calendar view"
+              style={{ borderBottom: 0, padding: 0 }}
+            >
+              {(
+                [
+                  ["schedule", "Schedule"],
+                  ["bookings", "Bookings"],
+                  ["content", "Content"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === value}
+                  className={`lab-tab${view === value ? " is-active" : ""}`}
+                  onClick={() => setView(value)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
+
+            {view !== "bookings" ? (
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label={view === "content" ? "Previous month" : "Previous week"}
+                  onClick={() => shift(-1)}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label={view === "content" ? "Next month" : "Next week"}
+                  onClick={() => shift(1)}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+                <Button variant="outline" size="sm" onClick={goToday}>
+                  Today
+                </Button>
+              </div>
+            ) : null}
+
+            <h2 className="text-sm font-semibold">
+              {view === "content" ? formatMonthLabel(monthKey) : formatWeekLabel(weekStartKey)}
+            </h2>
+
             {view === "content" ? (
-            <>
-            <div className="flex items-center gap-1">
-              <Button variant="outline" size="icon" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
-                <ChevronLeft className="size-4" />
+              <Button variant="ghost" size="sm" className="ml-auto" onClick={exportContentCalendar}>
+                <Download className="size-3.5" />
+                Export .ics
               </Button>
-              <Button variant="outline" size="icon" aria-label="Next month" onClick={() => shiftMonth(1)}>
-                <ChevronRight className="size-4" />
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setMonth(new Date(2026, 11, 1))}>
-                Today
-              </Button>
-            </div>
-            <h2 className="text-sm font-semibold">{monthFormatter.format(month)}</h2>
-            <div className="ml-auto flex items-center gap-3 text-[10px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-[var(--brand)]" />
-                Booking
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-[var(--info)]" />
-                Post
-              </span>
-            </div>
-            </>
+            ) : null}
+
+            {view === "schedule" ? (
+              <div className="lab-source-filters">
+                <button
+                  type="button"
+                  className="lab-source-chip"
+                  data-active={visibleSources.every((source) => activeSources.has(source))}
+                  onClick={() => setActiveSources(new Set(sourceOrder))}
+                >
+                  All
+                </button>
+                {visibleSources.map((source) => {
+                  const meta = sourceMeta[source];
+                  const count = allEvents.filter((event) => event.source === source).length;
+                  return (
+                    <button
+                      key={source}
+                      type="button"
+                      className="lab-source-chip"
+                      data-active={activeSources.has(source)}
+                      onClick={() => toggleSource(source)}
+                      aria-pressed={activeSources.has(source)}
+                      style={{ "--source-color": meta.color } as React.CSSProperties}
+                    >
+                      <span className="lab-source-dot" />
+                      {meta.label}
+                      <span className="lab-source-count">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
             ) : null}
           </div>
         }
         summary={
-          view === "bookings" ? (
-            <LabStatStrip
-              items={[
-                { label: "Upcoming", value: upcomingBookings.length, hint: "Scheduled or confirmed" },
-                { label: "Confirmed", value: growthBookings.filter((b) => b.status === "CONFIRMED").length, hint: "Client confirmed" },
-                { label: "Services", value: activeServices, hint: "Available to book" },
-              ]}
-            />
-          ) : null
+          <LabStatStrip
+            items={[
+              {
+                label: "Upcoming",
+                value: upcomingBookings.length,
+                hint: "Scheduled or confirmed",
+              },
+              {
+                label: "Connected",
+                value: connectedAccounts.length,
+                hint: "Calendars checked",
+              },
+              {
+                label: "Needs attention",
+                value: attentionAccounts.length,
+                hint: "Reconnect to resume sync",
+              },
+              { label: "This week", value: weekEventCount, hint: "Visible events" },
+            ]}
+          />
         }
       >
+        {attentionAccounts.length ? (
+          <div className="lab-section flex flex-wrap items-center gap-3 px-[var(--lab-section-x)] py-3">
+            <span className="lab-status-dot" data-tone="warning">
+              {attentionAccounts.map((account) => account.name).join(", ")} needs reconnecting.
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Availability may be stale until the account reconnects.
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-auto"
+              onClick={() => {
+                attentionAccounts.forEach((account) => reconnectAccount(account.id));
+                toast.success("Calendar reconnected.");
+              }}
+            >
+              <RefreshCw className="size-3.5" />
+              Reconnect
+            </Button>
+          </div>
+        ) : null}
+
+        {view === "schedule" ? (
+          <section className="lab-section overflow-hidden" aria-label="Week schedule">
+            <CalendarWeekView
+              days={days}
+              events={visibleEvents}
+              onSelect={(event) => setSelected(event)}
+            />
+          </section>
+        ) : null}
+
         {view === "bookings" ? (
           <LabTableSurface
             footer={
@@ -241,20 +416,29 @@ export function GrowthCalendarPage() {
                     <th>Service</th>
                     <th>When</th>
                     <th>Status</th>
+                    <th>Calendar</th>
                   </tr>
                 </thead>
                 <tbody>
                   {upcomingBookings.map((booking) => (
-                    <tr key={booking.id}>
+                    <tr
+                      key={booking.id}
+                      className="is-clickable"
+                      onClick={() => navigate(`/growth/bookings?booking=${booking.id}`)}
+                    >
                       <td>{booking.customerName}</td>
                       <td>{booking.serviceName}</td>
-                      <td className="tabular-nums">
-                        {formatBookingTime(booking.scheduledStart)}
+                      <td className="whitespace-nowrap tabular-nums">
+                        {formatDayLabel(dateKeyOf(booking.scheduledStart))} ·{" "}
+                        {timeOf(booking.scheduledStart)}
                       </td>
                       <td>
                         <LabPill tone={bookingStatusTone[booking.status]}>
                           {bookingStatusLabel(booking.status)}
                         </LabPill>
+                      </td>
+                      <td>
+                        <CalendarSyncBadge booking={booking} />
                       </td>
                     </tr>
                   ))}
@@ -262,61 +446,259 @@ export function GrowthCalendarPage() {
               </table>
             </div>
           </LabTableSurface>
-        ) : (
-          <div className="lab-section lab-calendar-scroll">
+        ) : null}
+
+        {view === "content" ? (
+          <section className="lab-section lab-calendar-scroll" aria-label="Content calendar">
             <div className="lab-calendar-grid">
-              {weekDays.map((day) => (
+              {weekDaysShort.map((day) => (
                 <div key={day} className="lab-calendar-weekday">
                   {day}
                 </div>
               ))}
-              {cells.map(({ date, inMonth }) => {
-                const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-                const events = eventsByDay.get(key) ?? [];
-                const isToday = key === "2026-12-07";
+              {cells.map(({ dateKey, inMonth }) => {
+                const posts = growthPosts.filter(
+                  (post) => post.scheduledAt && dateKeyOf(post.scheduledAt) === dateKey,
+                );
+                const isToday = dateKey === "2026-12-07";
                 return (
                   <div
-                    key={key}
+                    key={dateKey}
                     className={`lab-calendar-day${inMonth ? "" : " is-outside"}${isToday ? " is-today" : ""}`}
                   >
-                    <span className="lab-calendar-date">{date.getDate()}</span>
+                    <span className="lab-calendar-date">{Number(dateKey.slice(8))}</span>
                     <div className="space-y-1">
-                      {events.slice(0, 3).map((event) => (
+                      {posts.map((post) => (
                         <button
-                          key={`${event.type}-${event.id}`}
+                          key={post.id}
                           type="button"
                           className="lab-calendar-chip"
-                          onClick={() =>
-                            navigate(
-                              event.type === "post"
-                                ? `/growth/content?edit=${event.id}`
-                                : "/growth/bookings",
-                            )
-                          }
+                          onClick={() => {
+                            setSelected({
+                              id: `content_event_${post.id}`,
+                              source: "content",
+                              title: post.content,
+                              start: post.scheduledAt!,
+                              end: addMinutesToIso(post.scheduledAt!, 30),
+                              busy: false,
+                              postId: post.id,
+                            });
+                          }}
                         >
                           <span
                             className="size-1.5 shrink-0 rounded-full"
-                            style={{ background: event.color }}
+                            style={{ background: postStatusColor[post.status] }}
                           />
-                          <span className="truncate">
-                            {event.type === "booking" ? "Booking · " : ""}
-                            {event.label}
-                          </span>
+                          <span className="truncate">{post.content}</span>
                         </button>
                       ))}
-                      {events.length > 3 ? (
-                        <span className="pl-1 text-[10px] text-muted-foreground">
-                          +{events.length - 3} more
-                        </span>
-                      ) : null}
                     </div>
+                    {!posts.length ? <span className="lab-calendar-empty-mark">—</span> : null}
                   </div>
                 );
               })}
             </div>
-          </div>
-        )}
+          </section>
+        ) : null}
       </LabPage>
+
+      <CalendarSourcesSheet open={sourcesOpen} onOpenChange={setSourcesOpen} />
+
+      <LabDetailSheet
+        open={Boolean(selected)}
+        onOpenChange={(open) => {
+          if (!open) setSelected(null);
+        }}
+        title={
+          selected?.source === "content"
+            ? "Content"
+            : selected?.source === "booking"
+              ? selected.title.split(" · ")[0]
+              : selectedMasked
+                ? "Busy"
+                : (selected?.title ?? "Event")
+        }
+        description={
+          selected
+            ? selected.source === "content"
+              ? "Scheduled content"
+              : selected.source === "booking"
+                ? selected.title.split(" · ")[1]
+                : eventCalendarLabel(selected)
+            : undefined
+        }
+        footer={
+          selected ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {selected.source === "content" && selectedPost ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSelected(null);
+                    navigate(`/growth/content?edit=${selectedPost.id}`);
+                  }}
+                >
+                  Open content
+                </Button>
+              ) : selected.source === "booking" && selectedBooking ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSelected(null);
+                    navigate(`/growth/bookings?booking=${selectedBooking.id}`);
+                  }}
+                >
+                  Open booking
+                </Button>
+              ) : selected.htmlLink && !selectedMasked ? (
+                <Button variant="outline" asChild>
+                  <a href={selected.htmlLink} target="_blank" rel="noreferrer">
+                    <ArrowUpRight className="size-4" />
+                    Open in calendar
+                  </a>
+                </Button>
+              ) : (
+                <span />
+              )}
+
+              {selected.source === "content" && selectedPost ? (
+                postLinks[selectedPost.id] ? (
+                  <LabPill tone="success">Added to Google Calendar</LabPill>
+                ) : (
+                  <Button
+                    onClick={() => {
+                      const link = addPostToCalendar({
+                        id: selectedPost.id,
+                        title: selectedPost.content.slice(0, 80),
+                        start: selectedPost.scheduledAt!,
+                        end: addMinutesToIso(selectedPost.scheduledAt!, 30),
+                        description: `Content · ${selectedPost.channels.join(", ")}`,
+                      });
+                      if (link) {
+                        toast.success(`Added to ${link.calendarLabel}.`);
+                      } else {
+                        toast.error("Connect Google Calendar first.");
+                      }
+                    }}
+                  >
+                    <Plus className="size-4" />
+                    Add to my calendar
+                  </Button>
+                )
+              ) : null}
+            </div>
+          ) : null
+        }
+      >
+        {selected ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <LabPill tone={selected.source === "content" ? "success" : "info"}>
+                {sourceMeta[selected.source].label}
+              </LabPill>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {formatDateKey(dateKeyOf(selected.start), {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                })}{" "}
+                · {formatTimeRange(selected.start, selected.end)}
+              </span>
+            </div>
+
+            {selectedMasked ? (
+              <div className="lab-detail-note">
+                This calendar shares free/busy only. Event details are hidden.
+              </div>
+            ) : null}
+
+            {selected.source === "booking" && selectedBooking ? (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <p className="lab-calendar-source-label">Service</p>
+                    <p className="mt-1 text-sm">{selectedBooking.serviceName}</p>
+                  </div>
+                  <div>
+                    <p className="lab-calendar-source-label">Phone</p>
+                    <p className="mt-1 text-sm">{selectedBooking.phone}</p>
+                  </div>
+                </div>
+                <div>
+                  <p className="lab-calendar-source-label">Calendar</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <CalendarSyncBadge booking={selectedBooking} />
+                    {selectedBooking.sync.state === "external_missing" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          retryBookingSync(selectedBooking.id);
+                          toast.success("Event re-created.");
+                        }}
+                      >
+                        <RefreshCw className="size-3.5" />
+                        Re-create event
+                      </Button>
+                    ) : null}
+                  </div>
+                  {selectedBooking.sync.error ? (
+                    <p className="mt-2 text-xs text-[var(--warning)]">
+                      {selectedBooking.sync.error}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <p className="lab-calendar-source-label">Notes</p>
+                  <p className="mt-1.5 text-sm leading-5 text-muted-foreground">
+                    {selectedBooking.notes || "No notes yet."}
+                  </p>
+                </div>
+              </>
+            ) : selected.source === "content" && selectedPost ? (
+              <>
+                <p className="text-sm leading-6">{selectedPost.content}</p>
+                <div className="flex flex-wrap gap-2">
+                  {selectedPost.channels.map((channel) => (
+                    <LabPill key={channel}>{channel}</LabPill>
+                  ))}
+                  <LabPill tone="info">{selectedPost.status.replaceAll("_", " ")}</LabPill>
+                </div>
+                {postLinks[selectedPost.id] ? (
+                  <div className="lab-detail-note">
+                    Added to {postLinks[selectedPost.id].calendarLabel}. This is a one-way content
+                    event; edits stay in Growth.
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <p className="lab-calendar-source-label">Calendar</p>
+                    <p className="mt-1 text-sm">{eventCalendarLabel(selected)}</p>
+                  </div>
+                  <div>
+                    <p className="lab-calendar-source-label">Access</p>
+                    <p className="mt-1 text-sm">
+                      {selectedMasked ? "Free/busy only" : "Event details"}
+                    </p>
+                  </div>
+                </div>
+                {selectedAccount ? (
+                  <div className="lab-detail-note">
+                    {selectedAccount.name} ·{" "}
+                    {selectedAccount.status === "connected" ? "Synced" : "Needs attention"}
+                    {selectedAccount.status === "connected"
+                      ? " · changes stay in the source calendar."
+                      : " · reconnect to resume availability checks."}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
+      </LabDetailSheet>
     </LabPageLayout>
   );
 }

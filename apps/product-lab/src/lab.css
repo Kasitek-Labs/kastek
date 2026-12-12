@@ -2890,8 +2890,8 @@
 .lab-calendar-weekday {
   border-bottom: 1px solid var(--lab-line);
   padding: 9px 10px;
-  color: var(--ink-3);
-  font-size: 10px;
+  color: var(--ink-2);
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -4359,4 +4359,502 @@ a.lab-stat-card:hover {
 }
 .lab-work-card .lab-glass-btn {
   color: var(--brand);
+}
+
+/* Calendar connections and unified week schedule */
+.lab-source-filters {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--lab-line);
+  padding-top: 10px;
+}
+
+.lab-source-chip {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--lab-line);
+  border-radius: 999px;
+  background: var(--lab-control-bg);
+  padding: 3px 9px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 18px;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.lab-source-chip:hover {
+  color: var(--ink-1);
+}
+
+.lab-source-chip[data-active="true"] {
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--lab-line));
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.lab-source-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 999px;
+  background: var(--source-color, var(--brand));
+}
+
+.lab-source-count {
+  color: var(--ink-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-source-chip[data-active="true"] .lab-source-count {
+  color: var(--brand);
+  opacity: 0.7;
+}
+
+.lab-week-scroll {
+  overflow-x: auto;
+}
+
+.lab-week {
+  min-width: 940px;
+}
+
+.lab-week-head,
+.lab-week-body {
+  display: grid;
+  grid-template-columns: 54px repeat(7, minmax(0, 1fr));
+}
+
+.lab-week-head {
+  border-bottom: 1px solid var(--lab-line);
+  background: color-mix(in srgb, var(--surface-2) 28%, transparent);
+}
+
+.lab-week-gutter {
+  border-right: 1px solid var(--lab-line);
+}
+
+.lab-week-day {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-right: 1px solid var(--lab-line);
+  padding: 8px 10px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lab-week-day:last-child {
+  border-right: 0;
+}
+
+.lab-week-day strong {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.lab-week-day.is-today strong {
+  background: var(--brand);
+  color: var(--primary-foreground);
+}
+
+.lab-week-body {
+  position: relative;
+  height: 560px;
+}
+
+.lab-week-times {
+  position: relative;
+  border-right: 1px solid var(--lab-line);
+}
+
+.lab-week-time {
+  position: absolute;
+  right: 7px;
+  border-radius: 3px;
+  background: var(--lab-section-bg);
+  padding: 0 3px;
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lab-week-column {
+  position: relative;
+  border-right: 1px solid var(--lab-line);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 55px,
+    var(--lab-line) 55px,
+    var(--lab-line) 56px
+  );
+}
+
+.lab-week-column:last-child {
+  border-right: 0;
+}
+
+.lab-week-event {
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  z-index: 1;
+  display: flex;
+  min-height: 24px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--source-color) 34%, var(--lab-line));
+  border-left: 3px solid var(--source-color);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--source-color) 14%, var(--lab-section-bg));
+  padding: 3px 6px;
+  color: var(--ink-1);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.lab-week-event:hover {
+  background: color-mix(in srgb, var(--source-color) 22%, var(--lab-section-bg));
+}
+
+.lab-week-event.is-busy {
+  border-color: var(--lab-line);
+  border-left-color: var(--ink-3);
+  background: color-mix(in srgb, var(--ink-3) 9%, var(--lab-section-bg));
+  color: var(--ink-2);
+}
+
+.lab-week-event-title {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 3px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.lab-week-event-title > span:last-child {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.lab-week-event-time {
+  color: var(--ink-2);
+  font-size: 9px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-week-agenda {
+  display: none;
+}
+
+.lab-agenda-day {
+  border-bottom: 1px solid var(--lab-line);
+  padding: 12px var(--lab-section-x);
+}
+
+.lab-agenda-day:last-child {
+  border-bottom: 0;
+}
+
+.lab-agenda-day > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lab-agenda-day > header strong {
+  color: var(--ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.lab-agenda-events {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.lab-agenda-event {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--lab-line);
+  border-left: 3px solid var(--source-color, var(--brand));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--source-color, var(--brand)) 8%, transparent);
+  padding: 7px 8px;
+  text-align: left;
+}
+
+.lab-agenda-time {
+  display: inline-flex;
+  flex: 0 0 44px;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-agenda-title {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  color: var(--ink-1);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lab-agenda-source {
+  display: block;
+  margin-top: 1px;
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.lab-agenda-empty {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.lab-calendar-empty-mark {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: 10px;
+  opacity: 0.5;
+}
+
+.lab-slot-grid {
+  display: grid;
+  max-height: 188px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.lab-slot {
+  min-height: 32px;
+  border: 1px solid var(--lab-line);
+  border-radius: 6px;
+  background: var(--lab-control-bg);
+  padding: 4px 2px;
+  color: var(--ink-1);
+  font-size: 11px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.lab-slot:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--brand) 40%, var(--lab-line));
+  color: var(--brand);
+}
+
+.lab-slot[data-active="true"] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--primary-foreground);
+}
+
+.lab-slot[data-busy="true"] {
+  cursor: not-allowed;
+  border-style: dashed;
+  background: transparent;
+  color: var(--ink-3);
+  opacity: 0.6;
+}
+
+.lab-provider-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--provider-color) 30%, var(--lab-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--provider-color) 12%, transparent);
+  color: var(--provider-color);
+}
+
+.lab-provider-mark.is-large {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  border-radius: 11px;
+}
+
+.lab-calendar-source {
+  border: 1px solid var(--lab-line);
+  border-radius: 12px;
+  background: var(--lab-control-bg);
+  padding: 14px;
+}
+
+.lab-calendar-source-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lab-calendar-source-label {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 15px;
+  text-transform: uppercase;
+}
+
+.lab-calendar-toggle {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--lab-line);
+  border-radius: 999px;
+  background: transparent;
+  padding: 3px 9px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.lab-calendar-toggle[data-checked="true"] {
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--lab-line));
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.lab-calendar-color {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 999px;
+}
+
+.lab-calendar-source-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  border-top: 1px solid var(--lab-line);
+  padding-top: 8px;
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.lab-calendar-input {
+  width: 100%;
+  height: 34px;
+  border: 1px solid var(--lab-line);
+  border-radius: 6px;
+  background: var(--lab-control-bg);
+  padding: 0 9px;
+  color: var(--ink-1);
+  font-size: 12px;
+}
+
+.lab-calendar-sync {
+  border: 1px solid var(--lab-line);
+  border-radius: 12px;
+  background: var(--lab-control-bg);
+  padding: 14px;
+}
+
+.lab-calendar-sync-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lab-calendar-sync-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+@media (max-width: 899px) {
+  .lab-week-scroll {
+    display: none;
+  }
+
+  .lab-week-agenda {
+    display: block;
+  }
+
+  .lab-slot-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 479px) {
+  .lab-slot-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

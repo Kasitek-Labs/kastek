@@ -32,7 +32,11 @@ import {
 type InterfaceIconProps = Omit<HugeiconsIconProps, "icon">;
 
 function roundedIcon(icon: IconSvgElement, defaultStrokeWidth = 2) {
-  return function RoundedIcon({ size = 20, strokeWidth = defaultStrokeWidth, ...props }: InterfaceIconProps) {
+  return function RoundedIcon({
+    size = 20,
+    strokeWidth = defaultStrokeWidth,
+    ...props
+  }: InterfaceIconProps) {
     return (
       <HugeiconsIcon
         icon={icon}
@@ -75,7 +79,6 @@ export const KnowledgeIcon = roundedIcon(BookOpen01Icon);
 export const PlugIcon = roundedIcon(Plug01Icon);
 export const SchedulesIcon = roundedIcon(CalendarClockIcon);
 export const SettingsNavIcon = roundedIcon(Settings01Icon);
-
 
 // Screen icons — lucide-compatible names, rendered through the shared Hugeicons set.
 import {
@@ -176,6 +179,7 @@ import {
   Info as InfoGlyph,
   XCircle as XCircleGlyph,
   Menu as MenuGlyph,
+  SquareLock02Icon as LockGlyph,
   CheckmarkCircle02Icon as CheckCircle2Glyph,
   Grid3X3Icon as Grid3X3Glyph,
   BanIcon as BanGlyph,
@@ -286,6 +290,7 @@ export const Bell = roundedIcon(BellGlyph);
 export const Info = roundedIcon(InfoGlyph);
 export const XCircle = roundedIcon(XCircleGlyph);
 export const Menu = roundedIcon(MenuGlyph);
+export const Lock = roundedIcon(LockGlyph);
 export const CheckCircle2 = roundedIcon(CheckCircle2Glyph);
 export const Grid3X3 = roundedIcon(Grid3X3Glyph, 1.85);
 export const Ban = roundedIcon(BanGlyph);
@@ -303,9 +308,7 @@ export function AppSwitcherGridIcon({ className }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className={className}>
       {[2.5, 8, 13.5].map((cy) =>
-        [2.5, 8, 13.5].map((cx) => (
-          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="1.6" />
-        )),
+        [2.5, 8, 13.5].map((cx) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="1.6" />),
       )}
     </svg>
   );

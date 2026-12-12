@@ -2,14 +2,17 @@ import * as React from "react";
 import {
   Bot,
   Building2,
+  CalendarDays,
   EyeOff,
   FlaskConical,
   Grid3X3,
   Inbox,
   LayoutDashboard,
   Moon,
+  RefreshCw,
   RotateCcw,
   Sun,
+  Trash2,
 } from "@/shared/icons";
 import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -23,6 +26,7 @@ import {
   SheetTitle,
 } from "@kasitek-labs/ui/sheet";
 
+import { useCalendarStore } from "@/shared/calendar/calendar-store";
 import { SectionAppearance } from "@/shared/components/section-appearance";
 import { AccentPicker } from "@/shared/components/accent-picker";
 import { growthProduct, labProducts } from "@/shared/products";
@@ -39,6 +43,15 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
       (product) => pathname === product.basePath || pathname.startsWith(`${product.basePath}/`),
     ) ?? growthProduct;
   const { reset } = useDemoStore();
+  const {
+    failNextSync,
+    simulateExternalMove,
+    simulateExternalDelete,
+    simulateAccountIssue,
+    reconnectAccount,
+    toggleNextSyncFailure,
+    reset: resetCalendar,
+  } = useCalendarStore();
   const { theme, setTheme } = useTheme();
   const [open, setOpen] = React.useState(false);
   const [hidden, setHidden] = React.useState(() => {
@@ -152,6 +165,88 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
               <SectionAppearance group="glass" />
               <SectionAppearance group="layout" />
             </details>
+
+            <div className="lab-lab-row flex-wrap">
+              <div>
+                <p className="lab-lab-label">Calendar sync</p>
+                <p className="lab-lab-hint">Simulate provider changes and failures.</p>
+              </div>
+              <Button
+                size="sm"
+                variant={failNextSync ? "default" : "outline"}
+                onClick={() => {
+                  const next = toggleNextSyncFailure();
+                  toast.info(next ? "Next booking write will fail." : "Calendar writes restored.");
+                }}
+              >
+                <RefreshCw className="size-3.5" />
+                {failNextSync ? "Fail next sync: on" : "Fail next sync"}
+              </Button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-start"
+                onClick={() => {
+                  const name = simulateExternalMove();
+                  toast.info(
+                    name ? `${name}'s event moved in Google Calendar.` : "No synced booking.",
+                  );
+                }}
+              >
+                <CalendarDays className="size-3.5" />
+                Move event
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-start"
+                onClick={() => {
+                  const name = simulateExternalDelete();
+                  toast.info(name ? `${name}'s event deleted externally.` : "No synced booking.");
+                }}
+              >
+                <Trash2 className="size-3.5" />
+                Delete event
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-start"
+                onClick={() => {
+                  simulateAccountIssue("microsoft");
+                  toast.warning("Microsoft 365 token expired.");
+                }}
+              >
+                <RefreshCw className="size-3.5" />
+                Expire Outlook
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-start"
+                onClick={() => {
+                  reconnectAccount("cal_microsoft");
+                  toast.success("Microsoft 365 reconnected.");
+                }}
+              >
+                <RefreshCw className="size-3.5" />
+                Reconnect
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="col-span-2 justify-start"
+                onClick={() => {
+                  resetCalendar();
+                  toast.success("Calendar demo reset.");
+                }}
+              >
+                <RotateCcw className="size-3.5" />
+                Reset calendar demo
+              </Button>
+            </div>
 
             <div className="lab-lab-row flex-wrap">
               <div>
