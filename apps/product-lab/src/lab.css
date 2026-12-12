@@ -672,22 +672,11 @@
 }
 
 .lab-page-surface {
-  flex: 1 1 auto;
   padding: var(--lab-page-inset);
   border: 1px solid var(--lab-border-soft);
   border-radius: calc(var(--lab-section-radius) + 6px);
   background: var(--lab-page-bg);
   box-shadow: var(--lab-shadow-page);
-}
-
-.lab-route-enter > .lab-page-surface,
-.lab-route-enter > .lab-section-stack,
-.lab-route-enter > .lab-inbox-page {
-  flex: 1 1 auto;
-}
-
-.lab-section-stack > .lab-page-surface {
-  flex: 1 1 auto;
 }
 
 .lab-section-grid,
