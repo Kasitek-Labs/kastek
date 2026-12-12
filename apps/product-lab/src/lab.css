@@ -4875,12 +4875,8 @@ a.lab-stat-card:hover {
 }
 
 /* Compact connection directory */
-.lab-connection-directory {
+.lab-connection-group {
   padding: 6px 8px 10px;
-}
-
-.lab-connection-group + .lab-connection-group {
-  margin-top: 14px;
 }
 
 .lab-connection-group-head {

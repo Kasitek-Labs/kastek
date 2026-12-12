@@ -229,9 +229,9 @@ export function ConnectionsPage() {
         }
       >
         {filtered.length ? (
-          <div className="lab-section lab-connection-directory">
+          <>
             {groups.map((group) => (
-              <section className="lab-connection-group" key={group.label}>
+              <section className="lab-section lab-connection-group" key={group.label}>
                 <header className="lab-connection-group-head">
                   <h2>{group.label}</h2>
                   <span>{group.items.length}</span>
@@ -291,7 +291,7 @@ export function ConnectionsPage() {
                 </div>
               </section>
             ))}
-          </div>
+          </>
         ) : (
           <LabEmptyState
             icon={SearchX}
