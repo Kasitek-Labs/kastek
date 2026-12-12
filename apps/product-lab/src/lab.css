@@ -13,7 +13,7 @@
   --lab-glass-blur: calc(var(--lab-glass-strength) * 0.5px);
   --lab-glass-saturate: calc(1 + var(--lab-glass-strength) * 0.002);
   --lab-glass-alpha: calc(1 - var(--lab-glass-strength) * 0.0038);
-  --lab-page-bg: rgb(244 246 249 / calc(1 - var(--lab-glass-strength) * 0.0008));
+  --lab-page-bg: rgb(244 246 249 / calc(1 - var(--lab-glass-strength) * 0.0032));
   --lab-section-bg: rgb(255 255 255 / calc(1 - var(--lab-glass-strength) * 0.005));
   --lab-section-border: rgb(255 255 255 / 0.78);
   --lab-section-shadow:
@@ -45,7 +45,7 @@
   --muted-foreground: var(--ink-2);
 
   --lab-glass-rgb: 30 34 40;
-  --lab-page-bg: rgb(30 34 40 / calc(1 - var(--lab-glass-strength) * 0.0008));
+  --lab-page-bg: rgb(30 34 40 / calc(1 - var(--lab-glass-strength) * 0.006));
   --lab-section-bg: rgb(39 43 49 / calc(1 - var(--lab-glass-strength) * 0.003));
   --lab-section-border: rgb(255 255 255 / 0.13);
   --lab-section-shadow:
@@ -88,7 +88,7 @@
 }
 
 .dark .lab-tint {
-  background: rgb(5 8 12 / 0.42);
+  background: rgb(5 8 12 / 0.36);
 }
 
 .lab-shell {
@@ -650,8 +650,8 @@
   }
 }
 
-/* Frost only the floating chrome. Content surfaces use the same translucent
-   fill without paying for a separate blur layer on every card and table. */
+/* Frost the page frame and floating chrome once. Section cards share the
+   translucent finish without a separate blur layer on every card and table. */
 .lab-sidebar,
 .lab-topbar {
   border: 1px solid var(--lab-border-soft);
@@ -676,6 +676,8 @@
   border: 1px solid var(--lab-border-soft);
   border-radius: calc(var(--lab-section-radius) + 6px);
   background: var(--lab-page-bg);
+  -webkit-backdrop-filter: blur(var(--lab-glass-blur)) saturate(var(--lab-glass-saturate));
+  backdrop-filter: blur(var(--lab-glass-blur)) saturate(var(--lab-glass-saturate));
   box-shadow: var(--lab-shadow-page);
 }
 
