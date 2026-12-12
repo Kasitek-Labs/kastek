@@ -4175,21 +4175,6 @@ a.lab-stat-card:hover {
   }
 }
 
-@media (max-width: 767px) {
-  .lab-settings-tabs {
-    display: grid;
-    width: 100%;
-    height: auto;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px;
-  }
-
-  .lab-settings-tabs [data-slot="tabs-trigger"] {
-    min-height: 32px;
-    flex: none;
-  }
-}
-
 :root[data-reduce-motion] *,
 :root[data-reduce-motion] *::before,
 :root[data-reduce-motion] *::after {

@@ -1,50 +1,61 @@
+import type { CSSProperties } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { appearanceOptions, useTheme } from "@/shared/theme";
+import "./section-appearance.css";
 
 const groups = {
-  layout: ["gap", "radius"],
-  glass: ["glass", "transparency", "blur", "overlay", "opacity"],
+  glass: [
+    { title: "Glass", settings: ["glass", "transparency"] },
+    { title: "Wallpaper", settings: ["blur", "overlay", "opacity"] },
+  ],
+  layout: [{ title: "Layout", settings: ["gap", "radius"] }],
 } as const;
 
 export function SectionAppearance({ group }: { group: keyof typeof groups }) {
   const { appearance, setAppearance } = useTheme();
-  const settings = groups[group];
 
-  return (
-    <div className="mt-4 space-y-4 border-t pt-4">
+  return groups[group].map(({ title, settings }) => (
+    <section className="lab-appearance-group" key={title} aria-label={title}>
+      <div className="mb-1 flex items-center justify-between">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="px-2 text-xs text-muted-foreground"
+          aria-label={`Reset ${title.toLowerCase()}`}
+          disabled={settings.every((key) => appearance[key] === appearanceOptions[key].initial)}
+          onClick={() =>
+            settings.forEach((key) => setAppearance(key, appearanceOptions[key].initial))
+          }
+        >
+          Reset
+        </Button>
+      </div>
       {settings.map((key) => {
         const { label, min, max, unit } = appearanceOptions[key];
+        const value = appearance[key];
+        const progress = ((value - min) / (max - min)) * 100;
         return (
-          <label className="block" key={key}>
-            <span className="flex items-center justify-between gap-3">
-              <span className="text-sm font-medium">{label}</span>
-              <span className="text-xs tabular-nums text-muted-foreground" aria-hidden>
-                {appearance[key]}
-                {unit}
-              </span>
+          <label className="lab-appearance-row" key={key}>
+            <span>{label}</span>
+            <span className="lab-appearance-value" aria-hidden>
+              {value}
+              {unit}
             </span>
             <input
+              className="lab-appearance-range"
               type="range"
               min={min}
               max={max}
-              value={appearance[key]}
-              aria-valuetext={`${appearance[key]}${unit === "px" ? " pixels" : "%"}`}
+              value={value}
+              style={{ "--progress": `${progress}%` } as CSSProperties}
+              aria-valuetext={`${value}${unit === "px" ? " pixels" : "%"}`}
               onChange={(event) => setAppearance(key, event.target.valueAsNumber)}
-              className="mt-1 block h-8 w-full cursor-pointer accent-[var(--brand)]"
             />
           </label>
         );
       })}
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={settings.every((key) => appearance[key] === appearanceOptions[key].initial)}
-        onClick={() =>
-          settings.forEach((key) => setAppearance(key, appearanceOptions[key].initial))
-        }
-      >
-        Reset {group}
-      </Button>
-    </div>
-  );
+    </section>
+  ));
 }

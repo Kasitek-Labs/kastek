@@ -99,7 +99,9 @@ The shell and composition components are shared. Product-specific screens live u
 
 All data is in `src/shared/data/fixtures.ts`. Mutations go through `src/shared/store/demo-store.tsx` and last only for the current page session. Use the Lab panel to reset.
 
-Settings → Appearance and the Lab panel share browser-local sliders. Reset glass restores glass strength (50%), page transparency (56%), background blur (0%), background overlay (0%) and background opacity (100%). Blur ranges from 0 to 40px. The overlay uses the current theme’s page color.
+Settings → Appearance and the Lab panel share browser-local preferences. Light is the initial scheme. System follows the device when it changes, including while the app is open. The topbar toggle selects a fixed light or dark scheme.
+
+Glass, Wallpaper and Layout reset independently. Glass defaults to 50% strength and 56% page transparency. Wallpaper defaults to 0% blur, 0% overlay and 100% opacity. Blur ranges from 0 to 40px. The overlay uses the current theme’s page color. Layout defaults to 12px spacing and 16px corners.
 
 The background is a placeholder landscape in `public/lab-bg.jpg`. Replace it with the intended demo image before recording.
 
