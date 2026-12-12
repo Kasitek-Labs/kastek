@@ -69,26 +69,8 @@
   height: 100%;
   object-fit: cover;
   object-position: center 70%;
-  filter: saturate(1.06);
   pointer-events: none;
   user-select: none;
-}
-
-:root[data-theme="dark"] .lab-bg,
-.dark .lab-bg {
-  filter: saturate(0.9) brightness(0.55);
-}
-
-.lab-tint {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: rgb(248 249 250 / 0.1);
-}
-
-.dark .lab-tint {
-  background: rgb(5 8 12 / 0.3);
 }
 
 .lab-shell {
