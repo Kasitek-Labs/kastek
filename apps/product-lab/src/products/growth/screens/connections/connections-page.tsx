@@ -42,7 +42,6 @@ import {
   LabPage,
   LabPageLayout,
   LabPill,
-  LabStatStrip,
 } from "@/shared/components/lab-page";
 import {
   growthConnections,
@@ -205,7 +204,7 @@ export function ConnectionsPage() {
                 {item.label}
                 <span className="lab-tab-count">
                   {item.value === "ALL"
-                    ? connections.length
+                    ? displayConnections.length
                     : item.value === "CONNECTED"
                       ? connected
                       : item.value === "NEEDS_ATTENTION"
@@ -215,16 +214,6 @@ export function ConnectionsPage() {
               </button>
             ))}
           </nav>
-        }
-        summary={
-          <LabStatStrip
-            items={[
-              { label: "Connected", value: connected },
-              { label: "Needs attention", value: attention },
-              { label: "Disconnected", value: disconnected },
-              { label: "Total", value: displayConnections.length },
-            ]}
-          />
         }
       >
         {filtered.length ? (
