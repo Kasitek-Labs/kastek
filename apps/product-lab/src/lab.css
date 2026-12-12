@@ -660,7 +660,6 @@
   background: var(--lab-page-bg);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  box-shadow: var(--lab-shadow-page);
 }
 
 .lab-section-grid,
