@@ -51,17 +51,18 @@ export function ProviderMark({
   size?: "default" | "large";
 }) {
   const meta = providerMeta[provider];
+  const iconClass = size === "large" ? "size-7" : "size-5";
   return (
     <span
       className={`lab-provider-mark${size === "large" ? " is-large" : ""}`}
       style={{ "--provider-color": meta.color } as React.CSSProperties}
     >
       {provider === "google" ? (
-        <BrandIcon brand="google-calendar" className="size-5" />
+        <BrandIcon brand="google-calendar" className={iconClass} />
       ) : provider === "ics" ? (
-        <Link2 className="size-4" />
+        <Link2 className={iconClass} />
       ) : (
-        <CalendarDays className="size-5" />
+        <CalendarDays className={iconClass} />
       )}
     </span>
   );
