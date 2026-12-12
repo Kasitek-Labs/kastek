@@ -416,7 +416,8 @@ export const growthBookings: GrowthBooking[] = [
 export const growthPosts: GrowthPost[] = [
   {
     id: "post_spring",
-    content: "Spring is here, and so is our new seasonal menu. Book a table this week and enjoy a complimentary welcome drink. 🌿",
+    content:
+      "Spring is here, and so is our new seasonal menu. Book a table this week and enjoy a complimentary welcome drink. 🌿",
     channels: ["Instagram", "Facebook"],
     status: "PUBLISHED",
     scheduledAt: at("2026-12-05", "09:00"),
@@ -425,7 +426,8 @@ export const growthPosts: GrowthPost[] = [
   },
   {
     id: "post_workshop",
-    content: "A behind-the-scenes look at this week's workshop. Thank you to everyone who joined us — the next session is open for bookings.",
+    content:
+      "A behind-the-scenes look at this week's workshop. Thank you to everyone who joined us — the next session is open for bookings.",
     channels: ["Instagram", "LinkedIn"],
     status: "SCHEDULED",
     scheduledAt: at("2026-12-09", "08:30"),
@@ -434,7 +436,8 @@ export const growthPosts: GrowthPost[] = [
   },
   {
     id: "post_referral",
-    content: "Know someone who would love what we do? Our referral programme is now open. Share the love and you'll both receive a thank-you.",
+    content:
+      "Know someone who would love what we do? Our referral programme is now open. Share the love and you'll both receive a thank-you.",
     channels: ["Facebook"],
     status: "NEEDS_APPROVAL",
     scheduledAt: at("2026-12-10", "12:00"),
@@ -443,7 +446,8 @@ export const growthPosts: GrowthPost[] = [
   },
   {
     id: "post_summer",
-    content: "Summer hours start next week. We're open later on Thursdays and Fridays so you can stop by after work.",
+    content:
+      "Summer hours start next week. We're open later on Thursdays and Fridays so you can stop by after work.",
     channels: ["Instagram", "Facebook"],
     status: "DRAFT",
     scheduledAt: null,
@@ -452,7 +456,8 @@ export const growthPosts: GrowthPost[] = [
   },
   {
     id: "post_client",
-    content: "A quick thank-you to our clients for a brilliant year. Here's to more good work in 2027.",
+    content:
+      "A quick thank-you to our clients for a brilliant year. Here's to more good work in 2027.",
     channels: ["LinkedIn"],
     status: "DRAFT",
     scheduledAt: null,
@@ -544,6 +549,15 @@ export const growthConnections: GrowthConnection[] = [
     lastChecked: "2m ago",
   },
   {
+    id: "connection_telegram",
+    name: "Telegram",
+    kind: "Messaging",
+    status: "DISCONNECTED",
+    detail: "Not connected",
+    meta: "Connect for broadcast channels and replies",
+    lastChecked: "—",
+  },
+  {
     id: "connection_instagram",
     name: "Instagram",
     kind: "Social",
@@ -560,6 +574,60 @@ export const growthConnections: GrowthConnection[] = [
     detail: "LABS ORG page",
     meta: "Token expires in 3 days",
     lastChecked: "12m ago",
+  },
+  {
+    id: "connection_threads",
+    name: "Threads",
+    kind: "Social",
+    status: "CONNECTED",
+    detail: "@labsorg",
+    meta: "Text and image posts enabled",
+    lastChecked: "8m ago",
+  },
+  {
+    id: "connection_x",
+    name: "X",
+    kind: "Social",
+    status: "DISCONNECTED",
+    detail: "Not connected",
+    meta: "Connect to publish posts and monitor mentions",
+    lastChecked: "—",
+  },
+  {
+    id: "connection_bluesky",
+    name: "Bluesky",
+    kind: "Social",
+    status: "DISCONNECTED",
+    detail: "Not connected",
+    meta: "Connect with an app password to publish posts",
+    lastChecked: "—",
+  },
+  {
+    id: "connection_linkedin",
+    name: "LinkedIn",
+    kind: "Social",
+    status: "CONNECTED",
+    detail: "LABS ORG page",
+    meta: "Company page publishing enabled",
+    lastChecked: "22m ago",
+  },
+  {
+    id: "connection_youtube",
+    name: "YouTube",
+    kind: "Social",
+    status: "DISCONNECTED",
+    detail: "Not connected",
+    meta: "Connect to publish Shorts and long-form video",
+    lastChecked: "—",
+  },
+  {
+    id: "connection_pinterest",
+    name: "Pinterest",
+    kind: "Social",
+    status: "DISCONNECTED",
+    detail: "Not connected",
+    meta: "Connect to publish Pins and track saves",
+    lastChecked: "—",
   },
   {
     id: "connection_calendar",
@@ -715,12 +783,60 @@ export type ContentTemplate = {
 };
 
 export const contentMedia: ContentMedia[] = [
-  { id: "media_spring", name: "spring-table.jpg", kind: "image", size: "2.4 MB", dimensions: "2400 × 1600", addedAt: at("2026-12-05", "09:10"), tone: "linear-gradient(135deg, #d9c7a7, #8a6f4d)" },
-  { id: "media_workshop", name: "workshop-room.jpg", kind: "image", size: "1.8 MB", dimensions: "2000 × 1333", addedAt: at("2026-12-04", "14:32"), tone: "linear-gradient(135deg, #c7d2d8, #667b84)" },
-  { id: "media_menu", name: "menu-closeup.jpg", kind: "image", size: "3.1 MB", dimensions: "2400 × 1600", addedAt: at("2026-12-03", "11:05"), tone: "linear-gradient(135deg, #e8c7b8, #a86754)" },
-  { id: "media_team", name: "team-portrait.jpg", kind: "image", size: "2.7 MB", dimensions: "2400 × 1600", addedAt: at("2026-11-28", "16:20"), tone: "linear-gradient(135deg, #d8d1c2, #8b7d63)" },
-  { id: "media_reel", name: "spring-reel-cover.jpg", kind: "image", size: "1.2 MB", dimensions: "1080 × 1920", addedAt: at("2026-11-25", "10:40"), tone: "linear-gradient(135deg, #c4d7c6, #5f7d64)" },
-  { id: "media_walkthrough", name: "studio-walkthrough.mp4", kind: "video", size: "18.6 MB", dimensions: "1080 × 1920", addedAt: at("2026-11-20", "12:15"), tone: "linear-gradient(135deg, #c9c4db, #6d648c)" },
+  {
+    id: "media_spring",
+    name: "spring-table.jpg",
+    kind: "image",
+    size: "2.4 MB",
+    dimensions: "2400 × 1600",
+    addedAt: at("2026-12-05", "09:10"),
+    tone: "linear-gradient(135deg, #d9c7a7, #8a6f4d)",
+  },
+  {
+    id: "media_workshop",
+    name: "workshop-room.jpg",
+    kind: "image",
+    size: "1.8 MB",
+    dimensions: "2000 × 1333",
+    addedAt: at("2026-12-04", "14:32"),
+    tone: "linear-gradient(135deg, #c7d2d8, #667b84)",
+  },
+  {
+    id: "media_menu",
+    name: "menu-closeup.jpg",
+    kind: "image",
+    size: "3.1 MB",
+    dimensions: "2400 × 1600",
+    addedAt: at("2026-12-03", "11:05"),
+    tone: "linear-gradient(135deg, #e8c7b8, #a86754)",
+  },
+  {
+    id: "media_team",
+    name: "team-portrait.jpg",
+    kind: "image",
+    size: "2.7 MB",
+    dimensions: "2400 × 1600",
+    addedAt: at("2026-11-28", "16:20"),
+    tone: "linear-gradient(135deg, #d8d1c2, #8b7d63)",
+  },
+  {
+    id: "media_reel",
+    name: "spring-reel-cover.jpg",
+    kind: "image",
+    size: "1.2 MB",
+    dimensions: "1080 × 1920",
+    addedAt: at("2026-11-25", "10:40"),
+    tone: "linear-gradient(135deg, #c4d7c6, #5f7d64)",
+  },
+  {
+    id: "media_walkthrough",
+    name: "studio-walkthrough.mp4",
+    kind: "video",
+    size: "18.6 MB",
+    dimensions: "1080 × 1920",
+    addedAt: at("2026-11-20", "12:15"),
+    tone: "linear-gradient(135deg, #c9c4db, #6d648c)",
+  },
 ];
 
 export const contentTemplates: ContentTemplate[] = [
@@ -729,7 +845,8 @@ export const contentTemplates: ContentTemplate[] = [
     name: "Product launch",
     category: "Launch",
     description: "Announce something new with a short hook and one clear action.",
-    content: "Something new is here. Meet {{product}} — made for the way you work. Tap to take a look.",
+    content:
+      "Something new is here. Meet {{product}} — made for the way you work. Tap to take a look.",
     channels: ["Instagram", "Facebook"],
     updatedAt: at("2026-11-30", "09:00"),
   },
@@ -738,7 +855,8 @@ export const contentTemplates: ContentTemplate[] = [
     name: "Behind the scenes",
     category: "Story",
     description: "Show the people and process behind the work.",
-    content: "A small look behind the scenes this week. The team has been working on something we can't wait to share.",
+    content:
+      "A small look behind the scenes this week. The team has been working on something we can't wait to share.",
     channels: ["Instagram", "LinkedIn"],
     updatedAt: at("2026-11-28", "14:20"),
   },
@@ -774,15 +892,28 @@ export const contentTemplates: ContentTemplate[] = [
     name: "Seasonal menu",
     category: "Seasonal",
     description: "A warm seasonal update with one strong visual.",
-    content: "The {{season}} menu is here. A first look at what's new, and a few old favourites back for a limited time.",
+    content:
+      "The {{season}} menu is here. A first look at what's new, and a few old favourites back for a limited time.",
     channels: ["Instagram", "Facebook"],
     updatedAt: at("2026-11-18", "10:00"),
   },
 ];
 
 export const overviewActivitySeries: Record<string, number[]> = {
-  messages: [22, 31, 28, 42, 38, 54, 47, 62, 58, 71, 66, 78, 74, 89, 82, 96, 91, 104, 98, 112, 106, 118, 114, 126, 121, 134, 129, 142, 136, 148],
-  deliveries: [120, 180, 160, 240, 220, 300, 280, 360, 340, 420, 400, 480, 460, 540, 520, 600, 580, 660, 640, 720, 700, 780, 760, 840, 820, 900, 880, 960, 940, 1020],
-  agentRuns: [4, 6, 5, 9, 8, 12, 10, 14, 13, 16, 15, 19, 17, 21, 20, 24, 22, 26, 25, 28, 27, 30, 29, 32, 31, 34, 33, 36, 35, 38],
-  healthChecks: [12, 12, 12, 12, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12],
+  messages: [
+    22, 31, 28, 42, 38, 54, 47, 62, 58, 71, 66, 78, 74, 89, 82, 96, 91, 104, 98, 112, 106, 118, 114,
+    126, 121, 134, 129, 142, 136, 148,
+  ],
+  deliveries: [
+    120, 180, 160, 240, 220, 300, 280, 360, 340, 420, 400, 480, 460, 540, 520, 600, 580, 660, 640,
+    720, 700, 780, 760, 840, 820, 900, 880, 960, 940, 1020,
+  ],
+  agentRuns: [
+    4, 6, 5, 9, 8, 12, 10, 14, 13, 16, 15, 19, 17, 21, 20, 24, 22, 26, 25, 28, 27, 30, 29, 32, 31,
+    34, 33, 36, 35, 38,
+  ],
+  healthChecks: [
+    12, 12, 12, 12, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+    12, 12, 12, 12, 12, 12,
+  ],
 };

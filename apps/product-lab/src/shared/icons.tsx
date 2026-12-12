@@ -180,6 +180,13 @@ import {
   XCircle as XCircleGlyph,
   Menu as MenuGlyph,
   SquareLock02Icon as LockGlyph,
+  BlueskyIcon as BlueskyGlyph,
+  NewTwitterIcon as XBrandGlyph,
+  ThreadsIcon as ThreadsGlyph,
+  LinkedinIcon as LinkedinGlyph,
+  YoutubeIcon as YoutubeGlyph,
+  PinterestIcon as PinterestGlyph,
+  TelegramIcon as TelegramGlyph,
   CheckmarkCircle02Icon as CheckCircle2Glyph,
   Grid3X3Icon as Grid3X3Glyph,
   BanIcon as BanGlyph,
@@ -291,6 +298,13 @@ export const Info = roundedIcon(InfoGlyph);
 export const XCircle = roundedIcon(XCircleGlyph);
 export const Menu = roundedIcon(MenuGlyph);
 export const Lock = roundedIcon(LockGlyph);
+export const ThreadsBrand = roundedIcon(ThreadsGlyph, 1.7);
+export const XBrand = roundedIcon(XBrandGlyph, 1.7);
+export const BlueskyBrand = roundedIcon(BlueskyGlyph, 1.7);
+export const LinkedinBrand = roundedIcon(LinkedinGlyph, 1.7);
+export const YoutubeBrand = roundedIcon(YoutubeGlyph, 1.7);
+export const PinterestBrand = roundedIcon(PinterestGlyph, 1.7);
+export const TelegramBrand = roundedIcon(TelegramGlyph, 1.7);
 export const CheckCircle2 = roundedIcon(CheckCircle2Glyph);
 export const Grid3X3 = roundedIcon(Grid3X3Glyph, 1.85);
 export const Ban = roundedIcon(BanGlyph);

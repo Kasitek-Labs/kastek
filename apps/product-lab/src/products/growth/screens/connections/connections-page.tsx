@@ -1,15 +1,22 @@
 import * as React from "react";
 import {
+  BlueskyBrand,
   Cable,
   CalendarDays,
   CreditCard,
   Facebook,
   Instagram,
+  LinkedinBrand,
   MessageCircle,
   MoreHorizontal,
   Music2,
+  PinterestBrand,
   Plus,
   SearchX,
+  TelegramBrand,
+  ThreadsBrand,
+  XBrand,
+  YoutubeBrand,
 } from "@/shared/icons";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -59,14 +66,31 @@ const connectionBrands: Record<string, BrandKey> = {
 };
 
 function connectionIcon(connection: GrowthConnection) {
-  if (connection.kind === "Messaging") return MessageCircle;
-  if (connection.kind === "Calendar") return CalendarDays;
-  if (connection.kind === "Payments") return CreditCard;
   if (connection.name === "Instagram") return Instagram;
   if (connection.name === "Facebook") return Facebook;
+  if (connection.name === "Threads") return ThreadsBrand;
+  if (connection.name === "X") return XBrand;
+  if (connection.name === "Bluesky") return BlueskyBrand;
+  if (connection.name === "LinkedIn") return LinkedinBrand;
+  if (connection.name === "YouTube") return YoutubeBrand;
+  if (connection.name === "Pinterest") return PinterestBrand;
+  if (connection.name === "Telegram") return TelegramBrand;
   if (connection.name === "TikTok") return Music2;
+  if (connection.kind === "Calendar") return CalendarDays;
+  if (connection.kind === "Payments") return CreditCard;
+  if (connection.kind === "Messaging") return MessageCircle;
   return Cable;
 }
+
+const connectionIconColors: Record<string, string> = {
+  connection_threads: "var(--ink-1)",
+  connection_x: "var(--ink-1)",
+  connection_bluesky: "#0285ff",
+  connection_linkedin: "#0a66c2",
+  connection_youtube: "#ff0033",
+  connection_pinterest: "#e60023",
+  connection_telegram: "#26a5e4",
+};
 
 const connectionStatusLabel: Record<ConnectionStatus, string> = {
   CONNECTED: "Connected",
@@ -128,10 +152,12 @@ export function ConnectionsPage() {
   );
   const groups = [
     {
-      label: "Channels",
-      items: filtered.filter(
-        (connection) => connection.kind === "Messaging" || connection.kind === "Social",
-      ),
+      label: "Messaging",
+      items: filtered.filter((connection) => connection.kind === "Messaging"),
+    },
+    {
+      label: "Social",
+      items: filtered.filter((connection) => connection.kind === "Social"),
     },
     {
       label: "Calendars",
@@ -229,7 +255,10 @@ export function ConnectionsPage() {
                             {brand ? (
                               <BrandIcon brand={brand} className="is-large" />
                             ) : (
-                              <Icon className="size-6" />
+                              <Icon
+                                className="size-10"
+                                style={{ color: connectionIconColors[connection.id] }}
+                              />
                             )}
                           </span>
                         )}
@@ -328,6 +357,13 @@ export function ConnectionsPage() {
             ) : connectionBrands[selected.id] ? (
               <span className="lab-connection-brand size-12">
                 <BrandIcon brand={connectionBrands[selected.id]} className="is-large" />
+              </span>
+            ) : connectionIconColors[selected.id] ? (
+              <span
+                className="lab-connection-brand size-12"
+                style={{ color: connectionIconColors[selected.id] }}
+              >
+                {React.createElement(connectionIcon(selected), { className: "size-10" })}
               </span>
             ) : null}
             <div className="flex items-center gap-2">
