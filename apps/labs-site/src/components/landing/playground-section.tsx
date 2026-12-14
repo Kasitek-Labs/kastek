@@ -112,7 +112,6 @@ export function PlaygroundSection() {
     <div className="container">
       <div className="playground-intro">
         <div>
-          <p className="eyebrow">Playground</p>
           <h1 id="playground-title">What could an agent<br /><em>do for you?</em></h1>
         </div>
         <div className="playground-intro-copy">

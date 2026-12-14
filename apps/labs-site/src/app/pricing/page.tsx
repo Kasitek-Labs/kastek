@@ -60,7 +60,6 @@ export default function PlansPage() {
   return (
     <LabsInnerShell>
       <InnerHero
-        context="Plans"
         title={<>Product plans.</>}
         introduction="Growth and Agents have their own plans. Choose a product to see current pricing."
         compact

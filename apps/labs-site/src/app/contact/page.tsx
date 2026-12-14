@@ -13,7 +13,6 @@ export default function ContactPage() {
     <LabsInnerShell>
       <section className="enquiry-page">
         <div className="enquiry-intro">
-          <p>Contact</p>
           <h1>Start with the work that needs attention.</h1>
           <p>
             Tell us what you are operating, building or trying to connect. We

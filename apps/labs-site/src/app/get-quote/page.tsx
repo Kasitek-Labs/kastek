@@ -13,7 +13,6 @@ export default function GetQuotePage() {
     <LabsInnerShell>
       <section className="enquiry-page quote-page">
         <div className="enquiry-intro">
-          <p>Project scope</p>
           <h1>Tell us what needs to be built.</h1>
           <p>
             Give us the operating context and the intended result. We will
