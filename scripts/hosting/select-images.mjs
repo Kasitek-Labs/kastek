@@ -91,9 +91,11 @@ export function selectGroups({ base, head, forceAll, explicitServices, eventName
   const changed = changedFiles(base, head || "HEAD");
   const selected = [];
   for (const [name, group] of Object.entries(imageGroups)) {
-    const patterns = group.watchServices.flatMap(
-      (service) => watchPaths[service] || [],
-    );
+    const patterns = group.watchPaths
+      ? group.watchPaths
+      : (group.watchServices || []).flatMap(
+          (service) => watchPaths[service] || [],
+        );
     if (changed.some((file) => patterns.some((pattern) => matchesGlob(file, pattern)))) {
       selected.push(name);
     }
