@@ -2,6 +2,8 @@
 
 Agency owns the tenant API, its database schema and migrations, and the tenant portal.
 
+[Managing marketing for a client](docs/marketing.md)
+
 ## Source layout
 
 - `api/` — Tenant Platform API and SQL migrations.

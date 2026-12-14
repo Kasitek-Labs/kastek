@@ -5,6 +5,14 @@ last_reviewed: 2026-10-30
 
 # Campaign creation and delivery
 
+## Scope of this implementation
+
+This document describes the current WhatsApp flow. A marketing campaign can also coordinate public posts, operational tasks or ongoing activity. Keep recipient snapshots and template checks specific to direct delivery. A brief can describe an audience without a contact list. See [Planning posts and campaigns](../../public/docs/operations/marketing.md).
+
+A scheduled publication is one destination and revision. Treat its outcome separately from campaign progress and client acceptance. Recurring editorial work can exist independently. Quick, phased and ongoing describe planning choices. Active, paused and completed describe state.
+
+## WhatsApp delivery
+
 Growth owns WhatsApp marketing campaigns, recipient snapshots and queue processing. The Vite
 client uses the same-origin Growth API. The shared Agents platform remains an authenticated
 HTTP integration; Campaigns' Ask agent action retains the selected campaign context.
