@@ -39,12 +39,6 @@ export function SiteHeader() {
           <Link href="/#services" onClick={() => setOpen(false)}>
             Services
           </Link>
-          <Link href="/playground" onClick={() => setOpen(false)}>
-            Playground
-          </Link>
-          <Link href="/pricing" onClick={() => setOpen(false)}>
-            Plans
-          </Link>
           <Link href="/about" onClick={() => setOpen(false)}>
             About
           </Link>

@@ -41,15 +41,12 @@ Product destinations are defined in `src/lib/site-config.ts`:
 - Growth: `https://app.kasitek.co.za`
 - Agency: `https://portal.kasitek.co.za`
 
-Company and project enquiries stay on Labs routes. The standalone `/playground` page includes a UI-only playground with
-four agent cards that open a wide chat dialog, full screen on mobile. These are local sample
-conversations, not live model calls. Each card explains its capability and includes an example prompt.
-The dialog supports reset, Escape to close, and focus return to the selected card.
+Company and project enquiries stay on Labs routes. Legacy links to `/playground`, `/demo` and `/pricing` temporarily redirect to the homepage product section.
+Pricing remains on the individual product sites.
 
 ## Configuration
 
-- The previous Agents publication widget is not mounted on the homepage while the playground is in
-  place. Its configuration remains in `site-config.ts` and `.env.example` for a future live-chat
+- The previous Agents publication widget is not mounted on the homepage. Its configuration remains in `site-config.ts` and `.env.example` for a future live-chat
   surface. The publication must allow the site's origin if it is remounted.
 - `NEXT_PUBLIC_KASITEK_CONTACT_EMAIL` sets the displayed contact address. It defaults to
   `hello@kasitek.co.za`.

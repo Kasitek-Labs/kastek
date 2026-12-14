@@ -63,12 +63,6 @@ export function Hero() {
               </a>
             </div>
           </details>
-          <a href="/playground">
-            {"Playground"}
-          </a>
-          <Link href="/pricing">
-            {"Plans"}
-          </Link>
           <a href="#studio">
             {"The studio"}
           </a>

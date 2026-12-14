@@ -14,8 +14,6 @@ const products = [
       "Manage customer conversations, run campaigns and track which ones bring in new leads.",
     description:
       "Follow a customer from their first message to their next purchase. Group contacts by interest, send a targeted campaign and see who responds.",
-    secondaryHref: "/pricing",
-    secondaryLabel: "View plans",
   },
   {
     id: "agents",
@@ -24,8 +22,6 @@ const products = [
       "Build and deploy AI agents that use your tools, share context and work together.",
     description:
       "Build, deploy and operate AI agents with tool calling, memory, context management, API integrations and multi-agent orchestration.",
-    secondaryHref: "/playground",
-    secondaryLabel: "Try Playground",
   },
   {
     id: "agencies",
@@ -34,8 +30,6 @@ const products = [
       "Give each client a dedicated workspace and deliver services under your own brand.",
     description:
       "Run several client accounts from one place. Switch between workspaces to manage campaigns and share reports with each client under your agency’s brand.",
-    secondaryHref: "/pricing",
-    secondaryLabel: "View plans",
   },
 ];
 export function LabsLanding() {
@@ -188,12 +182,6 @@ export function LabsLanding() {
           <div className={styles.dialogActions}>
             <Link href="/waitlist" className={styles.btn}>
               Join waitlist <span aria-hidden="true">↗</span>
-            </Link>
-            <Link
-              href={product.secondaryHref}
-              className={`${styles.btn} ${styles.outline}`}
-            >
-              {product.secondaryLabel}
             </Link>
           </div>
         </div>
