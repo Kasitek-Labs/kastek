@@ -1,0 +1,89 @@
+/**
+ * Container image groups built and deployed by the GitHub Actions CD workflow.
+ *
+ * Each group produces one immutable image (tagged with the source commit SHA)
+ * from the monorepo root or a self-contained subdirectory. Compose services
+ * listed on a group share that image and are updated together in Coolify.
+ *
+ * Ory identity images are intentionally not in this list: their production build
+ * contexts are rendered from secrets and host configuration outside the git tree.
+ */
+export const imageRegistry = "ghcr.io/kasitek-labs";
+
+export const imageGroups = {
+  "growth-api": {
+    image: "kastek-growth-api",
+    composeServices: ["growth-api", "growth-analytics-worker"],
+    watchServices: ["growth-api", "growth-analytics-worker"],
+    context: ".",
+    dockerfile: "infra/backend/Dockerfile",
+    buildArgs: {
+      SERVICE_PACKAGE: "@kasitek/growth-core",
+      SERVICE_PATH: "products/growth/api",
+    },
+  },
+  "agency-api": {
+    image: "kastek-agency-api",
+    composeServices: ["agency-api", "agency-analytics-worker"],
+    watchServices: ["agency-api", "agency-analytics-worker"],
+    context: ".",
+    dockerfile: "infra/backend/Dockerfile",
+    buildArgs: {
+      SERVICE_PACKAGE: "@kasitek/agency-tenants",
+      SERVICE_PATH: "products/agency/api",
+    },
+  },
+  "analytics-api": {
+    image: "kastek-analytics-api",
+    composeServices: ["analytics-api", "analytics-worker"],
+    watchServices: ["analytics-api", "analytics-worker"],
+    context: ".",
+    dockerfile: "infra/backend/Dockerfile",
+    buildArgs: {
+      SERVICE_PACKAGE: "@kasitek/analytics",
+      SERVICE_PATH: "services/analytics",
+    },
+  },
+  "operations-api": {
+    image: "kastek-operations-api",
+    composeServices: ["operations-api", "operations-worker"],
+    watchServices: ["operations-api", "operations-worker"],
+    context: ".",
+    dockerfile: "infra/backend/Dockerfile",
+    buildArgs: {
+      SERVICE_PACKAGE: "@kasitek/operations",
+      SERVICE_PATH: "services/operations",
+    },
+  },
+  "agents-api": {
+    image: "kastek-agents-api",
+    composeServices: ["agents-api", "agents-worker"],
+    watchServices: ["agents-api", "agents-worker"],
+    context: ".",
+    dockerfile: "products/agents/api/Dockerfile",
+    buildArgs: {},
+  },
+  restate: {
+    image: "kastek-restate",
+    composeServices: ["restate"],
+    watchServices: ["restate"],
+    context: ".",
+    dockerfile: "infra/agents-runtime/production/Dockerfile",
+    buildArgs: {},
+  },
+  "otel-collector": {
+    image: "kastek-otel-collector",
+    composeServices: ["otel-collector"],
+    watchServices: ["otel-collector"],
+    context: "infra/observability/otel-collector",
+    dockerfile: "infra/observability/otel-collector/Dockerfile",
+    buildArgs: {},
+  },
+};
+
+export function imageReference(groupName, tag) {
+  const group = imageGroups[groupName];
+  if (!group) throw new Error(`Unknown image group: ${groupName}`);
+  if (!tag) throw new Error("An image tag is required");
+  return `${imageRegistry}/${group.image}:${tag}`;
+}
