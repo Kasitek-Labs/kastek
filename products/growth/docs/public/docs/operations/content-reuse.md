@@ -6,6 +6,8 @@ last_reviewed: 2026-11-03
 
 # Media and content templates
 
+See [Planning posts and campaigns](marketing.md) for when to reuse a template, publish a standalone post or coordinate an offer.
+
 Open **Posts → Media** to find images and videos uploaded through Growth content workflows.
 Search by file/display name, filter by type or tags, and select an asset to inspect its details and
 usage. The library includes retained uploads from drafts and previous posts. It does not import

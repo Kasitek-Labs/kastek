@@ -2,6 +2,8 @@
 
 Agency owns the tenant API, its database schema and migrations, and the tenant portal.
 
+[Managing marketing for a client](docs/marketing.md)
+
 ## Agency console
 
 - **Clients** lists linked client workspaces. Search by name or open a workspace
@@ -89,6 +91,7 @@ pnpm --dir products/agency/web test:e2e
 ```
 
 The Playwright flow needs the local Agency API, web server and Mailpit. It defaults to `http://agency.localhost:3010` and `http://127.0.0.1:8025`. It covers the agency console, Client Portal, Agency Client Hub content flow and flag-off navigation/route behavior. The customer portal creation flow is not covered after the Client Portal v1 cut. Set `AGENCY_E2E_BASE_URL`, `AGENCY_E2E_MAILPIT_URL` and `AGENCY_E2E_DATABASE_URL` when those differ. The test reads `api/.env` for the database when `AGENCY_E2E_DATABASE_URL` is unset, and removes its agency and workspace when it finishes.
+
 
 ## Source layout
 
