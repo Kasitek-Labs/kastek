@@ -79,6 +79,27 @@ export const imageGroups = {
     dockerfile: "infra/observability/otel-collector/Dockerfile",
     buildArgs: {},
   },
+  "staging-web": {
+    image: "kastek-staging-web",
+    composeServices: ["static-web"],
+    watchPaths: [
+      "/products/growth/web/**",
+      "/products/agency/web/**",
+      "/products/agents/web/**",
+      "/packages/**",
+      "/infra/staging-web/**",
+      "/scripts/hosting/deployment-images.mjs",
+      "/scripts/hosting/select-images.mjs",
+      "/scripts/hosting/coolify-deploy.mjs",
+      "/package.json",
+      "/pnpm-lock.yaml",
+      "/pnpm-workspace.yaml",
+      "/tsconfig.shared.json",
+    ],
+    context: ".",
+    dockerfile: "infra/staging-web/Dockerfile",
+    buildArgs: {},
+  },
 };
 
 export function imageReference(groupName, tag) {

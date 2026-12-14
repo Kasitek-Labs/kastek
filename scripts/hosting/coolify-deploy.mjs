@@ -28,6 +28,9 @@ const stagingOverrides = {
   "agency-api": {
     composeServices: ["agency", "agency-analytics-worker"],
   },
+  "staging-web": {
+    composeServices: ["static-web"],
+  },
 };
 
 function parseArgs(argv) {
