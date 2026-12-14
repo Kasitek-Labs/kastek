@@ -123,8 +123,9 @@ jobs:
     needs: [select, build, deploy-staging]
     if: >-
       github.ref == 'refs/heads/main' &&
-      needs.select.outputs.production_any == 'true' &&
-      (github.event_name == 'push' || inputs.deploy_production == true)
+      github.event_name == 'workflow_dispatch' &&
+      inputs.deploy_production == true &&
+      needs.select.outputs.production_any == 'true' 
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:

@@ -1,20 +1,6 @@
 name: Deploy frontends
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "products/growth/web/**"
-      - "products/agency/web/**"
-      - "products/agents/web/**"
-      - "apps/admin-site/**"
-      - "apps/labs-site/**"
-      - "packages/**"
-      - "scripts/hosting/vercel-output.mjs"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "tsconfig.shared.json"
   workflow_dispatch:
     inputs:
       apps:
