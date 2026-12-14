@@ -5,7 +5,7 @@ import { ProjectEnquiryForm } from "@/components/project-enquiry-form";
 export const metadata: Metadata = {
   title: "Request a Quote | Kasitek Labs",
   description:
-    "Request a scoped quote for the Kasitek platform, AI agents, integrations and applications. Forward-deployed delivery is coming soon.",
+    "Request a scoped quote for the Kasitek platform, AI agents, integrations and applications.",
 };
 
 export default function GetQuotePage() {
