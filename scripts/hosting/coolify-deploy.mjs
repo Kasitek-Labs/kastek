@@ -18,18 +18,15 @@
 import { fileURLToPath } from "node:url";
 import { imageGroups, imageReference } from "./deployment-images.mjs";
 
-// The Oracle staging stack predates the production compose service names and
-// mounts its built application bundles at /app. When a supported image group
-// is deployed there, point the matching service at the GHCR image and drop the
-// /app mount so the container runs the image contents instead of the bundle.
+// Staging keeps the original short compose service names for Growth and Agency
+// and runs the analytics publisher as a second container in each unit. Every
+// other image group uses the same compose service names as production.
 const stagingOverrides = {
   "growth-api": {
-    composeServices: ["growth"],
-    removeVolumePatterns: [/\/app(?::[^:]*)?$/],
+    composeServices: ["growth", "growth-analytics-worker"],
   },
   "agency-api": {
-    composeServices: ["agency"],
-    removeVolumePatterns: [/\/app(?::[^:]*)?$/],
+    composeServices: ["agency", "agency-analytics-worker"],
   },
 };
 
@@ -185,12 +182,10 @@ export async function main() {
     let removeVolumePatterns = [];
     if (args.environment === "staging") {
       const override = stagingOverrides[name];
-      if (!override) {
-        skipped.push(name);
-        continue;
+      if (override) {
+        composeServices = override.composeServices;
+        removeVolumePatterns = override.removeVolumePatterns || [];
       }
-      composeServices = override.composeServices;
-      removeVolumePatterns = override.removeVolumePatterns || [];
     }
     if (!jobs.has(serviceUuid)) {
       jobs.set(serviceUuid, { serviceUuid, groups: [], updates: [] });
