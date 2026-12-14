@@ -2,7 +2,7 @@ name: Build and deploy
 
 on:
   push:
-    branches: [main, feat/cd-pipeline]
+    branches: [main]
   workflow_dispatch:
     inputs:
       services:
@@ -112,6 +112,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: >-
           node scripts/hosting/coolify-deploy.mjs
+          --environment staging
           --service-uuid "${{ secrets.COOLIFY_SERVICE_UUID }}"
           --tag "${{ github.sha }}"
           --groups "${{ needs.select.outputs.groups }}"
@@ -140,6 +141,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: >-
           node scripts/hosting/coolify-deploy.mjs
+          --environment production
           --service-uuid "${{ secrets.COOLIFY_SERVICE_UUID }}"
           --tag "${{ github.sha }}"
           --groups "${{ needs.select.outputs.groups }}"

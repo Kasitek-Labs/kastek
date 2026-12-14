@@ -9,6 +9,7 @@
  *   CF_ACCESS_CLIENT_SECRET   Optional Cloudflare Access service token secret
  *
  * Options:
+ *   --environment staging|production  Target environment (default: production)
  *   --service-uuid <uuid>   Coolify service UUID (required)
  *   --tag <tag>             Image tag to deploy (default: GITHUB_SHA)
  *   --groups a,b            Image groups to update (default: all groups)
@@ -17,15 +18,34 @@
 import { fileURLToPath } from "node:url";
 import { imageGroups, imageReference } from "./deployment-images.mjs";
 
+// The Oracle staging stack predates the production compose service names and
+// mounts its built application bundles at /app. When a supported image group
+// is deployed there, point the matching service at the GHCR image and drop the
+// /app mount so the container runs the image contents instead of the bundle.
+const stagingOverrides = {
+  "growth-api": {
+    composeServices: ["growth"],
+    removeVolumePatterns: [/\/app(?::[^:]*)?$/],
+  },
+  "agency-api": {
+    composeServices: ["agency"],
+    removeVolumePatterns: [/\/app(?::[^:]*)?$/],
+  },
+};
+
 function parseArgs(argv) {
-  const args = { dryRun: false };
+  const args = { dryRun: false, environment: "production" };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--dry-run") args.dryRun = true;
     else if (arg === "--service-uuid") args.serviceUuid = argv[++i];
     else if (arg === "--tag") args.tag = argv[++i];
     else if (arg === "--groups") args.groups = argv[++i];
+    else if (arg === "--environment") args.environment = argv[++i];
     else throw new Error(`Unknown argument: ${arg}`);
+  }
+  if (!["staging", "production"].includes(args.environment)) {
+    throw new Error(`Unknown environment: ${args.environment}`);
   }
   return args;
 }
@@ -34,7 +54,7 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function updateCompose(raw, composeServices, image) {
+export function updateCompose(raw, composeServices, image, removeVolumePatterns = []) {
   const lines = raw.split("\n");
   const updatedNames = [];
   for (const service of composeServices) {
@@ -65,6 +85,11 @@ export function updateCompose(raw, composeServices, image) {
         replacedImage = true;
       } else if (/^\s+pull_policy:\s*/.test(line)) {
         // Let Coolify pull the newly tagged image before starting the stack.
+      } else if (
+        /^\s*-\s+/.test(line) &&
+        removeVolumePatterns.some((pattern) => pattern.test(line.trim()))
+      ) {
+        // Drop the old code mount so the container runs the image contents.
       } else {
         next.push(line);
       }
@@ -141,27 +166,50 @@ export async function main() {
 
   let nextRaw = currentRaw;
   const touched = [];
+  const skipped = [];
+  const deployedGroups = [];
   for (const name of groups) {
     const group = imageGroups[name];
+    const override =
+      args.environment === "staging" ? stagingOverrides[name] : undefined;
+    if (args.environment === "staging" && !override) {
+      skipped.push(name);
+      continue;
+    }
+    const composeServices = override?.composeServices || group.composeServices;
     const reference = imageReference(name, tag);
-    const updated = updateCompose(nextRaw, group.composeServices, reference);
+    const updated = updateCompose(
+      nextRaw,
+      composeServices,
+      reference,
+      override?.removeVolumePatterns || [],
+    );
     nextRaw = updated.raw;
     touched.push(...updated.updatedNames);
+    deployedGroups.push(name);
   }
 
   if (nextRaw === currentRaw) {
-    console.log(JSON.stringify({ changed: false, touched, groups }, null, 2));
+    console.log(
+      JSON.stringify(
+        { environment: args.environment, changed: false, touched, deployedGroups, skipped },
+        null,
+        2,
+      ),
+    );
     return;
   }
   console.log(
     JSON.stringify(
       {
         dryRun: args.dryRun,
+        environment: args.environment,
         changed: true,
         touched,
-        groups,
+        deployedGroups,
+        skipped,
         images: Object.fromEntries(
-          groups.map((name) => [name, imageReference(name, tag)]),
+          deployedGroups.map((name) => [name, imageReference(name, tag)]),
         ),
       },
       null,
