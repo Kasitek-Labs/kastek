@@ -5,7 +5,7 @@ const configurationSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   AGENTS_DATABASE_URL: z.string().min(1),
   AGENTS_PUBLIC_URL: z.url().default("http://localhost:3100"),
-  AGENTS_OIDC_ISSUER_URL: z.url().default("http://localhost:8080/realms/kasitek"),
+  AGENTS_OIDC_ISSUER_URL: z.url().default("http://localhost:4444"),
   AGENTS_OIDC_CLIENT_ID: z.string().min(1).default("agents"),
   AGENTS_OIDC_CLIENT_SECRET: z.string().min(24),
   AGENTS_LOGIN_RETURN_SECRET: z.string().min(32).optional(),

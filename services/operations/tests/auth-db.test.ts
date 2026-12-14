@@ -12,7 +12,7 @@ test('PostgreSQL grants, automatic revision revocation, opaque sessions and gran
     const env = parse(await readFile(process.env.OPERATIONS_TEST_ENV_FILE!));
     assert(new URL(env.DATABASE_URL!).pathname.endsWith('identity_test_dev'), 'Use dedicated identity test database');
     await migrate(env.DATABASE_URL!);
-    const pool = new Pool({ connectionString: env.DATABASE_URL }), app = Fastify(), key = randomBytes(32), id = 'identity-test-' + randomUUID(), issuer = 'http://localhost:8080/realms/kasitek';
+    const pool = new Pool({ connectionString: env.DATABASE_URL }), app = Fastify(), key = randomBytes(32), id = 'identity-test-' + randomUUID(), issuer = 'http://localhost:4444';
     await registerOperationsAuth(app, pool, { OPS_OIDC_ISSUER: issuer, OPS_OIDC_CLIENT_SECRET: 'unneeded-fixture', OPS_SESSION_ENCRYPTION_KEY: key.toString('hex'), ENVIRONMENT: 'test' });
     const grant = { adminId: id, issuer, subject: id + '-subject', role: 'operator', name: 'Test Operator', email: '', operatorId: 'test-bootstrap', reason: 'Controlled isolated identity verification', environment: 'test', active: true };
     async function insertSession() {

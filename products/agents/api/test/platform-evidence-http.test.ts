@@ -39,7 +39,7 @@ const databaseUrl=process.env.AGENTS_TEST_DATABASE_URL;
   await pool?.end();if(admin){await dropClosedTestDatabase(admin,database);await admin.end();}vi.unstubAllEnvs();
  });
  it("returns only supplied exact spans and dates, then removes withdrawn passages and denies another same-org account",async()=>{
-  const account=await platform.ensureAccount({issuer:"http://localhost:8080/realms/kasitek",subject:randomUUID(),email:"owner@example.test",displayName:"Owner"});
+  const account=await platform.ensureAccount({issuer:"http://localhost:4444",subject:randomUUID(),email:"owner@example.test",displayName:"Owner"});
   const org=await platform.createOrganization(account.id,"Evidence"),scope={accountId:account.id,organizationId:org.id};
   const text="Decisive tail fact 🧪",acquiredAt="2026-10-17T10:30:00.000Z";
   const job=await knowledge.admitUpload(scope,{operationId:randomUUID(),title:"Guide",contentType:"text/plain",content:Buffer.from(text),parserRelease:"http-fixture-extraction-v1"});
@@ -76,7 +76,7 @@ const databaseUrl=process.env.AGENTS_TEST_DATABASE_URL;
   vi.stubEnv("AGENTS_CONNECTION_ACTIVE_KEY","v1");vi.stubEnv("AGENTS_CONNECTION_KEYS",JSON.stringify({v1:randomBytes(32).toString("base64")}));
   vi.stubEnv("AGENTS_REPORT_DELIVERY_TARGETS",JSON.stringify([{id:"reports",label:"Reports",url:"http://127.0.0.1:19099/deliveries",resource:"reports:privacy"}]));
   const artifactStore=new TaskArtifactStore(pool,objects),services=actionsFromEnvironment(pool,artifactStore)!;
-  const owner=await platform.ensureAccount({issuer:"http://localhost:8080/realms/kasitek",subject:randomUUID(),email:"owner-review@example.test",displayName:"Owner"}),reviewer=await platform.ensureAccount({issuer:owner.issuer,subject:randomUUID(),email:"reviewer@example.test",displayName:"Reviewer"});
+  const owner=await platform.ensureAccount({issuer:"http://localhost:4444",subject:randomUUID(),email:"owner-review@example.test",displayName:"Owner"}),reviewer=await platform.ensureAccount({issuer:owner.issuer,subject:randomUUID(),email:"reviewer@example.test",displayName:"Reviewer"});
   const org=await platform.createOrganization(owner.id,"Review privacy"),scope={accountId:owner.id,organizationId:org.id};await pool.query("INSERT INTO agents_platform.memberships(account_id,organization_id,role) VALUES($1,$2,'member')",[reviewer.id,org.id]);
   const childAgent=await platform.createAgent({...scope,name:"Private specialist",configuration:defaultBusinessConfiguration()}),childVersion=await platform.createVersion({...scope,agentId:childAgent.id,expectedRevision:1});
   const connection=await services.connections.create(scope,{operationId:randomUUID(),name:"Reports",targetId:"reports",apiKey:"explicit-fixture-only-never-sent"});

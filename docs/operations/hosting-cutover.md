@@ -34,7 +34,7 @@ previous artifact and rollback source settings. Record names and references with
 | Labs site | Monorepo root | Build `labs`; app path `apps/labs-site` |
 | Admin site | Monorepo root | Build `@kasitek/admin-site`; app path `apps/admin-site` |
 | Collector | `infra/observability/otel-collector` | Existing Dockerfile/profile; update repository source only at cutover |
-| Identity | `infra/identity` | Preserve native Keycloak lifecycle and its own database/configuration |
+| Identity | `infra/identity-ory` | Preserve Ory lifecycle and its own database/configuration |
 
 Vercel root-directory settings may use the app path with access to workspace files outside that
 root, or root commands with an explicit output path. Verify the provider-specific choice in a

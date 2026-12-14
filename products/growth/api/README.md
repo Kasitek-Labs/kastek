@@ -19,7 +19,7 @@ Hosted source paths and some live provider setup still require verification.
 2. From the repository root, run `pnpm install --frozen-lockfile` and `pnpm build:shared`.
 3. Start Postgres and apply the Core schema only to its intended local database:
    `pnpm --dir products/growth/database exec prisma migrate deploy` from the repository root.
-4. Start shared Keycloak from root `infra/identity/`, then run `pnpm dev` from this API package
+4. Start shared Ory from root `infra/identity-ory/`, then run `pnpm dev` from this API package
    or `pnpm dev:growth-api` from the repository root.
 
 ## Development

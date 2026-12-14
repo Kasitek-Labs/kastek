@@ -33,14 +33,7 @@ do not establish hosted deployment readiness or change live service settings.
 
 ## Production Identity
 
-Human sign-in uses `https://auth.kasitek.co.za/realms/kasitek`. Railway terminates
-HTTPS for the DNS-only Cloudflare CNAME. Identity owns the exact public origin through
-`KC_HOSTNAME`; its passwordless relying-party ID is `auth.kasitek.co.za`.
-Growth, Agents, Agency and Operations API issuer settings reference
-`${{identity.KC_HOSTNAME}}/realms/kasitek`. Restart each consuming API/worker after an
-issuer change to discard cached discovery. Product command-signing issuers are independent.
-Vercel frontends proxy authentication through their own backend and need no Identity issuer
-variable. See `infra/identity/HOSTED.md` for realm configuration and hostname migration limits.
+Human sign-in uses `https://auth.kasitek.co.za`. Configure the exact Hydra issuer and keep both admin APIs private. See `infra/identity-ory/README.md`.
 
 ## Shared production settings
 

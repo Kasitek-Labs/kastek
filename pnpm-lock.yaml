@@ -186,11 +186,7 @@ importers:
         specifier: ^5
         version: 5.9.3
 
-  infra/identity-ory:
-    dependencies:
-      pg:
-        specifier: ^8.16.3
-        version: 8.16.3
+  infra/identity-ory: {}
 
   packages/contracts:
     dependencies:

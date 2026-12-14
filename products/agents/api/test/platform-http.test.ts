@@ -56,7 +56,7 @@ suite("Agents HTTP and PostgreSQL integration", () => {
     return { status: response.status, body, headers: response.headers };
   }
   async function actor() {
-    const account = await store.ensureAccount({ issuer: "http://localhost:8080/realms/kasitek", subject: randomUUID(), email: "owner@example.com", displayName: "Owner" });
+    const account = await store.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "owner@example.com", displayName: "Owner" });
     const session = await store.createSession({ accountId: account.id, providerSessionId: randomUUID(), expiresAt: new Date(Date.now() + 60 * 60_000) });
     const cookie = `agents_session=${session.token}`;
     const organization = await request("/api/organizations", { method: "POST", cookie, origin: browserOrigin, payload: { name: "Example" } });
@@ -65,7 +65,7 @@ suite("Agents HTTP and PostgreSQL integration", () => {
     return { account, cookie, org: organization.body.organization.id as string };
   }
   it("opens an existing first-login session with one automatic workspace across reloads", async () => {
-    const user = await store.ensureAccount({ issuer: "http://localhost:8080/realms/kasitek", subject: randomUUID(), email: "first@example.test", displayName: "First owner" });
+    const user = await store.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "first@example.test", displayName: "First owner" });
     const session = await store.createSession({ accountId: user.id, providerSessionId: randomUUID(), expiresAt: new Date(Date.now() + 60000) });
     const cookie = `agents_session=${session.token}`;
     const first = await request("/api/session", {cookie});

@@ -302,7 +302,7 @@ flowchart TB
   lina --> models
   lina --> objects
 
-  identity[Keycloak identity and application execution grants] -.-> admission
+  identity[Ory identity and application execution grants] -.-> admission
   identity -.-> productApis
   evaluator[External evaluator adapter] <--> executionApi
 ```
@@ -317,9 +317,9 @@ gateway is selected by this diagram.
 
 ## Identity and authorization
 
-The initial platform uses self-hosted Keycloak 26.6.0 with OIDC authorization code, PKCE, state and
+The initial platform uses self-hosted Ory with OIDC authorization code, PKCE, state and
 nonce, plus separate browser and execution-service registrations. Fresh Agents records own product
-membership and revocable bounded execution grants. Keycloak caller identity alone grants no tenant
+membership and revocable bounded execution grants. Ory caller identity alone grants no tenant
 authority. Growth has an installed originating-product authorizer and typed capability adapter.
 Agency's client-scoped staff assistant uses signed product admission and the installed metadata
 operation. Separate destination-issued actor/workspace/client mappings and grants remain required.
@@ -966,7 +966,7 @@ measurements, and subsequent qualification belong to the
 
 ## Current implementation and remaining decisions
 
-The platform uses fresh Agents-owned schemas, Keycloak sessions, organization membership,
+The platform uses fresh Agents-owned schemas, Ory sessions, organization membership,
 immutable agent/knowledge versions, explicit website bindings, bounded grants and atomic
 admission/outbox. The inherited Temporal, protected KasiAi, hosting-mode and synthetic-installation
 implementation is removed. No existing database is migrated or modified.

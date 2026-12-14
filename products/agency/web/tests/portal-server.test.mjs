@@ -28,7 +28,7 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
     for await (const chunk of req) body += chunk;
     observed = { url: req.url, method: req.method, headers: req.headers, body };
     res.writeHead(302, {
-      location: "http://localhost:8080/realms/kasitek",
+      location: "http://localhost:4444",
       "set-cookie": [
         "flow=one; HttpOnly; Path=/",
         "session=two; HttpOnly; Path=/",
@@ -58,7 +58,7 @@ test("native portal preserves auth redirects/cookies and distinguishes SPA route
     assert.equal(result.status, 302);
     assert.equal(
       result.headers.get("location"),
-      "http://localhost:8080/realms/kasitek",
+      "http://localhost:4444",
     );
     assert.equal(result.headers.getSetCookie().length, 2);
     assert.equal(observed.url, "/api/partner/auth/start?intent=register");

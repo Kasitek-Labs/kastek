@@ -36,7 +36,7 @@ const databaseUrl = process.env.AGENTS_TEST_DATABASE_URL;
   });
   afterAll(async () => { await pool?.end(); if (admin) { await dropClosedTestDatabase(admin, database); await admin.end(); } });
   async function fixture() {
-    const account = await platform.ensureAccount({ issuer: "http://localhost:8080/realms/skills", subject: randomUUID(), email: "owner@example.test", displayName: "Owner" });
+    const account = await platform.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "owner@example.test", displayName: "Owner" });
     const organization = await platform.createOrganization(account.id, "Package tests");
     await connectFixtureModel(pool, account.id, organization.id);
     const agent = await platform.createAgent({ accountId: account.id, organizationId: organization.id, name: "Helper", configuration: defaultBusinessConfiguration() });

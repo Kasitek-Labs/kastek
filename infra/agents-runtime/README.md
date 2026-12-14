@@ -147,17 +147,7 @@ Disabling all workers also stops reconciliation and is not a completed rollback.
 bash infra/agents-runtime/verify-identity.sh
 ```
 
-This check requires Docker, Node 24, Playwright and Chrome. Set `NODE_BINARY`,
-`AGENTS_PLAYWRIGHT_MODULE` or `AGENTS_BROWSER_EXECUTABLE` when those tools are not
-in their normal locations. It starts disposable Keycloak 26.6.0 and PostgreSQL
-containers, creates private fixture credentials, and cleans its resources. It does
-not use or modify the shared development realm.
-
-The real provider check covers PKCE login, invalid state/nonce/verifier denial,
-opaque product sessions, signed backchannel logout, replay and malformed-token
-denial. The execution-service token must have the exclusive intended audience and
-execute role without realm-management authority. Signup-email delivery and
-production identity deployment are outside this check.
+Start the local Ory stack and register the Agents client first. The check validates Hydra discovery, signing keys, the PKCE challenge redirect and the application return-path tests. Browser registration, email delivery and logout need separate end-to-end checks.
 
 ## Verify private content and memory
 

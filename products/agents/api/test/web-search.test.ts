@@ -24,7 +24,7 @@ function webGrant(operations: string[]) {
   configuration.capabilities.web = { enabled: true };
   const authority: AdmissionAuthority = {
     product: "agents", organizationId: randomUUID(), resourceId: randomUUID(), callerClientId: "agents-execution",
-    principal: { kind: "human", issuer: "https://identity.example/realms/kasitek", subject: "user-1" },
+    principal: { kind: "human", issuer: "https://identity.example", subject: "user-1" },
   };
   const versionId = randomUUID();
   const grant = executionGrantSchema.parse({

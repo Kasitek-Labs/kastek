@@ -1,6 +1,6 @@
 # Growth shared-login frontend
 
-Growth sends all credential entry to Labs Keycloak. Its login gateway offers email/password,
+Growth sends all credential entry to Labs Ory. Its login gateway offers email/password,
 Google and passkeys through the provider. Registration is open. Growth does not store provider
 tokens in browser storage or collect passwords.
 
@@ -21,7 +21,7 @@ tokens in browser storage or collect passwords.
   reading an HttpOnly cookie.
 - `GET /api/auth/me` provides the current product session. Existing organization membership,
   onboarding and role guards remain responsible for product access.
-- `GET /api/auth/account` opens Keycloak account management: login methods, email, password,
+- `GET /api/auth/account` opens Ory account management: login methods, email, password,
   passkeys, optional two-factor authentication and recovery codes.
 - `POST /api/auth/logout` ends this browser's shared login. `POST /api/auth/logout-all` revokes
   all devices. Both return `{redirectUrl}`; the client navigates to that provider logout URL.
@@ -43,7 +43,7 @@ origin. In local development this is `http://localhost:3000/api/auth/callback`, 
 
 ## User journeys
 
-A new user registers at Keycloak and verifies email before receiving a Growth session.
+A new user registers at Ory and verifies email before receiving a Growth session.
 React Router client loaders resolve the product session and current organization before protected
 workspace requests. Client guards provide navigation behavior; Core independently enforces every
 permission. A new account with no organization is redirected to `/onboarding`. Session expiry,
@@ -65,7 +65,7 @@ Account-security actions appear in both desktop and mobile account menus and wor
 profile settings. Logout failure displays an error and retains the current page. Provider
 errors return to `/auth-error` with bounded display copy, never raw tokens or server details.
 
-Session limits are seven days inactive and thirty days total, enforced by Core and Keycloak.
+Session limits are seven days inactive and thirty days total, enforced by Core and Ory.
 Growth records trusted pointer, keyboard and scroll input through `POST /api/auth/activity`,
 throttled to once per minute. Background polling and leaving a tab open do not count as activity.
 Core enforces expiry and the thirty-day maximum; the frontend redirects an expired session to login.

@@ -128,11 +128,11 @@ Escalation attempts return `ROLE_ESCALATION_DENIED`. A missing permission return
 
 ## Verified identity
 
-Keycloak remains the source of truth. The API rejects any login where
+Ory remains the source of truth. The API rejects any login where
 `email_verified !== true` with `VERIFIED_IDENTITY_REQUIRED`, including standalone Agents
 signup, which uses the provider's registration intent.
 
-Agents also records `email_verified_at` and `email_verified_source = 'keycloak'` on the
+Agents also records `email_verified_at` and `email_verified_source = 'ory'` on the
 account when a verified claim is observed. The stored values are an audit trail only; they
 never authorize a request and there is no product-level verification boolean.
 

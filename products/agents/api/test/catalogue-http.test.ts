@@ -19,7 +19,7 @@ const databaseUrl=process.env.AGENTS_TEST_DATABASE_URL;
   });
   afterAll(async()=>{await app?.close();await pool?.end();if(admin){await dropClosedTestDatabase(admin,database);await admin.end();}});
   it("discovers reviewed catalogue skills, installs a real revision and publishes an explicitly selected skill",async()=>{
-    const owner=await store.ensureAccount({issuer:"http://localhost:8080/realms/kasitek",subject:randomUUID(),email:"test@example.test",displayName:"Owner"});
+    const owner=await store.ensureAccount({issuer:"http://localhost:4444",subject:randomUUID(),email:"test@example.test",displayName:"Owner"});
     const organization=await store.createOrganization(owner.id,"Catalogue HTTP"),agent=await store.createAgent({accountId:owner.id,organizationId:organization.id,name:"Support"});
     const session=await store.createSession({accountId:owner.id,providerSessionId:randomUUID(),expiresAt:new Date(Date.now()+60000)});
     const headers={cookie:`agents_session=${session.token}`,origin},base=`/api/organizations/${organization.id}`,agentPath=`${base}/agents/${agent.id}`;

@@ -93,7 +93,7 @@ async function main() {
       probe: input => probeProviderModel({ ...input, endpoint: `${providerOrigin}/v1` }, { testLoopback: true }),
     };
     const config = loadPlatformConfig({ NODE_ENV: "test", AGENTS_DATABASE_URL: database.href, AGENTS_PUBLIC_URL: origin,
-      AGENTS_OIDC_ISSUER_URL: "http://127.0.0.1:8080/realms/model-browser", AGENTS_OIDC_CLIENT_SECRET: randomBytes(32).toString("base64url") });
+      AGENTS_OIDC_ISSUER_URL: "http://localhost:4444", AGENTS_OIDC_CLIENT_SECRET: randomBytes(32).toString("base64url") });
     await assert.rejects(buildPlatformApp({ config: { ...config, NODE_ENV: "production" }, pool, testModelProviderOptions: options }), /TEST_MODEL_OPTIONS_DENIED/);
     app = await buildPlatformApp({ config, pool, logging: false, testModelProviderOptions: options });
     const platform = new PlatformStore(pool);

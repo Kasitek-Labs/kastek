@@ -20,23 +20,12 @@ back the reference change without changing data.
 
 ## Identity email
 
-The first hosted verification attempt failed inside Keycloak with `MailConnectException` and
-`SocketTimeoutException` connecting to `smtp.resend.com:465`. A bounded TCP probe from the
-Identity container reproduced the timeout. The same container connected to `api.resend.com:443`,
-and Resend confirmed that `kasitek.co.za` is a verified sender domain. The previous local SMTP
-AUTH probe did not test connectivity from Railway or email delivery.
-
-Railway [requires HTTPS email APIs on its Free, Trial and Hobby plans](https://docs.railway.com/networking/outbound-networking).
-Hosted Identity therefore sends Keycloak's rendered verification and account emails through
-Resend's HTTPS API using the email-sender SPI. Realm templates, action tokens, email verification
-requirements, sender identity and product callbacks remain owned by Keycloak. The dedicated
-`RESEND_API_KEY` stays on Identity; it is never a global variable. Local development retains
-its Mailpit flow. See [hosted Identity](../../infra/identity/HOSTED.md) for configuration.
+The Kratos courier sends authenticated email requests to the internal Growth identity endpoint. See [Ory email delivery](../../infra/identity-ory/README.md#email-delivery).
 
 ## Release decisions
 
 API and schema migrations: not applicable. New product events: not applicable. Existing
-Keycloak email errors and service readiness remain the failure signals; no email body, action
+Ory email errors and service readiness remain the failure signals; no email body, action
 link, recipient or credential belongs in application logs. Central retention and alert delivery
 remain the documented platform gap. Verification of a provider's acceptance is separate from
 inbox delivery and completed human verification.
@@ -66,7 +55,7 @@ completed human verification and inbox delivery must be reported separately.
 
 Hosted acceptance completed at 2026-11-02 17:22 UTC: Identity deployment
 `05e8425e-f483-429e-95ea-827e44ab3011` runs merged source `d457868e8e60c824cdf1219eda7c99c5caf5baaf`.
-A verification email requested through Keycloak for the existing pending registration returned
+A verification email requested through the former provider for the existing pending registration returned
 204, and Resend subsequently reported `delivered`. This confirms recipient-server acceptance;
 it does not prove inbox placement or that the user clicked the link. No manual email-verification
 bypass occurred. Four product login forms and Growth registration passed after deployment.

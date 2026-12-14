@@ -108,37 +108,20 @@ async function revokeProviderSessions(
   context: TenantContext,
   partner: { subject: string },
 ) {
-  const secret = context.config.partner_oidc_admin_client_secret;
-  if (!secret) throw new TenantError(503, 'all-device sign-out is not configured');
-  const oidc = await oidcClient(context);
-  const tokenResponse = await fetch(oidc.metadata.token_endpoint, {
-    method: 'POST',
-    headers: {
-      accept: 'application/json',
-      'content-type': 'application/x-www-form-urlencoded',
-      authorization: `Basic ${Buffer.from(
-        `${context.config.partner_oidc_admin_client_id}:${secret}`,
-      ).toString('base64')}`,
-    },
-    body: new URLSearchParams({ grant_type: 'client_credentials' }),
-    signal: AbortSignal.timeout(15000),
-  });
-  const tokenBody = await tokenResponse.json().catch(() => null) as
-    | { access_token?: unknown }
-    | null;
-  if (!tokenResponse.ok || typeof tokenBody?.access_token !== 'string')
-    throw new TenantError(503, 'identity provider session revocation failed');
-  const adminUrl = new URL(
-    `/admin/realms/kasitek/users/${encodeURIComponent(partner.subject)}/logout`,
-    new URL(context.config.partner_oidc_issuer_url).origin,
-  );
-  const response = await fetch(adminUrl, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${tokenBody.access_token}` },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok && response.status !== 404)
-    throw new TenantError(503, 'identity provider session revocation failed');
+  const { kratos_admin_url: kratos, hydra_admin_url: hydra } = context.config;
+  if (!kratos || !hydra) throw new TenantError(503, 'all-device sign-out is not configured');
+  const subject = encodeURIComponent(partner.subject);
+  for (const url of [
+    new URL('/admin/identities/' + subject + '/sessions', kratos),
+    new URL('/admin/oauth2/auth/sessions/login?subject=' + subject, hydra),
+    new URL('/admin/oauth2/auth/sessions/consent?subject=' + subject, hydra),
+  ]) {
+    const response = await fetch(url, {
+      method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    if (!response || (!response.ok && response.status !== 404))
+      throw new TenantError(503, 'identity provider session revocation failed');
+  }
 }
 
 async function createPartnerSession(
@@ -235,7 +218,6 @@ export function registerPartnerAuthRoutes(
       authorize.searchParams.set('code_challenge', challenge);
       authorize.searchParams.set('code_challenge_method', 'S256');
       if (intent === 'register' && !provider) authorize.searchParams.set('prompt', 'create');
-      if (provider === 'google') authorize.searchParams.set('kc_idp_hint', 'google');
       const cookie = flowCookie(context, browserToken);
       reply.setCookie(FLOW_COOKIE, cookie.value, cookie);
       return reply.redirect(authorize.toString(), 302);

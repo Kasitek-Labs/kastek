@@ -156,7 +156,7 @@ show_usage() {
     echo "  - $service"
   done | sort
   echo ""
-  echo "Start shared login from the workspace root: infra/identity/identity.sh start"
+  echo "Start shared login from the workspace root: see infra/identity-ory/README.md"
   echo "Core needs the OIDC settings documented in docs/internal/architecture/shared-login.md."
   echo ""
   echo "Examples:"

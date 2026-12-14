@@ -31,7 +31,7 @@ Changing them invalidates resource-bound connections. The production web server 
 `/api`, `/v1`, `/mcp`, OAuth protocol endpoints and well-known discovery to the configured Core
 origin when clients use the web origin. `/oauth/consent` remains a frontend SPA route. Keep the
 configured public issuer/resource consistent with the origin clients actually use; a proxy does
-not make differently issued resource tokens interchangeable. Existing Keycloak session configuration
+not make differently issued resource tokens interchangeable. Existing Ory session configuration
 remains required for consent; OAuth creates no separate login credentials.
 
 `GROWTH_AGENT_ACCESS_ENABLED` and `GROWTH_AGENT_EFFECTS_ENABLED` must explicitly equal `true` in
