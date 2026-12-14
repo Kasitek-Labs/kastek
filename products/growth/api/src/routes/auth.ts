@@ -42,14 +42,14 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
       if (!valid.rows[0]?.exists) parameters.prompt = 'login';
     }
     const url = oidc.buildAuthorizationUrl(config, parameters);
-    if (query.screen === 'signup') {
-      if (!url.pathname.endsWith('/auth')) throw new ApiError(503, 'service_unavailable', 'Unsupported registration endpoint');
-      url.pathname = url.pathname.slice(0, -5) + '/registrations';
-    }
+    const destination = query.screen === 'signup'
+      ? new URL('/registration', context.config.env.ORY_UI_URL ?? setting(context, 'OIDC_ISSUER_URL'))
+      : url;
+    if (destination !== url) destination.searchParams.set('return_to', url.href);
     await context.pool.query('DELETE FROM "OidcTransaction" WHERE expires<NOW()');
     await context.pool.query('INSERT INTO "OidcTransaction" (state,"browserHash",nonce,verifier,"returnTo",expires) VALUES ($1,$2,$3,$4,$5,NOW()+INTERVAL \'10 minutes\')', [sha256(state), sha256(browser), nonce, verifier, returnTo]);
     reply.header('Cache-Control', 'no-store').setCookie('kasitek_login', browser, cookieOptions(context, true));
-    return reply.redirect(url.href);
+    return reply.redirect(destination.href);
   });
   app.get<{ Querystring: { state?: string; code?: string; error?: string } }>('/api/auth/callback', async (request, reply) => {
     const query = typedQuery<{ state?: string; code?: string; error?: string }>(
@@ -109,7 +109,7 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
   app.get('/api/auth/me', async (request, reply) => reply.header('Cache-Control', 'no-store').send({ user: await extractUser(request, context) }));
   app.get('/api/auth/account', async (request, reply) => {
     await extractUser(request, context);
-    return reply.header('Cache-Control', 'no-store').redirect(`${setting(context, 'OIDC_ISSUER_URL').replace(/\/$/, '')}/account/`);
+    return reply.header('Cache-Control', 'no-store').redirect(`${(context.config.env.ORY_UI_URL ?? setting(context, 'OIDC_ISSUER_URL')).replace(/\/$/, '')}/settings`);
   });
   app.post('/api/auth/activity', async (request, reply) => { requireOrigin(request, context); await extractUser(request, context); return reply.code(204).send(); });
   for (const all of [false, true]) app.post(all ? '/api/auth/logout-all' : '/api/auth/logout', async (request, reply) => {
@@ -122,7 +122,7 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
     if (!session) throw unauthorized();
     if (all) await logoutAll(context, session.userId);
     else await context.pool.query('DELETE FROM "Session" WHERE "sessionToken"=$1', [hash]);
-    const url = new URL(`${setting(context, 'OIDC_ISSUER_URL').replace(/\/$/, '')}/protocol/openid-connect/logout`);
+    const url = new URL(`${setting(context, 'OIDC_ISSUER_URL').replace(/\/$/, '')}/oauth2/sessions/logout`);
     url.search = new URLSearchParams({ id_token_hint: session.idToken, client_id: setting(context, 'OIDC_CLIENT_ID'), post_logout_redirect_uri: `${context.config.frontendUrl.replace(/\/$/, '')}/login` }).toString();
     return reply.header('Cache-Control', 'no-store').clearCookie(USER_SESSION_COOKIE, cookieOptions(context)).send({ redirectUrl: url.href });
   });

@@ -1,0 +1,158 @@
+#!/usr/bin/env node
+/**
+ * Selects the container image groups to build for a commit range and emits
+ * GitHub Actions outputs (matrix, groups, any).
+ *
+ * Environment:
+ *   EVENT_NAME   push | workflow_dispatch | ...
+ *   BASE_SHA     base commit (push events)
+ *   HEAD_SHA     checked-out commit (defaults to HEAD)
+ *   FORCE_ALL    "true" builds every group
+ *   SERVICES     comma-separated explicit group list (workflow_dispatch)
+ */
+import { execFileSync } from "node:child_process";
+import { readFileSync, appendFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { imageGroups, imageRegistry } from "./deployment-images.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = join(here, "..", "..");
+
+function segmentMatches(pattern, value) {
+  if (pattern === "*") return value.length > 0;
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*");
+  return new RegExp(`^${escaped}$`).test(value);
+}
+
+export function matchesGlob(file, pattern) {
+  const cleanFile = file.replace(/^\/+/, "");
+  const cleanPattern = pattern.replace(/^\/+/, "");
+  const fileParts = cleanFile.split("/").filter(Boolean);
+  const patternParts = cleanPattern.split("/").filter(Boolean);
+  const memo = new Map();
+  const walk = (fi, pi) => {
+    const key = `${fi}:${pi}`;
+    if (memo.has(key)) return memo.get(key);
+    let result;
+    if (pi === patternParts.length) {
+      result = fi === fileParts.length;
+    } else if (patternParts[pi] === "**") {
+      result =
+        walk(fi, pi + 1) ||
+        (fi < fileParts.length && walk(fi + 1, pi));
+    } else {
+      result =
+        fi < fileParts.length &&
+        segmentMatches(patternParts[pi], fileParts[fi]) &&
+        walk(fi + 1, pi + 1);
+    }
+    memo.set(key, result);
+    return result;
+  };
+  return walk(0, 0);
+}
+
+function readWatchPaths() {
+  return JSON.parse(
+    readFileSync(join(repoRoot, "infra", "railway", "watch-paths.json"), "utf8"),
+  ).services;
+}
+
+function changedFiles(base, head) {
+  const output = execFileSync(
+    "git",
+    ["diff", "--name-only", base, head],
+    { cwd: repoRoot, encoding: "utf8" },
+  );
+  return output.split("\n").filter(Boolean);
+}
+
+export function selectGroups({ base, head, forceAll, explicitServices, eventName }) {
+  const all = Object.keys(imageGroups);
+  const explicit = (explicitServices || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (explicit.length > 0) {
+    const unknown = explicit.filter((name) => !imageGroups[name]);
+    if (unknown.length > 0) {
+      throw new Error(`Unknown image group(s): ${unknown.join(", ")}`);
+    }
+    return [...new Set(explicit)];
+  }
+  if (forceAll) return all;
+  if (eventName === "workflow_dispatch") return all;
+  if (!base || /^0+$/.test(base)) return all;
+
+  const watchPaths = readWatchPaths();
+  const changed = changedFiles(base, head || "HEAD");
+  const selected = [];
+  for (const [name, group] of Object.entries(imageGroups)) {
+    const patterns = group.watchPaths
+      ? group.watchPaths
+      : (group.watchServices || []).flatMap(
+          (service) => watchPaths[service] || [],
+        );
+    if (changed.some((file) => patterns.some((pattern) => matchesGlob(file, pattern)))) {
+      selected.push(name);
+    }
+  }
+  return selected;
+}
+
+function main() {
+  const eventName = process.env.EVENT_NAME || "";
+  const base = process.env.BASE_SHA || "";
+  const head = process.env.HEAD_SHA || "HEAD";
+  const forceAll = process.env.FORCE_ALL === "true";
+  const explicitServices = process.env.SERVICES || "";
+
+  const selected = selectGroups({
+    base,
+    head,
+    forceAll,
+    explicitServices,
+    eventName,
+  });
+  const matrix = {
+    include: selected.map((name) => {
+      const group = imageGroups[name];
+      return {
+        name,
+        image_name: `${imageRegistry}/${group.image}`,
+        context: group.context,
+        dockerfile: group.dockerfile,
+        build_args: Object.entries(group.buildArgs)
+          .map(([key, value]) => `${key}=${value}`)
+          .join("\n"),
+      };
+    }),
+  };
+  const productionSelected = selected.filter(
+    (name) => !imageGroups[name].stagingOnly,
+  );
+  const outputs = {
+    any: String(selected.length > 0),
+    groups: selected.join(","),
+    production_any: String(productionSelected.length > 0),
+    production_groups: productionSelected.join(","),
+    matrix: JSON.stringify(matrix),
+  };
+  const outputFile = process.env.GITHUB_OUTPUT;
+  if (outputFile) {
+    appendFileSync(
+      outputFile,
+      Object.entries(outputs)
+        .map(([key, value]) => `${key}=${value}\n`)
+        .join(""),
+    );
+  }
+  console.log(JSON.stringify({ selected, matrix }, null, 2));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main();
+}

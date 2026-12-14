@@ -4,7 +4,7 @@
  *
  * Secrets are never committed. Provide one per client with
  * HYDRA_CLIENT_SECRET_<UPPER_SNAKE_CLIENT_ID> (for example
- * HYDRA_CLIENT_SECRET_GROWTH_SESSION_ADMIN). When a client is created without a
+ * HYDRA_CLIENT_SECRET_GROWTH). When a client is created without a
  * provided secret, one is generated and printed once.
  *
  * Usage:
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const admin = (process.env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:14445").replace(/\/$/, "");
+const admin = (process.env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:4445").replace(/\/$/, "");
 const dryRun = process.argv.includes("--dry-run");
 const clientsFile = process.env.HYDRA_CLIENTS_FILE ?? join(here, "hydra", "clients.json");
 const clients = JSON.parse(await readFile(clientsFile, "utf8"));

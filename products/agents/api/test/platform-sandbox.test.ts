@@ -28,7 +28,7 @@ suite("real gVisor Python analysis and independent resource lifecycle",()=>{
     const {rm}=await import("node:fs/promises");await rm(directory,{recursive:true,force:true});
   });
   async function fixture(){
-    const account=await platform.ensureAccount({issuer:"http://localhost:8080/realms/sandbox",subject:randomUUID(),email:"sandbox@example.test",displayName:"Owner"});
+    const account=await platform.ensureAccount({issuer:"http://localhost:4444",subject:randomUUID(),email:"sandbox@example.test",displayName:"Owner"});
     const org=await platform.createOrganization(account.id,"Sandbox tests"),config=defaultBusinessConfiguration();config.capabilities.sandbox={enabled:true,profileId:"python-analysis-v1"};config.tools=["sandbox.analyze"];
     const agent=await platform.createAgent({accountId:account.id,organizationId:org.id,name:"Analyst",configuration:config});
     const version=await platform.createVersion({accountId:account.id,organizationId:org.id,agentId:agent.id,expectedRevision:1});

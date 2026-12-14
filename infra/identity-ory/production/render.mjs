@@ -109,15 +109,10 @@ const proxy = build("proxy");
 cpSync(join(here, "Caddyfile"), join(proxy, "Caddyfile"));
 cpSync(join(here, "Dockerfile.proxy"), join(proxy, "Dockerfile"));
 
-const migrate = build("migrate");
-cpSync(join(root, "package.json"), join(migrate, "package.json"));
-cpSync(join(root, "migrate-keycloak.mjs"), join(migrate, "migrate-keycloak.mjs"));
-cpSync(join(here, "Dockerfile.migrate"), join(migrate, "Dockerfile"));
-
 console.log(JSON.stringify({
   event: "production.rendered",
   origin,
   output,
-  services: ["kratos", "hydra", "bridge", "ui", "proxy", "migrate"],
+  services: ["kratos", "hydra", "bridge", "ui", "proxy"],
   google: Boolean(google),
 }, null, 2));

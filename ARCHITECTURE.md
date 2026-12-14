@@ -29,7 +29,7 @@ membership, database access or permission to call internal operations.
 | `services/channels/` | Provider apps, OAuth connections, encrypted tokens, publish jobs, webhooks and post insights for Agency and Growth |
 | `services/evals/` | Evaluation control plane: sandbox, workspace, agent, outcome and session references; paired Growth/Agents local provisioner; operator API; terminal and browser clients |
 | `services/operations/` | Independent Labs admin sessions, durable monitoring, incidents, and notification intent |
-| `infra/identity/` | Keycloak development identity configuration |
+| `infra/identity-ory/` | Ory development identity configuration |
 | `infra/agents-runtime/` | Pinned local Restate runtime and recovery verification |
 | `infra/firecrawl/` | Optional pinned local website crawl provider; independent from agent execution |
 | `infra/observability/` | Collector configuration and deployment source |
@@ -131,7 +131,7 @@ current-state and financial values come from those APIs. Registered event trends
 Analytics. The admin does not join product databases or duplicate shared execution accounting.
 
 With `OPS_BACKEND_URL` configured, Labs Operations validates its own opaque admin session through
-the dedicated Keycloak client and explicit issuer/subject grants. Product adapters verify
+the dedicated Ory client and explicit issuer/subject grants. Product adapters verify
 request-bound, short-lived administrative actor assertions. Growth also checks its existing
 explicit admin record; a product outage cannot supply a cached or inferred platform grant. Reporting, exports, commercial writes, and support-content access
 have separate capabilities. Organization/workspace display labels and IDs may appear in scoped customer records;
@@ -174,7 +174,7 @@ product backends call the shared execution API. Executing agents call typed owni
 with destination-specific delegated authority. These are three separate contracts. Ordinary
 product features operate independently; agent-powered features may depend on the shared service.
 
-The standalone Agents implementation uses Keycloak 26.6.0, product-owned membership,
+The standalone Agents implementation uses Ory, product-owned membership,
 bounded execution grants, PostgreSQL admission and outbox, and a Restate business harness.
 The harness includes ordered conversations, reviewed personal memory, pinned skills,
 context compaction, bounded model/tool operations, version-pinned business subagents,

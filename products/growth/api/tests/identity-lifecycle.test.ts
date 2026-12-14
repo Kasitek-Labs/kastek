@@ -39,24 +39,13 @@ test(
         response.writeHead(503);
         return response.end('{}');
       }
-      if (request.url!.endsWith('/certs'))
+      if (request.url!.endsWith('/.well-known/jwks.json'))
         return response.end(JSON.stringify({ keys: [jwk] }));
-      if (request.url!.endsWith('/token/introspect')) {
+      if (request.url!.endsWith('/admin/oauth2/introspect')) {
         introspections++;
         return response.end(JSON.stringify({ active: enabled }));
       }
       if (request.url!.endsWith('/token')) {
-        let body = '';
-        for await (const chunk of request) body += chunk;
-        const fields = new URLSearchParams(body);
-        if (fields.get('grant_type') === 'client_credentials') {
-          assert.equal(fields.get('client_id'), 'admin-fixture');
-          if (adminDenied) {
-            response.writeHead(400);
-            return response.end('{"error":"invalid_client"}');
-          }
-          return response.end('{"access_token":"fixture-admin-access"}');
-        }
         if (!enabled) {
           response.writeHead(400);
           return response.end('{"error":"invalid_grant"}');
@@ -65,11 +54,8 @@ test(
           malformedRefresh ? '{}' : '{"refresh_token":"rotated-fixture"}',
         );
       }
-      if (request.url === '/admin/realms/fixture/users/subject/logout') {
-        assert.equal(
-          request.headers.authorization,
-          'Bearer fixture-admin-access',
-        );
+      if (request.method === 'DELETE' && request.url!.startsWith('/admin/')) {
+        if (adminDenied) { response.writeHead(403); return response.end(); }
         providerLogoutCalls++;
         response.writeHead(204);
         return response.end();
@@ -79,7 +65,7 @@ test(
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
-    const issuer = `http://127.0.0.1:${(server.address() as { port: number }).port}/realms/fixture`;
+    const issuer = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const core = {
         pool: fixture.pool,
         config: readConfig({
@@ -89,8 +75,8 @@ test(
           OIDC_ISSUER_URL: issuer,
           OIDC_CLIENT_ID: 'fixture',
           OIDC_CLIENT_SECRET: 'fixture-secret',
-          OIDC_ADMIN_CLIENT_ID: 'admin-fixture',
-          OIDC_ADMIN_CLIENT_SECRET: 'admin-fixture-secret',
+          KRATOS_ADMIN_URL: issuer,
+          HYDRA_ADMIN_URL: issuer,
         }),
       },
       app = await buildApp(core, [registerAuthRoutes]);
@@ -173,7 +159,7 @@ test(
         (await post('/api/auth/logout-all', 'first')).statusCode,
         200,
       );
-      assert.equal(providerLogoutCalls, 1);
+      assert.equal(providerLogoutCalls, 3);
       assert.equal(await size(), 0);
       assert.equal((await me('first')).statusCode, 401);
       assert.equal((await me('second')).statusCode, 401);
@@ -211,7 +197,7 @@ test(
       assert.equal((await backchannel(outageLogout)).statusCode, 503);
       assert.equal(await size(), 2);
       outage = false;
-      // Disabled Keycloak accounts become unusable when each browser reaches the source's bounded revocation check.
+      // Disabled Ory accounts become unusable when each browser reaches the source's bounded revocation check.
       enabled = false;
       assert.equal((await me('first')).statusCode, 200);
       await pool.query(

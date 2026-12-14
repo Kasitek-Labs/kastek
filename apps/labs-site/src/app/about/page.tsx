@@ -35,14 +35,12 @@ export default function AboutPage() {
     <LabsInnerShell>
       <div className="about-page">
         <InnerHero
-          context="About"
           title={<>A product and delivery company.</>}
           introduction="Kasitek Labs creates AI-powered products, applications and connected systems for businesses, teams and partners."
         />
 
         <section className="about-statement">
           <div>
-            <p>Our point of view</p>
             <h2>The work comes first.</h2>
           </div>
           <div>

@@ -46,12 +46,6 @@ const serviceOptions = [
     detail: "Customer-facing or internal software",
   },
   {
-    value: "managed_retainers",
-    label: "Forward-deployed delivery",
-    detail: "Engineering embedded through launch and iteration",
-    comingSoon: true,
-  },
-  {
     value: "white_label_partnership",
     label: "Partnership",
     detail: "Branded workspaces and technical delivery",
@@ -72,8 +66,6 @@ const serviceAliases: Record<string, string> = {
   applications: "digital_infrastructure",
   portals: "digital_infrastructure",
   "applications and portals": "digital_infrastructure",
-  delivery: "managed_retainers",
-  "forward-deployed delivery": "managed_retainers",
   partnership: "white_label_partnership",
 };
 
@@ -92,7 +84,7 @@ export function ProjectEnquiryForm({ mode }: ProjectEnquiryFormProps) {
     if (!requested) return [];
     const match = serviceAliases[requested.trim().toLowerCase()];
     const service = serviceOptions.find((option) => option.value === match);
-    return service && !service.comingSoon ? [service.value] : [];
+    return service ? [service.value] : [];
   });
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
@@ -302,15 +294,13 @@ export function ProjectEnquiryForm({ mode }: ProjectEnquiryFormProps) {
               <button
                 key={service.value}
                 type="button"
-                className={`${selected ? "is-selected " : ""}${service.comingSoon ? "is-coming-soon" : ""}`}
+                className={selected ? "is-selected" : ""}
                 aria-pressed={selected}
-                disabled={service.comingSoon}
                 onClick={() => toggleService(service.value)}
               >
-                <span>{service.comingSoon ? "—" : selected ? "✓" : "+"}</span>
+                <span>{selected ? "✓" : "+"}</span>
                 <strong>
                   {service.label}
-                  {service.comingSoon ? <em>Coming soon</em> : null}
                 </strong>
                 <small>{service.detail}</small>
               </button>

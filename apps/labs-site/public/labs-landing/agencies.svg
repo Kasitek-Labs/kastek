@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" font-family="Arial, sans-serif" aria-hidden="true">
+<defs>
+<linearGradient id="linen" x2=".85" y2="1">
+<stop stop-color="#eee9e2"/>
+<stop offset="1" stop-color="#c9beae"/>
+</linearGradient>
+<filter id="lift" x="-25%" width="150%" y="-35%" height="185%">
+<feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#35281b" flood-opacity=".16"/>
+<feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#231911" flood-opacity=".14"/>
+</filter>
+</defs>
+<rect width="420" height="300" fill="url(#linen)"/>
+<g transform="translate(87 30)">
+<rect width="246" height="86" rx="11" fill="#262623" filter="url(#lift)"/>
+<path transform="translate(19 15) scale(.92)" d="M0 0H20L0 20ZM10 20L20 10V20Z" fill="#fff5df"/>
+<text x="47" y="30" font-size="16" font-weight="600" letter-spacing="-.4" fill="#fff5df">Forma Studio</text>
+<g transform="translate(210 24)" fill="#fff5df" opacity=".8">
+<circle r="1.65"/>
+<circle cx="6" r="1.65"/>
+<circle cx="12" r="1.65"/>
+</g>
+</g>
+<g transform="translate(73 78)">
+<rect width="274" height="86" rx="11" fill="#d4c1a3" filter="url(#lift)"/>
+<path transform="translate(19 15) scale(.92)" d="M0 20V10A10 10 0 0 1 20 10V20H14V10A4 4 0 0 0 6 10V20Z" fill="#342818"/>
+<text x="47" y="30" font-size="16" font-weight="600" letter-spacing="-.4" fill="#342818">Arc &amp; Co.</text>
+<g transform="translate(238 24)" fill="#342818" opacity=".8">
+<circle r="1.65"/>
+<circle cx="6" r="1.65"/>
+<circle cx="12" r="1.65"/>
+</g>
+</g>
+<g transform="translate(59 126)">
+<rect width="302" height="143" rx="11" fill="#fffefa" filter="url(#lift)"/>
+<path transform="translate(19 15) scale(.92)" d="M0 20V0L7 0L14 10V0H20V20H14L6 10V20Z" fill="#153e38"/>
+<text x="47" y="30" font-size="16" font-weight="600" letter-spacing="-.4" fill="#153e38">Northline</text>
+<g transform="translate(266 24)" fill="#153e38" opacity=".8">
+<circle r="1.65"/>
+<circle cx="6" r="1.65"/>
+<circle cx="12" r="1.65"/>
+</g>
+<path d="M0 48H302" stroke="#e5e4df"/>
+<g font-size="12.5" fill="#626661">
+<text x="20" y="77">Campaigns</text>
+<text x="118" y="77">In review</text>
+<text x="212" y="77">Scheduled</text>
+</g>
+<path d="M98 68V122M192 68V122" stroke="#e5e4df"/>
+<g font-size="27" fill="#192a26" letter-spacing="-1">
+<text x="20" y="114">12</text>
+<text x="118" y="114">3</text>
+<text x="212" y="114">8</text>
+</g>
+</g>
+</svg>

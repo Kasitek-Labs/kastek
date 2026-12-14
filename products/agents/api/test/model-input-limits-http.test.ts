@@ -24,7 +24,7 @@ const databaseUrl = process.env.AGENTS_TEST_DATABASE_URL;
   });
   afterAll(async () => { await app?.close(); await pool?.end(); if (admin) { await dropClosedTestDatabase(admin, database); await admin.end(); } });
   async function fixture() {
-    const account = await store.ensureAccount({ issuer: "http://localhost:8080/realms/kasitek", subject: randomUUID(), email: "limits@example.test", displayName: "Owner" });
+    const account = await store.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "limits@example.test", displayName: "Owner" });
     const org = await store.createOrganization(account.id, "Input limits"); await connectFixtureModel(pool, account.id, org.id, "fixture/input-model");
     const configuration = defaultBusinessConfiguration(); configuration.model.maxInputBytes = 65536;
     configuration.context = { maxInputTokens: 24000, compactAtTokens: 18000 };

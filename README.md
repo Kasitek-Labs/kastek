@@ -15,7 +15,7 @@ The unified development branch remains `rewrite`.
 | `apps/labs-site/`, `apps/admin-site/` | Public website and central administration |
 | `packages/contracts/`, `packages/server-support/` | Explicit shared TypeScript interfaces and implementation |
 | `services/analytics/` | Analytics API, workers, contracts registry and migrations |
-| `infra/identity/`, `infra/observability/` | Shared identity and telemetry configuration |
+| `infra/identity-ory/`, `infra/observability/` | Shared identity and telemetry configuration |
 | `designs/` | Design previews, storyboards and source references, outside runtime builds |
 | `docs/` | Repository-wide operations, source provenance and imported program records |
 | `scripts/` | Workspace tooling and boundary checks |
@@ -43,7 +43,7 @@ The Agents API development command runs its existing migration step, so configur
 local database first. `pnpm dev:labs` and `pnpm dev:admin` start the standalone sites.
 Each package retains its product-specific commands and environment template. Never copy a
 production environment into a test run. Backend migrations and external dependencies remain
-product-specific; a root install does not start databases, Temporal or Keycloak.
+product-specific; a root install does not start databases, Temporal or Ory.
 
 Build a product with `pnpm build:growth`, `pnpm build:agents`, or `pnpm build:agency`.
 `pnpm build:analytics` and `pnpm build:sites` cover platform applications. Shared packages build

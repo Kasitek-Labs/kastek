@@ -34,7 +34,7 @@ services:
         condition: service_completed_successfully
     environment:
       DSN: postgres://ory:ory@postgres:5432/kratos?sslmode=disable
-      SERVE_PUBLIC_BASE_URL: http://localhost:4433/
+      SERVE_PUBLIC_BASE_URL: https://localhost:4433/
       SERVE_ADMIN_BASE_URL: http://127.0.0.1:4434/
       COURIER_HTTP_REQUEST_CONFIG_URL: http://host.docker.internal:4500/internal/identity/email
     extra_hosts:
@@ -65,7 +65,7 @@ services:
         condition: service_completed_successfully
     environment:
       DSN: postgres://ory:ory@postgres:5432/hydra?sslmode=disable
-      URLS_SELF_ISSUER: http://localhost:4444/
+      URLS_SELF_ISSUER: http://localhost:4444
       URLS_LOGIN: http://localhost:4455/login
       URLS_CONSENT: http://localhost:4455/consent
       URLS_LOGOUT: http://localhost:4455/logout
@@ -86,7 +86,7 @@ services:
       HYDRA_ADMIN_URL: http://hydra:4445
       KRATOS_PUBLIC_URL: http://kratos:4433
       NODE_TLS_REJECT_UNAUTHORIZED: "0"
-      LOGIN_UI_URL: http://localhost:3000/login
+      LOGIN_UI_URL: http://localhost:4456/login
       PUBLIC_HOST: localhost:4455
       PUBLIC_SCHEME: http
       PORT: "4455"
@@ -112,7 +112,7 @@ services:
       - ./ui:/app:ro
       - ./dev/certs:/etc/config/certs:ro
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:4456:3000"
     command: node server.mjs
 
 volumes:

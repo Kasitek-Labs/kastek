@@ -32,7 +32,7 @@ suite("scoped PostgreSQL memory and immutable skills", () => {
   });
   afterAll(async () => { await pool?.end(); if (admin) { await dropClosedTestDatabase(admin,database); await admin.end(); } });
   async function fixture() {
-    const account = await platform.ensureAccount({ issuer: "http://localhost:8080/realms/memory", subject: randomUUID(), email: "memory@example.test", displayName: "Owner" });
+    const account = await platform.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "memory@example.test", displayName: "Owner" });
     const organization = await platform.createOrganization(account.id, "Memory test");
     await connectFixtureModel(pool, account.id, organization.id);
     const agent = await platform.createAgent({ accountId: account.id, organizationId: organization.id, name: "Assistant", configuration: defaultBusinessConfiguration() });

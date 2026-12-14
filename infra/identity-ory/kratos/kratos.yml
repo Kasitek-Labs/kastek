@@ -7,18 +7,24 @@ dsn: postgres://ory:ory@postgres:5432/kratos?sslmode=disable
 serve:
   public:
     base_url: http://localhost:4433/
+    tls:
+      cert:
+        path: /etc/config/certs/cert.pem
+      key:
+        path: /etc/config/certs/key.pem
     cors:
       enabled: true
       allowed_origins:
-        - http://localhost:3000
+        - http://localhost:4456
   admin:
     base_url: http://127.0.0.1:4434/
 
 selfservice:
-  default_browser_return_url: http://localhost:3000/
+  default_browser_return_url: http://localhost:4456/
   allowed_return_urls:
-    - http://localhost:3000
+    - http://localhost:4456
     - http://localhost:4455
+    - http://localhost:4444/oauth2/auth
   methods:
     password:
       enabled: true
@@ -41,7 +47,7 @@ selfservice:
           id: localhost
           display_name: KasiTek
           origins:
-            - http://localhost:3000
+            - http://localhost:4456
     lookup_secret:
       enabled: true
     oidc:
@@ -59,22 +65,22 @@ selfservice:
               - profile
   flows:
     error:
-      ui_url: http://localhost:3000/error
+      ui_url: http://localhost:4456/error
     login:
-      ui_url: http://localhost:3000/login
+      ui_url: http://localhost:4456/login
     registration:
       style: unified
-      ui_url: http://localhost:3000/registration
+      ui_url: http://localhost:4456/registration
     recovery:
       enabled: true
-      ui_url: http://localhost:3000/recovery
+      ui_url: http://localhost:4456/recovery
     settings:
-      ui_url: http://localhost:3000/settings
+      ui_url: http://localhost:4456/settings
     verification:
       enabled: true
-      ui_url: http://localhost:3000/verification
+      ui_url: http://localhost:4456/verification
       after:
-        default_browser_return_url: http://localhost:3000/verification
+        default_browser_return_url: http://localhost:4456/verification
 
 session:
   # Seven days idle. Kratos has no absolute session cap; the 30-day total

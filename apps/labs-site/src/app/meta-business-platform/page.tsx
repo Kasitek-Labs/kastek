@@ -57,7 +57,6 @@ export default function MetaBusinessPlatformPage() {
   return (
     <LabsInnerShell>
       <InnerHero
-        context="Meta Business Platform"
         title={<>Connect the channels your business uses.</>}
         introduction="Kasitek connects WhatsApp Business, Facebook Pages and Instagram professional accounts through official Meta APIs."
       />

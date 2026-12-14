@@ -613,7 +613,7 @@ async function main() {
   delete process.env.AGENTS_CONNECTION_ACTIVE_KEY; delete process.env.AGENTS_CONNECTION_KEYS;
   const objects = privateStoreFromEnvironment(process.env, 10485760)!;
   const store = new PlatformStore(pool), apiPort = await availablePort(), origin = `http://127.0.0.1:${apiPort}`;
-  const config = loadPlatformConfig({ ...process.env, AGENTS_DATABASE_URL: isolatedUrl.href, AGENTS_PUBLIC_URL: origin, AGENTS_OIDC_ISSUER_URL: "http://localhost/realms/harbor-fixture", AGENTS_OIDC_CLIENT_SECRET: "harbor-local-fixture-secret-only", AGENTS_LOGIN_RETURN_SECRET: randomBytes(32).toString("hex"), OPENROUTER_API_KEY: modelKey });
+  const config = loadPlatformConfig({ ...process.env, AGENTS_DATABASE_URL: isolatedUrl.href, AGENTS_PUBLIC_URL: origin, AGENTS_OIDC_ISSUER_URL: "http://localhost", AGENTS_OIDC_CLIENT_SECRET: "harbor-local-fixture-secret-only", AGENTS_LOGIN_RETURN_SECRET: randomBytes(32).toString("hex"), OPENROUTER_API_KEY: modelKey });
   const account = await store.ensureAccount({ issuer: config.AGENTS_OIDC_ISSUER_URL, subject: sandbox ? "harbor-persistent-sandbox" : randomUUID(), email: "harbor@example.com", displayName: "Harbor fixture" });
   const organization = sandbox
     ? await ensureSandboxOrganization(pool, store, account.id, "Harbor isolated trial")

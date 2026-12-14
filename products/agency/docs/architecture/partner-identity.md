@@ -1,11 +1,11 @@
 # Agency partner identity
 
-Agency owns the identity of the agencies that use the product. Keycloak is not in
-the partner sign-in path.
+Agency owns the identity of the agencies that use the product. The shared
+identity stack is not in the partner sign-in path.
 
 ## Identity planes
 
-- **Platform:** KasiTek operators use the shared `labs-admin` Keycloak client.
+- **Platform:** KasiTek operators use the shared `labs-admin` Ory client.
   Growth and Agents keep their own clients.
 - **Agency:** agency owners and members live in `agency_identities`. The login
   surface is hosted by Agency on the resolved agency host and carries the agency

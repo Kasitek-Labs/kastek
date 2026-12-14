@@ -196,12 +196,6 @@
       "/infra/backend/Dockerfile",
       "/infra/backend/Dockerfile.dockerignore"
     ],
-    "identity": [
-      "/infra/identity/Dockerfile",
-      "/infra/identity/Dockerfile.dockerignore",
-      "/infra/identity/email-provider/build.sh",
-      "/infra/identity/email-provider/src/main/**"
-    ],
     "restate": [
       "/infra/agents-runtime/production/Dockerfile",
       "/infra/agents-runtime/production/Dockerfile.dockerignore",

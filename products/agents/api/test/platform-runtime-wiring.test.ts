@@ -23,7 +23,7 @@ const databaseUrl=process.env.AGENTS_TEST_DATABASE_URL;
   });
   afterAll(async()=>{await app?.close();await pool?.end();if(admin){await dropClosedTestDatabase(admin,database);await admin.end();}vi.unstubAllEnvs();});
   async function actor(){
-    const user=await store.ensureAccount({issuer:"http://localhost:8080/realms/kasitek",subject:randomUUID(),email:"runtime@example.com",displayName:"Runtime"});
+    const user=await store.ensureAccount({issuer:"http://localhost:4444",subject:randomUUID(),email:"runtime@example.com",displayName:"Runtime"});
     const session=await store.createSession({accountId:user.id,providerSessionId:randomUUID(),expiresAt:new Date(Date.now()+60_000)});
     const cookie=`agents_session=${session.token}`;
     const created=await app.inject({method:"POST",url:"/api/organizations",headers:{cookie,origin:"http://localhost:3100"},payload:{name:"Runtime"}});

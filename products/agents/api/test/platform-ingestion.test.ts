@@ -40,7 +40,7 @@ const dbUrl = process.env.AGENTS_TEST_DATABASE_URL;
   });
   afterAll(async () => { await pool?.end(); if (admin) { await dropClosedTestDatabase(admin,database); await admin.end(); } });
   async function fixture(): Promise<KnowledgeScope> {
-    const account = await platform.ensureAccount({ issuer: "http://localhost:8080/realms/import", subject: randomUUID(), email: "owner@example.test", displayName: "Owner" });
+    const account = await platform.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "owner@example.test", displayName: "Owner" });
     return { accountId: account.id, organizationId: (await platform.createOrganization(account.id, "Import")).id };
   }
   const input = () => ({ operationId: randomUUID(), title: "Evidence", contentType: "text/plain", content: Buffer.from("Evidence"), parserRelease: "document-test-v1" });

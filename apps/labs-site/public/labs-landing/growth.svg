@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" font-family="Arial, sans-serif" aria-hidden="true">
+<defs>
+<linearGradient id="g1" x2=".85" y2="1">
+<stop stop-color="#dce3e0"/>
+<stop offset="1" stop-color="#a9b6b4"/>
+</linearGradient>
+<filter id="shadow" x="-30%" y="-30%" width="160%" height="175%">
+<feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#221b14" flood-opacity=".14"/>
+</filter>
+</defs>
+<rect x="0" y="0" width="420" height="300" fill="url(#g1)" rx="0"/>
+<g filter="url(#shadow)">
+<rect x="49" y="47" width="322" height="206" fill="#fff" rx="9"/>
+<text x="71" y="78" font-size="15" fill="#202020" font-weight="600">Campaign overview</text>
+<text x="274" y="78" font-size="12" fill="#666" font-weight="400">Last 30 days</text>
+<path d="M50 94H370" fill="none" stroke="#ddd" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="71" y="119" font-size="12" fill="#575757" font-weight="400">New contacts</text>
+<text x="70" y="153" font-size="32" fill="#202020" font-weight="400">1,284</text>
+<text x="162" y="149" font-size="13" fill="#366350" font-weight="400">+18.6%</text>
+<path d="M71 173H348 M71 199H348 M71 225H348" fill="none" stroke="#eee" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="71.0" y="213" width="6.2" height="12" fill="#a4aca9" rx="1"/>
+<rect x="80.3" y="207" width="6.2" height="18" fill="#a4aca9" rx="1"/>
+<rect x="89.6" y="209" width="6.2" height="16" fill="#a4aca9" rx="1"/>
+<rect x="98.9" y="201" width="6.2" height="24" fill="#a4aca9" rx="1"/>
+<rect x="108.2" y="204" width="6.2" height="21" fill="#a4aca9" rx="1"/>
+<rect x="117.5" y="197" width="6.2" height="28" fill="#a4aca9" rx="1"/>
+<rect x="126.80000000000001" y="194" width="6.2" height="31" fill="#a4aca9" rx="1"/>
+<rect x="136.10000000000002" y="188" width="6.2" height="37" fill="#a4aca9" rx="1"/>
+<rect x="145.4" y="196" width="6.2" height="29" fill="#a4aca9" rx="1"/>
+<rect x="154.7" y="200" width="6.2" height="25" fill="#a4aca9" rx="1"/>
+<rect x="164.0" y="194" width="6.2" height="31" fill="#a4aca9" rx="1"/>
+<rect x="173.3" y="189" width="6.2" height="36" fill="#a4aca9" rx="1"/>
+<rect x="182.60000000000002" y="198" width="6.2" height="27" fill="#a4aca9" rx="1"/>
+<rect x="191.9" y="193" width="6.2" height="32" fill="#a4aca9" rx="1"/>
+<rect x="201.20000000000002" y="183" width="6.2" height="42" fill="#a4aca9" rx="1"/>
+<rect x="210.5" y="178" width="6.2" height="47" fill="#a4aca9" rx="1"/>
+<rect x="219.8" y="174" width="6.2" height="51" fill="#a4aca9" rx="1"/>
+<rect x="229.10000000000002" y="180" width="6.2" height="45" fill="#a4aca9" rx="1"/>
+<rect x="238.4" y="176" width="6.2" height="49" fill="#a4aca9" rx="1"/>
+<rect x="247.70000000000002" y="173" width="6.2" height="52" fill="#a4aca9" rx="1"/>
+<rect x="257.0" y="184" width="6.2" height="41" fill="#a4aca9" rx="1"/>
+<rect x="266.3" y="177" width="6.2" height="48" fill="#a4aca9" rx="1"/>
+<rect x="275.6" y="169" width="6.2" height="56" fill="#a4aca9" rx="1"/>
+<rect x="284.9" y="162" width="6.2" height="63" fill="#242525" rx="1"/>
+<rect x="294.20000000000005" y="165" width="6.2" height="60" fill="#242525" rx="1"/>
+<rect x="303.5" y="156" width="6.2" height="69" fill="#242525" rx="1"/>
+<rect x="312.8" y="150" width="6.2" height="75" fill="#242525" rx="1"/>
+<rect x="322.1" y="155" width="6.2" height="70" fill="#242525" rx="1"/>
+<rect x="331.40000000000003" y="143" width="6.2" height="82" fill="#242525" rx="1"/>
+<rect x="340.70000000000005" y="132" width="6.2" height="93" fill="#242525" rx="1"/>
+</g>
+</svg>

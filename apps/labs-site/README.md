@@ -28,28 +28,17 @@ pnpm verify:boundaries
 Production assets live in `public/labs-landing/assets/`; styles are scoped to `.labs-landing`
 to avoid changing the other Labs routes.
 
-The client runtime loads GSAP, runs the Agents, Growth and Agency demonstrations, and disposes
-listeners, timers and animations when navigation leaves the homepage. Agent scenes use hidden,
-inert JSX source containers so React can hydrate them before the runtime clones a scene.
-Reduced-motion preferences keep the demos available through the in-preview navigation. Growth
-and Agency previews omit the external scene-label and playback-control strips. Each product
-section has a visible Open Agents, Open Growth or Open Agency button.
+The homepage links to signup and to static product pages at `/products/growth`,
+`/products/agents` and `/products/agencies`. Product copy, links and preview steps live
+in `src/components/landing/products.ts`. The tours use labelled sample images from
+`public/products`. The preview dialog supports Escape and a close button.
 
-Product destinations are defined in `src/lib/site-config.ts`:
-
-- Agents: `https://agents.kasitek.co.za`
-- Growth: `https://app.kasitek.co.za`
-- Agency: `https://portal.kasitek.co.za`
-
-Company and project enquiries stay on Labs routes. The standalone `/playground` page includes a UI-only playground with
-four agent cards that open a wide chat dialog, full screen on mobile. These are local sample
-conversations, not live model calls. Each card explains its capability and includes an example prompt.
-The dialog supports reset, Escape to close, and focus return to the selected card.
+Company and project enquiries stay on Labs routes. Legacy links to `/playground`, `/demo` and `/pricing` temporarily redirect to the homepage product section.
+Pricing remains on the individual product sites.
 
 ## Configuration
 
-- The previous Agents publication widget is not mounted on the homepage while the playground is in
-  place. Its configuration remains in `site-config.ts` and `.env.example` for a future live-chat
+- The previous Agents publication widget is not mounted on the homepage. Its configuration remains in `site-config.ts` and `.env.example` for a future live-chat
   surface. The publication must allow the site's origin if it is remounted.
 - `NEXT_PUBLIC_KASITEK_CONTACT_EMAIL` sets the displayed contact address. It defaults to
   `hello@kasitek.co.za`.
