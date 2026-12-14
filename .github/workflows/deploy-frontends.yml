@@ -1,0 +1,121 @@
+name: Deploy frontends
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "products/growth/web/**"
+      - "products/agency/web/**"
+      - "products/agents/web/**"
+      - "apps/admin-site/**"
+      - "apps/labs-site/**"
+      - "packages/**"
+      - "scripts/hosting/vercel-output.mjs"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.shared.json"
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: "Comma-separated apps (growth,agency,agents,admin,labs); blank = all"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-frontends-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: Select frontend apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      any: ${{ steps.select.outputs.any }}
+      apps: ${{ steps.select.outputs.apps }}
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select apps
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          APPS: ${{ inputs.apps }}
+        run: node scripts/hosting/select-frontends.mjs
+
+  deploy:
+    name: Deploy ${{ matrix.app }}
+    needs: select
+    if: needs.select.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: production
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID_GROWTH: ${{ secrets.VERCEL_PROJECT_ID_GROWTH }}
+      VERCEL_PROJECT_ID_AGENCY: ${{ secrets.VERCEL_PROJECT_ID_AGENCY }}
+      VERCEL_PROJECT_ID_AGENTS: ${{ secrets.VERCEL_PROJECT_ID_AGENTS }}
+      VERCEL_PROJECT_ID_ADMIN: ${{ secrets.VERCEL_PROJECT_ID_ADMIN }}
+      VERCEL_PROJECT_ID_LABS: ${{ secrets.VERCEL_PROJECT_ID_LABS }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.1
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Vercel CLI
+        run: npm install --global vercel@69.2.0
+      - name: Build, verify and promote ${{ matrix.app }}
+        working-directory: ${{ matrix.directory }}
+        env:
+          PROJECT_ENV: ${{ matrix.project_env }}
+          PROJECT_NAME: ${{ matrix.project_name }}
+        run: |
+          set -euo pipefail
+          export PROJECT_ID="${!PROJECT_ENV}"
+          test -n "$PROJECT_ID"
+          test -n "$VERCEL_TOKEN"
+          test -n "$VERCEL_ORG_ID"
+          mkdir -p .vercel
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(".vercel/project.json", JSON.stringify({
+              projectId: process.env.PROJECT_ID,
+              orgId: process.env.VERCEL_ORG_ID,
+              projectName: process.env.PROJECT_NAME,
+            }, null, 2));
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --yes --token="$VERCEL_TOKEN"
+          DEPLOY_OUTPUT="$(vercel deploy --prebuilt --prod --skip-domain --token="$VERCEL_TOKEN" --meta "sourceSha=$GITHUB_SHA")"
+          printf '%s\n' "$DEPLOY_OUTPUT"
+          URL="$(printf '%s\n' "$DEPLOY_OUTPUT" | grep -Eo 'https://[^[:space:]]+' | tail -1)"
+          test -n "$URL"
+          STATUS="$(curl -sS -L -o /tmp/candidate.html -w '%{http_code}' --max-time 60 "$URL" || true)"
+          echo "Candidate deployment: $URL (HTTP $STATUS)"
+          case "$STATUS" in
+            5*|000) echo "Candidate deployment failed health check"; exit 1 ;;
+          esac
+          vercel promote "$URL" --yes --token="$VERCEL_TOKEN"

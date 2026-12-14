@@ -41,6 +41,8 @@ jobs:
     outputs:
       any: ${{ steps.select.outputs.any }}
       groups: ${{ steps.select.outputs.groups }}
+      production_any: ${{ steps.select.outputs.production_any }}
+      production_groups: ${{ steps.select.outputs.production_groups }}
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
       - name: Check out repository
@@ -121,7 +123,7 @@ jobs:
     needs: [select, build, deploy-staging]
     if: >-
       github.ref == 'refs/heads/main' &&
-      needs.select.outputs.any == 'true' &&
+      needs.select.outputs.production_any == 'true' &&
       (github.event_name == 'push' || inputs.deploy_production == true)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -142,4 +144,4 @@ jobs:
           node scripts/hosting/coolify-deploy.mjs
           --environment production
           --tag "${{ github.sha }}"
-          --groups "${{ needs.select.outputs.groups }}"
+          --groups "${{ needs.select.outputs.production_groups }}"

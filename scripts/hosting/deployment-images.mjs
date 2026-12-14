@@ -82,15 +82,13 @@ export const imageGroups = {
   "staging-web": {
     image: "kastek-staging-web",
     composeServices: ["static-web"],
+    stagingOnly: true,
     watchPaths: [
       "/products/growth/web/**",
       "/products/agency/web/**",
       "/products/agents/web/**",
       "/packages/**",
       "/infra/staging-web/**",
-      "/scripts/hosting/deployment-images.mjs",
-      "/scripts/hosting/select-images.mjs",
-      "/scripts/hosting/coolify-deploy.mjs",
       "/package.json",
       "/pnpm-lock.yaml",
       "/pnpm-workspace.yaml",
