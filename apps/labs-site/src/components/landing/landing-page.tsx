@@ -1,191 +1,125 @@
-"use client";
 import Image from "next/image";
 import Link from "next/link";
-import { useRef, useState } from "react";
-import { SiteFooter } from "../site-footer";
+import { products } from "./products";
 import { SiteHeader } from "../site-header";
+import { SiteFooter } from "../site-footer";
 import styles from "./homepage.module.css";
-
-const products = [
-  {
-    id: "growth",
-    name: "Growth",
-    summary:
-      "Manage customer conversations, run campaigns and track which ones bring in new leads.",
-    description:
-      "Follow a customer from their first message to their next purchase. Group contacts by interest, send a targeted campaign and see who responds.",
-  },
-  {
-    id: "agents",
-    name: "Agents",
-    summary:
-      "Build and deploy AI agents that use your tools, share context and work together.",
-    description:
-      "Build, deploy and operate AI agents with tool calling, memory, context management, API integrations and multi-agent orchestration.",
-  },
-  {
-    id: "agencies",
-    name: "Agencies",
-    summary:
-      "Give each client a dedicated workspace and deliver services under your own brand.",
-    description:
-      "Run several client accounts from one place. Switch between workspaces to manage campaigns and share reports with each client under your agency’s brand.",
-  },
-];
+import "./showcase.css";
 export function LabsLanding() {
-  const [product, setProduct] = useState(products[0]);
-  const dialog = useRef<HTMLDialogElement>(null);
   return (
-    <div className={styles.landing} id="home">
+    <div id="top" className={styles.landing}>
       <a href="#products" className={styles.skip}>
         Skip to products
       </a>
       <SiteHeader />
-      <main>
-        <section className={styles.hero} id="company">
-          <div className={styles.wrap}>
-            <div className={styles.copy}>
-              <h1>
-                Dependable AI
-                <br />
-                products and services.
-              </h1>
-              <p>
-                We build AI agents, business software and the open-source tools
-                that power them.
-              </p>
-              <div className={styles.actions}>
-                <a className={styles.btn} href="#products">
-                  Explore products <span aria-hidden="true">↓</span>
-                </a>
-                <Link
-                  className={`${styles.btn} ${styles.outline}`}
-                  href="/get-quote"
-                >
-                  Work with us
-                </Link>
-              </div>
+      <main className="showcase">
+        <section className="mountains">
+          <div className="w">
+            <h1>
+              AI systems
+              <br />
+              for real-world work.
+            </h1>
+            <p>
+              Developing dependable software products, intelligent agents and
+              open-source infrastructure.
+            </p>
+            <div className="actions">
+              <a className="btn" href="#products">
+                Explore products ↓
+              </a>
+              <a className="btn outline" href="/get-quote">
+                Work with us
+              </a>
             </div>
           </div>
         </section>
-        <section
-          id="products"
-          className={`${styles.wrap} ${styles.area} ${styles.products}`}
-        >
+        <section className="w space" id="products">
           <h2>Products</h2>
-          <div className={styles.gallery}>
-            {products.map((item) => (
-              <article key={item.id}>
-                <button
-                  className={styles.card}
-                  aria-haspopup="dialog"
-                  onClick={() => {
-                    setProduct(item);
-                    dialog.current?.showModal();
-                  }}
-                >
+          <div className="grid">
+            {products.map((p) => (
+              <article key={p.slug}>
+                <Link href={"/products/" + p.slug}>
                   <Image
-                    src={`/labs-landing/${item.id}.svg`}
+                    src={"/labs-landing/" + p.slug + ".svg"}
                     unoptimized
                     width={420}
                     height={300}
                     alt=""
                   />
-                  <span>
-                    {item.name}
-                    <i aria-hidden="true">↗</i>
-                  </span>
-                </button>
-                <p>{item.summary}</p>
+                  <h3>{p.name}</h3>
+                </Link>
+                <p>{p.summary}</p>
+                <div className="card-actions">
+                  <a
+                    className="btn"
+                    href={p.signup}
+                    aria-label={"Get started with " + p.name}
+                  >
+                    Get started ↗
+                  </a>
+                  <Link
+                    className="learn"
+                    href={"/products/" + p.slug}
+                    aria-label={"Learn more about " + p.name}
+                  >
+                    Learn more →
+                  </Link>
+                </div>
               </article>
             ))}
           </div>
         </section>
-        <section
-          id="services"
-          className={`${styles.wrap} ${styles.area} ${styles.split}`}
-        >
+        <section className="w space service" id="services">
           <div>
             <h2>Services</h2>
-            <p>Work with our team on your next project.</p>
-            <Link
-              className={`${styles.textlink} ${styles.serviceLink}`}
-              href="/get-quote"
-            >
-              Request a quote <span aria-hidden="true">↗</span>
-            </Link>
+            <a href="/get-quote">Request a quote ↗</a>
           </div>
           <div>
-            <details>
-              <summary>AI integrations</summary>
+            <div className="item">
+              <h3>AI integrations</h3>
               <p>
-                Connect AI agents to your existing software so they can answer
-                customer questions, check availability and schedule
-                appointments.
+                Intelligent agents, workflow automation and AI-powered systems
+                integrated into your existing business operations, with security
+                and reliability at their core.
               </p>
-            </details>
-            <details>
-              <summary>Software development</summary>
+            </div>
+            <div className="item">
+              <h3>Software development</h3>
               <p>
-                We design, build and maintain web applications, APIs and
-                internal tools around the way your team works.
+                End-to-end engineering of custom software, scalable platforms
+                and the infrastructure behind them.
               </p>
-            </details>
-            <details>
-              <summary>Digital marketing</summary>
+            </div>
+            <div className="item">
+              <h3>Digital marketing</h3>
               <p>
-                We plan campaigns, create content and measure which channels
-                turn visitors into customers.
+                Brand strategy, content and data-driven campaigns focused on
+                customer acquisition, retention and measurable business growth.
               </p>
-            </details>
+            </div>
           </div>
         </section>
-        <section className={styles.opensource} id="open-source">
-          <div className={`${styles.wrap} ${styles.openGrid}`}>
+        <section className="stone">
+          <div className="w row">
             <div>
               <h2>We build in the open.</h2>
-            </div>
-            <div>
               <p>
-                We develop and maintain open-source infrastructure for building,
-                executing and evaluating AI agents.
+                Explore the code behind our work on agent execution, memory and
+                evaluation.
               </p>
-              <a
-                className={styles.textlink}
-                href="https://github.com/Kasitek-Labs"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Explore our open source <span aria-hidden="true">↗</span>
-              </a>
             </div>
+            <a href="https://github.com/Kasitek-Labs">Explore GitHub ↗</a>
           </div>
+        </section>
+        <section className="w space row close">
+          <h2>Have a project in mind?</h2>
+          <a className="btn" href="/contact">
+            Get in touch ↗
+          </a>
         </section>
       </main>
       <SiteFooter />
-      <dialog
-        ref={dialog}
-        className={styles.dialog}
-        aria-labelledby="detail-title"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) dialog.current?.close();
-        }}
-      >
-        <div>
-          <form method="dialog">
-            <button className={styles.close} aria-label="Close">
-              ×
-            </button>
-          </form>
-          <h2 id="detail-title">{product.name}</h2>
-          <p>{product.description}</p>
-          <div className={styles.dialogActions}>
-            <Link href="/waitlist" className={styles.btn}>
-              Join waitlist <span aria-hidden="true">↗</span>
-            </Link>
-          </div>
-        </div>
-      </dialog>
     </div>
   );
 }

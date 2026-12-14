@@ -1,0 +1,392 @@
+.showcase {
+  background: #faf9f8;
+  --mountain: url("/labs-landing/mountains.jpg");
+}
+.showcase a {
+  color: inherit;
+  text-decoration: none;
+}
+.showcase button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.showcase .w {
+  width: 88%;
+  max-width: 1360px;
+  margin: auto;
+}
+.showcase .row,
+.showcase .actions {
+  display: flex;
+  align-items: center;
+  gap: 1.3em;
+}
+.showcase .row {
+  justify-content: space-between;
+}
+.showcase .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 14px 21px;
+  background: #202020;
+  color: white;
+  border: 1px solid #202020;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.showcase .outline {
+  background: transparent;
+  color: #222;
+  border-color: #999;
+}
+.showcase .btn:hover {
+  background: #454545;
+  color: white;
+}
+.showcase .mountains {
+  background: #eeeceb var(--mountain) center bottom/100% 100% no-repeat;
+  padding: clamp(60px, 9vw, 150px) 0 clamp(90px, 12vw, 210px);
+}
+.showcase h1,
+.showcase h2,
+.showcase h3,
+.showcase p {
+  margin: 0;
+  font-weight: 400;
+}
+.showcase h1,
+.showcase h2,
+.showcase h3 {
+  letter-spacing: -0.055em;
+  line-height: 1.04;
+}
+.showcase h1 {
+  font-size: clamp(43px, 5.55vw, 88px);
+}
+.showcase p {
+  color: #595959;
+  line-height: 1.55;
+  font-size: clamp(15px, 1.22vw, 19px);
+}
+.showcase .mountains p {
+  max-width: min(49%, 510px);
+  margin: 25px 0 34px;
+  font-size: clamp(16px, 1.42vw, 22px);
+}
+.showcase h2 {
+  font-size: clamp(35px, 3.65vw, 60px);
+}
+.showcase h3 {
+  font-size: clamp(24px, 2vw, 34px);
+}
+.showcase .space {
+  padding: clamp(54px, 6.3vw, 104px) 0;
+}
+.showcase .grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2vw;
+  margin-top: 36px;
+}
+.showcase .grid img {
+  display: block;
+  width: 100%;
+  transition: transform 0.3s;
+}
+.showcase .grid a:hover img {
+  transform: scale(0.96);
+}
+.showcase .grid h3 {
+  margin: 22px 0 12px;
+}
+.showcase .grid span {
+  font-size: 20px;
+}
+.showcase .service a,
+.showcase .stone a {
+  display: inline-block;
+  margin-top: 26px;
+  border-bottom: 1px solid;
+  padding-bottom: 5px;
+  font-size: 15px;
+}
+.showcase .service {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 6%;
+}
+.showcase .item {
+  border-top: 1px solid #ccc;
+  padding: 24px 0;
+}
+.showcase .item:last-child {
+  padding-bottom: 0;
+}
+.showcase .item p {
+  margin-top: 12px;
+}
+.showcase .stone {
+  background: #252525 url("/labs-landing/stone.jpg") center/cover;
+  color: white;
+}
+.showcase .stone p {
+  color: #eee;
+  max-width: 480px;
+  margin-top: 20px;
+}
+.showcase .stone .w {
+  padding-block: 60px;
+}
+.showcase .stone a {
+  white-space: nowrap;
+}
+@media (max-width: 820px) {
+  .showcase .mountains p {
+    max-width: 58%;
+  }
+  .showcase .actions {
+    gap: 10px;
+  }
+  .showcase .btn {
+    padding: 13px 15px;
+  }
+}
+@media (max-width: 640px) {
+  .showcase .mountains {
+    padding: 54px 0 180px;
+    background-size: auto 270px;
+    background-position: 65% bottom;
+    background-image:
+      linear-gradient(#eeeceb, transparent 45%), var(--mountain);
+  }
+  .showcase h1 {
+    font-size: 10vw;
+  }
+  .showcase .mountains p {
+    max-width: 100%;
+    margin: 22px 0 26px;
+  }
+  .showcase .grid,
+  .showcase .service {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+  .showcase .grid {
+    margin-top: 26px;
+  }
+  .showcase .grid h3 {
+    margin: 16px 0 8px;
+  }
+  .showcase .stone .row,
+  .showcase .close {
+    align-items: start;
+    flex-direction: column;
+  }
+  .showcase .stone a {
+    margin: 0;
+  }
+  .showcase .btn {
+    font-size: 13px;
+    gap: 8px;
+  }
+  .showcase .service {
+    gap: 28px;
+  }
+}
+.showcase .intro {
+  background: var(--tint);
+  text-align: center;
+  padding: clamp(46px, 6vw, 94px) 0 0;
+}
+.showcase .intro h1 {
+  margin: 24px auto;
+  font-size: clamp(39px, 5vw, 78px);
+  max-width: 18em;
+  text-wrap: balance;
+}
+.showcase .intro p {
+  max-width: 570px;
+  margin: 0 auto 30px;
+  font-size: clamp(16px, 1.45vw, 21px);
+}
+.showcase .intro .actions {
+  justify-content: center;
+}
+.showcase .crumb {
+  font-size: 14px;
+}
+.showcase .crumb a {
+  opacity: 0.7;
+}
+.showcase .shot {
+  border: 0;
+  background: none;
+  display: block;
+  width: min(100%, 1020px);
+  margin: 48px auto 0;
+  padding: 0;
+  cursor: zoom-in;
+}
+.showcase .shot img {
+  display: block;
+  width: 100%;
+  border-radius: 12px 12px 0 0;
+  box-shadow: 0 -6px 40px #10101012;
+}
+.showcase .caption {
+  font-size: 13px;
+  color: #656565;
+  text-align: center;
+  padding: 16px 0;
+}
+.showcase .tour {
+  display: grid;
+  grid-template-columns: 1fr 1.55fr;
+  align-items: center;
+  gap: 6%;
+  margin-top: 40px;
+}
+.showcase .tour .shot {
+  margin: 0;
+}
+.showcase .tour img {
+  border-radius: 7px;
+}
+.showcase .step {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-top: 1px solid #ccc;
+  padding: 22px 0;
+  background: none;
+  font-size: clamp(20px, 1.8vw, 28px);
+  letter-spacing: -0.04em;
+  color: #626262;
+}
+.showcase .step[aria-pressed="true"] {
+  border-color: #151515;
+  color: #111;
+}
+.showcase .questions {
+  border-top: 1px solid #ccc;
+}
+.showcase .questions summary {
+  cursor: pointer;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+.showcase .questions p {
+  margin-top: 14px;
+}
+.showcase .questions details {
+  padding: 20px 0;
+  border-top: 1px solid #ccc;
+}
+.showcase .end {
+  background: var(--tint);
+}
+.showcase dialog {
+  padding: 0;
+  border: 0;
+  max-width: 96vw;
+  background: transparent;
+}
+.showcase dialog::backdrop {
+  background: #111d;
+}
+.showcase dialog img {
+  display: block;
+  max-width: 96vw;
+  max-height: 86vh;
+}
+.showcase dialog button {
+  display: block;
+  margin: 0 0 8px auto;
+  background: white;
+  border: 0;
+  padding: 9px 15px;
+}
+@media (max-width: 720px) {
+  .showcase .tour {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .showcase .intro .actions {
+    flex-wrap: wrap;
+  }
+  .showcase .shot {
+    margin-top: 30px;
+  }
+  .showcase .step {
+    padding: 16px 0;
+  }
+  .showcase .caption {
+    font-size: 12px;
+  }
+}
+.showcase .grid article {
+  display: flex;
+  flex-direction: column;
+}
+.showcase .card-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding-top: 22px;
+  margin-top: auto;
+  font-size: 14px;
+}
+.showcase .card-actions .btn {
+  padding: 12px 17px;
+}
+.showcase .learn:hover,
+.showcase .grid article > a:hover h3 {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (min-width: 641px) and (max-width: 900px) {
+  .showcase .card-actions {
+    gap: 9px;
+    font-size: 12px;
+  }
+  .showcase .card-actions .btn {
+    padding: 11px 8px;
+    font-size: 12px;
+  }
+}
+.showcase dialog {
+  margin: auto;
+}
+.showcase .step .copy {
+  display: block;
+  font-size: 16px;
+  line-height: 1.55;
+  letter-spacing: 0;
+  color: #595959;
+  margin-top: 13px;
+}
+.showcase .step .indicator {
+  float: right;
+}
+.showcase .shot img {
+  height: auto;
+}
+.showcase .grid img {
+  height: auto;
+}
+.showcase .tour > div {
+  min-width: 0;
+}
+.showcase dialog img {
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+.showcase .shot img {
+  aspect-ratio: auto;
+}
