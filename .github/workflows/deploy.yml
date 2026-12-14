@@ -107,13 +107,12 @@ jobs:
         env:
           COOLIFY_BASE_URL: ${{ secrets.COOLIFY_BASE_URL }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
-          COOLIFY_SERVICE_UUID: ${{ secrets.COOLIFY_SERVICE_UUID }}
+          COOLIFY_SERVICE_MAP: ${{ secrets.COOLIFY_SERVICE_MAP }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: >-
           node scripts/hosting/coolify-deploy.mjs
           --environment staging
-          --service-uuid "${{ secrets.COOLIFY_SERVICE_UUID }}"
           --tag "${{ github.sha }}"
           --groups "${{ needs.select.outputs.groups }}"
 
@@ -136,12 +135,11 @@ jobs:
         env:
           COOLIFY_BASE_URL: ${{ secrets.COOLIFY_BASE_URL }}
           COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
-          COOLIFY_SERVICE_UUID: ${{ secrets.COOLIFY_SERVICE_UUID }}
+          COOLIFY_SERVICE_MAP: ${{ secrets.COOLIFY_SERVICE_MAP }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: >-
           node scripts/hosting/coolify-deploy.mjs
           --environment production
-          --service-uuid "${{ secrets.COOLIFY_SERVICE_UUID }}"
           --tag "${{ github.sha }}"
           --groups "${{ needs.select.outputs.groups }}"

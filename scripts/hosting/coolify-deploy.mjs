@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * Updates image references in a Coolify compose service and triggers a deploy.
+ * Updates image references in Coolify compose services and triggers deployment.
  *
  * Environment:
  *   COOLIFY_BASE_URL          Coolify base URL (https://coolify.kasitek.co.za)
  *   COOLIFY_API_TOKEN         Coolify API token with write + deploy ability
+ *   COOLIFY_SERVICE_MAP       JSON object mapping image group name -> Coolify service UUID
  *   CF_ACCESS_CLIENT_ID       Optional Cloudflare Access service token id
  *   CF_ACCESS_CLIENT_SECRET   Optional Cloudflare Access service token secret
  *
  * Options:
  *   --environment staging|production  Target environment (default: production)
- *   --service-uuid <uuid>   Coolify service UUID (required)
  *   --tag <tag>             Image tag to deploy (default: GITHUB_SHA)
  *   --groups a,b            Image groups to update (default: all groups)
  *   --dry-run               Print changes without patching or deploying
@@ -38,7 +38,6 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--dry-run") args.dryRun = true;
-    else if (arg === "--service-uuid") args.serviceUuid = argv[++i];
     else if (arg === "--tag") args.tag = argv[++i];
     else if (arg === "--groups") args.groups = argv[++i];
     else if (arg === "--environment") args.environment = argv[++i];
@@ -136,19 +135,32 @@ async function api(baseUrl, token, cfId, cfSecret, path, init = {}) {
   return payload;
 }
 
+function parseServiceMap(raw) {
+  if (!raw) throw new Error("COOLIFY_SERVICE_MAP is required");
+  let map;
+  try {
+    map = JSON.parse(raw);
+  } catch {
+    throw new Error("COOLIFY_SERVICE_MAP must be valid JSON");
+  }
+  if (!map || typeof map !== "object" || Array.isArray(map)) {
+    throw new Error("COOLIFY_SERVICE_MAP must be a JSON object");
+  }
+  return map;
+}
+
 export async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const serviceUuid = args.serviceUuid || process.env.COOLIFY_SERVICE_UUID;
   const tag = args.tag || process.env.GITHUB_SHA;
   const baseUrl = process.env.COOLIFY_BASE_URL;
   const token = process.env.COOLIFY_API_TOKEN;
   const cfId = process.env.CF_ACCESS_CLIENT_ID;
   const cfSecret = process.env.CF_ACCESS_CLIENT_SECRET;
-  if (!serviceUuid) throw new Error("--service-uuid or COOLIFY_SERVICE_UUID is required");
   if (!tag) throw new Error("--tag or GITHUB_SHA is required");
   if (!baseUrl || !token) {
     throw new Error("COOLIFY_BASE_URL and COOLIFY_API_TOKEN are required");
   }
+  const serviceMap = parseServiceMap(process.env.COOLIFY_SERVICE_MAP);
 
   const requestedGroups = (args.groups || "")
     .split(",")
@@ -160,80 +172,129 @@ export async function main() {
     if (!imageGroups[name]) throw new Error(`Unknown image group: ${name}`);
   }
 
-  const service = await api(baseUrl, token, cfId, cfSecret, `/api/v1/services/${serviceUuid}`);
-  const currentRaw = service.docker_compose_raw;
-  if (!currentRaw) throw new Error("Coolify service has no docker_compose_raw");
-
-  let nextRaw = currentRaw;
-  const touched = [];
+  const jobs = new Map();
   const skipped = [];
-  const deployedGroups = [];
   for (const name of groups) {
     const group = imageGroups[name];
-    const override =
-      args.environment === "staging" ? stagingOverrides[name] : undefined;
-    if (args.environment === "staging" && !override) {
+    const serviceUuid = serviceMap[name];
+    if (!serviceUuid) {
       skipped.push(name);
       continue;
     }
-    const composeServices = override?.composeServices || group.composeServices;
-    const reference = imageReference(name, tag);
-    const updated = updateCompose(
-      nextRaw,
+    let composeServices = group.composeServices;
+    let removeVolumePatterns = [];
+    if (args.environment === "staging") {
+      const override = stagingOverrides[name];
+      if (!override) {
+        skipped.push(name);
+        continue;
+      }
+      composeServices = override.composeServices;
+      removeVolumePatterns = override.removeVolumePatterns || [];
+    }
+    if (!jobs.has(serviceUuid)) {
+      jobs.set(serviceUuid, { serviceUuid, groups: [], updates: [] });
+    }
+    const job = jobs.get(serviceUuid);
+    job.groups.push(name);
+    job.updates.push({
+      name,
+      reference: imageReference(name, tag),
       composeServices,
-      reference,
-      override?.removeVolumePatterns || [],
-    );
-    nextRaw = updated.raw;
-    touched.push(...updated.updatedNames);
-    deployedGroups.push(name);
+      removeVolumePatterns,
+    });
   }
 
-  if (nextRaw === currentRaw) {
+  if (jobs.size === 0) {
     console.log(
       JSON.stringify(
-        { environment: args.environment, changed: false, touched, deployedGroups, skipped },
+        { environment: args.environment, changed: false, skipped, services: [] },
         null,
         2,
       ),
     );
     return;
   }
+
+  const results = [];
+  for (const job of jobs.values()) {
+    const service = await api(
+      baseUrl,
+      token,
+      cfId,
+      cfSecret,
+      `/api/v1/services/${job.serviceUuid}`,
+    );
+    const currentRaw = service.docker_compose_raw;
+    if (!currentRaw) {
+      throw new Error(`Coolify service ${job.serviceUuid} has no docker_compose_raw`);
+    }
+    let nextRaw = currentRaw;
+    const touched = [];
+    const appliedGroups = [];
+    for (const update of job.updates) {
+      const updated = updateCompose(
+        nextRaw,
+        update.composeServices,
+        update.reference,
+        update.removeVolumePatterns,
+      );
+      nextRaw = updated.raw;
+      touched.push(...updated.updatedNames);
+      appliedGroups.push(update.name);
+    }
+    const changed = nextRaw !== currentRaw;
+    const result = {
+      serviceUuid: job.serviceUuid,
+      changed,
+      touched,
+      deployedGroups: appliedGroups,
+      images: Object.fromEntries(
+        job.updates
+          .filter((update) => appliedGroups.includes(update.name))
+          .map((update) => [update.name, update.reference]),
+      ),
+    };
+    if (changed && !args.dryRun) {
+      await api(
+        baseUrl,
+        token,
+        cfId,
+        cfSecret,
+        `/api/v1/services/${job.serviceUuid}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            docker_compose_raw: Buffer.from(nextRaw, "utf8").toString("base64"),
+          }),
+        },
+      );
+      result.deploy = await api(
+        baseUrl,
+        token,
+        cfId,
+        cfSecret,
+        `/api/v1/deploy?uuid=${encodeURIComponent(job.serviceUuid)}`,
+        { method: "POST" },
+      );
+    }
+    results.push(result);
+  }
+
   console.log(
     JSON.stringify(
       {
         dryRun: args.dryRun,
         environment: args.environment,
-        changed: true,
-        touched,
-        deployedGroups,
+        changed: results.some((result) => result.changed),
         skipped,
-        images: Object.fromEntries(
-          deployedGroups.map((name) => [name, imageReference(name, tag)]),
-        ),
+        services: results,
       },
       null,
       2,
     ),
   );
-  if (args.dryRun) return;
-
-  await api(baseUrl, token, cfId, cfSecret, `/api/v1/services/${serviceUuid}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      docker_compose_raw: Buffer.from(nextRaw, "utf8").toString("base64"),
-    }),
-  });
-  const deploy = await api(
-    baseUrl,
-    token,
-    cfId,
-    cfSecret,
-    `/api/v1/deploy?uuid=${encodeURIComponent(serviceUuid)}`,
-    { method: "POST" },
-  );
-  console.log(JSON.stringify({ deploy }, null, 2));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
