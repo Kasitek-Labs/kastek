@@ -9,6 +9,25 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@kasitek-labs/ui/dialog";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookingsIcon,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  Clock3,
+  Copy,
+  Megaphone,
+  Plus,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Trash2,
+  Users,
+} from "@/shared/icons";
+import { LabPill } from "@/shared/components/lab-page";
+import { ChannelFormatIcon } from "./shared-composer";
 import { defaultDestinations } from "./lab-state";
 import { useMarketingStore } from "./marketing-store";
 import { CHANNEL_META, CAMPAIGN_MODE_LABEL } from "./marketing-fixtures";
@@ -28,17 +47,29 @@ import {
   buildPhases,
   planError,
   planFor,
+  money,
   type CampaignPlan,
 } from "./campaign-planning";
 import { editPatch } from "./editorial";
 
 export const fieldStyle =
-  "h-9 min-w-0 w-full rounded-md border bg-background px-2 text-sm font-normal text-foreground focus-visible:ring-2 focus-visible:ring-primary/40";
+  "h-9 min-w-0 w-full rounded-md border bg-background px-2.5 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
 
-export function Field({ title, children }: { title: string; children: React.ReactNode }) {
+export function Field({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <label className="grid min-w-0 gap-1.5 text-xs font-medium text-muted-foreground">
-      {title}
+    <label className="grid min-w-0 gap-1.5 text-xs font-medium text-foreground">
+      <span className="flex items-baseline justify-between gap-2">
+        <span>{title}</span>
+        {hint && <span className="font-normal text-muted-foreground">{hint}</span>}
+      </span>
       {children}
     </label>
   );
@@ -46,27 +77,32 @@ export function Field({ title, children }: { title: string; children: React.Reac
 
 function Numeric({
   title,
+  hint,
+  placeholder,
   value,
   change,
-  money = false,
+  money: isMoney = false,
 }: {
   title: string;
+  hint?: string;
+  placeholder?: string;
   value?: number;
   change: (n?: number) => void;
   money?: boolean;
 }) {
   return (
-    <Field title={title}>
+    <Field title={title} hint={hint}>
       <Input
         type="number"
         min={0}
-        step={money ? "0.01" : "any"}
-        value={value == null ? "" : value / (money ? 100 : 1)}
+        placeholder={placeholder}
+        step={isMoney ? "0.01" : "any"}
+        value={value == null ? "" : value / (isMoney ? 100 : 1)}
         onChange={(e) =>
           change(
             e.target.value === ""
               ? undefined
-              : money
+              : isMoney
                 ? Math.round(e.target.valueAsNumber * 100)
                 : e.target.valueAsNumber,
           )
@@ -92,7 +128,7 @@ export function newCampaign(
     nextActionLabel: "Plan campaign",
     channels: pb?.channels ?? [],
     phases: buildPhases(mode, pb?.id === "pb_bfcm"),
-    plan: blankPlan(),
+    plan: { ...blankPlan(), objective: "Promotion", metric: objectives.Promotion },
     brief: {
       ...blankBrief(),
       offerSummary: pb?.defaultOffer ?? "",
@@ -136,6 +172,97 @@ function patchCopy(value: string, from: CampaignBrief, to: CampaignBrief) {
   );
 }
 
+type StepKey = "type" | "goal" | "channels" | "details" | "review";
+type ObjectiveKey = keyof typeof objectives;
+
+const TYPE_CARDS: {
+  mode: CampaignMode;
+  title: string;
+  badge: string;
+  description: string;
+  detail: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  {
+    mode: "quick_send",
+    title: "Quick push",
+    badge: "Fast setup",
+    description: "A single promotion, announcement, or direct message.",
+    detail: "No phases or complex scheduling — go straight to drafting.",
+    icon: Send,
+  },
+  {
+    mode: "multi_phase",
+    title: "Planned launch",
+    badge: "Fixed window",
+    description: "A multi-phase launch with start and end dates.",
+    detail: "Includes editable teaser, launch, and cleanup phases.",
+    icon: CalendarDays,
+  },
+  {
+    mode: "ongoing",
+    title: "Ongoing programme",
+    badge: "Open-ended",
+    description: "Always-on lead gen, loyalty, or recurring rhythm.",
+    detail: "No end date — managed by review cadence and monthly pacing.",
+    icon: RotateCcw,
+  },
+];
+
+const PRIMARY_OBJECTIVES: {
+  key: ObjectiveKey;
+  title: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  {
+    key: "Promotion",
+    title: "Promotion",
+    description: "Limited-time deal, discount, or bundle",
+    icon: Sparkles,
+  },
+  {
+    key: "Sales",
+    title: "Sales",
+    description: "Drive direct product orders or revenue",
+    icon: Megaphone,
+  },
+  {
+    key: "Bookings",
+    title: "Bookings",
+    description: "Fill appointments, tables, or slots",
+    icon: BookingsIcon,
+  },
+  {
+    key: "Leads",
+    title: "Leads",
+    description: "Capture enquiries or form sign-ups",
+    icon: Users,
+  },
+  {
+    key: "Announcement",
+    title: "Announcement",
+    description: "Share news or updates — no offer needed",
+    icon: Send,
+  },
+  {
+    key: "Retention",
+    title: "Retention",
+    description: "Bring back past buyers or VIP members",
+    icon: RotateCcw,
+  },
+];
+
+const SECONDARY_OBJECTIVES: ObjectiveKey[] = ["Audience growth", "Attendance", "Custom"];
+const PUBLIC_CHANNELS: ChannelFormat[] = ["social", "ad", "blog", "landing_page"];
+const DIRECT_CHANNELS: ChannelFormat[] = ["whatsapp", "email"];
+
+const REVIEW_CADENCES = [
+  { value: "Weekly", label: "Weekly", hint: "Fast creative & spend checks" },
+  { value: "Every 2 weeks", label: "Bi-weekly", hint: "Balanced pacing review" },
+  { value: "Monthly", label: "Monthly", hint: "Retainer or loyalty rhythm" },
+];
+
 export function CampaignBriefDialog({
   campaign,
   playbook,
@@ -154,6 +281,7 @@ export function CampaignBriefDialog({
   const { campaigns, deliverables, playbooks, offline, connections, mutate, now, actor, templates } =
     useMarketingStore();
   const template = templates.find((t) => t.id === templateId && t.status === "APPROVED");
+
   const [draft, setDraft] = React.useState<MarketingCampaign>(() =>
     campaign
       ? {
@@ -166,13 +294,35 @@ export function CampaignBriefDialog({
               : "Africa/Johannesburg",
           },
         }
-      : newCampaign(playbook?.mode, playbook),
+      : newCampaign(playbook?.mode ?? "quick_send", playbook),
   );
   const [origin, setOrigin] = React.useState(playbook?.id ?? "blank");
+  const [showStarters, setShowStarters] = React.useState(Boolean(playbook || duplicateId));
   const [error, setError] = React.useState("");
-  const [step, setStep] = React.useState(0);
+  const [stepIndex, setStepIndex] = React.useState(0);
   const [checked, setChecked] = React.useState<string[]>([]);
   const [reconfirmed, setReconfirmed] = React.useState(false);
+
+  const [showDiscount, setShowDiscount] = React.useState(
+    Boolean(
+      campaign?.plan?.discount != null ||
+        campaign?.plan?.priceMinor != null ||
+        campaign?.brief.promoCode ||
+        playbook?.defaultCode,
+    ),
+  );
+  const [showCapacity, setShowCapacity] = React.useState(
+    Boolean(campaign?.plan?.availability != null),
+  );
+  const [showChannelSplit, setShowChannelSplit] = React.useState(
+    Boolean(campaign && Object.keys(campaign.plan?.allocation ?? {}).length > 0),
+  );
+  const [showAdvanced, setShowAdvanced] = React.useState(false);
+  const [quickTiming, setQuickTiming] = React.useState<"later" | "date">(
+    campaign?.plan?.start ? "date" : "later",
+  );
+  const [reviewCadence, setReviewCadence] = React.useState("Weekly");
+
   const lock = React.useRef(false);
   const plan = draft.plan!;
   const brief = draft.brief;
@@ -183,81 +333,232 @@ export function CampaignBriefDialog({
         (item) => item.campaignId === from.id && draft.channels.includes(item.format),
       )
     : [];
+
   const edit = (patch: Partial<MarketingCampaign>) => {
     setDraft((old) => ({ ...old, ...patch }));
     setError("");
   };
   const updatePlan = (patch: Partial<CampaignPlan>) => edit({ plan: { ...plan, ...patch } });
   const updateBrief = (patch: Partial<CampaignBrief>) => edit({ brief: { ...brief, ...patch } });
-  const quick = draft.mode === "quick_send";
-  const steps = quick
-    ? ["Details", "Confirm"]
-    : ["Details", "Channels", "Offer & timing", "Review plan"];
-  const last = step === steps.length - 1;
-  const next = applyPlan({ ...draft, name: draft.name.trim() }, plan, brief);
+
+  // Decision-tree branch flags
+  const isQuick = draft.mode === "quick_send";
+  const isOngoing = draft.mode === "ongoing" || draft.duration === "open";
+  const isMultiPhase = draft.mode === "multi_phase";
+  const obj = plan.objective;
+
+  const isOfferObjective = obj === "Promotion" || obj === "Sales" || obj === "Retention";
+  const isBookingObjective = obj === "Bookings" || obj === "Attendance";
+  const isLeadObjective = obj === "Leads";
+  const isAnnouncementObjective = obj === "Announcement" || obj === "Audience growth";
+
+  const hasDirectChannel = draft.channels.some((c) => c === "whatsapp" || c === "email");
+  const hasPaidChannel = draft.channels.includes("ad");
+  const hasBillableChannel = hasPaidChannel || draft.channels.includes("whatsapp");
+  const showBudgetSection = hasPaidChannel || (!isQuick && hasBillableChannel);
+
+  const detailsLabel = isBookingObjective
+    ? "Booking & timing"
+    : isOfferObjective
+      ? "Offer & timing"
+      : isLeadObjective
+        ? "Capture & timing"
+        : isOngoing
+          ? "Cadence & pacing"
+          : isMultiPhase
+            ? "Window & phases"
+            : "Timing & link";
+
+  const steps: { key: StepKey; label: string }[] = React.useMemo(() => {
+    const list: { key: StepKey; label: string }[] = [];
+    if (!campaign) list.push({ key: "type", label: "Type" });
+    list.push({ key: "goal", label: "Goal" });
+    list.push({ key: "channels", label: "Channels" });
+    list.push({ key: "details", label: detailsLabel });
+    list.push({ key: "review", label: campaign ? "Review changes" : "Review" });
+    return list;
+  }, [campaign, detailsLabel]);
+
+  const safeIndex = Math.min(stepIndex, steps.length - 1);
+  const currentStep = steps[safeIndex];
+  const isFirst = safeIndex === 0;
+  const isLast = safeIndex === steps.length - 1;
+
+  const next = applyPlan(
+    {
+      ...draft,
+      name: draft.name.trim(),
+      duration: isOngoing ? "open" : "fixed",
+    },
+    {
+      ...plan,
+      end: isOngoing ? "" : plan.end,
+      metric:
+        plan.metric.trim() ||
+        objectives[plan.objective] ||
+        (isAnnouncementObjective ? "Delivered messages" : "Campaign results"),
+    },
+    {
+      ...brief,
+      measurement:
+        brief.measurement ||
+        (isOngoing ? `${reviewCadence} pacing & outcome review` : brief.measurement),
+    },
+  );
+
   const impacts =
     campaign &&
     JSON.stringify([campaign.brief, campaign.plan, campaign.channels]) !==
       JSON.stringify([next.brief, next.plan, next.channels])
       ? deliverables.filter((i) => i.campaignId === campaign.id)
       : [];
+
   const canChange = (item: MarketingDeliverable) =>
     !item.templateName && item.status !== "published" && item.status !== "live";
-  function choose(value: string) {
+
+  function selectMode(mode: CampaignMode) {
+    edit({
+      mode,
+      duration: mode === "ongoing" ? "open" : "fixed",
+      phases: buildPhases(mode, origin === "pb_bfcm"),
+      plan: mode === "ongoing" ? { ...plan, end: "" } : plan,
+    });
+  }
+
+  function selectObjective(nextObj: ObjectiveKey) {
+    const defaultMetric = objectives[nextObj];
+    updatePlan({
+      objective: nextObj,
+      metric:
+        nextObj === "Custom"
+          ? plan.objective === "Custom"
+            ? plan.metric
+            : ""
+          : defaultMetric,
+    });
+  }
+
+  function toggleChannel(format: ChannelFormat) {
+    const selected = draft.channels.includes(format);
+    const channels = selected
+      ? draft.channels.filter((x) => x !== format)
+      : [...draft.channels, format];
+    const allocation = { ...plan.allocation };
+    if (selected) delete allocation[format];
+    edit({ channels, plan: { ...plan, allocation } });
+  }
+
+  function chooseStarter(value: string) {
+    if (value === "blank") {
+      setOrigin("blank");
+      setDraft(newCampaign("quick_send"));
+      setShowDiscount(false);
+      setShowCapacity(false);
+      setReconfirmed(false);
+      setError("");
+      return;
+    }
     const pb = playbooks.find((item) => item.id === value);
     const source = campaigns.find((item) => item.id === value);
-    const next = newCampaign(
-      source?.mode ?? pb?.mode ?? (value === "agent" ? "multi_phase" : "quick_send"),
-      pb,
-    );
+    const nextDraft = newCampaign(source?.mode ?? pb?.mode ?? "quick_send", pb);
     if (source) {
-      next.name = source.name + " · Copy";
-      next.channels = [...source.channels];
-      next.phases = source.phases.map((p) => ({
+      nextDraft.name = source.name + " · Copy";
+      nextDraft.channels = [...source.channels];
+      nextDraft.duration = source.duration ?? (source.mode === "ongoing" ? "open" : "fixed");
+      nextDraft.phases = source.phases.map((p) => ({
         ...p,
         id: crypto.randomUUID(),
         start: undefined,
         end: undefined,
         window: "Undated",
       }));
-      next.plan = {
+      nextDraft.plan = {
         ...blankPlan(),
         objective: planFor(source).objective,
         metric: planFor(source).metric,
       };
-    }
-    if (value === "agent") {
-      next.name = "Bring customers back";
-      next.channels = ["social", "whatsapp"];
-      next.plan = { ...blankPlan(), objective: "Retention", metric: objectives.Retention };
-      next.brief.goal = "Bring back past customers with a follow-up offer";
+      nextDraft.brief.goal = source.brief.goal;
+      nextDraft.brief.offerSummary = source.brief.offerSummary;
     }
     setOrigin(value);
-    setDraft(next);
+    setDraft(nextDraft);
+    setShowDiscount(Boolean(pb?.defaultCode));
     setReconfirmed(false);
     setError("");
   }
+
   React.useEffect(() => {
-    if (duplicateId && campaigns.some((c) => c.id === duplicateId)) choose(duplicateId);
-    if (template) edit({ name: template.name });
+    if (duplicateId && campaigns.some((c) => c.id === duplicateId)) {
+      chooseStarter(duplicateId);
+      setStepIndex(1);
+    } else if (playbook) {
+      setStepIndex(1);
+    }
+    if (template) {
+      edit({ name: template.name, channels: ["whatsapp"] });
+      setStepIndex(1);
+    }
   }, []);
-  function save(asDraft = false) {
-    if (lock.current) return;
-    if (!next.name) return setError("Enter a campaign name.");
-    const problem = planError(plan, brief);
-    if (problem) return setError(problem);
-    if (!asDraft && (!plan.owner.trim() || !plan.metric.trim()))
-      return setError("Enter an owner and success metric.");
-    if (!asDraft && (step > 0 || quick) && !draft.channels.length)
-      return setError("Choose at least one channel.");
-    if (last && draft.phases.some((p) => !p.title.trim()))
-      return setError("Enter a title for each phase.");
-    if (!asDraft && !last) {
-      setStep(step + 1);
+
+  function validateStep(stepKey: StepKey): string {
+    if (stepKey === "goal") {
+      if (!draft.name.trim()) return "Give this campaign a name to continue.";
+      if (obj === "Custom" && !plan.metric.trim()) {
+        return "Enter a primary metric for your custom objective.";
+      }
+      if (plan.target != null && (!Number.isFinite(plan.target) || plan.target <= 0)) {
+        return "Target must be a positive number.";
+      }
+    }
+    if (stepKey === "channels") {
+      if (!draft.channels.length) return "Choose at least one channel.";
+    }
+    if (stepKey === "details") {
+      const problem = planError(next.plan!, next.brief);
+      if (problem) return problem;
+      if (isMultiPhase && draft.phases.some((p) => !p.title.trim())) {
+        return "Give each launch phase a title.";
+      }
+    }
+    if (stepKey === "review") {
+      if (!draft.name.trim()) return "Enter a campaign name.";
+      if (!draft.channels.length) return "Choose at least one channel.";
+      const problem = planError(next.plan!, next.brief);
+      if (problem) return problem;
+      if (from && !reconfirmed && copied.length) {
+        return "Confirm you will review the copied prices, offers, and dates.";
+      }
+    }
+    return "";
+  }
+
+  function goNext() {
+    const issue = validateStep(currentStep.key);
+    if (issue) {
+      setError(issue);
       return;
     }
-    if (from && !reconfirmed && copied.length)
-      return setError("Review the copied prices, offers and dates before continuing.");
+    setError("");
+    if (!isLast) {
+      setStepIndex((i) => Math.min(i + 1, steps.length - 1));
+    } else {
+      persist(false);
+    }
+  }
+
+  function persist(asDraft = false) {
+    if (lock.current) return;
+    if (!asDraft) {
+      const issue = validateStep("review");
+      if (issue) {
+        setError(issue);
+        return;
+      }
+    } else if (!draft.name.trim()) {
+      setError("Enter a campaign name before saving a draft.");
+      return;
+    }
+
     lock.current = true;
     const ok = mutate(
       campaign ? "Updated campaign brief · " + next.name : "Created campaign · " + next.name,
@@ -272,7 +573,7 @@ export function CampaignBriefDialog({
           )
             throw Error("The brief changed. Reopen it to review the latest version.");
           const updated = {
-            ...plan,
+            ...next.plan!,
             revision: plan.revision + 1,
             history: [...plan.history, { at: now, actor, revision: plan.revision, brief: c.brief }],
           };
@@ -290,7 +591,8 @@ export function CampaignBriefDialog({
             if (!canChange(item) || !checked.includes(item.id)) continue;
             item.body = patchCopy(item.body, c.brief, next.brief);
             if (item.headline) item.headline = patchCopy(item.headline, c.brief, next.brief);
-            if (item.destinationUrl === c.brief.landingUrl) item.destinationUrl = brief.landingUrl;
+            if (item.destinationUrl === c.brief.landingUrl)
+              item.destinationUrl = next.brief.landingUrl;
             if (item.utmTag) item.utmTag = patchCopy(item.utmTag, c.brief, next.brief);
           }
           Object.assign(c, {
@@ -302,6 +604,7 @@ export function CampaignBriefDialog({
             brief: next.brief,
             dateRange: next.dateRange,
             startMonth: next.startMonth,
+            phases: next.phases,
           });
         } else {
           if (s.campaigns.some((i) => i.id === next.id)) throw Error("Campaign already created.");
@@ -314,7 +617,7 @@ export function CampaignBriefDialog({
               title: template.name,
               body: template.body,
               templateName: template.name,
-              owner: plan.owner,
+              owner: next.plan!.owner,
               format: "whatsapp",
               channelLabel: CHANNEL_META.whatsapp.defaultChannel,
               version: 1,
@@ -340,492 +643,1235 @@ export function CampaignBriefDialog({
                       ? " email"
                       : format === "social"
                         ? " social post"
-                        : " · " + CHANNEL_META[format].shortLabel),
+                        : " " + CHANNEL_META[format].shortLabel.toLowerCase()),
                 body: "",
-                owner: plan.owner,
+                owner: next.plan!.owner,
                 format,
                 channelLabel: CHANNEL_META[format].defaultChannel,
                 version: 1,
                 comments: [],
                 status: "draft",
-                scheduledDate: "",
-                scheduledTime: "",
-                scheduledDayLabel: "Unscheduled",
+                scheduledDate: next.plan?.start || "",
+                scheduledTime: next.plan?.start ? "09:00" : "",
+                scheduledDayLabel: next.plan?.start || "Unscheduled",
               };
-              if (format !== "whatsapp" && format !== "email") {
-                baseItem.destinations = defaultDestinations(
-                  baseItem,
-                  connections.find((c) => c.format === "social")?.selectedAccount || "Workspace",
-                  s.connections,
-                );
-              }
+              baseItem.destinations = defaultDestinations(baseItem, "Workspace", s.connections);
               s.deliverables.unshift(baseItem);
-            }
-          }
-          if (blueprint || origin === "agent") {
-            for (const phase of next.phases) {
-              s.gates.push({
-                id: crypto.randomUUID(),
-                campaignId: next.id,
-                phaseKey: phase.key,
-                title:
-                  phase.key === "rollback"
-                    ? "Remove expired promotions"
-                    : phase.key === "launch"
-                      ? "Confirm offer and audience"
-                      : "Review " + phase.title.toLowerCase(),
-                category: phase.key === "rollback" ? "rollback" : "qa",
-                owner: plan.owner,
-                detail: "",
-                dueLabel: phase.start ?? "",
-                done: false,
-                blocking: true,
-              });
             }
           }
         }
       },
     );
-    if (!ok) {
-      lock.current = false;
-      return;
-    }
+    lock.current = false;
+    if (!ok) return;
     onClose();
-    if (!campaign && !asDraft) onCreated?.(next);
+    if (!campaign) onCreated?.(next);
   }
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{campaign ? "Edit brief" : "New campaign"}</DialogTitle>
-          <DialogDescription>
-            {steps[step]} · {step + 1} of {steps.length}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex gap-1">
-          {steps.map((label, i) => (
-            <span
-              key={label}
-              className={"h-1 flex-1 rounded-full " + (i <= step ? "bg-primary" : "bg-muted")}
-            />
-          ))}
+
+  function renderChannelCard(format: ChannelFormat) {
+    const selected = draft.channels.includes(format);
+    const matchingConns = connections.filter((c) => c.format === format);
+    const connectedAccounts = matchingConns
+      .filter((c) => c.status === "connected")
+      .map((c) => c.selectedAccount);
+    const expiredConns = matchingConns.filter((c) => c.status === "expired");
+    const blocked =
+      offline.includes(format) || (matchingConns.length > 0 && connectedAccounts.length === 0);
+    const locked =
+      selected &&
+      !!campaign &&
+      deliverables.some((i) => i.campaignId === campaign.id && i.format === format);
+
+    return (
+      <div
+        key={format}
+        className={
+          "group relative flex items-start justify-between gap-3 rounded-xl border p-3.5 transition-all " +
+          (selected
+            ? "border-primary bg-primary/[0.06] ring-1 ring-primary/25"
+            : "border-border bg-card/60 hover:border-foreground/25 hover:bg-muted/30")
+        }
+      >
+        <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            name={"format_" + format}
+            checked={selected}
+            disabled={locked}
+            onChange={() => toggleChannel(format)}
+            className="sr-only"
+          />
+          <span
+            className={
+              "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors " +
+              (selected
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-muted-foreground/35 bg-background")
+            }
+            aria-hidden="true"
+          >
+            {selected && <Check className="size-3.5" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <ChannelFormatIcon format={format} className="size-4 shrink-0" />
+              <span className="truncate">{CHANNEL_META[format].label}</span>
+            </span>
+            <span className="mt-1 block truncate text-xs text-muted-foreground">
+              {connectedAccounts.length
+                ? connectedAccounts.join(" · ")
+                : expiredConns.length
+                  ? expiredConns.map((c) => c.name + " access expired").join(" · ")
+                  : CHANNEL_META[format].defaultChannel}
+            </span>
+          </span>
+        </label>
+        <div className="shrink-0">
+          {blocked ? (
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              onClick={() =>
+                mutate("Reconnect " + format, (s) => {
+                  if (s.actor !== "owner") throw Error("Owner access required.");
+                  s.offline = s.offline.filter((f) => f !== format);
+                  for (const c of s.connections) {
+                    if (c.format === format) {
+                      c.status = "connected";
+                      c.reason = undefined;
+                      c.lastChecked = "just now";
+                    }
+                  }
+                })
+              }
+            >
+              Reconnect
+            </Button>
+          ) : (
+            <LabPill tone={connectedAccounts.length ? "success" : "neutral"}>
+              {format === "ad"
+                ? "Export"
+                : format === "landing_page"
+                  ? "Manual"
+                  : connectedAccounts.length
+                    ? `${connectedAccounts.length} ready`
+                    : "Ready"}
+            </LabPill>
+          )}
         </div>
-        {step === 0 && (
-          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-            {!campaign && (
-              <>
-                <Field title="Start from">
-                  <select
-                    className={fieldStyle}
-                    value={origin}
-                    onChange={(e) => choose(e.target.value)}
-                  >
-                    <option value="blank">Blank campaign</option>
-                    <option value="agent">Agent proposal · simulation</option>
-                    <optgroup label="Blueprints">
-                      {playbooks.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="Duplicate">
-                      {campaigns.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </Field>
-                <Field title="Approach">
-                  <select
-                    className={fieldStyle}
-                    value={draft.mode}
-                    onChange={(e) => {
-                      const mode = e.target.value as CampaignMode;
-                      edit({
-                        mode,
-                        phases: buildPhases(mode),
-                        duration: mode === "ongoing" ? "open" : draft.duration,
-                        channels: draft.channels,
-                      });
-                    }}
-                  >
-                    {Object.entries(CAMPAIGN_MODE_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </>
-            )}
-            <Field title="Duration">
-              <select
-                className={fieldStyle}
-                value={draft.duration ?? "fixed"}
-                onChange={(e) => edit({ duration: e.target.value as "fixed" | "open" })}
-              >
-                <option value="fixed">Fixed window</option>
-                <option value="open">Open-ended</option>
-              </select>
-            </Field>
-            <Field title="Campaign name">
-              <Input value={draft.name} onChange={(e) => edit({ name: e.target.value })} />
-            </Field>
-            <Field title="Owner">
-              <Input value={plan.owner} onChange={(e) => updatePlan({ owner: e.target.value })} />
-            </Field>
-            <Field title="Objective">
-              <select
-                className={fieldStyle}
-                value={plan.objective}
-                onChange={(e) => {
-                  const objective = e.target.value as CampaignPlan["objective"];
-                  updatePlan({ objective, metric: objectives[objective] });
-                }}
-              >
-                {Object.keys(objectives).map((o) => (
-                  <option key={o}>{o}</option>
-                ))}
-              </select>
-            </Field>
-            <Field title="Primary metric">
-              <Input value={plan.metric} onChange={(e) => updatePlan({ metric: e.target.value })} />
-            </Field>
-            <Numeric
-              title="Target"
-              value={plan.target}
-              change={(target) => updatePlan({ target })}
-            />
-            <Field title="Conversion source">
-              <Input value={plan.source} onChange={(e) => updatePlan({ source: e.target.value })} />
-            </Field>
-            <div className="sm:col-span-2">
-              <Field title="Goal">
-                <Input value={brief.goal} onChange={(e) => updateBrief({ goal: e.target.value })} />
-              </Field>
+      </div>
+    );
+  }
+
+  const nextWorkspaceStage =
+    isQuick && !hasDirectChannel
+      ? "Content — draft your post immediately (Audience skipped)"
+      : isQuick && hasDirectChannel
+        ? "Audience — confirm eligible opted-in contacts"
+        : "Plan — organize phases, deliverables, and review gates";
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[88vh] w-[94vw] sm:max-w-[720px] flex-col gap-0 overflow-hidden p-0">
+        {/* Top Header + Adaptive Stepper */}
+        <div className="border-b bg-muted/20 px-6 pt-5 pb-4">
+          <DialogHeader className="space-y-1">
+            <div className="flex items-center justify-between gap-3 pr-8">
+              <DialogTitle className="text-lg font-semibold tracking-tight">
+                {campaign ? "Edit campaign brief" : "New campaign"}
+              </DialogTitle>
+              {!campaign && (
+                <span className="rounded-full border bg-background/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  Step {safeIndex + 1} of {steps.length}
+                </span>
+              )}
             </div>
-            <div className="sm:col-span-2">
-              <Field title="Intended audience">
-                <Input
-                  value={brief.intendedAudience ?? ""}
-                  onChange={(e) => updateBrief({ intendedAudience: e.target.value })}
-                />
-              </Field>
-            </div>
-            {from && (
-              <label className="flex items-start gap-2 text-sm sm:col-span-2">
-                <input
-                  type="checkbox"
-                  checked={reconfirmed}
-                  onChange={(e) => setReconfirmed(e.target.checked)}
-                />
-                Copy {copied.length} drafts. I’ll verify dates, prices and offers before launch.
-              </label>
-            )}
-          </div>
-        )}
-        {((quick && step === 0) || (!quick && step === 1)) && (
-          <div className="grid gap-2">
-            <div className="text-sm font-semibold">Channels</div>
-            {(Object.keys(CHANNEL_META) as ChannelFormat[]).map((format) => {
-              const selected = draft.channels.includes(format);
-              const matchingConns = connections.filter((c) => c.format === format);
-              const connectedAccounts = matchingConns
-                .filter((c) => c.status === "connected")
-                .map((c) => c.selectedAccount);
-              const expiredConns = matchingConns.filter((c) => c.status === "expired");
-              const blocked =
-                offline.includes(format) ||
-                (matchingConns.length > 0 && connectedAccounts.length === 0);
+            <DialogDescription className="text-xs text-muted-foreground">
+              {currentStep.key === "type" &&
+                "Choose the campaign shape — each step adapts to what you pick."}
+              {currentStep.key === "goal" &&
+                "Name your campaign and pick the objective so we only show relevant details."}
+              {currentStep.key === "channels" &&
+                "Pick where this will run. Public channels skip contact lists automatically."}
+              {currentStep.key === "details" &&
+                "Only the fields needed for your chosen type, objective, and channels."}
+              {currentStep.key === "review" &&
+                "Confirm your plan before entering the campaign workspace."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* Horizontal Adaptive Stepper */}
+          <nav
+            aria-label="Campaign setup steps"
+            className="mt-4 flex items-center gap-2 overflow-x-auto pb-0.5"
+          >
+            {steps.map((s, idx) => {
+              const active = idx === safeIndex;
+              const done = idx < safeIndex;
+              const reachable = Boolean(campaign) || idx <= safeIndex;
               return (
-                <div
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs"
-                  key={format}
-                >
-                  <label className="flex min-w-0 flex-1 items-center gap-3">
-                    <input
-                      type="checkbox"
-                      name={"format_" + format}
-                      checked={selected}
-                      disabled={
-                        selected &&
-                        !!campaign &&
-                        deliverables.some(
-                          (i) => i.campaignId === campaign.id && i.format === format,
-                        )
+                <React.Fragment key={s.key}>
+                  <button
+                    type="button"
+                    disabled={!reachable}
+                    onClick={() => {
+                      if (reachable) {
+                        setError("");
+                        setStepIndex(idx);
                       }
-                      onChange={() => {
-                        const channels = selected
-                          ? draft.channels.filter((f) => f !== format)
-                          : [...draft.channels, format];
-                        const allocation = { ...plan.allocation };
-                        if (!channels.includes(format)) delete allocation[format];
-                        edit({ channels, plan: { ...plan, allocation } });
-                      }}
-                    />
-                    <span>
-                      <strong>{CHANNEL_META[format].label}</strong>
-                      <span className="block text-muted-foreground">
-                        {connectedAccounts.length > 0
-                          ? connectedAccounts.join(" · ")
-                          : expiredConns.length > 0
-                            ? expiredConns.map((c) => c.name + " access expired").join(" · ")
-                            : CHANNEL_META[format].defaultChannel}
-                      </span>
-                    </span>
-                  </label>
-                  {blocked ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        mutate("Reconnect " + format, (s) => {
-                          if (s.actor !== "owner") throw Error("Owner access required.");
-                          s.offline = s.offline.filter((f) => f !== format);
-                          for (const c of s.connections) {
-                            if (c.format === format) {
-                              c.status = "connected";
-                              c.reason = undefined;
-                              c.lastChecked = "just now";
-                            }
-                          }
-                        })
+                    }}
+                    className={
+                      "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors " +
+                      (active
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : done
+                          ? "bg-primary/12 text-primary hover:bg-primary/20"
+                          : reachable
+                            ? "bg-muted text-foreground hover:bg-muted/80"
+                            : "text-muted-foreground/70")
+                    }
+                  >
+                    <span
+                      className={
+                        "flex size-4 items-center justify-center rounded-full text-[10px] font-semibold " +
+                        (active
+                          ? "bg-primary-foreground/20 text-primary-foreground"
+                          : done
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted-foreground/15 text-muted-foreground")
                       }
                     >
-                      Reconnect
-                    </Button>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      {format === "ad"
-                        ? "Paused export"
-                        : format === "landing_page"
-                          ? "Manual"
-                          : connectedAccounts.length
-                            ? `${connectedAccounts.length} connected`
-                            : "Ready"}
+                      {done ? <Check className="size-2.5" /> : idx + 1}
                     </span>
+                    <span>{s.label}</span>
+                  </button>
+                  {idx < steps.length - 1 && (
+                    <span className="h-px min-w-2 flex-1 bg-border" aria-hidden="true" />
                   )}
-                </div>
+                </React.Fragment>
               );
             })}
-          </div>
-        )}
-        {((quick && step === 0) || (!quick && step === 2)) && (
-          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-            <Field title="Product or service">
-              <Input
-                value={plan.product}
-                onChange={(e) => updatePlan({ product: e.target.value })}
-              />
-            </Field>
-            <Numeric
-              title="Available units or slots"
-              value={plan.availability}
-              change={(availability) => updatePlan({ availability })}
-            />
-            <Numeric
-              title="Price (ZAR)"
-              money
-              value={plan.priceMinor}
-              change={(priceMinor) => updatePlan({ priceMinor })}
-            />
-            <Numeric
-              title="Discount (%)"
-              value={plan.discount}
-              change={(discount) => updatePlan({ discount })}
-            />
-            <Field title="How success is measured">
-              <Input
-                value={brief.measurement ?? ""}
-                onChange={(e) => updateBrief({ measurement: e.target.value })}
-              />
-            </Field>
-            <Field title="Offer">
-              <Input
-                value={brief.offerSummary}
-                onChange={(e) => updateBrief({ offerSummary: e.target.value })}
-              />
-            </Field>
-            <Field title="Promo code">
-              <Input
-                value={brief.promoCode}
-                onChange={(e) => updateBrief({ promoCode: e.target.value })}
-              />
-            </Field>
-            <Field title="Exclusions">
-              <Input
-                value={brief.exclusions}
-                onChange={(e) => updateBrief({ exclusions: e.target.value })}
-              />
-            </Field>
-            <Field title="Tracking campaign">
-              <Input
-                value={brief.utmCampaign}
-                onChange={(e) => updateBrief({ utmCampaign: e.target.value })}
-              />
-            </Field>
-            <Field title="Destination URL">
-              <Input
-                value={brief.landingUrl}
-                onChange={(e) => updateBrief({ landingUrl: e.target.value })}
-              />
-            </Field>
-            <Field title="Booking URL">
-              <Input
-                value={plan.bookingUrl}
-                onChange={(e) => updatePlan({ bookingUrl: e.target.value })}
-              />
-            </Field>
-            <Field title="Start date">
-              <Input
-                type="date"
-                value={plan.start}
-                onChange={(e) => updatePlan({ start: e.target.value })}
-              />
-            </Field>
-            <Field title="End date">
-              <Input
-                type="date"
-                value={plan.end}
-                onChange={(e) => updatePlan({ end: e.target.value })}
-              />
-            </Field>
-            <Field title="Timezone">
-              <select
-                className={fieldStyle}
-                value={brief.timezone}
-                onChange={(e) => updateBrief({ timezone: e.target.value })}
-              >
-                {[
-                  "Africa/Johannesburg",
-                  "Africa/Nairobi",
-                  "Europe/London",
-                  "America/New_York",
-                  "Asia/Dubai",
-                  "UTC",
-                ].map((z) => (
-                  <option key={z}>{z}</option>
-                ))}
-              </select>
-            </Field>
-            <Numeric
-              title="Spend cap (ZAR)"
-              money
-              value={plan.budgetMinor}
-              change={(budgetMinor) => updatePlan({ budgetMinor })}
-            />
-            {!quick &&
-              draft.channels.map((format) => (
-                <Numeric
-                  key={format}
-                  title={CHANNEL_META[format].shortLabel + " allocation (ZAR)"}
-                  money
-                  value={plan.allocation[format]}
-                  change={(amount) =>
-                    updatePlan({ allocation: { ...plan.allocation, [format]: amount } })
-                  }
-                />
-              ))}
-          </div>
-        )}
-        {last && (
-          <div className="grid gap-3 text-sm">
-            <h3 className="font-semibold">{next.name}</h3>
-            <p>
-              {plan.objective} · {plan.target} {plan.metric} · {plan.owner}
-            </p>
-            <p>
-              {next.dateRange} · {brief.timezone} · {next.brief.budgetTotal}
-            </p>
-            <p>{draft.channels.map((f) => CHANNEL_META[f].label).join(" · ")}</p>
-            <p>
-              {brief.offerSummary} {brief.promoCode}
-            </p>
-            {!campaign &&
-              !quick &&
-              draft.phases.map((p) => (
-                <Field key={p.id} title="Phase">
-                  <Input
-                    value={p.title}
-                    onChange={(e) =>
-                      edit({
-                        phases: draft.phases.map((phase) =>
-                          phase === p ? { ...phase, title: e.target.value } : phase,
-                        ),
-                      })
-                    }
+          </nav>
+        </div>
+
+        {/* Scrollable Step Body */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          {error && (
+            <div
+              role="alert"
+              className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive"
+            >
+              {error}
+            </div>
+          )}
+
+          {/* STEP 1: CAMPAIGN TYPE */}
+          {currentStep.key === "type" && (
+            <div className="space-y-5">
+              <div className="grid gap-3">
+                {TYPE_CARDS.map((card) => {
+                  const Icon = card.icon;
+                  const active = draft.mode === card.mode;
+                  return (
+                    <button
+                      key={card.mode}
+                      type="button"
+                      onClick={() => selectMode(card.mode)}
+                      className={
+                        "group flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-all " +
+                        (active
+                          ? "border-primary bg-primary/[0.06] ring-1 ring-primary/25"
+                          : "border-border bg-card/60 hover:border-foreground/25 hover:bg-muted/30")
+                      }
+                    >
+                      <span
+                        className={
+                          "mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-lg border transition-colors " +
+                          (active
+                            ? "border-primary/30 bg-primary text-primary-foreground"
+                            : "border-border bg-muted/50 text-muted-foreground group-hover:text-foreground")
+                        }
+                      >
+                        <Icon className="size-5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-foreground">
+                            {card.title}
+                          </span>
+                          <LabPill tone={active ? "info" : "neutral"}>{card.badge}</LabPill>
+                        </span>
+                        <span className="mt-1 block text-xs text-foreground/90">
+                          {card.description}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                          {card.detail}
+                        </span>
+                      </span>
+                      <span
+                        className={
+                          "mt-1 flex size-5 shrink-0 items-center justify-center rounded-full border " +
+                          (active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-muted-foreground/30")
+                        }
+                      >
+                        {active && <Check className="size-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Optional Starter / Playbook Drawer */}
+              <div className="rounded-xl border bg-muted/20 p-3.5">
+                <button
+                  type="button"
+                  onClick={() => setShowStarters((v) => !v)}
+                  className="flex w-full items-center justify-between text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+                >
+                  <span className="flex items-center gap-2">
+                    <Copy className="size-3.5" />
+                    <span>
+                      {blueprint
+                        ? `Starting from playbook: ${blueprint.name}`
+                        : from
+                          ? `Copying: ${from.name}`
+                          : "Or start from a playbook or copy an existing campaign"}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={"size-4 transition-transform " + (showStarters ? "rotate-180" : "")}
                   />
-                </Field>
-              ))}
-            {!!impacts.length && (
-              <section className="space-y-2 rounded-lg border p-3">
-                <strong>Review impact · {impacts.length}</strong>
-                <p className="text-xs text-muted-foreground">
-                  Unpublished work returns to draft. Scheduled work will be held. Select copy to
-                  update or create a correction.
-                </p>
-                {impacts.map((i) => (
-                  <label key={i.id} className="flex flex-wrap items-center gap-2">
+                </button>
+                {showStarters && (
+                  <div className="mt-3 space-y-3 border-t pt-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => chooseStarter("blank")}
+                        className={
+                          "rounded-full border px-3 py-1 text-xs transition-colors " +
+                          (origin === "blank"
+                            ? "border-primary bg-primary/10 font-medium text-primary"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground")
+                        }
+                      >
+                        Start blank
+                      </button>
+                      {playbooks.map((pb) => (
+                        <button
+                          key={pb.id}
+                          type="button"
+                          onClick={() => chooseStarter(pb.id)}
+                          className={
+                            "rounded-full border px-3 py-1 text-xs transition-colors " +
+                            (origin === pb.id
+                              ? "border-primary bg-primary/10 font-medium text-primary"
+                              : "border-border bg-background text-muted-foreground hover:text-foreground")
+                          }
+                        >
+                          {pb.name}
+                        </button>
+                      ))}
+                    </div>
+                    {campaigns.length > 0 && (
+                      <Field title="Copy an existing campaign">
+                        <select
+                          aria-label="Copy an existing campaign"
+                          className={fieldStyle}
+                          value={from ? from.id : ""}
+                          onChange={(e) => chooseStarter(e.target.value || "blank")}
+                        >
+                          <option value="">Select a campaign to duplicate…</option>
+                          {campaigns.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({CAMPAIGN_MODE_LABEL[c.mode]})
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    )}
+                    {blueprint && (
+                      <p className="text-xs text-muted-foreground">{blueprint.summary}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: NAME & OBJECTIVE BRANCH */}
+          {currentStep.key === "goal" && (
+            <div className="space-y-5">
+              <Field title="Campaign name">
+                <Input
+                  autoFocus
+                  placeholder={
+                    isQuick
+                      ? "e.g. Weekend Tasting Table or Friday Flash Offer"
+                      : isOngoing
+                        ? "e.g. Always-On Lead Gen or Monthly Loyalty Club"
+                        : "e.g. Spring Collection Launch"
+                  }
+                  value={draft.name}
+                  onChange={(e) => edit({ name: e.target.value })}
+                />
+              </Field>
+
+              <div className="space-y-2.5">
+                <div className="text-xs font-medium text-foreground">
+                  What is the main objective?
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {PRIMARY_OBJECTIVES.map((item) => {
+                    const Icon = item.icon;
+                    const active = obj === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => selectObjective(item.key)}
+                        className={
+                          "flex items-start gap-3 rounded-xl border p-3 text-left transition-all " +
+                          (active
+                            ? "border-primary bg-primary/[0.06] ring-1 ring-primary/25"
+                            : "border-border bg-card/60 hover:border-foreground/25 hover:bg-muted/30")
+                        }
+                      >
+                        <span
+                          className={
+                            "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border " +
+                            (active
+                              ? "border-primary/30 bg-primary text-primary-foreground"
+                              : "border-border bg-muted/50 text-muted-foreground")
+                          }
+                        >
+                          <Icon className="size-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium text-foreground">
+                            {item.title}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                            {item.description}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[11px] text-muted-foreground">Other:</span>
+                  {SECONDARY_OBJECTIVES.map((key) => {
+                    const active = obj === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => selectObjective(key)}
+                        className={
+                          "rounded-full border px-3 py-1 text-xs transition-colors " +
+                          (active
+                            ? "border-primary bg-primary/10 font-medium text-primary"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground")
+                        }
+                      >
+                        {key}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Objective-tailored goal & target row */}
+              {!isAnnouncementObjective ? (
+                <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2">
+                  <Field
+                    title="Primary metric"
+                    hint={obj === "Custom" ? "Required" : "Pre-matched"}
+                  >
+                    <Input
+                      placeholder="e.g. Confirmed bookings"
+                      value={plan.metric}
+                      onChange={(e) => updatePlan({ metric: e.target.value })}
+                    />
+                  </Field>
+                  <Numeric
+                    title="Target"
+                    hint="Optional"
+                    placeholder="e.g. 40"
+                    value={plan.target}
+                    change={(target) => updatePlan({ target })}
+                  />
+                  <div className="sm:col-span-2">
+                    <Field title="Goal" hint="Optional · 1-line summary">
+                      <Input
+                        placeholder={
+                          isBookingObjective
+                            ? "e.g. Fill Friday afternoon tasting slots"
+                            : isOfferObjective
+                              ? "e.g. Clear seasonal roast bundles before month end"
+                              : "e.g. Generate 50 qualified wholesale enquiries"
+                        }
+                        value={brief.goal}
+                        onChange={(e) => updateBrief({ goal: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border bg-muted/20 p-4">
+                  <Field title="What are you announcing?" hint="Optional">
+                    <Input
+                      placeholder="e.g. New Saturday opening hours and summer menu"
+                      value={brief.goal}
+                      onChange={(e) => updateBrief({ goal: e.target.value })}
+                    />
+                  </Field>
+                  <p className="mt-2 text-[11px] text-muted-foreground">
+                    Announcements skip pricing, promo codes, and sales targets automatically.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 3: CHANNELS & ACCOUNT READINESS */}
+          {currentStep.key === "channels" && (
+            <div className="space-y-5">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Public channels
+                  </h3>
+                  <span className="text-[11px] text-muted-foreground">
+                    No contact list required
+                  </span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {PUBLIC_CHANNELS.map(renderChannelCard)}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Direct outreach
+                  </h3>
+                  <span className="text-[11px] text-muted-foreground">
+                    Uses verified contacts & opt-in rules
+                  </span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {DIRECT_CHANNELS.map(renderChannelCard)}
+                </div>
+              </div>
+
+              {draft.channels.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/20 bg-primary/[0.05] px-4 py-3 text-xs text-foreground">
+                  <Sparkles className="size-4 shrink-0 text-primary" />
+                  <span>
+                    {!hasDirectChannel ? (
+                      <>
+                        <strong>Public campaign:</strong> Audience & contact lists will be skipped
+                        — you’ll go straight to drafting content.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Direct outreach included:</strong> You’ll review eligible opted-in
+                        contacts before sending.
+                      </>
+                    )}
+                    {!showBudgetSection && " No paid spend cap needed."}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 4: TAILORED DETAILS (STRICTLY BRANCHED) */}
+          {currentStep.key === "details" && (
+            <div className="space-y-5">
+              {/* Branch A: Timing & Phases */}
+              <section className="space-y-3 rounded-xl border bg-card/50 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <Clock3 className="size-4 text-primary" />
+                  <span>
+                    {isOngoing
+                      ? "Programme cadence"
+                      : isMultiPhase
+                        ? "Launch window & phases"
+                        : "Timing"}
+                  </span>
+                </div>
+
+                {isQuick && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickTiming("later");
+                          updatePlan({ start: "", end: "" });
+                        }}
+                        className={
+                          "rounded-lg border p-3 text-left text-xs transition-colors " +
+                          (quickTiming === "later"
+                            ? "border-primary bg-primary/[0.06] font-medium text-foreground"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground")
+                        }
+                      >
+                        <span className="block font-medium text-foreground">Decide in Content</span>
+                        <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                          Draft now and schedule or publish when ready
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuickTiming("date")}
+                        className={
+                          "rounded-lg border p-3 text-left text-xs transition-colors " +
+                          (quickTiming === "date"
+                            ? "border-primary bg-primary/[0.06] font-medium text-foreground"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground")
+                        }
+                      >
+                        <span className="block font-medium text-foreground">Pick a target day</span>
+                        <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                          Pre-fill the launch date on your draft
+                        </span>
+                      </button>
+                    </div>
+                    {quickTiming === "date" && (
+                      <Field title="Target date">
+                        <Input
+                          type="date"
+                          value={plan.start}
+                          onChange={(e) => updatePlan({ start: e.target.value, end: e.target.value })}
+                        />
+                      </Field>
+                    )}
+                  </div>
+                )}
+
+                {isMultiPhase && (
+                  <div className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field title="Start date" hint="Optional">
+                        <Input
+                          type="date"
+                          value={plan.start}
+                          onChange={(e) => updatePlan({ start: e.target.value })}
+                        />
+                      </Field>
+                      <Field title="End date" hint="Optional">
+                        <Input
+                          type="date"
+                          value={plan.end}
+                          onChange={(e) => updatePlan({ end: e.target.value })}
+                        />
+                      </Field>
+                    </div>
+                    <div className="space-y-2 border-t pt-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-foreground">
+                          Launch phases ({draft.phases.length})
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs"
+                          onClick={() =>
+                            edit({
+                              phases: [
+                                ...draft.phases,
+                                {
+                                  id: crypto.randomUUID(),
+                                  key: "launch",
+                                  title: "Follow-up",
+                                  objective: "",
+                                  window: "Undated",
+                                  leadTimeNote: "",
+                                },
+                              ],
+                            })
+                          }
+                        >
+                          <Plus className="size-3.5" />
+                          Add phase
+                        </Button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {draft.phases.map((p, idx) => (
+                          <div key={p.id} className="flex items-center gap-1.5">
+                            <span className="w-5 text-center text-[11px] font-medium text-muted-foreground">
+                              {idx + 1}.
+                            </span>
+                            <Input
+                              aria-label={`Phase ${idx + 1}`}
+                              value={p.title}
+                              onChange={(e) =>
+                                edit({
+                                  phases: draft.phases.map((phase) =>
+                                    phase.id === p.id
+                                      ? { ...phase, title: e.target.value }
+                                      : phase,
+                                  ),
+                                })
+                              }
+                            />
+                            {draft.phases.length > 1 && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                                aria-label={`Remove ${p.title}`}
+                                onClick={() =>
+                                  edit({
+                                    phases: draft.phases.filter((phase) => phase.id !== p.id),
+                                  })
+                                }
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {isOngoing && (
+                  <div className="space-y-3">
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {REVIEW_CADENCES.map((c) => {
+                        const active = reviewCadence === c.value;
+                        return (
+                          <button
+                            key={c.value}
+                            type="button"
+                            onClick={() => setReviewCadence(c.value)}
+                            className={
+                              "rounded-lg border p-2.5 text-left transition-colors " +
+                              (active
+                                ? "border-primary bg-primary/[0.06]"
+                                : "border-border bg-background hover:bg-muted/30")
+                            }
+                          >
+                            <span className="block text-xs font-medium text-foreground">
+                              {c.label}
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                              {c.hint}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <Field title="Start date" hint="Optional · Open-ended (no end date)">
+                      <Input
+                        type="date"
+                        value={plan.start}
+                        onChange={(e) => updatePlan({ start: e.target.value, end: "" })}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </section>
+
+              {/* Branch B: Objective-Specific Details */}
+              {isOfferObjective && (
+                <section className="space-y-3 rounded-xl border bg-card/50 p-4">
+                  <div className="text-xs font-semibold text-foreground">Offer details</div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <Field title="Offer summary" hint="Optional">
+                        <Input
+                          placeholder="e.g. 20% off weekend tasting bundles"
+                          value={brief.offerSummary}
+                          onChange={(e) => updateBrief({ offerSummary: e.target.value })}
+                        />
+                      </Field>
+                    </div>
+                    <Field title="Product or collection" hint="Optional">
+                      <Input
+                        placeholder="e.g. Single Origin Tasting Flight"
+                        value={plan.product}
+                        onChange={(e) => updatePlan({ product: e.target.value })}
+                      />
+                    </Field>
+                    <Field title="Destination URL" hint="Optional">
+                      <Input
+                        placeholder="https://…"
+                        value={brief.landingUrl}
+                        onChange={(e) => updateBrief({ landingUrl: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-foreground">
                     <input
                       type="checkbox"
-                      disabled={!!i.templateName}
-                      checked={checked.includes(i.id)}
-                      onChange={() =>
-                        setChecked(
-                          checked.includes(i.id)
-                            ? checked.filter((id) => id !== i.id)
-                            : [...checked, i.id],
-                        )
-                      }
+                      checked={showDiscount}
+                      onChange={(e) => {
+                        setShowDiscount(e.target.checked);
+                        if (!e.target.checked) {
+                          updatePlan({ priceMinor: undefined, discount: undefined });
+                          updateBrief({ promoCode: "" });
+                        }
+                      }}
                     />
-                    {i.title} · {i.status.replaceAll("_", " ")}{" "}
-                    {i.templateName
-                      ? "· Locked template"
-                      : ["published", "live"].includes(i.status)
-                        ? "· Create correction"
-                        : ""}
+                    Include price, discount, or promo code
                   </label>
-                ))}
-              </section>
+                  {showDiscount && (
+                    <div className="grid gap-3 border-t pt-3 sm:grid-cols-3">
+                      <Numeric
+                        title="Price (ZAR)"
+                        money
+                        placeholder="0.00"
+                        value={plan.priceMinor}
+                        change={(priceMinor) => updatePlan({ priceMinor })}
+                      />
+                      <Numeric
+                        title="Discount (%)"
+                        placeholder="15"
+                        value={plan.discount}
+                        change={(discount) => updatePlan({ discount })}
+                      />
+                      <Field title="Promo code">
+                        <Input
+                          placeholder="WEEKEND20"
+                          value={brief.promoCode}
+                          onChange={(e) => updateBrief({ promoCode: e.target.value })}
+                        />
+                      </Field>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {isBookingObjective && (
+                <section className="space-y-3 rounded-xl border bg-card/50 p-4">
+                  <div className="text-xs font-semibold text-foreground">
+                    {obj === "Attendance" ? "Event & registration" : "Booking details"}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field
+                      title={obj === "Attendance" ? "Event name" : "Service or session"}
+                      hint="Optional"
+                    >
+                      <Input
+                        placeholder={
+                          obj === "Attendance"
+                            ? "e.g. Cupping Workshop"
+                            : "e.g. Friday Coffee Tasting"
+                        }
+                        value={plan.product}
+                        onChange={(e) => updatePlan({ product: e.target.value })}
+                      />
+                    </Field>
+                    <Field
+                      title={obj === "Attendance" ? "Registration URL" : "Booking URL"}
+                      hint="Optional"
+                    >
+                      <Input
+                        placeholder="https://…"
+                        value={plan.bookingUrl}
+                        onChange={(e) => updatePlan({ bookingUrl: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={showCapacity}
+                      onChange={(e) => {
+                        setShowCapacity(e.target.checked);
+                        if (!e.target.checked) updatePlan({ availability: undefined });
+                      }}
+                    />
+                    Cap available slots or seats
+                  </label>
+                  {showCapacity && (
+                    <div className="max-w-xs border-t pt-3">
+                      <Numeric
+                        title="Available slots"
+                        placeholder="12"
+                        value={plan.availability}
+                        change={(availability) => updatePlan({ availability })}
+                      />
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {isLeadObjective && (
+                <section className="space-y-3 rounded-xl border bg-card/50 p-4">
+                  <div className="text-xs font-semibold text-foreground">Lead capture</div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field title="Destination / landing URL" hint="Optional">
+                      <Input
+                        placeholder="https://…"
+                        value={brief.landingUrl}
+                        onChange={(e) => updateBrief({ landingUrl: e.target.value })}
+                      />
+                    </Field>
+                    <Field title="Lead magnet or offer" hint="Optional">
+                      <Input
+                        placeholder="e.g. Free sample kit or consultation"
+                        value={brief.offerSummary}
+                        onChange={(e) => updateBrief({ offerSummary: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                </section>
+              )}
+
+              {(isAnnouncementObjective || obj === "Custom") && (
+                <section className="space-y-3 rounded-xl border bg-card/50 p-4">
+                  <Field title="Destination link" hint="Optional">
+                    <Input
+                      placeholder="https://…"
+                      value={brief.landingUrl}
+                      onChange={(e) => updateBrief({ landingUrl: e.target.value })}
+                    />
+                  </Field>
+                </section>
+              )}
+
+              {/* Branch C: Budget (ONLY when paid ads or billable multi-channel campaign) */}
+              {showBudgetSection && (
+                <section className="space-y-3 rounded-xl border bg-card/50 p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-foreground">
+                      {isOngoing ? "Monthly spend cap" : "Spend cap"}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">Optional guardrail</span>
+                  </div>
+                  <div className="max-w-xs">
+                    <Numeric
+                      title={isOngoing ? "Monthly cap (ZAR)" : "Total cap (ZAR)"}
+                      money
+                      placeholder="5000"
+                      value={plan.budgetMinor}
+                      change={(budgetMinor) => updatePlan({ budgetMinor })}
+                    />
+                  </div>
+                  {!isQuick && draft.channels.length > 1 && (
+                    <>
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={showChannelSplit}
+                          onChange={(e) => {
+                            setShowChannelSplit(e.target.checked);
+                            if (!e.target.checked) updatePlan({ allocation: {} });
+                          }}
+                        />
+                        Split budget by channel
+                      </label>
+                      {showChannelSplit && (
+                        <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">
+                          {draft.channels.map((format) => (
+                            <Numeric
+                              key={format}
+                              title={CHANNEL_META[format].shortLabel + " (ZAR)"}
+                              money
+                              value={plan.allocation[format]}
+                              change={(amount) =>
+                                updatePlan({
+                                  allocation: { ...plan.allocation, [format]: amount },
+                                })
+                              }
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
+
+              {/* Collapsed Progressive Disclosure for Secondary Fields */}
+              <div className="rounded-xl border bg-muted/15 p-3.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
+                >
+                  <span>More options (owner, timezone, UTM tracking, exclusions)</span>
+                  <ChevronDown
+                    className={"size-4 transition-transform " + (showAdvanced ? "rotate-180" : "")}
+                  />
+                </button>
+                {showAdvanced && (
+                  <div className="mt-3 grid gap-3 border-t pt-3 sm:grid-cols-2">
+                    <Field title="Owner">
+                      <Input
+                        value={plan.owner}
+                        onChange={(e) => updatePlan({ owner: e.target.value })}
+                      />
+                    </Field>
+                    <Field title="Timezone">
+                      <select
+                        className={fieldStyle}
+                        value={brief.timezone}
+                        onChange={(e) => updateBrief({ timezone: e.target.value })}
+                      >
+                        {[
+                          "Africa/Johannesburg",
+                          "Africa/Nairobi",
+                          "Europe/London",
+                          "America/New_York",
+                          "Asia/Dubai",
+                          "UTC",
+                        ].map((z) => (
+                          <option key={z}>{z}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field title="Tracking campaign (UTM)">
+                      <Input
+                        placeholder="e.g. spring_tasting_2026"
+                        value={brief.utmCampaign}
+                        onChange={(e) => updateBrief({ utmCampaign: e.target.value })}
+                      />
+                    </Field>
+                    <Field title="Exclusions">
+                      <Input
+                        placeholder="e.g. Excludes wholesale accounts"
+                        value={brief.exclusions}
+                        onChange={(e) => updateBrief({ exclusions: e.target.value })}
+                      />
+                    </Field>
+                    <div className="sm:col-span-2">
+                      <Field title="Measurement note">
+                        <Input
+                          placeholder="How you will evaluate success"
+                          value={brief.measurement ?? ""}
+                          onChange={(e) => updateBrief({ measurement: e.target.value })}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 5: CLEAN VISUAL REVIEW CARD */}
+          {currentStep.key === "review" && (
+            <div className="space-y-4">
+              <div className="rounded-xl border bg-card p-5 shadow-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-4">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold text-foreground">{next.name}</h3>
+                    {next.brief.goal && (
+                      <p className="mt-0.5 text-xs text-muted-foreground">{next.brief.goal}</p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <LabPill tone="info">{TYPE_CARDS.find((c) => c.mode === next.mode)?.title ?? CAMPAIGN_MODE_LABEL[next.mode]}</LabPill>
+                    <LabPill tone="neutral">{isOngoing ? "Open-ended" : "Fixed window"}</LabPill>
+                  </div>
+                </div>
+
+                <dl className="mt-4 grid gap-4 text-xs sm:grid-cols-2">
+                  <div>
+                    <dt className="font-medium text-muted-foreground">Objective</dt>
+                    <dd className="mt-1 text-sm font-medium text-foreground">
+                      {next.plan!.objective}
+                      {next.plan!.target != null && (
+                        <span className="font-normal text-muted-foreground">
+                          {" "}
+                          · Target: {next.plan!.target} {next.plan!.metric}
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+
+                  <div>
+                    <dt className="font-medium text-muted-foreground">Timing</dt>
+                    <dd className="mt-1 text-sm font-medium text-foreground">
+                      {isOngoing
+                        ? `${reviewCadence} review · No end date`
+                        : next.dateRange === "Undated"
+                          ? "Schedule when drafting"
+                          : next.dateRange}
+                    </dd>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <dt className="font-medium text-muted-foreground">Channels</dt>
+                    <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                      {next.channels.map((ch) => (
+                        <span
+                          key={ch}
+                          className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-1 text-xs font-medium text-foreground"
+                        >
+                          <ChannelFormatIcon format={ch} className="size-3.5" />
+                          {CHANNEL_META[ch].label}
+                        </span>
+                      ))}
+                    </dd>
+                  </div>
+
+                  {(next.brief.offerSummary || next.brief.promoCode || next.plan!.product) && (
+                    <div>
+                      <dt className="font-medium text-muted-foreground">
+                        {isBookingObjective ? "Booking" : "Offer"}
+                      </dt>
+                      <dd className="mt-1 text-foreground">
+                        {[
+                          next.plan!.product,
+                          next.brief.offerSummary,
+                          next.brief.promoCode ? `Code: ${next.brief.promoCode}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </dd>
+                    </div>
+                  )}
+
+                  {showBudgetSection && (
+                    <div>
+                      <dt className="font-medium text-muted-foreground">
+                        {isOngoing ? "Monthly spend cap" : "Spend cap"}
+                      </dt>
+                      <dd className="mt-1 text-foreground">{money(next.plan!.budgetMinor)}</dd>
+                    </div>
+                  )}
+                </dl>
+
+                {isMultiPhase && next.phases.length > 0 && (
+                  <div className="mt-4 border-t pt-3">
+                    <div className="text-[11px] font-medium text-muted-foreground">Phases</div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {next.phases.map((p, idx) => (
+                        <React.Fragment key={p.id}>
+                          <span className="rounded-md border bg-muted/30 px-2 py-0.5 text-xs text-foreground">
+                            {p.title}
+                          </span>
+                          {idx < next.phases.length - 1 && (
+                            <ArrowRight className="size-3 text-muted-foreground" />
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {!campaign && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary/[0.05] px-4 py-3 text-xs text-foreground">
+                  <ArrowRight className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <div>
+                    <span className="font-medium">Up next: </span>
+                    <span className="text-muted-foreground">{nextWorkspaceStage}</span>
+                  </div>
+                </div>
+              )}
+
+              {from && copied.length > 0 && (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border bg-amber-500/10 p-3.5 text-xs text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={reconfirmed}
+                    onChange={(e) => setReconfirmed(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Copy {copied.length} draft{copied.length === 1 ? "" : "s"} from{" "}
+                    <strong>{from.name}</strong>. I’ll verify prices, offers, and dates before
+                    launch.
+                  </span>
+                </label>
+              )}
+
+              {impacts.length > 0 && (
+                <div className="grid gap-2 rounded-xl border p-3.5 text-xs">
+                  <strong className="text-foreground">Affected content ({impacts.length})</strong>
+                  <p className="text-muted-foreground">
+                    Approved items move back to draft if updated. Published items need a manual
+                    update or correction.
+                  </p>
+                  {impacts.map((i) => (
+                    <label key={i.id} className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="checkbox"
+                        disabled={!!i.templateName}
+                        checked={checked.includes(i.id)}
+                        onChange={() =>
+                          setChecked((list) =>
+                            list.includes(i.id)
+                              ? list.filter((x) => x !== i.id)
+                              : [...list, i.id],
+                          )
+                        }
+                      />
+                      <span className="font-medium text-foreground">{i.title}</span>
+                      <span className="text-muted-foreground">
+                        {i.templateName
+                          ? "Approved template (cannot auto-patch)"
+                          : ["published", "live"].includes(i.status)
+                            ? "Published · Create correction draft"
+                            : "Update copy & reset to draft"}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Sticky Footer */}
+        <DialogFooter className="flex flex-row items-center justify-between sm:justify-between gap-2 border-t bg-muted/20 px-6 py-3.5">
+          <div>
+            {!isFirst ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setError("");
+                  setStepIndex((i) => Math.max(0, i - 1));
+                }}
+              >
+                <ArrowLeft className="size-3.5" />
+                Back
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+                Cancel
+              </Button>
             )}
           </div>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <DialogFooter className="sticky -bottom-6 flex-wrap border-t bg-background py-3">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          {step > 0 && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setStep(step - 1);
-                setError("");
-              }}
-            >
-              Back
+          <div className="flex items-center gap-2">
+            {!campaign && !isLast && draft.name.trim().length > 0 && (
+              <Button type="button" variant="outline" size="sm" onClick={() => persist(true)}>
+                Save draft
+              </Button>
+            )}
+            <Button type="button" size="sm" onClick={goNext}>
+              {isLast ? (
+                campaign ? (
+                  "Save brief"
+                ) : (
+                  "Create campaign"
+                )
+              ) : (
+                <>
+                  Continue
+                  <ArrowRight className="size-3.5" />
+                </>
+              )}
             </Button>
-          )}
-          {!campaign && !last && (
-            <Button variant="outline" onClick={() => save(true)}>
-              Save draft
-            </Button>
-          )}
-          <Button onClick={() => save()}>
-            {last ? (campaign ? "Save brief" : "Create campaign") : "Continue"}
-          </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

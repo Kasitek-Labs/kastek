@@ -46,14 +46,25 @@ async function stage(page: Page, name: string) {
 
 async function newQuickCampaign(page: Page, name: string) {
   await page.getByRole("button", { name: "New campaign" }).click();
-  await page.getByLabel("Campaign name").fill(name);
-  await page.getByLabel("Approach").selectOption("quick_send");
-  await page.locator("[role=\"dialog\"]").getByLabel(/^Objective/).selectOption("Bookings");
-  await page.getByLabel("Target").fill("100");
-  await page.getByLabel("Goal").fill("Fill Friday appointments");
-  await page.locator("input[name=\"format_whatsapp\"]").check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Create campaign" }).click();
+  const dialog = page.locator("[role=\"dialog\"]");
+  // Step 1: Type (Quick push selected by default)
+  await dialog.getByRole("button", { name: /Quick push/ }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  // Step 2: Goal
+  await dialog.getByLabel("Campaign name").fill(name);
+  await dialog.getByRole("button", { name: /Bookings/ }).click();
+  await dialog.getByLabel("Target").fill("100");
+  await dialog.getByLabel("Goal").fill("Fill Friday appointments");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  // Step 3: Channels
+  await dialog.locator("label", { hasText: "WhatsApp broadcast" }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  // Step 4: Booking & timing (tailored branch)
+  await expect(dialog).toContainText("Booking details");
+  await expect(dialog).not.toContainText("Promo code");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  // Step 5: Review
+  await dialog.getByRole("button", { name: "Create campaign" }).click();
   await expect(page.locator(".lab-content h1")).toContainText(name);
 }
 
@@ -492,12 +503,24 @@ test("Scenario 2: Public-only social promotion skips audience and recovers singl
   await reset(page, "/growth/campaigns");
   await page.getByRole("button", { name: "New campaign" }).click();
   const dialog = page.locator("[role=\"dialog\"]");
-  await dialog.getByLabel("Campaign name").fill("Weekend Social Offer");
-  await dialog.getByLabel("Approach").selectOption("quick_send");
-  await dialog.getByLabel(/^Objective/).selectOption("Promotion");
-  await dialog.getByLabel("Goal").fill("Drive weekend tasting walk-ins");
-  await dialog.locator("input[name=\"format_social\"]").check();
+  // Step 1: Quick push
+  await dialog.getByRole("button", { name: /Quick push/ }).click();
   await dialog.getByRole("button", { name: "Continue" }).click();
+  // Step 2: Promotion goal
+  await dialog.getByLabel("Campaign name").fill("Weekend Social Offer");
+  await dialog.getByRole("button", { name: /Promotion/ }).click();
+  await dialog.getByLabel("Goal").fill("Drive weekend tasting walk-ins");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  // Step 3: Public channel skips contacts & spend cap
+  await dialog.locator("label", { hasText: "Social post" }).click();
+  await expect(dialog).toContainText("Audience & contact lists will be skipped");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  // Step 4: Offer & timing hides Spend cap and keeps price/discount opt-in
+  await expect(dialog).toContainText("Offer details");
+  await expect(dialog).not.toContainText("Spend cap");
+  await expect(dialog).not.toContainText("Booking URL");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  // Step 5: Review
   await dialog.getByRole("button", { name: "Create campaign" }).click();
 
   // Public-only campaign opens directly in Content and hides Audience tab
@@ -626,5 +649,46 @@ test("Scenario 5: Agency cross-client overview, retainer commitments, 390px revi
   await page.goto("/agency/clients/harbor/content?view=reviews");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(2);
+  expect(external).toEqual([]);
+});
+
+test("Campaign creation wizard adapts fields by type, objective, and channels", async ({ page }) => {
+  const external = watchExternal(page);
+  await reset(page, "/growth/campaigns");
+
+  // Branch 1: Quick push + Announcement + Social post -> minimal Timing & link step
+  await page.getByRole("button", { name: "New campaign" }).click();
+  const dialog = page.locator("[role=\"dialog\"]");
+  await dialog.getByRole("button", { name: /Quick push/ }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByLabel("Campaign name").fill("Winter Hours Notice");
+  await dialog.getByRole("button", { name: /Announcement/ }).click();
+  await expect(dialog).toContainText("Announcements skip pricing, promo codes, and sales targets");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.locator("label", { hasText: "Social post" }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog).toContainText("Timing & link");
+  await expect(dialog).not.toContainText("Promo code");
+  await expect(dialog).not.toContainText("Booking URL");
+  await expect(dialog).not.toContainText("Spend cap");
+
+  // Switch back to Type -> Ongoing programme + Leads + Paid ad -> Cadence & monthly spend cap, no End date
+  await dialog.getByRole("button", { name: /Type/ }).click();
+  await dialog.getByRole("button", { name: /Ongoing programme/ }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByRole("button", { name: /Leads/ }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.locator("label", { hasText: "Paid ad" }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog).toContainText("Programme cadence");
+  await expect(dialog).toContainText("Lead capture");
+  await expect(dialog).toContainText("Monthly spend cap");
+  await expect(dialog).not.toContainText("End date");
+  await expect(dialog).not.toContainText("Launch phases");
+
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog).toContainText("Open-ended");
+  await dialog.getByRole("button", { name: "Create campaign" }).click();
+  await expect(page.locator(".lab-content h1")).toContainText("Winter Hours Notice");
   expect(external).toEqual([]);
 });
