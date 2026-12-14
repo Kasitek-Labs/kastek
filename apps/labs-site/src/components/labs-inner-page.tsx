@@ -49,7 +49,6 @@ export function ContactPanel({
   return (
     <section className="inner-contact">
       <div className="inner-contact-copy">
-        <p>New work</p>
         <h2>{title}</h2>
       </div>
       <div className="inner-contact-action">

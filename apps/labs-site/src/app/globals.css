@@ -5677,3 +5677,189 @@ summary {
     animation: none;
   }
 }
+
+/* Inner pages: landing-page tokens (scoped; legacy rules above inherit these variables) */
+body:has(.inner-page) {
+  background: #faf9f8;
+}
+
+.inner-page {
+  --ink: #181818;
+  --paper: #faf9f8;
+  --paper-bright: #faf9f8;
+  --line: rgba(24, 24, 24, 0.16);
+  --acid: #eeeceb;
+  font-family: Arial, Helvetica, sans-serif;
+  background: #faf9f8;
+}
+
+.inner-page .inner-hero,
+.inner-page .inner-section,
+.inner-page .about-statement,
+.inner-page .document-layout,
+.inner-page .enquiry-page {
+  background: #faf9f8;
+}
+
+.inner-page .inner-section-muted {
+  background: #f1efed;
+}
+
+.inner-page .inner-contact {
+  background: #191918;
+}
+
+.inner-page .inner-hero h1,
+.inner-page .enquiry-intro h1 {
+  font-size: clamp(44px, 4.65vw, 79px);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.055em;
+}
+
+.inner-page .inner-section-heading h2,
+.inner-page .about-statement h2,
+.inner-page .inner-contact h2 {
+  font-size: clamp(36px, 3.5vw, 58px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.055em;
+}
+
+.inner-page .inner-hero-title > p,
+.inner-page .about-statement > div:first-child > p,
+.inner-page .enquiry-intro > p:first-child,
+.inner-page .document-index > p,
+.inner-page .inner-contact-copy > p {
+  color: #626262;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.inner-page .inner-hero-intro > p,
+.inner-page .inner-section-heading > p,
+.inner-page .inner-section-heading-action p,
+.inner-page .editorial-card > p,
+.inner-page .document-content p,
+.inner-page .enquiry-intro h1 + p {
+  color: #575755;
+}
+
+.inner-page .button {
+  min-height: 48px;
+  border: 1px solid #292929;
+  border-radius: 3px;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
+  transform: none;
+}
+
+.inner-page .button:hover {
+  transform: none;
+}
+
+.inner-page .button-dark {
+  color: #fff;
+  background: #202020;
+}
+
+.inner-page .button-dark:hover {
+  color: #fff;
+  background: #3a3a3a;
+}
+
+.inner-page .button-acid {
+  color: #fff;
+  background: #202020;
+}
+
+.inner-page .button-acid:hover {
+  color: #fff;
+  background: #3a3a3a;
+}
+
+.inner-page .inner-contact .button-acid {
+  color: #181818;
+  background: #fff;
+  border-color: #fff;
+}
+
+.inner-page .inner-contact .button-acid:hover {
+  color: #181818;
+  background: #ddd;
+}
+
+.inner-page .enquiry-form {
+  background: #fff;
+  border: 1px solid #d9d6d2;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+.inner-page .enquiry-form fieldset {
+  border-bottom-color: #e7e4e1;
+}
+
+.inner-page .enquiry-form legend {
+  color: #626262;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.inner-page .enquiry-form input,
+.inner-page .enquiry-form select,
+.inner-page .enquiry-form textarea {
+  background: #fff;
+  border-color: #c9c6c1;
+  border-radius: 3px;
+}
+
+.inner-page .enquiry-form input:focus,
+.inner-page .enquiry-form select:focus,
+.inner-page .enquiry-form textarea:focus,
+.inner-page .phone-input:focus-within select,
+.inner-page .phone-input:focus-within input {
+  background: #fff;
+  border-color: #555;
+}
+
+.inner-page .enquiry-options strong em {
+  color: #555;
+  background: #eeeceb;
+}
+
+.inner-page .enquiry-options button:hover,
+.inner-page .enquiry-options button.is-selected {
+  background: #eeeceb;
+}
+
+.inner-page .enquiry-options button.is-coming-soon {
+  background: #faf9f8;
+}
+
+.inner-page .enquiry-options button.is-coming-soon:hover {
+  background: #faf9f8;
+}
+
+.inner-page .enquiry-success {
+  box-shadow: none;
+}
+
+.inner-page .coming-soon-badge {
+  color: #555;
+  border-color: rgba(24, 24, 24, 0.25);
+  background: #eeeceb;
+}
+
+@media (max-width: 900px) {
+  .inner-page .about-page .inner-hero {
+    grid-template-columns: 1fr;
+    min-height: auto;
+    align-items: start;
+  }
+}
