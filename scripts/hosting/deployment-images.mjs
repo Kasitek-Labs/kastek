@@ -75,8 +75,8 @@ export const imageGroups = {
     image: "kastek-otel-collector",
     composeServices: ["otel-collector"],
     watchServices: ["otel-collector"],
-    context: "infra/observability/otel-collector",
-    dockerfile: "Dockerfile",
+    context: ".",
+    dockerfile: "infra/observability/otel-collector/Dockerfile",
     buildArgs: {},
   },
 };
