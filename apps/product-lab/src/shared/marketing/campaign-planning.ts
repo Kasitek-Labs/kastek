@@ -42,8 +42,8 @@ export type CampaignPlan = {
 
 export function blankPlan(): CampaignPlan {
   return {
-    objective: "Sales",
-    metric: objectives.Sales,
+    objective: "Custom",
+    metric: "",
     source: "",
     owner: "You",
     product: "",
@@ -59,6 +59,8 @@ export function blankPlan(): CampaignPlan {
 export function blankBrief(): CampaignBrief {
   return {
     goal: "",
+    intendedAudience: "",
+    measurement: "",
     targetRevenue: "",
     windowLabel: "",
     timezone: "Africa/Johannesburg",

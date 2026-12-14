@@ -44,7 +44,7 @@ const money = (minor: number) => "R" + (minor / 100).toFixed(2);
 const date = (at: number, zone = "Africa/Johannesburg") => wallTime(at, zone).replace("T", " ");
 
 export function Audience({ campaignId }: Scope) {
-  const { state: s, mutate } = useMarketingStore();
+  const { state: s, mutate, simulate } = useMarketingStore();
   const campaign = s.campaigns.find((c) => c.id === campaignId);
   const directChannels = campaign
     ? campaign.channels.filter(isDirect)
@@ -445,7 +445,7 @@ function MessageSetup({ item }: { item: Item }) {
 }
 
 function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
-  const { state: s, mutate } = useMarketingStore();
+  const { state: s, mutate, simulate } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const [batch, setBatch] = React.useState("");
   const [time, setTime] = React.useState(
@@ -478,7 +478,7 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
           schedule ? time.replace("T", " ") + " " + zone : "Immediately",
           isDirect(item.format)
             ? info.targets.length + " recipients · " + money(info.cost) + " estimated"
-            : "Simulated destination",
+            : `${info.targets.length} destination${info.targets.length === 1 ? "" : "s"} · Local simulation`,
           item.format === "ad" ? "Paused creative export only" : "No external delivery",
         ].join(" · "),
         confirmLabel: schedule ? "Schedule" : "Launch",
@@ -494,7 +494,7 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
     )
       toast.success(schedule ? "Activity scheduled" : "Activity queued");
   }
-  async function change(action: Recovery, ids: string[]) {
+  async function change(action: Recovery, ids: string[], beforeRecover?: (d: typeof s) => void) {
     if (
       !(await confirm({
         title: action + "?",
@@ -512,6 +512,7 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
       return;
     mutate(action + " · " + item.title, (d) => {
       if (d.revision !== s.revision) throw Error("Activity changed. Review again.");
+      beforeRecover?.(d);
       recover(d, ids, action, due);
     });
   }
@@ -531,13 +532,163 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
             {item.channelLabel} · {target} · v{item.version}
           </p>
         </div>
-        <LabPill tone={ready ? "success" : "neutral"}>
-          {ready ? "Ready" : item.status.replaceAll("_", " ")}
+        <LabPill
+          tone={
+            attempts.some((a) => ["failed", "unknown"].includes(a.status))
+              ? "danger"
+              : attempts.some((a) => a.status === "held")
+                ? "warning"
+                : ready
+                  ? "success"
+                  : "neutral"
+          }
+        >
+          {attempts.some((a) => completed(a)) &&
+          attempts.some((a) => ["failed", "unknown", "held"].includes(a.status))
+            ? "Partial · Needs recovery"
+            : attempts.some((a) => a.status === "unknown")
+              ? "Unknown · Reconcile"
+              : attempts.some((a) => a.status === "failed")
+                ? "Failed · Retry"
+                : ready
+                  ? "Ready"
+                  : item.status.replaceAll("_", " ")}
         </LabPill>
       </div>
       {isDirect(item.format) && <MessageSetup item={item} />}
       {item.format === "ad" && <p className={quiet}>Paused export only · No advertising spend</p>}
       {item.format === "landing_page" && <p className={quiet}>Manual verification required</p>}
+      {!isDirect(item.format) && item.destinations && item.destinations.length > 0 && (
+        <div className="space-y-2 rounded-lg border bg-secondary/15 p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="font-semibold text-foreground">
+              Publication destinations ({item.destinations.length})
+            </strong>
+            <span className="text-muted-foreground">
+              Independent publishing & receipts per account
+            </span>
+          </div>
+          <div className="divide-y">
+            {item.destinations.map((dest) => {
+              const destAttempt = attempts.find(
+                (a) => a.destinationId === dest.id || a.provider === dest.provider,
+              );
+              const simMode = s.delivery.destinationFailures?.[dest.id] ?? "";
+              return (
+                <div
+                  key={dest.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-1 last:pb-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="text-foreground">{dest.label}</strong>
+                      <span className="text-muted-foreground">{dest.account}</span>
+                      <LabPill
+                        tone={
+                          dest.health === "connected"
+                            ? "success"
+                            : dest.health === "attention"
+                              ? "warning"
+                              : "neutral"
+                        }
+                      >
+                        {dest.health === "connected"
+                          ? "Connected"
+                          : dest.health === "attention"
+                            ? "Expired access"
+                            : "Disconnected"}
+                      </LabPill>
+                    </div>
+                    {destAttempt ? (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        <LabPill
+                          tone={
+                            completed(destAttempt)
+                              ? "success"
+                              : destAttempt.status === "failed" || destAttempt.status === "unknown"
+                                ? "danger"
+                                : "warning"
+                          }
+                        >
+                          {destAttempt.status}
+                        </LabPill>
+                        {destAttempt.providerRef ? (
+                          <span className="font-mono text-foreground">
+                            Receipt: {destAttempt.providerRef}
+                          </span>
+                        ) : null}
+                        {destAttempt.history.at(-1)?.reason ? (
+                          <span>· {destAttempt.history.at(-1)?.reason}</span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {owner && !destAttempt && (
+                      <select
+                        aria-label={`Simulate outcome for ${dest.label}`}
+                        className="h-7 rounded border bg-background px-1.5 text-[11px]"
+                        value={simMode}
+                        onChange={(e) => {
+                          const val = e.target.value as "" | "fail" | "unknown";
+                          simulate(`Simulation for ${dest.label}: ${val || "normal"}`, (d) => {
+                            d.delivery.destinationFailures ??= {};
+                            if (!val) delete d.delivery.destinationFailures[dest.id];
+                            else d.delivery.destinationFailures[dest.id] = val;
+                          });
+                        }}
+                      >
+                        <option value="">Normal publish</option>
+                        <option value="fail">Simulate failure</option>
+                        <option value="unknown">Simulate unknown</option>
+                      </select>
+                    )}
+                    {owner && destAttempt?.status === "failed" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          void change("Retry failed", [destAttempt.id], (d) => {
+                            if (d.delivery.destinationFailures) {
+                              delete d.delivery.destinationFailures[dest.id];
+                              delete d.delivery.destinationFailures[dest.provider];
+                            }
+                            delete d.delivery.failures[item.format];
+                          });
+                        }}
+                      >
+                        Retry {dest.label}
+                      </Button>
+                    )}
+                    {owner && destAttempt?.status === "unknown" && (
+                      <>
+                        <Button
+                          size="sm"
+                          onClick={() => void change("Confirm delivery", [destAttempt.id])}
+                        >
+                          Confirm delivery
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void change("Confirm failed", [destAttempt.id])}
+                        >
+                          Confirm failed
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {attempts.some((a) => a.status === "unknown") && (
+            <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+              Outcome unknown: reconcile provider receipt before retrying to avoid duplicate posts.
+            </p>
+          )}
+        </div>
+      )}
       {(!attempts.length || preview.total > 0) && (
         <>
           <div className="flex flex-wrap gap-3">

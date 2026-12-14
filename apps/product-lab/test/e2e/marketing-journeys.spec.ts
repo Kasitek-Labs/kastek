@@ -48,8 +48,10 @@ async function newQuickCampaign(page: Page, name: string) {
   await page.getByRole("button", { name: "New campaign" }).click();
   await page.getByLabel("Campaign name").fill(name);
   await page.getByLabel("Approach").selectOption("quick_send");
+  await page.locator("[role=\"dialog\"]").getByLabel(/^Objective/).selectOption("Bookings");
   await page.getByLabel("Target").fill("100");
   await page.getByLabel("Goal").fill("Fill Friday appointments");
+  await page.locator("input[name=\"format_whatsapp\"]").check();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Create campaign" }).click();
   await expect(page.locator(".lab-content h1")).toContainText(name);
@@ -420,6 +422,10 @@ test("Campaign and content layouts fit phone and tablet widths", async ({ page }
       "/growth/content",
       "/growth/content?view=calendar",
       "/growth/content?view=library",
+      "/growth/connections",
+      "/agency/overview",
+      "/agency/clients/harbor/overview",
+      "/agency/clients/harbor/settings",
       "/agency/clients/labs/campaigns",
     ]) {
       await page.goto(path);
@@ -431,4 +437,194 @@ test("Campaign and content layouts fit phone and tablet widths", async ({ page }
       await expect(page.locator("vite-error-overlay")).toHaveCount(0);
     }
   }
+});
+
+
+test("Scenario 1: Independent series drafts without a campaign and moves single or future editions", async ({ page }) => {
+  const external = watchExternal(page);
+  await reset(page, "/growth/content");
+  await stage(page, "Series");
+  await page.getByRole("button", { name: "New series" }).click();
+  await page.getByLabel("Series name").fill("Weekly Roast Note");
+  await page.getByRole("button", { name: "Create series" }).click();
+  await expect(page.locator(".lab-content")).toContainText("Weekly Roast Note");
+
+  const seriesCard = page.locator(".lab-glass-card", { hasText: "Weekly Roast Note" }).first();
+  await seriesCard.getByRole("button", { name: "Draft next edition" }).click();
+  await page.getByLabel("Internal title").fill("Weekly Roast Note · Issue 1");
+  await page.getByLabel(/^Headline/).fill("This week in the roastery");
+  const firstDay = await localDay(page, 2);
+  await page.getByLabel("Target day").fill(firstDay);
+  await page.getByLabel(/Time/).fill("09:00");
+  await page.getByLabel("Caption").fill("Fresh washed Ethiopian lots cupping on Monday morning.");
+  await page.locator("label", { hasText: "Media" }).locator("select").selectOption({ index: 1 });
+  await page.getByLabel("Call to action").fill("View roast notes");
+  await page.getByLabel("Destination URL").fill("https://fieldwork.coffee/roast-notes");
+  await page.getByRole("button", { name: "Save draft" }).click();
+
+  let state = await readLab(page);
+  const edition = state.deliverables.find((d: { title: string }) => d.title === "Weekly Roast Note · Issue 1");
+  expect(edition).toBeTruthy();
+  expect(edition.campaignId).toBeNull();
+  expect(edition.seriesId).toBeTruthy();
+
+  await stage(page, "Calendar");
+  await expect(page.locator(".lab-content")).toContainText("Weekly Roast Note · Issue 1");
+  await page.getByLabel("Move Weekly Roast Note · Issue 1").check();
+  const nextDay = await localDay(page, 4);
+  await page.getByLabel("Move to date").fill(nextDay);
+  await page.getByLabel("Move to time").fill("10:30");
+  await page.getByRole("button", { name: "Move selected" }).click();
+  const dialog = page.locator("[role=\"dialog\"]");
+  await expect(dialog).toContainText("Move this edition only");
+  await expect(dialog).toContainText("Move this and future editions");
+  await dialog.getByText("Move this and future editions").click();
+  await dialog.getByRole("button", { name: "Move", exact: true }).click();
+
+  state = await readLab(page);
+  const moved = state.deliverables.find((d: { id: string }) => d.id === edition.id);
+  expect(moved.scheduledDate).toBe(nextDay);
+  expect(external).toEqual([]);
+});
+
+test("Scenario 2: Public-only social promotion skips audience and recovers single-destination failure", async ({ page }) => {
+  const external = watchExternal(page);
+  await reset(page, "/growth/campaigns");
+  await page.getByRole("button", { name: "New campaign" }).click();
+  const dialog = page.locator("[role=\"dialog\"]");
+  await dialog.getByLabel("Campaign name").fill("Weekend Social Offer");
+  await dialog.getByLabel("Approach").selectOption("quick_send");
+  await dialog.getByLabel(/^Objective/).selectOption("Promotion");
+  await dialog.getByLabel("Goal").fill("Drive weekend tasting walk-ins");
+  await dialog.locator("input[name=\"format_social\"]").check();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByRole("button", { name: "Create campaign" }).click();
+
+  // Public-only campaign opens directly in Content and hides Audience tab
+  await expect(page).toHaveURL(/stage=Content/);
+  await expect(page.locator(".lab-content-nav")).not.toContainText("Audience");
+
+  // Direct URL visit to Audience shows helpful non-blocking guidance
+  const currentUrl = page.url();
+  await page.goto(currentUrl.replace("stage=Content", "stage=Audience"));
+  await expect(page.locator(".lab-content")).toContainText("Audience lists and contacts are only required");
+
+  // Complete social post, approve, and publish with one destination simulated failing
+  await page.goto(currentUrl);
+  await page.getByLabel(/^Headline/).fill("Weekend Tasting Table");
+  await page.getByLabel("Caption").fill("Drop in Saturday 10:00–15:00 for a complimentary flight.");
+  await page.locator("label", { hasText: "Media" }).locator("select").selectOption({ index: 1 });
+  await page.getByLabel("Call to action").fill("See tasting menu");
+  await page.getByLabel("Destination URL").fill("https://fieldwork.coffee/tasting");
+  await page.getByRole("button", { name: "Submit for review" }).click();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Approve", exact: true }).click();
+
+  await stage(page, "Launch");
+  const fbSelect = page.getByLabel("Simulate outcome for Facebook");
+  await fbSelect.selectOption("fail");
+  await page.getByRole("button", { name: "Launch now" }).first().click();
+  await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Launch" }).click();
+  await page.waitForTimeout(7000);
+
+  await expect(page.locator(".lab-content")).toContainText("Partial · Needs recovery");
+  await expect(page.locator(".lab-content")).toContainText("Receipt: rcpt_");
+  const retryFb = page.getByRole("button", { name: "Retry Facebook" });
+  await expect(retryFb).toBeVisible();
+
+  let state = await readLab(page);
+  const post = state.deliverables.find((d: { title: string }) => d.title.includes("Weekend Social Offer"));
+  const igBefore = state.delivery.attempts.find((a: { deliverableId: string; provider?: string }) => a.deliverableId === post.id && a.provider === "instagram");
+  expect(igBefore.status).toBe("published");
+  expect(igBefore.providerRef).toMatch(/^rcpt_/);
+
+  await retryFb.click();
+  await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Retry failed" }).click();
+  await page.waitForTimeout(7000);
+
+  state = await readLab(page);
+  const attempts = state.delivery.attempts.filter((a: { deliverableId: string }) => a.deliverableId === post.id);
+  expect(attempts.every((a: { status: string }) => a.status === "published")).toBe(true);
+  const igAfter = attempts.find((a: { provider?: string }) => a.provider === "instagram");
+  expect(igAfter.providerRef).toBe(igBefore.providerRef);
+  expect(external).toEqual([]);
+});
+
+test("Scenario 3: Operational closure stops pending dispatches and keeps independent series active", async ({ page }) => {
+  const external = watchExternal(page);
+  await reset(page, "/growth/campaigns/camp_bfcm_2026");
+  await page.getByRole("button", { name: "Close campaign" }).click();
+  const dialog = page.locator("[role=\"dialog\"]");
+  await expect(dialog).toContainText("Operational closure");
+  await dialog.getByLabel("Closure note").fill("Promo codes deactivated and launch banners removed.");
+  await dialog.getByRole("button", { name: /Close (campaign|with open)/ }).click();
+
+  await expect(page.locator(".lab-content")).toContainText("Completed");
+  await expect(page.locator(".lab-content")).toContainText("Promo codes deactivated and launch banners removed.");
+
+  await page.goto("/growth/content?view=series");
+  await expect(page.locator(".lab-content")).toContainText("Monday Menu");
+  await expect(page.locator(".lab-content")).toContainText("Active");
+  expect(external).toEqual([]);
+});
+
+test("Scenario 4: Open-ended campaign pauses, reviews missed work on resume, and preserves receipts when insights disconnect", async ({ page }) => {
+  const external = watchExternal(page);
+  await reset(page, "/growth/campaigns/camp_alwayson_leads");
+  await expect(page.locator(".lab-content")).toContainText("Active programme review");
+  await page.getByRole("button", { name: "Log review (+7d)" }).click();
+
+  await page.getByRole("button", { name: "Pause campaign" }).click();
+  await expect(page.locator(".lab-content")).toContainText("Paused");
+
+  await page.getByRole("button", { name: "Simulation · owner" }).click();
+  await page.getByRole("button", { name: "+1 week" }).click();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Resume campaign" }).click();
+  const dialog = page.locator("[role=\"dialog\"]");
+  await expect(dialog).toContainText("Resume campaign & review missed work");
+  await dialog.getByRole("button", { name: "Confirm & resume" }).click();
+  await expect(page.locator(".lab-content")).toContainText("Active");
+
+  await stage(page, "Results");
+  await page.getByRole("button", { name: "Simulate insights disconnected" }).click();
+  await expect(page.locator("[aria-label=\"Level 3 Outcomes\"]")).toContainText("Unknown");
+  await expect(page.locator("[aria-label=\"Level 2 Publication Evidence\"]")).toContainText("Level 2 · Publication & delivery evidence");
+  expect(external).toEqual([]);
+});
+
+test("Scenario 5: Agency cross-client overview, retainer commitments, 390px review, and isolated client connections", async ({ page }) => {
+  const external = watchExternal(page);
+  await reset(page, "/agency/overview");
+  await expect(page.locator(".lab-content")).toContainText("Harbor & Co");
+  await expect(page.locator(".lab-content")).toContainText("Northwind Studio");
+
+  await page.goto("/agency/clients/harbor/overview");
+  await expect(page.locator(".lab-content")).toContainText("Retainer commitments");
+  await expect(page.locator(".lab-content")).toContainText("One distinct approved creative counts once");
+
+  await page.goto("/agency/clients/harbor/analytics");
+  await expect(page.locator("[aria-label=\"Level 1 Fulfilment\"]")).toBeVisible();
+  await page.getByRole("button", { name: "Sign off client summary" }).click();
+  await expect(page.locator("[aria-label=\"Level 1 Fulfilment\"]")).toContainText("Signed off");
+
+  // Tenant-isolated connection disconnect on Harbor leaves Northwind connected
+  await page.goto("/agency/clients/harbor/settings");
+  await expect(page.locator(".lab-content")).toContainText("Simulation · Local mock accounts");
+  await page.locator("button.lab-connection-row", { hasText: "Instagram" }).first().click();
+  await page.getByRole("button", { name: "Disconnect" }).first().click();
+  await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.locator("button.lab-connection-row", { hasText: "Instagram" }).first()).toContainText("Not connected");
+
+  await page.goto("/agency/clients/northwind/settings");
+  await expect(page.locator("button.lab-connection-row", { hasText: "Instagram" }).first()).toContainText("Connected");
+  await expect(page.locator(".lab-content")).toContainText("@northwind.studio");
+
+  // Phone 390px client review check
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/agency/clients/harbor/content?view=reviews");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(2);
+  expect(external).toEqual([]);
 });

@@ -3,24 +3,43 @@ import {useLocation} from "react-router";
 import {toast} from "sonner";
 import {useDemoStore} from "../store/demo-store";
 import {campaignPlaybooks} from "./marketing-fixtures";
-import {parseLab,seedLab,type LabState} from "./lab-state";
+import {defaultDestinations,parseLab,seedLab,syncConnectionsToState,type LabState} from "./lab-state";
 import {processDue} from "./delivery-engine";
-import type {CampaignBrief,MarketingCampaign,MarketingDeliverable,OperationalGate,RecurringScheduleItem,SharedMediaAsset} from "./marketing-types";
+import type {
+ AgencyCommitment,
+ CampaignBrief,
+ EditorialSeries,
+ MarketingCampaign,
+ MarketingDeliverable,
+ OperationalGate,
+ RecurringScheduleItem,
+ SharedMediaAsset,
+ WorkspaceConnection,
+} from "./marketing-types";
 import type {Library} from "./editorial";
 
 export type NewDeliverableInput = Pick<MarketingDeliverable,"campaignId"|"title"|"format"|"channelLabel"|"body"> & Partial<MarketingDeliverable>;
 type Change=(draft:LabState)=>void;
 type Write=(label:string,change:Change)=>boolean;
 
+export function readScopeSnapshot(scopeKey:string):LabState{
+ try{
+  const raw=localStorage.getItem(scopeKey);
+  return raw===null?seedLab(undefined,scopeKey):parseLab(raw,scopeKey);
+ }catch{
+  return seedLab(undefined,scopeKey);
+ }
+}
+
 function openScope(key:string){
  let raw:string|null=null;
  try{
  raw=localStorage.getItem(key);
- const data=raw===null?seedLab():parseLab(raw);
+ const data=raw===null?seedLab(undefined,key):parseLab(raw,key);
  if(raw===null){raw=JSON.stringify(data);localStorage.setItem(key,raw)}
  return {data,raw,error:""};
  }catch{
- return {data:seedLab(),raw,error:"Marketing storage unavailable or incompatible. Saved data has not been replaced."}
+ return {data:seedLab(undefined,key),raw,error:"Marketing storage unavailable or incompatible. Saved data has not been replaced."}
  }
 }
 
@@ -34,7 +53,7 @@ function useLab(scopeKey:string){
  try{
  if(reset){
  if(localStorage.getItem(scopeKey)!==ref.current.raw)throw Error("Reload the latest workspace before resetting.");
- const data=seedLab();
+ const data=seedLab(undefined,scopeKey);
  const raw=JSON.stringify(data);
  localStorage.setItem(scopeKey,raw);
  ref.current={data,raw,error:""};
@@ -63,7 +82,7 @@ function useLab(scopeKey:string){
  if(origin==="user"||origin==="agent"){
  if(d.actor!==current.data.actor)throw Error("Switch roles in Simulation.");
  if(d.actor==="client"||d.actor==="reviewer"){
- for(const key of ["campaigns","delivery","media","gates","schedules","outcomes","offline","proposals","templates"] as const){
+ for(const key of ["campaigns","delivery","media","gates","schedules","series","commitments","connections","insightsDisconnected","clientReports","outcomes","offline","proposals","templates"] as const){
  if(JSON.stringify(current.data[key])!==JSON.stringify(d[key]))throw Error("Review access only.");
  }
  const {notes:currentNotes,...previousLibrary}=current.data.library; const {notes:nextNotes,...nextLibrary}=d.library; if(JSON.stringify(previousLibrary)!==JSON.stringify(nextLibrary))throw Error("Review access only.");
@@ -124,11 +143,62 @@ function useLab(scopeKey:string){
  addRecurringSchedule:(input:Omit<RecurringScheduleItem,"id"|"active">&Partial<RecurringScheduleItem>)=>mutate("Added "+input.title,d=>{d.schedules.push({id:crypto.randomUUID(),active:true,...input})}),
  toggleScheduleActive:(id:string)=>mutate("Changed recurrence",d=>{const r=d.schedules.find(s=>s.id===id);if(r)r.active=!r.active}),
  updateSchedule:(id:string,fields:Partial<RecurringScheduleItem>)=>mutate("Edited schedule",d=>patch(d.schedules,id,fields)),
+ createSeries:(input:Omit<EditorialSeries,"id"|"createdAt">&Partial<EditorialSeries>)=>mutate("Created series · "+input.name,d=>{d.series.unshift({id:crypto.randomUUID(),createdAt:new Date(d.now).toISOString(),...input})}),
+ updateSeries:(id:string,fields:Partial<EditorialSeries>)=>mutate("Updated series",d=>patch(d.series,id,fields)),
+ toggleSeries:(id:string)=>mutate("Changed series",d=>{const s=d.series.find(s=>s.id===id);if(s)s.active=!s.active}),
+ updateCommitment:(id:string,fields:Partial<AgencyCommitment>)=>mutate("Updated commitment",d=>patch(d.commitments,id,fields)),
+ updateConnection:(id:string,fields:Partial<WorkspaceConnection>)=>mutate("Updated connection",d=>{
+  const conn=d.connections.find(c=>c.id===id);
+  if(!conn)throw Error("Connection unavailable.");
+  Object.assign(conn,fields,{id,lastChecked:"just now"});
+  if(conn.status==="connected")conn.reason=undefined;
+  else if(conn.status==="expired"&&!conn.reason)conn.reason="Access expired · Reconnect to publish";
+  else if(conn.status==="disconnected")conn.reason="Account disconnected";
+  syncConnectionsToState(d);
+ }),
+ setInsightsDisconnected:(disconnected:boolean)=>simulate(disconnected?"Simulated insights disconnected":"Restored insights connection",d=>{
+  d.insightsDisconnected=disconnected;
+  if(!disconnected)d.insightsRefreshedAt=d.now;
+ }),
+ refreshInsights:()=>mutate("Refreshed insights",d=>{
+  if(d.insightsDisconnected)throw Error("Reconnect insights before refreshing.");
+  d.insightsRefreshedAt=d.now;
+ }),
+ signOffClientReport:(period:string,note:string)=>mutate("Signed off client report · "+period,d=>{
+  d.clientReports.unshift({id:crypto.randomUUID(),period,signedOffBy:d.actor==="owner"?"Account lead":d.actor,signedOffAt:d.now,note});
+ }),
+ setDestinationHealth:(itemId:string,destinationId:string,health:"connected"|"attention"|"disconnected")=>mutate("Changed destination health",d=>{const item=d.deliverables.find(i=>i.id===itemId);const destination=item?.destinations?.find(x=>x.id===destinationId);if(destination)destination.health=health}),
+ pauseCampaign:(id:string)=>mutate("Paused campaign",d=>{const c=d.campaigns.find(c=>c.id===id);if(!c)throw Error("Campaign unavailable.");c.status="paused";c.emergencyPaused=true}),
+ resumeCampaign:(id:string, skipMissed=true, rescheduleDates?:Record<string,number>)=>mutate("Resumed campaign",d=>{
+  const c=d.campaigns.find(c=>c.id===id);
+  if(!c)throw Error("Campaign unavailable.");
+  c.emergencyPaused=false;
+  for(const a of d.delivery.attempts){
+   if(a.campaignId!==id||!["held","queued","processing"].includes(a.status))continue;
+   const targetDue=rescheduleDates?.[a.id];
+   if(targetDue&&targetDue>d.now){
+    a.due=targetDue;
+    a.status="queued";
+    a.at=d.now;
+    a.history.push({actor:d.actor,status:"queued",at:d.now,reason:"Rescheduled on resume"});
+   }else if(skipMissed){
+    const wasHeld=a.status==="held"||a.due<=d.now;
+    a.status="cancelled";
+    a.at=d.now;
+    a.history.push({actor:d.actor,status:"cancelled",at:d.now,reason:wasHeld?"Missed work skipped on resume":"Stopped while paused"});
+   }
+  }
+  c.status=c.mode==="ongoing"?"ongoing":"scheduled";
+ }),
+ closeCampaign:(id:string,note:string)=>mutate("Closed campaign · "+note,d=>{const c=d.campaigns.find(c=>c.id===id);if(!c)throw Error("Campaign unavailable.");c.status="completed";c.emergencyPaused=true;c.closedAt=d.now;c.closureNote=note;for(const a of d.delivery.attempts){if(a.campaignId===id&&["queued","processing","held"].includes(a.status)){a.status="cancelled";a.at=d.now;a.history.push({actor:d.actor,status:"cancelled",at:d.now,reason:"Campaign closed"})}}}),
  updateLibrary:(library:Library)=>mutate("Updated library",d=>{d.library=library}),
  updateMedia:(id:string,fields:Partial<SharedMediaAsset>)=>mutate("Edited media",d=>patch(d.media,id,fields)),
  createDeliverable:(input:NewDeliverableInput)=>{
- const item:MarketingDeliverable={scheduledDate:"",scheduledDayLabel:"Unscheduled",scheduledTime:"",status:"draft",owner:state.actor,version:1,comments:[],...input,id:crypto.randomUUID()};
- return mutate("Created "+item.title,d=>{d.deliverables.unshift(item)})?item:undefined
+ const baseItem:MarketingDeliverable={scheduledDate:"",scheduledDayLabel:"Unscheduled",scheduledTime:"",status:"draft",owner:state.actor,version:1,comments:[],...input,id:crypto.randomUUID()};
+ if(!baseItem.destinations&&baseItem.format!=="whatsapp"&&baseItem.format!=="email"){
+  baseItem.destinations=defaultDestinations(baseItem,baseItem.editorial?.account||"Workspace",state.connections);
+ }
+ return mutate("Created "+baseItem.title,d=>{d.deliverables.unshift(baseItem)})?baseItem:undefined
  },updateDeliverable,
  addComment:(id:string,author:string,role:string,body:string)=>mutate("Added feedback",d=>{d.deliverables.find(x=>x.id===id)?.comments.push({id:crypto.randomUUID(),author,role,body,createdAt:new Date(d.now).toISOString()})}),
  };

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seedLab, parseLab } from "../src/shared/marketing/lab-state";
+import { seedLab, parseLab, syncConnectionsToState } from "../src/shared/marketing/lab-state";
+import { evaluateCommitments, evaluateDeliveryExceptions } from "../src/shared/marketing/agency-commitments-model";
 import {
   blankPlan,
   applyScheduleDates,
@@ -212,4 +213,224 @@ test("Campaign date ranges are human readable and preserve single days", () => {
   assert.equal(dateRange("2026-12-13", "2026-12-13"), "13 Dec 2026");
   assert.equal(dateRange("2026-12-13", "2026-12-15"), "13 Dec 2026 – 15 Dec 2026");
   assert.equal(dateRange("", ""), "Undated");
+});
+
+test("Multi-destination publishing records independent receipts and retries only the failed destination", () => {
+  const s = seedLab(Date.UTC(2026, 11, 15, 11), "growth:labs");
+  const item = {
+    id: "deliv_social_multi",
+    campaignId: null,
+    phaseKey: "standalone" as const,
+    format: "social" as const,
+    channelLabel: "Instagram · Facebook",
+    title: "Weekend roast drop",
+    headline: "Fresh weekend roast",
+    body: "Fresh seasonal drop this weekend.",
+    cta: "Order now",
+    destinationUrl: "https://fieldwork.coffee/weekend",
+    thumbnail: "/media/roast.jpg",
+    owner: "Owner",
+    status: "approved" as const,
+    version: 1,
+    updatedAt: "Today",
+    scheduledDate: "2026-12-16",
+    scheduledTime: "10:00",
+    destinations: [
+      { id: "dest_ig", provider: "instagram", label: "Instagram", account: "@fieldwork.coffee", accountId: "conn_instagram", health: "connected" as const },
+      { id: "dest_fb", provider: "facebook", label: "Facebook", account: "Fieldwork Coffee Page", accountId: "conn_facebook", health: "connected" as const },
+    ],
+  };
+  s.deliverables.push(item);
+  s.delivery.destinationFailures["dest_fb"] = "fail";
+
+  enqueue(s, item, s.now, 10);
+  const attempts = s.delivery.attempts.filter((a) => a.deliverableId === item.id);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(
+    attempts.map((a) => a.destinationId),
+    ["dest_ig", "dest_fb"],
+  );
+
+  processDue(s);
+  processDue(s);
+  processDue(s);
+
+  const ig = attempts.find((a) => a.destinationId === "dest_ig")!;
+  const fb = attempts.find((a) => a.destinationId === "dest_fb")!;
+  assert.equal(ig.status, "published");
+  assert.ok(ig.providerRef && ig.providerRef.startsWith("rcpt_"));
+  const originalIgReceipt = ig.providerRef;
+  assert.equal(fb.status, "failed");
+  assert.equal(item.status, "paused");
+
+  // Retry ONLY the failed Facebook destination after clearing failure
+  delete s.delivery.destinationFailures["dest_fb"];
+  recover(s, [fb.id], "Retry failed");
+  processDue(s);
+  processDue(s);
+  processDue(s);
+
+  assert.equal(fb.status, "published");
+  assert.ok(fb.providerRef && fb.providerRef.startsWith("rcpt_"));
+  assert.equal(ig.providerRef, originalIgReceipt);
+  assert.equal(ig.history.filter((h) => h.status === "published").length, 1);
+  assert.equal(item.status, "published");
+});
+
+test("Per-destination unknown outcome requires explicit reconciliation, never blind retry", () => {
+  const s = seedLab(Date.UTC(2026, 11, 15, 11), "growth:labs");
+  const item = {
+    id: "deliv_social_unknown",
+    campaignId: null,
+    phaseKey: "standalone" as const,
+    format: "social" as const,
+    channelLabel: "Instagram · Facebook",
+    title: "Evening tasting reminder",
+    headline: "Tasting tonight at 18:00",
+    body: "Join us at 18:00.",
+    cta: "Book seat",
+    destinationUrl: "https://fieldwork.coffee/tasting",
+    thumbnail: "/media/roast.jpg",
+    owner: "Owner",
+    status: "approved" as const,
+    version: 1,
+    updatedAt: "Today",
+    scheduledDate: "2026-12-16",
+    scheduledTime: "12:00",
+    destinations: [
+      { id: "dest_ig_u", provider: "instagram", label: "Instagram", account: "@fieldwork.coffee", accountId: "conn_instagram", health: "connected" as const },
+      { id: "dest_fb_u", provider: "facebook", label: "Facebook", account: "Fieldwork Coffee Page", accountId: "conn_facebook", health: "connected" as const },
+    ],
+  };
+  s.deliverables.push(item);
+  s.delivery.destinationFailures["dest_fb_u"] = "unknown";
+
+  enqueue(s, item, s.now, 10);
+  processDue(s);
+  processDue(s);
+  processDue(s);
+
+  const attempts = s.delivery.attempts.filter((a) => a.deliverableId === item.id);
+  const fb = attempts.find((a) => a.destinationId === "dest_fb_u")!;
+  assert.equal(fb.status, "unknown");
+  assert.equal(item.status, "paused");
+
+  // Blind retry does NOT change unknown status
+  recover(s, [fb.id], "Retry failed");
+  assert.equal(fb.status, "unknown");
+
+  // Confirm failed -> then targeted retry succeeds
+  recover(s, [fb.id], "Confirm failed");
+  assert.equal(fb.status, "failed");
+  delete s.delivery.destinationFailures["dest_fb_u"];
+  recover(s, [fb.id], "Retry failed");
+  processDue(s);
+  processDue(s);
+  processDue(s);
+  assert.equal(fb.status, "published");
+  assert.equal(item.status, "published");
+});
+
+test("Retainer commitments count multi-destination creatives once and separate delivery exceptions", () => {
+  const s = seedLab(Date.UTC(2026, 11, 15, 11), "agency:harbor");
+  s.deliverables = [
+    {
+      id: "d_multi_1",
+      campaignId: null,
+      phaseKey: "standalone",
+      format: "social",
+      channelLabel: "Instagram · Facebook",
+      title: "Harbor summer drop",
+      headline: "Summer collection",
+      body: "Out now",
+      cta: "Shop now",
+      destinationUrl: "https://harborandco.co.za/summer",
+    thumbnail: "/media/roast.jpg",
+      owner: "Account lead",
+      status: "approved",
+      version: 1,
+      updatedAt: "Today",
+      scheduledDate: "2026-12-16",
+      scheduledTime: "10:00",
+      destinations: [
+        { id: "h_ig", provider: "instagram", label: "Instagram", account: "@harborandco", accountId: "conn_instagram", health: "connected" },
+        { id: "h_fb", provider: "facebook", label: "Facebook", account: "Harbor & Co Page", accountId: "conn_facebook", health: "connected" },
+      ],
+    },
+    {
+      id: "d_draft_2",
+      campaignId: null,
+      phaseKey: "standalone",
+      format: "email",
+      channelLabel: "Email",
+      title: "Harbor newsletter draft",
+      headline: "December notes",
+      body: "Coming soon",
+      owner: "Account lead",
+      status: "draft",
+      version: 1,
+      updatedAt: "Today",
+      scheduledDate: "",
+      scheduledTime: "",
+    },
+  ];
+  const progress = evaluateCommitments(s);
+  const creativeCommitment = progress.find((p) => !/report/i.test(p.commitment.unit))!;
+  assert.equal(creativeCommitment.accepted, 1);
+  assert.equal(creativeCommitment.distinctMultiDestCount, 1);
+
+  // Trigger a single-destination delivery failure and confirm delivery exceptions surface separately
+  s.delivery.destinationFailures["h_fb"] = "fail";
+  enqueue(s, s.deliverables[0], s.now, 10);
+  processDue(s);
+  processDue(s);
+  processDue(s);
+  const exceptions = evaluateDeliveryExceptions(s);
+  assert.equal(exceptions.failedAttempts.length, 1);
+  assert.ok(exceptions.expiredOrDisconnected.some((c) => c.provider === "linkedin"));
+});
+
+test("Tenant-scoped connection disconnect blocks only that client scope", () => {
+  const harbor = seedLab(Date.UTC(2026, 11, 15, 11), "agency:harbor");
+  const northwind = seedLab(Date.UTC(2026, 11, 15, 11), "agency:northwind");
+
+  const harborIg = harbor.connections.find((c) => c.provider === "instagram")!;
+  harborIg.status = "disconnected";
+  syncConnectionsToState(harbor);
+
+  const harborItem = {
+    id: "h_post",
+    campaignId: null,
+    phaseKey: "standalone" as const,
+    format: "social" as const,
+    channelLabel: "Instagram",
+    title: "Harbor post",
+    headline: "Harbor update",
+    body: "Hello Harbor",
+    cta: "Learn more",
+    destinationUrl: "https://harborandco.co.za",
+    thumbnail: "/media/roast.jpg",
+    owner: "Lead",
+    status: "approved" as const,
+    version: 1,
+    updatedAt: "Today",
+    scheduledDate: "2026-12-16",
+    scheduledTime: "10:00",
+    destinations: [
+      { id: "h_ig", provider: "instagram", label: "Instagram", account: harborIg.selectedAccount, accountId: "conn_instagram", health: "disconnected" as const },
+    ],
+  };
+  const northwindIg = northwind.connections.find((c) => c.provider === "instagram")!;
+  const northwindItem = {
+    ...harborItem,
+    id: "n_post",
+    title: "Northwind post",
+    destinations: [
+      { id: "n_ig", provider: "instagram", label: "Instagram", account: northwindIg.selectedAccount, accountId: "conn_instagram", health: "connected" as const },
+    ],
+  };
+
+  assert.match(batchPreview(harbor, harborItem).issues.join(" "), /Connect Instagram/i);
+  assert.equal(batchPreview(northwind, northwindItem).issues.length, 0);
+  assert.equal(northwindIg.status, "connected");
 });

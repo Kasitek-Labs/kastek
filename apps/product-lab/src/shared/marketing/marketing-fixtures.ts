@@ -74,7 +74,7 @@ export const CAMPAIGN_STATUS_META: Record<
   CampaignStatus,
   { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }
 > = {
-  ongoing: { label: "Ongoing", tone: "success" },
+  ongoing: { label: "Active", tone: "success" },
   scheduled: { label: "Scheduled", tone: "info" },
   planning: { label: "Planning", tone: "neutral" },
   paused: { label: "Paused", tone: "warning" },
@@ -82,9 +82,9 @@ export const CAMPAIGN_STATUS_META: Record<
 };
 
 export const CAMPAIGN_MODE_LABEL: Record<CampaignMode, string> = {
-  ongoing: "Ongoing",
-  multi_phase: "Time-bound",
-  quick_send: "Quick send",
+  ongoing: "Open-ended programme",
+  multi_phase: "Phased launch",
+  quick_send: "Quick promotion",
 };
 
 export const STATUS_META: Record<

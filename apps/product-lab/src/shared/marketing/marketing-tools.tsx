@@ -37,7 +37,7 @@ function OutcomeForm(){
 }
 
 function Simulation(){
- const {actor,simulate,now,delivery,capacity,offline,activity,replace,scopeKey}=useMarketingStore();
+ const {actor,simulate,now,delivery,capacity,offline,activity,replace,scopeKey,insightsDisconnected,setInsightsDisconnected}=useMarketingStore();
  const {confirm}=useConfirmationDialog();
  const [format,setFormat]=React.useState<ChannelFormat>("whatsapp");
  const mode=offline.includes(format)?"offline":delivery.failures[format]??"connected";
@@ -53,7 +53,24 @@ function Simulation(){
  const v=e.target.value;d.offline=d.offline.filter(x=>x!==format);delete d.delivery.failures[format];
  if(v==="offline")d.offline.push(format);else if(v==="fail"||v==="unknown")d.delivery.failures[format]=v;
  })}><option value="connected">Connected</option><option value="offline">Disconnected</option><option value="fail">Delivery failure</option><option value="unknown">Missing receipt</option></select></label></div>
- {(["soldOut","brokenCode"] as const).map(k=><label className="mt-3 flex items-center gap-2 text-sm" key={k}><input type="checkbox" checked={delivery[k]} onChange={()=>simulate("Changed "+k,d=>{d.delivery[k]=!d.delivery[k]})}/>{k==="soldOut"?"Sold out":"Broken promo code"}</label>)}</section>
+ {(["soldOut","brokenCode"] as const).map(k=><label className="mt-3 flex items-center gap-2 text-sm" key={k}><input type="checkbox" checked={delivery[k]} onChange={()=>simulate("Changed "+k,d=>{d.delivery[k]=!d.delivery[k]})}/>{k==="soldOut"?"Sold out":"Broken promo code"}</label>)}
+ <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={insightsDisconnected} onChange={()=>setInsightsDisconnected(!insightsDisconnected)}/>Simulate platform insights disconnected</label>
+ <div className="mt-3 space-y-2 border-t pt-3">
+ <div className="text-xs font-medium text-muted-foreground">Per-platform publishing failure</div>
+ <div className="grid grid-cols-2 gap-2">
+ {(["instagram","facebook","linkedin","tiktok"] as const).map(provider=>{
+  const val=delivery.destinationFailures?.[provider]??"";
+  return <label key={provider} className="grid gap-1 text-xs capitalize">{provider}
+   <select value={val} onChange={e=>simulate(`Platform ${provider} · ${e.target.value||"normal"}`,d=>{
+    d.delivery.destinationFailures??={};
+    const next=e.target.value as ""|"fail"|"unknown";
+    if(!next)delete d.delivery.destinationFailures[provider];
+    else d.delivery.destinationFailures[provider]=next;
+   })}><option value="">Normal</option><option value="fail">Failure</option><option value="unknown">Unknown</option></select>
+  </label>
+ })}
+ </div>
+ </div></section>
  <section><h3>Customer activity</h3><OutcomeForm/></section>
  <section><h3>Activity log</h3>{activity.length===0&&<p>No activity yet</p>}{activity.slice(0,50).map((a,i)=><p key={i} className="mb-3 break-words text-sm">{a.label}<small className="block text-muted-foreground">{a.actor} · {new Date(a.at).toLocaleString()}</small></p>)}</section>
  <section><Button variant="outline" size="sm" onClick={async()=>{if(await confirm({title:"Reset marketing data?",description:"All marketing changes in "+scopeKey.split(":").slice(-2).join(" / ")+" will be lost.",variant:"destructive",confirmLabel:"Reset"}))replace(true)}}>Reset marketing data</Button></section></div>
@@ -65,7 +82,7 @@ export function MarketingTools(){
  const {state,problem,replace}=useMarketingStore();
  const [panel,setPanel]=React.useState<"Simulation"|"Assistant"|null>(null);
  const campaignId=pathname.match(/\/campaigns\/([^/]+)/)?.[1];
- if(!/^\/(growth|agency\/clients\/[^/]+)\/(campaigns|content|templates|analytics|connections)(\/|$)/.test(pathname)){
+ if(!/^\/(growth|agency\/clients\/[^/]+)\/(campaigns|content|templates|analytics|connections|settings|overview)(\/|$)/.test(pathname)){
  const record=state.outcomes.find(o=>o.id===params.get("outcome"));
  if(!record)return null;
  const item=state.deliverables.find(i=>i.id===record.deliverableId);

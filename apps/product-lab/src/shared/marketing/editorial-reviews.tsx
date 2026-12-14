@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import { LabPill } from "@/shared/components/lab-page";
 import { useMarketingStore } from "./marketing-store";
 import { reviewKey, revision, submissionError, type ReviewPolicy } from "./editorial";
 import { Preview } from "./shared-composer";
@@ -44,40 +45,100 @@ export function reviewContent(s: LabState, items: Item[], reason = "") {
     });
   }
 }
+
+const FIELD_LABELS: Record<string, string> = {
+  title: "Title",
+  headline: "Headline / Subject",
+  body: "Copy",
+  ctaLabel: "Call to action",
+  destinationUrl: "Destination URL",
+  channelLabel: "Channel / Destinations",
+  scheduledDate: "Scheduled date",
+  scheduledTime: "Scheduled time",
+  templateName: "Template",
+};
+
 export function History({ item }: { item: Item }) {
   const versions = item.editorial?.history ?? [];
   const latest = revision(item);
+  const previous = versions.at(-1);
+  const latestDiffs = previous
+    ? Object.entries(latest).filter(([key, current]) => {
+        if (key === "version") return false;
+        const past = previous[key as keyof typeof previous];
+        return JSON.stringify(past) !== JSON.stringify(current);
+      })
+    : [];
+
   return (
     <div className="space-y-3 text-xs [overflow-wrap:anywhere]">
+      {previous && (
+        <div className="space-y-2 rounded-lg border bg-secondary/15 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="font-semibold text-foreground">
+              Changes since v{previous.version} → v{item.version}
+            </strong>
+            <LabPill tone="info">
+              {latestDiffs.length} field{latestDiffs.length === 1 ? "" : "s"} updated
+            </LabPill>
+          </div>
+          {latestDiffs.length ? (
+            <div className="space-y-2">
+              {latestDiffs.map(([key, current]) => {
+                const past = previous[key as keyof typeof previous];
+                return (
+                  <div key={key} className="grid gap-2 border-t pt-2 sm:grid-cols-2">
+                    <strong className="text-[11px] uppercase tracking-[0.03em] text-muted-foreground sm:col-span-2">
+                      {FIELD_LABELS[key] ?? key}
+                    </strong>
+                    <div className="rounded bg-destructive/10 p-2 text-muted-foreground line-through">
+                      {String(past ?? "—")}
+                    </div>
+                    <div className="rounded bg-emerald-500/10 p-2 text-foreground">
+                      {String(current ?? "—")}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-muted-foreground">No text or timing changes from v{previous.version}.</p>
+          )}
+        </div>
+      )}
+
       {item.editorial?.decisions?.map((d, i) => (
         <div key={i} className="rounded-lg border p-3">
           <strong>
             v{d.version} · {d.result} · {d.actor}
           </strong>{" "}
           · {new Date(d.at).toLocaleString()}
-          <p>{d.reason}</p>
+          {d.reason ? <p className="mt-1 text-foreground">{d.reason}</p> : null}
         </div>
       ))}
-      {versions
-        .slice()
-        .reverse()
-        .map((v) => (
-          <details key={v.version}>
-            <summary className="cursor-pointer font-medium">
-              Compare v{v.version} with v{item.version}
-            </summary>
-            {Object.entries(latest).map(([key, current]) => {
-              const past = v[key as keyof typeof v];
-              return JSON.stringify(past) === JSON.stringify(current) ? null : (
-                <div key={key} className="grid grid-cols-2 gap-3 border-t py-2">
-                  <strong className="col-span-2">{key}</strong>
-                  <del>{String(past ?? "—")}</del>
-                  <span>{String(current ?? "—")}</span>
-                </div>
-              );
-            })}
-          </details>
-        ))}
+
+      {versions.length > 1 &&
+        versions
+          .slice(0, -1)
+          .reverse()
+          .map((v) => (
+            <details key={v.version} className="rounded-lg border p-2.5">
+              <summary className="cursor-pointer font-medium">
+                Compare earlier v{v.version} with v{item.version}
+              </summary>
+              {Object.entries(latest).map(([key, current]) => {
+                if (key === "version") return null;
+                const past = v[key as keyof typeof v];
+                return JSON.stringify(past) === JSON.stringify(current) ? null : (
+                  <div key={key} className="grid gap-2 border-t py-2 sm:grid-cols-2">
+                    <strong className="sm:col-span-2">{FIELD_LABELS[key] ?? key}</strong>
+                    <del className="text-muted-foreground">{String(past ?? "—")}</del>
+                    <span>{String(current ?? "—")}</span>
+                  </div>
+                );
+              })}
+            </details>
+          ))}
     </div>
   );
 }
@@ -94,44 +155,52 @@ function Feedback({ item }: { item: Item }) {
     if (!body.trim()) return;
     if (
       mutate("Commented on " + item.title, (d) => {
+        if (d.actor === "client" && (internal || reply?.internal))
+          throw Error("Internal notes are unavailable.");
         d.library.notes.push({
           id: crypto.randomUUID(),
           itemId: item.id,
-          internal: d.actor !== "client" && (internal || !!reply?.internal),
-          body: body.trim(),
           version: item.version,
-          parent: reply?.id,
           author: d.actor,
+          body: body.trim(),
           at: new Date(d.now).toISOString(),
+          internal: d.actor !== "client" && (internal || !!reply?.internal),
+          parent: parent || undefined,
         });
       })
     ) {
       setBody("");
       setParent("");
-      setInternal(false);
     }
   }
   return (
     <div className="space-y-3 text-sm">
-      <h3 className="font-semibold">Feedback</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Feedback</h3>
+        {actor === "client" && (
+          <LabPill tone="neutral">Client-visible notes only</LabPill>
+        )}
+      </div>
       {actor !== "client" &&
         item.comments.map((n) => (
-          <p key={n.id}>
+          <p key={n.id} className="rounded-lg border p-3 text-xs">
             <strong>{n.author}</strong> · {n.body}
           </p>
         ))}
       {notes.map((n) => (
         <div key={n.id} className="rounded-lg border p-3 [overflow-wrap:anywhere]">
-          <small>
-            {n.author} · v{n.version}
-            {n.internal ? " · Internal" : ""} · {new Date(n.at).toLocaleString()}
-          </small>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <strong className="text-foreground">{n.author}</strong>
+            <span>v{n.version}</span>
+            {n.internal ? <LabPill tone="warning">Internal only</LabPill> : null}
+            <span>{new Date(n.at).toLocaleString()}</span>
+          </div>
           {n.parent && (
-            <blockquote className="border-l-2 pl-2 text-muted-foreground">
+            <blockquote className="mt-1 border-l-2 pl-2 text-xs text-muted-foreground">
               {notes.find((t) => t.id === n.parent)?.body}
             </blockquote>
           )}
-          <p>{n.body}</p>
+          <p className="mt-1">{n.body}</p>
           <Button size="sm" variant="ghost" onClick={() => setParent(n.id)}>
             Reply
           </Button>
@@ -150,14 +219,14 @@ function Feedback({ item }: { item: Item }) {
       />
       <div className="flex flex-wrap items-center gap-3">
         {actor !== "client" && (
-          <label>
+          <label className="flex items-center gap-1.5 text-xs">
             <input
               type="checkbox"
               disabled={reply?.internal}
               checked={internal || !!reply?.internal}
               onChange={(e) => setInternal(e.target.checked)}
-            />{" "}
-            Internal only
+            />
+            Internal only (hidden from client)
           </label>
         )}
         <Button size="sm" disabled={!body.trim()} onClick={save}>
@@ -168,7 +237,7 @@ function Feedback({ item }: { item: Item }) {
   );
 }
 export function ReviewQueue({ campaignId }: { campaignId?: string }) {
-  const { state, mutate, campaigns, library, actor, now } = useMarketingStore();
+  const { state, mutate, campaigns, series, library, actor, now } = useMarketingStore();
   const { confirm, prompt } = useConfirmationDialog();
   const [selected, setSelected] = useState<string[]>([]);
   const [focus, setFocus] = useState("");
@@ -185,7 +254,7 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
   async function approve(rows: Item[]) {
     if (
       !(await confirm({
-        title: "Approve content?",
+        title: "Approve exact version?",
         description: rows
           .map((i) => i.title + " · v" + i.version + " · " + i.channelLabel)
           .join(" / "),
@@ -212,6 +281,8 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
         reviewContent(d, [active], reason.trim()),
       );
   }
+  const activeCampaign = active ? campaigns.find((c) => c.id === active.campaignId) : undefined;
+  const activeSeries = active ? series.find((s) => s.id === active.seriesId) : undefined;
   return (
     <div className="lab-section-stack">
       <div className="lab-glass-card flex flex-wrap items-center justify-between gap-3">
@@ -296,10 +367,46 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
             })}
           </div>
           <div className="lab-section-stack">
+            <div className="lab-glass-card space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="text-sm text-foreground">
+                  {active.title} · Version v{active.version}
+                </strong>
+                <LabPill tone={STATUS_META[active.status].tone}>
+                  {STATUS_META[active.status].label}
+                </LabPill>
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
+                <span>
+                  Scope:{" "}
+                  <strong className="font-medium text-foreground">
+                    {activeCampaign
+                      ? `Campaign · ${activeCampaign.name}`
+                      : activeSeries
+                        ? `Series · ${activeSeries.name}`
+                        : "Standalone"}
+                  </strong>
+                </span>
+                <span>
+                  Review policy:{" "}
+                  <strong className="font-medium text-foreground capitalize">
+                    {library.policy}
+                  </strong>
+                </span>
+                {active.destinations?.length ? (
+                  <span>
+                    Destinations:{" "}
+                    <strong className="font-medium text-foreground">
+                      {active.destinations.map((d) => `${d.label} (${d.account})`).join(", ")}
+                    </strong>
+                  </span>
+                ) : null}
+              </div>
+            </div>
             <Preview
               key={active.id}
               item={active}
-              brandName={campaigns.find((c) => c.id === active.campaignId)?.name ?? active.owner}
+              brandName={activeCampaign?.name ?? active.owner}
             />
             <div className="lab-glass-card space-y-4">
               {active.status === "needs_review" && (
@@ -308,11 +415,19 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
                     <p className="text-sm text-destructive">{issue(state, active)}</p>
                   )}
                   {allowed ? (
-                    <div className="flex flex-wrap gap-2">
-                      <Button disabled={!!issue(state, active)} onClick={() => approve([active])}>
+                    <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+                      <Button
+                        className="w-full sm:w-auto"
+                        disabled={!!issue(state, active)}
+                        onClick={() => approve([active])}
+                      >
                         Approve
                       </Button>
-                      <Button variant="outline" onClick={requestChanges}>
+                      <Button
+                        className="w-full sm:w-auto"
+                        variant="outline"
+                        onClick={requestChanges}
+                      >
                         Request changes
                       </Button>
                     </div>

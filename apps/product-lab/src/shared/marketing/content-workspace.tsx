@@ -2,6 +2,14 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { Plus } from "@/shared/icons";
@@ -13,14 +21,20 @@ import {
   LabStatCard,
 } from "@/shared/components/lab-page";
 import { useMarketingStore } from "./marketing-store";
-import { STATUS_META } from "./marketing-fixtures";
+import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
 import { SharedComposer, ChannelFormatIcon } from "./shared-composer";
 import { EditorialLibrary } from "./editorial-library";
 import { EditorialCalendar } from "./editorial-calendar";
 import { ReviewQueue, History } from "./editorial-reviews";
 import { assetUrl, canEdit, dayLabel } from "./editorial";
+import { dayAt } from "./lab-state";
+import { AgencyCommitmentsSection } from "./agency-commitments";
 import { Launch } from "./delivery";
-import type { MarketingDeliverable as Item, MarketingWorkspaceContext } from "./marketing-types";
+import type {
+  ChannelFormat,
+  MarketingDeliverable as Item,
+  MarketingWorkspaceContext,
+} from "./marketing-types";
 export { ReviewQueue };
 
 type Props = {
@@ -29,12 +43,18 @@ type Props = {
   brandName?: string;
   onQuickDone?: () => void;
 };
+
 function useContentActions() {
   const [params, set] = useSearchParams();
-  function open(key: string, value: string) {
+  function open(key: string, value: string, extra?: Record<string, string>) {
     const next = new URLSearchParams(params);
-    for (const k of ["edit", "create", "variant", "template"]) next.delete(k);
+    for (const k of ["edit", "create", "variant", "template", "series"]) next.delete(k);
     if (key) next.set(key, value);
+    if (extra) {
+      for (const [ek, ev] of Object.entries(extra)) {
+        if (ev) next.set(ek, ev);
+      }
+    }
     set(next);
   }
   return {
@@ -42,12 +62,253 @@ function useContentActions() {
     open,
     edit: (i: Item) => open("edit", i.id),
     create: (day = "") => open("create", day),
+    draftSeries: (seriesId: string, day = "") => open("series", seriesId, day ? { create: day } : undefined),
   };
 }
+
+function EditorialSeriesPanel({
+  brandName,
+  onDraftEdition,
+}: {
+  brandName: string;
+  onDraftEdition: (seriesId: string, day?: string) => void;
+}) {
+  const { series, deliverables, campaigns, actor, now, createSeries, toggleSeries } =
+    useMarketingStore();
+  const writable = actor === "owner" || actor === "editor";
+  const [openNew, setOpenNew] = useState(false);
+  const [name, setName] = useState("");
+  const [objective, setObjective] = useState("");
+  const [format, setFormat] = useState<ChannelFormat>("social");
+  const [channelLabel, setChannelLabel] = useState(CHANNEL_META.social.defaultChannel);
+  const [cadenceDays, setCadenceDays] = useState(7);
+  const [nextDate, setNextDate] = useState(() => dayAt(now + 3 * 86400000));
+  const [scheduledTime, setScheduledTime] = useState("09:00");
+  const [campaignId, setCampaignId] = useState("");
+
+  function submitSeries() {
+    if (!name.trim()) {
+      toast.error("Enter a series name.");
+      return;
+    }
+    const ok = createSeries({
+      name: name.trim(),
+      objective: objective.trim() || `Publish recurring ${name.trim()}`,
+      format,
+      channelLabel: channelLabel.trim() || CHANNEL_META[format].defaultChannel,
+      account: brandName,
+      owner: actor,
+      cadenceDays: Math.max(1, cadenceDays),
+      nextDate,
+      scheduledTime,
+      timezone: "Africa/Johannesburg",
+      campaignId: campaignId || null,
+      active: true,
+    });
+    if (ok) {
+      toast.success(`Created editorial series · ${name.trim()}`);
+      setOpenNew(false);
+      setName("");
+      setObjective("");
+    }
+  }
+
+  return (
+    <div className="lab-section-stack">
+      <div className="lab-glass-card flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-foreground">Editorial series</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Recurring content rhythms live independently of campaigns. Closing a campaign never ends
+            an active series.
+          </p>
+        </div>
+        {writable && (
+          <Button size="sm" onClick={() => setOpenNew(true)}>
+            <Plus />
+            New series
+          </Button>
+        )}
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {series.map((s) => {
+          const editions = deliverables.filter((d) => d.seriesId === s.id);
+          const linked = campaigns.find((c) => c.id === s.campaignId);
+          return (
+            <div key={s.id} className="lab-glass-card flex flex-col justify-between gap-3">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ChannelFormatIcon format={s.format} className="size-4 shrink-0" />
+                    <strong className="text-sm text-foreground">{s.name}</strong>
+                  </div>
+                  <LabPill tone={s.active ? "success" : "neutral"}>
+                    {s.active ? "Active" : "Paused"}
+                  </LabPill>
+                </div>
+                <p className="text-xs text-muted-foreground">{s.objective}</p>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span>{s.channelLabel}</span>
+                  <span>Every {s.cadenceDays}d</span>
+                  <span>
+                    Next: {dayLabel(s.nextDate)} {s.scheduledTime}
+                  </span>
+                  <span>{editions.length} edition{editions.length === 1 ? "" : "s"}</span>
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  {linked ? (
+                    <>
+                      Linked campaign: <strong className="text-foreground">{linked.name}</strong>{" "}
+                      ({linked.status === "completed" ? "Closed · series stays active" : linked.status})
+                    </>
+                  ) : (
+                    "Independent · No campaign required"
+                  )}
+                </div>
+              </div>
+              {writable && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      if (toggleSeries(s.id)) {
+                        toast.info(s.active ? `Paused ${s.name}` : `Resumed ${s.name}`);
+                      }
+                    }}
+                  >
+                    {s.active ? "Pause" : "Resume"}
+                  </Button>
+                  <Button size="sm" onClick={() => onDraftEdition(s.id, s.nextDate)}>
+                    Draft next edition
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {!series.length && (
+          <div className="lab-glass-card text-sm text-muted-foreground">
+            No editorial series yet. Create one for recurring content like a weekly menu or
+            newsletter.
+          </div>
+        )}
+      </div>
+
+      <Dialog open={openNew} onOpenChange={setOpenNew}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>New editorial series</DialogTitle>
+            <DialogDescription>
+              Schedule a recurring content rhythm without creating a campaign.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 text-xs sm:grid-cols-2">
+            <label className="grid gap-1 sm:col-span-2">
+              Series name
+              <Input
+                placeholder="e.g. Monday Menu"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <label className="grid gap-1 sm:col-span-2">
+              Objective
+              <Input
+                placeholder="e.g. Publish weekly specials to social"
+                value={objective}
+                onChange={(e) => setObjective(e.target.value)}
+              />
+            </label>
+            <label className="grid gap-1">
+              Format
+              <select
+                className="h-9 rounded-md border bg-background px-2 text-xs"
+                value={format}
+                onChange={(e) => {
+                  const f = e.target.value as ChannelFormat;
+                  setFormat(f);
+                  setChannelLabel(CHANNEL_META[f].defaultChannel);
+                }}
+              >
+                {(Object.keys(CHANNEL_META) as ChannelFormat[]).map((f) => (
+                  <option key={f} value={f}>
+                    {CHANNEL_META[f].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1">
+              Channels / destinations
+              <Input
+                value={channelLabel}
+                onChange={(e) => setChannelLabel(e.target.value)}
+              />
+            </label>
+            <label className="grid gap-1">
+              Cadence (days)
+              <Input
+                type="number"
+                min={1}
+                value={cadenceDays}
+                onChange={(e) => setCadenceDays(Number(e.target.value) || 7)}
+              />
+            </label>
+            <label className="grid gap-1">
+              Next edition date
+              <Input
+                type="date"
+                value={nextDate}
+                onChange={(e) => setNextDate(e.target.value)}
+              />
+            </label>
+            <label className="grid gap-1">
+              Time (SAST)
+              <Input
+                type="time"
+                value={scheduledTime}
+                onChange={(e) => setScheduledTime(e.target.value)}
+              />
+            </label>
+            <label className="grid gap-1">
+              Optional campaign link
+              <select
+                className="h-9 rounded-md border bg-background px-2 text-xs"
+                value={campaignId}
+                onChange={(e) => setCampaignId(e.target.value)}
+              >
+                <option value="">Independent (no campaign)</option>
+                {campaigns
+                  .filter((c) => c.status !== "completed")
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setOpenNew(false)}>
+              Cancel
+            </Button>
+            <Button onClick={submitSeries}>Create series</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 export function ContentList({ campaignId, calendar = false, brandName, onQuickDone }: Props) {
-  const { campaigns, deliverables, library, actor, media, mutate, delivery } = useMarketingStore();
-  const { params, open, create, edit } = useContentActions();
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const { campaigns, deliverables, series, library, actor, media, mutate, delivery } =
+    useMarketingStore();
+  const { params, open, create, edit, draftSeries } = useContentActions();
+  const [filters, setFilters] = useState<Record<string, string>>(() => ({
+    status: params.get("status") ?? "",
+    scope: params.get("scope") ?? "",
+  }));
   const { prompt } = useConfirmationDialog();
   const writable = actor === "owner" || actor === "editor";
   const campaign = campaigns.find((c) => c.id === campaignId);
@@ -57,6 +318,7 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
   );
   const original = items.find((i) => i.id === params.get("edit"));
   const variant = items.find((i) => i.id === params.get("variant"));
+  const draftingSeries = series.find((s) => s.id === params.get("series"));
   const back = () => open("", "");
   if ((params.has("edit") && !original) || (params.has("variant") && !variant))
     return (
@@ -73,7 +335,8 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
     !params.has("edit") &&
     !params.has("create") &&
     !params.has("variant") &&
-    !params.has("template")
+    !params.has("template") &&
+    !params.has("series")
   )
     return (
       <SharedComposer
@@ -85,13 +348,21 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
         onCancel={back}
       />
     );
-  if (params.has("create") || original || variant || params.has("template"))
+  if (
+    params.has("create") ||
+    params.has("series") ||
+    original ||
+    variant ||
+    params.has("template")
+  )
     return (
       <SharedComposer
         key={params.toString() + actor}
         brandName={brandName ?? campaign?.name ?? "Workspace"}
         campaign={campaign}
-        initialDate={params.get("create") ?? undefined}
+        initialFormat={draftingSeries?.format}
+        initialSeriesId={draftingSeries?.id}
+        initialDate={params.get("create") || draftingSeries?.nextDate || undefined}
         variant={variant}
         templateId={params.get("template") ?? undefined}
         editingDeliverable={original}
@@ -105,12 +376,19 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
         .join(" ")
         .toLowerCase()
         .includes(filters.query?.toLowerCase() ?? "") &&
+      (!filters.scope ||
+        (filters.scope === "standalone"
+          ? !i.campaignId && !i.seriesId
+          : filters.scope === "series"
+            ? !!i.seriesId
+            : !!i.campaignId)) &&
       (!filters.campaign ||
         (filters.campaign === "single"
           ? !i.campaignId
           : filters.campaign === "linked"
             ? !!i.campaignId
             : i.campaignId === filters.campaign)) &&
+      (!filters.series || i.seriesId === filters.series) &&
       (!filters.owner || filters.owner === i.owner) &&
       (!filters.status || filters.status === i.status) &&
       (!filters.channel || i.channelLabel === filters.channel) &&
@@ -187,11 +465,22 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
           </summary>
           <div className="editorial-fields mt-3">
             {!campaign &&
+              filter("scope", "Scope", [
+                ["standalone", "Standalone"],
+                ["series", "Series editions"],
+                ["campaign", "Campaign content"],
+              ])}
+            {!campaign &&
               filter("campaign", "Campaign", [
                 ["single", "Standalone"],
                 ["linked", "Campaign content"],
                 ...campaigns.map((c) => [c.id, c.name]),
               ])}
+            {filter(
+              "series",
+              "Editorial series",
+              series.map((s) => [s.id, s.name]),
+            )}
             {filter(
               "status",
               "Status",
@@ -221,39 +510,61 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
         </details>
       </div>
       {calendar ? (
-        <EditorialCalendar items={visible} open={edit} create={create} />
+        <EditorialCalendar
+          items={visible}
+          open={edit}
+          create={create}
+          draftSeries={(sId, day) => draftSeries(sId, day)}
+        />
+      ) : !visible.length ? (
+        <div className="lab-glass-card space-y-3">
+          <p className="text-sm text-muted-foreground">No content matches these filters.</p>
+          {writable && (
+            <Button size="sm" onClick={() => create()}>
+              Create content
+            </Button>
+          )}
+        </div>
       ) : (
         <div className="lab-glass-card divide-y">
-          {!visible.length && <p className="text-sm text-muted-foreground">No matching content</p>}
           {visible.map((i) => {
-            const asset = media.find((m) => m.id === i.editorial?.mediaIds?.[0]);
-            const url = asset ? assetUrl(asset, library) : i.thumbnail;
+            const cover = media.find((m) => m.id === i.editorial?.mediaIds?.[0]);
+            const thumb = cover ? assetUrl(cover, library) : i.thumbnail;
             const parent = campaigns.find((c) => c.id === i.campaignId);
-            const versions = items.filter(
-              (other) =>
-                other.id !== i.id &&
-                (other.editorial?.ideaId ?? other.id) === (i.editorial?.ideaId ?? i.id),
-            );
+            const parentSeries = series.find((s) => s.id === i.seriesId);
             const attempts = delivery.attempts.filter((a) => a.deliverableId === i.id);
+            const versions = deliverables.filter(
+              (d) =>
+                d.id !== i.id &&
+                (d.editorial?.ideaId === i.id ||
+                  (i.editorial?.ideaId && d.editorial?.ideaId === i.editorial.ideaId)),
+            );
             return (
-              <div key={i.id} className="py-1">
+              <div key={i.id}>
                 <div className="editorial-row">
-                  {url && !url.startsWith("data:video") ? (
-                    <img className="size-11 rounded-lg object-cover" src={url} alt="" />
+                  {thumb && !thumb.startsWith("data:video") ? (
+                    <img src={thumb} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
                   ) : (
-                    <span className="grid size-11 place-items-center rounded-lg bg-muted">
+                    <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-muted">
                       <ChannelFormatIcon format={i.format} />
                     </span>
                   )}
-                  <div className="min-w-0 flex-[1_1_200px]">
+                  <div className="min-w-0 flex-1">
                     <button
-                      className="text-left text-sm font-semibold hover:text-primary"
+                      type="button"
+                      className="text-left font-medium hover:underline"
                       onClick={() => edit(i)}
                     >
                       {i.title}
                     </button>
                     <p className="text-xs text-muted-foreground">
-                      {i.channelLabel} · {parent?.name ?? "Standalone"} · v{i.version}
+                      {i.channelLabel} ·{" "}
+                      {parent
+                        ? parent.name
+                        : parentSeries
+                          ? `Series: ${parentSeries.name}`
+                          : "Standalone"}{" "}
+                      · v{i.version}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {dayLabel(i.scheduledDate)} {i.scheduledDate && i.scheduledTime} · {i.owner}
@@ -291,7 +602,8 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
                     ))}
                     {attempts.map((a) => (
                       <p key={a.id}>
-                        {new Date(a.at).toLocaleString()} · {a.status}
+                        {new Date(a.at).toLocaleString()} · {a.destination} · {a.status}
+                        {a.providerRef ? ` · Receipt ${a.providerRef}` : ""}
                       </p>
                     ))}
                     {!attempts.length &&
@@ -309,10 +621,13 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
     </div>
   );
 }
+
 export function ContentWorkspace({ context }: { context: MarketingWorkspaceContext }) {
-  const { actor, deliverables, delivery, library } = useMarketingStore();
-  const { params, create, edit, open } = useContentActions();
-  const editing = ["edit", "create", "variant", "template"].some((key) => params.has(key));
+  const { state, actor, deliverables, delivery, library, series } = useMarketingStore();
+  const { params, create, edit, open, draftSeries } = useContentActions();
+  const editing = ["edit", "create", "variant", "template", "series"].some((key) =>
+    params.has(key),
+  );
   const requested = params.get("view") ?? "overview";
   const view = editing
     ? "content"
@@ -325,12 +640,14 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
     "Overview",
     "Calendar",
     "Content",
+    "Series",
     "Reviews",
     "Library",
     ...(["owner", "editor"].includes(actor) ? ["Publish"] : []),
   ];
   const pending = deliverables.filter((i) => i.status === "needs_review");
   const drafts = deliverables.filter((i) => i.status === "draft");
+  const activeSeriesCount = series.filter((s) => s.active).length;
   const planned = deliverables
     .filter((i) => i.scheduledDate && i.status !== "published" && i.status !== "live")
     .sort((a, b) =>
@@ -343,6 +660,9 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
     <LabPageLayout>
       <LabPage
         title="Content"
+        description={
+          context.product === "agency" ? `${context.workspaceName} · Retainer content` : undefined
+        }
         actions={
           writable && !editing ? (
             <Button size="sm" onClick={() => create()}>
@@ -361,11 +681,17 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
             >
               {tab}
               {tab === "Reviews" && pending.length ? " · " + pending.length : ""}
+              {tab === "Series" && activeSeriesCount ? " · " + activeSeriesCount : ""}
             </Link>
           ))}
         </nav>
         {view === "content" || view === "calendar" ? (
           <ContentList brandName={context.workspaceName} calendar={view === "calendar"} />
+        ) : view === "series" ? (
+          <EditorialSeriesPanel
+            brandName={context.workspaceName}
+            onDraftEdition={(sId, day) => draftSeries(sId, day)}
+          />
         ) : view === "reviews" ? (
           <ReviewQueue />
         ) : view === "library" ? (
@@ -377,6 +703,9 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
           <Launch />
         ) : (
           <>
+            {context.product === "agency" && (
+              <AgencyCommitmentsSection state={state} context={context} compact />
+            )}
             <LabStatGrid>
               <LabStatCard label="Planned" value={planned.length} href={href("calendar")} />
               {writable && (
@@ -385,6 +714,52 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
               <LabStatCard label="Awaiting review" value={pending.length} href={href("reviews")} />
               <LabStatCard label="Delivery issues" value={failed.length} href={href("publish")} />
             </LabStatGrid>
+
+            {series.length > 0 && (
+              <section className="lab-glass-card space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">Editorial series</h2>
+                    <p className="text-xs text-muted-foreground">
+                      Draft recurring editions without creating a campaign
+                    </p>
+                  </div>
+                  <Button asChild variant="link" size="sm">
+                    <Link to={href("series")}>Manage series ({series.length})</Link>
+                  </Button>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {series.slice(0, 3).map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex flex-col justify-between gap-2 rounded-lg border p-3 text-xs"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1">
+                          <strong className="text-foreground">{s.name}</strong>
+                          <LabPill tone={s.active ? "success" : "neutral"}>
+                            {s.active ? "Active" : "Paused"}
+                          </LabPill>
+                        </div>
+                        <div className="mt-1 text-muted-foreground">
+                          {s.channelLabel} · Next {dayLabel(s.nextDate)} {s.scheduledTime}
+                        </div>
+                      </div>
+                      {writable && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => draftSeries(s.id, s.nextDate)}
+                        >
+                          Draft next edition
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <div className="editorial-columns">
               <section className="lab-glass-card divide-y">
                 <h2 className="pb-3 font-semibold">On the calendar</h2>
@@ -393,6 +768,7 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
                   .slice(0, 6)
                   .map((i) => (
                     <button
+                      type="button"
                       className="editorial-row w-full text-left text-sm"
                       key={i.id}
                       onClick={() => edit(i)}

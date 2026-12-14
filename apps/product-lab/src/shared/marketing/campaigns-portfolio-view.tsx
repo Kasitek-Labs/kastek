@@ -47,7 +47,7 @@ type PortfolioTab = "Overview" | CampaignStatus | "Playbooks";
 
 const PORTFOLIO_TABS: { key: PortfolioTab; label: string }[] = [
   { key: "Overview", label: "All" },
-  { key: "ongoing", label: "Ongoing" },
+  { key: "ongoing", label: "Active" },
   { key: "scheduled", label: "Scheduled" },
   { key: "planning", label: "Planning" },
   { key: "paused", label: "Paused" },
@@ -56,7 +56,7 @@ const PORTFOLIO_TABS: { key: PortfolioTab; label: string }[] = [
 ];
 
 const BOARD_COLUMNS: { status: CampaignStatus; label: string }[] = [
-  { status: "ongoing", label: "Ongoing" },
+  { status: "ongoing", label: "Active" },
   { status: "scheduled", label: "Scheduled" },
   { status: "planning", label: "Planning" },
   { status: "paused", label: "Paused" },
@@ -84,6 +84,8 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
   const modeFilter = params.get("mode") || "all";
   const owner = params.get("owner");
   const channel = params.get("channel");
+  const durationFilter = params.get("duration") || "all";
+  const objectiveFilter = params.get("objective") || "";
   const query = params.get("q") ?? "";
   const from = params.get("from");
   const to = params.get("to");
@@ -139,6 +141,9 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
       if (query && !item.name.toLowerCase().includes(query.toLowerCase().trim())) return false;
       if (owner && planFor(item).owner !== owner) return false;
       if (channel && !item.channels.some((f) => f === channel)) return false;
+      const dur = item.duration ?? (item.mode === "ongoing" ? "open" : "fixed");
+      if (durationFilter !== "all" && dur !== durationFilter) return false;
+      if (objectiveFilter && planFor(item).objective !== objectiveFilter) return false;
       if (from || to) {
         const dates = deliverables
           .filter((d) => d.campaignId === item.id && d.scheduledDate)
@@ -150,7 +155,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
       }
       return true;
     });
-  }, [campaigns, tab, modeFilter, query, owner, channel, from, to, deliverables]);
+  }, [campaigns, tab, modeFilter, query, owner, channel, durationFilter, objectiveFilter, from, to, deliverables]);
 
   function openCampaign(campaign: MarketingCampaign) {
     setActiveCampaignId(campaign.id);
@@ -197,16 +202,17 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
           </div>
         </div>
 
-        {/* Status dot + single crisp label (no duplicate pills) */}
+        {/* Lifecycle status dot + duration sublabel */}
         <div className="flex flex-wrap items-center gap-1.5 @min-[590px]:@max-[900px]:col-start-1 @min-[590px]:@max-[900px]:row-start-2 @min-[900px]:block">
-          <span className="lab-status-dot" data-tone={statusMeta.tone}>
-            {statusMeta.label}
+          <span className="lab-status-dot" data-tone={campaign.cancelled ? "neutral" : statusMeta.tone}>
+            {campaign.cancelled ? "Cancelled" : statusMeta.label}
           </span>
-          {showModeSublabel ? (
-            <div className="text-xs text-muted-foreground @min-[900px]:mt-0.5 @min-[900px]:pl-3.5">
-              {CAMPAIGN_MODE_LABEL[campaign.mode]}
-            </div>
-          ) : null}
+          <div className="text-xs text-muted-foreground @min-[900px]:mt-0.5 @min-[900px]:pl-3.5">
+            {(campaign.duration ?? (campaign.mode === "ongoing" ? "open" : "fixed")) === "open"
+              ? "Open-ended"
+              : "Fixed window"}
+            {showModeSublabel ? " · " + CAMPAIGN_MODE_LABEL[campaign.mode] : ""}
+          </div>
         </div>
 
         {/* Channel mix — brand marks with format glyphs for owned channels */}
@@ -398,7 +404,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
             {tab === "Overview" ? (
               <LabStatGrid>
                 <LabStatCard
-                  label="Ongoing live"
+                  label="Active campaigns"
                   value={ongoingCampaigns.length}
                   hint={`${activeSchedules.length} schedules`}
                 />
@@ -481,6 +487,29 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     </option>
                   ))}
                 </select>
+                <select
+                  className={fieldStyle + " max-w-40"}
+                  aria-label="Filter by duration"
+                  value={durationFilter}
+                  onChange={(e) => setParam("duration", e.target.value === "all" ? "" : e.target.value)}
+                >
+                  <option value="all">All durations</option>
+                  <option value="open">Open-ended</option>
+                  <option value="fixed">Fixed window</option>
+                </select>
+                <select
+                  className={fieldStyle + " max-w-40"}
+                  aria-label="Filter by objective"
+                  value={objectiveFilter}
+                  onChange={(e) => setParam("objective", e.target.value)}
+                >
+                  <option value="">All objectives</option>
+                  {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
+                    <option key={obj} value={obj}>
+                      {obj}
+                    </option>
+                  ))}
+                </select>
                 <label className="text-xs">
                   From
                   <Input
@@ -515,9 +544,9 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     className="h-8 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
                     <option value="all">All types</option>
-                    <option value="ongoing">Ongoing</option>
-                    <option value="multi_phase">Time-bound</option>
-                    <option value="quick_send">Quick send</option>
+                    <option value="ongoing">Open-ended programme</option>
+                    <option value="multi_phase">Phased launch</option>
+                    <option value="quick_send">Quick promotion</option>
                   </select>
                   <span className="text-xs font-medium text-muted-foreground tabular-nums">
                     {visibleCampaigns.length} campaign{visibleCampaigns.length === 1 ? "" : "s"}
@@ -766,7 +795,11 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
           onClose={closeDialog}
           onCreated={(created) => {
             const query = new URLSearchParams(returnParams);
-            query.set("stage", created.mode === "quick_send" ? "Audience" : "Plan");
+            const hasDirect = created.channels.some((c) => c === "whatsapp" || c === "email");
+            query.set(
+              "stage",
+              created.mode === "quick_send" ? (hasDirect ? "Audience" : "Content") : "Plan",
+            );
             navigate(context.campaignsHref + "/" + created.id + "?" + query);
           }}
         />

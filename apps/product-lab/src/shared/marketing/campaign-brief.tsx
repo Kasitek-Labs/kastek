@@ -9,6 +9,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@kasitek-labs/ui/dialog";
+import { defaultDestinations } from "./lab-state";
 import { useMarketingStore } from "./marketing-store";
 import { CHANNEL_META, CAMPAIGN_MODE_LABEL } from "./marketing-fixtures";
 import type {
@@ -85,10 +86,11 @@ export function newCampaign(
     subtitle: "",
     mode,
     status: "planning",
+    duration: mode === "ongoing" ? "open" : "fixed",
     startMonth: "",
     dateRange: "Undated",
     nextActionLabel: "Plan campaign",
-    channels: pb?.channels ?? (mode === "quick_send" ? ["whatsapp"] : []),
+    channels: pb?.channels ?? [],
     phases: buildPhases(mode, pb?.id === "pb_bfcm"),
     plan: blankPlan(),
     brief: {
@@ -149,7 +151,7 @@ export function CampaignBriefDialog({
   onClose: () => void;
   onCreated?: (c: MarketingCampaign) => void;
 }) {
-  const { campaigns, deliverables, playbooks, offline, mutate, now, actor, templates } =
+  const { campaigns, deliverables, playbooks, offline, connections, mutate, now, actor, templates } =
     useMarketingStore();
   const template = templates.find((t) => t.id === templateId && t.status === "APPROVED");
   const [draft, setDraft] = React.useState<MarketingCampaign>(() =>
@@ -294,6 +296,7 @@ export function CampaignBriefDialog({
           Object.assign(c, {
             name: next.name,
             channels: next.channels,
+            duration: next.duration,
             channelMarks: undefined,
             plan: updated,
             brief: next.brief,
@@ -324,14 +327,20 @@ export function CampaignBriefDialog({
           }
           for (const item of copied) s.deliverables.unshift(duplicateWork(item, next));
           if (!template && !from && !copied.length && next.mode === "quick_send") {
-            for (const format of next.channels.filter(
-              (channel) => channel === "whatsapp" || channel === "email",
-            )) {
-              s.deliverables.unshift({
+            for (const format of next.channels) {
+              const baseItem: MarketingDeliverable = {
                 id: crypto.randomUUID(),
                 campaignId: next.id,
                 phaseKey: next.phases[0].key,
-                title: next.name + (format === "whatsapp" ? " message" : " email"),
+                title:
+                  next.name +
+                  (format === "whatsapp"
+                    ? " message"
+                    : format === "email"
+                      ? " email"
+                      : format === "social"
+                        ? " social post"
+                        : " · " + CHANNEL_META[format].shortLabel),
                 body: "",
                 owner: plan.owner,
                 format,
@@ -342,7 +351,15 @@ export function CampaignBriefDialog({
                 scheduledDate: "",
                 scheduledTime: "",
                 scheduledDayLabel: "Unscheduled",
-              });
+              };
+              if (format !== "whatsapp" && format !== "email") {
+                baseItem.destinations = defaultDestinations(
+                  baseItem,
+                  connections.find((c) => c.format === "social")?.selectedAccount || "Workspace",
+                  s.connections,
+                );
+              }
+              s.deliverables.unshift(baseItem);
             }
           }
           if (blueprint || origin === "agent") {
@@ -435,19 +452,30 @@ export function CampaignBriefDialog({
                       edit({
                         mode,
                         phases: buildPhases(mode),
-                        channels: mode === "quick_send" ? ["whatsapp"] : draft.channels,
+                        duration: mode === "ongoing" ? "open" : draft.duration,
+                        channels: draft.channels,
                       });
                     }}
                   >
                     {Object.entries(CAMPAIGN_MODE_LABEL).map(([value, label]) => (
                       <option key={value} value={value}>
-                        {value === "multi_phase" ? "Multi-phase" : label}
+                        {label}
                       </option>
                     ))}
                   </select>
                 </Field>
               </>
             )}
+            <Field title="Duration">
+              <select
+                className={fieldStyle}
+                value={draft.duration ?? "fixed"}
+                onChange={(e) => edit({ duration: e.target.value as "fixed" | "open" })}
+              >
+                <option value="fixed">Fixed window</option>
+                <option value="open">Open-ended</option>
+              </select>
+            </Field>
             <Field title="Campaign name">
               <Input value={draft.name} onChange={(e) => edit({ name: e.target.value })} />
             </Field>
@@ -484,6 +512,14 @@ export function CampaignBriefDialog({
                 <Input value={brief.goal} onChange={(e) => updateBrief({ goal: e.target.value })} />
               </Field>
             </div>
+            <div className="sm:col-span-2">
+              <Field title="Intended audience">
+                <Input
+                  value={brief.intendedAudience ?? ""}
+                  onChange={(e) => updateBrief({ intendedAudience: e.target.value })}
+                />
+              </Field>
+            </div>
             {from && (
               <label className="flex items-start gap-2 text-sm sm:col-span-2">
                 <input
@@ -501,7 +537,14 @@ export function CampaignBriefDialog({
             <div className="text-sm font-semibold">Channels</div>
             {(Object.keys(CHANNEL_META) as ChannelFormat[]).map((format) => {
               const selected = draft.channels.includes(format);
-              const blocked = offline.includes(format);
+              const matchingConns = connections.filter((c) => c.format === format);
+              const connectedAccounts = matchingConns
+                .filter((c) => c.status === "connected")
+                .map((c) => c.selectedAccount);
+              const expiredConns = matchingConns.filter((c) => c.status === "expired");
+              const blocked =
+                offline.includes(format) ||
+                (matchingConns.length > 0 && connectedAccounts.length === 0);
               return (
                 <div
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs"
@@ -509,8 +552,8 @@ export function CampaignBriefDialog({
                 >
                   <label className="flex min-w-0 flex-1 items-center gap-3">
                     <input
-                      type={quick ? "radio" : "checkbox"}
-                      name="format"
+                      type="checkbox"
+                      name={"format_" + format}
                       checked={selected}
                       disabled={
                         selected &&
@@ -520,11 +563,9 @@ export function CampaignBriefDialog({
                         )
                       }
                       onChange={() => {
-                        const channels = quick
-                          ? [format]
-                          : selected
-                            ? draft.channels.filter((f) => f !== format)
-                            : [...draft.channels, format];
+                        const channels = selected
+                          ? draft.channels.filter((f) => f !== format)
+                          : [...draft.channels, format];
                         const allocation = { ...plan.allocation };
                         if (!channels.includes(format)) delete allocation[format];
                         edit({ channels, plan: { ...plan, allocation } });
@@ -533,7 +574,11 @@ export function CampaignBriefDialog({
                     <span>
                       <strong>{CHANNEL_META[format].label}</strong>
                       <span className="block text-muted-foreground">
-                        {CHANNEL_META[format].defaultChannel}
+                        {connectedAccounts.length > 0
+                          ? connectedAccounts.join(" · ")
+                          : expiredConns.length > 0
+                            ? expiredConns.map((c) => c.name + " access expired").join(" · ")
+                            : CHANNEL_META[format].defaultChannel}
                       </span>
                     </span>
                   </label>
@@ -542,21 +587,30 @@ export function CampaignBriefDialog({
                       size="sm"
                       variant="outline"
                       onClick={() =>
-                        mutate("Connect demo " + format, (s) => {
+                        mutate("Reconnect " + format, (s) => {
                           if (s.actor !== "owner") throw Error("Owner access required.");
                           s.offline = s.offline.filter((f) => f !== format);
+                          for (const c of s.connections) {
+                            if (c.format === format) {
+                              c.status = "connected";
+                              c.reason = undefined;
+                              c.lastChecked = "just now";
+                            }
+                          }
                         })
                       }
                     >
-                      Connect demo
+                      Reconnect
                     </Button>
                   ) : (
-                    <span>
+                    <span className="text-muted-foreground">
                       {format === "ad"
                         ? "Paused export"
                         : format === "landing_page"
                           ? "Manual"
-                          : "Connected"}
+                          : connectedAccounts.length
+                            ? `${connectedAccounts.length} connected`
+                            : "Ready"}
                     </span>
                   )}
                 </div>
@@ -588,6 +642,12 @@ export function CampaignBriefDialog({
               value={plan.discount}
               change={(discount) => updatePlan({ discount })}
             />
+            <Field title="How success is measured">
+              <Input
+                value={brief.measurement ?? ""}
+                onChange={(e) => updateBrief({ measurement: e.target.value })}
+              />
+            </Field>
             <Field title="Offer">
               <Input
                 value={brief.offerSummary}

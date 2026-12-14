@@ -1,23 +1,5 @@
 import * as React from "react";
-import {
-  BlueskyBrand,
-  Cable,
-  CalendarDays,
-  CreditCard,
-  Facebook,
-  Instagram,
-  LinkedinBrand,
-  MessageCircle,
-  MoreHorizontal,
-  Music2,
-  PinterestBrand,
-  Plus,
-  SearchX,
-  TelegramBrand,
-  ThreadsBrand,
-  XBrand,
-  YoutubeBrand,
-} from "@/shared/icons";
+import { CalendarDays, CreditCard, MoreHorizontal, Plus } from "lucide-react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
@@ -30,24 +12,27 @@ import type { CalendarProvider } from "@/shared/calendar/types";
 import { BrandIcon, type BrandKey } from "@/shared/components/brand-icon";
 import {
   LabDetailSheet,
-  LabEmptyState,
   LabPage,
   LabPageLayout,
   LabPill,
 } from "@/shared/components/lab-page";
+import {
+  MarketingConnectionsList,
+  type MarketingConnectionFilter,
+} from "@/shared/marketing/connections-workspace";
+import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import { useDemoStore } from "@/shared/store/demo-store";
 import {
   growthConnections,
   type ConnectionStatus,
   type GrowthConnection,
 } from "../../data/growth-data";
 
-type ConnectionFilter = "ALL" | ConnectionStatus;
-
-const filters: { value: ConnectionFilter; label: string }[] = [
+const filters: { value: MarketingConnectionFilter; label: string }[] = [
   { value: "ALL", label: "All connections" },
-  { value: "CONNECTED", label: "Connected" },
-  { value: "NEEDS_ATTENTION", label: "Needs attention" },
-  { value: "DISCONNECTED", label: "Disconnected" },
+  { value: "connected", label: "Connected" },
+  { value: "expired", label: "Expired access" },
+  { value: "disconnected", label: "Disconnected" },
 ];
 
 const statusTone: Record<ConnectionStatus, "success" | "warning" | "neutral"> = {
@@ -57,44 +42,13 @@ const statusTone: Record<ConnectionStatus, "success" | "warning" | "neutral"> = 
 };
 
 const connectionBrands: Record<string, BrandKey> = {
-  connection_whatsapp: "whatsapp",
-  connection_instagram: "instagram",
-  connection_facebook: "facebook",
   connection_calendar: "google-calendar",
   connection_stripe: "stripe",
-  connection_tiktok: "tiktok",
-};
-
-function connectionIcon(connection: GrowthConnection) {
-  if (connection.name === "Instagram") return Instagram;
-  if (connection.name === "Facebook") return Facebook;
-  if (connection.name === "Threads") return ThreadsBrand;
-  if (connection.name === "X") return XBrand;
-  if (connection.name === "Bluesky") return BlueskyBrand;
-  if (connection.name === "LinkedIn") return LinkedinBrand;
-  if (connection.name === "YouTube") return YoutubeBrand;
-  if (connection.name === "Pinterest") return PinterestBrand;
-  if (connection.name === "Telegram") return TelegramBrand;
-  if (connection.name === "TikTok") return Music2;
-  if (connection.kind === "Calendar") return CalendarDays;
-  if (connection.kind === "Payments") return CreditCard;
-  if (connection.kind === "Messaging") return MessageCircle;
-  return Cable;
-}
-
-const connectionIconColors: Record<string, string> = {
-  connection_threads: "var(--ink-1)",
-  connection_x: "var(--ink-1)",
-  connection_bluesky: "#0285ff",
-  connection_linkedin: "#0a66c2",
-  connection_youtube: "#ff0033",
-  connection_pinterest: "#e60023",
-  connection_telegram: "#26a5e4",
 };
 
 const connectionStatusLabel: Record<ConnectionStatus, string> = {
   CONNECTED: "Connected",
-  NEEDS_ATTENTION: "Needs attention",
+  NEEDS_ATTENTION: "Expired access",
   DISCONNECTED: "Not connected",
 };
 
@@ -105,12 +59,23 @@ const calendarProviders: Record<string, CalendarProvider> = {
   calendar_ics: "ics",
 };
 
+function matchesFilter(status: ConnectionStatus, filter: MarketingConnectionFilter) {
+  if (filter === "ALL") return true;
+  if (filter === "connected") return status === "CONNECTED";
+  if (filter === "expired") return status === "NEEDS_ATTENTION";
+  return status === "DISCONNECTED";
+}
+
 export function ConnectionsPage() {
   const navigate = useNavigate();
   const { confirm } = useConfirmationDialog();
+  const { activeOrg } = useDemoStore();
   const { accounts } = useCalendarStore();
-  const [connections, setConnections] = React.useState<GrowthConnection[]>(growthConnections);
-  const [filter, setFilter] = React.useState<ConnectionFilter>("ALL");
+  const { connections: marketingConnections } = useMarketingStore();
+  const [otherConnections, setOtherConnections] = React.useState<GrowthConnection[]>(() =>
+    growthConnections.filter((c) => c.kind === "Calendar" || c.kind === "Payments"),
+  );
+  const [filter, setFilter] = React.useState<MarketingConnectionFilter>("ALL");
   const [selected, setSelected] = React.useState<GrowthConnection | null>(null);
 
   const toConnectionStatus = (status: string): ConnectionStatus =>
@@ -119,8 +84,9 @@ export function ConnectionsPage() {
       : status === "needs_attention"
         ? "NEEDS_ATTENTION"
         : "DISCONNECTED";
-  const displayConnections: GrowthConnection[] = [
-    ...connections.map((connection) => {
+
+  const extraConnections: GrowthConnection[] = [
+    ...otherConnections.map((connection) => {
       if (connection.kind !== "Calendar") return connection;
       const calendar = accounts.find((account) => account.provider === "google");
       if (!calendar) return connection;
@@ -147,39 +113,27 @@ export function ConnectionsPage() {
         lastChecked: account.lastSyncedAt ? "just now" : "—",
       })),
   ];
-  const filtered = displayConnections.filter(
-    (connection) => filter === "ALL" || connection.status === filter,
-  );
-  const groups = [
-    {
-      label: "Messaging",
-      items: filtered.filter((connection) => connection.kind === "Messaging"),
-    },
-    {
-      label: "Social",
-      items: filtered.filter((connection) => connection.kind === "Social"),
-    },
-    {
-      label: "Calendars",
-      items: filtered.filter((connection) => connection.kind === "Calendar"),
-    },
-    {
-      label: "Payments",
-      items: filtered.filter((connection) => connection.kind === "Payments"),
-    },
-  ].filter((group) => group.items.length > 0);
-  const connected = displayConnections.filter(
-    (connection) => connection.status === "CONNECTED",
-  ).length;
-  const attention = displayConnections.filter(
-    (connection) => connection.status === "NEEDS_ATTENTION",
-  ).length;
-  const disconnected = displayConnections.filter(
-    (connection) => connection.status === "DISCONNECTED",
-  ).length;
+
+  const totalCount = marketingConnections.length + extraConnections.length;
+  const connectedCount =
+    marketingConnections.filter((c) => c.status === "connected").length +
+    extraConnections.filter((c) => c.status === "CONNECTED").length;
+  const expiredCount =
+    marketingConnections.filter((c) => c.status === "expired").length +
+    extraConnections.filter((c) => c.status === "NEEDS_ATTENTION").length;
+  const disconnectedCount =
+    marketingConnections.filter((c) => c.status === "disconnected").length +
+    extraConnections.filter((c) => c.status === "DISCONNECTED").length;
+
+  const filteredExtras = extraConnections.filter((c) => matchesFilter(c.status, filter));
+  const extraGroups = [
+    { label: "Calendars", items: filteredExtras.filter((c) => c.kind === "Calendar") },
+    { label: "Payments", items: filteredExtras.filter((c) => c.kind === "Payments") },
+  ].filter((g) => g.items.length > 0);
+
   function setStatus(connection: GrowthConnection, status: ConnectionStatus) {
     const updated = { ...connection, status };
-    setConnections((current) =>
+    setOtherConnections((current) =>
       current.map((item) => (item.id === connection.id ? updated : item)),
     );
     setSelected(updated);
@@ -191,7 +145,7 @@ export function ConnectionsPage() {
   async function disconnect(connection: GrowthConnection) {
     const confirmed = await confirm({
       title: `Disconnect ${connection.name}?`,
-      description: "Campaigns and automations using this connection will stop.",
+      description: "Automations using this connection will stop until reconnected.",
       confirmLabel: "Disconnect",
       variant: "destructive",
     });
@@ -202,7 +156,7 @@ export function ConnectionsPage() {
     <LabPageLayout>
       <LabPage
         title="Connections"
-        description="Channels, calendars and services in this workspace."
+        description="Social accounts, messaging channels, calendars and services in this workspace."
         toolbar={
           <nav className="lab-tabs" aria-label="Connection views">
             {filters.map((item) => (
@@ -216,94 +170,82 @@ export function ConnectionsPage() {
                 {item.label}
                 <span className="lab-tab-count">
                   {item.value === "ALL"
-                    ? displayConnections.length
-                    : item.value === "CONNECTED"
-                      ? connected
-                      : item.value === "NEEDS_ATTENTION"
-                        ? attention
-                        : disconnected}
+                    ? totalCount
+                    : item.value === "connected"
+                      ? connectedCount
+                      : item.value === "expired"
+                        ? expiredCount
+                        : disconnectedCount}
                 </span>
               </button>
             ))}
           </nav>
         }
       >
-        {filtered.length ? (
-          <>
-            {groups.map((group) => (
-              <section className="lab-section lab-connection-group" key={group.label}>
-                <header className="lab-connection-group-head">
-                  <h2>{group.label}</h2>
-                  <span>{group.items.length}</span>
-                </header>
-                <div className="lab-connection-list">
-                  {group.items.map((connection) => {
-                    const Icon = connectionIcon(connection);
-                    const brand = connectionBrands[connection.id];
-                    const calendarProvider = calendarProviders[connection.id];
-                    return (
-                      <button
-                        key={connection.id}
-                        type="button"
-                        className="lab-connection-row"
-                        onClick={() => setSelected(connection)}
-                      >
-                        {calendarProvider ? (
-                          <ProviderMark provider={calendarProvider} size="large" />
+        <MarketingConnectionsList
+          filter={filter}
+          workspaceLabel={activeOrg.name}
+          onClearFilter={extraGroups.length === 0 ? () => setFilter("ALL") : undefined}
+        />
+
+        {extraGroups.map((group) => (
+          <section className="lab-section lab-connection-group" key={group.label}>
+            <header className="lab-connection-group-head">
+              <h2>{group.label}</h2>
+              <span>{group.items.length}</span>
+            </header>
+            <div className="lab-connection-list">
+              {group.items.map((connection) => {
+                const Icon = connection.kind === "Calendar" ? CalendarDays : CreditCard;
+                const brand = connectionBrands[connection.id];
+                const calendarProvider = calendarProviders[connection.id];
+                return (
+                  <button
+                    key={connection.id}
+                    type="button"
+                    className="lab-connection-row"
+                    onClick={() => setSelected(connection)}
+                  >
+                    {calendarProvider ? (
+                      <ProviderMark provider={calendarProvider} size="large" />
+                    ) : (
+                      <span className="lab-connection-brand is-large">
+                        {brand ? (
+                          <BrandIcon brand={brand} className="is-large" />
                         ) : (
-                          <span className="lab-connection-brand is-large">
-                            {brand ? (
-                              <BrandIcon brand={brand} className="is-large" />
-                            ) : (
-                              <Icon
-                                className="size-10"
-                                style={{ color: connectionIconColors[connection.id] }}
-                              />
-                            )}
-                          </span>
+                          <Icon className="size-8" />
                         )}
-                        <span className="lab-connection-copy">
-                          <span className="lab-connection-name">{connection.name}</span>
-                          <span className="lab-connection-detail">{connection.detail}</span>
-                          <span className="lab-connection-meta">{connection.meta}</span>
-                        </span>
-                        <span className="lab-connection-side">
-                          <span
-                            className="lab-connection-status"
-                            data-tone={statusTone[connection.status]}
-                          >
-                            {connectionStatusLabel[connection.status]}
-                          </span>
-                          <span className="lab-connection-checked">
-                            Checked {connection.lastChecked}
-                          </span>
-                        </span>
-                        <span className="lab-connection-action" aria-hidden="true">
-                          {connection.status === "DISCONNECTED" ? (
-                            <Plus className="size-4" />
-                          ) : (
-                            <MoreHorizontal className="size-4" />
-                          )}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          </>
-        ) : (
-          <LabEmptyState
-            icon={SearchX}
-            title="No connections in this view"
-            description="Try a different connection status."
-            action={
-              <Button variant="outline" onClick={() => setFilter("ALL")}>
-                Show all
-              </Button>
-            }
-          />
-        )}
+                      </span>
+                    )}
+                    <span className="lab-connection-copy">
+                      <span className="lab-connection-name">{connection.name}</span>
+                      <span className="lab-connection-detail">{connection.detail}</span>
+                      <span className="lab-connection-meta">{connection.meta}</span>
+                    </span>
+                    <span className="lab-connection-side">
+                      <span
+                        className="lab-connection-status"
+                        data-tone={statusTone[connection.status]}
+                      >
+                        {connectionStatusLabel[connection.status]}
+                      </span>
+                      <span className="lab-connection-checked">
+                        Checked {connection.lastChecked}
+                      </span>
+                    </span>
+                    <span className="lab-connection-action" aria-hidden="true">
+                      {connection.status === "DISCONNECTED" ? (
+                        <Plus className="size-4" />
+                      ) : (
+                        <MoreHorizontal className="size-4" />
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
       </LabPage>
 
       <LabDetailSheet
@@ -326,21 +268,13 @@ export function ConnectionsPage() {
                   Manage calendars
                 </Button>
               ) : selected.status === "CONNECTED" ? (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() => toast.info("Connection settings are next.")}
-                  >
-                    Configure
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="text-destructive"
-                    onClick={() => void disconnect(selected)}
-                  >
-                    Disconnect
-                  </Button>
-                </>
+                <Button
+                  variant="ghost"
+                  className="text-destructive"
+                  onClick={() => void disconnect(selected)}
+                >
+                  Disconnect
+                </Button>
               ) : (
                 <Button onClick={() => setStatus(selected, "CONNECTED")}>
                   {selected.status === "NEEDS_ATTENTION" ? "Reconnect" : "Connect"}
@@ -358,13 +292,6 @@ export function ConnectionsPage() {
               <span className="lab-connection-brand size-12">
                 <BrandIcon brand={connectionBrands[selected.id]} className="is-large" />
               </span>
-            ) : connectionIconColors[selected.id] ? (
-              <span
-                className="lab-connection-brand size-12"
-                style={{ color: connectionIconColors[selected.id] }}
-              >
-                {React.createElement(connectionIcon(selected), { className: "size-10" })}
-              </span>
             ) : null}
             <div className="flex items-center gap-2">
               <LabPill tone={statusTone[selected.status]}>
@@ -378,17 +305,6 @@ export function ConnectionsPage() {
               </p>
               <p className="mt-1 text-sm">{selected.detail}</p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">{selected.meta}</p>
-            </div>
-            <div className="rounded-lg border bg-secondary/20 p-3 text-xs leading-5 text-muted-foreground">
-              {selected.kind === "Calendar"
-                ? selected.status === "CONNECTED"
-                  ? "This calendar is available for availability checks and booking writes."
-                  : "Open Calendar sources to reconnect or manage this calendar."
-                : selected.status === "NEEDS_ATTENTION"
-                  ? "This connection needs attention before it can be used for new campaigns."
-                  : selected.status === "DISCONNECTED"
-                    ? "Connect this channel to publish content and receive messages."
-                    : "This connection is healthy and ready for use."}
             </div>
           </div>
         ) : null}

@@ -41,12 +41,15 @@ type Status =
   | "exported"
   | "manual"
   | "completed";
-interface Attempt {
+export interface Attempt {
   id: string;
   deliverableId: string;
   campaignId: string | null;
   occurrence: string;
   contactId?: string;
+  destinationId?: string;
+  provider?: string;
+  providerRef?: string;
   destination: string;
   at: number;
   due: number;
@@ -63,6 +66,7 @@ export interface DeliveryState {
   config: Record<string, SendConfig>;
   attempts: Attempt[];
   failures: Partial<Record<ChannelFormat, "fail" | "unknown">>;
+  destinationFailures?: Record<string, "fail" | "unknown">;
   soldOut: boolean;
   brokenCode: boolean;
   tests: { at: number; deliverableId: string; destination: string; message: string }[];
@@ -75,6 +79,7 @@ export function seedDelivery(): DeliveryState {
     attempts: [],
     tests: [],
     failures: {},
+    destinationFailures: {},
     soldOut: false,
     brokenCode: false,
   };
@@ -141,7 +146,29 @@ export function localInstant(wall: string, timeZone: string) {
 function campaignFor(s: LabState, item: Item) {
   return s.campaigns.find((c) => c.id === item.campaignId);
 }
-function checks(s: LabState, item: Item, at: number) {
+function makeReceipt(s: LabState, item: Item, a: Attempt) {
+  if (a.providerRef) return a.providerRef;
+  const prefix = (a.provider ?? item.format).slice(0, 4).toLowerCase();
+  const suffix = Math.abs(
+    Array.from(a.id).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7),
+  )
+    .toString(36)
+    .slice(0, 6);
+  return `rcpt_${prefix}_${suffix}_${s.revision + 1}`;
+}
+function destinationHealthIssue(s: LabState, item: Item, destinationId?: string) {
+  if (isDirect(item.format) || !item.destinations?.length) return "";
+  const dest = destinationId
+    ? item.destinations.find((d) => d.id === destinationId)
+    : undefined;
+  const list = dest ? [dest] : item.destinations;
+  for (const d of list) {
+    if (d.health === "disconnected") return "Connect " + d.label;
+    if (d.health === "attention") return "Reconnect " + d.label;
+  }
+  return "";
+}
+function checks(s: LabState, item: Item, at: number, destinationId?: string) {
   const c = campaignFor(s, item);
   const list: string[] = [];
   if (item.campaignId && !c) list.push("Missing campaign");
@@ -155,6 +182,15 @@ function checks(s: LabState, item: Item, at: number) {
   if (item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, c))
     list.push("Approval expired");
   if (s.offline.includes(item.format)) list.push("Connect " + item.format);
+  if (!isDirect(item.format) && item.destinations?.length) {
+    if (destinationId) {
+      const issue = destinationHealthIssue(s, item, destinationId);
+      if (issue) list.push(issue);
+    } else if (item.destinations.every((d) => d.health !== "connected")) {
+      const issue = destinationHealthIssue(s, item);
+      if (issue) list.push(issue);
+    }
+  }
   if (!c) return list;
   const phase = c.phases.find((p) => p.key === item.phaseKey);
   const day = wallTime(at, zoneFor(c)).slice(0, 10);
@@ -221,7 +257,13 @@ export function batchPreview(
   if (occurrence === "once" && item.status === "published") issues.push("Already published");
   const format = item.format;
   const config = s.delivery.config[item.id] ?? defaultConfig();
-  const targets: { contactId?: string; destination: string; message: string }[] = [];
+  const targets: {
+    contactId?: string;
+    destinationId?: string;
+    provider?: string;
+    destination: string;
+    message: string;
+  }[] = [];
   if (isDirect(format)) {
     const snapshot = rulesFor(s, item.campaignId).review?.[format];
     const eligible = eligibleRows(s, item);
@@ -235,10 +277,34 @@ export function batchPreview(
         issues.push("Missing personalisation for " + contact.name);
       targets.push({ contactId: contact.id, destination, message });
     }
-  } else if (!existing.length)
-    targets.push({ destination: item.editorial?.account || item.channelLabel, message: item.body });
+  } else if (item.destinations?.length) {
+    for (const dest of item.destinations) {
+      const label = `${dest.label} · ${dest.account}`;
+      if (existing.some((a) => a.destinationId === dest.id || a.destination === label)) continue;
+      targets.push({
+        destinationId: dest.id,
+        provider: dest.provider,
+        destination: label,
+        message: item.body,
+      });
+    }
+  } else if (!existing.length) {
+    targets.push({
+      provider: item.format,
+      destination: item.editorial?.account || item.channelLabel,
+      message: item.body,
+    });
+  }
   if (!targets.length)
-    issues.push(existing.length ? "No remaining recipients" : "No eligible audience");
+    issues.push(
+      existing.length
+        ? isDirect(format)
+          ? "No remaining recipients"
+          : "All destinations queued"
+        : isDirect(format)
+          ? "No eligible audience"
+          : "Select at least one destination",
+    );
   const batch = targets.slice(0, limit);
   const cost = batch.length * unitCost(item);
   const campaign = campaignFor(s, item);
@@ -291,7 +357,7 @@ export function enqueue(s: LabState, item: Item, at: number, limit: number, occu
   for (const target of targets) {
     const attempt: Attempt = {
       ...target,
-      id: JSON.stringify([item.id, occurrence, target.destination]),
+      id: JSON.stringify([item.id, occurrence, target.destinationId ?? target.destination]),
       occurrence,
       deliverableId: item.id,
       campaignId: item.campaignId,
@@ -330,7 +396,16 @@ export const completed = (a: Attempt) =>
 const final = (a: Attempt) => completed(a) || a.status === "skipped" || a.status === "cancelled";
 
 function targetProblem(s: LabState, item: Item, a: Attempt) {
-  if (!a.contactId || !isDirect(item.format)) return "";
+  if (!isDirect(item.format)) {
+    if (a.destinationId) {
+      const dest = item.destinations?.find((d) => d.id === a.destinationId);
+      if (!dest) return "Destination removed";
+      if (dest.health === "disconnected") return "Connect " + dest.label;
+      if (dest.health === "attention") return "Reconnect " + dest.label;
+    }
+    return "";
+  }
+  if (!a.contactId) return "";
   const contact = s.delivery.contacts.find((c) => c.id === a.contactId);
   if (!contact || address(contact, item.format) !== a.destination) return "Destination changed";
   const current = assessAudience(
@@ -403,12 +478,15 @@ export function recover(s: LabState, ids: string[], action: Recovery, newTime?: 
       transition(s, a, "cancelled", "Cancelled by owner", s.actor);
     if (action === "Confirm delivery" && a.status === "unknown") {
       a.costMinor = unitCost(item);
+      a.providerRef = makeReceipt(s, item, a);
       transition(s, a, "accepted", "Reconciled as accepted", s.actor);
     }
     if (action === "Confirm failed" && a.status === "unknown")
       transition(s, a, "failed", "No provider receipt", s.actor);
-    if (action === "Mark completed" && a.status === "manual")
+    if (action === "Mark completed" && a.status === "manual") {
+      a.providerRef = makeReceipt(s, item, a);
       transition(s, a, "completed", "Manually verified", s.actor);
+    }
     if (
       (action === "Resume" && a.status === "held") ||
       (action === "Retry failed" && a.status === "failed") ||
@@ -417,12 +495,15 @@ export function recover(s: LabState, ids: string[], action: Recovery, newTime?: 
       if (action === "Reschedule" && (!newTime || newTime <= s.now))
         throw Error("Choose a future date.");
       const due = action === "Reschedule" ? newTime! : Math.max(s.now, a.due);
-      const blockers = checks(s, item, due);
+      const blockers = checks(s, item, due, a.destinationId);
       if (blockers.length) throw Error(blockers.join(" · "));
       const problem = targetProblem(s, item, a);
       if (problem) {
-        transition(s, a, "skipped", problem);
-        continue;
+        if (isDirect(item.format)) {
+          transition(s, a, "skipped", problem);
+          continue;
+        }
+        throw Error(problem);
       }
       a.due = due;
       a.fingerprint = fingerprint(s, item);
@@ -523,6 +604,7 @@ export function processDue(s: LabState) {
       continue;
     }
     if (a.status === "accepted") {
+      a.providerRef = makeReceipt(s, item, a);
       transition(
         s,
         a,
@@ -533,33 +615,45 @@ export function processDue(s: LabState) {
             : item.format === "ad"
               ? "exported"
               : "published",
-        item.format === "ad" ? "Paused creative only" : "Simulated receipt",
+        item.format === "ad"
+          ? "Paused creative only"
+          : `Simulated receipt · ${a.providerRef}`,
       );
       changed.add(item);
       continue;
     }
     const campaign = campaignFor(s, item);
-    const reason = checks(s, item, Math.max(s.now, a.due))[0];
+    const reason = checks(s, item, Math.max(s.now, a.due), a.destinationId)[0];
     if (campaign?.cancelled) transition(s, a, "cancelled", "Campaign cancelled");
     else if (reason || a.fingerprint !== fingerprint(s, item))
       transition(s, a, "held", reason || "Changed since launch");
     else if (a.due > s.now) continue;
     else {
       const problem = targetProblem(s, item, a);
-      if (problem) transition(s, a, "skipped", problem);
+      if (problem)
+        transition(s, a, isDirect(item.format) ? "skipped" : "failed", problem);
       else if (a.status === "queued" && s.now - a.due < 5000)
         transition(s, a, "processing", "Eligibility checked");
       else {
-        const failure = s.delivery.failures[item.format];
+        const destFailure = a.destinationId
+          ? s.delivery.destinationFailures?.[a.destinationId]
+          : undefined;
+        const providerFailure = a.provider
+          ? s.delivery.destinationFailures?.[a.provider]
+          : undefined;
+        const failure = destFailure ?? providerFailure ?? s.delivery.failures[item.format];
         if (failure)
           transition(
             s,
             a,
             failure === "unknown" ? "unknown" : "failed",
-            failure === "unknown" ? "Reconcile provider receipt" : "Simulated provider failure",
+            failure === "unknown"
+              ? "Reconcile provider receipt (outcome unknown)"
+              : "Simulated provider failure",
           );
         else {
           a.costMinor = unitCost(item);
+          a.providerRef = makeReceipt(s, item, a);
           transition(s, a, "accepted", "Simulated provider acceptance");
         }
       }

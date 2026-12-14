@@ -37,6 +37,71 @@ export type CampaignStatus = "ongoing" | "scheduled" | "planning" | "paused" | "
 
 export type CampaignMode = "ongoing" | "multi_phase" | "quick_send";
 
+export type CampaignDuration = "fixed" | "open";
+
+export type ConnectionHealth = "connected" | "expired" | "disconnected";
+
+export type WorkspaceConnection = {
+  id: string;
+  provider: string;
+  name: string;
+  kind: "Social" | "Messaging";
+  format: ChannelFormat;
+  status: ConnectionHealth;
+  selectedAccount: string;
+  availableAccounts: string[];
+  lastChecked: string;
+  reason?: string;
+};
+
+export type ClientReportSignOff = {
+  id: string;
+  period: string;
+  signedOffBy: string;
+  signedOffAt: number;
+  note: string;
+};
+
+export type PublicationDestination = {
+  id: string;
+  provider: string;
+  label: string;
+  account: string;
+  accountId: string;
+  health: "connected" | "attention" | "disconnected";
+};
+
+export type EditorialSeries = {
+  id: string;
+  name: string;
+  objective: string;
+  format: ChannelFormat;
+  channelLabel: string;
+  account: string;
+  owner: string;
+  cadenceDays: number;
+  nextDate: string;
+  scheduledTime: string;
+  timezone: string;
+  campaignId?: string | null;
+  active: boolean;
+  createdAt: string;
+};
+
+export type AgencyCommitment = {
+  id: string;
+  period: string;
+  unit: string;
+  promised: number;
+  dueDate: string;
+  acceptanceRule: string;
+  owner: string;
+  reviewer: string;
+  campaignId?: string | null;
+  carryOver?: number;
+  notes?: string;
+};
+
 export type RecurringScheduleKind =
   | "creative_refresh"
   | "recurring_send"
@@ -66,6 +131,8 @@ export type RecurringScheduleItem = {
 
 export type CampaignBrief = {
   goal: string;
+  intendedAudience?: string;
+  measurement?: string;
   targetRevenue: string;
   windowLabel: string;
   timezone: string;
@@ -119,6 +186,8 @@ export type MarketingDeliverable = {
   id: string;
   campaignId: string | null;
   phaseKey?: CampaignPhaseKey;
+  seriesId?: string;
+  destinations?: PublicationDestination[];
   title: string;
   format: ChannelFormat;
   channelLabel: string;
@@ -164,9 +233,13 @@ export type MarketingCampaign = {
   subtitle: string;
   mode: CampaignMode;
   status: CampaignStatus;
+  duration?: CampaignDuration;
   startMonth: string;
   dateRange: string;
   nextActionLabel: string;
+  nextReviewAt?: number;
+  closedAt?: number;
+  closureNote?: string;
   channels: ChannelFormat[];
   channelMarks?: CampaignChannelMark[];
   brief: CampaignBrief;
@@ -226,4 +299,6 @@ export type MarketingWorkspaceContext = {
   contentHref: string;
   templatesHref: string;
   analyticsHref: string;
+  settingsHref?: string;
+  overviewHref?: string;
 };

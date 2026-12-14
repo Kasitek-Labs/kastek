@@ -7,11 +7,14 @@ import {
   AgencyAnalyticsPage,
   AgencyCampaignsPage,
   AgencyCampaignsPortfolioPage,
+  AgencyClientOverviewPage,
+  AgencyClientSettingsPage,
   AgencyClientShell,
   AgencyContentPage,
   AgencyTemplatesPage,
   ClientWorkspacePage,
 } from "@/products/agency/client-workspace";
+import { AgencyOverviewPage } from "@/products/agency/screens/agency-overview-page";
 import { AgencyClientsPage } from "@/products/agency/screens/clients-page";
 import { AgentsShell } from "@/products/agents/agents-shell";
 import { GrowthShell } from "@/products/growth/growth-shell";
@@ -46,6 +49,8 @@ const GROWTH_MARKETING_CONTEXT: MarketingWorkspaceContext = {
   contentHref: "/growth/content",
   templatesHref: "/growth/templates",
   analyticsHref: "/growth/analytics",
+  settingsHref: "/growth/connections",
+  overviewHref: "/growth/overview",
 };
 
 function ContactDetailRedirect() {
@@ -168,17 +173,19 @@ export function App() {
         {/* Agency client workspace — mirrors Marketing (Campaigns 2-level, Content, Templates, Analytics) */}
         <Route path="/agency/clients/:clientId" element={<AgencyClientShell />}>
           <Route index element={<Navigate to="overview" replace />} />
+          <Route path="overview" element={<AgencyClientOverviewPage />} />
           <Route path="campaigns" element={<AgencyCampaignsPortfolioPage />} />
           <Route path="campaigns/:campaignId" element={<AgencyCampaignsPage />} />
           <Route path="content" element={<AgencyContentPage />} />
           <Route path="templates" element={<AgencyTemplatesPage />} />
           <Route path="analytics" element={<AgencyAnalyticsPage />} />
+          <Route path="settings" element={<AgencyClientSettingsPage />} />
           <Route path="*" element={<ClientWorkspacePage />} />
         </Route>
 
         <Route path="/agency" element={<AgencyShell />}>
           <Route index element={<Navigate to="/agency/overview" replace />} />
-          <Route path="overview" element={<PlaceholderPage product={agencyProduct} />} />
+          <Route path="overview" element={<AgencyOverviewPage />} />
           <Route path="clients" element={<AgencyClientsPage />} />
           <Route path="members" element={<PlaceholderPage product={agencyProduct} />} />
           <Route path="catalog" element={<CatalogPage product={agencyProduct} />} />

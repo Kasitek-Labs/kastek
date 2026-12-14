@@ -15,6 +15,7 @@ import { Button } from "@kasitek-labs/ui/button";
 
 import { LabPill } from "@/shared/components/lab-page";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
+import { connectionToDestinationHealth } from "./lab-state";
 import { useMarketingStore } from "./marketing-store";
 import type {
   CampaignPhaseKey,
@@ -89,6 +90,7 @@ type Props = {
   variant?: Item;
   templateId?: string;
   initialDate?: string;
+  initialSeriesId?: string;
 };
 function textPreview(text: string) {
   return text.split("\n").map((line, i) =>
@@ -311,39 +313,67 @@ function Editor({
   variant,
   templateId,
   initialDate,
+  initialSeriesId,
   initialPhaseKey,
   format,
   storageKey,
   onDone,
   onCancel,
 }: Props & { storageKey: string; format: ChannelFormat }) {
-  const { actor, library, media, campaigns, mutate, templates, now } = useMarketingStore();
+  const { actor, library, media, campaigns, series, connections, mutate, templates, now } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const recovered = library.autosaves?.[storageKey];
   const [item, setItem] = React.useState<Item>(() => {
     if (recovered) return recovered;
     const template = library.templates.find((t) => t.id === templateId);
-    const active = campaign ?? campaigns.find((c) => c.id === variant?.campaignId);
+    const linkedSeries = series.find((s) => s.id === initialSeriesId);
+    const active =
+      campaign ??
+      campaigns.find((c) => c.id === (variant?.campaignId ?? linkedSeries?.campaignId));
+    const seedDate = initialDate ?? linkedSeries?.nextDate ?? "";
+    const socialConns = connections.filter((c) => c.kind === "Social");
+    const defaultSocialDests =
+      format === "social"
+        ? socialConns
+            .filter((c) => c.status !== "disconnected")
+            .slice(0, 2)
+            .map((c) => ({
+              id: "dest:" + c.provider,
+              provider: c.provider,
+              label: c.name,
+              account: c.selectedAccount,
+              accountId: c.id,
+              health: connectionToDestinationHealth(c.status),
+            }))
+        : undefined;
     return {
       id: crypto.randomUUID(),
       campaignId: active?.id ?? null,
+      seriesId: initialSeriesId ?? variant?.seriesId,
       phaseKey: initialPhaseKey ?? variant?.phaseKey ?? active?.phases[0]?.key,
       format,
-      channelLabel: CHANNEL_META[format].defaultChannel,
+      channelLabel:
+        linkedSeries?.channelLabel ??
+        (defaultSocialDests?.length
+          ? defaultSocialDests.map((d) => d.label).join(" · ")
+          : CHANNEL_META[format].defaultChannel),
+      destinations: defaultSocialDests,
       status: "draft",
       version: 1,
-      owner: actor,
+      owner: linkedSeries?.owner ?? actor,
       comments: [],
       title: variant
         ? variant.title + " · " + CHANNEL_META[format].shortLabel
-        : (template?.name ?? ""),
+        : linkedSeries
+          ? `${linkedSeries.name} · ${dayLabel(seedDate)}`
+          : (template?.name ?? ""),
       body: variant?.body ?? template?.body ?? "",
       headline: variant?.headline ?? template?.headline,
       ctaLabel: variant?.ctaLabel,
       destinationUrl: variant?.destinationUrl ?? active?.brief.landingUrl,
-      scheduledDate: initialDate ?? "",
-      scheduledDayLabel: dayLabel(initialDate ?? ""),
-      scheduledTime: "09:00",
+      scheduledDate: seedDate,
+      scheduledDayLabel: dayLabel(seedDate),
+      scheduledTime: linkedSeries?.scheduledTime ?? "09:00",
       ...original,
       editorial: {
         ideaId: variant?.editorial?.ideaId ?? variant?.id,
@@ -490,6 +520,22 @@ function Editor({
                 ))}
             </select>
           </label>
+          <label>
+            Editorial series
+            <select
+              aria-label="Editorial series"
+              value={item.seriesId ?? ""}
+              onChange={(ev) => patch({ seriesId: ev.target.value || undefined })}
+            >
+              <option value="">None (standalone or campaign only)</option>
+              {series.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                  {!s.active ? " (Paused)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
           {active && (
             <label>
               Campaign phase
@@ -527,6 +573,67 @@ function Editor({
                 ))}
               </select>
             </label>
+          )}
+          {format === "social" && (
+            <div className="col-span-full space-y-2 rounded-lg border bg-secondary/15 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <strong className="font-medium text-foreground">Publication destinations</strong>
+                <span className="text-muted-foreground">
+                  One creative · independent publishing per account
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {connections
+                  .filter((c) => c.kind === "Social")
+                  .map((conn) => {
+                    const currentDests = item.destinations ?? [];
+                    const checked = currentDests.some((d) => d.provider === conn.provider);
+                    const toggleDest = () => {
+                      const nextDests = checked
+                        ? currentDests.filter((d) => d.provider !== conn.provider)
+                        : [
+                            ...currentDests,
+                            {
+                              id: item.id + ":" + conn.provider,
+                              provider: conn.provider,
+                              label: conn.name,
+                              account: conn.selectedAccount,
+                              accountId: conn.id,
+                              health: connectionToDestinationHealth(conn.status),
+                            },
+                          ];
+                      patch({
+                        destinations: nextDests,
+                        channelLabel: nextDests.length
+                          ? nextDests.map((d) => d.label).join(" · ")
+                          : item.channelLabel,
+                      });
+                    };
+                    return (
+                      <label
+                        key={conn.id}
+                        className="flex items-start gap-2 rounded-md border bg-background/70 p-2 text-xs font-normal"
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={checked}
+                          onChange={toggleDest}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium text-foreground">{conn.name}</span>
+                          <span className="block truncate text-[11px] text-muted-foreground">
+                            {conn.status === "disconnected"
+                              ? "Not connected"
+                              : conn.selectedAccount}
+                            {conn.status === "expired" ? " · Expired access" : ""}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
           )}
           {format === "whatsapp" && (
             <label>
