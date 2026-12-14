@@ -4,11 +4,11 @@ import { LabsLanding } from "@/components/landing/landing-page";
 export const metadata: Metadata = {
   title: "KasiTek Labs | Applied AI Lab",
   description:
-    "We build AI agents, business software and the open-source tools that power them.",
+    "Developing dependable software products, intelligent agents and open-source infrastructure.",
   openGraph: {
     title: "KasiTek Labs | Applied AI Lab",
     description:
-      "We build AI agents, business software and the open-source tools that power them.",
+      "Developing dependable software products, intelligent agents and open-source infrastructure.",
     type: "website",
   },
 };
