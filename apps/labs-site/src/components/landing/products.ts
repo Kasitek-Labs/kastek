@@ -8,7 +8,6 @@ export const products = [
       "Bring customer messages, campaigns and reporting into one workspace so your team can see what happens after someone responds.",
     url: "https://app.kasitek.co.za",
     caption: "Design previews with sample data",
-    signup: "https://app.kasitek.co.za/signup",
     summary:
       "Manage customer conversations and see which campaigns bring in new leads.",
     steps: [
@@ -51,7 +50,6 @@ export const products = [
       "Give an agent the knowledge and tools it needs, test it in Studio and inspect what happens when it runs.",
     url: "https://agents.kasitek.co.za",
     caption: "Studio setup preview · demo workspace",
-    signup: "https://agents.kasitek.co.za/signup?returnTo=%2Fapp%2Fagents",
     summary:
       "Build AI agents that use your tools, share context and work together.",
     steps: [
@@ -94,7 +92,6 @@ export const products = [
       "Manage client accounts, invite your team and deliver a branded portal from one agency account.",
     url: "https://portal.kasitek.co.za",
     caption: "Business setup preview · demo account",
-    signup: "https://portal.kasitek.co.za/register",
     summary:
       "Give each client a dedicated workspace and deliver services under your own brand.",
     steps: [

@@ -53,7 +53,7 @@ export function LabsLanding() {
                 <div className="card-actions">
                   <a
                     className="btn"
-                    href={p.signup}
+                    href={p.url}
                     aria-label={"Get started with " + p.name}
                   >
                     Get started ↗
