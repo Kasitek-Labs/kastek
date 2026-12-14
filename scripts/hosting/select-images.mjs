@@ -131,9 +131,14 @@ function main() {
       };
     }),
   };
+  const productionSelected = selected.filter(
+    (name) => !imageGroups[name].stagingOnly,
+  );
   const outputs = {
     any: String(selected.length > 0),
     groups: selected.join(","),
+    production_any: String(productionSelected.length > 0),
+    production_groups: productionSelected.join(","),
     matrix: JSON.stringify(matrix),
   };
   const outputFile = process.env.GITHUB_OUTPUT;
