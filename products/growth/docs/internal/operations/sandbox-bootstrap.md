@@ -31,7 +31,7 @@ in the paired Agents runtime.
 
 The bootstrap session has a future identity-check timestamp so it can be used
 without a running identity provider. It must never be used as a production
-authentication path. Production login remains Keycloak OIDC.
+authentication path. Production login remains Ory OIDC.
 
 ## Billing
 

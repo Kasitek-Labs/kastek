@@ -34,7 +34,7 @@ const databaseUrl=process.env.AGENTS_TEST_DATABASE_URL;
     store=new ApiConnectionStore(pool,vault,{registry:executor.registry,createCatalog:createNativeApiCapabilityCatalog,testLoopback:true});
   });
   afterAll(async()=>{if(server)await new Promise<void>(resolve=>server.close(()=>resolve()));await pool?.end();if(admin){await dropClosedTestDatabase(admin,database);await admin.end();}});
-  async function fixture(){const account=await platform.ensureAccount({issuer:"http://localhost:8080/realms/api",subject:randomUUID(),email:"api@example.test",displayName:"Owner"});const organization=await platform.createOrganization(account.id,"API fixture");return {accountId:account.id,organizationId:organization.id};}
+  async function fixture(){const account=await platform.ensureAccount({issuer:"http://localhost:4444",subject:randomUUID(),email:"api@example.test",displayName:"Owner"});const organization=await platform.createOrganization(account.id,"API fixture");return {accountId:account.id,organizationId:organization.id};}
   function document(security?:Record<string,unknown>,location="header") {
     return {openapi:"3.1.0",info:{title:"Fixture records",version:"1"},servers:[{url:serverUrl}],
       ...(security?{components:{securitySchemes:{provider:security}},security:[{provider:[]}]}:{}),

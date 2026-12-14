@@ -13,11 +13,11 @@ workspace deletion and provider credentials.
 
 Growth already runs owner, admin and member roles. Agents needed the same team behaviour, but
 not Growth's schema. Growth keeps `Organization.ownerId` next to an owner membership and
-mirrors Keycloak verification into `User.emailVerified`. Copying either creates two sources of
+mirrors Ory verification into `User.emailVerified`. Copying either creates two sources of
 truth for the same fact.
 
-Verified identity was already enforced: Agents rejects a login unless Keycloak returns
-`email_verified: true`. Standalone Agents registration goes through Keycloak's registration
+Verified identity was already enforced: Agents rejects a login unless Ory returns
+`email_verified: true`. Standalone Agents registration goes through Ory's registration
 intent, so it cannot bypass verification. What was missing was a durable record of when
 verification was observed.
 
@@ -45,8 +45,8 @@ Escalation rules:
 Membership remains the only ownership record. Agents does not add an `ownerId` column, a
 product-level verification boolean, Growth's business profile or Growth feature tables.
 
-Keycloak remains the source of truth for verification. The API records
-`email_verified_at` and `email_verified_source = 'keycloak'` from the verified claim as audit
+Ory remains the source of truth for verification. The API records
+`email_verified_at` and `email_verified_source = 'ory'` from the verified claim as audit
 data. Neither field authorizes a request.
 
 ## Consequences

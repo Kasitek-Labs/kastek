@@ -15,15 +15,16 @@ serve:
     cors:
       enabled: true
       allowed_origins:
-        - https://localhost:3000
+        - https://localhost:4456
   admin:
     base_url: http://127.0.0.1:4434/
 
 selfservice:
-  default_browser_return_url: https://localhost:3000/
+  default_browser_return_url: https://localhost:4456/
   allowed_return_urls:
-    - https://localhost:3000
+    - https://localhost:4456
     - https://localhost:4455
+    - http://localhost:4444/oauth2/auth
   methods:
     password:
       enabled: true
@@ -46,7 +47,7 @@ selfservice:
           id: localhost
           display_name: KasiTek
           origins:
-            - https://localhost:3000
+            - https://localhost:4456
     lookup_secret:
       enabled: true
     oidc:
@@ -64,22 +65,22 @@ selfservice:
               - profile
   flows:
     error:
-      ui_url: https://localhost:3000/error
+      ui_url: https://localhost:4456/error
     login:
-      ui_url: https://localhost:3000/login
+      ui_url: https://localhost:4456/login
     registration:
       style: unified
-      ui_url: https://localhost:3000/registration
+      ui_url: https://localhost:4456/registration
     recovery:
       enabled: true
-      ui_url: https://localhost:3000/recovery
+      ui_url: https://localhost:4456/recovery
     settings:
-      ui_url: https://localhost:3000/settings
+      ui_url: https://localhost:4456/settings
     verification:
       enabled: true
-      ui_url: https://localhost:3000/verification
+      ui_url: https://localhost:4456/verification
       after:
-        default_browser_return_url: https://localhost:3000/verification
+        default_browser_return_url: https://localhost:4456/verification
 
 session:
   # Seven days idle. Kratos has no absolute session cap; the 30-day total

@@ -30,7 +30,7 @@ const url = process.env.AGENTS_TEST_DATABASE_URL;
   });
   afterAll(async () => { await pool?.end(); if (admin) { await dropClosedTestDatabase(admin, database); await admin.end(); } });
   async function fixture(maxTasks: number | null = 8, maxChildren = 2, rolling = false, rootTokenLimit: number | null = rolling ? null : 32000) {
-    const account = await store.ensureAccount({ issuer: "http://localhost:8080/realms/kasitek", subject: randomUUID(), email: "owner@example.test", displayName: "Owner" });
+    const account = await store.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "owner@example.test", displayName: "Owner" });
     const org = await store.createOrganization(account.id, "Adaptive fixture"), scope = { accountId: account.id, organizationId: org.id };
     await connectFixtureModel(pool, account.id, org.id);
     const specialist = await store.createAgent({ ...scope, name: "Specialist", configuration: defaultBusinessConfiguration() });

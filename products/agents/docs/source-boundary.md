@@ -2044,7 +2044,7 @@ acceptance and denial over HTTP2, including forged invocation requests.
 Deterministic provider fixtures exercise model protocol, context, and failure
 paths. They do not establish real model behavior. The current real-model browser journey verifies contextual follow-up, approved memory across
 conversations, a completed memory.search tool receipt, pinned skills and correction/forget controls.
-The website/widget journey and real Keycloak checks remain distinct acceptance paths. Worker signature
+The website/widget journey and real Ory checks remain distinct acceptance paths. Worker signature
 fixtures do not certify cluster key distribution or a production deployment.
 
 Public repository reads require no external credential. Keyed Stash and GitHub acceptance remains separately opt-in. Model-chosen destinations, local-time cron/DST schedules, and Lina execution remain unavailable. The external Harbor adapter has controlled FAQ, specialist/research and reviewed-report acceptance; remaining suite criteria stay in Linear. Subagents require explicit published bindings; analysis also requires the pinned backend, resource controls and private storage.

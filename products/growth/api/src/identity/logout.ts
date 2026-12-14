@@ -12,7 +12,6 @@ import type { CoreContext } from '../context.js';
 import { transaction } from '../db.js';
 import { revokeGrowthOAuthForUsers } from '../oauth/revocation.js';
 import {
-  providerRequest,
   setting,
   unauthorized,
   unavailable,
@@ -114,7 +113,7 @@ export async function backchannelLogout(
   let jwks: { keys: Record<string, unknown>[] };
   try {
     const jwksUrl = context.config.env.OIDC_JWKS_URL ??
-      `${issuer.replace(/\/$/, '')}/protocol/openid-connect/certs`;
+      `${issuer.replace(/\/$/, '')}/.well-known/jwks.json`;
     const response = await fetch(jwksUrl, {
       redirect: 'error', signal: AbortSignal.timeout(10_000),
     });
@@ -211,33 +210,7 @@ export async function logoutAll(
       }
       if (!response.ok && response.status !== 404) throw unavailable();
     }
-  } else {
-    let tokens: Record<string, unknown>;
-    try {
-      tokens = await providerRequest(context, 'token', {
-        grant_type: 'client_credentials',
-        client_id: setting(context, 'OIDC_ADMIN_CLIENT_ID'),
-        client_secret: setting(context, 'OIDC_ADMIN_CLIENT_SECRET'),
-      });
-    } catch {
-      throw unavailable();
-    }
-    if (typeof tokens.access_token !== 'string') throw unavailable();
-    try {
-      const response = await fetch(
-        `${issuer.replace('/realms/', '/admin/realms/')}/users/${encodeURIComponent(subject)}/logout`,
-        {
-          method: 'POST',
-          headers: { authorization: `Bearer ${tokens.access_token}` },
-          redirect: 'error',
-          signal: AbortSignal.timeout(10_000),
-        },
-      );
-      if (!response.ok) throw unavailable();
-    } catch {
-      throw unavailable();
-    }
-  }
+  } else throw unavailable();
   await transaction(context.pool,async db => {
     await db.query('DELETE FROM "Session" WHERE "userId"=$1', [userId]);
     await revokeGrowthOAuthForUsers(db,[userId]);

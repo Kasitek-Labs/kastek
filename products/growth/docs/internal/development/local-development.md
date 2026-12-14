@@ -61,18 +61,7 @@ Never paste credentials into a plan, issue, log, test fixture, or documentation 
 
 ## Shared login
 
-Growth login requires the native shared Keycloak service. From the repository root, start it
-before Core and the client:
-
-```bash
-cd infra/identity
-./identity.sh start
-```
-
-The first setup requires explicit `./identity.sh install` and secret configuration described in
-root `infra/identity/README.md`. No Docker. Identity PostgreSQL is a separate local cluster on
-port 55432; Growth's existing database is unchanged. Stop identity with `./identity.sh stop` when
-it is not needed.
+Start the shared stack using `infra/identity-ory/README.md`. Hydra listens on port 4444 and the shared UI on 4456. Growth keeps its own database.
 
 Set the Core OIDC variables from [the shared login contract](../architecture/shared-login.md).
 Use `http://localhost:3000/api/auth/callback` through the same-origin frontend proxy. The account console owns
@@ -126,7 +115,7 @@ local ports. Keep identity and other product services on loopback.
 For a tunnel session, align Core `FRONTEND_URL` and the web server's `FRONTEND_URL` with
 `https://dev-client.kasitek.co.za`, Core `KASITEK_CORE_PUBLIC_URL` with the same origin,
 and Core `OIDC_REDIRECT_URI` with `https://dev-client.kasitek.co.za/api/auth/callback`.
-Register that exact callback, origin and `/login` logout return on the local Keycloak
+Register that exact callback, origin and `/login` logout return on the local Ory
 Growth client. Preserve other product registrations and existing local callbacks.
 The Meta callback remains `https://dev-client.kasitek.co.za/api/social/oauth/meta/callback`.
 

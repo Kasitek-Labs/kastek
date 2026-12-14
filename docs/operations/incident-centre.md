@@ -14,7 +14,7 @@ customer receipts, or reads prompts, messages, credentials, or provider payloads
 ## Independent administrator access
 
 With `OPS_BACKEND_URL` configured, the admin uses the Operations `/auth/session` endpoint and
-its opaque `labs_admin_session` cookie. Authentication uses the dedicated Keycloak `labs-admin`
+its opaque `labs_admin_session` cookie. Authentication uses the dedicated Ory `labs-admin`
 client. A verified issuer and subject must match an active `operations.admin_principals` grant.
 Name, email, product membership, and an existing customer session grant no administrator access.
 
@@ -164,7 +164,7 @@ notification destinations, and an external uptime service require separate owner
 
 Owner: Enoch. Risk: high. This change adds privileged durable state and independent admin identity.
 Affected services are Labs admin, Operations API and worker, Growth, Agents, Agency, Analytics,
-shared contracts, and the local Keycloak registration. The qualifying decision is
+shared contracts, and the local Ory registration. The qualifying decision is
 [ADR 0002](../labs/adr/0002-labs-operations-and-admin-identity.md).
 
 Operations migrations are additive and record SHA-256 checksums under a serialized migration

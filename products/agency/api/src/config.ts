@@ -23,8 +23,8 @@ export interface TenantConfig {
   partner_oidc_issuer_url: string;
   partner_oidc_client_id: string;
   partner_oidc_client_secret: string | null;
-  partner_oidc_admin_client_id: string;
-  partner_oidc_admin_client_secret: string | null;
+  kratos_admin_url: string | null;
+  hydra_admin_url: string | null;
   partner_oidc_redirect_uri: string;
   partner_app_base_url: string;
   invite_ttl_hours: number;
@@ -87,11 +87,11 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   partner_session_idle_days:n('TENANT_PARTNER_SESSION_IDLE_DAYS',7),
   partner_session_absolute_days:n('TENANT_PARTNER_SESSION_ABSOLUTE_DAYS',30),
   partner_max_businesses:n('TENANT_PARTNER_MAX_BUSINESSES',10),
-  partner_oidc_issuer_url:str('TENANT_PARTNER_OIDC_ISSUER_URL','http://localhost:8080/realms/kasitek').replace(/\/$/,''),
+  partner_oidc_issuer_url:str('TENANT_PARTNER_OIDC_ISSUER_URL','http://localhost:4444').replace(/\/$/,''),
   partner_oidc_client_id:str('TENANT_PARTNER_OIDC_CLIENT_ID','agency-partner'),
   partner_oidc_client_secret:optional('TENANT_PARTNER_OIDC_CLIENT_SECRET'),
-  partner_oidc_admin_client_id:str('TENANT_PARTNER_OIDC_ADMIN_CLIENT_ID','agency-partner-session-admin'),
-  partner_oidc_admin_client_secret:optional('TENANT_PARTNER_OIDC_ADMIN_CLIENT_SECRET'),
+  kratos_admin_url:optional('KRATOS_ADMIN_URL'),
+  hydra_admin_url:optional('HYDRA_ADMIN_URL'),
   partner_oidc_redirect_uri:str('TENANT_PARTNER_OIDC_REDIRECT_URI','http://localhost:3010/api/tenant/api/partner/auth/callback'),
   partner_app_base_url:str('TENANT_PARTNER_APP_BASE_URL','http://localhost:3010').replace(/\/$/,''),
   invite_ttl_hours:n('TENANT_INVITE_TTL_HOURS',168),

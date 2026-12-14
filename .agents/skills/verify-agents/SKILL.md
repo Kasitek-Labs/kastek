@@ -18,7 +18,7 @@ identify an authorized PostgreSQL administrator that can create disposable datab
 The browser command under **Drive** launches its own API, worker, frontend, controlled provider
 and pinned Restate container. It chooses ports and creates a database and authenticated owner.
 It waits for Restate health and the frontend before driving the UI. It does not require the
-owner's app session or Keycloak account. Never apply setup to an existing shared database.
+owner's app session or Ory account. Never apply setup to an existing shared database.
 
 The evidence directory is fixed. Run only one provider-browser fixture at a time, even though
 its runtime ports and database names are isolated. The fixture tears down its owned resources

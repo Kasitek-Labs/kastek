@@ -1758,7 +1758,7 @@ test("scheduled plan versions activate when their effective date passes", { skip
 
 test("accounts auto-link by shared owner identity and email", { skip }, async () => {
   const owner = {
-    ownerIssuer: "https://identity.example.test/realms/kasitek",
+    ownerIssuer: "https://identity.example.test",
     ownerSubject: "owner-link-1",
   };
   const growthBody = {

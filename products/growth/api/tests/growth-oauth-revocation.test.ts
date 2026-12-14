@@ -18,14 +18,13 @@ test("Verified subject-wide revocation ends OAuth grants while sid logout preser
   let adminFails=false;
   const server=createServer((req,res)=>{
     res.setHeader("content-type","application/json");
-    if(req.url?.endsWith("/certs"))return res.end(JSON.stringify({keys:[jwk]}));
-    if(req.url?.endsWith("/token"))return res.end(JSON.stringify({access_token:"fixture-admin"}));
-    if(req.url?.endsWith("/logout")){res.statusCode=adminFails?503:204;return res.end();}
+    if(req.url?.endsWith("/.well-known/jwks.json"))return res.end(JSON.stringify({keys:[jwk]}));
+    if(req.method==="DELETE" && req.url?.startsWith("/admin/")){res.statusCode=adminFails?503:204;return res.end();}
     res.statusCode=404;res.end("{}");
   });
   server.listen(0,"127.0.0.1");await once(server,"listening");
-  const issuer=`http://127.0.0.1:${(server.address() as {port:number}).port}/realms/fixture`;
-  const config=readConfig({DATABASE_URL:database,OIDC_ISSUER_URL:issuer,OIDC_CLIENT_ID:"growth",OIDC_CLIENT_SECRET:"fixture",OIDC_ADMIN_CLIENT_ID:"admin",OIDC_ADMIN_CLIENT_SECRET:"fixture"}),core={pool,config};
+  const issuer=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+  const config=readConfig({DATABASE_URL:database,OIDC_ISSUER_URL:issuer,OIDC_CLIENT_ID:"growth",OIDC_CLIENT_SECRET:"fixture",KRATOS_ADMIN_URL:issuer,HYDRA_ADMIN_URL:issuer}),core={pool,config};
   try {
     await pool.query(`CREATE TABLE "Session"("userId" text,"providerSid" text);CREATE TABLE "ExternalIdentity"(issuer text,subject text,"userId" text);CREATE TABLE "OidcLogoutReplay"(jti text PRIMARY KEY,expires timestamptz);
       INSERT INTO "Session" VALUES('alice','alice-device'),('alice','alice-second-device'),('bob','bob-device');`);

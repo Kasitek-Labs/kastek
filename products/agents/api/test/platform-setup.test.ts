@@ -34,7 +34,7 @@ suite("fresh platform setup and database snapshot boundaries", () => {
   async function snapshotFixture(pool: Pool) {
     await setupPlatformSchema(pool);
     const store = new PlatformStore(pool);
-    const account = await store.ensureAccount({ issuer: "http://localhost:8080/realms/setup-test", subject: randomUUID(), email: "setup@example.com", displayName: "Setup fixture" });
+    const account = await store.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "setup@example.com", displayName: "Setup fixture" });
     const org = await store.createOrganization(account.id, "Setup verification");
     const knowledge = await publishFixtureSource(pool,{ accountId: account.id, organizationId: org.id, title: "Returns", content: "Returns within 30 days.", visibility: "public" });
     const configuration = defaultBusinessConfiguration(); configuration.sourceRevisionIds = [knowledge.id];
@@ -144,7 +144,7 @@ suite("fresh platform setup and database snapshot boundaries", () => {
     const deploymentId=randomUUID();
     await pool.query(`INSERT INTO agents_platform.website_deployments(id,organization_id,agent_id,version_id,allowed_origins,published_by)
       VALUES($1,$2,$3,$4,$5::jsonb,$6)`,[deploymentId,f.org.id,f.agent.id,f.version.id,JSON.stringify(["https://example.com"]),f.account.id]);
-    const outsider=await f.store.ensureAccount({issuer:"http://localhost:8080/realms/setup-test",subject:randomUUID(),email:"other@example.com",displayName:"Other"});
+    const outsider=await f.store.ensureAccount({issuer:"http://localhost:4444",subject:randomUUID(),email:"other@example.com",displayName:"Other"});
     await expect(f.store.deleteAgent(outsider.id,f.org.id,f.agent.id)).rejects.toMatchObject({code:"ACCESS_DENIED"});
     await f.store.deleteAgent(f.account.id,f.org.id,f.agent.id);
     expect((await f.store.listAgents(f.account.id,f.org.id)).map(agent => agent.id)).not.toContain(f.agent.id);

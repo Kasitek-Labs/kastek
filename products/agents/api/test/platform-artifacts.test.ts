@@ -43,7 +43,7 @@ suite("private S3-compatible content with real PostgreSQL metadata", () => {
   });
   afterAll(async () => { await pool?.end(); if (admin) { await dropClosedTestDatabase(admin,database); await admin.end(); } });
   async function fixture() {
-    const account = await platform.ensureAccount({ issuer: "http://localhost:8080/realms/artifacts", subject: randomUUID(), email: "artifact@example.test", displayName: "Owner" });
+    const account = await platform.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "artifact@example.test", displayName: "Owner" });
     const organization = await platform.createOrganization(account.id, "Artifact tests");
     const agent = await platform.createAgent({ accountId: account.id, organizationId: organization.id, name: "Report", configuration: defaultBusinessConfiguration() });
     return { accountId: account.id, organizationId: organization.id, agentId: agent.id };

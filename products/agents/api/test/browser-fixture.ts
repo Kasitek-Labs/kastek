@@ -437,7 +437,7 @@ async function main() {
   pool = new Pool({ connectionString: database.href, max: 10 });
   await setupPlatformSchema(pool);
   const config = loadPlatformConfig({ NODE_ENV: "test", AGENTS_DATABASE_URL: database.href,
-    AGENTS_PUBLIC_URL: applicationOrigin, AGENTS_OIDC_ISSUER_URL: "http://localhost:8080/realms/browser-fixture",
+    AGENTS_PUBLIC_URL: applicationOrigin, AGENTS_OIDC_ISSUER_URL: "http://localhost:4444",
     AGENTS_OIDC_CLIENT_SECRET: "fixture-not-a-production-secret", OPENROUTER_API_KEY: modelKey });
   const store = new PlatformStore(pool);
   // This seeds an identity for transport testing. OIDC is verified separately.

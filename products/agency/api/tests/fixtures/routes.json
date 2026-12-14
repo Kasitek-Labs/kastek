@@ -92,7 +92,7 @@
     { "method": "GET", "path": "/api/partner/auth/me", "reason": "Agency partner session lookup." },
     { "method": "POST", "path": "/api/partner/auth/logout", "reason": "Agency partner browser logout." },
     { "method": "POST", "path": "/api/partner/auth/logout-all", "reason": "Agency partner all-session logout." },
-    { "method": "POST", "path": "/api/partner/auth/backchannel-logout", "reason": "Keycloak backchannel session revocation." },
+    { "method": "POST", "path": "/api/partner/auth/backchannel-logout", "reason": "Ory backchannel session revocation." },
     { "method": "GET", "path": "/api/partner/businesses", "reason": "List only businesses owned by the partner." },
     { "method": "POST", "path": "/api/partner/businesses", "reason": "Create an owned business workspace." },
     { "method": "GET", "path": "/api/partner/businesses/:id", "reason": "Read an owned business and branding." },

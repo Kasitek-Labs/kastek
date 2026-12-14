@@ -39,7 +39,7 @@ and database advisory lock. Do not start it against another product's database.
 The portal runs on port 3010 and proxies through `TENANT_BACKEND_URL`, defaulting
 to `http://localhost:8090`.
 
-For partner self-service locally, start Labs Keycloak and Mailpit, configure the
+For partner self-service locally, start Labs Ory and Mailpit, configure the
 Labs `agency-partner` client with the same client secrets as the Tenant API, then
 open `http://localhost:3010/register`. Email verification links are captured in
 Mailpit at `http://localhost:8025`; messages are not delivered to external inboxes
