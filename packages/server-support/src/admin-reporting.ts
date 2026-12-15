@@ -28,7 +28,7 @@ export function parseAdminReportQuery(input: Record<string, unknown>, now = new 
     return parsed;
   };
   if (input.organizationId !== undefined && (typeof input.organizationId !== "string" || !input.organizationId.trim() || input.organizationId.length > 200)) throw new Error("Invalid organization");
-  if (input.consumer !== undefined && !["growth", "agents", "agency"].includes(String(input.consumer))) throw new Error("Invalid consumer");
+  if (input.consumer !== undefined && !["growth", "agency"].includes(String(input.consumer))) throw new Error("Invalid consumer");
   let detail:AdminReportQuery["detail"];
   if(input.detail!==undefined){
     let raw:unknown=input.detail;
@@ -116,7 +116,7 @@ export function validateProductReport(raw:unknown,product:AdminProductReport["pr
  });
  const records=value.records.map(record=>{
    if(query.organizationId&&record.organizationId!==query.organizationId)throw Error("Record outside report scope");
-   if(record.consumer!==undefined&&!["growth","agency","agents"].includes(record.consumer))throw Error("Invalid consumer");
+   if(record.consumer!==undefined&&!["growth","agency"].includes(record.consumer))throw Error("Invalid consumer");
    return {...(record.label===undefined?{}:{label:string(record.label,200)}),id:string(record.id),kind:string(record.kind),organizationId:string(record.organizationId),state:string(record.state),occurredAt:time(record.occurredAt)!,
      ...(record.consumer===undefined?{}:{consumer:record.consumer}),...(record.rootId===undefined?{}:{rootId:string(record.rootId)})};
  });

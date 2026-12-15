@@ -35,7 +35,7 @@ export function registerAdminReportingRoutes(app:FastifyInstance,context:CoreCon
   if(!scope||typeof scope!=="object"||Array.isArray(scope)||Buffer.byteLength(canonicalJson(scope))>8192)throw new ApiError(400,"bad_request","Invalid export scope");
   if(body.status==="REQUESTED"){
    const product=scope.product??"all",domain=scope.domain??"overview";
-   if(!["all","growth","agents","agency"].includes(String(product))||!["overview","usage","customers","adoption","revenue","reliability"].includes(String(domain)))throw new ApiError(400,"bad_request","Invalid export scope");
+   if(!["all","growth","agency"].includes(String(product))||!["overview","usage","customers","adoption","revenue","reliability"].includes(String(domain)))throw new ApiError(400,"bad_request","Invalid export scope");
    let query;try{query=parseAdminReportQuery(Object.fromEntries(Object.entries(scope).filter(([key])=>key!=="product"&&key!=="domain")));}catch{throw new ApiError(400,"bad_request","Invalid export scope");}
    if(product==="all"&&query.organizationId)throw new ApiError(400,"bad_request","Select a product before an organization");
    await context.pool.query(`INSERT INTO "AdminReportExportAuditEvent"(id,"adminId","reportKey",days,format,status,scope,"createdAt") VALUES($1,$2,'cross-product', $3,'csv','REQUESTED',$4,now())`,[body.id,actor.id,Math.ceil((Date.parse(query.end)-Date.parse(query.start))/86400000),JSON.stringify({...query,product,domain,definitionVersion:"1"})]);

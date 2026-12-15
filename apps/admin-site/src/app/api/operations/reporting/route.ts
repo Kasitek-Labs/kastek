@@ -9,10 +9,10 @@ export async function GET(request:Request){
  if(!actor)return Response.json({error:"Unauthorized"},{status:401});
  if(!adminCapabilities(actor.role).has("admin:report"))return Response.json({error:"Forbidden"},{status:403});
  const params=new URL(request.url).searchParams,source=params.get("source")??"all";
- if([...params.keys()].some(key=>key!=="source")||params.getAll("source").length>1||!["all","growth","agency","agents","analytics"].includes(source))return Response.json({error:"Invalid source"},{status:400});
+ if([...params.keys()].some(key=>key!=="source")||params.getAll("source").length>1||!["all","growth","agency","analytics"].includes(source))return Response.json({error:"Invalid source"},{status:400});
  const cookie=(await cookies()).get("kasitek_admin_session")?.value;
- const services:AdminDiagnosticService[]=source==="all"?["growth","agents","agency","analytics"]:[source as AdminDiagnosticService];
- const origins={growth:process.env.CORE_BACKEND_URL??"http://localhost:4000",agency:process.env.TENANTS_BACKEND_URL??"http://localhost:8090",agents:process.env.AGENTS_BACKEND_URL??"http://localhost:4100",analytics:process.env.ANALYTICS_REPORTING_URL??"http://localhost:4300"};
+ const services:AdminDiagnosticService[]=source==="all"?["growth","agency","analytics"]:[source as AdminDiagnosticService];
+ const origins={growth:process.env.CORE_BACKEND_URL??"http://localhost:4000",agency:process.env.TENANTS_BACKEND_URL??"http://localhost:8090",analytics:process.env.ANALYTICS_REPORTING_URL??"http://localhost:4300"};
  const secret=process.env.KASITEK_ADMIN_SERVICE_SECRET;
  const reports=await Promise.all(services.map(async service=>{
   if((service!=="growth"||adminSessionTransport().independent)&&(!secret||Buffer.byteLength(secret)<32))return unavailableDiagnostics(service,"not_configured");

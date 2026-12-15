@@ -23,7 +23,7 @@ export function registerAdminReportingRoutes(app:FastifyInstance,context:Analyti
   if([...params.keys()].some(key=>params.getAll(key).length!==1))return reply.code(400).send({error:"Repeated filter"});
   const product=params.get("product"),identities=(params.get("metrics")??"").split(",");
   params.delete("product");params.delete("metrics");
-  if(!["growth","agency","agents"].includes(product??"")||identities.length<1||identities.length>10||new Set(identities).size!==identities.length)return reply.code(400).send({error:"Invalid report selection"});
+  if(!["growth","agency"].includes(product??"")||identities.length<1||identities.length>10||new Set(identities).size!==identities.length)return reply.code(400).send({error:"Invalid report selection"});
   let query;try{query=parseAdminReportQuery(Object.fromEntries(params));}catch{return reply.code(400).send({error:"Invalid report filters"});}
   const metrics=identities.map(identity=>context.registry.metrics.find(m=>`${m.key}@${m.version}`===identity));
   if(metrics.some(m=>!m||m.lifecycle!=="active"||m.privacy_class!=="aggregate"||!["sum","distinct_count"].includes(m.temporal_aggregation)||!["count","sum","distinct_count"].includes(m.default_aggregation)||!ADMIN_TREND_DOMAINS[m.key]||m.value_type!=="integer"))return reply.code(400).send({error:"Only registered additive integer metrics are supported"});

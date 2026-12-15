@@ -8,12 +8,12 @@ export function unavailableDiagnostics(service:AdminDiagnosticService,state:"dis
 /** No remote checks or publication. The owning API observes its own source database. */
 export async function readProductDiagnostics(pool:Pool,service:Exclude<AdminDiagnosticService,"analytics">,environment:NodeJS.ProcessEnv):Promise<AdminReportingDiagnostics> {
  const report=unavailableDiagnostics(service);
- const token=service==="agents"?environment.AGENTS_ANALYTICS_INGESTION_TOKEN:service==="growth"?environment.ANALYTICS_CORE_INGESTION_TOKEN??environment.ANALYTICS_INGESTION_TOKEN:environment.ANALYTICS_TENANT_INGESTION_TOKEN??environment.ANALYTICS_INGESTION_TOKEN;
- const endpoint=service==="agents"?environment.AGENTS_ANALYTICS_INGESTION_URL:environment.ANALYTICS_INGESTION_URL??"http://127.0.0.1:4300";
+ const token=service==="growth"?environment.ANALYTICS_CORE_INGESTION_TOKEN??environment.ANALYTICS_INGESTION_TOKEN:environment.ANALYTICS_TENANT_INGESTION_TOKEN??environment.ANALYTICS_INGESTION_TOKEN;
+ const endpoint=environment.ANALYTICS_INGESTION_URL??"http://127.0.0.1:4300";
  report.configuration={state:token?.trim()&&endpoint?.trim()?"ready":"not_configured",code:"publisher_configuration"};
  let db;try {
   db=await pool.connect();await db.query("BEGIN READ ONLY");await db.query("SET LOCAL statement_timeout='2s'");
-  const required=service==="growth"?'public."Organization"':service==="agency"?'public.workspaces':'agents_platform.tasks';
+  const required=service==="growth"?'public."Organization"':'public.workspaces';
   const schema=(await db.query("SELECT to_regclass($1) IS NOT NULL AS source, to_regclass('public.analytics_outbox') IS NOT NULL AS outbox",[required])).rows[0];
   report.connectivity={state:"ready"};report.schema={state:schema.source&&schema.outbox?"ready":"incompatible_schema"};
   if(schema.source){await db.query(`SELECT 1 FROM ${required} LIMIT 1`);report.reads={state:"ready"};}
@@ -21,7 +21,6 @@ export async function readProductDiagnostics(pool:Pool,service:Exclude<AdminDiag
    const row=(await db.query(`SELECT count(*) FILTER(WHERE delivery_status IN ('pending','leased'))::text pending,count(*) FILTER(WHERE delivery_status IN ('pending','leased') AND attempt_count>0)::text retrying,count(*) FILTER(WHERE delivery_status='quarantined')::text quarantined,min(created_at) FILTER(WHERE delivery_status IN ('pending','leased')) oldest,max(delivered_at) last FROM public.analytics_outbox`)).rows[0];
    const error=(await db.query("SELECT last_error_code FROM public.analytics_outbox WHERE delivery_status IN ('pending','leased','quarantined') AND last_error_code IS NOT NULL ORDER BY updated_at DESC LIMIT 1")).rows[0]?.last_error_code;
    let receipts:string|null=null;
-   if(service==="agents"&&(await db.query("SELECT to_regclass('agents_platform.analytics_event_receipts') IS NOT NULL present")).rows[0].present)receipts=(await db.query("SELECT count(*)::text count FROM agents_platform.analytics_event_receipts WHERE state='pending'")).rows[0].count;
    report.publication={state:row.quarantined!=="0"?"quarantined":row.pending!=="0"||(receipts!==null&&receipts!=="0")?"backfilling":row.last===null?"no_activity":"ready",pending:row.pending,retrying:row.retrying,quarantined:row.quarantined,oldestPendingAt:row.oldest?.toISOString()??null,lastPublishedAt:row.last?.toISOString()??null,failureCode:typeof error==="string"&&/^[a-z][a-z0-9_.-]{0,127}$/.test(error)?error:null,pendingReceipts:receipts};
   }
   await db.query("COMMIT");

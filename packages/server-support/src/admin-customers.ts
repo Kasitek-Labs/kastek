@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import type {CustomerAction, CustomerOperationRequest} from "@kasitek-labs/contracts";
 
-const labels: Record<CustomerAction,string> = {"webhook.replay":"Replay webhook","webhook.replay.approve":"Approve replay","task.cancel":"Request cancellation","ingress.retry":"Retry ingress","client.suspend":"Suspend client","client.resume":"Resume client"};
+const labels: Record<CustomerAction,string> = {"webhook.replay":"Replay webhook","webhook.replay.approve":"Approve replay","client.suspend":"Suspend client","client.resume":"Resume client"};
 function invalid(message: string): never { throw Object.assign(new Error(message), {status:400,statusCode:400}); }
 function text(value:unknown,name:string,max=160):string {
  if(typeof value!=="string"||!value.trim()||value.length>max||/[\u0000-\u001f]/.test(value))invalid(`Invalid ${name}`);
@@ -31,8 +31,6 @@ export function parseCustomerOperation(value:unknown):CustomerOperationRequest {
   result.selection=[...new Set(v.selection.map(x=>text(x,"selection")))].sort();
   if(result.selection.length!==v.selection.length)invalid("Duplicate selection");
  }
- if(action==="ingress.retry"&&!result.selection)invalid("Ingress selection is required");
- if(action!=="ingress.retry"&&result.selection)invalid("Selection is only supported for ingress");
  return result;
 }
 export function parseCustomerPage(value:Record<string,unknown>={}) { 
@@ -46,5 +44,5 @@ export function customerOperationDigest(actorId:string,product:string,customerId
  const expected=Object.fromEntries(Object.entries(request.expected).sort(([a],[b])=>a.localeCompare(b)));
  return createHash("sha256").update(JSON.stringify({actorId,product,customerId,operationId:request.operationId,action:request.action,targetId:request.targetId,reason:request.reason,expected,selection:request.selection??[]})).digest("hex");
 }
-export function customerOperationsEnabled(env:NodeJS.ProcessEnv=process.env):boolean {return ["development","test"].includes(env.NODE_ENV??"")&&![env.ENVIRONMENT,env.TENANT_SERVER_ENVIRONMENT,env.AGENTS_ENVIRONMENT,env.KASITEK_ENVIRONMENT].some(value=>value?.toLowerCase()==="production")&&env.KASITEK_CUSTOMER_OPERATIONS==="1";}
+export function customerOperationsEnabled(env:NodeJS.ProcessEnv=process.env):boolean {return ["development","test"].includes(env.NODE_ENV??"")&&![env.ENVIRONMENT,env.TENANT_SERVER_ENVIRONMENT,env.KASITEK_ENVIRONMENT].some(value=>value?.toLowerCase()==="production")&&env.KASITEK_CUSTOMER_OPERATIONS==="1";}
 export function customerActionEnabled(action:CustomerAction,env:NodeJS.ProcessEnv=process.env):boolean {return customerOperationsEnabled(env)&&(env.KASITEK_CUSTOMER_ACTIONS??"").split(",").map(s=>s.trim()).includes(action);}

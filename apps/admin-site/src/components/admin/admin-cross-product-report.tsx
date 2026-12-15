@@ -15,7 +15,7 @@ import { exactMetricValue, reportingParams, reportTimestamp, trendChartValues, r
 
 export type ReportDomain = AdminReportDomain | "overview";
 const titles: Record<ReportDomain, string> = { overview: "Product overview", customers: "Customers and access", adoption: "Adoption", usage: "Usage and cost", revenue: "Revenue", reliability: "Reliability" };
-const products = { growth: "Growth", agents: "Agents", agency: "Agency" };
+const products = { growth: "Growth", agency: "Agency" };
 const metricDefinitions = new Map(ADMIN_REPORT_METRICS.map((definition) => [definition.key, definition]));
 const control = "h-9 min-w-0 rounded-md border border-input bg-background px-3 text-sm text-foreground";
 function initialScope(): ReportScope {
@@ -26,7 +26,7 @@ function initialScope(): ReportScope {
 function fromSearch(defaultScope: ReportScope) {
   const params = new URLSearchParams(window.location.search);
   const product = params.get("product");
-  return { ...defaultScope, detail:reportDetailFromSearch(params), ...(product && ["all", "growth", "agents", "agency"].includes(product) ? { product: product as ReportScope["product"] } : {}), start: params.get("start") || defaultScope.start, end: params.get("end") || defaultScope.end, timezone: params.get("timezone") || "UTC", ...(params.get("organizationId") ? { organizationId: params.get("organizationId")! } : {}), page: Math.max(1, Number(params.get("page")) || 1), pageSize: Math.max(1, Math.min(100, Number(params.get("pageSize")) || defaultScope.pageSize)) };
+  return { ...defaultScope, detail:reportDetailFromSearch(params), ...(product && ["all", "growth", "agency"].includes(product) ? { product: product as ReportScope["product"] } : {}), start: params.get("start") || defaultScope.start, end: params.get("end") || defaultScope.end, timezone: params.get("timezone") || "UTC", ...(params.get("organizationId") ? { organizationId: params.get("organizationId")! } : {}), page: Math.max(1, Number(params.get("page")) || 1), pageSize: Math.max(1, Math.min(100, Number(params.get("pageSize")) || defaultScope.pageSize)) };
 }
 function coverageVariant(value: AdminReportAvailability) {
   return value === "available" ? "success" : value === "partial" || value === "stale" ? "attention" : "outline";
@@ -126,7 +126,7 @@ export function AdminCrossProductReporting({ domain = "overview", canExport, can
 function ProductSection({ report, domain, onOrganization, onMetric }: { report: AdminProductReport; domain: ReportDomain; onOrganization: (organizationId: string) => void; onMetric:(metric:AdminReportMetric)=>void }) {
   const rows = report.metrics.filter((metric) => domain === "overview" || metricDefinitions.get(metric.key)?.domain === domain);
   const id = `${report.product}-${report.query.consumer ?? "owner"}-records`;
-  const label = `${products[report.product]}${report.query.consumer && report.query.consumer !== "agents" ? ` · ${products[report.query.consumer]} execution` : ""}`;
+  const label = `${products[report.product]}${report.query.consumer && true ? ` · ${products[report.query.consumer]} execution` : ""}`;
   return <section className="v-card min-w-0 overflow-hidden" aria-label={`${label} reporting`}>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4"><h2 className="text-base font-semibold">{label}</h2><Badge variant={coverageVariant(report.availability)}>{report.availability}</Badge></header>
     <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-4 py-3 text-xs text-muted-foreground"><span>Latest source record: {reportTimestamp(report.sourceObservedAt, report.query.timezone)}</span><span>Complete through: {reportTimestamp(report.completeThrough, report.query.timezone)}</span></div>

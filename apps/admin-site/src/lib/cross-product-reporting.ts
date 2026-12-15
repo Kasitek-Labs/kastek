@@ -11,7 +11,7 @@ export async function crossProductReport(request:Request,exporting=false):Promis
  const params=new URL(request.url).searchParams;
  if([...params.keys()].some(key=>params.getAll(key).length!==1))throw Object.assign(Error("Repeated report filter"),{status:400});
  const product=params.get("product")??"all";
- if(!["all","growth","agents","agency"].includes(product))throw Object.assign(Error("Invalid product"),{status:400});
+ if(!["all","growth","agency"].includes(product))throw Object.assign(Error("Invalid product"),{status:400});
  params.delete("product");
  const domain=params.get("domain")??"overview";
  if(!["overview","customers","adoption","usage","revenue","reliability"].includes(domain)||(params.has("consumer")||params.has("view")))throw Object.assign(Error("Invalid report domain"),{status:400});
@@ -26,7 +26,7 @@ export async function crossProductReport(request:Request,exporting=false):Promis
   const scoped={...query,...(consumer?{consumer}: {})};
   const search=new URLSearchParams(Object.entries(scoped).map(([key,value])=>[key,typeof value==="object"?JSON.stringify(value):String(value)]));
   const path="/api/admin/reporting?"+search;
-  const origin=source==="growth"?process.env.CORE_BACKEND_URL??"http://localhost:4000":source==="agency"?process.env.TENANTS_BACKEND_URL??"http://localhost:8090":process.env.AGENTS_BACKEND_URL??"http://localhost:4100";
+  const origin=source==="growth"?process.env.CORE_BACKEND_URL??"http://localhost:4000":process.env.TENANTS_BACKEND_URL??"http://localhost:8090";
   let headers:Record<string,string>={};
   if(source==="growth"&&!adminSessionTransport().independent)headers={Cookie:`kasitek_admin_session=${cookie??""}`};
   else if(secret&&Buffer.byteLength(secret)>=32)headers={[ADMIN_AUTHORITY_HEADER]:createAdminAuthority({secret,audience:source,actor,method:"GET",path,capability:"admin:report"})};
@@ -34,7 +34,6 @@ export async function crossProductReport(request:Request,exporting=false):Promis
  };
  if(product==="all"||product==="growth")append("growth");
  if(product==="all"||product==="agency")append("agency");
- append("agents",product==="all"?undefined:product as AdminReportProduct);
  const products=await collectAdminProductReports(sources,request.signal);
  for(const report of products)applyAdminPopulationCoverage(report);
  if(domain!=="overview")for(const report of products){
