@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/interface-icons";
 
 import { AccountMenuItems } from "@/components/auth/account-menu-items";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useRevalidator } from "react-router";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { useLocation } from "react-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
@@ -46,12 +46,13 @@ import {
 } from "@/components/dashboard/whatsapp-realtime-provider";
 import PushNotificationReminder from "@/components/dashboard/notifications/push-notification-reminder";
 import { NotificationPopover } from "@/components/dashboard/notifications/notification-popover";
-import { OrgSwitcher } from "@/components/dashboard/org-switcher";
+import { OrgMenu } from "@kasitek-labs/ui/shell/org-menu";
 import type { BillingSummary, CapabilityKey } from "@/lib/billing";
 import type { Org } from "@/lib/orgs";
 import type { ProductTourStatus } from "@/lib/product-tour";
 import { ProductTour } from "@/components/dashboard/product-tour";
 import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher";
+import { toast } from "sonner";
 import { Topbar } from "@kasitek-labs/ui/shell/topbar";
 import { AppShell } from "@kasitek-labs/ui/shell/app-shell";
 import type { ShellCommand } from "@kasitek-labs/ui/shell/command-palette";
@@ -215,7 +216,28 @@ function GrowthWorkspaceInner({
   accountMenu: React.ReactNode;
 }) {
   const navigate = useNavigate();
+  const revalidator = useRevalidator();
   const liveInboxUnreadCount = useWhatsappInboxUnreadCount();
+  const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0];
+  const orgInitials = (name: string) =>
+    name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
+
+  async function switchOrganization(orgId: string) {
+    if (orgId === activeOrgId) return;
+    window.dispatchEvent(new Event("kasitek:business-changing"));
+    try {
+      const response = await fetch("/api/orgs/set-active", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId }),
+      });
+      if (!response.ok) throw new Error("Business switch failed");
+      revalidator.revalidate();
+    } catch {
+      window.dispatchEvent(new Event("kasitek:business-change-failed"));
+      toast.error("Unable to switch business");
+    }
+  }
   const accountName = user?.name || "Account";
   const accountInitials = accountName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
@@ -274,31 +296,38 @@ function GrowthWorkspaceInner({
       <div className={cn("dashboard-theme", pathname === "/inbox" && "h-dvh overflow-hidden")}>
         <AppShell
           product={product}
-          brand={
+          brand={orgs.length ? (
+            <div data-tour="workspace-switcher">
+              <OrgMenu
+                organizations={orgs.map((org) => ({
+                  id: org.id,
+                  name: org.name,
+                  initials: orgInitials(org.name),
+                  logo: org.logo,
+                }))}
+                activeOrganizationId={activeOrg?.id ?? ""}
+                activeOrganizationName={activeOrg?.name ?? "Workspace"}
+                mark={
+                  <Avatar className="size-6 shrink-0 rounded-md border border-border">
+                    {activeOrg?.logo ? (
+                      <AvatarImage src={activeOrg.logo} alt={activeOrg.name} />
+                    ) : null}
+                    <AvatarFallback className="rounded-md bg-secondary text-[9px] font-semibold text-muted-foreground">
+                      {activeOrg ? orgInitials(activeOrg.name) : "KT"}
+                    </AvatarFallback>
+                  </Avatar>
+                }
+                onSelectOrganization={(org) => void switchOrganization(org.id)}
+                onManage={() => navigate("/workspace/team")}
+                onCreate={() => navigate("/workspace/team/new")}
+              />
+            </div>
+          ) : (
             <Link to="/workspace" className="lab-brand">
               <img src="/logo.png" alt="KasiTek" width={32} height={32} className="lab-brand-mark" />
               <span className="lab-brand-name">Growth</span>
             </Link>
-          }
-          sidebarLeading={
-            <>
-              {orgs.length ? (
-                <div data-tour="workspace-switcher">
-                  <OrgSwitcher orgs={orgs} activeOrgId={activeOrgId} />
-                </div>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
-                aria-label="Quick search"
-                className="growth-quick-search"
-              >
-                <Search className="size-4 shrink-0" />
-                <span className="flex-1 text-left">Quick search</span>
-                <kbd>⌘K</kbd>
-              </button>
-            </>
-          }
+          )}
           pathname={pathname}
           sectionLabel={sectionLabel}
           activeHref={getActiveNavItem(pathname)[0]?.href ?? null}
