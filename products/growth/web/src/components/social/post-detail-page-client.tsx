@@ -21,13 +21,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  PageHeader,
-  PageHeaderActions,
-  PageHeaderContent,
-  PageHeaderDescription,
-  PageHeaderTitle,
-} from "@/components/ui/page-header";
+import { Page, PageLayout } from "@kasitek-labs/ui/page";
+import "@kasitek-labs/ui/page.css";
 import {
   SOCIAL_PLATFORM_ORDER,
   type SocialPlatform,
@@ -352,25 +347,36 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
   }
 
   return (
-    <div className="min-h-[100dvh] p-4 sm:p-6">
-      <div className="mx-auto max-w-[1440px] space-y-6">
-        <Link to="/content/posts" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Posts
-        </Link>
-
-        <section className="rounded-lg border border-border bg-card p-5 sm:p-6">
-          <PageHeader>
-            <PageHeaderContent>
-              <div className="flex flex-wrap items-center gap-2">
+    <PageLayout>
+      <Page
+        title={post.title || "Untitled social post"}
+        description="Post details."
+        backHref="/content/posts"
+        backLabel="Back to Posts"
+        onNavigateItem={(href) => navigate(href)}
+        actions={
+          <>
+                          <Button variant="outline" disabled={busyKey === "duplicate"} onClick={async () => { setBusyKey("duplicate"); try { const result = await contentOperation<{post?: {id: string};postId?:string}>("content.posts.duplicate", {postId: post.id}, crypto.randomUUID()); const postId=result.post?.id || result.postId;if(!postId)throw new Error("Could not read duplicated draft."); navigate(`/content?edit=${postId}`); } catch(error) { setError(error instanceof Error ? error.message : "Could not duplicate post"); } finally { setBusyKey(null); } }}>Duplicate</Button>
+              <Button variant="outline" asChild><Link to={`/content/templates?sourcePostId=${post.id}`}>Save as template</Link></Button>
+              <Button variant="outline" className="gap-2" onClick={() => navigate(`/content?edit=${encodeURIComponent(post.id)}`)}>
+                <Pencil className="h-4 w-4" />
+                Edit
+              </Button>
+              <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => { setError(""); setDeleteProviderResults([]); setDeleteModalOpen(true); }} disabled={busyKey === "delete"} aria-label="Delete post">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            
+          </>
+        }
+      >
+        <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
                 <Badge className={status.className}>
                   <StatusIcon className="mr-1 h-3.5 w-3.5" />
                   {status.label}
                 </Badge>
               </div>
-              <PageHeaderTitle className="mt-2">{post.title || "Untitled social post"}</PageHeaderTitle>
-              <PageHeaderDescription>Post details.</PageHeaderDescription>
-              <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                 {post.channels.map((platform) => {
                   const Icon = getPlatformIcon(platform);
                   return (
@@ -381,23 +387,9 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
                   );
                 })}
               </div>
-              <ContentSourceLinks metadata={post.metadata}/>
-            </PageHeaderContent>
-            <PageHeaderActions>
-              <Button variant="outline" disabled={busyKey === "duplicate"} onClick={async () => { setBusyKey("duplicate"); try { const result = await contentOperation<{post?: {id: string};postId?:string}>("content.posts.duplicate", {postId: post.id}, crypto.randomUUID()); const postId=result.post?.id || result.postId;if(!postId)throw new Error("Could not read duplicated draft."); navigate(`/content?edit=${postId}`); } catch(error) { setError(error instanceof Error ? error.message : "Could not duplicate post"); } finally { setBusyKey(null); } }}>Duplicate</Button>
-              <Button variant="outline" asChild><Link to={`/content/templates?sourcePostId=${post.id}`}>Save as template</Link></Button>
-              <Button variant="outline" className="gap-2" onClick={() => navigate(`/content?edit=${encodeURIComponent(post.id)}`)}>
-                <Pencil className="h-4 w-4" />
-                Edit
-              </Button>
-              <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => { setError(""); setDeleteProviderResults([]); setDeleteModalOpen(true); }} disabled={busyKey === "delete"} aria-label="Delete post">
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </PageHeaderActions>
-          </PageHeader>
-          {error || refreshError ? <p className="mt-5 rounded-lg border border-destructive/30 bg-status-danger-soft px-3 py-2 text-sm text-destructive" role="alert">{error || refreshError}</p> : null}
-        </section>
-
+                <ContentSourceLinks metadata={post.metadata}/>
+        </div>
+        {error || refreshError ? <p className="mt-5 rounded-lg border border-destructive/30 bg-status-danger-soft px-3 py-2 text-sm text-destructive" role="alert">{error || refreshError}</p> : null}
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(280px,0.65fr)]">
           <div className="space-y-6">
             <Card>
@@ -692,7 +684,6 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
             )) : <p className="text-sm text-muted-foreground">No activity has been recorded for this post yet.</p>}
           </CardContent>
         </Card>
-      </div>
 
       <Dialog open={deleteModalOpen} onOpenChange={(open) => !open && busyKey !== "delete" && setDeleteModalOpen(false)}>
           <DialogContent className="max-w-lg">
@@ -754,6 +745,7 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
             </DialogFooter>
           </DialogContent>
       </Dialog>
-    </div>
+      </Page>
+    </PageLayout>
   );
 }

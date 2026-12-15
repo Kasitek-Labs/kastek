@@ -55,7 +55,7 @@ export const FEATURE_REGISTRY: Record<FeatureId, FeatureRegistration> = {
   developers: { state: "integrated" },
   connections: { state: "integrated" },
   templates: { state: "integrated" },
-  posts: { state: "experimental" },
+  posts: { state: "integrated", note: "Posts live in Content Studio (shared); no separate posts UI." },
   campaigns: { state: "integrated" },
   work: { state: "experimental", note: "Lab-only concept, no prod equivalent." },
   tasks: { state: "experimental", note: "Lab-only concept, no prod equivalent." },
