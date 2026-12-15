@@ -31,9 +31,10 @@ import {
   Users,
   X,
 } from "@/components/ui/interface-icons";
-import "./inbox-workspace.css";
 import { getPlatformBrandColor, getPlatformBrandIcon } from "@/lib/platform-icons";
 import { apiUrl } from "@/lib/server-api";
+import { InboxScreen, type Conversation, type InboxDispatchAction, type Message } from "@kasitek-labs/ui/screens/inbox";
+import "@kasitek-labs/ui/screens/inbox.css";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -2479,18 +2480,13 @@ export default function InboxPageClient({
     setSelectedConversationId(null);
   }
 
-  async function sendMessage() {
-    if (!selectedConversationId) return;
-    const conversationId = selectedConversationId;
-
-    const trimmed = messageInput.trim();
-    if (!trimmed && !selectedFile) return;
-
+  async function sendWithParams({ conversationId, content, file, replyToMessageId }: { conversationId: string; content: string; file?: File; replyToMessageId?: string }) {
+    const trimmed = content.trim();
+    if (!trimmed && !file) return;
     setComposerLoading(true);
     setComposerError("");
-
     const optimisticId = `optimistic:${Date.now()}`;
-    if (trimmed && !selectedFile) {
+    if (trimmed && !file) {
       setMessagesByConversationId((current) => ({
         ...current,
         [conversationId]: [
@@ -2500,37 +2496,26 @@ export default function InboxPageClient({
             sender: "bot",
             content: trimmed,
             text: trimmed,
-            time: new Date().toLocaleTimeString("en-ZA", {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
+            time: new Date().toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" }),
             timestamp: new Date().toISOString(),
             status: "pending",
             contentType: "TEXT",
             attachments: [],
             reactions: [],
-            reference: replyDraft
-              ? {
-                  messageId: replyDraft.messageId,
-                  kind: "REPLY",
-                  previewText: replyDraft.text,
-                }
+            reference: replyToMessageId
+              ? { messageId: replyToMessageId, kind: "REPLY", previewText: "" }
               : null,
           },
         ],
       }));
     }
-
-    const response = selectedFile && selectedConversation?.channel === "whatsapp"
+    const channel = liveConversations.find((c) => c.id === conversationId)?.channel;
+    const response = file && channel === "whatsapp"
       ? await (async () => {
           const formData = new FormData();
-          formData.append("file", selectedFile);
-          if (trimmed) {
-            formData.append("caption", trimmed);
-          }
-          if (replyDraft?.messageId) {
-            formData.append("replyToMessageId", replyDraft.messageId);
-          }
+          formData.append("file", file);
+          if (trimmed) formData.append("caption", trimmed);
+          if (replyToMessageId) formData.append("replyToMessageId", replyToMessageId);
           return fetch(apiUrl(`/api/whatsapp/inbox/${conversationId}/messages/media`), {
             method: "POST",
             credentials: "include",
@@ -2543,45 +2528,29 @@ export default function InboxPageClient({
           credentials: "include",
           body: JSON.stringify({
             text: trimmed || undefined,
-            replyToMessageId: replyDraft?.messageId,
+            replyToMessageId,
           }),
         });
-
     if (!response.ok) {
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       setComposerError(payload.error || "Failed to send message");
       setMessagesByConversationId((current) => ({
         ...current,
-        [conversationId]: (current[conversationId] || []).filter(
-          (message) => message.id !== optimisticId,
-        ),
+        [conversationId]: (current[conversationId] || []).filter((m) => m.id !== optimisticId),
       }));
     } else {
-      const payload = (await response.json().catch(() => ({}))) as {
-        messageId?: string;
-        queued?: boolean;
-        status?: "SENT";
-      };
+      const payload = (await response.json().catch(() => ({}))) as { messageId?: string; queued?: boolean; status?: "SENT" };
       if (payload.messageId && optimisticId.startsWith("optimistic:")) {
         setMessagesByConversationId((current) => ({
           ...current,
           [conversationId]: (current[conversationId] || []).map((message) =>
             message.id === optimisticId
-              ? {
-                  ...message,
-                  id: payload.messageId!,
-                  status: payload.queued ? "pending" : (payload.status || "SENT"),
-                }
+              ? { ...message, id: payload.messageId!, status: payload.queued ? "pending" : (payload.status || "SENT") }
               : message,
           ),
         }));
       }
-      setMessageInput("");
-      setSelectedFile(null);
-      setReplyDraft(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
     }
-
     setComposerLoading(false);
   }
 
@@ -2672,15 +2641,277 @@ export default function InboxPageClient({
     });
   }
 
+
+  const sharedConversations: Conversation[] = liveConversations.map((conv) => ({
+    id: conv.id,
+    orgId: "",
+    customerName: conv.name,
+    phone: conv.channel === "whatsapp" ? conv.handle : "",
+    status: "open",
+    unreadCount: conv.unread ? 1 : 0,
+    lastMessageAt: conv.time,
+    assignedTo: null,
+    channel: conv.channel,
+    handle: conv.handle,
+    starred: conv.starred,
+    connectionId: conv.connectionId ?? "",
+    connectionLabel: conv.connectionLabel ?? "",
+    connectionProvider:
+      conv.channel === "email" && (conv.emailFrom || conv.handle).toLowerCase().includes("gmail")
+        ? "gmail"
+        : undefined,
+    emailSubject: conv.emailSubject ?? null,
+    emailFrom: conv.emailFrom ?? null,
+    tags: conv.tags,
+    avatarTone: ["stone", "amber", "emerald", "slate", "rose"][
+      Math.abs([...conv.name].reduce((sum, ch) => sum + (ch.codePointAt(0) || 0), 0)) % 5
+    ],
+    online: conv.status === "online",
+  }));
+
+  const sharedMessages: Message[] = (selectedConversationId
+    ? messagesByConversationId[selectedConversationId] ?? []
+    : []
+  ).map((m) => {
+    const selfEmoji =
+      selfReactionOverridesByMessageId[m.id] ?? persistedSelfReactionsByMessageId[m.id] ?? "";
+    const reactionCounts = new Map<string, number>();
+    for (const r of m.reactions ?? []) {
+      if (!r.emoji || r.active === false) continue;
+      reactionCounts.set(r.emoji, (reactionCounts.get(r.emoji) ?? 0) + 1);
+    }
+    return {
+      id: m.id,
+      conversationId: selectedConversationId ?? "",
+      sender: m.sender === "customer" ? ("customer" as const) : ("agent" as const),
+      content: getMessageDisplayText(m),
+      timestamp: m.timestamp ?? "",
+      status: (m.status?.toLowerCase() === "failed"
+        ? "failed"
+        : m.status?.toLowerCase() === "read"
+          ? "read"
+          : m.status?.toLowerCase() === "delivered"
+            ? "delivered"
+            : "sent") as Message["status"],
+      attachments: (m.attachments ?? []).map((a) => ({
+        id: a.id,
+        kind: (a.kind === "sticker" ? "image" : a.kind === "file" ? "document" : a.kind) as "image" | "video" | "audio" | "document",
+        fileName: a.fileName || "Attachment",
+        sizeLabel: a.byteSize ? `${Math.max(1, Math.round(a.byteSize / 1024))} KB` : "—",
+        url: apiUrl(
+          selectedConversation?.channel === "whatsapp"
+            ? `/api/whatsapp/inbox/media/${m.id}/attachments/${a.id}`
+            : `/api/inbox/messages/${m.id}/attachments/${a.id}`,
+        ),
+      })),
+      reactions: [...reactionCounts.entries()].map(([emoji, count]) => ({
+        emoji,
+        count,
+        mine: selfEmoji === emoji,
+      })),
+      reference: m.reference?.messageId
+        ? { messageId: m.reference.messageId, preview: m.reference.previewText || "" }
+        : null,
+    };
+  });
+
+  async function prodDispatch(action: InboxDispatchAction) {
+    switch (action.type) {
+      case "markConversationRead":
+        void markConversationRead(action.id);
+        return;
+      case "toggleConversationStar": {
+        const original = liveConversations.find((c) => c.id === action.id);
+        if (!original) return;
+        const nextStarred = !original.starred;
+        const res = await fetch(apiUrl(`/api/whatsapp/inbox/${action.id}`), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ starred: nextStarred }),
+        });
+        if (!res.ok) {
+          const payload = (await res.json().catch(() => ({}))) as { error?: string };
+          setComposerError(payload.error || "Failed to update conversation");
+          return;
+        }
+        setLiveConversations((current) =>
+          current.map((c) => (c.id === action.id ? { ...c, starred: nextStarred } : c)),
+        );
+        return;
+      }
+      case "deleteConversation": {
+        const res = await fetch(apiUrl(`/api/whatsapp/inbox/${action.id}`), {
+          method: "DELETE",
+          credentials: "include",
+        });
+        if (!res.ok) {
+          const payload = (await res.json().catch(() => ({}))) as { error?: string };
+          setComposerError(payload.error || "Failed to delete conversation");
+          return;
+        }
+        setLiveConversations((current) => current.filter((c) => c.id !== action.id));
+        setMessagesByConversationId((current) => {
+          const next = { ...current };
+          delete next[action.id];
+          return next;
+        });
+        if (selectedConversationId === action.id) setSelectedConversationId(null);
+        return;
+      }
+      case "addMessage": {
+        await sendWithParams({
+          conversationId: action.message.conversationId,
+          content: action.message.content,
+          file: action.message.attachments?.[0]?.file,
+          replyToMessageId: action.message.reference?.messageId ?? undefined,
+        });
+        return;
+      }
+      case "updateMessage": {
+        const original = (messagesByConversationId[selectedConversationId ?? ""] ?? []).find(
+          (m) => m.id === action.id,
+        );
+        if (action.patch.status === "delivered" && original) {
+          await retryMessage(original);
+        }
+        if (action.patch.reactions && original) {
+          const before = (original.reactions ?? []).map((r) => ({
+            emoji: r.emoji,
+            mine: Boolean((r as { mine?: boolean; reactedByMe?: boolean }).mine ?? (r as { reactedByMe?: boolean }).reactedByMe),
+          }));
+          for (const next of action.patch.reactions) {
+            const prev = before.find((b) => b.emoji === next.emoji);
+            if (next.mine && !prev?.mine) await sendReaction(action.id, next.emoji, false);
+            if (!next.mine && prev?.mine) await sendReaction(action.id, next.emoji, true);
+          }
+        }
+        return;
+      }
+      case "deleteMessage":
+        await deleteMessage(action.id);
+        return;
+      case "setConversationUnread":
+      case "setConversationStatus":
+        return;
+    }
+  }
+
   return (
     <TooltipProvider>
-      <div className="growth-inbox relative flex min-h-0 flex-col overflow-hidden bg-background" data-channel={selectedChannel} data-conversation-open={Boolean(selectedConversation)}>
+      <>
+        {composerError ? (
+          <p role="alert" className="border-b border-destructive/30 bg-status-danger-soft px-4 py-2 text-sm text-destructive">
+            {composerError}
+          </p>
+        ) : null}
+        <InboxScreen
+          conversations={sharedConversations}
+          messages={sharedMessages}
+          dispatch={prodDispatch}
+          selectedId={selectedConversationId}
+          onSelectedIdChange={(id) => setSelectedConversationId(id)}
+          simulateReply={false}
+          hideCallsTab
+          hideStatusToggle
+          hideMarkUnread
+          slots={{
+            headerActions: (
+              <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setShowChannelPanel(true)}>
+                <Filter className="h-4 w-4" />
+                Manage channels
+              </Button>
+            ),
+            emojiPicker: (insert) => (
+              <Picker
+                data={emojiData}
+                previewPosition="none"
+                theme={emojiTheme}
+                perLine={9}
+                maxFrequentRows={1}
+                onEmojiSelect={(payload: { native?: string }) => insert(payload.native ?? "")}
+              />
+            ),
+            reactionPicker: (insert) => (
+              <Picker
+                data={emojiData}
+                previewPosition="none"
+                theme={emojiTheme}
+                perLine={9}
+                maxFrequentRows={1}
+                onEmojiSelect={(payload: { native?: string }) => insert(payload.native ?? "")}
+              />
+            ),
+            threadTop: selectedConversationCall ? (
+              <div className="m-4 mb-0 rounded-xl border border-border bg-card/60 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-status-info-soft text-status-info">
+                      <Phone className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">
+                        {selectedConversationCall.status === "RINGING"
+                          ? "Incoming WhatsApp call"
+                          : selectedConversationCall.status === "ACTIVE"
+                            ? "WhatsApp call in progress"
+                            : `Call ${formatCallStatus(selectedConversationCall.status)}`}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {selectedConversationCall.connectionLabel || selectedConversationCall.toPhone}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid gap-2 sm:flex sm:flex-wrap">
+                    {selectedConversationCall.status === "RINGING" ? (
+                      <>
+                        <Button variant="outline" className="w-full sm:w-auto" disabled={callActionLoading !== null} onClick={() => void applyCallAction(selectedConversationCall.id, "reject")}>
+                          Decline
+                        </Button>
+                        <Button className="w-full sm:w-auto" disabled={callActionLoading !== null} onClick={() => void applyCallAction(selectedConversationCall.id, "accept")}>
+                          Answer
+                        </Button>
+                      </>
+                    ) : null}
+                    {selectedConversationCall.status === "ACTIVE" ? (
+                      <Button variant="destructive" className="w-full sm:w-auto" disabled={callActionLoading !== null} onClick={() => void applyCallAction(selectedConversationCall.id, "end")}>
+                        End call
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+                {latestSelectedCallSignal ? (
+                  <div className="mt-3 rounded-xl border border-border/60 bg-background/40 px-3 py-2 text-xs text-muted-foreground">
+                    Latest signal:{" "}
+                    <span className="font-medium text-foreground">
+                      {latestSelectedCallSignal.payload?.kind || latestSelectedCallSignal.eventType}
+                    </span>
+                    {latestSelectedCallSignal.payload?.source
+                      ? ` from ${latestSelectedCallSignal.payload.source}`
+                      : ""}
+                  </div>
+                ) : null}
+                {selectedCallMediaSession?.provider ? (
+                  <div className="mt-2 rounded-xl border border-border/60 bg-background/40 px-3 py-2 text-xs text-muted-foreground">
+                    Media provider:{" "}
+                    <span className="font-medium text-foreground">{selectedCallMediaSession.provider}</span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null,
+            contactDetails: ({ conversation }) => {
+              const original = liveConversations.find((c) => c.id === conversation.id);
+              return original ? (
+                <InboxContactDetails conversation={original} messages={renderedMessages} />
+              ) : null;
+            },
+          }}
+        />
         <Sheet open={showChannelPanel} onOpenChange={setShowChannelPanel}>
         <SheetContent side="left" className="flex w-[min(360px,100vw)] flex-col p-0">
             {renderChannelPanelContent()}
           </SheetContent>
         </Sheet>
-
         <Dialog open={showEmailConnectDialog} onOpenChange={(open) => { setShowEmailConnectDialog(open); if (!open) { setEmailConnectError(null); setEmailConnectProvider(null); } }}>
           <DialogContent className="max-w-md">
             <DialogHeader>
@@ -2705,1187 +2936,7 @@ export default function InboxPageClient({
             {emailConnectError ? <p className="text-sm text-destructive" role="alert">{emailConnectError}</p> : null}
           </DialogContent>
         </Dialog>
-
-        <header className="inbox-page-header shrink-0 border-b border-border bg-background px-4 pt-4 sm:px-6 sm:pt-5">
-          <PageHeader className="items-center">
-            <PageHeaderContent>
-              <PageHeaderTitle>Inbox</PageHeaderTitle>
-            </PageHeaderContent>
-            <PageHeaderActions>
-            <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setShowChannelPanel(true)}>
-              <Filter className="h-4 w-4" />
-              Manage channels
-            </Button>
-            </PageHeaderActions>
-          </PageHeader>
-
-          <div className="mt-4 flex gap-1 overflow-x-auto pb-0" role="tablist" aria-label="Inbox channels">
-            {channels.map((channel) => {
-              const Icon = channel.icon;
-              const isActive = selectedChannel === channel.id;
-              return (
-                <button
-                  key={channel.id}
-                  type="button"
-                  role="tab"
-                  id={`inbox-tab-${channel.id}`}
-                  aria-controls="inbox-channel-panel"
-                  aria-label={channel.id === "all" ? "All conversations" : channel.name}
-                  tabIndex={isActive ? 0 : -1}
-                  onKeyDown={event => {
-                    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                    event.preventDefault();
-                    const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button[role="tab"]:not(:disabled)') ?? []);
-                    const index = tabs.indexOf(event.currentTarget);
-                    const target = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-                    tabs[target]?.focus();
-                    tabs[target]?.click();
-                  }}
-                  aria-selected={isActive}
-                  aria-disabled={channel.disabled}
-                  disabled={channel.disabled}
-                  onClick={() => {
-                    if (channel.disabled) return;
-                    setSelectedChannel(channel.id);
-                    setSelectedConnectionId(null);
-                    setSelectedConversationId(null);
-                    setMobileConversationOpen(false);
-                  }}
-                  className={cn(
-                    "inline-flex min-h-9 shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
-                    isActive
-                      ? "border-primary text-primary"
-                      : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
-                    channel.disabled && "cursor-not-allowed opacity-45 hover:border-transparent hover:text-muted-foreground",
-                  )}
-                >
-                  <Icon className={cn("h-4 w-4", channel.id === "whatsapp" && "text-status-success")} />
-                  {channel.id === "all" ? "All conversations" : channel.name}
-                  {channel.count > 0 ? (
-                    <span className={cn("rounded-full px-1.5 py-0.5 text-[11px] tabular-nums", isActive ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground")}>
-                      {channel.count}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </header>
-
-        <div id="inbox-channel-panel" role="tabpanel" aria-labelledby={`inbox-tab-${selectedChannel}`} className="min-h-0 flex flex-1 overflow-hidden">
-
-        <div
-          className={cn(
-            "inbox-conversation-list min-h-0 shrink-0 flex-col border-r border-border bg-background",
-            emailConversationOpen
-              ? "hidden"
-              : mobileConversationOpen
-                ? "hidden md:flex"
-                : "flex w-full",
-            selectedChannel === "email"
-              ? "w-full"
-              : "md:w-[310px] lg:w-[330px]",
-          )}
-        >
-          <div className="flex min-h-0 flex-1">
-            {selectedChannel === "email" ? (
-              <aside className="hidden w-40 shrink-0 flex-col border-r border-border bg-background/30 p-2 md:flex">
-                <p className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                  Mailbox
-                </p>
-                {[
-                  { id: "all", label: "Inbox", count: liveConversations.filter((conversation) => conversation.channel === "email").length },
-                  { id: "unread", label: "Unread", count: liveConversations.filter((conversation) => conversation.channel === "email" && conversation.unread).length },
-                  { id: "starred", label: "Starred", count: liveConversations.filter((conversation) => conversation.channel === "email" && conversation.starred).length },
-                ].map((folder) => (
-                  <button
-                    key={folder.id}
-                    type="button"
-                    onClick={() => {
-                      setFilter(folder.id);
-                      setSelectedConversationId(null);
-                      setMobileConversationOpen(false);
-                    }}
-                    className={cn(
-                      "flex items-center justify-between rounded-md px-2 py-2 text-left text-xs transition-colors",
-                      filter === folder.id
-                        ? "bg-secondary font-medium text-foreground"
-                        : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-                    )}
-                  >
-                    <span>{folder.label}</span>
-                    {folder.count > 0 ? <span className="tabular-nums">{folder.count}</span> : null}
-                  </button>
-                ))}
-                <div className="mt-4 border-t border-border pt-3">
-                  <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    Mailboxes
-                  </p>
-                  <div className="mt-2 space-y-1">
-                    {emailConnectedConnections.map((connection) => (
-                      <button
-                        key={connection.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedConnectionId(connection.id);
-                          setSelectedConversationId(null);
-                          setMobileConversationOpen(false);
-                        }}
-                        className={cn(
-                          "w-full truncate rounded-md px-2 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground",
-                          selectedConnectionId === connection.id && "bg-secondary text-foreground",
-                        )}
-                        title={connection.emailAddress}
-                      >
-                        {connection.emailAddress}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </aside>
-            ) : null}
-            <div className="flex min-w-0 flex-1 flex-col">
-          <div className="border-b border-border p-3 sm:p-4">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <p className="text-sm font-semibold text-foreground">
-                {selectedChannel === "email" ? "Mail" : "Conversations"}
-              </p>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {filteredConversations.length}
-              </span>
-            </div>
-
-            {supportsConnectionFilter && selectedChannelConnected ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="mb-3 h-9 max-w-full gap-2 text-xs">
-                    {(() => { const Icon = inboxChannelIcon(selectedChannel); return <Icon className={`h-3.5 w-3.5 ${inboxChannelIconClass(selectedChannel)}`} />; })()}
-                    <span className="truncate">{selectedConnectionFilter?.label}</span>
-                    <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-56">
-                  {activeConnectionFilters.map((connectionFilter) => (
-                    <DropdownMenuItem
-                      key={connectionFilter.id || "all"}
-                      onClick={() => {
-                        setSelectedConnectionId(connectionFilter.id);
-                        setSelectedConversationId(null);
-                        setMobileConversationOpen(false);
-                      }}
-                      className={cn(
-                        "flex items-center justify-between gap-4",
-                        selectedConnectionId === connectionFilter.id && "bg-secondary",
-                      )}
-                    >
-                      <span className="truncate">{connectionFilter.label}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {connectionFilter.conversationCount}
-                      </span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder={selectedChannel === "email" ? "Search mail..." : "Search conversations..."}
-                aria-label="Search conversations"
-                value={conversationSearch}
-                onChange={event => setConversationSearch(event.target.value)}
-                className="border-border bg-background pl-9 shadow-none"
-              />
-            </div>
-
-            <div
-              className={cn(
-                "mt-3 flex items-center gap-1 overflow-x-auto",
-                selectedChannel === "email" && "md:hidden",
-              )}
-              aria-label="Conversation filters"
-            >
-              {[
-                { id: "all", label: selectedChannel === "email" ? "Inbox" : "All" },
-                { id: "unread", label: "Unread" },
-                { id: "starred", label: "Starred" },
-              ].map((filterItem) => (
-                <button
-                  key={filterItem.id}
-                  type="button"
-                  aria-pressed={filter === filterItem.id}
-                  onClick={() => {
-                    setFilter(filterItem.id);
-                    setSelectedConversationId(null);
-                    setMobileConversationOpen(false);
-                  }}
-                  className={cn(
-                    "flex min-h-9 shrink-0 items-center rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
-                    filter === filterItem.id
-                      ? "bg-primary/10 text-primary"
-                      : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-                  )}
-                >
-                  {filterItem.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="inbox-conversation-rows px-2 py-1">
-              {supportsConnectionFilter && !selectedChannelConnected ? (
-                <div className="flex flex-col items-center justify-center py-14 text-center">
-                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-secondary">
-                    {(() => { const Icon = inboxChannelIcon(selectedChannel); return <Icon className={`h-6 w-6 ${inboxChannelIconClass(selectedChannel)}`} />; })()}
-                  </div>
-                  <p className="text-sm text-foreground">
-                    {selectedChannel === "email"
-                      ? "Connect email to start using inbox"
-                      : selectedChannel === "instagram"
-                        ? "Connect Instagram to start using inbox"
-                        : selectedChannel === "facebook"
-                          ? "Connect Facebook to start using inbox"
-                          : selectedChannel === "whatsapp"
-                            ? "Connect WhatsApp to start using inbox"
-                            : "Connect this channel to start using inbox"}
-                  </p>
-                  {selectedChannel === "email" ? (
-                    <Button variant="outline" size="sm" className="mt-4" onClick={() => setShowEmailConnectDialog(true)}>
-                      Connect email
-                    </Button>
-                  ) : null}
-                  {selectedChannel === "instagram" || selectedChannel === "facebook" ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-4"
-                      onClick={() => startSocialConnection(selectedChannel)}
-                    >
-                      {selectedChannel === "instagram" ? "Connect Instagram" : "Connect Facebook"}
-                    </Button>
-                  ) : null}
-                  {selectedChannel === "whatsapp" ? (
-                    <Button asChild variant="outline" size="sm" className="mt-4">
-                      <Link to="/connections#whatsapp-setup">Connect WhatsApp</Link>
-                    </Button>
-                  ) : null}
-                </div>
-              ) : filteredConversations.length === 0 ? (
-                <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-secondary">
-                    {(() => { const Icon = inboxChannelIcon(selectedChannel); return <Icon className={`h-6 w-6 ${inboxChannelIconClass(selectedChannel)}`} />; })()}
-                  </div>
-                  <p className="text-sm text-foreground">{emptyConversationCopy.title}</p>
-                  <p className="mt-1 max-w-[260px] text-xs leading-5 text-muted-foreground">
-                    {emptyConversationCopy.description}
-                  </p>
-                  {selectedChannel === "email" && !selectedChannelConnected ? (
-                    <Button variant="outline" size="sm" className="mt-4" onClick={() => setShowEmailConnectDialog(true)}>
-                      Connect email
-                    </Button>
-                  ) : null}
-                  {selectedChannelConversationCount === 0 &&
-                  (selectedChannel === "instagram" || selectedChannel === "facebook") ? (
-                    <Button asChild variant="outline" size="sm" className="mt-4">
-                      <Link to="/connections">Manage connections</Link>
-                    </Button>
-                  ) : null}
-                </div>
-              ) : (
-                filteredConversations.map((conversation) => {
-                  const channelInfo = channels.find((channel) => channel.id === conversation.channel) ?? channels[0];
-                  const ConversationChannelIcon = channelInfo.icon;
-
-                  if (conversation.channel === "email") {
-                    return (
-                      <div
-                        key={conversation.id}
-                        className={cn(
-                          "group flex w-full items-center gap-2 border-b border-border/70 px-2.5 py-2 text-left transition-colors",
-                          selectedConversation?.id === conversation.id
-                            ? "bg-primary/10"
-                            : "hover:bg-secondary/70",
-                        )}
-                      >
-                        <span className="h-4 w-4 shrink-0 rounded border border-muted-foreground/50" />
-                        <span
-                          aria-hidden="true"
-                          className="shrink-0 rounded p-1 text-muted-foreground"
-                        >
-                          <Star className={cn("h-4 w-4", conversation.starred && "fill-primary text-primary")} />
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openConversation(conversation.id)}
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                        >
-                          <span
-                            className={cn(
-                              "w-[30%] min-w-[110px] truncate text-sm",
-                              conversation.unread ? "font-semibold text-foreground" : "text-foreground",
-                            )}
-                          >
-                            {conversation.emailFrom || conversation.name}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-sm">
-                            <span className={conversation.unread ? "font-semibold text-foreground" : "text-foreground"}>
-                              {conversation.emailSubject || "(no subject)"}
-                            </span>
-                            <span className="text-muted-foreground"> — {conversation.lastMessage}</span>
-                          </span>
-                          <span className="shrink-0 text-[11px] text-muted-foreground">
-                            {formatConversationTime(conversation.time)}
-                          </span>
-                        </button>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={conversation.id}
-                      data-selected={selectedConversation?.id === conversation.id}
-                      className={cn(
-                        "inbox-conversation-row flex w-full items-start gap-3 border-b border-border/60 px-2 py-3 text-left transition-colors",
-                        selectedConversation?.id === conversation.id
-                          ? "rounded-md bg-secondary"
-                          : "hover:bg-secondary/60",
-                      )}
-                    >
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            type="button"
-                            className="relative shrink-0 rounded-full outline-none ring-offset-background transition-transform hover:scale-[1.02] focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                            aria-label={`View quick contact info for ${conversation.name}`}
-                          >
-                            <Avatar className="inbox-avatar h-10 w-10" data-tone={conversationAvatarTone(conversation.name)}>
-                              <AvatarFallback className="inbox-avatar text-sm" data-tone={conversationAvatarTone(conversation.name)}>{conversation.avatar}</AvatarFallback>
-                            </Avatar>
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent
-                          align="start"
-                          side="right"
-                          className="w-72 rounded-xl border border-border bg-card p-0"
-                        >
-                          <div className="border-b border-border px-4 py-3">
-                            <div className="flex items-start gap-3">
-                              <Avatar className="h-11 w-11 bg-secondary">
-                                <AvatarFallback className="bg-secondary text-sm text-foreground">
-                                  {conversation.avatar}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-semibold text-foreground">
-                                  {conversation.name}
-                                </p>
-                                <p className="truncate text-xs text-muted-foreground">
-                                  {conversation.handle}
-                                </p>
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {conversation.unread ? (
-                                    <Badge className="border-0 bg-primary/10 text-[10px] text-primary">
-                                      Unread
-                                    </Badge>
-                                  ) : null}
-                                  {conversation.starred ? (
-                                    <Badge className="border-0 bg-status-attention-soft text-[10px] text-status-attention">
-                                      Starred
-                                    </Badge>
-                                  ) : null}
-                                  <Badge className="border-0 bg-secondary text-[10px] text-muted-foreground">
-                                    {channelInfo.name}
-                                  </Badge>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="space-y-3 px-4 py-3">
-                            <div>
-                              <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-                                {conversation.channel === "whatsapp" ? "Phone" : "Customer ID"}
-                              </p>
-                              <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2">
-                                <Phone className="h-4 w-4 text-muted-foreground" />
-                                <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-                                  {conversation.handle}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => void copyConversationPhone(conversation.id, conversation.handle)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                                >
-                                  {copiedConversationId === conversation.id ? (
-                                    <>
-                                      <Check className="h-3.5 w-3.5 text-primary" />
-                                      Copied
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="h-3.5 w-3.5" />
-                                      Copy
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-
-                            <div>
-                              <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-                                Connected account
-                              </p>
-                              <p className="truncate text-sm text-foreground">
-                                {conversation.connectionLabel}
-                              </p>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                              <span>Last activity</span>
-                              <span className="shrink-0">{formatConversationTime(conversation.time)}</span>
-                            </div>
-                          </div>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-
-                      <button
-                        type="button"
-                        onClick={() => openConversation(conversation.id)}
-                        className="flex min-w-0 flex-1 items-start gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="mb-0.5 flex min-w-0 items-start gap-2">
-                            <span
-                              title={conversation.name}
-                              className={cn(
-                                "inbox-conversation-name min-w-0 flex-1 truncate text-sm",
-                                conversation.unread ? "font-semibold text-foreground" : "text-foreground",
-                              )}
-                            >
-                              {conversation.name}
-                            </span>
-                            <span className="inbox-conversation-time shrink-0 pt-0.5 text-xs text-muted-foreground">
-                              {formatConversationTime(conversation.time)}
-                            </span>
-                          </div>
-                          {activeCallsByConversationId[conversation.id] ? (
-                            <div className="mb-1">
-                              <Badge className="border-0 bg-status-info-soft text-[10px] text-status-info">
-                                {activeCallsByConversationId[conversation.id].status === "RINGING"
-                                  ? "Incoming call"
-                                  : activeCallsByConversationId[conversation.id].status === "ACTIVE"
-                                    ? "On call"
-                                    : formatCallStatus(activeCallsByConversationId[conversation.id].status)}
-                              </Badge>
-                            </div>
-                          ) : null}
-                          <div className="flex items-center gap-2">
-                            <p className="inbox-conversation-preview min-w-0 flex-1 truncate text-muted-foreground"><EmojiText value={conversation.lastMessage} /></p>
-                            <ConversationChannelIcon className={cn("h-3.5 w-3.5 shrink-0", channelInfo.color)} />
-                            {conversation.unread ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /> : null}
-                          </div>
-                        </div>
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </ScrollArea>
-            </div>
-          </div>
-        </div>
-
-        <div
-          className={cn(
-            "inbox-reading-pane min-h-0 flex flex-1 flex-col bg-background",
-            emailConversationOpen
-              ? "flex w-full"
-              : mobileConversationOpen
-                ? "flex"
-                : "hidden md:flex",
-          )}
-        >
-          <div
-            className={cn(
-              "inbox-conversation-header flex h-16 items-center justify-between gap-2 border-b border-border bg-card px-3 sm:px-6",
-              !selectedConversation && "hidden",
-            )}
-          >
-            {selectedConversation ? (
-              <>
-                <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className={cn(
-                      "h-9 w-9 shrink-0 text-muted-foreground",
-                      selectedConversation.channel === "email" ? "inline-flex" : "md:hidden",
-                    )}
-                    aria-label="Back to conversations"
-                    onClick={() => {
-                      if (selectedConversation.channel === "email") {
-                        setSelectedConversationId(null);
-                      }
-                      setMobileConversationOpen(false);
-                    }}
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                  </Button>
-                  <div className="relative shrink-0">
-                    <Avatar className="inbox-avatar h-10 w-10" data-tone={conversationAvatarTone(selectedConversation.name)}>
-                      <AvatarFallback className="inbox-avatar" data-tone={conversationAvatarTone(selectedConversation.name)}>{selectedConversation.avatar}</AvatarFallback>
-                    </Avatar>
-                    <div
-                      className={cn(
-                        "absolute -bottom-0.5 -right-0.5 rounded-full p-0.5",
-                        currentChannel.bgColor,
-                      )}
-                    >
-                      <ChannelIcon className={cn("h-3 w-3", currentChannel.color)} />
-                    </div>
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h2 className="truncate text-sm font-semibold text-foreground">
-                        {selectedConversation.channel === "email"
-                          ? selectedConversation.emailSubject || "(no subject)"
-                          : selectedConversation.name}
-                      </h2>
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          "hidden border-0 px-1.5 py-0 text-[10px] sm:inline-flex",
-                          currentChannel.bgColor,
-                          currentChannel.color,
-                        )}
-                      >
-                        {currentChannel.name}
-                      </Badge>
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">
-                      <span>
-                        {selectedConversation.channel === "email"
-                          ? selectedConversation.emailFrom || selectedConversation.handle
-                          : selectedConversation.handle}
-                      </span>
-                      {selectedConversation.channel === "email" ? (
-                        <span className="ml-2">{selectedConversation.connectionLabel}</span>
-                      ) : null}
-                      {selectedConversation.status === "online" ? (
-                        <span className="ml-1 hidden items-center gap-1 text-status-success sm:inline-flex">
-                          <span className="v-live-dot h-1.5 w-1.5" />
-                          Online
-                        </span>
-                      ) : null}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground min-[1280px]:hidden" aria-label="Contact details" onClick={() => setShowContactDetails(true)}>
-                    <Users className="h-4 w-4" />
-                  </Button>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-9 w-9 text-muted-foreground"
-                        aria-label={selectedConversation.starred ? "Unstar conversation" : "Star conversation"}
-                        onClick={() => void toggleConversationStar()}
-                      >
-                        <Star
-                          className={cn(
-                            "h-4 w-4",
-                            selectedConversation.starred && "fill-primary text-primary",
-                          )}
-                        />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Star Conversation</TooltipContent>
-                  </Tooltip>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground">
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-48">
-                      <DropdownMenuItem onSelect={() => setShowContactDetails(true)}>
-                        <Users className="mr-2 h-4 w-4" />
-                        Contact details
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onClick={() => void deleteSelectedConversation()}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Delete Conversation
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </>
-            ) : null}
-          </div>
-
-          {latestIncomingCall && !selectedConversationCall ? (
-            <div className="border-b border-border bg-card/90 px-3 py-3 sm:px-6">
-              <div className="mx-auto flex max-w-3xl flex-col gap-3 rounded-2xl border border-status-info/20 bg-status-info-soft/40 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">Incoming WhatsApp call</p>
-                  <p className="mt-1 truncate text-sm text-muted-foreground">
-                    {latestIncomingCall.conversationCustomerName || latestIncomingCall.fromPhone}
-                    {latestIncomingCall.connectionLabel ? ` via ${latestIncomingCall.connectionLabel}` : ""}
-                  </p>
-                </div>
-                <div className="grid gap-2 sm:flex sm:flex-wrap">
-                  <Button
-                    variant="outline"
-                    className="w-full sm:w-auto"
-                    disabled={callActionLoading !== null}
-                    onClick={() => void applyCallAction(latestIncomingCall.id, "reject")}
-                  >
-                    Decline
-                  </Button>
-                  <Button
-                    className="w-full sm:w-auto"
-                    disabled={callActionLoading !== null}
-                    onClick={() => {
-                      if (latestIncomingCall.conversationId) {
-                        setSelectedConversationId(latestIncomingCall.conversationId);
-                        setMobileConversationOpen(true);
-                      }
-                      void applyCallAction(latestIncomingCall.id, "accept");
-                    }}
-                  >
-                    Answer
-                  </Button>
-                </div>
-              </div>
-            </div>
-          ) : null}
-
-          <ScrollArea className={cn("min-h-0 flex-1", !selectedConversation && "inbox-empty-scroll")}>
-            <div className={cn("inbox-reading-content p-3 sm:p-6", !selectedConversation && "h-full")}>
-            {selectedConversation ? (
-            <div className="mx-auto max-w-3xl space-y-4">
-              {selectedConversationCall ? (
-                <div className="rounded-2xl border border-status-info/20 bg-status-info-soft/40 p-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-status-info-soft text-status-info">
-                          <Phone className="h-4 w-4" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {selectedConversationCall.status === "RINGING"
-                              ? "Incoming WhatsApp call"
-                              : selectedConversationCall.status === "ACTIVE"
-                                ? "WhatsApp call in progress"
-                                : `Call ${formatCallStatus(selectedConversationCall.status)}`}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {selectedConversationCall.connectionLabel || selectedConversationCall.toPhone}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="grid gap-2 sm:flex sm:flex-wrap">
-                      {selectedConversationCall.status === "RINGING" ? (
-                        <>
-                          <Button
-                            variant="outline"
-                            className="w-full sm:w-auto"
-                            disabled={callActionLoading !== null}
-                            onClick={() => void applyCallAction(selectedConversationCall.id, "reject")}
-                          >
-                            Decline
-                          </Button>
-                          <Button
-                            className="w-full sm:w-auto"
-                            disabled={callActionLoading !== null}
-                            onClick={() => void applyCallAction(selectedConversationCall.id, "accept")}
-                          >
-                            Answer
-                          </Button>
-                        </>
-                      ) : null}
-                      {selectedConversationCall.status === "ACTIVE" ? (
-                        <Button
-                          variant="destructive"
-                          className="w-full sm:w-auto"
-                          disabled={callActionLoading !== null}
-                          onClick={() => void applyCallAction(selectedConversationCall.id, "end")}
-                        >
-                          End call
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-                  {latestSelectedCallSignal ? (
-                    <div className="mt-3 rounded-xl border border-border/60 bg-background/40 px-3 py-2 text-xs text-muted-foreground">
-                      Latest signal:{" "}
-                      <span className="font-medium text-foreground">
-                        {latestSelectedCallSignal.payload?.kind || latestSelectedCallSignal.eventType}
-                      </span>
-                      {latestSelectedCallSignal.payload?.source
-                        ? ` from ${latestSelectedCallSignal.payload.source}`
-                        : ""}
-                    </div>
-                  ) : null}
-                  {selectedCallMediaSession?.provider ? (
-                    <div className="mt-2 rounded-xl border border-border/60 bg-background/40 px-3 py-2 text-xs text-muted-foreground">
-                      Media provider:{" "}
-                      <span className="font-medium text-foreground">{selectedCallMediaSession.provider}</span>
-                      {selectedCallMediaStateLabel(callMediaState, callMediaLoading === selectedConversationCall.id)
-                        ? ` • ${selectedCallMediaStateLabel(callMediaState, callMediaLoading === selectedConversationCall.id)}`
-                        : ""}
-                    </div>
-                  ) : null}
-                  {callMediaError ? (
-                    <div className="mt-2 rounded-lg border border-destructive/30 bg-status-danger-soft px-3 py-2 text-xs text-destructive">
-                      {callMediaError}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {callError ? (
-                <div className="rounded-lg border border-destructive/30 bg-status-danger-soft px-3 py-2 text-xs text-destructive">
-                  {callError}
-                </div>
-              ) : null}
-
-              {conversationCallHistory.length > 0 ? (
-                <details className="rounded-lg border border-border bg-card [&_summary::-webkit-details-marker]:hidden">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Recent calls</p>
-                      <p className="text-xs text-muted-foreground">WhatsApp call activity for this conversation</p>
-                    </div>
-                    <Badge variant="outline" className="text-[10px]">
-                      {conversationCallHistory.length} recent
-                    </Badge>
-                  </summary>
-                  <div className="space-y-2 border-t border-border px-4 py-3">
-                    {conversationCallHistory.map((call) => {
-                      const duration = formatCallDuration(call.answeredAt, call.endedAt);
-                      return (
-                        <div
-                          key={call.id}
-                          className="flex flex-col gap-1 rounded-xl border border-border/60 bg-secondary/20 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <Badge variant="outline" className="text-[10px] uppercase tracking-wide">
-                                {call.direction}
-                              </Badge>
-                              <span className="text-sm font-medium capitalize text-foreground">
-                                {formatCallStatus(call.status)}
-                              </span>
-                            </div>
-                            <p className="mt-1 truncate text-xs text-muted-foreground">
-                              {formatCallTimestamp(call.endedAt || call.answeredAt || call.startedAt)}
-                            </p>
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            {duration ? `Duration ${duration}` : call.fromPhone || call.toPhone}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </details>
-              ) : null}
-
-              <div className="flex items-center gap-4 py-2">
-                <div className="h-px flex-1 bg-border" />
-                <span className="text-xs text-muted-foreground">Today</span>
-                <div className="h-px flex-1 bg-border" />
-              </div>
-
-              {messagesLoading && renderedMessages.length === 0 ? (
-                <InboxMessagesSkeleton />
-              ) : renderedMessages.length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">No messages yet.</div>
-              ) : (
-                renderedMessages.map((message) => {
-                  const stickerOnly = isStickerOnlyMessage(message);
-
-                  return (
-                  <motion.div
-                  key={message.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className={cn(
-                    "flex items-start gap-2.5",
-                    selectedConversation?.channel === "email"
-                      ? "justify-start"
-                      : message.sender === "customer"
-                        ? "justify-start"
-                        : "justify-end",
-                  )}
-                >
-                  {message.sender === "customer" && selectedConversation.channel !== "email" ? <Avatar className="inbox-avatar mt-0.5 h-8 w-8 shrink-0" data-tone={conversationAvatarTone(selectedConversation.name)}><AvatarFallback className="inbox-avatar text-xs" data-tone={conversationAvatarTone(selectedConversation.name)}>{selectedConversation.avatar}</AvatarFallback></Avatar> : null}
-                  <div className={cn("inbox-message-stack min-w-0", selectedConversation.channel === "email" && "inbox-message-email w-full")}>
-                  <div
-                    className={cn(
-                      "group relative text-foreground",
-                      selectedConversation?.channel === "email"
-                        ? "w-full rounded-xl border border-border bg-card p-4"
-                        : stickerOnly
-                        ? "p-0"
-                        : cn(
-                            "inbox-message-bubble rounded-lg px-3.5 py-2.5",
-                            message.sender === "customer"
-                              ? "inbox-message-incoming border border-border bg-card"
-                              : "inbox-message-outgoing bg-primary/10",
-                          ),
-                    )}
-                  >
-                    {selectedConversation?.channel === "email" ? (
-                      <div className="mb-3 flex items-start gap-3 border-b border-border/70 pb-3">
-                        <Avatar className="h-8 w-8 shrink-0 bg-secondary">
-                          <AvatarFallback className="bg-secondary text-xs text-foreground">
-                            {message.sender === "customer"
-                              ? selectedConversation.avatar
-                              : "ME"}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-foreground">
-                            {message.sender === "customer"
-                              ? selectedConversation.emailFrom || selectedConversation.name
-                              : "You"}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {message.sender === "customer"
-                              ? "to " + selectedConversation.connectionLabel
-                              : "from " + selectedConversation.connectionLabel}
-                            <span className="mx-1.5">·</span>
-                            {message.time}
-                          </p>
-                        </div>
-                      </div>
-                    ) : null}
-                    <div className="inbox-message-actions absolute -top-2 right-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                      <div className="flex items-center gap-0.5 rounded-md border border-border bg-card p-0.5 shadow-lg">
-                        <Button
-                          ref={(node) => {
-                            reactionTriggerRefs.current[message.id] = node;
-                          }}
-                          variant="ghost"
-                          size="icon"
-                          className="h-6 w-6"
-                          aria-label="React to message"
-                          disabled={!message.canReact || !selectedConversationCapabilities.reaction}
-                          onClick={() => toggleReactionPicker(message.id)}
-                        >
-                          <Smile className="h-3 w-3" />
-                        </Button>
-                        <DropdownMenu
-                          open={openActionsMessageId === message.id}
-                          onOpenChange={(open) => setOpenActionsMessageId(open ? message.id : null)}
-                        >
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label="Message actions">
-                              <MoreHorizontal className="h-3 w-3" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-40">
-                            <DropdownMenuItem
-                              disabled={!message.canReply || !selectedConversationCapabilities.reply}
-                              onClick={() =>
-                                setReplyDraft({
-                                  messageId: message.id,
-                                  text: getMessageDisplayText(message).slice(0, 120),
-                                })
-                              }
-                            >
-                              Reply
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              disabled={!message.canReact || !selectedConversationCapabilities.reaction}
-                              onClick={() => toggleReactionPicker(message.id)}
-                            >
-                              React
-                            </DropdownMenuItem>
-                            {selectedConversationCapabilities.providerDelete ? (
-                              <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem onClick={() => void deleteMessage(message.id)}>
-                                  Delete
-                                </DropdownMenuItem>
-                              </>
-                            ) : null}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </div>
-                    <DashboardMessageContent
-                      message={message}
-                      replyTargetMessage={
-                        message.reference?.messageId
-                          ? selectedMessages.find(
-                              (candidate) => candidate.id === message.reference?.messageId,
-                            ) || null
-                          : null
-                      }
-                      contactLabel={selectedConversation?.handle || selectedConversation?.name || "Contact"}
-                      channel={selectedConversation?.channel || "whatsapp"}
-                      onOpenMedia={(url, kind, caption) => setLightbox({ url, kind, caption })}
-                    />
-                  </div>
-                    <div className={cn("inbox-message-meta space-y-1", message.sender === "customer" ? "inbox-message-meta-incoming" : "inbox-message-meta-outgoing", stickerOnly ? "mt-0.5" : "mt-1.5")}>
-                      {message.status === "failed" && message.errorMessage ? (
-                        <div className="flex max-w-[240px] flex-col items-end gap-1">
-                          <p className="text-right text-[10px] leading-snug text-destructive">
-                            {message.errorMessage}
-                          </p>
-                          {message.sender !== "customer" &&
-                          message.contentType === "TEXT" &&
-                          selectedConversation?.channel !== "whatsapp" ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 gap-1 px-2 text-[10px] text-destructive hover:text-destructive"
-                              disabled={retryingMessageId !== null}
-                              onClick={() => void retryMessage(message)}
-                            >
-                              <RotateCcw
-                                className={cn(
-                                  "h-3 w-3",
-                                  retryingMessageId === message.id && "animate-spin",
-                                )}
-                              />
-                              {retryingMessageId === message.id ? "Retrying" : "Retry"}
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      <div className={cn("inbox-message-receipt flex items-center gap-1.5", message.sender === "customer" ? "justify-start" : "justify-end")}>
-                        {reactionDisplayByMessageId[message.id] ? (
-                          <button
-                            type="button"
-                            className={cn(
-                              "mr-auto inline-flex items-center gap-1 rounded-full border border-border/60 bg-card/70 px-2 py-0.5 text-xs",
-                              (
-                                selfReactionOverridesByMessageId[message.id] ??
-                                persistedSelfReactionsByMessageId[message.id]
-                              )?.trim() && message.canReact && selectedConversationCapabilities.reaction
-                                ? "cursor-pointer hover:bg-card"
-                                : "cursor-default",
-                            )}
-                            onClick={() => {
-                              if (
-                                !(
-                                  (
-                                    selfReactionOverridesByMessageId[message.id] ??
-                                    persistedSelfReactionsByMessageId[message.id]
-                                    )?.trim() && message.canReact && selectedConversationCapabilities.reaction
-                                )
-                              ) {
-                                return;
-                              }
-                              void sendReaction(message.id, "", true);
-                            }}
-                          >
-                            <EmojiText value={reactionDisplayByMessageId[message.id].emojis.join(" ")} />
-                            {reactionDisplayByMessageId[message.id].total > 1 ? (
-                              <span className="text-[11px] text-muted-foreground">
-                                {reactionDisplayByMessageId[message.id].total}
-                              </span>
-                            ) : null}
-                          </button>
-                        ) : null}
-                        <span className="text-[10px] text-muted-foreground">
-                          {message.time}
-                        </span>
-                        {message.sender !== "customer" ? renderOutgoingMessageState(message.status) : null}
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-                  );
-                })
-              )}
-              <div ref={messagesEndRef} />
-            </div>
-            ) : (
-              <div className="inbox-empty-state flex min-h-full items-center justify-center px-6 py-16 text-center">
-                <div className="max-w-xs">
-                  <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-border bg-secondary/60">
-                    <MessageCircle className="h-6 w-6 text-muted-foreground" />
-                  </div>
-                  <p className="text-base font-medium text-foreground">Select a conversation</p>
-                  <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
-                    View messages and reply.
-                  </p>
-                </div>
-              </div>
-            )}
-            </div>
-          </ScrollArea>
-          {reactionPicker ? (
-            <div
-              ref={reactionPickerRef}
-              className="fixed z-[var(--z-popover)] overflow-hidden rounded-xl border border-border/70 shadow-[var(--shadow-floating)]"
-              style={{ top: reactionPicker.top, left: reactionPicker.left }}
-            >
-              <Picker
-                data={emojiData}
-                previewPosition="none"
-                theme={emojiTheme}
-                perLine={9}
-                maxFrequentRows={1}
-                onEmojiSelect={(payload: { native?: string }) => {
-                  void sendReaction(reactionPicker.messageId, payload.native || "");
-                }}
-              />
-            </div>
-          ) : null}
-          {lightbox ? (
-            <MediaLightbox
-              url={lightbox.url}
-              kind={lightbox.kind}
-              caption={lightbox.caption}
-              onClose={() => setLightbox(null)}
-            />
-          ) : null}
-
-          {selectedConversation ? (
-          <div className="inbox-composer-footer bg-background p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:p-4">
-            <div className="inbox-composer mx-auto max-w-3xl">
-              {composerError ? (
-                <div className="mb-3 rounded-lg border border-destructive/30 bg-status-danger-soft px-3 py-2 text-xs text-destructive">
-                  {composerError}
-                </div>
-              ) : null}
-              {callsLoading ? (
-                <div className="mb-3 rounded-lg border border-border bg-secondary/30 px-3 py-2 text-xs text-muted-foreground">
-                  Loading call sessions...
-                </div>
-              ) : null}
-              {replyDraft ? (
-                <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-                  <span className="truncate">Replying to: {replyDraft.text}</span>
-                  <button type="button" onClick={() => setReplyDraft(null)} className="text-foreground">
-                    Cancel
-                  </button>
-                </div>
-              ) : null}
-              {selectedFile ? (
-                <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-                  <span className="truncate">Attached: {selectedFile.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedFile(null);
-                      if (fileInputRef.current) fileInputRef.current.value = "";
-                    }}
-                    className="text-foreground"
-                  >
-                    Remove
-                  </button>
-                </div>
-              ) : null}
-              <div className="inbox-composer-tools flex items-center justify-between gap-2">
-                <span className="text-xs font-medium">Reply</span>
-                <span className="text-[11px] text-muted-foreground">{channels.find(channel => channel.id === selectedConversation.channel)?.name}</span>
-              </div>
-              <div className="inbox-composer-row flex items-end gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="hidden"
-                  onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-9 w-9 shrink-0 text-muted-foreground hover:text-foreground"
-                  aria-label="Attach a file"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={!Object.values(selectedConversationCapabilities.attachments).some(Boolean)}
-                  title={
-                    Object.values(selectedConversationCapabilities.attachments).some(Boolean)
-                      ? "Attach a file"
-                      : "Attachments are not available for this channel yet"
-                  }
-                >
-                  <Paperclip className="h-4 w-4" />
-                </Button>
-                <Textarea
-                  ref={composerInputRef}
-                  placeholder={selectedConversation ? `Message ${selectedConversation.name}...` : "Type a message"}
-                  value={messageInput}
-                  onChange={(event) => setMessageInput(event.target.value)}
-                  rows={1}
-                  aria-label="Reply message"
-                  className="inbox-composer-input min-h-14 max-h-40 flex-1 resize-none border-0 bg-transparent px-3 py-2 text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground"
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-9 w-9 shrink-0 text-muted-foreground hover:text-foreground"
-                  aria-label="Choose emoji"
-                  aria-expanded={showEmojiPicker}
-                  aria-controls={showEmojiPicker ? "inbox-composer-emoji-picker" : undefined}
-                  onClick={() => setShowEmojiPicker((current) => !current)}
-                >
-                  <Smile className="h-4 w-4" />
-                </Button>
-                {showEmojiPicker ? (
-                  <div
-                    ref={emojiPickerRef}
-                    id="inbox-composer-emoji-picker"
-                    className="absolute bottom-[calc(100%+10px)] right-14 z-[var(--z-popover)] overflow-hidden rounded-xl border border-border/70 shadow-[var(--shadow-floating)]"
-                  >
-                    <Picker
-                      data={emojiData}
-                      previewPosition="none"
-                      theme={emojiTheme}
-                      perLine={9}
-                      maxFrequentRows={1}
-                      onEmojiSelect={(payload: { native?: string }) => {
-                        insertEmojiAtCursor(payload.native || "");
-                      }}
-                    />
-                  </div>
-                ) : null}
-                <Button
-                  size="sm"
-                  className="inbox-composer-send h-9 shrink-0 gap-2 bg-primary px-3 text-primary-foreground hover:bg-primary/90"
-                  aria-label="Send message"
-                  onClick={() => void sendMessage()}
-                  disabled={composerLoading || (!messageInput.trim() && !selectedFile)}
-                >
-                  <Send className="h-4 w-4 sm:hidden" /><span className="hidden sm:inline">Send</span>
-                </Button>
-              </div>
-            </div>
-          </div>
-          ) : null}
-        </div>
-        {selectedConversation ? <aside aria-label="Contact details" className="inbox-contact-panel hidden shrink-0 border-l border-border bg-background min-[1280px]:block">
-          <InboxContactDetails conversation={selectedConversation} messages={renderedMessages} />
-        </aside> : null}
-        <Sheet open={showContactDetails && Boolean(selectedConversation)} onOpenChange={setShowContactDetails}>
-          <SheetContent className="w-[min(340px,100vw)] overflow-y-auto p-0">
-            <SheetHeader className="border-b border-border p-5"><SheetTitle>Contact details</SheetTitle></SheetHeader>
-            {selectedConversation ? <InboxContactDetails conversation={selectedConversation} messages={renderedMessages} /> : null}
-          </SheetContent>
-        </Sheet>
-        </div>
-        <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
-      </div>
+      </>
     </TooltipProvider>
   );
 }

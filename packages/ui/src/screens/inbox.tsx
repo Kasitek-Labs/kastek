@@ -94,6 +94,10 @@ export type MessageAttachment = {
   fileName: string;
   sizeLabel: string;
   tone?: string;
+  /** Real media URL when the host provides one (prod adapters); Lab uses tone placeholders. */
+  url?: string;
+  /** Original File when picked in this session (prod upload adapters). */
+  file?: File;
 };
 
 export type MessageReaction = {
@@ -145,7 +149,21 @@ export type InboxScreenProps = {
   onNavigateItem?: (href: string) => void;
   simulateReply?: boolean;
   cannedReplies?: Partial<Record<ConversationChannel, string[]>>;
-  slots?: InboxSlots;
+  slots?: InboxSlots & {
+    /** Replaces the default Comments/Manage-channels header buttons. */
+    headerActions?: React.ReactNode;
+    /** Replaces the internal emoji grid in the composer. */
+    emojiPicker?: (insert: (emoji: string) => void) => React.ReactNode;
+    /** Replaces the internal reaction grid for a message. */
+    reactionPicker?: (insert: (emoji: string) => void) => React.ReactNode;
+    /** Extra composer toolbar actions (e.g. template send). */
+    composerActions?: React.ReactNode;
+    /** Rendered above the thread messages (e.g. active call banner). */
+    threadTop?: React.ReactNode;
+  };
+  hideCallsTab?: boolean;
+  hideStatusToggle?: boolean;
+  hideMarkUnread?: boolean;
 };
 
 // ---- Date formatting (from Lab format helpers; today injectable) ----
@@ -196,6 +214,7 @@ const weekdayDateTimeFormatter = new Intl.DateTimeFormat("en-ZA", {
 
 
 export function formatDayLabel(value: string) {
+  if (!Number.isFinite(new Date(value).getTime())) return value;
   const day = value.slice(0, 10);
   if (day === DEMO_TODAY) return "Today";
   if (day === DEMO_YESTERDAY) return "Yesterday";
@@ -203,11 +222,13 @@ export function formatDayLabel(value: string) {
 }
 
 export function formatTime(value: string) {
-  return timeFormatter.format(new Date(value));
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? timeFormatter.format(date) : value;
 }
 
 export function formatConversationTime(value: string) {
   const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
   const day = value.slice(0, 10);
   if (day === DEMO_TODAY) return formatTime(value);
   if (day === DEMO_YESTERDAY) return "Yesterday";
@@ -375,8 +396,7 @@ function makeId(prefix: string) {
 function sortConversations(conversations: Conversation[]) {
   return [...conversations].sort(
     (left, right) =>
-      new Date(right.lastMessageAt).getTime() -
-      new Date(left.lastMessageAt).getTime(),
+      (Date.parse(right.lastMessageAt) || 0) - (Date.parse(left.lastMessageAt) || 0),
   );
 }
 
@@ -467,7 +487,11 @@ function MessageAttachmentView({
         style={{ background: attachment.tone ?? imageTones[0] }}
         onClick={() => onOpen(attachment)}
       >
-        <FileImageIcon className="size-5" />
+        {attachment.url ? (
+          <img src={attachment.url} alt={attachment.fileName} className="lab-message-image-img" />
+        ) : (
+          <FileImageIcon className="size-5" />
+        )}
         <span className="lab-message-image-label">
           <span className="truncate">{attachment.fileName}</span>
           <span>{attachment.sizeLabel}</span>
@@ -513,6 +537,9 @@ export function InboxScreen({
   simulateReply = true,
   cannedReplies: cannedOverride,
   slots,
+  hideCallsTab = false,
+  hideStatusToggle = false,
+  hideMarkUnread = false,
 }: InboxScreenProps) {
   const { confirm } = useConfirmationDialog();
 
@@ -842,6 +869,7 @@ export function InboxScreen({
       kind,
       fileName: file.name,
       sizeLabel: formatFileSize(file.size),
+      file,
       tone:
         kind === "image"
           ? imageTones[Math.floor(Math.random() * imageTones.length)]
@@ -1075,6 +1103,10 @@ export function InboxScreen({
         }
         actions={
           <div className="lab-inbox-header-actions">
+            {slots?.headerActions ?? (
+              <>
+            {slots?.headerActions ?? (
+              <>
             <Button
               variant="outline"
               size="sm"
@@ -1095,6 +1127,10 @@ export function InboxScreen({
               <FilterIcon className="size-4" />
               <span className="hidden sm:inline">Manage channels</span>
             </Button>
+              </>
+            )}
+              </>
+            )}
           </div>
         }
         toolbar={
@@ -1103,7 +1139,7 @@ export function InboxScreen({
             role="tablist"
             aria-label="Inbox channels"
             onKeyDown={(event) => {
-              if (!["ArrowLeftIcon", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
               event.preventDefault();
               const enabled = Array.from(
                 event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"),
@@ -1150,6 +1186,7 @@ export function InboxScreen({
                 </button>
               );
             })}
+            {!hideCallsTab ? (
             <button
               type="button"
               role="tab"
@@ -1162,6 +1199,7 @@ export function InboxScreen({
               <span>Calls</span>
               <span className="lab-inbox-tab-count">{callsCount}</span>
             </button>
+            ) : null}
           </div>
         }
       >
@@ -1248,7 +1286,7 @@ export function InboxScreen({
             <div className="lab-inbox-list-main">
               <div className="lab-inbox-list-head">
                 <div className="lab-inbox-list-title-row">
-                  <p>{channel === "email" ? "MailIcon" : "Conversations"}</p>
+                  <p>{channel === "email" ? "Mail" : "Conversations"}</p>
                   <span>{filteredConversations.length}</span>
                 </div>
 
@@ -1307,10 +1345,10 @@ export function InboxScreen({
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder={
                       channel === "email"
-                        ? "SearchIcon mail…"
-                        : "SearchIcon conversations…"
+                        ? "Search mail…"
+                        : "Search conversations…"
                     }
-                    aria-label="SearchIcon conversations"
+                    aria-label="Search conversations"
                   />
                 </div>
 
@@ -1363,7 +1401,7 @@ export function InboxScreen({
                           aria-label={
                             conversation.starred
                               ? "Unstar conversation"
-                              : "StarIcon conversation"
+                              : "Star conversation"
                           }
                           onClick={() => toggleStar(conversation)}
                         >
@@ -1477,7 +1515,7 @@ export function InboxScreen({
                               <div>
                                 <p className="lab-contact-label">
                                   {conversation.channel === "whatsapp"
-                                    ? "PhoneIcon"
+                                    ? "Phone"
                                     : "Customer ID"}
                                 </p>
                                 <div className="flex items-center gap-2 rounded-md border bg-secondary/20 px-3 py-2">
@@ -1667,7 +1705,7 @@ export function InboxScreen({
                       aria-label={
                         selectedConversation.starred
                           ? "Unstar conversation"
-                          : "StarIcon conversation"
+                          : "Star conversation"
                       }
                       onClick={() => toggleStar(selectedConversation)}
                     >
@@ -1679,6 +1717,7 @@ export function InboxScreen({
                         )}
                       />
                     </Button>
+                    {!hideMarkUnread ? (
                     <Button
                       variant="ghost"
                       size="icon"
@@ -1688,6 +1727,7 @@ export function InboxScreen({
                     >
                       <MailOpenIcon className="size-4" />
                     </Button>
+                    ) : null}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -1715,15 +1755,18 @@ export function InboxScreen({
                           }}
                         >
                           <CopyIcon className="mr-2 size-4" />
-                          CopyIcon handle
+                          Copy handle
                         </DropdownMenuItem>
-                        <DropdownMenuItem
+                        {!hideMarkUnread ? (
+                          <DropdownMenuItem
                           onSelect={() => markUnread(selectedConversation)}
                         >
                           <MailIcon className="mr-2 size-4" />
                           Mark unread
                         </DropdownMenuItem>
+                          ) : null}
                         <DropdownMenuSeparator />
+                        {!hideStatusToggle ? (
                         <DropdownMenuItem
                           onSelect={() => toggleStatus(selectedConversation)}
                         >
@@ -1739,6 +1782,7 @@ export function InboxScreen({
                             </>
                           )}
                         </DropdownMenuItem>
+                        ) : null}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                           className="text-destructive focus:text-destructive"
@@ -1754,6 +1798,7 @@ export function InboxScreen({
                   </div>
                 </header>
 
+                {slots?.threadTop}
                 <div className="lab-thread-body" ref={threadRef}>
                   {activeMessages.map((message, index) => {
                     const previous = activeMessages[index - 1];
@@ -1876,7 +1921,7 @@ export function InboxScreen({
                               <div className="lab-message-actions">
                                 <button
                                   type="button"
-                                  aria-label="ReplyIcon to message"
+                                  aria-label="Reply to message"
                                   onClick={() => startReply(message)}
                                 >
                                   <ReplyIcon className="size-3" />
@@ -1928,6 +1973,7 @@ export function InboxScreen({
                               </div>
 
                               {reactionFor === message.id ? (
+                                slots?.reactionPicker ? slots.reactionPicker((emoji) => toggleReaction(message, emoji)) : (
                                 <div className="lab-reaction-picker">
                                   {emojis.slice(0, 6).map((emoji) => (
                                     <button
@@ -1942,6 +1988,7 @@ export function InboxScreen({
                                     </button>
                                   ))}
                                 </div>
+                                )
                               ) : null}
                             </div>
 
@@ -2044,7 +2091,7 @@ export function InboxScreen({
                     ) : null}
 
                     <div className="lab-composer-toolbar">
-                      <span className="lab-composer-mode">ReplyIcon</span>
+                      <span className="lab-composer-mode">Reply</span>
                       <div className="lab-composer-toolbar-actions">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -2132,10 +2179,11 @@ export function InboxScreen({
                           }
                         }}
                         placeholder={`Message ${selectedConversation.customerName.split(" ")[0]}…`}
-                        aria-label="ReplyIcon message"
+                        aria-label="Reply message"
                         rows={1}
                         className="lab-composer-input"
                       />
+                      {slots?.composerActions}
                       <Button
                         type="button"
                         variant="ghost"
@@ -2159,6 +2207,7 @@ export function InboxScreen({
                     </form>
 
                     {emojiOpen ? (
+                      slots?.emojiPicker ? slots.emojiPicker(insertEmoji) : (
                       <div className="lab-emoji-popover">
                         {emojis.map((emoji) => (
                           <button
@@ -2171,6 +2220,7 @@ export function InboxScreen({
                           </button>
                         ))}
                       </div>
+                      )
                     ) : null}
                   </div>
                 </footer>
@@ -2186,9 +2236,9 @@ export function InboxScreen({
             )}
           </div>
 
-          {selectedConversation ? (
+          {selectedConversation && slots?.contactDetails ? (
             <aside className="lab-section lab-inbox-contact-panel" aria-label="Contact details">
-              {slots?.contactDetails?.({ conversation: selectedConversation, messages: activeMessages, onCopy: () => copyHandle(selectedConversation), onToggleStar: () => toggleStar(selectedConversation) })}
+              {slots.contactDetails({ conversation: selectedConversation, messages: activeMessages, onCopy: () => copyHandle(selectedConversation), onToggleStar: () => toggleStar(selectedConversation) })}
             </aside>
           ) : null}
         </div>
@@ -2257,7 +2307,7 @@ export function InboxScreen({
             <Button
               variant="outline"
               onClick={() => {
-                toast.success("DownloadIcon started — demo only.");
+                toast.success("Download started — demo only.");
                 setPreview(null);
               }}
             >

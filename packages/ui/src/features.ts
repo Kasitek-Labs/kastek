@@ -47,7 +47,7 @@ export const FEATURE_REGISTRY: Record<FeatureId, FeatureRegistration> = {
   content: { state: "integrated" },
   calendar: { state: "approved", note: "Shared primitives in Labs; prod week-view adoption pending." },
   contacts: { state: "integrated" },
-  inbox: { state: "experimental" },
+  inbox: { state: "integrated" },
   bookings: { state: "experimental" },
   calls: { state: "experimental" },
   analytics: { state: "experimental", note: "Standalone analytics page reuses shared Overview; full screen extraction pending." },
