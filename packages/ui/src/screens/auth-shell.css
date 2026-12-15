@@ -1,0 +1,150 @@
+/* Shared auth chrome (Plan 03 C13): centered card layout used by
+   Growth (auth) routes and Agency auth screens. Card typography
+   classes (.auth-card-*) are global so route pages keep working. */
+
+.kasitek-auth-page {
+  min-height: 100dvh;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.kasitek-auth-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.kasitek-auth-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+}
+
+.kasitek-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+.kasitek-auth-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+
+.kasitek-auth-home:hover {
+  color: var(--foreground);
+}
+
+.kasitek-auth-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px 40px;
+}
+
+.kasitek-auth-card {
+  width: 100%;
+  max-width: 420px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--card-foreground);
+  padding: 28px;
+  box-shadow: var(--shadow-panel, none);
+}
+
+.kasitek-auth-logo {
+  display: block;
+  margin-bottom: 20px;
+}
+
+.kasitek-auth-legal {
+  margin-top: 20px;
+  max-width: 420px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+
+.kasitek-auth-legal a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-card-title {
+  margin: 0;
+  font-size: clamp(28px, 4vw, 34px);
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.auth-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 18px;
+  border-radius: 7px;
+  background: var(--primary);
+  color: var(--primary-foreground) !important;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 0.18s ease, transform 0.18s ease;
+}
+
+.auth-primary:hover {
+  background: var(--primary);
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.auth-secondary {
+  display: block;
+  margin-top: 22px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.auth-secondary a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.kasitek-auth-page a:focus-visible,
+.kasitek-auth-page button:focus-visible,
+.kasitek-auth-page input:focus-visible {
+  outline: 3px solid var(--ring, var(--primary));
+  outline-offset: 4px;
+}
+
+.auth-card-description {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
+
+.auth-card-form {
+  margin-top: 30px;
+}

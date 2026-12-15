@@ -277,7 +277,12 @@
     "./screens/billing": {
       "types": "./dist/screens/billing.d.ts",
       "default": "./dist/screens/billing.js"
-    }
+    },
+    "./screens/auth-shell": {
+      "types": "./dist/screens/auth-shell.d.ts",
+      "default": "./dist/screens/auth-shell.js"
+    },
+    "./screens/auth-shell.css": "./src/screens/auth-shell.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
