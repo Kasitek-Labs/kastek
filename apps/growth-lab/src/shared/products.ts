@@ -21,6 +21,26 @@ import type { ProductId } from "@/shared/data/types";
 import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
 export type { LabNavItem, LabNavGroup, ProductConfig } from "@kasitek-labs/ui/shell/nav";
 
+import { buildNavGroups, GROWTH_NAV_REGISTRY } from "@kasitek-labs/ui/nav-registry";
+
+const growthIconResolver = (iconKey: string) => {
+  switch (iconKey) {
+    case "overview": return OverviewIcon;
+    case "work": return MyWorkIcon;
+    case "tasks": return TasksIcon;
+    case "inbox": return InboxIcon;
+    case "contacts": return ContactsIcon;
+    case "calendar": return CalendarDays;
+    case "campaigns": return CampaignsIcon;
+    case "content": return ContentIcon;
+    case "templates": return TemplatesIcon;
+    case "analytics": return AnalyticsIcon;
+    case "developers": return DevelopersIcon;
+    case "connections": return ConnectionsIcon;
+    default: return OverviewIcon;
+  }
+};
+
 export const growthProduct: ProductConfig = {
   id: "growth",
   name: "Growth",
@@ -30,43 +50,7 @@ export const growthProduct: ProductConfig = {
   homeLabel: "Campaigns",
   settingsHref: "/workspace/settings",
   catalogHref: "/catalog",
-  navGroups: [
-    {
-      label: "Home",
-      items: [
-        { name: "Overview", href: "/workspace", icon: OverviewIcon },
-        { name: "My work", href: "/work", icon: MyWorkIcon },
-        { name: "Tasks", href: "/tasks", icon: TasksIcon },
-      ],
-    },
-    {
-      label: "Customer",
-      items: [
-        { name: "Inbox", href: "/inbox", icon: InboxIcon, badgeKey: "inbox" },
-        { name: "Contacts", href: "/contacts", icon: ContactsIcon },
-      ],
-    },
-    {
-      label: "Schedule",
-      items: [{ name: "Calendar", href: "/calendar", icon: CalendarDays }],
-    },
-    {
-      label: "Marketing",
-      items: [
-        { name: "Campaigns", href: "/campaigns", icon: CampaignsIcon },
-        { name: "Content", href: "/content", icon: ContentIcon },
-        { name: "Templates", href: "/templates", icon: TemplatesIcon },
-        { name: "Analytics", href: "/analytics", icon: AnalyticsIcon },
-      ],
-    },
-    {
-      label: "Manage",
-      items: [
-        { name: "Developers", href: "/developers", icon: DevelopersIcon },
-        { name: "Connections", href: "/connections", icon: ConnectionsIcon },
-      ],
-    },
-  ],
+  navGroups: buildNavGroups(GROWTH_NAV_REGISTRY, { environment: "demo", iconResolver: growthIconResolver }),
 };
 
 export const agencyProduct: ProductConfig = {

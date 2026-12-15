@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import {
   Cable,
   CalendarCheck,
+  CalendarDays,
   Code2,
   ChevronDown,
   ChevronsLeft,
@@ -55,6 +56,7 @@ import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher
 import { toast } from "sonner";
 import { Topbar } from "@kasitek-labs/ui/shell/topbar";
 import { AppShell } from "@kasitek-labs/ui/shell/app-shell";
+import { buildNavGroups, GROWTH_NAV_REGISTRY } from "@kasitek-labs/ui/nav-registry";
 import type { ShellCommand } from "@kasitek-labs/ui/shell/command-palette";
 import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
 import "@kasitek-labs/ui/shell.css";
@@ -104,42 +106,28 @@ function tourTarget(href: string) {
   } as Record<string, string | undefined>)[href];
 }
 
-const navigationGroups: NavigationGroup[] = [
-  {
-    label: "Home",
-    items: [{ name: "Overview", href: "/workspace", icon: LayoutGrid }],
-  },
-  {
-    label: "Customer",
-    items: [
-      { name: "Inbox", href: "/inbox", icon: Inbox },
-      { name: "Calls", href: "/calls", icon: PhoneCall },
-      { name: "Contacts", href: "/contacts", icon: Users },
-      { name: "Bookings", href: "/bookings", icon: CalendarCheck },
-    ],
-  },
-  {
-    label: "Content",
-    items: [
-      { name: "Posts", href: "/content", icon: Sparkles, featureKey: "feature.content.manage" },
-      { name: "Analytics", href: "/content/analytics", icon: Grid2x2, featureKey: "feature.analytics.view" },
-    ],
-  },
-  {
-    label: "Campaigns",
-    items: [
-      { name: "Campaigns", href: "/campaigns", icon: Send },
-      { name: "Templates", href: "/templates", icon: FileText },
-    ],
-  },
-  {
-    label: "Manage",
-    items: [
-      { name: "Developers", href: "/developers", icon: Code2 },
-      { name: "Connections", href: "/connections", icon: Cable },
-    ],
-  },
-];
+
+function growthNavIcon(iconKey: string) {
+  switch (iconKey) {
+    case "inbox": return Inbox;
+    case "calls": return PhoneCall;
+    case "contacts": return Users;
+    case "bookings": return CalendarCheck;
+    case "calendar": return CalendarDays;
+    case "campaigns": return Send;
+    case "content": return Sparkles;
+    case "templates": return FileText;
+    case "analytics": return Grid2x2;
+    case "developers": return Code2;
+    case "connections": return Cable;
+    default: return LayoutGrid;
+  }
+}
+
+const navigationGroups = buildNavGroups(GROWTH_NAV_REGISTRY, {
+  environment: "prod",
+  iconResolver: growthNavIcon,
+});
 
 function getActiveNavItem(pathname: string) {
   return navigationGroups
@@ -250,24 +238,15 @@ function GrowthWorkspaceInner({
     homeLabel: "Overview",
     settingsHref: "/workspace/settings",
     catalogHref: "",
-    navGroups: navigationGroups.map((group) => ({
-      label: group.label,
-      items: group.items.map((item) => {
-        const feature = item.featureKey
-          ? billingSummary?.features?.find((candidate) => candidate.key === item.featureKey)
-          : null;
-        const locked = Boolean(item.featureKey && feature && !feature.enabled);
-        return {
-          name: item.name,
-          href: item.href,
-          icon: item.icon,
-          badgeKey: item.href === "/inbox" ? ("inbox" as const) : undefined,
-          locked,
-          lockedHref: locked ? "/upgrade" : undefined,
-          tourId: tourTarget(item.href),
-        };
-      }),
-    })),
+    navGroups: buildNavGroups(GROWTH_NAV_REGISTRY, {
+      environment: "prod",
+      iconResolver: growthNavIcon,
+      isLocked: (def) => {
+        if (!def.featureKey) return false;
+        const feature = billingSummary?.features?.find((candidate) => candidate.key === def.featureKey);
+        return Boolean(feature && !feature.enabled);
+      },
+    }),
   };
 
   const commands: ShellCommand[] = [

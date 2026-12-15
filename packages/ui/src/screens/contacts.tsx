@@ -258,6 +258,8 @@ export function ContactsScreen({
   lists,
   stats,
   viewTabs,
+  view: controlledView,
+  onViewChange,
   query,
   onQueryChange,
   onSearchSubmit,
@@ -291,6 +293,8 @@ export function ContactsScreen({
   lists: string[];
   stats?: Array<{ label: string; value: React.ReactNode; hint?: string }>;
   viewTabs?: ContactsViewTab[];
+  view?: "contacts" | "lists";
+  onViewChange?: (view: "contacts" | "lists") => void;
   query: string;
   onQueryChange: (value: string) => void;
   onSearchSubmit?: () => void;
@@ -327,7 +331,7 @@ export function ContactsScreen({
   const [view, setView] = React.useState<"contacts" | "lists">("contacts");
 
   const selected = selectedId ? contacts.find((c) => c.id === selectedId) ?? null : null;
-  const effectiveView = listsView && viewTabs?.some((t) => t.label === "Lists") ? view : "contacts";
+  const effectiveView = controlledView ?? view;
 
   const filtered = React.useMemo(() => {
     if (!clientFilter) return contacts;
@@ -426,7 +430,10 @@ export function ContactsScreen({
                     type="button"
                     aria-current={tab.active ? "page" : undefined}
                     className={tab.active ? "is-active" : ""}
-                    onClick={tab.onSelect}
+                    onClick={() => {
+                      tab.onSelect();
+                      (onViewChange ?? setView)(tab.label === "Lists" ? "lists" : "contacts");
+                    }}
                   >
                     {tab.label} <span>{tab.count}</span>
                   </button>

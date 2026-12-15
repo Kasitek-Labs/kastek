@@ -223,6 +223,10 @@
     "./features": {
       "types": "./dist/features.d.ts",
       "default": "./dist/features.js"
+    },
+    "./nav-registry": {
+      "types": "./dist/nav-registry.d.ts",
+      "default": "./dist/nav-registry.js"
     }
   },
   "scripts": {
