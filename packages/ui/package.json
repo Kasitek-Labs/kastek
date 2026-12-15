@@ -215,7 +215,11 @@
       "types": "./dist/screens/overview.d.ts",
       "default": "./dist/screens/overview.js"
     },
-    "./screens/overview.css": "./src/screens/overview.css"
+    "./screens/overview.css": "./src/screens/overview.css",
+    "./screens/contacts": {
+      "types": "./dist/screens/contacts.d.ts",
+      "default": "./dist/screens/contacts.js"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

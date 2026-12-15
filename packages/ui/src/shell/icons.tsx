@@ -7,6 +7,13 @@ import {
   Clock3,
   Check,
   ChevronDown,
+  SearchX,
+  Mail,
+  Phone,
+  MessageCircle,
+  Pencil,
+  Trash2,
+  Download,
   ChevronRight,
   CircleAlert,
   FlaskConicalIcon,
@@ -84,6 +91,13 @@ export const RotateCcwIcon = roundedIcon(RotateCcw);
 export const LabIcon = roundedIcon(FlaskConicalIcon);
 export const CatalogIcon = roundedIcon(GridViewIcon);
 export const SettingsNavIcon = roundedIcon(Settings01Icon);
+export const SearchXIcon = roundedIcon(SearchX);
+export const MailIcon = roundedIcon(Mail);
+export const PhoneIcon = roundedIcon(Phone);
+export const MessageCircleIcon = roundedIcon(MessageCircle);
+export const PencilIcon = roundedIcon(Pencil);
+export const Trash2Icon = roundedIcon(Trash2);
+export const DownloadIcon = roundedIcon(Download);
 export const CalendarDaysIcon = roundedIcon(CalendarDays);
 export const ArrowLeftIcon = roundedIcon(ArrowLeft);
 export const Link2Icon = roundedIcon(Link2);
