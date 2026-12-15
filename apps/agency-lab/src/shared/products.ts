@@ -69,6 +69,17 @@ export const growthProduct: ProductConfig = {
   ],
 };
 
+import { buildNavGroups, AGENCY_NAV_REGISTRY } from "@kasitek-labs/ui/nav-registry";
+
+const agencyIconResolver = (iconKey: string) => {
+  switch (iconKey) {
+    case "clients": return ClientsIcon;
+    case "members": return TeamIcon;
+    case "content": return ContentIcon;
+    default: return OverviewIcon;
+  }
+};
+
 export const agencyProduct: ProductConfig = {
   id: "agency",
   name: "Agency",
@@ -78,16 +89,7 @@ export const agencyProduct: ProductConfig = {
   homeLabel: "Overview",
   settingsHref: "/settings",
   catalogHref: "/catalog",
-  navGroups: [
-    {
-      label: "Agency",
-      items: [
-        { name: "Overview", href: "/overview", icon: OverviewIcon },
-        { name: "Clients", href: "/clients", icon: ClientsIcon },
-        { name: "Members", href: "/members", icon: TeamIcon },
-      ],
-    },
-  ],
+  navGroups: buildNavGroups(AGENCY_NAV_REGISTRY, { environment: "demo", iconResolver: agencyIconResolver }),
 };
 
 export const labProducts: ProductConfig[] = [growthProduct, agencyProduct];

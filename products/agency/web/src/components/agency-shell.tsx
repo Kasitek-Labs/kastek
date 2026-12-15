@@ -31,6 +31,13 @@ import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher
 import { AppShell } from "@kasitek-labs/ui/shell/app-shell";
 import type { ShellCommand } from "@kasitek-labs/ui/shell/command-palette";
 import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
+import {
+  buildNavGroups,
+  AGENCY_NAV_REGISTRY,
+  CLIENT_NAV_REGISTRY,
+  WORKSPACE_NAV_REGISTRY,
+  type NavItemDef,
+} from "@kasitek-labs/ui/nav-registry";
 import "@kasitek-labs/ui/shell.css";
 import { NotificationBell } from "@/components/notification-bell";
 import { setTheme, useAppearance, resolveTheme } from "@/lib/appearance";
@@ -76,6 +83,31 @@ const workspaceItems = [
  * are injected through slots; layout, navigation, topbar, and command
  * palette are the shared shell.
  */
+
+function agencyNavIcon(iconKey: string) {
+  switch (iconKey) {
+    case "content": return CalendarDays;
+    case "clients": return Building2;
+    case "members": return Users;
+    case "brief": return FileText;
+    case "campaigns": return Megaphone;
+    case "work": return ListChecks;
+    case "assets": return FolderOpen;
+    case "approvals": return ClipboardCheck;
+    case "reports": return BarChart3;
+    case "leads": return Users;
+    case "billing": return CreditCard;
+    case "settings": return Settings;
+    case "account": return UserRound;
+    default: return LayoutDashboard;
+  }
+}
+
+const WORKSPACE_FEATURE_KEYS: Record<string, string> = {
+  overview: "dashboard",
+  assets: "work",
+};
+
 export function AgencyShell({
   children,
   mode = "workspace",
@@ -115,34 +147,24 @@ export function AgencyShell({
   }, [agency, mode, location.pathname]);
   const agencyMode = mode === "agency";
   const client = mode === "client";
-  const items = agencyMode
-    ? [
-        ...(agencyEngagement
-          ? [
-              { path: "/app", name: "Overview", icon: LayoutDashboard },
-              { path: "/app/content", name: "Content", icon: CalendarDays },
-            ]
-          : []),
-        { path: "/clients", name: "Clients", icon: Building2 },
-        { path: "/app/members", name: "Members", icon: Users },
-      ]
-    : client
-      ? [
-          { path: "/client", name: "Overview", icon: LayoutDashboard },
-          { path: "/client/content", name: "Content", icon: CalendarDays },
-          { path: "/client/work", name: "Work", icon: ListChecks },
-          { path: "/client/reports", name: "Reports", icon: BarChart3 },
-          { path: "/client/leads", name: "Leads", icon: Users },
-          { path: "/client/account", name: "Account", icon: UserRound },
-        ]
-      : workspaceItems
-          .filter(
-            ([, , , key]) =>
-              (engagementEnabled || !["brief", "content", "campaigns", "work", "approvals", "reports"].includes(key)) &&
-              (key === "billing" || features[key]) &&
-              hasAnyTenantRole(user?.roles, [...TENANT_ROUTE_ACCESS[key]]),
-          )
-          .map(([path, name, icon]) => ({ path, name, icon }));
+  const navDefs = agencyMode ? AGENCY_NAV_REGISTRY : client ? CLIENT_NAV_REGISTRY : WORKSPACE_NAV_REGISTRY;
+  const navGroups = buildNavGroups(navDefs, {
+    environment: "prod",
+    iconResolver: agencyNavIcon,
+    includeItem: (def: NavItemDef) => {
+      if (agencyMode) {
+        return def.id === "agency-overview" || def.id === "agency-content" ? agencyEngagement : true;
+      }
+      if (client) return true;
+      const key = WORKSPACE_FEATURE_KEYS[def.id.replace("ws-", "")] ?? def.id.replace("ws-", "");
+      return (
+        (engagementEnabled || !["brief", "content", "campaigns", "work", "approvals", "reports"].includes(key)) &&
+        (key === "billing" || features[key]) &&
+        hasAnyTenantRole(user?.roles, [...TENANT_ROUTE_ACCESS[key as keyof typeof TENANT_ROUTE_ACCESS]])
+      );
+    },
+  });
+  const items = navGroups.flatMap((group) => group.items.map((item) => ({ path: item.href, name: item.name })));
   const title =
     agencyMode && location.pathname.startsWith("/clients/")
       ? "Client"
@@ -189,23 +211,20 @@ export function AgencyShell({
     homeLabel: "Overview",
     settingsHref: agencyMode ? "/app/settings" : client ? "/client/account" : "/settings",
     catalogHref: "",
-    navGroups: [
-      {
-        label: agencyMode ? "" : client ? "Customer portal" : "Workspace",
-        items: items.map((item) => ({ name: item.name, href: item.path, icon: item.icon })),
-      },
-    ],
+    navGroups,
   };
 
   const commands: ShellCommand[] = [
-    ...items.map((item) => ({
-      id: item.path,
-      label: item.name,
-      description: `Go to ${item.name}`,
-      group: agencyMode ? "Agency" : client ? "Customer portal" : "Workspace",
-      icon: item.icon,
-      run: () => navigate(item.path),
-    })),
+    ...navGroups.flatMap((group) =>
+      group.items.map((item) => ({
+        id: item.href,
+        label: item.name,
+        description: `Go to ${item.name}`,
+        group: agencyMode ? "Agency" : client ? "Customer portal" : "Workspace",
+        icon: item.icon,
+        run: () => navigate(item.href),
+      })),
+    ),
     {
       id: "theme",
       label: "Toggle theme",
