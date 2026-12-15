@@ -19,3 +19,35 @@ export function resetDemoStorage(): void {
     // Storage unavailable: reload still restores seeded in-memory fixtures.
   }
 }
+
+import { resolveAppConfig, type AppConfig, type FeatureId } from "@kasitek-labs/ui/config";
+
+const FEATURE_OVERRIDES_KEY = "kasitek-lab:feature-overrides";
+
+function loadFeatureOverrides(): Partial<Record<FeatureId, boolean>> {
+  try {
+    return JSON.parse(localStorage.getItem(FEATURE_OVERRIDES_KEY) ?? "{}") as Partial<Record<FeatureId, boolean>>;
+  } catch {
+    return {};
+  }
+}
+
+/** Runtime app config for this Demo/Lab instance (Plan 03 Workstream A). */
+export const APP_CONFIG: AppConfig = resolveAppConfig(
+  IS_DEMO ? "demo" : "lab",
+  IS_DEMO ? undefined : loadFeatureOverrides(),
+);
+
+export function isFeatureEnabled(id: FeatureId): boolean {
+  return APP_CONFIG.features[id] ?? true;
+}
+
+export function setFeatureOverride(id: FeatureId, enabled: boolean): void {
+  try {
+    const overrides = loadFeatureOverrides();
+    overrides[id] = enabled;
+    localStorage.setItem(FEATURE_OVERRIDES_KEY, JSON.stringify(overrides));
+  } catch {
+    // Storage unavailable: toggle applies to this load only via reload fallback.
+  }
+}

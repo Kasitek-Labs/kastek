@@ -231,6 +231,10 @@
     "./screens/bookings": {
       "types": "./dist/screens/bookings.d.ts",
       "default": "./dist/screens/bookings.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "default": "./dist/config.js"
     }
   },
   "scripts": {

@@ -23,6 +23,7 @@ import { PlaceholderPage } from "@/shared/screens/placeholder-page";
 
 const IS_DEMO = import.meta.env.VITE_KASITEK_DEMO === "true";
 import { featureVisibleInDemo } from "@kasitek-labs/ui/features";
+import { isFeatureEnabled } from "@/shared/demo";
 
 // Legacy combined-Lab bookmarks carried /growth or /agency prefixes.
 // Strip the prefix and preserve path + query (campaign IDs, client context).
@@ -40,9 +41,9 @@ export function App() {
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="overview" element={<AgencyOverviewPage />} />
           <Route path="clients" element={<AgencyClientsPage />} />
-          <Route path="members" element={IS_DEMO && !featureVisibleInDemo("members") ? <Navigate to="/overview" replace /> : <PlaceholderPage product={agencyProduct} />} />
-          <Route path="catalog" element={IS_DEMO && !featureVisibleInDemo("catalog") ? <Navigate to="/overview" replace /> : <CatalogPage product={agencyProduct} />} />
-          <Route path="settings" element={IS_DEMO && !featureVisibleInDemo("settings") ? <Navigate to="/overview" replace /> : <PlaceholderPage product={agencyProduct} />} />
+          <Route path="members" element={!isFeatureEnabled("members") ? <Navigate to="/overview" replace /> : <PlaceholderPage product={agencyProduct} />} />
+          <Route path="catalog" element={!isFeatureEnabled("catalog") ? <Navigate to="/overview" replace /> : <CatalogPage product={agencyProduct} />} />
+          <Route path="settings" element={!isFeatureEnabled("settings") ? <Navigate to="/overview" replace /> : <PlaceholderPage product={agencyProduct} />} />
           <Route path="*" element={<PlaceholderPage product={agencyProduct} />} />
         </Route>
 

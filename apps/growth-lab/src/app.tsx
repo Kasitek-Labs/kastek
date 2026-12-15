@@ -40,6 +40,7 @@ const GROWTH_MARKETING_CONTEXT: MarketingWorkspaceContext = {
 
 const IS_DEMO = import.meta.env.VITE_KASITEK_DEMO === "true";
 import { featureVisibleInDemo } from "@kasitek-labs/ui/features";
+import { isFeatureEnabled } from "@/shared/demo";
 
 // Legacy combined-Lab bookmarks carried /growth or /agency prefixes.
 // Strip the prefix and preserve path + query (campaign IDs, client context).
@@ -68,8 +69,8 @@ export function App() {
         <Route path="/" element={<GrowthShell />}>
           <Route index element={<Navigate to="/campaigns" replace />} />
           <Route path="workspace" element={<OverviewPage />} />
-          <Route path="work" element={IS_DEMO && !featureVisibleInDemo("work") ? <Navigate to="/campaigns" replace /> : <MyWorkPage />} />
-          <Route path="tasks" element={IS_DEMO && !featureVisibleInDemo("tasks") ? <Navigate to="/campaigns" replace /> : <TasksPage />} />
+          <Route path="work" element={!isFeatureEnabled("work") ? <Navigate to="/campaigns" replace /> : <MyWorkPage />} />
+          <Route path="tasks" element={!isFeatureEnabled("tasks") ? <Navigate to="/campaigns" replace /> : <TasksPage />} />
           <Route path="workspace/settings" element={<SettingsPage />} />
           <Route path="workspace/team" element={<TeamPage />} />
           <Route
@@ -148,7 +149,7 @@ export function App() {
           <Route path="developers/mcp" element={<DevelopersPage />} />
           <Route path="developers/resources" element={<DevelopersPage />} />
           <Route path="connections" element={<ConnectionsPage />} />
-          <Route path="catalog" element={IS_DEMO && !featureVisibleInDemo("catalog") ? <Navigate to="/campaigns" replace /> : <CatalogPage product={growthProduct} />} />
+          <Route path="catalog" element={!isFeatureEnabled("catalog") ? <Navigate to="/campaigns" replace /> : <CatalogPage product={growthProduct} />} />
           <Route path="*" element={<PlaceholderPage product={growthProduct} />} />
         </Route>
         <Route path="/growth/*" element={<LegacyPrefixRedirect prefix="/growth" />} />

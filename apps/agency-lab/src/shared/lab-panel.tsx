@@ -29,7 +29,9 @@ import { AccentPicker } from "@/shared/components/accent-picker";
 import { growthProduct, labProducts } from "@/shared/products";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
-import { DEMO_SCENARIO_VERSION, IS_DEMO, resetDemoStorage } from "@/shared/demo";
+import { APP_CONFIG, DEMO_SCENARIO_VERSION, IS_DEMO, resetDemoStorage, setFeatureOverride } from "@/shared/demo";
+import { FEATURE_REGISTRY, type FeatureId } from "@kasitek-labs/ui/features";
+import { Switch } from "@kasitek-labs/ui/switch";
 import { useTheme } from "@/shared/theme";
 
 const HIDDEN_KEY = "kasitek-lab-hide-controls";
@@ -260,6 +262,27 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
                 <RotateCcw className="size-3.5" />
                 Reset calendar demo
               </Button>
+            </div>
+
+            <div>
+              <p className="lab-lab-label">Features</p>
+              <p className="lab-lab-hint">Toggle features for this lab session (reloads the app).</p>
+              <div className="mt-2 space-y-1.5">
+                {Object.entries(FEATURE_REGISTRY).map(([id, registration]) => (
+                  <label key={id} className="flex items-center justify-between gap-3 text-sm">
+                    <span>
+                      {id} <span className="text-muted-foreground">· {registration.state}</span>
+                    </span>
+                    <Switch
+                      checked={APP_CONFIG.features[id as FeatureId] ?? true}
+                      onCheckedChange={(checked) => {
+                        setFeatureOverride(id as FeatureId, checked === true);
+                        window.location.reload();
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
             </div>
 
             <div className="lab-lab-row flex-wrap">
