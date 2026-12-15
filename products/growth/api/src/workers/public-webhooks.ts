@@ -3,7 +3,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Pool } from "pg";
 import type { CoreConfig } from "../config.js";
 import { processDueDeliveries } from "../services/public-webhooks.js";
-import { processGrowthAgentChannelEvents } from "../agents/channel-events.js";
 export async function runPublicWebhooks(
   pool: Pool,
   config: CoreConfig,
@@ -16,15 +15,9 @@ export async function runPublicWebhooks(
         ? Number(raw)
         : 1000,
     batch = Number(config.env.PUBLIC_WEBHOOK_BATCH_SIZE ?? 25);
-  let reportedMissingAgentsUrl = false;
   logger.info({ event: "worker.started", worker: "public_webhooks" });
   while (!signal.aborted) {
     try {
-      if (!reportedMissingAgentsUrl && !config.env.AGENTS_PRODUCT_API_URL && !config.env.AGENTS_API_URL) {
-        logger.warn({ event: "growth.agent_channel.delivery.disabled", worker: "public_webhooks",
-          error_code: "agents_api_url_unconfigured" });
-        reportedMissingAgentsUrl = true;
-      }
       const processed = await workerSpan("public_webhooks.process_batch", async () => {
         const publicWebhooks = await processDueDeliveries(
           pool,
@@ -32,13 +25,7 @@ export async function runPublicWebhooks(
           Number.isSafeInteger(batch) ? batch : 25,
           signal,
         );
-        const agentChannels = await processGrowthAgentChannelEvents(
-          { pool, config },
-          Number.isSafeInteger(batch) ? batch : 25,
-          signal,
-          logger,
-        );
-        return publicWebhooks + agentChannels;
+        return publicWebhooks;
       });
       if (processed)
         logger.info({

@@ -10,12 +10,12 @@ const state=JSON.parse(await readFile(resolve(root,'.runtime/admin-reporting/acc
 const origin='http://localhost:3001';
 const proof=process.env.CUSTOMER_OPERATIONS_PROOF_DIR??'/tmp/kasitek-customer-operations-proof';
 await mkdir(proof,{recursive:true});
-const {chromium}=await import(pathToFileURL(resolve(root,'products/agents/web/node_modules/@playwright/test/index.mjs')).href);
+const {chromium}=await import(pathToFileURL(resolve(root,'apps/product-lab/node_modules/@playwright/test/index.mjs')).href);
 const json=async(path,cookie=state.adminCookie,init={})=>{
  const response=await fetch(origin+path,{...init,headers:{cookie,origin,'Content-Type':'application/json',...init.headers}});
  return {status:response.status,body:await response.json()};
 };
-const scopes=[['growth',state.growthOrganizationId],['agency',state.agencyWorkspaceId],['agents',state.agents.organizationId]];
+const scopes=[['growth',state.growthOrganizationId],['agency',state.agencyWorkspaceId]];
 const results={metadata:[],browser:[],authorization:[],fixtureRecovery:null};
 for(const[product,id]of scopes){
  const result=await json(`/api/customers/${product}/${encodeURIComponent(id)}`);
@@ -50,11 +50,11 @@ try{
  for(const width of[768,390]){
   await page.setViewportSize({width,height:1000});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`Overflow at ${width}`);
-  await page.screenshot({path:resolve(proof,`agents-${width}.png`),fullPage:true,animations:'disabled'});
-  results.browser.push({product:'agents',width,noOverflow:true});
+  await page.screenshot({path:resolve(proof,`agency-${width}.png`),fullPage:true,animations:'disabled'});
+  results.browser.push({product:'agency',width,noOverflow:true});
  }
  await page.emulateMedia({colorScheme:'dark'});
- await page.screenshot({path:resolve(proof,'agents-dark-390.png'),fullPage:true,animations:'disabled'});
+ await page.screenshot({path:resolve(proof,'agency-dark-390.png'),fullPage:true,animations:'disabled'});
  if(process.env.KASITEK_CUSTOMER_OPS_EXERCISE_FIXTURE==='1'){
   await page.setViewportSize({width:1440,height:1050});
   const before=await json(endpoint);

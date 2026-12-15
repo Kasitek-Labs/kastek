@@ -1,6 +1,5 @@
 import * as React from "react";
 import {
-  Bot,
   Building2,
   CalendarDays,
   EyeOff,
@@ -318,17 +317,6 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
               >
                 <Building2 className="size-4" />
                 Agency clients
-              </Button>
-              <Button
-                variant="outline"
-                className="justify-start"
-                onClick={() => {
-                  setOpen(false);
-                  navigate("/agents/agents");
-                }}
-              >
-                <Bot className="size-4" />
-                Agents
               </Button>
               <Button
                 variant="outline"

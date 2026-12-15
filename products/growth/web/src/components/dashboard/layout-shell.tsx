@@ -53,8 +53,6 @@ import type { BillingSummary, CapabilityKey } from "@/lib/billing";
 import type { Org } from "@/lib/orgs";
 import type { ProductTourStatus } from "@/lib/product-tour";
 import { ProductTour } from "@/components/dashboard/product-tour";
-import { GrowthAgentProvider } from "@/components/dashboard/agents/agent-provider";
-import { GrowthAssistantSurface } from "@/components/dashboard/agents/assistant-surface";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher";
 import {
@@ -83,9 +81,6 @@ const SIDEBAR_COLLAPSE_KEY = "kasitek-sidebar-collapsed";
 function growthAppLinks() {
   return buildKasitekAppLinks({
     current: "growth",
-    agentsUrl:
-      import.meta.env.VITE_AGENTS_APP_URL ??
-      (import.meta.env.DEV ? "http://localhost:3100/app/overview" : undefined),
     agencyUrl:
       import.meta.env.VITE_AGENCY_APP_URL ??
       (import.meta.env.DEV ? "http://localhost:3010/" : undefined),
@@ -109,7 +104,7 @@ function tourTarget(href: string) {
 const navigationGroups: NavigationGroup[] = [
   {
     label: "Home",
-    items: [{ name: "Overview", href: "/workspace", icon: LayoutGrid }, { name: "Agents", href: "/agents", icon: Sparkles }],
+    items: [{ name: "Overview", href: "/workspace", icon: LayoutGrid }],
   },
   {
     label: "Customer",
@@ -652,11 +647,6 @@ function WorkspaceShell({
               </div>
             </SheetContent>
           </Sheet>
-          <GrowthAssistantSurface
-            launcherHidden={mobileSheetOpen || pathname === "/inbox" || pathname.startsWith("/agents/conversations/")}
-            panelHidden={mobileSheetOpen || pathname === "/inbox"}
-            bottomInset={pathname === "/inbox" ? 128 : 0}
-          />
           <main className={cn("flex min-h-0 min-w-0 flex-1 flex-col pt-16 transition-[padding] duration-[var(--v-motion-shell)] ease-out md:pt-0", collapsed ? "md:pl-[64px]" : "md:pl-[256px]")}>
             <DesktopTopbar
               organizationName={organizationName}
@@ -682,6 +672,5 @@ function WorkspaceShell({
 }
 
 export function LayoutShell(props: React.ComponentProps<typeof WorkspaceShell>) {
-  const business = props.orgs?.find((org) => org.id === props.activeOrgId) ?? props.orgs?.[0];
-  return <GrowthAgentProvider key={`${props.user?.id ?? ""}:${business?.id ?? ""}`} userId={props.user?.id ?? ""} businessId={business?.id ?? ""} businessName={business?.name ?? "Workspace"}><WorkspaceShell {...props} /></GrowthAgentProvider>;
+  return <WorkspaceShell {...props} />;
 }

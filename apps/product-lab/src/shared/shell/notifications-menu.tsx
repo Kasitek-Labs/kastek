@@ -20,7 +20,6 @@ function ToneIcon({ tone }: { tone: WorkNotification["tone"] }) {
 }
 
 const groupOrder: WorkNotification["group"][] = [
-  "Agents",
   "Conversations",
   "Requests",
   "Campaigns",

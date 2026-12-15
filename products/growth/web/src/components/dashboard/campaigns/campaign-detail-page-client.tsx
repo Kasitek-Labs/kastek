@@ -1,5 +1,3 @@
-import { AskGrowthAgent } from "@/components/dashboard/agents/agent-context";
-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -886,7 +884,6 @@ export default function CampaignDetailPageClient({
             {cancellable && <DropdownMenuItem variant="destructive" onSelect={() => { menuActionRef.current = () => setConfirmAction("cancel"); }}>Cancel campaign</DropdownMenuItem>}
             {deletable && <DropdownMenuItem variant="destructive" onSelect={() => { menuActionRef.current = () => setConfirmDelete(true); }}>Delete campaign</DropdownMenuItem>}
           </DropdownMenuContent></DropdownMenu>
-          <AskGrowthAgent featureId="campaigns" context={{ kind: "whatsapp_campaign", resourceId: liveCampaign.id }}>Ask agent</AskGrowthAgent>
         </div>
       </header>
       {error && !confirmAction && !confirmDelete && !sendMoreOpen && <div role="alert" className="campaign-detail__alert">{error}</div>}

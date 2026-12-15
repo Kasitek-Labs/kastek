@@ -16,11 +16,9 @@ import {
 } from "@/products/agency/client-workspace";
 import { AgencyOverviewPage } from "@/products/agency/screens/agency-overview-page";
 import { AgencyClientsPage } from "@/products/agency/screens/clients-page";
-import { AgentsShell } from "@/products/agents/agents-shell";
 import { GrowthShell } from "@/products/growth/growth-shell";
 import { MyWorkPage } from "@/products/growth/screens/work/my-work-page";
 import { TasksPage } from "@/products/growth/screens/work/tasks-page";
-import { AgentsPage } from "@/products/growth/screens/agents/agents-page";
 import { UpgradePage } from "@/products/growth/screens/billing/upgrade-page";
 import { BookingsPage } from "@/products/growth/screens/bookings/bookings-page";
 import { GrowthCalendarPage } from "@/products/growth/screens/calendar/calendar-page";
@@ -39,7 +37,7 @@ import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
-import { agencyProduct, agentsProduct, growthProduct } from "@/shared/products";
+import { agencyProduct, growthProduct } from "@/shared/products";
 import { PlaceholderPage } from "@/shared/screens/placeholder-page";
 
 const GROWTH_MARKETING_CONTEXT: MarketingWorkspaceContext = {
@@ -65,14 +63,9 @@ function PostDetailRedirect() {
   return <Navigate to={`/growth/content?edit=${encodeURIComponent(id ?? "")}`} replace />;
 }
 
-function AgentDetailRedirect() {
-  const { featureId } = useParams();
-  return <Navigate to={`/growth/agents?agent=${encodeURIComponent(featureId ?? "")}`} replace />;
-}
-
 export function App() {
   const { pathname } = useLocation();
-  const inProductShell = ["/growth", "/agency", "/agents"].some(
+  const inProductShell = ["/growth", "/agency"].some(
     (base) => pathname === base || pathname.startsWith(`${base}/`),
   );
 
@@ -164,8 +157,6 @@ export function App() {
           <Route path="developers/mcp" element={<DevelopersPage />} />
           <Route path="developers/resources" element={<DevelopersPage />} />
           <Route path="connections" element={<ConnectionsPage />} />
-          <Route path="agents" element={<AgentsPage />} />
-          <Route path="agents/:featureId" element={<AgentDetailRedirect />} />
           <Route path="catalog" element={<CatalogPage product={growthProduct} />} />
           <Route path="*" element={<PlaceholderPage product={growthProduct} />} />
         </Route>
@@ -190,11 +181,6 @@ export function App() {
           <Route path="members" element={<PlaceholderPage product={agencyProduct} />} />
           <Route path="catalog" element={<CatalogPage product={agencyProduct} />} />
           <Route path="settings" element={<PlaceholderPage product={agencyProduct} />} />
-        </Route>
-        <Route path="/agents" element={<AgentsShell />}>
-          <Route index element={<Navigate to="/agents/overview" replace />} />
-          <Route path="catalog" element={<CatalogPage product={agentsProduct} />} />
-          <Route path="*" element={<PlaceholderPage product={agentsProduct} />} />
         </Route>
         <Route path="*" element={<Navigate to="/growth/campaigns" replace />} />
       </Routes>

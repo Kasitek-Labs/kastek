@@ -27,7 +27,4 @@ export * from "./page-header.js";
 export * from "./motion-reveal.js";
 export * from "./appearance.js";
 export * from "./app-switcher.js";
-export * from "./agent.js";
-export * from "./agent-memory.js";
-export * from "./agent-model-picker.js";
 export * from "./studio/index.js";

@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const roots = { growth: 'products/growth/web', agents: 'products/agents/web', agency: 'products/agency/web' };
+const roots = { growth: 'products/growth/web', agency: 'products/agency/web' };
 function origin(value, name) {
   if (!value) throw Error(`${name} is required`);
   const url = new URL(value);
@@ -18,7 +18,7 @@ export function createVercelRoutes(product, { apiOrigin, frontendOrigin, growthR
   const api = origin(apiOrigin, 'API origin');
   const frontend = origin(frontendOrigin, 'FRONTEND_URL');
   const routes = [{ src: '/.*', headers: { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'cache-control': 'no-store', ...(preview ? { 'x-robots-tag': 'noindex, nofollow' } : {}) }, continue: true }];
-  const source = product === 'agency' ? '/api/tenant(?:/(.*))?' : product === 'growth' ? '(/api(?:/.*)?|/v1(?:/.*)?|/mcp|/oauth/(?:authorize|register|token|revoke))' : '(/api(?:/.*)?|/mcp|/oauth/(?:authorize|register|token|revoke)|/\\.well-known/oauth-(?:authorization-server|protected-resource)(?:/mcp)?)';
+  const source = product === 'agency' ? '/api/tenant(?:/(.*))?' : '(/api(?:/.*)?|/v1(?:/.*)?|/mcp|/oauth/(?:authorize|register|token|revoke))';
   const transforms = [header('forwarded'), header('x-kasitek-tenant-host')];
   if (product === 'agency' && agencyWildcardDomain) {
     if (agencyWildcardDomain !== `*.${frontend.hostname}` || frontend.port) throw Error('AGENCY_VERIFIED_WILDCARD_DOMAIN must match the configured frontend host');
@@ -54,10 +54,10 @@ export function createVercelRoutes(product, { apiOrigin, frontendOrigin, growthR
 }
 
 export async function packageVercelOutput(product, env = process.env) {
-  if (!roots[product]) throw Error('Choose growth, agents or agency');
+  if (!roots[product]) throw Error('Choose growth or agency');
   const root = join(repository, roots[product]);
   const output = join(root, '.vercel/output');
-  const apiOrigin = product === 'growth' ? env.CORE_API_BASE_URL : product === 'agents' ? env.AGENTS_API_PROXY_TARGET : env.TENANT_BACKEND_URL;
+  const apiOrigin = product === 'growth' ? env.CORE_API_BASE_URL : env.TENANT_BACKEND_URL;
   const frontendOrigin = env.FRONTEND_URL;
   const contract = product === 'growth' ? JSON.parse(await readFile(join(root, 'scripts/route-contract.json'), 'utf8')) : { routes: [] };
   const config = createVercelRoutes(product, { apiOrigin, frontendOrigin, growthRoutes: contract.routes, preview: env.VERCEL_ENV !== 'production', agencyWildcardDomain: env.AGENCY_VERIFIED_WILDCARD_DOMAIN });

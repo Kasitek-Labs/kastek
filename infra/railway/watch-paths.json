@@ -42,46 +42,6 @@
       "/infra/backend/Dockerfile",
       "/infra/backend/Dockerfile.dockerignore"
     ],
-    "agents-api": [
-      "/products/agents/api/src/**",
-      "/products/agents/api/package.json",
-      "/products/agents/api/tsconfig.json",
-      "/products/agents/api/schema/**/*.sql",
-      "/packages/contracts/src/**",
-      "/packages/contracts/package.json",
-      "/packages/contracts/tsconfig.json",
-      "/packages/server-support/src/**",
-      "/packages/server-support/package.json",
-      "/packages/server-support/tsconfig.json",
-      "/package.json",
-      "/pnpm-lock.yaml",
-      "/pnpm-workspace.yaml",
-      "/tsconfig.shared.json",
-      "/products/agents/api/Dockerfile",
-      "/products/agents/api/railway.api.json",
-      "/products/agents/api/railway.worker.json",
-      "/.dockerignore"
-    ],
-    "agents-worker": [
-      "/products/agents/api/src/**",
-      "/products/agents/api/package.json",
-      "/products/agents/api/tsconfig.json",
-      "/products/agents/api/schema/**/*.sql",
-      "/packages/contracts/src/**",
-      "/packages/contracts/package.json",
-      "/packages/contracts/tsconfig.json",
-      "/packages/server-support/src/**",
-      "/packages/server-support/package.json",
-      "/packages/server-support/tsconfig.json",
-      "/package.json",
-      "/pnpm-lock.yaml",
-      "/pnpm-workspace.yaml",
-      "/tsconfig.shared.json",
-      "/products/agents/api/Dockerfile",
-      "/products/agents/api/railway.api.json",
-      "/products/agents/api/railway.worker.json",
-      "/.dockerignore"
-    ],
     "agency-api": [
       "/products/agency/api/src/**",
       "/products/agency/api/package.json",
@@ -196,13 +156,6 @@
       "/infra/backend/Dockerfile",
       "/infra/backend/Dockerfile.dockerignore"
     ],
-    "restate": [
-      "/infra/agents-runtime/production/Dockerfile",
-      "/infra/agents-runtime/production/Dockerfile.dockerignore",
-      "/infra/agents-runtime/production/entrypoint.sh",
-      "/infra/agents-runtime/production/restate.toml",
-      "/infra/agents-runtime/production/railway.json"
-    ],
     "otel-collector": [
       "/infra/observability/otel-collector/Dockerfile",
       "/infra/observability/otel-collector/config.yaml",
@@ -213,7 +166,6 @@
   },
   "imageOnlyServices": [
     "growth-db",
-    "agents-db",
     "agency-db",
     "analytics-db",
     "operations-db",

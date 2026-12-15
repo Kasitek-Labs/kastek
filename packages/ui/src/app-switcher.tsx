@@ -11,7 +11,7 @@ import {
 } from "./dropdown-menu.js"
 import { cn } from "./utils.js"
 
-export type KasitekAppId = "growth" | "agents" | "agency"
+export type KasitekAppId = "growth" | "agency"
 
 export type KasitekAppLink = {
   id: KasitekAppId
@@ -24,11 +24,10 @@ export type KasitekAppLink = {
 
 const APP_META: Record<KasitekAppId, { name: string; tagline: string }> = {
   growth: { name: "Growth", tagline: "Marketing and customer workspace" },
-  agents: { name: "Agents", tagline: "AI support workspace" },
   agency: { name: "Agency", tagline: "Partner and client workspaces" },
 }
 
-const APP_ORDER: KasitekAppId[] = ["growth", "agents", "agency"]
+const APP_ORDER: KasitekAppId[] = ["growth", "agency"]
 
 /** Absolute https/http URLs or root-relative paths only. Rejects executable and protocol-relative targets. */
 export function isSafeAppUrl(href: string): boolean {
@@ -55,12 +54,10 @@ function normalizeUrl(href: string | undefined): string | undefined {
 export function buildKasitekAppLinks(input: {
   current: KasitekAppId
   growthUrl?: string
-  agentsUrl?: string
   agencyUrl?: string
 }): KasitekAppLink[] {
   const urls: Record<KasitekAppId, string | undefined> = {
     growth: normalizeUrl(input.growthUrl),
-    agents: normalizeUrl(input.agentsUrl),
     agency: normalizeUrl(input.agencyUrl),
   }
   return APP_ORDER.map((id) => ({

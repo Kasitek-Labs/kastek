@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       apps:
-        description: "Comma-separated apps (growth,agency,agents,admin,labs); blank = all"
+        description: "Comma-separated apps (growth,agency,admin,labs); blank = all"
         required: false
         type: string
 
@@ -54,7 +54,6 @@ jobs:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID_GROWTH: ${{ secrets.VERCEL_PROJECT_ID_GROWTH }}
       VERCEL_PROJECT_ID_AGENCY: ${{ secrets.VERCEL_PROJECT_ID_AGENCY }}
-      VERCEL_PROJECT_ID_AGENTS: ${{ secrets.VERCEL_PROJECT_ID_AGENTS }}
       VERCEL_PROJECT_ID_ADMIN: ${{ secrets.VERCEL_PROJECT_ID_ADMIN }}
       VERCEL_PROJECT_ID_LABS: ${{ secrets.VERCEL_PROJECT_ID_LABS }}
     steps:

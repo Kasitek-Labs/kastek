@@ -6,8 +6,6 @@ import { requireOrigin } from "../identity/session.js";
 import { listGrowthOperations } from "./policy.js";
 import { executeGrowthOperation, getOperationReview, decideOperationReview, operationReviewView } from "./reviews.js";
 import { growthToolArguments, growthToolInputSchema, requireGrowthAgentAccess, resolveGrowthOperationContext } from "./transport.js";
-import { GrowthAgentClient } from "../agents/client.js";
-import { growthAgentActor } from "../agents/security.js";
 import { auditGrowthAccess } from "./telemetry.js";
 
 export function registerGrowthOperationRoutes(app: FastifyInstance, core: CoreContext) {
@@ -39,16 +37,6 @@ export function registerGrowthOperationRoutes(app: FastifyInstance, core: CoreCo
     const body = request.body as { decision?: unknown; payloadDigest?: unknown } | null;
     if (!body || !["approve", "reject"].includes(String(body.decision)) || typeof body.payloadDigest !== "string") throw new ApiError(422, "operation_review_invalid", "Choose a review decision");
     const row = await decideOperationReview(core, context, (request.params as { id: string }).id, body.decision as "approve" | "reject", body.payloadDigest);
-    // The caller resumes the original operation. Approval alone never performs an external effect.
-    let resumePending = false;
-    if (row.taskId) {
-      try {
-        await new GrowthAgentClient(core.config).shared({ tenantId: row.orgId, actor: growthAgentActor(core.config, row.userId) }, "reviews.decide", { taskId: row.taskId, reviewId: row.id, payloadDigest: row.payloadDigest, decision: body.decision as "approve" | "reject" }, `operation-review:${row.id}:${body.decision}`);
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status < 500) throw error;
-        resumePending = true;
-      }
-    }
-    return { review: operationReviewView(core, row), resumePending };
+    return { review: operationReviewView(core, row), resumePending: false };
   });
 }

@@ -13,8 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { AskGrowthAgent } from "@/components/dashboard/agents/agent-context";
-import { useGrowthAgents } from "@/components/dashboard/agents/agent-provider";
 import { ContentSourceLinks } from "@/components/social/content-source-links";
 import {
   formatDateTime,
@@ -57,58 +55,6 @@ function formatEventLabel(event: SocialPostActivityEvent) {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-export function GrowthHeaderAgentAction() {
-  return (
-    <AskGrowthAgent featureId="content" context={{ kind: "workspace" }}>
-      Draft with AI
-    </AskGrowthAgent>
-  );
-}
-
-export function GrowthComposerAiAssist({
-  draft,
-  platform,
-}: {
-  draft: ContentDraft;
-  platform?: ChannelPlatform;
-}) {
-  const agents = useGrowthAgents();
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      disabled={agents.loading}
-      onClick={() => {
-        const caption =
-          draft.payload.type === "social_post"
-            ? (platform
-                ? draft.payload.variants.find((v) => v.platform === platform)?.content ||
-                  draft.payload.caption
-                : draft.payload.caption)
-            : "";
-        const brief = [
-          platform
-            ? `Improve this ${getChannelLabel(platform)} draft.`
-            : "Help me draft content.",
-          draft.title,
-          caption,
-          draft.prompt,
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-        void agents.start(
-          "content",
-          draft.id ? { kind: "content_post", resourceId: draft.id } : { kind: "workspace" },
-          brief,
-        );
-      }}
-    >
-      <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
-      Ask agent
-    </Button>
-  );
-}
 
 export function GrowthPublishPanel({
   item,
@@ -378,16 +324,6 @@ export function buildGrowthContentSlots(options: {
   onCreatePost?: () => void;
 }): ContentStudioSlots {
   return {
-    headerActions: {
-      id: "growth-header-actions",
-      render: () => <GrowthHeaderAgentAction />,
-    },
-    aiAssist: {
-      id: "growth-ai-assist",
-      render: ({ draft, platform }) => (
-        <GrowthComposerAiAssist draft={draft} platform={platform} />
-      ),
-    },
     publishPanel: {
       id: "growth-publish-panel",
       render: ({ item }) => (

@@ -147,7 +147,6 @@ export default function ClientDetailScreen({
                   <Badge variant={selectedClient.status === "active" ? "default" : "outline"}>
                     {selectedClient.status}
                   </Badge>
-                  {selectedClient.status === "active" && hasAnyTenantRole(user?.roles, AGENT_ROLES) ? <Button asChild variant="outline" size="sm"><Link href={`/clients/${clientId}/agent`}>Assistant</Link></Button> : null}
                 </div>
                 <p className="text-muted-foreground">
                   Customer details and users for <span className="font-mono">{selectedClient.slug}</span>.

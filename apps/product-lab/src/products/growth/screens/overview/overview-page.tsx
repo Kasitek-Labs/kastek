@@ -297,7 +297,6 @@ export function OverviewPage() {
           {[
             { label: "Messages received", value: "128", delta: "+12.4% vs last period", kind: "line" as const, href: "/growth/inbox" },
             { label: "Campaign deliveries", value: formatNumber(delivered), delta: `${formatNumber(recipients)} recipients`, kind: "dots" as const, href: "/growth/campaigns" },
-            { label: "Agent runs", value: formatNumber(agentRuns), delta: `${growthAgentFeatures.length} agents available`, kind: "wave" as const, href: "/growth/agents" },
             { label: "Health checks", value: "12", delta: `${growthConnections.filter((c) => c.status === "CONNECTED").length} connected`, kind: "bars" as const, href: "/growth/connections" },
           ].map((kpi) => (
             <Link key={kpi.label} to={kpi.href} className="lab-glass-card">

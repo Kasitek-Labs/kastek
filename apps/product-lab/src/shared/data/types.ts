@@ -1,4 +1,4 @@
-export type ProductId = "growth" | "agency" | "agents";
+export type ProductId = "growth" | "agency";
 
 export type CampaignStatus =
   | "DRAFT"

@@ -1,27 +1,18 @@
 import type * as React from "react";
 import {
-  AgentsIcon,
-  AgentsOverviewIcon,
   AnalyticsIcon,
-  AskAiIcon,
   CalendarDays,
   CampaignsIcon,
   ClientsIcon,
   ConnectionsIcon,
   ContactsIcon,
-  CustomersIcon,
   DevelopersIcon,
   InboxIcon,
-  KnowledgeIcon,
   MyWorkIcon,
   OverviewIcon,
   TeamIcon,
-  PlugIcon,
   ContentIcon,
   PostsIcon,
-  RobotIcon,
-  SchedulesIcon,
-  SettingsNavIcon,
   TasksIcon,
   WorkIcon,
   TemplatesIcon,
@@ -68,7 +59,6 @@ export const growthProduct: ProductConfig = {
         { name: "Overview", href: "/growth/workspace", icon: OverviewIcon },
         { name: "My work", href: "/growth/work", icon: MyWorkIcon },
         { name: "Tasks", href: "/growth/tasks", icon: TasksIcon },
-        { name: "Agents", href: "/growth/agents", icon: AgentsIcon },
       ],
     },
     {
@@ -122,43 +112,7 @@ export const agencyProduct: ProductConfig = {
   ],
 };
 
-export const agentsProduct: ProductConfig = {
-  id: "agents",
-  name: "Agents",
-  tagline: "AI support workspace",
-  basePath: "/agents",
-  homeHref: "/agents/overview",
-  homeLabel: "Overview",
-  settingsHref: "/agents/settings",
-  catalogHref: "/agents/catalog",
-  navGroups: [
-    {
-      label: "Workspace",
-      items: [
-        { name: "Overview", href: "/agents/overview", icon: AgentsOverviewIcon },
-        { name: "Ask AI", href: "/agents/assistant", icon: AskAiIcon },
-        { name: "Agents", href: "/agents/agents", icon: RobotIcon },
-        { name: "Customers", href: "/agents/customers", icon: CustomersIcon },
-        { name: "Tasks", href: "/agents/tasks", icon: TasksIcon },
-        { name: "Knowledge", href: "/agents/knowledge", icon: KnowledgeIcon },
-      ],
-    },
-    {
-      label: "Operations",
-      items: [
-        { name: "Analytics", href: "/agents/analytics", icon: AnalyticsIcon },
-        { name: "Connections", href: "/agents/connections", icon: PlugIcon },
-        { name: "Schedules", href: "/agents/schedules", icon: SchedulesIcon },
-      ],
-    },
-    {
-      label: "Manage",
-      items: [{ name: "Settings", href: "/agents/settings", icon: SettingsNavIcon }],
-    },
-  ],
-};
-
-export const labProducts: ProductConfig[] = [growthProduct, agencyProduct, agentsProduct];
+export const labProducts: ProductConfig[] = [growthProduct, agencyProduct];
 
 export function getActiveNavItem(product: ProductConfig, pathname: string) {
   const isGrowthAdminPath =

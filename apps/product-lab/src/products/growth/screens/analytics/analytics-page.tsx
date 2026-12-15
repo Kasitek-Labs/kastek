@@ -217,9 +217,6 @@ export function AnalyticsPage() {
         <section className="lab-panel mx-[18px] mb-[18px]">
           <header className="lab-panel-header">
             <h2>Agent activity</h2>
-            <Link to="/growth/agents" className="text-[11px] text-muted-foreground hover:text-foreground">
-              Manage agents
-            </Link>
           </header>
           <div className="max-h-[300px] overflow-y-auto">
             {growthAgentFeatures.map((agent) => (

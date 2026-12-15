@@ -152,7 +152,7 @@ export function CatalogPage({ product }: { product: ProductConfig }) {
   return (
     <LabPage
       title="Catalog"
-      description="Shared components and states for Growth, Agency, and Agents."
+      description="Shared components and states for Growth and Agency."
       actions={
         <Button variant="outline" onClick={() => navigate(product.homeHref)}>
           Open {product.homeLabel}

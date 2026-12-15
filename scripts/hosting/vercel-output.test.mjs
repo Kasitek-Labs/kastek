@@ -47,9 +47,10 @@ test('verified Agency wildcard retains each tenant host and denies lookalike or 
 });
 test('configuration rejects unsafe origins and keeps production HTML private', () => {
   for (const apiOrigin of ['', 'http://backend.example', 'https://user:secret@backend.example', 'https://backend.example/path']) assert.throws(() => createVercelRoutes('growth', { ...options, apiOrigin }));
-  const config = createVercelRoutes('agents', { ...options, preview: false });
+  const config = createVercelRoutes('growth', { ...options, preview: false });
   assert.equal(config.routes[0].headers['cache-control'], 'no-store');
   assert.equal(config.routes[0].headers['x-robots-tag'], undefined);
-  assert.equal(route(config, '/app/agents').dest, '/index.html');
+  assert.equal(route(config, '/content').dest, '/__spa-fallback.html');
+  assert.throws(() => createVercelRoutes('agents', { ...options }));
   for (const [path, method] of [['/mcp', 'POST'], ['/oauth/token', 'POST'], ['/.well-known/oauth-authorization-server', 'GET'], ['/.well-known/oauth-protected-resource/mcp', 'GET']]) assert.equal(route(config, path, method).dest, 'https://backend.example$1', path);
 });

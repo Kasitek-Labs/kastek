@@ -37,7 +37,6 @@ jobs:
           shared = full or any(p.startswith(('packages/', 'scripts/', '.github/workflows/monorepo.yml')) or p in ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.nvmrc') for p in paths)
           groups = {
             'growth': ('products/growth/', 'pnpm --filter @kasitek/database generate && pnpm --filter @kasitek/growth-core build && pnpm --filter client build'),
-            'agents': ('products/agents/', 'pnpm --filter @kasitek/agents build && pnpm --filter @kasitek/agent-platform build'),
             'agency': ('products/agency/', 'pnpm --filter @kasitek/agency-tenants build && pnpm --filter tenant-portal build'),
             'analytics': ('services/analytics/', 'pnpm --filter @kasitek/analytics build'),
             'billing': ('services/billing/', 'pnpm --filter @kasitek/billing build'),
@@ -95,7 +94,6 @@ jobs:
           pnpm --filter client exec playwright install --with-deps chromium
           pnpm --filter client test:frontend
           pnpm --filter client test:e2e:migration
-          pnpm --filter client test:e2e:agents
   required:
     name: Monorepo required checks
     needs: [select, shared, products]

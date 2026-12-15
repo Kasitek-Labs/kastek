@@ -142,11 +142,6 @@ export function AgencyShell({
           { path: "/client/work", name: "Work", icon: ListChecks },
           { path: "/client/reports", name: "Reports", icon: BarChart3 },
           { path: "/client/leads", name: "Leads", icon: Users },
-          {
-            path: "/client/conversations",
-            name: "Conversations",
-            icon: MessageSquare,
-          },
           { path: "/client/account", name: "Account", icon: UserRound },
         ]
       : workspaceItems
@@ -174,9 +169,6 @@ export function AgencyShell({
     growthUrl:
       import.meta.env.VITE_GROWTH_APP_URL ??
       (import.meta.env.DEV ? "http://localhost:3000/workspace" : undefined),
-    agentsUrl:
-      import.meta.env.VITE_AGENTS_APP_URL ??
-      (import.meta.env.DEV ? "http://localhost:3100/app/overview" : undefined),
   });
   const brand = agencyMode ? agencyContext.displayName : brandName;
   const brandLogo = agencyMode ? agencyContext.logoUrl : logoUrl;

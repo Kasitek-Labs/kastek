@@ -20,7 +20,6 @@
 !packages/server-support/**
 !products/growth/web/**
 !products/agency/web/**
-!products/agents/web/**
 !infra/staging-web/**
 **/.git
 **/node_modules

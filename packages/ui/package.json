@@ -4,9 +4,7 @@
   "private": true,
   "type": "module",
   "sideEffects": [
-    "./src/theme.css",
-    "./src/agent.css",
-    "./src/assistant.css"
+    "./src/theme.css"
   ],
   "exports": {
     ".": {
@@ -14,12 +12,6 @@
       "default": "./dist/index.js"
     },
     "./theme.css": "./src/theme.css",
-    "./agent.css": "./src/agent.css",
-    "./assistant.css": "./src/assistant.css",
-    "./assistant": {
-      "types": "./dist/assistant/index.d.ts",
-      "default": "./dist/assistant/index.js"
-    },
     "./button": {
       "types": "./dist/button.d.ts",
       "default": "./dist/button.js"
@@ -151,18 +143,6 @@
     "./billing-allowance": {
       "types": "./dist/billing-allowance.d.ts",
       "default": "./dist/billing-allowance.js"
-    },
-    "./agent": {
-      "types": "./dist/agent.d.ts",
-      "default": "./dist/agent.js"
-    },
-    "./agent-memory": {
-      "types": "./dist/agent-memory.d.ts",
-      "default": "./dist/agent-memory.js"
-    },
-    "./agent-model-picker": {
-      "types": "./dist/agent-model-picker.d.ts",
-      "default": "./dist/agent-model-picker.js"
     }
   },
   "scripts": {

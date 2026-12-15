@@ -55,22 +55,6 @@ export const imageGroups = {
       SERVICE_PATH: "services/operations",
     },
   },
-  "agents-api": {
-    image: "kastek-agents-api",
-    composeServices: ["agents-api", "agents-worker"],
-    watchServices: ["agents-api", "agents-worker"],
-    context: ".",
-    dockerfile: "products/agents/api/Dockerfile",
-    buildArgs: {},
-  },
-  restate: {
-    image: "kastek-restate",
-    composeServices: ["restate"],
-    watchServices: ["restate"],
-    context: ".",
-    dockerfile: "infra/agents-runtime/production/Dockerfile",
-    buildArgs: {},
-  },
   "otel-collector": {
     image: "kastek-otel-collector",
     composeServices: ["otel-collector"],
@@ -86,7 +70,6 @@ export const imageGroups = {
     watchPaths: [
       "/products/growth/web/**",
       "/products/agency/web/**",
-      "/products/agents/web/**",
       "/packages/**",
       "/infra/staging-web/**",
       "/package.json",

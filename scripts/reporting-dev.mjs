@@ -16,7 +16,6 @@ export const services = [
   service('analytics-worker', 'services/analytics', 'dist/worker-main.js', 'analytics'),
   service('growth', 'products/growth/api', 'dist/bootstrap.js', 'growth', 4000, { overrides: { KASITEK_DISABLE_BACKGROUND_WORKERS: 'true' } }),
   service('agency', 'products/agency/api', 'dist/bootstrap.js', 'agency', 8090, { portKey: 'TENANT_SERVER_PORT', startupMigrations: true }),
-  service('agents', 'products/agents/api', 'dist/composition/server.js', 'agents', 14100),
   service('growth-publisher', 'products/growth/api', 'dist/bootstrap.js', 'growth', undefined, { overrides: { KASITEK_PROCESS: 'analytics-publisher' } }),
   service('agency-publisher', 'products/agency/api', 'dist/bootstrap.js', 'agency', undefined, { startupMigrations: true, overrides: { KASITEK_PROCESS: 'analytics-publisher' } }),
   service('operations', 'services/operations', 'dist/api-main.js', 'operations', 14400, { health: '/health/live' }),
@@ -58,7 +57,7 @@ async function readManifest() {
   catch (error) { if (error.code === 'ENOENT') return { version: 1, processes: {} }; throw Error('Invalid process manifest; inspect it locally.'); }
 }
 async function saveManifest(data) { const temporary = `${manifestPath}.${process.pid}.tmp`; await writeFile(temporary, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 }); await rename(temporary, manifestPath); }
-const dbKeys = { growth: ['DATABASE_URL'], agency: ['KASITEK_TENANTS_DATABASE_URL', 'TENANT_DATABASE_URL'], agents: ['AGENTS_DATABASE_URL'], analytics: ['ANALYTICS_DATABASE_URL'], operations: ['DATABASE_URL'], 'operations-worker': ['DATABASE_URL'] };
+const dbKeys = { growth: ['DATABASE_URL'], agency: ['KASITEK_TENANTS_DATABASE_URL', 'TENANT_DATABASE_URL'], analytics: ['ANALYTICS_DATABASE_URL'], operations: ['DATABASE_URL'], 'operations-worker': ['DATABASE_URL'] };
 /** Validate every configured connection before launching any process. Never return credentials to output. */
 export function validateDevelopmentTargets(item, env) {
   const databases = [];
@@ -71,8 +70,8 @@ export function validateDevelopmentTargets(item, env) {
     if (!['postgres:', 'postgresql:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || !(item.env.startsWith('operations') ? url.pathname === '/kasitek_operations_dev' : /^\/[A-Za-z0-9_]+_reporting_dev$/.test(url.pathname)) || url.search || url.hash) throw Error(`${item.name}: ${key} requires a dedicated loopback reporting development database.`);
     databases.push({ key, url });
   }
-  const ports = { OPS_BACKEND_URL: 14400, OPS_NOTIFICATION_ORIGIN: 4000, CORE_BACKEND_URL: 4000, TENANTS_BACKEND_URL: 8090, AGENTS_BACKEND_URL: 14100, ANALYTICS_REPORTING_URL: 4300, ANALYTICS_INGESTION_URL: 4300, AGENTS_ANALYTICS_INGESTION_URL: 4300 };
-  const required = new Set(item.env === 'admin' ? ['CORE_BACKEND_URL', 'TENANTS_BACKEND_URL', 'AGENTS_BACKEND_URL'] : item.env === 'agents' ? ['AGENTS_ANALYTICS_INGESTION_URL'] : item.name.endsWith('-publisher') ? ['ANALYTICS_INGESTION_URL'] : []);
+  const ports = { OPS_BACKEND_URL: 14400, OPS_NOTIFICATION_ORIGIN: 4000, CORE_BACKEND_URL: 4000, TENANTS_BACKEND_URL: 8090, ANALYTICS_REPORTING_URL: 4300, ANALYTICS_INGESTION_URL: 4300, };
+  const required = new Set(item.env === 'admin' ? ['CORE_BACKEND_URL', 'TENANTS_BACKEND_URL'] : item.name.endsWith('-publisher') ? ['ANALYTICS_INGESTION_URL'] : []);
   for (const [key, port] of Object.entries(ports)) {
     if (!required.has(key) && !env[key]) continue;
     let url; try { url = new URL(env[key]); } catch { throw Error(`${item.name}: ${key} missing or invalid.`); }
@@ -80,7 +79,7 @@ export function validateDevelopmentTargets(item, env) {
   }
   if(item.env.startsWith('operations')) {
     let sources;try {sources=JSON.parse(env.OPS_SOURCES_JSON??'[]');}catch {throw Error(`${item.name}: invalid observer source configuration.`);}
-    const expected={growth:4000,agents:14100,agency:8090,analytics:4300},seen=new Set();
+    const expected={growth:4000,agency:8090,analytics:4300},seen=new Set();
     if(!Array.isArray(sources)||sources.length>4)throw Error(`${item.name}: invalid observer source configuration.`);
     for(const source of sources){let url;try{url=new URL(source.origin);}catch{throw Error(`${item.name}: invalid observer origin.`);}
       if(!Object.hasOwn(expected,source.source)||seen.has(source.source)||url.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||Number(url.port)!==expected[source.source]||url.pathname!=='/'||url.search||url.hash||url.username||url.password)throw Error(`${item.name}: observer must target its dedicated loopback service.`);seen.add(source.source);
@@ -116,7 +115,6 @@ export async function configuration(item) {
     const key = item.env === 'growth' ? 'ANALYTICS_CORE_INGESTION_TOKEN' : 'ANALYTICS_TENANT_INGESTION_TOKEN';
     if (!(env[key] ?? env.ANALYTICS_INGESTION_TOKEN)?.trim()) throw Error(`${item.name}: ingestion credential missing.`);
   }
-  if (item.env === 'agents' && !env.AGENTS_ANALYTICS_INGESTION_TOKEN?.trim()) throw Error(`${item.name}: native ingestion credential missing.`);
   if (!existsSync(resolve(item.cwd, item.entry))) throw Error(`${item.name}: build entry point missing.`);
   if (item.name === 'admin' && !existsSync(resolve(item.cwd, '.next/BUILD_ID'))) throw Error('admin: production build missing.');
   return env;

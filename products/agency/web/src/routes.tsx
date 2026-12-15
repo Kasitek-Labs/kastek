@@ -43,8 +43,7 @@ const Home = screen("tenant-home"),
   AgencySettings = screen("agency-settings"),
   AgencyMembers = screen("agency-members"),
   AgencyAcceptInvite = screen("agency-accept-invite"),
-  Portal = screen("portal-entry"),
-  Conversation = screen("client-conversation-detail");
+  Portal = screen("portal-entry");
 function SignIn() {
   const [query] = useSearchParams();
   const { context, isLoading } = useTenantContext();
@@ -59,10 +58,9 @@ function BusinessSettings() {
   const params = useParams();
   return <AgencyBusinessSettings key={params.id} businessId={params.id!} />;
 }
-function Detail({ kind }: { kind: "conversation" | "portal" }) {
+function PortalEntry() {
   const params = useParams();
-  if (kind === "portal") return <Portal key={params.slug} slug={params.slug!} />;
-  return <Conversation key={params.id} conversationId={params.id!} />;
+  return <Portal key={params.slug} slug={params.slug!} />;
 }
 function TenantEngagementRoute({ children }: { children: React.ReactNode }) {
   const { engagementEnabled, isLoading } = useTenantContext();
@@ -102,7 +100,6 @@ const others = [
   ["/client", "client-home"],
   ["/client/content", "client-content"],
   ["/client/leads", "client-leads"],
-  ["/client/conversations", "client-conversations"],
   ["/client/work", "client-work"],
   ["/client/reports", "client-reports"],
   ["/client/account", "client-account"],
@@ -172,11 +169,7 @@ export function AgencyRoutes() {
         <Route path="/app/settings" element={<AgencySettings />} />
         <Route path="/app/members" element={<AgencyMembers />} />
         <Route path="/accept-invite" element={<AgencyAcceptInvite />} />
-        <Route path="/portal/:slug" element={<Detail kind="portal" />} />
-        <Route
-          path="/client/conversations/:id"
-          element={<Detail kind="conversation" />}
-        />
+        <Route path="/portal/:slug" element={<PortalEntry />} />
         {others.map(({ path, Component }) => (
           <Route key={path} path={path} element={<Component />} />
         ))}

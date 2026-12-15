@@ -1,11 +1,8 @@
-import {registerProductCapabilityRoutes} from "./controllers/product-capabilities.js";
-import {registerAgentExecutionRoutes} from "./controllers/agent-execution.js";
 import {registerAdminCustomerRoutes} from "./controllers/admin-customers.js";
 import {registerAdminReportingRoutes} from "./controllers/admin-reporting.js";
 import type {RouteRegistrar} from './app.js';
 import {registerAdminRoutes} from './controllers/admin.js';
 import {registerAdminInvitesRoutes} from './controllers/admin-invites.js';
-import {registerAgentsRoutes} from './controllers/agents.js';
 import {registerAnalyticsRoutes} from './controllers/analytics.js';
 import {registerAuthRoutes} from './controllers/auth.js';
 import {registerBillingRoutes} from './controllers/billing.js';
@@ -28,4 +25,4 @@ import {registerUsageRoutes} from './controllers/usage.js';
 import {registerWorkspaceRoutes} from './controllers/workspace.js';
 import {registerWorkspaceEngagementRoutes} from './controllers/workspace-engagement.js';
 import {registerAgencyChannelRoutes} from './controllers/agency-channels.js';
-export const routes:RouteRegistrar[]=[registerProductCapabilityRoutes,registerAgentExecutionRoutes,registerAdminRoutes,registerAdminReportingRoutes,registerAdminCustomerRoutes,registerAdminInvitesRoutes,registerAgentsRoutes,registerAnalyticsRoutes,registerAuthRoutes,registerBillingRoutes,registerAgencyAuthRoutes,registerAgencyPasskeyRoutes,registerAgencyConsoleRoutes,registerAgencyMemberRoutes,registerAgencyEngagementRoutes,registerAgencyAssetRoutes,registerAgencyPortalEditorRoutes,registerAgencyChannelRoutes,registerClientAuthRoutes,registerClientPortalRoutes,registerClientsRoutes,registerConversationsRoutes,registerDashboardRoutes,registerEmailSettingsRoutes,registerLeadsRoutes,registerSessionRoutes,registerUsageRoutes,registerWorkspaceRoutes,registerWorkspaceEngagementRoutes];
+export const routes:RouteRegistrar[]=[registerAdminRoutes,registerAdminReportingRoutes,registerAdminCustomerRoutes,registerAdminInvitesRoutes,registerAnalyticsRoutes,registerAuthRoutes,registerBillingRoutes,registerAgencyAuthRoutes,registerAgencyPasskeyRoutes,registerAgencyConsoleRoutes,registerAgencyMemberRoutes,registerAgencyEngagementRoutes,registerAgencyAssetRoutes,registerAgencyPortalEditorRoutes,registerAgencyChannelRoutes,registerClientAuthRoutes,registerClientPortalRoutes,registerClientsRoutes,registerConversationsRoutes,registerDashboardRoutes,registerEmailSettingsRoutes,registerLeadsRoutes,registerSessionRoutes,registerUsageRoutes,registerWorkspaceRoutes,registerWorkspaceEngagementRoutes];

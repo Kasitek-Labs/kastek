@@ -83,7 +83,6 @@ import {
   ConversationAvatar,
   channelLabel,
 } from "./inbox-meta";
-import { InboxSocialAgentsDialog } from "./inbox-social-agents-dialog";
 
 type InboxChannel = "all" | ConversationChannel;
 type InboxFilter = "all" | "unread" | "starred";
@@ -300,7 +299,6 @@ export function InboxPage() {
   const [emojiOpen, setEmojiOpen] = React.useState(false);
   const [preview, setPreview] = React.useState<MessageAttachment | null>(null);
   const [commentsOpen, setCommentsOpen] = React.useState(false);
-  const [socialAgentsOpen, setSocialAgentsOpen] = React.useState(false);
   const [channelsOpen, setChannelsOpen] = React.useState(false);
   const [contactOpen, setContactOpen] = React.useState(false);
 
@@ -853,16 +851,6 @@ export function InboxPage() {
             >
               <MessageCircle className="size-4" />
               <span className="hidden sm:inline">Comments</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="Connect agent"
-              title="Connect agent"
-              onClick={() => setSocialAgentsOpen(true)}
-            >
-              <Sparkles className="size-4" />
-              <span className="hidden sm:inline">Connect agent</span>
             </Button>
             <Button
               variant="outline"
@@ -1981,10 +1969,6 @@ export function InboxPage() {
       <InboxCommentsDialog
         open={commentsOpen}
         onOpenChange={setCommentsOpen}
-      />
-      <InboxSocialAgentsDialog
-        open={socialAgentsOpen}
-        onOpenChange={setSocialAgentsOpen}
       />
       <InboxManageChannelsDialog
         open={channelsOpen}

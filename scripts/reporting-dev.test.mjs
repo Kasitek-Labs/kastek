@@ -35,8 +35,7 @@ test('process inspection does not return command arguments or environment secret
   finally { child.kill(); await once(child, 'exit'); }
 });
 
-test('development profile isolates Agents and disables unrelated Growth API workers', () => {
-  assert.equal(services.find(s => s.name === 'agents').port, 14100);
+test('development profile disables unrelated Growth API workers', () => {
   assert.equal(services.find(s => s.name === 'growth').overrides.KASITEK_DISABLE_BACKGROUND_WORKERS, 'true');
   assert.deepEqual(services.filter(s => s.startupMigrations).map(s => s.name), ['agency', 'agency-publisher']);
 });
@@ -70,7 +69,7 @@ test('development targets validate optional reporting databases and reject pg co
 
 test('configured reporting and ingestion URLs are loopback origins at the expected service ports', () => {
   const item=services.find(service=>service.name==='admin');
-  const env={CORE_BACKEND_URL:'http://127.0.0.1:4000',TENANTS_BACKEND_URL:'http://localhost:8090',AGENTS_BACKEND_URL:'http://[::1]:14100',ANALYTICS_REPORTING_URL:'http://localhost:4300',ANALYTICS_INGESTION_URL:'http://127.0.0.1:4300',AGENTS_ANALYTICS_INGESTION_URL:'http://localhost:4300'};
+  const env={CORE_BACKEND_URL:'http://127.0.0.1:4000',TENANTS_BACKEND_URL:'http://localhost:8090',ANALYTICS_REPORTING_URL:'http://localhost:4300',ANALYTICS_INGESTION_URL:'http://127.0.0.1:4300'};
   assert.deepEqual(validateDevelopmentTargets(item,env),[]);
   for(const key of Object.keys(env))for(const invalid of ['http://remote.example:4300','http://localhost:9999','http://credential@localhost:4300','http://localhost:4300/api','http://localhost:4300/?target=remote','http://localhost:4300/#fragment','https://localhost:4300'])assert.throws(()=>validateDevelopmentTargets(item,{...env,[key]:invalid}),new RegExp(key));
   assert.throws(()=>validateDevelopmentTargets(item,{...env,CORE_BACKEND_URL:undefined}),/CORE_BACKEND_URL/);

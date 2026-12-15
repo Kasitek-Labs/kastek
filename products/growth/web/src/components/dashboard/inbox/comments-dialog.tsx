@@ -66,7 +66,6 @@ export default function CommentsDialog({ open, onOpenChange }: { open: boolean; 
   const [editing, setEditing] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const agentsBase = (import.meta.env.VITE_AGENTS_APP_URL ?? "").replace(/\/+$/, "");
 
   useEffect(() => {
     if (!open) return;
@@ -125,9 +124,6 @@ export default function CommentsDialog({ open, onOpenChange }: { open: boolean; 
     } finally { setBusyId(null); }
   }
 
-  const agentHref = payload?.targetAgentId && agentsBase
-    ? `${agentsBase}/app/agents/${payload.targetAgentId}?section=inbox&tab=comments`
-    : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -150,7 +146,6 @@ export default function CommentsDialog({ open, onOpenChange }: { open: boolean; 
             <option value="failed">Failed</option>
             <option value="unknown">Outcome unknown</option>
           </select>
-          {agentHref ? <Button asChild size="sm" variant="outline" className="ml-auto"><a href={agentHref} target="_blank" rel="noreferrer">Open in Agents</a></Button> : null}
         </div>
         {error ? <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
         {notice ? <p role="status" className="rounded-lg border border-status-success/30 bg-status-success-soft px-3 py-2 text-sm text-status-success">{notice}</p> : null}
@@ -187,7 +182,6 @@ export default function CommentsDialog({ open, onOpenChange }: { open: boolean; 
             ) : null}
           </li>)}
         </ul> : null}
-        {payload && !agentHref ? <p className="text-xs text-muted-foreground">The Growth assistant is not provisioned for this workspace.</p> : null}
       </DialogContent>
     </Dialog>
   );

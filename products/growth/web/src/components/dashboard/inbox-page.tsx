@@ -34,8 +34,6 @@ import {
 } from "@/components/ui/interface-icons";
 import "./inbox-workspace.css";
 import CommentsDialog from "./inbox/comments-dialog";
-import SocialAgentsDialog from "./inbox/social-agents-dialog";
-import { useGrowthAgents } from "./agents/agent-provider";
 import { getPlatformBrandColor, getPlatformBrandIcon } from "@/lib/platform-icons";
 import { apiUrl } from "@/lib/server-api";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -705,7 +703,6 @@ export default function InboxPageClient({
   emailConnections: EmailConnectionView[];
 }) {
   const [searchParams] = useSearchParams();
-  const assistant = useGrowthAgents();
   const { confirm } = useConfirmationDialog();
   const appearance = useAppearance();
   const emojiTheme = resolveTheme(appearance.theme);
@@ -737,7 +734,6 @@ export default function InboxPageClient({
   const [selfReactionOverridesByMessageId, setSelfReactionOverridesByMessageId] = useState<Record<string, string>>({});
   const [showChannelPanel, setShowChannelPanel] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  const [socialAgentsOpen, setSocialAgentsOpen] = useState(false);
   const [showEmailConnectDialog, setShowEmailConnectDialog] = useState(false);
   const [emailConnectProvider, setEmailConnectProvider] = useState<"google" | "microsoft" | null>(null);
   const [emailConnectError, setEmailConnectError] = useState<string | null>(null);
@@ -2683,7 +2679,6 @@ export default function InboxPageClient({
     <TooltipProvider>
       <div className="growth-inbox relative flex min-h-0 flex-col overflow-hidden bg-background" data-channel={selectedChannel} data-conversation-open={Boolean(selectedConversation)}>
         <CommentsDialog open={commentsOpen} onOpenChange={setCommentsOpen} />
-        <SocialAgentsDialog open={socialAgentsOpen} onOpenChange={setSocialAgentsOpen} />
         <Sheet open={showChannelPanel} onOpenChange={setShowChannelPanel}>
         <SheetContent side="left" className="flex w-[min(360px,100vw)] flex-col p-0">
             {renderChannelPanelContent()}
@@ -2721,13 +2716,9 @@ export default function InboxPageClient({
               <PageHeaderTitle>Inbox</PageHeaderTitle>
             </PageHeaderContent>
             <PageHeaderActions>
-            <Button variant="ghost" size="icon" aria-label="Open Growth assistant" onClick={() => void assistant.openGeneral()}><Sparkles className="h-4 w-4" /></Button>
             <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setCommentsOpen(true)}>
               <MessageCircle className="h-4 w-4" />
               Comments
-            </Button>
-            <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setSocialAgentsOpen(true)}>
-              <Sparkles className="h-4 w-4" />Connect agent
             </Button>
             <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setShowChannelPanel(true)}>
               <Filter className="h-4 w-4" />

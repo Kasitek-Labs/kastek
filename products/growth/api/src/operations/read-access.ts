@@ -1,15 +1,15 @@
 import type { ProductCapabilityInvocation, ProductReviewReference } from "@kasitek-labs/contracts";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CoreContext } from "../context.js";
 import { ApiError } from "../error.js";
-import { growthAgentDigest } from "../agents/security.js";
 import { authorizeGrowthOperation } from "./policy.js";
 import type { RequestContext } from "../identity/request-context.js";
 import { assertReportingScope } from "../services/analytics-reporting.js";
-import { authorizeGrowthAgentScope } from "../agents/scope.js";
 import { getGrowthMediaTransfer } from "./media-transfers.js";
 
 /** These references authorize an observed result. They are not business-content revisions. */
+const growthAgentDigest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const referencePrefix = "growth-read-access:";
 const scopePrefix = "growth-read-scope:";
 const resourceKinds = ["connection", "social_account", "post", "post_variant", "post_media", "post_job", "post_job_account", "media", "media_preview", "media_transfer", "content_template", "content_template_media", "media_usage_post", "media_usage_template", "contact_membership", "contact", "customer", "customer_identity", "customer_contact", "customer_conversation", "customer_campaign", "customer_booking", "conversation", "conversation_social", "conversation_external", "conversation_whatsapp", "message", "message_attachment", "message_reaction", "message_reference", "message_reference_empty", "booking", "booking_service", "booking_customer", "booking_service_link", "campaign", "campaign_connection", "campaign_template", "template", "template_connection", "whatsapp_connection", "review", "review_effect", "legacy_review_effect", "batch", "batch_item", "batch_job", "batch_account", "analytics_scope"] as const;
@@ -271,8 +271,7 @@ export async function assertGrowthReadAccess(core:CoreContext,context:RequestCon
     if(scopePrefix+growthAgentDigest({tenantId:command.authority.tenantId,actor:command.actor,scope})!==reference)throw unavailable();}
   if(scope.conversationId!==command.conversationId||scope.operation!==command.operation||scope.bindingId!==command.bindingId||scope.bindingDigest!==command.bindingDigest||
     scope.expiresAt!==null&&scope.expiresAt<=Date.now())throw unavailable();
-  if(scope.operation==="draft.prepare")await authorizeGrowthAgentScope(core,{tenantId:command.authority.tenantId,actor:command.actor},"content");
-  else await authorizeGrowthOperation(core,context,scope.operation,{discovery:true});
+  await authorizeGrowthOperation(core,context,scope.operation,{discovery:true});
   const groups=new Map<ResourceKind,Resource[]>();
   for(const resource of scope.resources){
     if(resource.kind==="analytics_scope") {if(!resource.parent)throw unavailable();await assertReportingScope(core,command.actor.subject,command.authority.tenantId,{id:resource.id,root:resource.parent});continue;}
