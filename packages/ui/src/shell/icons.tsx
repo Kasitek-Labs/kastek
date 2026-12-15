@@ -3,6 +3,22 @@ import {
   Building2,
   ArrowLeft,
   Bell,
+  Zap,
+  Star,
+  Smile,
+  SendHorizontal,
+  Reply,
+  Paperclip,
+  MoreVertical,
+  MailOpen,
+  Filter,
+  FileVideoIcon as FileVideo,
+  FileText,
+  FileImage,
+  FileAudioIcon as FileAudio,
+  Copy,
+  CheckCheck,
+  AlertCircle,
   Building02Icon,
   Link01Icon,
   CodeSquareIcon,
@@ -104,6 +120,22 @@ export const RotateCcwIcon = roundedIcon(RotateCcw);
 export const LabIcon = roundedIcon(FlaskConicalIcon);
 export const CatalogIcon = roundedIcon(GridViewIcon);
 export const SettingsNavIcon = roundedIcon(Settings01Icon);
+export const ZapIcon = roundedIcon(Zap);
+export const StarIcon = roundedIcon(Star);
+export const SmileIcon = roundedIcon(Smile);
+export const SendHorizontalIcon = roundedIcon(SendHorizontal);
+export const ReplyIcon = roundedIcon(Reply);
+export const PaperclipIcon = roundedIcon(Paperclip);
+export const MoreVerticalIcon = roundedIcon(MoreVertical);
+export const MailOpenIcon = roundedIcon(MailOpen);
+export const FilterIcon = roundedIcon(Filter);
+export const FileVideoIcon = roundedIcon(FileVideo);
+export const FileTextIcon = roundedIcon(FileText);
+export const FileImageIcon = roundedIcon(FileImage);
+export const FileAudioIcon = roundedIcon(FileAudio);
+export const CopyIcon = roundedIcon(Copy);
+export const CheckCheckIcon = roundedIcon(CheckCheck);
+export const AlertCircleIcon = roundedIcon(AlertCircle);
 export const XIcon = roundedIcon(X);
 export const ClientsIcon = roundedIcon(Building02Icon);
 export const ConnectionsIcon = roundedIcon(Link01Icon);

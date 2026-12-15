@@ -235,6 +235,15 @@
     "./config": {
       "types": "./dist/config.d.ts",
       "default": "./dist/config.js"
+    },
+    "./screens/inbox": {
+      "types": "./dist/screens/inbox.d.ts",
+      "default": "./dist/screens/inbox.js"
+    },
+    "./screens/inbox.css": "./src/screens/inbox.css",
+    "./screens/brand-icon": {
+      "types": "./dist/screens/brand-icon.d.ts",
+      "default": "./dist/screens/brand-icon.js"
     }
   },
   "scripts": {
