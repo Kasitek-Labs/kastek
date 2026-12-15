@@ -1,6 +1,7 @@
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react";
 import {
   Building2,
+  ArrowLeft,
   Bell,
   CalendarDays,
   Clock3,
@@ -84,6 +85,7 @@ export const LabIcon = roundedIcon(FlaskConicalIcon);
 export const CatalogIcon = roundedIcon(GridViewIcon);
 export const SettingsNavIcon = roundedIcon(Settings01Icon);
 export const CalendarDaysIcon = roundedIcon(CalendarDays);
+export const ArrowLeftIcon = roundedIcon(ArrowLeft);
 export const Link2Icon = roundedIcon(Link2);
 export const Clock3Icon = roundedIcon(Clock3);
 export const LockIcon = roundedIcon(SquareLock02Icon);

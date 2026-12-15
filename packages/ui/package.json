@@ -205,7 +205,12 @@
       "types": "./dist/calendar/calendar-ui.d.ts",
       "default": "./dist/calendar/calendar-ui.js"
     },
-    "./calendar.css": "./src/calendar/calendar.css"
+    "./calendar.css": "./src/calendar/calendar.css",
+    "./page": {
+      "types": "./dist/page.d.ts",
+      "default": "./dist/page.js"
+    },
+    "./page.css": "./src/page.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
