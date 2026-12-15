@@ -260,6 +260,10 @@
     "./screens/appearance-settings": {
       "types": "./dist/screens/appearance-settings.d.ts",
       "default": "./dist/screens/appearance-settings.js"
+    },
+    "./screens/developers": {
+      "types": "./dist/screens/developers.d.ts",
+      "default": "./dist/screens/developers.js"
     }
   },
   "scripts": {

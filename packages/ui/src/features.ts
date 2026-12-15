@@ -52,7 +52,7 @@ export const FEATURE_REGISTRY: Record<FeatureId, FeatureRegistration> = {
   calls: { state: "integrated" },
   analytics: { state: "experimental", note: "Standalone analytics page reuses shared Overview; full screen extraction pending." },
   settings: { state: "integrated" },
-  developers: { state: "experimental" },
+  developers: { state: "integrated" },
   connections: { state: "experimental" },
   templates: { state: "experimental" },
   posts: { state: "experimental" },
