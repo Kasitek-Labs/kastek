@@ -2,6 +2,8 @@ import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hu
 import {
   Building2,
   Bell,
+  CalendarDays,
+  Clock3,
   Check,
   ChevronDown,
   ChevronRight,
@@ -11,6 +13,7 @@ import {
   GridViewIcon,
   HelpCircleIcon as HelpCircleGlyph,
   Info,
+  Link2,
   LogOut,
   Menu,
   Moon,
@@ -80,6 +83,9 @@ export const RotateCcwIcon = roundedIcon(RotateCcw);
 export const LabIcon = roundedIcon(FlaskConicalIcon);
 export const CatalogIcon = roundedIcon(GridViewIcon);
 export const SettingsNavIcon = roundedIcon(Settings01Icon);
+export const CalendarDaysIcon = roundedIcon(CalendarDays);
+export const Link2Icon = roundedIcon(Link2);
+export const Clock3Icon = roundedIcon(Clock3);
 export const LockIcon = roundedIcon(SquareLock02Icon);
 
 export function AppSwitcherGridIcon({ className }: { className?: string }) {

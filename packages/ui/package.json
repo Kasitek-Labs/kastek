@@ -180,7 +180,32 @@
       "types": "./dist/shell/icons.d.ts",
       "default": "./dist/shell/icons.js"
     },
-    "./shell.css": "./src/shell/shell.css"
+    "./shell.css": "./src/shell/shell.css",
+    "./calendar/types": {
+      "types": "./dist/calendar/types.d.ts",
+      "default": "./dist/calendar/types.js"
+    },
+    "./calendar/calendar-utils": {
+      "types": "./dist/calendar/calendar-utils.d.ts",
+      "default": "./dist/calendar/calendar-utils.js"
+    },
+    "./calendar/availability": {
+      "types": "./dist/calendar/availability.d.ts",
+      "default": "./dist/calendar/availability.js"
+    },
+    "./calendar/ics": {
+      "types": "./dist/calendar/ics.d.ts",
+      "default": "./dist/calendar/ics.js"
+    },
+    "./calendar/calendar-week-view": {
+      "types": "./dist/calendar/calendar-week-view.d.ts",
+      "default": "./dist/calendar/calendar-week-view.js"
+    },
+    "./calendar/calendar-ui": {
+      "types": "./dist/calendar/calendar-ui.d.ts",
+      "default": "./dist/calendar/calendar-ui.js"
+    },
+    "./calendar.css": "./src/calendar/calendar.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

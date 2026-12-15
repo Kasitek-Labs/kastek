@@ -1,0 +1,273 @@
+/* Shared calendar styles extracted from the Lab stylesheet (Plan 02 whole-frontend extraction). */
+:root {
+  --lab-sidebar-width: 250px;
+  --lab-topbar-height: 56px;
+  --lab-section-gap: 12px;
+  --lab-section-radius: 16px;
+  --lab-shell-gap: 12px;
+  --lab-page-inset: 16px;
+  --lab-section-y: 16px;
+  --lab-section-x: 18px;
+  --lab-glass-strength: 50;
+  --lab-page-transparency: 56;
+  --lab-bg-blur: 0;
+  --lab-bg-overlay: 0;
+  --lab-bg-opacity: 100;
+  --lab-glass-rgb: 255 255 255;
+  --lab-glass-blur: calc(var(--lab-glass-strength) * 0.5px);
+  --lab-glass-saturate: calc(1 + var(--lab-glass-strength) * 0.002);
+  --lab-glass-alpha: calc(1 - var(--lab-glass-strength) * 0.0038);
+  --lab-page-rgb: 244 246 249;
+  --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
+  --lab-section-bg: rgb(255 255 255 / calc(1 - var(--lab-glass-strength) * 0.005));
+  --lab-section-border: rgb(255 255 255 / 0.78);
+  --lab-section-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.85), 0 1px 2px rgb(16 24 40 / 0.055),
+    0 6px 18px -10px rgb(16 24 40 / 0.16);
+  --lab-chrome-bg: rgb(var(--lab-glass-rgb) / var(--lab-glass-alpha));
+  --lab-control-bg: rgb(var(--lab-glass-rgb) / var(--lab-glass-alpha));
+  --lab-border-soft: rgba(255, 255, 255, 0.55);
+  --lab-edge-line: rgba(17, 19, 23, 0.13);
+  --lab-line: rgba(17, 19, 23, 0.09);
+  --lab-hover: rgba(17, 19, 23, 0.045);
+  --lab-active: color-mix(in srgb, var(--brand) 14%, transparent);
+  --lab-shadow-page: 0 16px 48px -18px rgba(16, 24, 40, 0.35);
+}
+
+:root[data-theme="dark"],
+.dark {
+  --lab-glass-rgb: 30 34 40;
+  --lab-page-rgb: 30 34 40;
+  --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
+  --lab-section-bg: rgb(39 43 49 / calc(1 - var(--lab-glass-strength) * 0.003));
+  --lab-section-border: rgb(255 255 255 / 0.13);
+  --lab-section-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.065), 0 1px 2px rgb(0 0 0 / 0.12),
+    0 8px 18px -12px rgb(0 0 0 / 0.38);
+  --lab-control-bg: rgb(255 255 255 / 0.08);
+  --lab-border-soft: rgba(255, 255, 255, 0.14);
+  --lab-edge-line: rgba(255, 255, 255, 0.16);
+  --lab-line: rgba(255, 255, 255, 0.11);
+  --lab-hover: rgba(255, 255, 255, 0.07);
+  --lab-active: color-mix(in srgb, var(--brand) 18%, transparent);
+  --lab-shadow-page: 0 18px 60px -20px rgba(0, 0, 0, 0.6);
+}
+
+.lab-provider-mark .lab-brand-icon {width: 24px;
+  height: 24px;}
+
+.lab-provider-mark .lab-brand-icon.is-large {width: 40px;
+  height: 40px;}
+
+.lab-week-scroll {overflow-x: auto;}
+
+.lab-week {min-width: 940px;}
+
+.lab-week-head,
+.lab-week-body {display: grid;
+  grid-template-columns: 54px repeat(7, minmax(0, 1fr));}
+
+.lab-week-head {border-bottom: 1px solid var(--lab-line);
+  background: color-mix(in srgb, var(--surface-2) 28%, transparent);}
+
+.lab-week-gutter {border-right: 1px solid var(--lab-line);}
+
+.lab-week-day {display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-right: 1px solid var(--lab-line);
+  padding: 8px 10px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;}
+
+.lab-week-day:last-child {border-right: 0;}
+
+.lab-week-day strong {display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;}
+
+.lab-week-day.is-today strong {background: var(--brand);
+  color: var(--primary-foreground);}
+
+.lab-week-body {position: relative;
+  height: 560px;}
+
+.lab-week-times {position: relative;
+  border-right: 1px solid var(--lab-line);}
+
+.lab-week-time {position: absolute;
+  right: 7px;
+  border-radius: 3px;
+  background: var(--lab-section-bg);
+  padding: 0 3px;
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;}
+
+.lab-week-column {position: relative;
+  border-right: 1px solid var(--lab-line);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 55px,
+    var(--lab-line) 55px,
+    var(--lab-line) 56px
+  );}
+
+.lab-week-column:last-child {border-right: 0;}
+
+.lab-week-event {position: absolute;
+  right: 4px;
+  left: 4px;
+  z-index: 1;
+  display: flex;
+  min-height: 24px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--source-color) 34%, var(--lab-line));
+  border-left: 3px solid var(--source-color);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--source-color) 14%, var(--lab-section-bg));
+  padding: 3px 6px;
+  color: var(--ink-1);
+  text-align: left;
+  transition: background-color 120ms ease;}
+
+.lab-week-event:hover {background: color-mix(in srgb, var(--source-color) 22%, var(--lab-section-bg));}
+
+.lab-week-event.is-busy {border-color: var(--lab-line);
+  border-left-color: var(--ink-3);
+  background: color-mix(in srgb, var(--ink-3) 9%, var(--lab-section-bg));
+  color: var(--ink-2);}
+
+.lab-week-event-title {display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 3px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;}
+
+.lab-week-event-title > span:last-child {display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;}
+
+.lab-week-event-time {color: var(--ink-2);
+  font-size: 9px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;}
+
+.lab-week-agenda {display: none;}
+
+.lab-agenda-day {border-bottom: 1px solid var(--lab-line);
+  padding: 12px var(--lab-section-x);}
+
+.lab-agenda-day:last-child {border-bottom: 0;}
+
+.lab-agenda-day > header {display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;}
+
+.lab-agenda-day > header strong {color: var(--ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;}
+
+.lab-agenda-events {display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;}
+
+.lab-agenda-event {display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--lab-line);
+  border-left: 3px solid var(--source-color, var(--brand));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--source-color, var(--brand)) 8%, transparent);
+  padding: 7px 8px;
+  text-align: left;}
+
+.lab-agenda-time {display: inline-flex;
+  flex: 0 0 44px;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;}
+
+.lab-agenda-title {display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  color: var(--ink-1);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;}
+
+.lab-agenda-source {display: block;
+  margin-top: 1px;
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 14px;}
+
+.lab-agenda-empty {display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 16px;}
+
+.lab-provider-mark {display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--provider-color) 30%, var(--lab-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--provider-color) 12%, transparent);
+  color: var(--provider-color);}
+
+.lab-provider-mark.is-large {width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  border-radius: 11px;}
+
+@media (max-width: 899px) {
+  .lab-week-scroll {display: none;}
+  .lab-week-agenda {display: block;}
+}
+
+.lab-provider-mark.is-large {width: 48px;
+  height: 48px;
+  flex-basis: 48px;
+  border-radius: 12px;}
