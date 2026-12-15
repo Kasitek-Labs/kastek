@@ -47,22 +47,6 @@ export async function requireActiveTenantClient(
   if (row.status !== 'active') throw forbidden();
   return row;
 }
-export async function requireClientScopedConversation(
-  pool: Pool,
-  workspace: string,
-  client: string,
-  id: string,
-): Promise<void> {
-  if (
-    !(
-      await pool.query(
-        'SELECT id FROM conversations WHERE workspace_id=$1 AND tenant_client_id=$2 AND id=$3 LIMIT 1',
-        [workspace, client, id],
-      )
-    ).rows[0]
-  )
-    throw missing('conversation not found');
-}
 export function extractBearerToken(request: FastifyRequest): string {
   const value = request.headers.authorization;
   if (

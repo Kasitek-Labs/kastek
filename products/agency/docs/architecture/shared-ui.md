@@ -34,9 +34,8 @@ calendar, drawer, pagination, toast/toaster, charts, and layout-specific helpers
   bar, comment thread, version history, campaign field, and channel picker.
 - `DomainStudioConfig` defines the title, views, default view, and labels.
 
-This follows the same split as `AssistantAdapter` in `packages/ui/src/assistant`:
-the shared package owns the interface and layout conventions; the product owns
-data, permissions, and business rules. The content studio in M1 specializes
+The shared package owns the interface and layout conventions; the product owns
+data, permissions and business rules. The content studio in M1 specializes
 this contract; it does not fork it.
 
 ## Tenant branding

@@ -55,7 +55,7 @@ its own session expiry can still redirect to login. Generic feature data remains
 query cache.
 
 Onboarding creates their organization
-with its initial owner. Organisation creation asks only for a name; Core generates a unique URL slug and records durable setup for the four Growth agents. Agent setup can finish after onboarding without delaying organisation creation. A workspace invitation returns
+with its initial owner. Organisation creation asks only for a name; Core generates a unique URL slug and creates the organization without in-repo agent setup. A workspace invitation returns
 through login to its original invitation URL; accepting requires an authenticated matching
 identity and grants the invitation's organization role. Signup does not grant access to existing
 organizations. Existing early-access activation is a product workflow and no longer creates
@@ -91,8 +91,7 @@ logs and revocation evidence belong to the Core implementation. Production relea
 promotion are not applicable until deployment is authorized. Disabling the provider does not
 restore the removed credential implementation; login fails closed until service is restored.
 
-## Agent interface ownership
+## Retired agent interface
 
-Growth's current Agents UI uses neutral components under dashboard/agents and the typed product
-bridge. The old dashboard/kasiai controller, protected bootstrap and installation transport are
-removed. Shared login does not create standalone Agents product membership.
+The legacy Growth Agents UI, product agent bridge, protected bootstrap and installation transport
+were retired in Plan 01. Shared login does not create standalone Agents product membership.

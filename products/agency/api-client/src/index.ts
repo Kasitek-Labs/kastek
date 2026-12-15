@@ -45,22 +45,8 @@ export const getListTenantClientUsersQueryKey = (tenantClientId: string) => [
   "users",
 ];
 export const getClientOverviewQueryKey = () => ["tenant", "client", "overview"];
-export const getClientConversationsQueryKey = () => ["tenant", "client", "conversations"];
 export const getClientLeadsQueryKey = () => ["tenant", "client", "leads"];
 export const getClientLeadStatsQueryKey = () => ["tenant", "client", "leads", "stats"];
-export const getClientConversationQueryKey = (conversationId: string) => [
-  "tenant",
-  "client",
-  "conversations",
-  conversationId,
-];
-export const getClientConversationMessagesQueryKey = (conversationId: string) => [
-  "tenant",
-  "client",
-  "conversations",
-  conversationId,
-  "messages",
-];
 export const getListNurturingSequencesQueryKey = () => ["tenant", "nurturing", "sequences"];
 export const getGetNurturingStatsQueryKey = () => ["tenant", "nurturing", "stats"];
 export const getListAeoContentQueryKey = () => ["tenant", "aeo", "content"];
@@ -69,8 +55,6 @@ export const getListLeadsQueryKey = () => ["tenant", "leads"];
 export const getGetLeadsStatsQueryKey = () => ["tenant", "leads", "stats"];
 export const getListReviewCampaignsQueryKey = () => ["tenant", "reviews", "campaigns"];
 export const getGetReviewStatsQueryKey = () => ["tenant", "reviews", "stats"];
-export const getListVoiceAgentsQueryKey = () => ["tenant", "voice", "agents"];
-export const getListVoiceCallsQueryKey = () => ["tenant", "voice", "calls"];
 
 export function useGetDashboardSummary(..._args: any[]) {
   return useQuery({
@@ -81,8 +65,6 @@ export function useGetDashboardSummary(..._args: any[]) {
           workspaceId: string;
           workspaceSlug: string;
           totalClients: number;
-          activeAgents: number;
-          totalConversations: number;
           totalLeads: number;
           requestsThisMonth: number;
         };
@@ -256,9 +238,6 @@ export function useGetClientOverview(..._args: any[]) {
           tenantClientId: string;
           tenantClientName: string;
           totalUsers: number;
-          totalConversations: number;
-          openConversations: number;
-          totalMessages: number;
         };
       }>("/api/client/overview").then((payload) => payload.overview),
   });
@@ -298,69 +277,6 @@ export function useListClientReports(..._args: any[]) {
           latestMetrics: Record<string, unknown>;
         }>;
       }>("/api/client/reports").then((payload) => payload.campaigns),
-  });
-}
-
-export function useListClientConversations(..._args: any[]) {
-  return useQuery({
-    queryKey: getClientConversationsQueryKey(),
-    queryFn: async () =>
-      fetchTenantJson<{
-        conversations: Array<{
-          id: string;
-          external_id?: string | null;
-          channel: string;
-          customer_identifier: string;
-          customer_name?: string | null;
-          status: string;
-          metadata: Record<string, unknown>;
-          last_message_at: string;
-          created_at: string;
-          updated_at: string;
-        }>;
-      }>("/api/client/conversations").then((payload) => payload.conversations),
-  });
-}
-
-export function useGetClientConversation(conversationId: string, options?: { enabled?: boolean }) {
-  return useQuery({
-    queryKey: getClientConversationQueryKey(conversationId),
-    enabled: options?.enabled ?? !!conversationId,
-    queryFn: async () =>
-      fetchTenantJson<{
-        conversation: {
-          id: string;
-          external_id?: string | null;
-          channel: string;
-          customer_identifier: string;
-          customer_name?: string | null;
-          status: string;
-          metadata: Record<string, unknown>;
-          last_message_at: string;
-          created_at: string;
-          updated_at: string;
-        };
-      }>(`/api/client/conversations/${conversationId}`).then((payload) => payload.conversation),
-  });
-}
-
-export function useListClientConversationMessages(
-  conversationId: string,
-  options?: { enabled?: boolean },
-) {
-  return useQuery({
-    queryKey: getClientConversationMessagesQueryKey(conversationId),
-    enabled: options?.enabled ?? !!conversationId,
-    queryFn: async () =>
-      fetchTenantJson<{
-        messages: Array<{
-          id: string;
-          sender_role: string;
-          content: string;
-          metadata: Record<string, unknown>;
-          created_at: string;
-        }>;
-      }>(`/api/client/conversations/${conversationId}/messages`).then((payload) => payload.messages),
   });
 }
 
@@ -562,26 +478,6 @@ export function useGetReviewStats(..._args: any[]) {
         negativesCaptured: 0,
         ratingDistribution: [],
       }),
-  });
-}
-
-export function useListVoiceAgents(..._args: any[]) {
-  return useQuery<any>({
-    queryKey: getListVoiceAgentsQueryKey(),
-    queryFn: async () => placeholder([]),
-  });
-}
-
-export function useCreateVoiceAgent(..._args: any[]) {
-  return useMutation<any, any, any>({
-    mutationFn: async (input: unknown) => placeholder(input),
-  });
-}
-
-export function useListVoiceCalls(..._args: any[]) {
-  return useQuery<any>({
-    queryKey: getListVoiceCallsQueryKey(),
-    queryFn: async () => placeholder([]),
   });
 }
 

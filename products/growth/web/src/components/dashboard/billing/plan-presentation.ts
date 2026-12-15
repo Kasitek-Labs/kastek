@@ -13,7 +13,7 @@ export const GROWTH_PLAN_PRESENTATION: Record<string, GrowthPlanPresentation> = 
     support: "Community support",
   },
   "growth-entry": {
-    tagline: "Campaigns, content and agents for a small team.",
+    tagline: "Campaigns and content for a small team.",
     support: "Email support",
   },
   "growth-mid": {
@@ -131,15 +131,11 @@ export function growthFeatureGroups(plan: AvailablePlan): GrowthFeatureGroup[] {
         hasFeature(plan, "feature.content.publish"),
     },
     {
-      label: "Workspace agents",
-      included: hasFeature(plan, "feature.agents.manage"),
-    },
-    {
       label: "Analytics",
       included: hasFeature(plan, "feature.analytics.view"),
     },
     {
-      label: "API and MCP",
+      label: "API",
       included: (limitValue(plan, "limit.public_api_requests") ?? 0) > 0,
     },
   ];
@@ -244,12 +240,8 @@ export const GROWTH_COMPARISON: ComparisonGroup[] = [
     ],
   },
   {
-    label: "Agents and AI",
+    label: "AI usage",
     rows: [
-      {
-        label: "Workspace agents",
-        cell: (plan) => included(hasFeature(plan, "feature.agents.manage")),
-      },
       {
         label: "AI usage",
         cell: (plan) =>

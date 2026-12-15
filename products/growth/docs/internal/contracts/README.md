@@ -16,7 +16,6 @@ versioning rule.
 ## Contract types
 
 - HTTP and REST request/response shapes
-- MCP and agent protocol behavior
 - Analytics event and metric schemas
 - Internal service-to-service authentication and delegation
 - Database migrations and durable state transitions
@@ -35,9 +34,8 @@ versioning rule.
 API, migration, event, and agent versions are separate identifiers from the coordinated platform
 release. See [Platform Versioning](../operations/platform-versioning.md) for the distinction.
 
-Analytics contracts and registry definitions live in the
-[Labs Analytics service](https://github.com/Kasitek-Labs/kasitek-labs/tree/main/services/analytics),
-under `contracts/` and `metrics/`. Growth producer packages and the Agent Platform keep their
-product-owned publishers and generated consumer artifacts. Cross-repository generation and
-compatibility checks remain follow-up work. The Agent Platform capability catalog is generated
-from its runtime manifest registry; do not edit generated output as the source of truth.
+Analytics contracts and registry definitions live in this repository under
+`services/analytics/contracts/` and `services/analytics/metrics/`. Growth producer packages keep
+their product-owned publishers and generated consumer artifacts. Historical agent event schemas
+and metrics remain registered data; the in-repo Agents/Evals services were retired in Plan 01.
+The independent Agents platform owns its current capability catalog outside this repository.

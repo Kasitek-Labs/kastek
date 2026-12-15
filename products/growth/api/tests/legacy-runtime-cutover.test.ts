@@ -6,11 +6,10 @@ import { readConfig } from '../src/config.js';
 import { installErrorHandler } from '../src/error.js';
 import { registerLeadRoutes } from '../src/routes/leads.js';
 
-test('ordinary production configuration does not require an Agents service', () => {
+test('ordinary production configuration loads without legacy agent settings', () => {
   const config = readConfig({ DATABASE_URL:'postgres://unused',ENVIRONMENT:'production' });
   assert.equal(config.environment,'production');
-  assert.equal(config.env.AGENTS_API_URL,undefined);
-  assert.doesNotThrow(()=>readConfig({DATABASE_URL:'postgres://unused',ENVIRONMENT:'production',AGENTS_API_URL:'not-a-url'}));
+  assert.doesNotThrow(()=>readConfig({DATABASE_URL:'postgres://unused',ENVIRONMENT:'production'}));
 });
 
 test('quote and waitlist endpoints retain validation and persistence without the retired widget', async () => {
@@ -38,16 +37,10 @@ test('quote and waitlist endpoints retain validation and persistence without the
 });
 
 
-test('Labs widget defaults to the current Agents deployment and validates public origin overrides', async () => {
-  const {websiteWidgetConfiguration: config}=await import('../../../../apps/labs-site/src/lib/site-config.js');
-  const id='f37b4032-35f5-44f9-8a19-adc4f7b2170d';
-  assert.deepEqual(config({}),{src:'https://agents.kasitek.co.za/api/website/2a25e036-7985-4c67-816a-8d05389d61aa/widget.js'});
-  assert.equal(config({NEXT_PUBLIC_AGENTS_PUBLIC_URL:'https://agents.example.test',NEXT_PUBLIC_AGENTS_WIDGET_DEPLOYMENT_ID:'wdg_old'}),null);
-  for(const base of ['https://user:pass@agents.example.test','javascript:alert(1)','https://agents.example.test/path','https://agents.example.test?key=x','http://agents.example.test']){
-    assert.equal(config({NODE_ENV:'production',NEXT_PUBLIC_AGENTS_PUBLIC_URL:base,NEXT_PUBLIC_AGENTS_WIDGET_DEPLOYMENT_ID:id}),null);
-  }
-  assert.equal(config({NODE_ENV:'production',NEXT_PUBLIC_AGENTS_PUBLIC_URL:'https://agents.example.test',NEXT_PUBLIC_AGENTS_WIDGET_DEPLOYMENT_ID:id})?.src,'https://agents.example.test/api/website/'+id+'/widget.js');
-  assert.ok(config({NODE_ENV:'development',NEXT_PUBLIC_AGENTS_PUBLIC_URL:'http://localhost:3100',NEXT_PUBLIC_AGENTS_WIDGET_DEPLOYMENT_ID:id}));
+test('Labs site configuration no longer exposes the retired Agents widget', async () => {
+  const site=await import('../../../../apps/labs-site/src/lib/site-config.js');
+  assert.equal('websiteWidgetConfiguration' in site,false);
+  assert.equal('agents' in site.productUrls,false);
 });
 
 test('admin cutover keeps support and webhook recovery protected while retired runtime routes disappear',async()=>{

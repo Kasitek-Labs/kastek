@@ -110,7 +110,7 @@ Agency routes:
 - Viewer: read-only.
 - Agency owner/admin: agency overview, client hub, assignments and opening the client workspace.
 - Agency member: read-only agency surfaces.
-- Customer portal users: customer-scoped leads, conversations and published portal content only.
+- Customer portal users: customer-scoped leads and published portal content only.
 
 ## Agency client dashboard mode
 

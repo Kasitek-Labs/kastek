@@ -18,14 +18,14 @@ if (targets.some(target => !['next', 'vite'].includes(target))) throw Error('--t
 const output = resolve(option('--output', join(repoRoot, '.audit/growth-vite/performance.json')));
 const fixturePort = Number(option('--fixture-port', '54410'));
 const fixture = `http://127.0.0.1:${fixturePort}`;
-const allRoutes = ['/', '/login', '/agents', '/inbox', '/content/posts'];
+const allRoutes = ['/', '/login', '/workspace', '/inbox', '/content/posts'];
 const routes = option('--routes', allRoutes.join(',')).split(',');
 if (routes.some(route => !allRoutes.includes(route))) throw Error('--routes must select known measurement routes');
 const settings = { viewport: { width: 1440, height: 900 }, cpuSlowdown: 4, network: { latency: 50, downloadThroughput: 1_600_000 / 8, uploadThroughput: 750_000 / 8 }, samples: sampleCount, serviceWorkers: 'block', settleMilliseconds: 500, readinessTimeoutMilliseconds: 12_000 };
 const children = [];
 const report = {
   generatedAt: new Date().toISOString(), sourceCommit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim(),
-  methodology: 'Local Chromium lab measurements against one synthetic API fixture. Each cold sample uses a new browser context, and its paired warm sample repeats document navigation in the same context. These are full document navigations, not client-side route transitions. Data-ready time waits for a route heading or primary agent action; failed or redirected routes are not success evidence. No evaluations, model calls, external providers, field percentiles, or production scalability claims.',
+  methodology: 'Local Chromium lab measurements against one synthetic API fixture. Each cold sample uses a new browser context, and its paired warm sample repeats document navigation in the same context. These are full document navigations, not client-side route transitions. Data-ready time waits for a route heading or primary action; failed or redirected routes are not success evidence. No evaluations, model calls, external providers, field percentiles, or production scalability claims.',
   settings, targets: {},
 };
 try { const existing = JSON.parse(await readFile(output, 'utf8')); report.targets = existing.targets ?? {}; } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -92,7 +92,7 @@ async function measure(context, origin, route, cache) {
   try {
     const response = await page.goto(origin + route, { waitUntil: 'load', timeout: settings.readinessTimeoutMilliseconds });
     status = response?.status() ?? null;
-    const locator = route === '/agents' ? page.getByRole('button', { name: 'New conversation', exact: true }) : route === '/inbox' ? page.getByRole('heading', { name: 'Inbox', exact: true }) : route === '/content/posts' ? page.getByRole('heading', { name: 'Posts', exact: true }) : page.locator('h1').first();
+    const locator = route === '/workspace' ? page.getByRole('heading', { name: 'Overview', exact: true }) : route === '/inbox' ? page.getByRole('heading', { name: 'Inbox', exact: true }) : route === '/content/posts' ? page.getByRole('heading', { name: 'Posts', exact: true }) : page.locator('h1').first();
     if (status >= 400 || errors.length) throw Error('Route failed before readiness');
     await Promise.race([
       locator.waitFor({ state: 'visible', timeout: settings.readinessTimeoutMilliseconds }),
@@ -114,13 +114,13 @@ async function measure(context, origin, route, cache) {
 
 let browser;
 try {
-  const api = run(process.execPath, ['e2e/fixtures/growth-agents-api.mjs'], { GROWTH_AGENTS_FIXTURE_API_PORT: String(fixturePort), GROWTH_AGENTS_FIXTURE_REQUIRE_SESSION: '1', GROWTH_WEB_ORIGIN: 'http://127.0.0.1:3411' });
+  const api = run(process.execPath, ['e2e/fixtures/growth-fixture-api.mjs'], { GROWTH_FIXTURE_API_PORT: String(fixturePort), GROWTH_FIXTURE_REQUIRE_SESSION: '1', GROWTH_WEB_ORIGIN: 'http://127.0.0.1:3411' });
   await wait(fixture + '/__fixture/attempts', api);
   const fixtureCheck = await (await fetch(fixture + '/__fixture/attempts')).json();
   if (!Array.isArray(fixtureCheck.attempts)) throw Error('Fixture port is occupied by a different service');
   browser = await chromium.launch({ headless: true });
   report.browser = browser.version();
-  report.fixture = { sourceSha256: createHash('sha256').update(await readFile(join(webRoot, 'e2e/fixtures/growth-agents-api.mjs'))).digest('hex'), note: 'Authenticated synthetic business, no external provider calls. The fixture can omit other feature-specific data; missing or erroneous cases are reported separately.' };
+  report.fixture = { sourceSha256: createHash('sha256').update(await readFile(join(webRoot, 'e2e/fixtures/growth-fixture-api.mjs'))).digest('hex'), note: 'Authenticated synthetic business, no external provider calls. The fixture can omit other feature-specific data; missing or erroneous cases are reported separately.' };
   for (const target of targets) {
     const port = target === 'next' ? 3410 : 3411;
     const origin = `http://127.0.0.1:${port}`;

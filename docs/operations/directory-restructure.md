@@ -2,6 +2,11 @@
 
 Owner: Enoch Chirima. Approved in chat on 2026-10-16.
 
+> Historical note (2026-12-15): the `products/agents/*` rows below record the 2026-10-16 layout.
+> Those Agents and Evals trees were retired in Plan 01; see
+> [Agents and Evals retirement](agents-evals-retirement.md). The mappings are retained as history,
+> not current source locations.
+
 The source consolidation is complete. This follow-up gives the three product directories a
 consistent layout while retaining product databases, sessions, permissions, API contracts and
 independent deployment lifecycles.

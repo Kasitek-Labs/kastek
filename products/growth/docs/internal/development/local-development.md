@@ -72,36 +72,9 @@ email inbox is `http://localhost:8025/`; set Core `LOCAL_MAILPIT_URL` for organi
 
 ### Fixed local ports
 
-From the repository root, `pnpm dev:ports` lists the reserved service ports. The local
-Agents + Labs profile starts with `pnpm dev:local start`; use `restart`, `status` or `stop`
-with the same command. It never searches for another port or stops an unowned process.
-
-| Service | Port |
-| --- | --- |
-| Labs | 3050 |
-| Agents web | 3150 |
-| Agents API | 4150 |
-| Agents worker | 9150 |
-| Restate ingress / admin | 18580 / 19570 |
-
-This command starts the existing Agents + Labs workspace with the real configured model.
-Private `.runtime/local-dev/profile.json` identifies the existing organization, agent and
-website deployment; its `environmentFile` points to private JSON environment values containing
-the local database and vault settings. Both files are ignored by Git. Configure these once;
-startup reuses them and never creates or drops a database, replaces an agent, or chooses a model.
-The profile requires an owned loopback development database. It is not a production launcher.
-Other product commands remain independent; the port list reserves their addresses without
-starting them. Automated isolated test fixtures retain their own separate lifecycle.
-
-The development-only owner sign-in link is printed on startup. API, web and Labs listeners stay
-on loopback. The worker listens on the Docker bridge for Restate. Stop retains the database and
-owned Restate journal volume. Only recorded process identities are stopped. A stale process record
-cannot authorize stopping an unrelated process. Inspect `.runtime/local-dev/runtime.log` on failure.
-
-Release impact: local CLI/configuration only; production rollout, analytics events, new business
-migrations and production version changes are not applicable. Existing API/worker/model logic is
-reused. Validation covers fixed-port conflicts and the real Labs widget. To disable this local
-profile, run `pnpm dev:local stop`; keep private data and credentials for the next start.
+Reserved local ports are recorded in `infra/local/ports.json`. The retired Agents/Labs
+`dev:local` profile and Restate ports were removed with the legacy Agents platform. Use the
+product package commands below for the services you need; do not start retired services.
 
 ### Facebook development tunnel
 
@@ -136,9 +109,9 @@ The launcher uses the native Node.js 24 Core. See
 process already using port 4000 before starting it.
 
 The launcher opens requested Growth processes in their own terminals. It does not start the moved
-Analytics, Agency, or Agent services. Their source and local commands are under root
-`services/analytics/`, `products/agency/` and `products/agents/`. Growth retains its product
-publishers and consumer integrations.
+Analytics or Agency services. Their source and local commands are under root
+`services/analytics/` and `products/agency/`. Growth retains its product publishers and consumer
+integrations.
 
 ```bash
 ./scripts/run_local_stack.sh core client
@@ -232,41 +205,9 @@ variables are absent or `OTEL_SDK_DISABLED=true`. For Collector operation, see t
 
 For release work, follow the internal [Feature and Platform Release Process](../operations/release-process.md).
 
-## Growth agent setup worker
+## Retired Growth agent setup
 
-New organisations queue four managed agents and their model automatically. Configure the explicit
-model profile and independent provisioning keypair in [Growth integration](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/growth-integration.md#automatically-provision-organisation-defaults).
-When API background workers are disabled, start a dedicated API process with
-`KASITEK_PROCESS=growth-agent-setup-worker`. Run `pnpm --filter @kasitek/growth-core agents:setup status`
-to inspect setup counts, attempts, pending age and duration; use its bounded `backfill 100` command
-for organisations created before this worker was enabled. No model inference or evaluations run
-as part of setup.
-
-
-Defaults revision 3 keeps the existing Growth assistant, Research, Content and Campaigns. The
-assistant can coordinate the three specialist versions through the shared adaptive runtime;
-Growth remains the authority for business membership, record access and exact draft approval.
-New setup jobs and bounded missing-organisation backfill target revision 3. Existing revision 2
-jobs retain their original signed publication. To upgrade an existing organisation explicitly,
-run `pnpm --filter @kasitek/growth-core agents:setup upgrade-defaults <organisation-id>`; unchanged
-managed defaults can advance while owner customisations remain protected. Do not substitute a
-database update for the setup operation.
-
-The browser sends active-task instructions through `POST /api/agents/tasks/:taskId/instructions`
-with a stable `requestId` and at most 4,000 characters. Accepted instructions are queued for a later
-model step. A lost acknowledgment retries the same request; it does not create another task.
-`POST /api/agents/tasks/:taskId/continue` requests renewed access. Both commands enforce the current
-Growth origin and business/member scope before signed execution. Cancellation keeps the task and
-conversation available for inspection and subsequent messages. Root review routes include only
-specialist reviews verified as belonging to that authorized root; exact decisions retain the
-actual child operation and payload digest.
-
-The current capability endpoint accepts exact published manifest/policy pairs for revisions 2 and
-3. It validates arguments against the selected version, rejects mixed digests, and returns bounded
-argument feedback for malformed model calls. Chat-only drafting does not prepare a saved-draft
-review. Publishing, scheduling, external web research, personal memory and sandbox execution remain
-unavailable through these Growth defaults.
-
-Completed specialist work can be inspected from its conversation turn. Growth authenticates the root and observes a direct child's terminal state and recipient-projected output in pages of 4,096 Unicode code points. Redacted output stays unavailable. The raw execution capture is not exposed by this result route. Task progress and failure messages remain attached to the corresponding turn; model interruption does not imply an uncertain external action or enable terminal-task continuation. Draft decisions require the scoped task review endpoint; the unscoped legacy decision route rejects before changing a review. Failed new-conversation creation retries the same creation identity instead of reopening the saved conversation.
-
-Conversation refreshes adopt the server title after the first prompt while preserving unsent drafts. The floating assistant launcher is hidden on full conversation routes so it cannot cover the composer.
+The legacy in-repo Growth agent setup worker, managed assistant defaults and `/api/agents/*`
+routes were retired with the Agents platform. Organisations are no longer provisioned with
+in-repo agents automatically, and `GROWTH_AGENTS_*` provisioning variables are unsupported.
+Growth business workflows run without the removed workers or external agent endpoints.

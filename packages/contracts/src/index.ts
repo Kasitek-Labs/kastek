@@ -302,13 +302,7 @@ export * from "./admin-reporting.js";
 
 export * from "./admin-reporting-diagnostics.js";
 
-export * from "./growth-channel-admin.js";
-
 export * from "./admin-customers.js";
-
-export * from "./product-capabilities.js";
-
-export * from "./product-capability-transport.js";
 
 export * from "./operations.js";
 

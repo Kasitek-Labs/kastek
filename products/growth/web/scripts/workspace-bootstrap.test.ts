@@ -9,7 +9,7 @@ const user = (id = 'one') => ({ user: { id, name: id, email: `${id}@example.test
 const organization = { id: 'org', name: 'Fixture' };
 const membership = () => ({ orgs: [organization], activeOrgId: 'org' });
 const json = (value: unknown, status = 200) => Response.json(value, { status });
-const request = () => new Request('https://growth.test/agents');
+const request = () => new Request('https://growth.test/workspace');
 
 test('matched loaders share one authenticated workspace read per Request and recheck new navigations', async t => {
   clearPrivateQueries();
@@ -69,7 +69,7 @@ test('business changes and aborted navigation reject late bootstrap responses', 
   release(json(user()));
   await assert.rejects(old, (error: unknown) => error instanceof DOMException && error.name === 'AbortError');
   const controller = new AbortController();
-  const aborted = getWorkspaceContext(new Request('https://growth.test/agents', { signal: controller.signal }));
+  const aborted = getWorkspaceContext(new Request('https://growth.test/workspace', { signal: controller.signal }));
   controller.abort();
   release(json(user()));
   await assert.rejects(aborted, (error: unknown) => error instanceof DOMException && error.name === 'AbortError');

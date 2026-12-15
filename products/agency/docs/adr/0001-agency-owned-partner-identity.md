@@ -21,7 +21,7 @@ Agency owns partner identity and the login surface:
 - The login page is Agency-hosted on the resolved agency host and uses the agency
   brand.
 - The shared Ory identity stack remains the KasiTek operator identity provider
-  and is used by Growth and Agents. It is removed from the Agency partner path.
+  and is used by Growth. It is removed from the Agency partner path.
 - Agency owners receive a passwordless `tenant_users` workspace projection so
   existing workspace role checks continue to work.
 - Business staff and client identities remain workspace-local and are not

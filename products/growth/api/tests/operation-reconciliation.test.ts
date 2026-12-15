@@ -14,7 +14,7 @@ test("lost operation results reconcile only exact durable domain receipts withou
   try {
     await db.pool.query('ALTER TABLE "SocialPost" ALTER COLUMN channels DROP DEFAULT; ALTER TABLE "SocialPost" ALTER COLUMN channels TYPE "SocialPlatform"[] USING channels::text[]::"SocialPlatform"[]');
     const core = { pool: db.pool, config: readConfig({ DATABASE_URL: database! }) };
-    const review = { id: "review", orgId: "org", userId: "user", principalId: "principal", principalKind: "oauth_user", operation: "content.posts.draft.create", state: "uncertain", input: {}, snapshot: {} } as OperationReviewRow;
+    const review = { id: "review", orgId: "org", userId: "user", principalId: "principal", principalKind: "workspace_api_key", operation: "content.posts.draft.create", state: "uncertain", input: {}, snapshot: {} } as OperationReviewRow;
     const key = operationDomainKey(review.id);
     assert.equal(await reconcileGrowthOperationReceipt(core, review), null);
     await db.pool.query(`INSERT INTO "SocialChannelConnection"(id,"userId","orgId",platform,status,"displayName","updatedAt") VALUES('x','user','org','X','CONNECTED','Fixture',NOW())`);
@@ -55,7 +55,7 @@ test("lost operation results reconcile only exact durable domain receipts withou
     assert.equal((await reconcileGrowthOperationReceipt(core, upload))?.assetId, "asset");
     assert.equal(await reconcileGrowthOperationReceipt(core, { ...upload, input: { ...upload.input, base64: Buffer.from("changed").toString("base64") } }), null);
     await db.pool.query(`UPDATE "ContentMediaAsset" SET metadata='{"sourceKey":"growth-transfer:transfer"}' WHERE id='asset'`);
-    await db.pool.query(`INSERT INTO "GrowthMediaTransfer"(id,"orgId","userId","principalId","principalKind","requestKey","mimeType","byteSize",checksum,state,"assetId","expiresAt") VALUES('transfer','org','user','principal','oauth_user','prepare','image/png',$1,$2,'FINALIZED','asset',now()+interval '1 hour')`, [bytes.length, checksum]);
+    await db.pool.query(`INSERT INTO "GrowthMediaTransfer"(id,"orgId","userId","principalId","principalKind","requestKey","mimeType","byteSize",checksum,state,"assetId","expiresAt") VALUES('transfer','org','user','principal','workspace_api_key','prepare','image/png',$1,$2,'FINALIZED','asset',now()+interval '1 hour')`, [bytes.length, checksum]);
     const transfer = { ...review, operation: "content.media.upload", input: { transferId: "transfer" }, snapshot: { transfer: createHash("sha256").update(canonicalJson({ checksum, byteSize: String(bytes.length), state: "READY" })).digest("hex") } };
     assert.equal((await reconcileGrowthOperationReceipt(core, transfer))?.assetId, "asset");
     await db.pool.query(`UPDATE "GrowthMediaTransfer" SET state='READY',"assetId"=NULL WHERE id='transfer'`);

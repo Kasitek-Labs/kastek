@@ -30,7 +30,7 @@ test('built app first worker install keeps the page intact and private navigatio
     const manifest = await (await app.page.request.get(app.origin + '/manifest.webmanifest')).json();
     assert.equal(manifest.scope, '/'); assert.equal(manifest.start_url, '/');
     await app.context.setOffline(true);
-    await app.page.goto(app.origin + '/agents');
+    await app.page.goto(app.origin + '/workspace');
     await app.page.getByRole('heading', { name: /offline/i }).waitFor();
     assert.doesNotMatch(await app.page.content(), /Fixture user|private-sentinel/);
   } finally { await app.cleanup(); }
@@ -39,7 +39,7 @@ test('installed legacy worker waits for acceptance and removes only Growth cache
   const app = await fixture();
   try {
     const worker = await readFile(join(app.root, 'sw.js'), 'utf8');
-    await writeFile(join(app.root, 'sw.js'), `self.addEventListener('install', event => event.waitUntil((async () => { const cache = await caches.open('kasitek-pwa-v1-pages'); await cache.put('/agents', new Response('private-sentinel')); await caches.open('unrelated-product-cache'); await self.skipWaiting(); })())); self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`);
+    await writeFile(join(app.root, 'sw.js'), `self.addEventListener('install', event => event.waitUntil((async () => { const cache = await caches.open('kasitek-pwa-v1-pages'); await cache.put('/workspace', new Response('private-sentinel')); await caches.open('unrelated-product-cache'); await self.skipWaiting(); })())); self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`);
     await app.page.goto(app.origin);
     await app.page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
     await writeFile(join(app.root, 'sw.js'), worker);
@@ -54,7 +54,7 @@ test('installed legacy worker waits for acceptance and removes only Growth cache
     const keys = await app.page.evaluate(() => caches.keys());
     assert.equal(keys.includes('kasitek-pwa-v1-pages'), false); assert.equal(keys.includes('unrelated-product-cache'), true);
     await app.context.setOffline(true);
-    await app.page.goto(app.origin + '/agents');
+    await app.page.goto(app.origin + '/workspace');
     await app.page.getByRole('heading', { name: /offline/i }).waitFor();
     assert.doesNotMatch(await app.page.content(), /private-sentinel/);
   } finally { await app.cleanup(); }

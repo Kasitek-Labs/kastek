@@ -39,7 +39,7 @@ import {
 } from "@/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
-import { CLIENT_ADMIN_ROLES, AGENT_ROLES, hasAnyTenantRole } from "@/lib/tenant-access";
+import { CLIENT_ADMIN_ROLES, hasAnyTenantRole } from "@/lib/tenant-access";
 
 const inviteUserSchema = z.object({
   email: z.string().email("Valid email is required"),

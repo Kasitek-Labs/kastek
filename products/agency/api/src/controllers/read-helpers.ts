@@ -12,19 +12,6 @@ export const WORKSPACE_READ_ROLES = [
   "content_manager",
   "automation_manager",
 ] as const;
-export const CONVERSATION_ROLES = [
-  "owner",
-  "admin",
-  "account_manager",
-  "support",
-  "sales_manager",
-] as const;
-export const AGENT_ROLES = [
-  "owner",
-  "admin",
-  "automation_manager",
-  "support",
-] as const;
 export const USAGE_ROLES = [
   "owner",
   "admin",

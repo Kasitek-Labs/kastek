@@ -16,7 +16,6 @@ type DevelopersSection = {
 const sections: DevelopersSection[] = [
   { label: "Quick Start", href: "/developers" },
   { label: "API Keys", href: "/developers/api-keys" },
-  { label: "MCP", href: "/developers/mcp" },
   { label: "CLI", href: "/developers/cli" },
   { label: "API", href: "/developers/api" },
   { label: "Resources", href: "/developers/resources" },

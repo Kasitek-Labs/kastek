@@ -45,11 +45,6 @@ const config = {
         { to: "/", label: "Home", position: "left" },
         { to: "/development", label: "Development", position: "left" },
         { to: "/architecture", label: "Architecture", position: "left" },
-        {
-          href: "https://github.com/Kasitek-Labs/kastek/tree/main/products/agents/docs",
-          label: "Agent Platform",
-          position: "left",
-        },
         { to: "/operations/release-process", label: "Operations", position: "left" },
       ],
     },

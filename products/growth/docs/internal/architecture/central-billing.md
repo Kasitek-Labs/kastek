@@ -6,9 +6,14 @@ owner: platform-engineering
 last_reviewed: 2026-11-10
 ---
 
+> **Legacy catalog note (2026-12-15).** The in-repo Agents and Evals platform was retired in
+> Plan 01. Legacy Agents plan/feature/meter catalog rows remain in the shared billing service as
+> historical data and for rollback compatibility, but no in-repo Agents service consumes them.
+> Current product guards and UI cover Growth and Agency.
+
 # Central billing service
 
-`services/billing/` is the system of record for money and commercial access. Growth, Agents, and
+`services/billing/` is the system of record for money and commercial access. Growth and
 Agency keep their own databases, identities, and feature definitions. They link a tenant to a
 billing account and receive a signed entitlement snapshot from the billing service.
 
@@ -65,7 +70,7 @@ Paystack can return a successful charge without a subscription code. Activation 
 from the numeric customer ID and the plan, then stores it on the subscription. If resolution fails,
 the `subscription.create` webhook remains the fallback that fills the code later.
 
-One billing account can hold subscriptions for Growth, Agents, and Agency. Invoices remain
+One billing account can hold subscriptions for Growth and Agency; legacy Agents plan catalog rows remain historical. Invoices remain
 per subscription in v1 and are grouped by product in product billing surfaces.
 
 ## Cancellation
@@ -77,7 +82,7 @@ a new checkout.
 
 ## Account linking
 
-A billing account links to one active product workspace per product. Growth and Agents can share
+A billing account links to one active product workspace per product. Product workspaces can share
 one payer account when both of these match:
 
 - the workspace owner's shared OIDC issuer and subject;
@@ -209,7 +214,7 @@ Two policies apply, chosen by who pays the model provider.
   its exact cost in `agents_platform.model_cost_reservations.actual_micros`, quoted from the
   pricing captured in the task's admitted model route. Root settlement sums those costs where the
   connection custody is `platform_managed` into `usage_ledger.managed_cost_micros`. Standalone
-  Agents forwards that figure as the `agent_ai_cost` meter; Growth forwards it as
+  The retired Agents feed was historical; Growth forwards managed model cost as
   `growth_ai_cost`. Both meters are priced at 1 credit per micro-USD, so the debit equals the
   provider cost. There is no markup.
 - **Customer-supplied keys** do not debit the allowance. Their operations contribute zero to

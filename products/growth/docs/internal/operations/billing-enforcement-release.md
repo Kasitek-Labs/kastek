@@ -38,8 +38,8 @@ Post-release review date: 14 days after live publication.
 ## Validation evidence
 
 - Growth API: 113/113 tests, including public plan filtering.
-- Agents API: public plan tests and billing-access tests; DB-backed suites still skip without
-  `AGENTS_TEST_DATABASE_URL`.
+- Retired Agents API checks remain historical evidence; current Growth, Agency and Billing suites
+  cover the surviving enforcement paths.
 - Billing: 21/21 integration tests against a disposable PostgreSQL database.
 - Sandbox checkout: all seven paid tiers produced a paid invoice, 15% VAT split, active
   subscription, pinned plan version, correct AI credit and correct entitlement snapshot.

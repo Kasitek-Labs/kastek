@@ -7,10 +7,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=node24.sh
 source "$ROOT_DIR/scripts/node24.sh"
 kasitek_use_node24
-# Core's local authenticated Agent bridge uses this development-only token.
-# Production deployments must use per-invocation delegation keys instead.
-LOCAL_CORE_AGENT_TOKEN="${KASITEK_LOCAL_CORE_AGENT_TOKEN:-kasitek-local-agent-boundary-dev-2026}"
-
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
     echo "Required command not found: $1" >&2
@@ -55,10 +51,9 @@ SCRIPT
 
 declare -a tabs=()
 declare -A services
-# Growth-owned services only. Labs, Agency, and Agents services are launched
+# Growth-owned services only. Labs and Agency services are launched
 # from their product or platform directories in this workspace.
-printf -v quoted_core_token '%q' "$LOCAL_CORE_AGENT_TOKEN"
-services["core"]="$ROOT_DIR/api|KASITEK_AGENTS_INTERNAL_TOKEN=$quoted_core_token pnpm dev"
+services["core"]="$ROOT_DIR/api|pnpm dev"
 # These optional Core workers publish Growth data to Labs Analytics; they do
 # not start the Analytics service itself.
 services["core-analytics-publisher"]="$ROOT_DIR/api|KASITEK_PROCESS=analytics-publisher pnpm dev"

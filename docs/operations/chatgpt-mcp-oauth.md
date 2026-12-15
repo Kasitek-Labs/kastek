@@ -1,3 +1,6 @@
+> **Superseded (2026-12-15).** Growth MCP and Growth agent OAuth were retired by Plan 01.
+> This record is retained as historical evidence; the described endpoints are no longer registered.
+
 # ChatGPT MCP client metadata compatibility
 
 Change: accept the public method in a CIMD client's supported authentication choices.

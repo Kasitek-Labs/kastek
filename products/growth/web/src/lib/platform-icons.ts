@@ -23,7 +23,6 @@ import {
   SiLinear,
   SiMessenger,
   SiMiro,
-  SiModelcontextprotocol,
   SiNotion,
   SiOpenai,
   SiPostgresql,
@@ -132,8 +131,6 @@ export function getPlatformBrandIcon(platform: string): PlatformIcon | null {
       return SiWordpress;
     case "X":
       return SiX;
-    case "MCP":
-      return SiModelcontextprotocol;
     case "ZAPIER":
       return SiZapier;
     default:
@@ -220,8 +217,6 @@ export function getPlatformBrandColor(platform: string) {
       return "!text-[#25D366]";
     case "WORDPRESS":
       return "!text-[#21759B]";
-    case "MCP":
-      return "!text-[#A855F7]";
     case "ZAPIER":
       return "!text-[#FF4F00]";
     default:

@@ -25,7 +25,7 @@ async function unusedPort() {
   return p;
 }
 test(
-  'compiled Agency portal proxy preserves staff/client journeys, host branding and conversation isolation',
+  'compiled Agency portal proxy preserves staff/client journeys and host branding',
   { skip: !url, timeout: 120000 },
   async () => {
     const admin = new pg.Pool({ connectionString: url }),
@@ -74,12 +74,7 @@ test(
       await pool.query(
         "INSERT INTO tenant_client_user_roles(tenant_client_user_id,role) VALUES ('client-user-a','client')",
       );
-      await pool.query(
-        "INSERT INTO conversations(id,workspace_id,tenant_client_id,channel,customer_identifier) VALUES ('own','a','client-a','website','own'),('sibling','a','client-sibling','website','sibling'),('foreign','b','client-b','website','foreign')",
-      );
-      await pool.query(
-        "INSERT INTO messages(id,workspace_id,conversation_id,sender_role,content) VALUES ('own-message','a','own','customer','Fixture own message'),('sibling-message','a','sibling','customer','Fixture sibling private message'),('foreign-message','b','foreign','customer','Fixture foreign private message')",
-      );
+
       const invitation = await issueClientInvite(
           context,
           'a',
@@ -313,19 +308,7 @@ test(
       const overview = await request('/api/client/overview');
       assert.equal(overview.status, 200, await overview.clone().text());
       assert.equal((await overview.json()).overview.tenantClientId, 'client-a');
-      const conversations = await request('/api/client/conversations');
-      assert.equal(conversations.status, 200);
-      const list = await conversations.text();
-      assert.match(list, /own/);
-      assert.doesNotMatch(list, /sibling|foreign/);
-      const own = await request('/api/client/conversations/own/messages');
-      assert.equal(own.status, 200);
-      assert.match(await own.text(), /Fixture own message/);
-      for (const id of ['sibling', 'foreign'])
-        assert.equal(
-          (await request(`/api/client/conversations/${id}/messages`)).status,
-          404,
-        );
+      assert.equal((await request('/api/client/conversations')).status, 404);
       assert.equal(
         (
           await request(

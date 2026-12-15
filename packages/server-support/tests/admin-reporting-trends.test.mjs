@@ -89,12 +89,12 @@ test('cross-organization trends call the bounded Analytics admin route with exac
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
 
-test('trend sanitation retains domain and exact token values while rejecting duplicate or inconsistent buckets',()=>{
-  const trend={key:'agent.native.model.input_tokens',unit:'tokens',availability:'partial',source:'labs.analytics',observedAt:null,completeThrough:null,scopeCoverage:{includedScopeCount:1,totalScopeCount:2,hasMore:true},series:[{start:query.start,end:query.end,value:'9007199254740993'}]};
+test('trend sanitation retains domain and exact integer values while rejecting duplicate or inconsistent buckets',()=>{
+  const trend={key:'conversation.lifecycle_events',unit:'count',availability:'partial',source:'labs.analytics',observedAt:null,completeThrough:null,scopeCoverage:{includedScopeCount:1,totalScopeCount:2,hasMore:true},series:[{start:query.start,end:query.end,value:'9007199254740993'}]};
   const [result]=sanitizeAdminTrends([trend],query);
   assert.equal(result.domain,'usage');assert.equal(result.series[0].value,'9007199254740993');assert.deepEqual(result.scopeCoverage,trend.scopeCoverage);
   assert.throws(()=>sanitizeAdminTrends([trend,trend],query));
-  assert.throws(()=>sanitizeAdminTrends([{...trend,unit:'count'}],query));
+  assert.throws(()=>sanitizeAdminTrends([{...trend,unit:'tokens'}],query));
   assert.throws(()=>sanitizeAdminTrends([{...trend,availability:'available'}],query));
   assert.throws(()=>sanitizeAdminTrends([{...trend,scopeCoverage:{includedScopeCount:1,totalScopeCount:2,hasMore:false}}],query));
   assert.throws(()=>sanitizeAdminTrends([{...trend,series:[...trend.series,...trend.series]}],query));

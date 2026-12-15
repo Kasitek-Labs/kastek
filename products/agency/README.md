@@ -164,8 +164,7 @@ not been verified or applied.
 ## Agency frontend
 
 The landing page, agency business manager and white-label portal use React,
-TypeScript, React Router and Vite. The visual foundation is copied from the
-Agents app, including Geist fonts, sidebar/header and appearance preferences.
+TypeScript, React Router and Vite. The visual foundation uses the shared `@kasitek-labs/ui` Geist theme, fonts and appearance preferences.
 Business branding is separate from the agency brand and the agency's appearance preferences.
 
 Shared UI primitives and the domain studio contract are documented in
@@ -188,13 +187,8 @@ Focused proxy verification: `pnpm --dir products/agency/web test:server`.
 
 ## Shared agent execution
 
-Authorized staff can open **Assistant** from a client detail page. Agency owns the session,
-workspace/client assignment, setup mappings and metadata grant; the shared Agents runtime owns
-accepted work and context. Conversations, activity, elapsed time, subagent modals and reviewed
-memory management use the shared UI package. Memory starts disabled. Legacy voice/metadata
-records do not become executable shared agents automatically.
-
-Configure separate private ingress/action trust and an explicit managed model profile before use.
-The [capability reference](docs/agent-capabilities.md) lists endpoints, current client boundaries,
-environment settings, migrations, verification and rollback. Ordinary Agency features continue
-independently when shared execution is unavailable. No production rollout is implied.
+The legacy shared Agents execution integration, client Assistant screen, conversations hub and
+agent capability routes were retired in Plan 01. Agency retains client switching, deliverables,
+internal notes, client review, lead, portal, content and permission workflows without an in-repo
+Agents runtime. Historical agency and client data remain in their existing tables for separate
+operational retention decisions.

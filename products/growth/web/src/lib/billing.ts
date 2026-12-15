@@ -19,7 +19,6 @@ export type ProductAccess = {
 };
 
 export type CapabilityKey =
-  | "feature.agents.manage"
   | "feature.campaigns.manage"
   | "feature.campaigns.send"
   | "feature.contacts.access"

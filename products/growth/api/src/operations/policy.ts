@@ -7,23 +7,17 @@ import { getGrowthOperation, growthOperations } from "./catalog.js";
 import type { GrowthOperationDefinition } from "./types.js";
 
 export function growthOperationHasScope(context: RequestContext, operation: GrowthOperationDefinition): boolean {
-  if (context.apiScopes === null) return context.principal.kind === "direct_user" || context.principal.kind === "trusted_internal_service";
+  if (context.apiScopes === null) return context.principal.kind === "direct_user";
   return context.apiScopes.has(operation.scope)
     || (operation.effect === "read" && context.apiScopes.has("api:read"))
     || (operation.effect === "draft" && context.apiScopes.has("api:write"));
 }
 /** A grant resolved earlier in the request may have been narrowed or revoked before admission. */
 async function currentCredentialContext(core: CoreContext, context: RequestContext): Promise<RequestContext> {
-  if (!["direct_user", "trusted_internal_service", "workspace_api_key", "oauth_user"].includes(context.principal.kind))
+  if (!["direct_user", "workspace_api_key"].includes(context.principal.kind))
     throw new ApiError(403, "operation_actor_denied", "This principal cannot invoke Growth operations");
   let scopes: string[] | undefined;
-  if (context.principal.kind === "oauth_user") {
-    const row = (await core.pool.query<{ scopes: string[] }>(`SELECT scopes FROM "GrowthOAuthConnection" WHERE id=$1 AND "orgId"=$2 AND "userId"=$3
-      AND "clientId"=$4 AND resource=$5 AND "revokedAt" IS NULL AND "accessExpiresAt">now()`,
-    [context.principal.id, context.organizationId, context.userId, context.principal.clientId, `${core.config.publicApiUrl}/mcp`])).rows[0];
-    if (!row) throw new ApiError(401, "operation_credential_revoked", "The agent connection expired or was revoked");
-    scopes = row.scopes;
-  } else if (context.principal.kind === "workspace_api_key") {
+  if (context.principal.kind === "workspace_api_key") {
     const row = (await core.pool.query<{ scopes: string[] }>(`SELECT scopes FROM "DeveloperApiKey" WHERE id=$1 AND "orgId"=$2 AND "createdById"=$3
       AND status='ACTIVE' AND ("expiresAt" IS NULL OR "expiresAt">now())`,
     [context.principal.id, context.organizationId, context.userId ?? context.principal.subjectUserId])).rows[0];

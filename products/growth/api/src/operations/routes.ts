@@ -5,7 +5,7 @@ import { resolveProductContext } from "../identity/request-context.js";
 import { requireOrigin } from "../identity/session.js";
 import { listGrowthOperations } from "./policy.js";
 import { executeGrowthOperation, getOperationReview, decideOperationReview, operationReviewView } from "./reviews.js";
-import { growthToolArguments, growthToolInputSchema, requireGrowthAgentAccess, resolveGrowthOperationContext } from "./transport.js";
+import { growthToolArguments, growthToolInputSchema, resolveGrowthOperationContext } from "./transport.js";
 import { auditGrowthAccess } from "./telemetry.js";
 
 export function registerGrowthOperationRoutes(app: FastifyInstance, core: CoreContext) {
@@ -32,7 +32,6 @@ export function registerGrowthOperationRoutes(app: FastifyInstance, core: CoreCo
   });
   app.post("/api/operations/reviews/:id/decision", async request => {
     requireOrigin(request, core);
-    requireGrowthAgentAccess(core);
     const context = await resolveProductContext(request, core);
     const body = request.body as { decision?: unknown; payloadDigest?: unknown } | null;
     if (!body || !["approve", "reject"].includes(String(body.decision)) || typeof body.payloadDigest !== "string") throw new ApiError(422, "operation_review_invalid", "Choose a review decision");

@@ -3,7 +3,7 @@
   "info": {
     "title": "KasiTek Public API",
     "version": "1.0.0",
-    "description": "Growth public API for product sessions, workspace Developer API keys and resource-bound OAuth. Canonical REST, MCP and internal agents share operation schemas, authorization, requested private writes, exact public-action confirmation and bounded results. Deployment flags determine availability."
+    "description": "Growth public API for product sessions and workspace Developer API keys. Canonical REST resources share operation schemas, authorization, requested private writes, confirmation and bounded results. Deployment flags determine availability."
   },
   "servers": [
     {
@@ -11,9 +11,6 @@
     }
   ],
   "security": [
-    {
-      "growthOAuth": []
-    },
     {
       "productSession": []
     },
@@ -204,7 +201,7 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         },
-        "description": "Paged canonical operation schemas shared by MCP and internal execution, filtered by current authority."
+        "description": "Paged canonical operation schemas filtered by current authority."
       }
     },
     "/contacts": {
@@ -5368,7 +5365,7 @@
         "operationId": "getPublicPrincipal",
         "responses": {
           "200": {
-            "description": "API-key or delegated OAuth principal",
+            "description": "Workspace Developer API key principal",
             "content": {
               "application/json": {
                 "schema": {
@@ -5377,14 +5374,10 @@
                     "principal": {
                       "type": "string",
                       "enum": [
-                        "workspace_api_key",
-                        "oauth_user"
+                        "workspace_api_key"
                       ]
                     },
                     "apiKeyId": {
-                      "type": "string"
-                    },
-                    "connectionId": {
                       "type": "string"
                     },
                     "organizationId": {
@@ -5399,6 +5392,7 @@
                   },
                   "required": [
                     "principal",
+                    "apiKeyId",
                     "organizationId",
                     "scopes"
                   ]
@@ -5429,23 +5423,6 @@
         "scheme": "bearer",
         "bearerFormat": "KasiTek workspace API key",
         "description": "Opaque workspace Developer API key. The raw key is shown once in Developers and is accepted as Authorization: Bearer kst_...."
-      },
-      "growthOAuth": {
-        "type": "oauth2",
-        "description": "Public-client authorization code with PKCE S256. Tokens target the configured Growth MCP resource. Refresh rotates tokens and replay revokes the connection.",
-        "flows": {
-          "authorizationCode": {
-            "authorizationUrl": "/oauth/authorize",
-            "tokenUrl": "/oauth/token",
-            "refreshUrl": "/oauth/token",
-            "scopes": {
-              "growth:read": "Read authorized workspace and customer data",
-              "growth:draft": "Save requested private content drafts/media; review other record edits",
-              "growth:publish": "Publish and schedule content; review non-content sends",
-              "growth:manage": "Delete content; review non-content management"
-            }
-          }
-        }
       }
     },
     "parameters": {
@@ -9026,9 +9003,6 @@
             "additionalProperties": true
           },
           "result": {},
-          "reviewUrl": {
-            "type": "string"
-          },
           "expiresAt": {
             "type": "string",
             "format": "date-time"
@@ -9042,8 +9016,6 @@
               "requested_draft",
               "requested_action",
               "growth_ui",
-              "mcp_form",
-              "mcp_app",
               null
             ],
             "description": "Execution provenance; requested_action is delegated execution, not human approval; null for historical rows"
@@ -9160,7 +9132,6 @@
           "operation",
           "state",
           "payloadDigest",
-          "reviewUrl",
           "expiresAt"
         ],
         "additionalProperties": true
@@ -18017,8 +17988,7 @@
               "type": "string",
               "enum": [
                 "direct_user",
-                "workspace_api_key",
-                "oauth_user"
+                "workspace_api_key"
               ]
             }
           },
@@ -18027,22 +17997,14 @@
             "items": {
               "type": "string",
               "enum": [
-                "service_account",
-                "oauth_application"
+                "service_account"
               ]
-            }
-          },
-          "agentInstallationRequirements": {
-            "type": "array",
-            "items": {
-              "type": "string"
             }
           }
         },
         "required": [
           "supported",
-          "notYetSupported",
-          "agentInstallationRequirements"
+          "notYetSupported"
         ],
         "additionalProperties": false
       },

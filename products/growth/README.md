@@ -16,8 +16,8 @@ This directory contains the KasiTek Growth product inside the KasiTek monorepo. 
 ## Local development
 
 Use the root Node.js 24/pnpm workspace and lockfile. Core runs natively as TypeScript.
-PostgreSQL and Redis are needed by services that use them. Agent Platform services live under
-`products/agents/` and keep their own database and authorization boundary.
+PostgreSQL and Redis are needed by services that use them. The legacy in-repo Agents platform
+was retired; the independent Agents platform owns its own source and authorization boundary.
 
 For a local client and Core API stack, run from the repository root:
 
@@ -36,6 +36,5 @@ services required for your task.
 - Historical plans are preserved in [`docs/plans/parked/`](docs/plans/parked/README.md). They are
   reference material, not a work queue.
 - Product-level architecture decisions belong in [`docs/adr/`](docs/adr/README.md).
-- Agent-specific ADRs and implementation decisions are owned in `../agents/docs/`.
-- Growth retains the Kāsiai Agent API client and Core's authenticated Agent bridge as product-side
-  integrations.
+- Legacy Growth agent integration decisions are preserved in historical docs under `docs/internal/`
+  and `docs/archive/`; they are no longer current implementation.

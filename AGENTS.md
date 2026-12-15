@@ -76,11 +76,10 @@ Avoid delegating trivial tasks where coordination overhead exceeds the benefit.
 ## Implementation Discipline
 
 - Do not invent structure unnecessarily when an existing flow can be reused.
-- Follow the agreed target architecture first. During the Agents reset, use
-  [`products/agents/docs/architecture/agent-platform-architecture.md`](products/agents/docs/architecture/agent-platform-architecture.md).
-  Reuse existing implementation only where it fits; legacy identity schemas, hosting modes,
-  protected KasiAi, and product coupling are not target requirements. Agents is a fresh product
-  build; do not add legacy data migration, preservation, or backward-compatibility prerequisites.
+- Follow the agreed product and shared-platform architecture first. The legacy in-repo Agents and
+  Evals platform is retired; the independent Agents platform owns its own source repository.
+  Reuse existing implementation only where it fits. Future standalone Agents integration is
+  deferred and must not add adapters or contracts during cleanup.
 - Prefer extending real behavior over parallel placeholders when that behavior fits the agreed architecture.
 - Keep styling and functionality migrations separate when possible.
 - When restoring broken work, first re-establish the correct architecture, then polish.
@@ -437,10 +436,9 @@ an existing specification or issue before creating one. Keep exploratory researc
 current technical behavior in repository documentation. Do not copy Linear issue contents into
 repository docs.
 
-For Agents research and design, use `project-notes` with the verified Stash project
-`Kasitek Agents` (`94dbceef-2e58-4c34-ac6f-cb6b7744aacf`). Keep working drafts there and agreed
-specifications in the KasiTek Linear team. The [multi-product foundation](https://linear.app/kasitek/document/agents-multi-product-execution-foundation-and-architecture-reset-01fcce619f68)
-is separate from the downstream support-delivery specification.
+Legacy Agents and Evals are retired from this repository; the independent Agents platform owns
+its own designs outside this monorepo. Agreed KasiTek specifications remain in the KasiTek Linear
+team. Do not reintroduce in-repo Agents/Evals services, adapters or deployment manifests.
 
 Use `to-spec` for settled multi-session work and `to-tickets` when a breakdown is useful. Get the
 owner's approval of a proposed ticket breakdown before publishing it. Do not create multiple
@@ -481,11 +479,11 @@ Spec findings separately. If no issue or spec exists, say the Spec review was sk
 
 Read root `ARCHITECTURE.md` for the current source layout.
 Products use `web/` and `api/`; Growth also owns `database/`, and Agency owns
-`api-client/`. Agents backend source, tests and fresh schema are inside `products/agents/api/`.
-Agents business execution uses Restate. Its obsolete MCP gateway, Temporal implementation,
-protected KasiAi and hosting modes have been removed. Keep unavailable capabilities explicit.
-Run commands from the root Node 24/pnpm workspace unless a documented isolated tool requires
-otherwise. Keep product databases, sessions, permissions and deployment lifecycles separate.
+`api-client/`. The legacy in-repo Agents and Evals platform has been retired; the independent
+Agents platform owns its own source, runtime and evaluation tooling. Keep unavailable capabilities
+explicit. Run commands from the root Node 24/pnpm workspace unless a documented isolated tool
+requires otherwise. Keep product databases, sessions, permissions and deployment lifecycles
+separate.
 Use shared package exports; never import another product's private runtime source.
 Run `pnpm verify:boundaries` and focused affected checks before handing back changes.
 The owner directly authorized this source migration in chat. That authorization does not extend to

@@ -38,8 +38,7 @@ Pricing remains on the individual product sites.
 
 ## Configuration
 
-- The previous Agents publication widget is not mounted on the homepage. Its configuration remains in `site-config.ts` and `.env.example` for a future live-chat
-  surface. The publication must allow the site's origin if it is remounted.
+- The previous in-repo Agents publication widget configuration has been removed with the retired Agents platform.
 - `NEXT_PUBLIC_KASITEK_CONTACT_EMAIL` sets the displayed contact address. It defaults to
   `hello@kasitek.co.za`.
 - `CORE_API_BASE_URL`, `NEXT_PUBLIC_API_BASE_URL`, and `NEXT_PUBLIC_KASITEK_PUBLIC_API_URL` set
@@ -61,7 +60,7 @@ environment. Those remain separate cutover work.
 - Release identity: not applicable to this local source change; no deployment or release tag created.
 - API, schema, migrations and permissions: not applicable; demonstration data is illustrative.
 - Analytics and success metrics: no new events; verify each product CTA resolves to its configured
-  domain. Widget configuration is explicit. No hosted publication was enabled by this source change.
+  domain. No hosted publication was enabled by this source change.
 - Structured logs, dashboards and alerts: not applicable; no server behavior changed.
 - Documentation: this README records implementation ownership, local commands and destinations.
 - Validation: production build, focused landing lint, product-boundary checks, browser checks at
@@ -91,13 +90,4 @@ environment. Those remain separate cutover work.
 
 ## Website chat publication
 
-The owner's supplied embed selects the Labs homepage publication above. This is a low-risk
-website configuration change; API/schema changes, migrations, new analytics, structured logs,
-metrics and release identity are not applicable. No deployment or hosted access-policy change
-is included. Rollback or disable chat by setting an empty deployment-ID override.
-
-Validation: focused ESLint, production build/TypeScript, product boundaries and configuration
-checks passed. The hosted script returned HTTP 200 and its launcher opened locally. The
-publication API rejects `http://127.0.0.1:3007` with `ORIGIN_DENIED`, so message delivery could
-not be verified from this preview. Verify chat on the publication's allowed production origin
-at rollout; no origin permissions were changed by this source update.
+The in-repo Agents website widget and its publication settings were retired with the legacy Agents platform. No live-chat publication is configured by this repository.

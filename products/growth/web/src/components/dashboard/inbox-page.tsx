@@ -33,7 +33,6 @@ import {
   X,
 } from "@/components/ui/interface-icons";
 import "./inbox-workspace.css";
-import CommentsDialog from "./inbox/comments-dialog";
 import { getPlatformBrandColor, getPlatformBrandIcon } from "@/lib/platform-icons";
 import { apiUrl } from "@/lib/server-api";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -733,7 +732,6 @@ export default function InboxPageClient({
   const [reactionPicker, setReactionPicker] = useState<ReactionPickerState | null>(null);
   const [selfReactionOverridesByMessageId, setSelfReactionOverridesByMessageId] = useState<Record<string, string>>({});
   const [showChannelPanel, setShowChannelPanel] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(false);
   const [showEmailConnectDialog, setShowEmailConnectDialog] = useState(false);
   const [emailConnectProvider, setEmailConnectProvider] = useState<"google" | "microsoft" | null>(null);
   const [emailConnectError, setEmailConnectError] = useState<string | null>(null);
@@ -2186,7 +2184,7 @@ export default function InboxPageClient({
       },
       body: JSON.stringify({
         kind,
-        source: "agent-ui",
+        source: "growth-ui",
         payload,
       }),
     });
@@ -2678,7 +2676,6 @@ export default function InboxPageClient({
   return (
     <TooltipProvider>
       <div className="growth-inbox relative flex min-h-0 flex-col overflow-hidden bg-background" data-channel={selectedChannel} data-conversation-open={Boolean(selectedConversation)}>
-        <CommentsDialog open={commentsOpen} onOpenChange={setCommentsOpen} />
         <Sheet open={showChannelPanel} onOpenChange={setShowChannelPanel}>
         <SheetContent side="left" className="flex w-[min(360px,100vw)] flex-col p-0">
             {renderChannelPanelContent()}
@@ -2716,10 +2713,6 @@ export default function InboxPageClient({
               <PageHeaderTitle>Inbox</PageHeaderTitle>
             </PageHeaderContent>
             <PageHeaderActions>
-            <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setCommentsOpen(true)}>
-              <MessageCircle className="h-4 w-4" />
-              Comments
-            </Button>
             <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setShowChannelPanel(true)}>
               <Filter className="h-4 w-4" />
               Manage channels

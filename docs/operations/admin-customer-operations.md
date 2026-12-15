@@ -3,7 +3,7 @@
 Owner: Platform engineering. Reviewed: 2026-10-23.
 
 The Labs admin provides `/customers` and `/customers/:product/:customerId` for current
-Growth, Agents and Agency account investigation. Reporting links open this workspace;
+Growth and Agency account investigation. Reporting links open this workspace;
 the workspace links back to the selected product's reports. Products own their queries,
 permissions, schemas and transitions. The admin BFF uses HTTP and never joins their databases.
 
@@ -35,8 +35,6 @@ for that service to the comma-separated `KASITEK_CUSTOMER_ACTIONS` value:
 | --- | --- | --- |
 | Growth | `webhook.replay` | Requests replay of one failed outgoing webhook; requester records the first approval. |
 | Growth | `webhook.replay.approve` | A distinct operator approves; preconditions are rechecked and delivery is queued. Queued is pending, not delivered. |
-| Agents | `task.cancel` | Records cancellation intent for an active root and direct children. Runtime owns stopping, usage settlement and cleanup. |
-| Agents | `ingress.retry` | Requeues selected quarantined ingress on an active connection/deployment through existing duplicate prevention. |
 | Agency | `client.suspend`, `client.resume` | Atomically changes active/suspended client state and records lifecycle outbox and audit evidence. Archived clients are excluded. |
 
 Normal collection pages default to 50 and cap at 100. Cursors preserve the owning collection's
@@ -52,19 +50,18 @@ Growth exposes its own subscription, effective entitlement, configured limit and
 Credit reads preserve stored balances, reservations, grants and ledger without expiring grants or
 creating accounts. Expired but unprocessed grant amounts remain explicitly identified. Agency
 exposes recorded monthly usage and configured limits; enforcement and commercial entitlements
-remain unsupported where no authoritative implementation exists. An Agents token allowance
-describes execution admission, not a paid subscription.
+remain unsupported where no authoritative implementation exists. Retired Agents execution mappings
+and recovery actions are no longer offered by the current admin surfaces.
 
-Cross-product links come only from verified Agents `product_execution_tenants` records with
-issuer and client identity. A revoked mapping is inspectable but cannot authorize new recovery.
-Email, name, equal IDs and Agency `external_ref` never create a link. Missing integration and
+Cross-product links from the retired Agents execution integration were removed with the Agents
+platform. Email, name, equal IDs and Agency `external_ref` never create a link. Missing integration and
 unavailable mapping lookup stay explicit. Evaluation tasks and website/messaging fixtures are
 excluded from customer recovery and metadata projections.
 
 Metadata does not include instructions, prompts, message bodies, credentials or provider payloads.
 Existing Growth content inspection still requires its scoped, reasoned support grant, lasting at
 most 60 minutes. Grant changes and access audits are transactional. These grants confer no
-Agents or Agency content access. New controls do not expose customer replies, impersonation,
+Agency content access. New controls do not expose customer replies, impersonation,
 tool approvals, arbitrary reruns, financial adjustments or credential revocation.
 
 ## Receipts and uncertainty
@@ -112,10 +109,8 @@ Apply the owning migrations before new API binaries:
 
 - Growth: `20261023130000_admin_customer_operations`; record its checksum in Prisma's ledger.
 - Agency: `20261023190000_admin_customer_operations.sql`, through the SQLx-compatible migration runner.
-- Agents: `069_admin_customers.sql`, through `setupPlatformSchema` and its checksum-verified additive upgrade.
 
-Run focused suites in each product's existing test runner. Agents tests create/drop a disposable
-database; Growth and Agency tests use isolated schemas. Never point them at customer databases.
+Run focused suites in each product's existing test runner. Growth and Agency tests use isolated schemas. Never point them at customer databases.
 The shared suite is `packages/server-support/tests/admin-customers.test.mjs`.
 
 After building and starting the dedicated services, run:

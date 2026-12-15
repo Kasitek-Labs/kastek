@@ -1,27 +1,15 @@
 import type { FastifyRequest } from "fastify";
 import type { CoreContext } from "../context.js";
 import type { RequestContext } from "../identity/request-context.js";
-import { bearerToken, optionalHeader, resolvePublicCredentialContext } from "../identity/request-context.js";
-import { resolveGrowthOAuthContext } from "../oauth/index.js";
+import { optionalHeader, resolvePublicCredentialContext } from "../identity/request-context.js";
 import { ApiError } from "../error.js";
 import type { GrowthOperationDefinition } from "./types.js";
 
-export function growthAgentAccessEnabled(core: CoreContext): boolean {
-  return core.config.env.GROWTH_AGENT_ACCESS_ENABLED === "true" ||
-    (core.config.environment !== "production" && core.config.env.GROWTH_AGENT_ACCESS_ENABLED !== "false");
-}
-export function requireGrowthAgentAccess(core: CoreContext) {
-  if (!growthAgentAccessEnabled(core)) throw new ApiError(503, "agent_access_disabled", "Agent access is unavailable");
-}
-export async function resolveGrowthOperationContext(core: CoreContext, request: FastifyRequest, oauthOnly = false): Promise<RequestContext> {
-  requireGrowthAgentAccess(core);
-  const token = bearerToken(request);
-  const oauth = token ? await resolveGrowthOAuthContext(core, token) : null;
-  if (oauthOnly && !oauth) throw new ApiError(401, "oauth_required", "Connect to Growth with OAuth");
-  const context = oauth ?? await resolvePublicCredentialContext(request, core);
+export async function resolveGrowthOperationContext(core: CoreContext, request: FastifyRequest): Promise<RequestContext> {
+  const context = await resolvePublicCredentialContext(request, core);
   return { ...context, correlationId: optionalHeader(request, "x-correlation-id"), idempotencyKey: optionalHeader(request, "idempotency-key") };
 }
-/** Transport metadata is identical for MCP and embedded tools; domain schemas have one source. */
+/** Transport metadata is identical for public REST and embedded content tools; domain schemas have one source. */
 export function growthToolInputSchema(operation: GrowthOperationDefinition): Record<string, unknown> {
   const controls = {
     _continuation: { type: "string", minLength: 1, maxLength: 512, description: "Continuation returned by this same operation. Repeat unchanged business arguments to retrieve the next bounded result chunk." },

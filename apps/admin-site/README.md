@@ -1,6 +1,6 @@
 # Admin
 
-Central admin UI. It calls Growth, Agents, and Agency over HTTP for scoped reporting, and retains Growth commercial operations and Agency administration. It has no direct product database dependency.
+Central admin UI. It calls Growth, Agency and Analytics over HTTP for scoped reporting, and retains Growth commercial operations and Agency administration. It has no direct product database dependency. Legacy Agents reporting and operator panels were retired.
 
 Copy `.env.example` to `.env.local`, then run:
 
@@ -30,17 +30,17 @@ the existing renderer's draft fields. Invoice records use Core's camelCase
 response and go directly to the existing invoice renderer.
 
 
-Operations exposes read-only reporting diagnostics across Growth, Agents, Agency and Analytics,
-plus Growth webhook recovery and support grants. Old Agents runtime
-operator panels, projections and installation commands are removed. The old health, data-quality
-and audit page links redirect to Operations. Shared execution monitoring belongs to Agents.
+Operations exposes read-only reporting diagnostics across Growth, Agency and Analytics,
+plus Growth webhook recovery and support grants. Legacy Agents runtime operator panels,
+projections and installation commands are retired. The old health, data-quality and audit
+page links redirect to Operations.
 
 ## Admin route and list behavior
 
 Analytics is the primary reporting entry. `/dashboard` remains a redirect without a second
 navigation item. Outreach campaigns, drafts and delivery history stay grouped separately from
 Operations and Commercial. Operations contains reporting diagnostics, Growth webhook recovery and support grants;
-retired Agents operator panels remain removed.
+retired Agents operator panels remain unavailable.
 
 Growth organization links open `/organizations?q=<id>`. This searches the existing Growth
 organization lookup and shows at most 25 matches. Agency workspace identifiers are separate.
@@ -104,8 +104,7 @@ The Analytics routes use one shared reporting view:
 
 Product, product-owned organization/workspace ID, UTC start and exclusive end, reporting timezone,
 and record page are retained in the URL. Choose a product before applying an organization ID.
-Growth or Agency scopes also expose Agents execution attributed to that consumer, without
-adding those execution costs to another product total. Product metrics remain separate.
+Growth and Agency metrics remain separate; retired Agents reporting sources are not queried.
 
 Each source shows its availability, latest observed source record and completeness checkpoint.
 Unknown checkpoints remain Unknown. Unsupported, stale, partial and unavailable values retain
@@ -130,8 +129,7 @@ that scope or request the same bounded export. The server independently rechecks
 Focused UI regressions are in `tests/admin-report-format.test.ts`. Run them with the workspace
 TypeScript loader, then typecheck and lint the app. Browser acceptance must exercise all six
 routes at desktop, tablet and mobile widths, a source outage, filter/pagination preservation,
-private save/open, CSV export and viewer permissions. Model evals and live provider acceptance
-remain owner-run.
+private save/open, CSV export and viewer permissions. Live provider acceptance remains owner-run.
 
 The [reporting operations reference](../../docs/operations/admin-reporting.md) records source
 coverage, authorization, server-only configuration, per-owner migrations, runtime grants, and
@@ -142,7 +140,7 @@ instrumented scopes rather than every current organization.
 ## Development reporting processes
 
 From the repository root with Node 24, `pnpm reporting:dev` manages the dedicated local
-reporting profile. Prepare private `.runtime/admin-reporting/{growth,agency,agents,analytics,admin}.env`
+reporting profile. Prepare private `.runtime/admin-reporting/{growth,agency,analytics,admin}.env`
 files (directory mode 700, file mode 600), build the affected services and admin, and apply
 reviewed migrations before starting. The profile accepts only loopback PostgreSQL databases
 whose names end in `_reporting_dev`; it never provisions databases or generates credentials.
@@ -157,10 +155,10 @@ pnpm reporting:dev stop
 ```
 
 Commands also accept service names: `analytics`, `analytics-worker`, `growth`, `agency`,
-`agents`, `growth-publisher`, `agency-publisher`, and `admin`. Ports are respectively 4300,
-4000, 8090, 14100 and 3001 for HTTP services. Existing Agents on 4100 remains separate.
+`growth-publisher`, `agency-publisher`, and `admin`. Ports are respectively 4300,
+4000, 8090 and 3001 for HTTP services.
 The Growth API disables unrelated background workers; the two dedicated product publishers
-run the existing publication and backfill entry points. The Agents API owns its native publisher.
+run the existing publication and backfill entry points.
 Agency startup applies its normal additive migrations, so starting it requires the explicit
 `--allow-startup-migrations` option against the reviewed development database.
 
@@ -193,7 +191,7 @@ lists the current dedicated databases, owner migration steps, reader-role grants
 `/operations` shows incidents and monitor coverage while retaining aggregate source/projection
 status. Monitoring cannot replay or rebuild product data. Existing human recovery controls remain
 separately authorized.
-Quarantined publication takes precedence over pending outbox/Agents receipts; an empty queue with
+Quarantined publication takes precedence over pending outbox rows; an empty queue with
 no accepted publication is no activity. Source, ingestion, checkpoint and promotion timestamps
 remain separate, and global complete-through stays Unknown. Diagnostics require `admin:report`;
 viewers can inspect them but cannot obtain export or save privileges through this surface.
@@ -204,7 +202,7 @@ viewers can inspect them but cannot obtain export or save privileges through thi
 The customer workspace adds product-owned recovery previews and durable receipts. Configure
 metadata and action flags independently; production access remains disabled. See the
 [customer operations runbook](../../docs/operations/admin-customer-operations.md) for permissions,
-migrations, supported actions, focused verification and rollback. Evals remain owner-run.
+migrations, supported actions, focused verification and rollback.
 
 ## Incident and operations centre
 
@@ -227,7 +225,6 @@ records permissions, thresholds, durable receipts, source limits, telemetry, and
 
 ### Shared message presentation
 
-Customer conversation histories reuse `@kasitek-labs/ui/agent` plain-text message content.
 The Admin API remains the source and authority; this visual reuse does not add agent task,
 tool, specialist, or diagnostic access. Dev, build and typecheck compile the shared UI first.
 The app stylesheet scans the shared source without replacing the Admin theme.

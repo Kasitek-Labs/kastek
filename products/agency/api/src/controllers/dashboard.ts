@@ -17,8 +17,6 @@ export function registerDashboardRoutes(
         workspaceId: s.workspace_id,
         workspaceSlug: s.workspace_slug,
         totalClients: count(row.total_clients),
-        activeAgents: count(row.active_agents),
-        totalConversations: count(row.total_conversations),
         totalLeads: count(row.total_leads),
         requestsThisMonth: count(row.requests_this_month),
       },
@@ -44,18 +42,8 @@ export function registerDashboardRoutes(
     return {
       services: [
         { id: "workspace", name: "Workspace Access", is_active: true },
-        {
-          id: "clients",
-          name: "Client Management",
-          is_active: values[1]! > 0n,
-        },
-        { id: "agents", name: "Automation Agents", is_active: values[0]! > 0n },
-        {
-          id: "conversations",
-          name: "Conversation Hub",
-          is_active: values[2]! > 0n,
-        },
-        { id: "leads", name: "Lead Pipeline", is_active: values[3]! > 0n },
+        { id: "clients", name: "Client Management", is_active: values[0]! > 0n },
+        { id: "leads", name: "Lead Pipeline", is_active: values[1]! > 0n },
       ],
     };
   });

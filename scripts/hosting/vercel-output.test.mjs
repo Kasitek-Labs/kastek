@@ -5,9 +5,9 @@ const options = { apiOrigin: 'https://backend.example', frontendOrigin: 'https:/
 function route(config, path, method = 'GET', host = 'app.example') {
   return config.routes.find(rule => rule.src && new RegExp(`^(?:${rule.src})$`).test(path) && (!rule.methods || rule.methods.includes(method)) && (!rule.has || rule.has.every(condition => condition.type === 'host' && new RegExp(`^(?:${condition.value})$`).test(host))) && !rule.continue);
 }
-test('browser APIs including organization switching and MCP bypass functions', () => {
+test('browser APIs including organization switching bypass frontend functions', () => {
   const config = createVercelRoutes('growth', options);
-  for (const path of ['/api/social/media', '/api/social/media/upload', '/api/whatsapp/realtime', '/mcp', '/v1/operations', '/oauth/token']) assert.equal(route(config, path, 'POST').dest, 'https://backend.example$1');
+  for (const path of ['/api/social/media', '/api/social/media/upload', '/api/whatsapp/realtime', '/v1/operations']) assert.equal(route(config, path, 'POST').dest, 'https://backend.example$1');
   assert.equal(route(config, '/api/orgs/set-active', 'POST').dest, 'https://backend.example$1');
   assert.equal(route(config, '/content').dest, '/__spa-fallback.html');
   assert.equal(route(config, '/posts/abc').dest, '/__spa-fallback.html');
@@ -52,5 +52,5 @@ test('configuration rejects unsafe origins and keeps production HTML private', (
   assert.equal(config.routes[0].headers['x-robots-tag'], undefined);
   assert.equal(route(config, '/content').dest, '/__spa-fallback.html');
   assert.throws(() => createVercelRoutes('agents', { ...options }));
-  for (const [path, method] of [['/mcp', 'POST'], ['/oauth/token', 'POST'], ['/.well-known/oauth-authorization-server', 'GET'], ['/.well-known/oauth-protected-resource/mcp', 'GET']]) assert.equal(route(config, path, method).dest, 'https://backend.example$1', path);
+  for (const [path, method] of [['/mcp', 'POST'], ['/oauth/token', 'POST'], ['/.well-known/oauth-authorization-server', 'GET'], ['/.well-known/oauth-protected-resource/mcp', 'GET']]) { const rule=route(config, path, method); assert.notEqual(rule?.dest, 'https://backend.example$1', path); }
 });

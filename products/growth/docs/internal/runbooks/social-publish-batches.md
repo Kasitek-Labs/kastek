@@ -66,9 +66,7 @@ existing batches in the worker/status path so confirmed, partial, and unknown re
 reconciled. Keep the single-destination compatibility path available unless the incident affects
 the provider adapter itself.
 
-Agent effects can be disabled with `GROWTH_AGENT_EFFECTS_ENABLED=false`; the worker checks this
-before a delegated job reaches a provider. Access can additionally be disabled with
-`GROWTH_AGENT_ACCESS_ENABLED=false`. Revoked grants and changed account identities also block
-unclaimed delegated work. Routine token refresh preserves the admitted account identity.
-Keep receipts and use status/reconciliation when disabling admission. See
-[agent access operations](../operations/growth-agent-access.md).
+The legacy delegated agent publication metadata and `GROWTH_AGENT_*` flags were retired. Manual
+Growth publication still rechecks account identity and revoked connection state before provider
+I/O; legacy queued jobs carrying delegated metadata fail closed and require reconciliation. Keep
+receipts and use status/reconciliation when disabling admission.

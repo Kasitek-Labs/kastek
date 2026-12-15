@@ -4,13 +4,13 @@ import { readFile } from "node:fs/promises";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { isolatedDatabase } from "./helpers/database-fixture.js";
 import { installPgTimestampParsers, transaction } from "../src/db.js";
-import { enqueueGrowthAgentAccess, enqueueMissingOAuthAccessEvents, type AgentAccessAction } from "../src/analytics/agent-access.js";
+import { enqueueGrowthAgentAccess, type AgentAccessAction } from "../src/analytics/agent-access.js";
 
 const database = process.env.CORE_SOCIAL_RECOVERY_TEST_DATABASE_URL;
 test("registered agent access lifecycle events are transactional, private and replay-safe", { skip: !database }, async () => {
   assert(database, "CORE_SOCIAL_RECOVERY_TEST_DATABASE_URL must identify the owned disposable test database");
   installPgTimestampParsers();
-  const db = await isolatedDatabase(database, "growth_access_analytics", ["GrowthOAuthConnection"]);
+  const db = await isolatedDatabase(database, "growth_access_analytics", []);
   try {
     await db.pool.query(await readFile(new URL("../../database/prisma/migrations/20260829180000_add_core_analytics_outbox/migration.sql", import.meta.url), "utf8"));
     await db.pool.query(`CREATE TABLE producer(producer_id text PRIMARY KEY,service_identity_id text,permitted_contract_namespaces jsonb,updated_at timestamptz);
@@ -32,14 +32,9 @@ test("registered agent access lifecycle events are transactional, private and re
       assert.equal((await transaction(db.pool, tx => enqueueGrowthAgentAccess(tx, input))).kind, "inserted");
       assert.equal((await transaction(db.pool, tx => enqueueGrowthAgentAccess(tx, input))).kind, "duplicate");
     }
-    await db.pool.query(`INSERT INTO "GrowthOAuthConnection"(id,"clientId","userId","orgId",resource,scopes,"accessHash","accessExpiresAt","createdAt","revokedAt") VALUES('connection','PRIVATE-CLIENT','PRIVATE-USER','org','https://growth.test/mcp','{growth:read}','PRIVATE-TOKEN-HASH',now()+interval '1 hour',$1,$2)`, [time, "2026-11-01T11:00:00.654321Z"]);
-    assert.equal(await enqueueMissingOAuthAccessEvents(db.pool, 1), 1);
-    const concurrent = await Promise.all([enqueueMissingOAuthAccessEvents(db.pool, 100), enqueueMissingOAuthAccessEvents(db.pool, 100)]);
-    assert.equal(concurrent.reduce((sum, n) => sum + n, 0), 1);
-    assert.equal(await enqueueMissingOAuthAccessEvents(db.pool), 0);
     await transaction(db.pool, tx => enqueueGrowthAgentAccess(tx, { orgId: "org", subjectId: "message-review", kind: "operation", action: "succeeded", operation: "inbox.messages.send", time }));
     const rows = (await db.pool.query('SELECT record_id,envelope FROM analytics_outbox ORDER BY source_sequence')).rows;
-    assert.equal(rows.length, 9);
+    assert.equal(rows.length, 7);
     assert.equal(rows.find(row => row.record_id === "growth-access:operation:message-review:succeeded").envelope.data.outcome, "admitted");
     for (const row of rows) {
       assert.equal(validate(row.envelope.data), true, JSON.stringify(validate.errors));
@@ -50,8 +45,6 @@ test("registered agent access lifecycle events are transactional, private and re
     }
     const admitted = rows.find(row => row.record_id.endsWith(":succeeded"));
     assert.equal(admitted.envelope.data.outcome, "admitted");
-    const granted = rows.find(row => row.record_id.endsWith(":granted"));
-    assert.equal(granted.envelope.time, time);
-    await assert.rejects(transaction(db.pool, tx => enqueueGrowthAgentAccess(tx, { orgId: "org", subjectId: "bad", kind: "connection", action: "succeeded", operation: "content.posts.publish_batch", time })), /Invalid Growth/);
+    await assert.rejects(transaction(db.pool, tx => enqueueGrowthAgentAccess(tx, { orgId: "org", subjectId: "bad", kind: "operation", action: "succeeded", operation: "unknown.operation", time })), /Invalid Growth/);
   } finally { await db.close(); }
 });

@@ -16,11 +16,9 @@ export function registerUsageRoutes(
       usage: {
         requestsThisMonth: count(usage.requests_this_month),
         tokensThisMonth: count(usage.tokens_this_month),
-        conversationsThisMonth: count(usage.conversations_this_month),
         limits: {
           requestsPerMonth: count(limits?.requests_per_month),
           tokensPerMonth: count(limits?.tokens_per_month),
-          conversationsPerMonth: count(limits?.conversations_per_month),
         },
       },
     };

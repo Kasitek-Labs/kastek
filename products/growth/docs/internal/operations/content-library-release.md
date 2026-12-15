@@ -53,36 +53,32 @@ the observability runbook.
 ## Rollout
 
 1. Apply additive migrations before enabling the new API and web artifact.
-2. Release shared contracts, Growth API, Agents runtime adapter and web from the same reviewed SHA.
+2. Release shared contracts, Growth API and web from the same reviewed SHA.
 3. Verify media browse/upload/pick, metadata edit, archive/restore, template render/materialization
    and duplication in an owned workspace. Confirm analytics outbox and bounded logs contain no text
    or credentials. No provider publication is required for these private-content acceptance checks.
-4. New internal configurations use publication 11/runtime 8. Existing publication 10/runtime 7
-   remain pinned. Use the existing explicit defaults-upgrade action when the owner chooses to give
-   existing agents the new tool set. Retained versions must remain published for retries.
+4. The retired Agents defaults/publication bindings are historical; retained operation rows and
+   receipts remain immutable for reconciliation.
 5. Check current credential revocation, member/admin permissions, storage availability and receipts.
    Review failure rates and latency on the first working day after promotion.
 
-There is no new feature flag framework. Existing `GROWTH_AGENT_ACCESS_ENABLED` gates canonical
-access, and `GROWTH_AGENT_EFFECTS_ENABLED` gates destructive/effect operations. Private draft and
-metadata writes retain the existing requested-action policy. No new human approval detour exists.
+The legacy Growth agent access/effect flags were retired. The Growth UI content tools and public
+REST operations use current workspace session/API-key authorization, member/admin checks and the
+requested-action/receipt policy. No new human approval detour exists for authorized content writes.
 
 ## Rollback
 
-Roll back web/API/adapter artifacts together and stop assigning publication 11 to new agents.
-Retain pinned runtime/publication versions required by existing tasks. Keep additive schema,
-media bytes, template rows and immutable mutation receipts. Do not run destructive down migrations
-or delete assets referenced by posts/templates. An uncertain write is reconciled by its existing
-request identity, never retried using a new identity. Disable existing agent access/effects flags
-if delegated admission must be stopped while investigating.
+Roll back web/API artifacts together. Keep additive schema, media bytes, template rows and
+immutable mutation receipts. Do not run destructive down migrations or delete assets referenced by
+posts/templates. An uncertain write is reconciled by its existing request identity, never retried
+using a new identity.
 
 ## Validation
 
-Real PostgreSQL service and transport tests, browser fixture checks, publication/runtime schema
-checks, typechecks, builds, route inventory and import-boundary checks provide implementation
-acceptance. Final implementation checks passed: 51 Growth/API/database/MCP regression tests with no skips,
-2 actual internal adapter/binding tests, and 52 frontend tests. Additional output-schema validation
-covered real REST/MCP success and denied-scope envelopes. API/web production builds, typechecks,
+Real PostgreSQL service tests, browser fixture checks, schema checks, typechecks, builds, route
+inventory and import-boundary checks provide implementation acceptance. Historical MCP/internal
+adapter checks are superseded with the retirement of those transports. API/web production builds,
+typechecks,
 focused web lint, 52-route inventory, generated API/OpenAPI contracts, 844 local OpenAPI references,
 Prisma validation and product import boundaries passed. Exact commands and artifacts belong to
 the issue/PR evidence. Browser fixtures use an
@@ -111,7 +107,7 @@ digests, previous rollback identities and checksums are in
 `docs/operations/releases/platform-0.4.0-artifacts.json`.
 
 Live internal tools verified retained media preview, literal template rendering, materialization,
-duplication and same-identity replay. The actual external OAuth MCP connection saved and replayed
+duplication and same-identity replay. The historical external OAuth MCP connection (retired transport) saved and replayed
 a private draft. All three verification drafts were removed and the technical verification
 template was archived; no provider post was published. Eight successful durable receipts and eight
 registered lifecycle outbox rows were read back. Current publication 11/runtime 8 and retained

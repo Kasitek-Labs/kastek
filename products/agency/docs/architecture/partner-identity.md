@@ -6,7 +6,7 @@ identity stack is not in the partner sign-in path.
 ## Identity planes
 
 - **Platform:** KasiTek operators use the shared `labs-admin` Ory client.
-  Growth and Agents keep their own clients.
+  Growth keeps its own client; the legacy in-repo Agents client was retired.
 - **Agency:** agency owners and members live in `agency_identities`. The login
   surface is hosted by Agency on the resolved agency host and carries the agency
   brand.

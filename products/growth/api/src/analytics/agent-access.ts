@@ -26,19 +26,3 @@ export async function enqueueGrowthAgentAccess(tx: PoolClient, input: AgentAcces
   if (result.kind === "conflict") throw new Error("Growth agent access event identity conflict");
   return result;
 }
-
-/** Immutable grant/revocation timestamps allow bounded recovery after any OAuth process crash. */
-export async function enqueueMissingOAuthAccessEvents(pool: Pool, limit = 100): Promise<number> {
-  return transaction(pool, async tx => {
-    const rows = (await tx.query<{ id: string; orgId: string; action: "granted" | "revoked"; occurredAt: Date }>(`SELECT g.id,g."orgId",e.action,e.time AS "occurredAt"
-      FROM "GrowthOAuthConnection" g CROSS JOIN LATERAL (VALUES('granted',g."createdAt"),('revoked',g."revokedAt")) e(action,time)
-      WHERE e.time IS NOT NULL AND NOT EXISTS(SELECT 1 FROM analytics_outbox o WHERE o.source_service='core' AND o.record_category='event' AND o.record_id='growth-access:connection:'||g.id||':'||e.action)
-      ORDER BY e.time,g.id,e.action LIMIT $1`, [Math.max(1, Math.min(500, Math.trunc(limit) || 100))])).rows;
-    let inserted = 0;
-    for (const row of rows) {
-      const result = await enqueueGrowthAgentAccess(tx, { orgId: row.orgId, subjectId: row.id, kind: "connection", action: row.action, time: row.occurredAt });
-      if (result.kind === "inserted") inserted++;
-    }
-    return inserted;
-  });
-}

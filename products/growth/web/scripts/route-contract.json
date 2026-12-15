@@ -26,18 +26,6 @@
       "source": "products/growth/web/src/app/(auth)/verify-request/page.tsx"
     },
     {
-      "path": "/agents/conversations/:id",
-      "source": "products/growth/web/src/app/(dashboard)/agents/conversations/[id]/page.tsx"
-    },
-    {
-      "path": "/agents/:featureId",
-      "source": "products/growth/web/src/app/(dashboard)/agents/[featureId]/page.tsx"
-    },
-    {
-      "path": "/agents",
-      "source": "products/growth/web/src/app/(dashboard)/agents/page.tsx"
-    },
-    {
       "path": "/pricing",
       "source": "products/growth/web/src/app/pricing/page.tsx"
     },
@@ -138,10 +126,6 @@
       "source": "products/growth/web/src/app/(dashboard)/developers/cli/page.tsx"
     },
     {
-      "path": "/developers/mcp",
-      "source": "products/growth/web/src/app/(dashboard)/developers/mcp/page.tsx"
-    },
-    {
       "path": "/developers",
       "source": "products/growth/web/src/app/(dashboard)/developers/page.tsx"
     },
@@ -208,14 +192,6 @@
     {
       "path": "/",
       "source": "products/growth/web/src/app/page.tsx"
-    },
-    {
-      "path": "/oauth/consent",
-      "source": "products/growth/web/src/app/(auth)/oauth/consent/page.tsx"
-    },
-    {
-      "path": "/operations/reviews/:id",
-      "source": "products/growth/web/src/app/(dashboard)/operations/reviews/[id]/page.tsx"
     }
   ]
 }

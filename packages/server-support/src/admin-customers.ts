@@ -26,11 +26,7 @@ export function parseCustomerOperation(value:unknown):CustomerOperationRequest {
  if(!/^[a-zA-Z0-9_-]{8,100}$/.test(operationId))invalid("Invalid operation ID");
  const result:CustomerOperationRequest={operationId,action,label:labels[action],targetId:text(v.targetId,"target"),reason:text(v.reason,"reason",500),expected};
  if(result.reason.length<8)invalid("Reason must contain at least 8 characters");
- if(v.selection!==undefined){
-  if(!Array.isArray(v.selection)||v.selection.length<1||v.selection.length>100)invalid("Select between 1 and 100 ingress records");
-  result.selection=[...new Set(v.selection.map(x=>text(x,"selection")))].sort();
-  if(result.selection.length!==v.selection.length)invalid("Duplicate selection");
- }
+ if(v.selection!==undefined)invalid("Selection is not supported");
  return result;
 }
 export function parseCustomerPage(value:Record<string,unknown>={}) { 

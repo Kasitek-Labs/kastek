@@ -20,7 +20,6 @@ See the [central billing architecture](./architecture/central-billing.md) and
 
 Growth's canonical registry is `api/src/services/billing.ts`:
 
-- `feature.agents.manage`
 - `feature.analytics.view`
 - `feature.campaigns.manage`
 - `feature.campaigns.send`
@@ -37,8 +36,9 @@ it is guidance, not authorization.
 
 ## Meters
 
-Growth meters are `agent_deployments`, `campaign_recipients`, `social_publishes`, and
-`public_api_requests`. Plan limits use `limit.<meter>`. Growth writes usage to
+Growth meters are `campaign_recipients`, `social_publishes`, and `public_api_requests`. Legacy
+billing catalog rows for retired agents remain historical data and are not granted by current
+Growth UI or guards. Plan limits use `limit.<meter>`. Growth writes usage to
 `BillingUsageOutbox`; the `billing-usage-forwarder` worker sends it to central billing.
 
 ## Resolution order

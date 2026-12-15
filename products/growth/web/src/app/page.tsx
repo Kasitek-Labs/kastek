@@ -37,7 +37,7 @@ export default function GrowthLandingPage() {
         <section className={styles.hero} aria-labelledby="growth-heading">
           <p className={styles.kicker}>KasiTek Growth</p>
           <h1 id="growth-heading">Stay close to<br />your customers.</h1>
-          <p className={styles.intro}>Manage customer conversations, campaigns, content and bookings in one workspace. Let your agents help with the everyday work.</p>
+          <p className={styles.intro}>Manage customer conversations, campaigns, content and bookings in one workspace.</p>
           <div className={styles.actions}>
             <Link to="/signup" className={styles.cta}>Get started<ArrowRight size={18} aria-hidden="true" /></Link>
           </div>
@@ -61,8 +61,8 @@ export default function GrowthLandingPage() {
             </article>
             <article>
               <Bot aria-hidden="true" />
-              <h3>Work with your agents</h3>
-              <p>Ask your assistant for help, give it context and review the results in your workspace.</p>
+              <h3>Keep work in one place</h3>
+              <p>Move from an idea to a scheduled post, campaign or conversation without switching tools.</p>
             </article>
           </div>
         </section>

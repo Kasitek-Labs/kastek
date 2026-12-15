@@ -11,7 +11,7 @@ last_reviewed: 2026-10-23
 
 ## Boundary
 
-The central admin reads Growth, Agents, and Agency through product-owned HTTP interfaces.
+The central admin reads Growth, Agency and Analytics through product-owned HTTP interfaces.
 Each product retains its database, organization identifiers, permissions, and migrations.
 The admin has no direct product database access.
 
@@ -45,26 +45,26 @@ defines source coverage, metric semantics, configuration, migrations, and rollba
 ## HTTP interfaces
 
 The admin uses `GET /api/analytics/cross-product` and
-`POST /api/analytics/cross-product/export`. Product filters select Growth, Agents, Agency, or all.
+`POST /api/analytics/cross-product/export`. Product filters select Growth, Agency or all.
 An organization filter requires a selected product. The UI retains period, timezone, pagination,
 and supported metric detail dimensions in the URL. Customer search accepts up to 100 characters
 and filters paginated name/ID records only; aggregate metrics keep the original scope. Selecting
 a customer applies its owning product and organization without equating IDs across products.
 
-All three products expose `GET /api/admin/reporting`. Growth authenticates the admin session.
-Agents and Agency verify short-lived assertions bound to actor, capability, audience, method,
-and exact path. Growth or Agency selection also requests Agents execution attributed to that
-consumer through verified product tenant mappings. Equal IDs establish no cross-product relationship.
+Growth and Agency expose `GET /api/admin/reporting`. Growth authenticates the admin session and
+Agency verifies short-lived assertions bound to actor, capability, audience, method and exact path.
+Legacy Agents reporting sources and execution mappings were retired; equal IDs establish no
+cross-product relationship.
 
-All-organization trends and standalone Agents trends use Analytics `GET /v1/admin/reporting` with a
-request-bound admin assertion. Scoped Growth and Agency trends reuse the scope resolver and signed
+All-organization trends and Growth/Agency trends use Analytics `GET /v1/admin/reporting` with a
+request-bound admin assertion where configured. Scoped Growth and Agency trends reuse the scope resolver and signed
 reporting grants. Only registered additive integer metrics are supported. Existing Growth-only
 `/api/admin/analytics/*`, activity, and report-definition APIs remain for their current callers;
 they do not establish cross-product source coverage.
 
-Operations reads `GET /api/operations/reporting` with the selected service or all four sources.
+Operations reads `GET /api/operations/reporting` with the selected service or all current sources.
 Product diagnostics expose configuration presence, bounded source reads, pending/retrying/quarantined
-outbox counts and accepted publication time. Agents adds pending event receipts. Analytics exposes
+outbox counts and accepted publication time. Analytics exposes
 aggregate queue, checkpoint and promotion metadata. These observations do not prove worker liveness,
 remote credential acceptance or global completeness, and the panel performs no recovery mutations.
 

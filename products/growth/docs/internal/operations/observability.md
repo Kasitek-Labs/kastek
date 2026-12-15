@@ -19,7 +19,7 @@ instrumentation and exporter settings. The Collector is the boundary between app
 a future telemetry backend:
 
 ```text
-Growth Core / Tenants / Agents / Labs Analytics
+Growth Core / Agency Tenant / Labs Analytics
               │ OTLP HTTP
               ▼
      OpenTelemetry Collector
@@ -27,17 +27,16 @@ Growth Core / Tenants / Agents / Labs Analytics
        └─ generic OTLP exporter (production template, backend decision pending)
 ```
 
-Growth Core, Agency Tenant, and Labs Analytics initialize the Node SDK before their Fastify and
-PostgreSQL modules. They use telemetry helpers from the private Labs TypeScript package. Agents
-uses its own current observability implementation. Refer to its source boundary for runtime-specific signals. HTTP instrumentation,
+Growth Core, Agency Tenant and Labs Analytics initialize the Node SDK before their Fastify and
+PostgreSQL modules. They use telemetry helpers from the private Labs TypeScript package. Legacy
+Agents runtime telemetry was retired with that platform. HTTP instrumentation,
 Pino correlation, PostgreSQL/HTTP auto-instrumentation, provider spans,
 background-worker spans, and graceful shutdown are enabled in the current server-side slice.
 PostgreSQL enhanced database reporting is disabled so query parameters and result data are not
 attached to database spans.
 Internal HTTP calls use the shared W3C propagator and construct/inject request headers inside the
 provider span, so downstream requests are children of the dependency operation rather than
-siblings of it. Growth's shared-execution bridge must preserve the same trace boundary.
-Shared Agents runtime-specific telemetry is documented in its current source boundary.
+siblings of it. The retired Growth shared-execution bridge is no longer present.
 
 The debug exporter is not durable storage. Production observability is not complete until a
 durable destination, retention, access policy, resource owner, and alerting policy are approved

@@ -1,13 +1,11 @@
 # Growth shared login
 
-Growth and Agents use Ory, with a separate application client and fresh Agents membership
-records. Shared identity does not synchronize product permissions or workspace membership.
+Growth uses Ory with its own application client. Shared identity does not synchronize product
+permissions or workspace membership. The legacy in-repo Agents client and its shared-execution
+integration were retired in Plan 01.
 
-Growth keeps its own authorization. Its shared-execution integration is not implemented yet.
-Embedded features will not require an Agents-product account or subscription. The target execution
-architecture is recorded in `products/agents/docs/architecture/agent-platform-architecture.md` in
-the repository. This browser login contract does not define external MCP OAuth access or machine
-delegation.
+Growth keeps its own authorization. This browser login contract does not define external MCP
+OAuth access or machine delegation; the retired Growth MCP/OAuth endpoints are unavailable.
 
 Labs operates Ory. Growth never accepts human passwords, Google authorization codes,
 OTP codes, or email-verification tokens. Passwords, Google, passkeys, optional MFA and

@@ -1,7 +1,9 @@
 # KasiTek
 
-Growth, Agents, Agency, shared platform services and the Labs websites live in one Git repository.
+Growth, Agency, shared platform services and the Labs websites live in one Git repository.
 Each product keeps its own database, authorization, environment and deployment lifecycle.
+The legacy in-repo Agents and Evals platform source has been retired; the independent Agents
+platform owns its own console, execution services and evaluation tooling.
 The GitHub repository is [`Kasitek-Labs/kastek`](https://github.com/Kasitek-Labs/kastek).
 The unified development branch remains `rewrite`.
 
@@ -10,21 +12,21 @@ The unified development branch remains `rewrite`.
 | Location | Owns |
 | --- | --- |
 | `products/growth/web/`, `api/`, `database/` | Growth UI, API and workers, and database package |
-| `products/agents/web/`, `api/` | Agents management UI and runtime services |
 | `products/agency/web/`, `api/`, `api-client/` | Agency portal, tenant API, and private React API client |
-| `apps/labs-site/`, `apps/admin-site/` | Public website and central administration |
-| `packages/contracts/`, `packages/server-support/` | Explicit shared TypeScript interfaces and implementation |
-| `services/analytics/` | Analytics API, workers, contracts registry and migrations |
+| `apps/labs-site/`, `apps/admin-site/`, `apps/product-lab/` | Public website, central administration and local Growth/Agency Product Lab |
+| `packages/contracts/`, `packages/server-support/`, `packages/ui/`, `packages/channel-providers/` | Explicit shared contracts, implementation, UI controls and provider adapters |
+| `services/analytics/`, `services/billing/`, `services/channels/`, `services/operations/` | Shared platform services |
 | `infra/identity-ory/`, `infra/observability/` | Shared identity and telemetry configuration |
 | `designs/` | Design previews, storyboards and source references, outside runtime builds |
 | `docs/` | Repository-wide operations, source provenance and imported program records |
 | `scripts/` | Workspace tooling and boundary checks |
 
 Backend source, migrations, tests and process scripts stay under their owning `api/` package.
-Product documentation stays under each product's `docs/`; Agents examples remain under
-`products/agents/examples/`. Root workspace files, `.github/`, `.railway/`, `.agents/` and `.codex/`
-retain their existing roles. See the [directory restructure record](docs/operations/directory-restructure.md)
-for the old-to-new path mapping.
+Product documentation stays under each product's `docs/`. Root workspace files, `.github/`,
+`.railway/`, `.agents/` and `.codex/` retain their existing roles. See the
+[directory restructure record](docs/operations/directory-restructure.md) for the historical
+old-to-new path mapping and the [retirement record](docs/operations/agents-evals-retirement.md)
+for removed legacy paths.
 
 ## Local development
 
@@ -37,15 +39,14 @@ pnpm build:shared
 pnpm verify:boundaries
 ```
 
-Start one product with `pnpm dev:growth`, `pnpm dev:agents`, or `pnpm dev:agency`.
-Their APIs use `pnpm dev:growth-api`, `pnpm dev:agents-api`, or `pnpm dev:agency-api`.
-The Agents API development command runs its existing migration step, so configure an isolated
-local database first. `pnpm dev:labs` and `pnpm dev:admin` start the standalone sites.
+Start one product with `pnpm dev:growth` or `pnpm dev:agency`.
+Their APIs use `pnpm dev:growth-api` or `pnpm dev:agency-api`.
+`pnpm dev:labs`, `pnpm dev:admin` and `pnpm dev:product-lab` start the standalone apps.
 Each package retains its product-specific commands and environment template. Never copy a
 production environment into a test run. Backend migrations and external dependencies remain
-product-specific; a root install does not start databases, Temporal or Ory.
+product-specific; a root install does not start databases or Ory.
 
-Build a product with `pnpm build:growth`, `pnpm build:agents`, or `pnpm build:agency`.
+Build a product with `pnpm build:growth` or `pnpm build:agency`.
 `pnpm build:analytics` and `pnpm build:sites` cover platform applications. Shared packages build
 before consumers; internal dependencies use `workspace:*` rather than archived tarballs.
 
@@ -58,7 +59,7 @@ install. These are deliberate exceptions to the application workspace.
 
 Read [the current architecture](ARCHITECTURE.md),
 [Growth setup](products/growth/docs/internal/development/local-development.md),
-[Agents setup](products/agents/README.md), [Agency setup](products/agency/README.md), and
+[Agency setup](products/agency/README.md), and
 [the hosting cutover record](docs/operations/hosting-cutover.md).
 
 ## Migration and source recovery
@@ -70,3 +71,5 @@ build output are excluded from the source tree.
 
 A local source migration does not establish that hosting has switched. Keep the old repositories
 and deployment artifacts until the cutover record proves no provider or consumer needs them.
+Production decommissioning of retired Agents/Evals services, credentials, DNS and data remains a
+separately approved operational activity.

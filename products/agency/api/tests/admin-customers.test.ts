@@ -41,7 +41,7 @@ test('Agency customer operations isolate metadata and atomically bind state, out
     assert.equal((await app.inject(customer)).statusCode,403);
     for (const role of ['viewer','support','security','operator','owner']) assert.equal((await request('GET',customer,undefined,role)).statusCode,200);
     const overview=await request('GET',customer,undefined,'viewer');assert.equal(overview.statusCode,200,overview.body);
-    const data=overview.json();assert.equal(data.customer.id,'workspace-one');assert.deepEqual(data.relationships,[]);
+    const data=overview.json();assert.equal(data.customer.id,'workspace-one');assert.equal(data.relationships,undefined);
     assert.equal(data.sections.find((s:any)=>s.id==='plans').status,'unsupported');
     assert.equal(data.sections.find((s:any)=>s.id==='deployments').status,'unsupported');
     assert.equal(data.sections.find((s:any)=>s.id==='usage').records[0].facts.find((f:any)=>f.key==='tokens').value,'9007199254740993');

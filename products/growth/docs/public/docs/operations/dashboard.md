@@ -4,15 +4,14 @@ title: Dashboard
 
 # Dashboard
 
-The dashboard is one of the fully backend-backed areas in the current tenant platform.
+The dashboard is backed by the tenant workspace API.
 
 ## What the dashboard shows today
 
-The live summary cards currently pull from the tenant backend and show:
+The live summary cards show:
 
 - total clients
-- active agents
-- total conversations
+- total leads
 - requests this month
 
 ## Recent activity
@@ -22,17 +21,14 @@ The current activity feed is assembled from live workspace data, including:
 - client creation events
 - client invite events
 - lead creation events
-- conversation updates
-- agent updates
 
 ## Service status block
 
-The `Services` panel currently reflects whether key categories have any active data in the workspace:
+The `Services` panel reflects whether key workspace categories have active data:
 
 - Workspace Access
 - Client Management
-- Automation Agents
-- Conversation Hub
 - Lead Pipeline
 
-This is not a marketing card. It is driven from current tenant workspace counts.
+It is driven from current workspace counts. Retired Agents and conversation-hub statuses are no
+longer part of the dashboard.

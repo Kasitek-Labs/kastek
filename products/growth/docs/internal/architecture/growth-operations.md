@@ -7,7 +7,7 @@ last_reviewed: 2026-11-03
 # Growth operation coverage
 
 The executable source of truth is `packages/contracts/src/growth-operations.ts`. It currently
-defines 59 version-1 operations. MCP tools and signed internal descriptors use those exact
+defines 59 version-1 operations. Public REST discovery and the retained operation catalogue use those exact
 identities and schemas; REST exposes `POST /v1/operations/{operation}`. `GET /v1/operations`
 filters discovery by the current credential, workspace membership and entitlements. Typed REST
 aliases delegate to the same handlers. There are no additional internal business operations in
@@ -57,18 +57,18 @@ identity/permissions and publishing-job state. The common preview includes platf
 requested schedule and organization timezone, target receipts, update/removal details and readiness.
 The preview is optional. Execution under current grants validates its current snapshot or, when
 `_previewId` is supplied, the unchanged frozen preview. Content writes use durable receipts without
-a Growth human approval requirement. MCP clients may apply their own confirmations. No app-only
+a Growth human approval requirement. API clients may apply their own confirmations. No app-only
 confirmation tool, form or card is needed. See [ADR 0003](https://github.com/Kasitek-Labs/kastek/blob/main/products/growth/docs/adr/0003-direct-authorized-content-actions.md).
 
 Other non-read business changes retain exact persisted reviews. Internal agents invoke the same
-content handlers directly, without MCP. The current product-only `authorized_write` policy preserves
+content handlers directly. The current product-only `authorized_write` policy preserves
 write classification, payload disclosure, grant checks and status-only recovery. Revisions 2–12
 retain their descriptors and policies; existing workspace selections do not silently upgrade.
 Continuations only retrieve unchanged observations. A succeeded schedule or batch admission is
 not confirmed provider publication.
 
 Human UI commands retain their existing explicit-action flow and use the same domain guards.
-Presentation controls, navigation, draft editor state and OAuth browser consent are not model
+Presentation controls, navigation and draft editor state are not model
 business tools. Provider credential setup/reconnection remains an authenticated human flow.
 
 ## Review concurrency
@@ -137,7 +137,7 @@ Published Facebook-only posts with a confirmed external ID use a separate text/c
 returns the updated manual post representation. Account selection is read-only. A single published image can be detached with `removePhoto: true`; replacement and additional media are not supported.
 The canonical `content.posts.update_published` operation uses the same shared capability with
 `postId`, `content`, `expectedUpdatedAt` and optional `removePhoto`, a stable request identity, `growth:publish`, content
-management/publication entitlements and exact review. Internal agents call the same handler.
+management/publication entitlements and exact review. Public REST and Growth UI content tools call the same handler.
 
 The update retains the original external receipt and checks the current account, grant and
 post revision. For image posts, the provider adapter resolves the stored photo to its Page
@@ -152,7 +152,8 @@ Media organization and reusable social templates use the [content library](./con
 Human Inbox access does not create a second automatic responder. Customer-service execution stays
 in standalone Agents.
 
-The local tests establish controlled engineering behavior. Hosted OAuth clients and live social
+The local tests establish controlled engineering behavior. The retired OAuth/MCP transports are
+covered only by historical evidence; live social
 platform formats, comments, messaging and analytics require their own provider acceptance. The
 per-platform checklist remains separate from connection success. Some list services load the
 workspace collection before taking a bounded page; pagination bounds the returned observation,

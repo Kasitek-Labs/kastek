@@ -195,7 +195,6 @@ export function UsagePanel({
     }
   }
 
-  const tokenMeter = data?.meters.find((meter) => meter.key === "growth_agent_tokens");
   const modelRequests = (data?.models ?? []).reduce((sum, item) => sum + item.requests, 0);
   const limitedMeters = data?.meters.filter((meter) => meter.limit !== null && meter.limit > 0) ?? [];
   const allowanceBase = usage ?? data;
@@ -219,10 +218,9 @@ export function UsagePanel({
         {error ? <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">{error}</div> : null}
         {data ? (
           <>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <MetricCard icon={Wallet} label="AI usage" value={formatUsd(data.credits.used)} detail={`in the ${rangeLabel(range).toLowerCase()}`} />
               <MetricCard icon={Activity} label="Model requests" value={modelRequests.toLocaleString()} detail="Across all models" />
-              <MetricCard icon={BarChart3} label="Tokens" value={tokenMeter ? tokenMeter.used.toLocaleString() : "—"} detail="Accounted model tokens" />
             </div>
 
             <section className="rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-panel)] sm:p-7">

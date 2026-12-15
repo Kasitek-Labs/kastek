@@ -6,16 +6,16 @@ last_reviewed: 2026-11-02
 
 # Service deployment ownership
 
-This monorepo contains Growth, standalone Agents, Agency, Analytics, Labs and central Admin source.
-Source changes do not modify hosted services or authorize deployment.
+This monorepo contains Growth, Agency, Analytics, Labs and central Admin source. The legacy
+in-repo Agents and Evals platform was retired. Source changes do not modify hosted services or
+authorize deployment.
 
 Growth web/API use products/growth/web and products/growth/api. Growth's independent workers use
-the process modes listed in the API README. The optional Growth-to-Agents connection is configured
-on Growth's backend only; normal Growth startup does not require it.
+the process modes listed in the API README. Growth starts and operates without the retired Agents
+platform.
 
-Agents API/worker use products/agents/api and its current Restate runtime. Follow that product's
-README and source boundary for exact commands, worker version and database setup. Retired Temporal,
-installation gateway and old private HMAC deployment commands are not supported.
+The legacy Agents API/worker, Restate runtime and Evals services were retired from this repository;
+the independent Agents platform owns its own deployment lifecycle.
 
 Use separate databases, credentials, domains, service keys and telemetry destinations per
 environment. Backend calls authenticate independently. Public widget deployment/origin settings
@@ -24,11 +24,11 @@ are explicit, while internal product commands use the approved service trust con
 Before a separately authorized hosted rollout, record exact code/schema/worker artifacts,
 environment ownership, configured readiness checks, current permission mappings and disable plan.
 Apply source migrations only to the intended environment with a matching source cutover.
-The obsolete Growth widget-table removal must never reset Growth's business database.
+Legacy Growth widget tables are historical data; never reset Growth's business database.
 
 The repository's `infra/backend/README.md` defines explicit
 monorepo build arguments, start commands, runtime migration files and health paths for Growth,
-Agency, Analytics and Operations. Agents retains its own backend image. These packaging files
+Agency, Analytics and Operations. These packaging files
 do not establish hosted deployment readiness or change live service settings.
 
 ## Production Identity
@@ -37,7 +37,7 @@ Human sign-in uses `https://auth.kasitek.co.za`. Configure the exact Hydra issue
 
 ## Shared production settings
 
-Analytics ingestion and reporting URLs on Growth, Agents and Agency use direct Railway
+Analytics ingestion and reporting URLs on Growth and Agency use direct Railway
 references to `analytics-api.RAILWAY_PUBLIC_DOMAIN`. Production shared variables `NODE_ENV`
 and `KASITEK_ENVIRONMENT` centralize environment labels only. Service keys, database credentials,
 client secrets and release identities remain independently configured. The Collector endpoint

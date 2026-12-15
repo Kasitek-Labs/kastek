@@ -88,7 +88,6 @@ test("source-shaped fallback checks schema-less DTOs and preserves map values", 
       config: readConfig({
         DATABASE_URL: "postgres://unused",
         FRONTEND_URL: "http://localhost:3000",
-        AGENTS_API_URL: "http://127.0.0.1:4100",
         LOG_LEVEL: "silent",
       }),
       pool: {} as Pool,

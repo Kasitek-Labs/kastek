@@ -62,7 +62,6 @@ test("HTTP/provider/worker telemetry preserves W3C context, bounded correlation 
   let seenActiveSpan: string | undefined;
   const config = readConfig({
     DATABASE_URL: "postgresql://fixture",
-    AGENTS_API_URL: "http://127.0.0.1:65500",
   });
   app.get("/fixture/:id", async () => {
     assert.equal(currentCorrelationId(), "fixture-correlation");

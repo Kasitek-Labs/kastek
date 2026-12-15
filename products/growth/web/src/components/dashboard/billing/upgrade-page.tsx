@@ -212,7 +212,7 @@ export function UpgradePage({
     }
   }
 
-  // The summary can carry several products (Agents, Growth). This page is the Growth plan, so the
+  // The summary can carry several products. This page is the Growth plan, so the
   // current plan must come from that product rather than the first entry.
   const currentSubscription =
     (summary?.products ?? []).find(
@@ -235,7 +235,7 @@ export function UpgradePage({
               Plans
             </h1>
             <p className="mt-1.5 max-w-xl text-[13px] leading-6 text-muted-foreground">
-              Conversations, campaigns, content and agents on one monthly plan.
+              Conversations, campaigns and content on one monthly plan.
             </p>
           </div>
           <Link

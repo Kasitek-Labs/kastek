@@ -13,7 +13,6 @@ This is the canonical home for private Kasitek documentation.
 
 - [Architecture](./architecture/kasitek-technical-blueprint.md)
 - [Credit Billing Coverage](./architecture/credit-billing-coverage.md)
-- [Growth agent execution](./architecture/growth-agent-execution.md)
 - [Audio input support](./architecture/audio-transcription.md)
 - [Admin Analytics and Reporting](./architecture/admin-analytics.md)
 - [Customer Analytics Display Semantics](./architecture/customer-analytics.md)
@@ -22,12 +21,8 @@ This is the canonical home for private Kasitek documentation.
 - [Release Process](./operations/release-process.md)
 - [Platform Versioning](./operations/platform-versioning.md)
 - [Environments](./operations/environments.md)
-- [Evaluation sandbox bootstrap](./operations/sandbox-bootstrap.md)
 - [Railway Deployment Topology](./operations/deployment-topology.md)
 - [Observability](./operations/observability.md)
-- [Agents technical docs](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/README.md)
-- [Agents target architecture](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/architecture/agent-platform-architecture.md)
-- [Agents implementation status](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/source-boundary.md)
 - [Documentation Maintenance](./operations/documentation-maintenance.md)
 - [Shared workspace email connections](./architecture/shared-workspace-email-connections.md)
 
@@ -38,13 +33,12 @@ This is the canonical home for private Kasitek documentation.
 - `development/`: repository and local-development guidance
 - `operations/`: release, environment, versioning, observability, and documentation procedures
 - `runbooks/`: step-by-step operational playbooks
-- `docs/plans/`: Growth planning material and historical records. Current Agents planning lives
-  in the Kasitek Agents Stash project; the repository retains its architecture and status summary.
+- `docs/plans/`: Growth planning material and historical records.
 - `docs/archive/legacy/`: historical or superseded material, not current guidance
 
 ## Notes
 
 - This site contains current Growth technical and operational guidance only.
 - Work items and short checklists belong in the selected issue tracker and linked pull requests.
-  Former active plans are preserved under `docs/plans/parked/`. Agent runtime behavior and its
-  current architecture summary belongs to `products/agents/docs/`.
+  Former active plans are preserved under `docs/plans/parked/`. Legacy Agents/Evals docs are
+  superseded and retired with their source.

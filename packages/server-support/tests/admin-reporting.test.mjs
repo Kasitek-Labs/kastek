@@ -19,11 +19,11 @@ test("CSV preserves unknowns, currency, dimensions and prevents formulas",()=>{
 
 test("CSV includes scoped projection buckets and unavailable trend evidence",()=>{
  const query=parseAdminReportQuery({start:"2026-10-01T00:00:00Z",end:"2026-10-02T00:00:00Z",consumer:"growth"});
- const report=missingProductReport("agents",query,"Unavailable");
- report.trends=[{key:"agent.native.root_tasks.completed",unit:"count",domain:"reliability",availability:"partial",source:"labs.analytics",observedAt:null,completeThrough:null,scopeCoverage:{includedScopeCount:1,totalScopeCount:2,hasMore:true},series:[{start:query.start,end:query.end,value:"9007199254740993"}]}];
+ const report=missingProductReport("agency",query,"Unavailable");
+ report.trends=[{key:"tenant.leads.lifecycle_events",unit:"count",domain:"adoption",availability:"partial",source:"labs.analytics",observedAt:null,completeThrough:null,scopeCoverage:{includedScopeCount:1,totalScopeCount:2,hasMore:true},series:[{start:query.start,end:query.end,value:"9007199254740993"}]}];
  const csv=reportCsv([report]);assert.match(csv,/"9007199254740993"/);assert.match(csv,/"trend","2026-10-01/);assert.match(csv,/"1","2","growth"/);
  report.trends[0].series=[];report.trends[0].availability="unavailable";
- assert.match(reportCsv([report]),/"agent.native.root_tasks.completed",""/);
+ assert.match(reportCsv([report]),/"tenant.leads.lifecycle_events",""/);
 });
 
 
@@ -40,8 +40,8 @@ test('global trends disclose unregistered organizations without changing source 
 
 
 test('CSV includes only the same bounded safe supporting record page',()=>{
- const query=parseAdminReportQuery({page:2,detail:{metric:'runs',dimensions:{consumer:'growth'}}});
- const report=missingProductReport('agents',query,'fixture');report.hasMore=true;
- report.records=[{id:'root-task',kind:'task',organizationId:'org',state:'completed',occurredAt:query.start,label:'=unsafe',consumer:'growth'}];
- const csv=reportCsv([report]);assert.match(csv,/"record"/);assert.match(csv,/"root-task","task","completed"/);assert.match(csv,/'=unsafe/);assert.match(csv,/"2","true"/);
+ const query=parseAdminReportQuery({page:2,detail:{metric:'clients',dimensions:{state:'active'}}});
+ const report=missingProductReport('agency',query,'fixture');report.hasMore=true;
+ report.records=[{id:'client-record',kind:'client',organizationId:'org',state:'completed',occurredAt:query.start,label:'=unsafe',consumer:'growth'}];
+ const csv=reportCsv([report]);assert.match(csv,/"record"/);assert.match(csv,/"client-record","client","completed"/);assert.match(csv,/'=unsafe/);assert.match(csv,/"2","true"/);
 });

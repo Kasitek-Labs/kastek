@@ -1,3 +1,8 @@
+> **Superseded (2026-12-15).** The Growth embedded assistant and its audio upload/transcription
+> workflow were retired with the legacy Agents platform. Normal Inbox media attachments remain
+> provider files; no model transcription starts from them. See
+> [Agents and Evals retirement](../../../../docs/operations/agents-evals-retirement.md).
+
 ---
 title: Audio input support
 owner: engineering

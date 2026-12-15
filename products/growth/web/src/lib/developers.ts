@@ -14,17 +14,8 @@ export type DeveloperApiKey = {
   updatedAt: string;
 };
 
-export type DeveloperClient = {
-  id: "claude" | "chatgpt" | "claude-code" | "cursor" | "other" | string;
-  label: string;
-};
-
 export type DevelopersConfig = {
   restBaseUrl: string;
-  mcpAvailable: boolean;
-  mcpEndpoint: string | null;
-  mcpPackage: string | null;
-  clients: DeveloperClient[];
 };
 
 export type DevelopersBootstrap = {
@@ -34,10 +25,6 @@ export type DevelopersBootstrap = {
 
 export const fallbackDevelopersConfig: DevelopersConfig = {
   restBaseUrl: "http://localhost:8080/v1",
-  mcpAvailable: false,
-  mcpEndpoint: null,
-  mcpPackage: null,
-  clients: [],
 };
 
 export type CreatedDeveloperApiKey = {

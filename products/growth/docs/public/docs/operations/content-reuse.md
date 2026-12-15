@@ -27,9 +27,9 @@ Use **Save as template** on an existing post to retain reusable copy and media. 
 create a new draft directly. Both preserve the original publication history. Neither publishes the
 new content automatically. Replace or remove unavailable template media before creating a draft.
 
-## Agent access
+## REST and workspace access
 
-MCP, REST and internal Growth agents use the same operations:
+The Growth UI content tools and workspace Developer API use the same operations:
 
 | Purpose | Operations |
 | --- | --- |
@@ -56,8 +56,7 @@ For example, POST to `/v1/operations/content.templates.instantiate` with an auth
 ```
 
 Rendering never publishes or creates a draft. Creating a draft still requires the normal selected
-account and provider format checks before publication. See [MCP integration](../api/mcp-integration.md)
-and [REST](../api/agent-rest.md) for authentication, response continuations and receipt recovery.
+account and provider format checks before publication. See [Public API v1](../api/public-v1.md) for authentication, response continuations and receipt recovery. Growth MCP, delegated agent OAuth and internal agent bindings were retired.
 
 Revision conflicts require reloading the record before a new edit. Archived or missing template
 media requires explicit replacement, removal or restoration. `template_render_invalid` reports

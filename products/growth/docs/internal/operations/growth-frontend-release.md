@@ -57,7 +57,7 @@ which current provider, DNS, CDN, or TLS configuration is live.
    URLs against their owning API configuration.
 7. If WhatsApp embedded signup is enabled, set public build-time `VITE_META_APP_ID` and
    `VITE_META_EMBEDDED_SIGNUP_CONFIG_ID`. Rebuild after changing them.
-8. Set public build-time `VITE_AGENTS_APP_URL` and `VITE_AGENCY_APP_URL` to the
+8. Set public build-time `VITE_AGENCY_APP_URL` to the
    absolute production origins (for example `https://agents.kasitek.co.za` and the
    Agency origin). Siblings without a configured URL are omitted from the app
    switcher. Rebuild after changing them.

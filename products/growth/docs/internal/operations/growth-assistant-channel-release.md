@@ -4,6 +4,11 @@ owner: engineering
 last_reviewed: 2026-11-15
 ---
 
+> **Superseded (2026-12-15).** This document describes the legacy in-repo Agents/Evals
+> integration retired by Plan 01. Its services, routes, MCP/OAuth endpoints and runtime bindings
+> are no longer in this repository. The independent Agents platform owns its own implementation.
+> Retain this file as historical evidence; see [Agents and Evals retirement](../../../../docs/operations/agents-evals-retirement.md).
+
 # Growth assistant channel release record
 
 ```text

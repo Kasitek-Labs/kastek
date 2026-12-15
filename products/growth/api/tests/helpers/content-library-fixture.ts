@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,8 +6,6 @@ import pg from "pg";
 import { buildApp, type RouteRegistrar } from "../../src/app.js";
 import { readConfig } from "../../src/config.js";
 import { installPgTimestampParsers } from "../../src/db.js";
-import { oauthDigest } from "../../src/oauth/index.js";
-import { registerGrowthMcpRoutes } from "../../src/operations/mcp.js";
 import { registerGrowthOperationRoutes } from "../../src/operations/routes.js";
 import { uploadContentMediaBytes } from "../../src/services/social/media.js";
 import { isolatedDatabase } from "./database-fixture.js";
@@ -24,7 +22,7 @@ export async function contentLibraryFixture(database: string, options: { publicU
   const directory = await mkdtemp(join(tmpdir(), "growth-library-owned-"));
   const publicUrl = options.publicUrl ?? "http://localhost:4105";
   const config = readConfig({ DATABASE_URL: database, ENVIRONMENT: "test", LOG_LEVEL: "silent", KASITEK_CORE_PUBLIC_URL: publicUrl,
-    FRONTEND_URL: options.frontendUrl ?? "http://localhost:3012", GROWTH_AGENT_ACCESS_ENABLED: "true", GROWTH_AGENT_EFFECTS_ENABLED: "true",
+    FRONTEND_URL: options.frontendUrl ?? "http://localhost:3012",
     KASITEK_PUBLIC_API_RATE_LIMIT_PER_MINUTE: "10000", KASITEK_MEDIA_STORAGE_PATH: directory });
   const core = { pool: fixture.pool, config };
   let app: Awaited<ReturnType<typeof buildApp>> | undefined;
@@ -37,21 +35,19 @@ export async function contentLibraryFixture(database: string, options: { publicU
       INSERT INTO "Organization"(id,name,slug,"ownerId","createdAt","updatedAt") VALUES('library-org','Library fixture','library-fixture','library-user',now(),now()),('foreign-org','Other fixture','foreign-fixture','foreign-user',now(),now());
       INSERT INTO "OrganizationMember"(id,"orgId","userId",role,"updatedAt") VALUES('library-member','library-org','library-user','OWNER',now()),('foreign-member','foreign-org','foreign-user','OWNER',now());
       INSERT INTO "OrganizationOnboardingProfile"(id,"orgId","primaryGoals","completedAt","updatedAt") VALUES('library-profile','library-org',ARRAY['content'],now(),now());
-      INSERT INTO "SocialChannelConnection"(id,"userId","orgId",platform,status,"displayName","externalAccountId","updatedAt") VALUES('fixture-facebook','library-user','library-org','FACEBOOK','CONNECTED','Fixture Page','synthetic-no-provider-token',now());
-      INSERT INTO "GrowthOAuthClient"(id,name,"redirectUris") VALUES('library-client','Library fixture',ARRAY['http://localhost/callback']);`);
-    const token = "growth_oauth_" + randomBytes(32).toString("base64url");
+      INSERT INTO "SocialChannelConnection"(id,"userId","orgId",platform,status,"displayName","externalAccountId","updatedAt") VALUES('fixture-facebook','library-user','library-org','FACEBOOK','CONNECTED','Fixture Page','synthetic-no-provider-token',now());`);
     const apiKey = "kst_" + randomBytes(32).toString("base64url");
-    await fixture.pool.query(`INSERT INTO "DeveloperApiKey"(id,"orgId",name,prefix,"keyHash",scopes,status,"createdById","createdAt","updatedAt") VALUES('library-key','library-org','Library fixture key','kst_fixture',$1,ARRAY['growth:read','growth:draft','growth:manage'],'ACTIVE','library-user',now(),now())`, [oauthDigest(apiKey)]);
+    const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+    await fixture.pool.query(`INSERT INTO "DeveloperApiKey"(id,"orgId",name,prefix,"keyHash",scopes,status,"createdById","createdAt","updatedAt") VALUES('library-key','library-org','Library fixture key','kst_fixture',$1,ARRAY['growth:read','growth:draft','growth:manage'],'ACTIVE','library-user',now(),now())`, [digest(apiKey)]);
     const session = "library-fixture-" + randomBytes(24).toString("hex");
-    await fixture.pool.query(`INSERT INTO "GrowthOAuthConnection"(id,"clientId","userId","orgId",resource,scopes,"accessHash","accessExpiresAt") VALUES('library-oauth','library-client','library-user','library-org',$1,ARRAY['growth:read','growth:draft','growth:manage'],$2,now()+interval '1 day')`, [publicUrl + "/mcp", oauthDigest(token)]);
-    await fixture.pool.query(`INSERT INTO "Session"(id,"sessionToken","userId","refreshToken","idToken",expires,"identityCheckedAt","providerRefreshedAt","lastActivityAt") VALUES('library-session',$1,'library-user','unused','unused',now()+interval '1 day',now()+interval '1 day',now()+interval '1 day',now())`, [oauthDigest(session)]);
+    await fixture.pool.query(`INSERT INTO "Session"(id,"sessionToken","userId","refreshToken","idToken",expires,"identityCheckedAt","providerRefreshedAt","lastActivityAt") VALUES('library-session',$1,'library-user','unused','unused',now()+interval '1 day',now()+interval '1 day',now()+interval '1 day',now())`, [digest(session)]);
     const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
     const asset = await uploadContentMediaBytes(fixture.pool, config, "library-user", "library-org", { bytes: image, mimeType: "image/png", fileName: "Fixture image.png", source: "owned-library-fixture" });
     const foreignAsset = await uploadContentMediaBytes(fixture.pool, config, "foreign-user", "foreign-org", { bytes: image, mimeType: "image/png", fileName: "Other image.png", source: "owned-library-fixture" });
-    const registrars = options.registrars ?? [registerGrowthOperationRoutes, registerGrowthMcpRoutes];
+    const registrars = options.registrars ?? [registerGrowthOperationRoutes];
     app = await buildApp(core, [...registrars, ...(options.browserLogin ? [(server => {
       server.get("/api/test-fixture/login", async (_request, reply) => reply.setCookie("kasitek_session", session, { path: "/", httpOnly: true, sameSite: "lax" }).setCookie("kasitek_active_org", "library-org", { path: "/", sameSite: "lax" }).redirect("/content/templates"));
     }) as RouteRegistrar] : [])]);
-    return { ...core, app, token, apiKey, session, asset, foreignAsset, directory, async close() { await app?.close(); await fixture.close(); await rm(directory, { recursive: true, force: true }); } };
+    return { ...core, app, apiKey, session, asset, foreignAsset, directory, async close() { await app?.close(); await fixture.close(); await rm(directory, { recursive: true, force: true }); } };
   } catch (error) { await app?.close(); await fixture.close(); await rm(directory, { recursive: true, force: true }); throw error; }
 }

@@ -39,8 +39,6 @@ The tenant staff portal currently exposes:
 - Client Reporting
 - Nurturing
 - AEO
-- Voice Agents
-- Reputation
 - Ad Creatives
 - Settings
 
@@ -48,11 +46,6 @@ Whether a tenant sees a module can be controlled by workspace feature configurat
 
 ## Main portal areas for tenant clients
 
-The client user experience is currently scoped to:
-
-- client home overview
-- lead register
-- conversation list
-- conversation detail
-
-Only records associated with that client account are visible in those areas.
+The client user experience is currently scoped to the client portal overview, content and work
+views, lead register, reports and account. Only records associated with that client account are
+visible in those areas. The retired conversation list/detail views are no longer offered.

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { BillingClient } from "@kasitek-labs/server-support/billing-client";
 import type { TenantContext } from "../context.js";
 import { TenantError } from "../error.js";
@@ -54,14 +53,6 @@ export async function assertAgencyBillingAccess(
       throw new TenantError(403, "An active Agency plan is required");
     if (snapshot.access === "grace" || snapshot.access === "read_only")
       throw new TenantError(403, "Agency is read-only while billing is past due");
-    if (snapshot.features["agency.feature.agents"] !== true)
-      throw new TenantError(403, "Agency agents are not included in the current plan");
-    const commands = snapshot.meters.agency_agent_commands;
-    if (
-      commands?.limit != null &&
-      BigInt(commands.used) >= BigInt(commands.limit)
-    )
-      throw new TenantError(403, "The monthly agent command allowance is used up");
   } catch (error) {
     if (error instanceof TenantError) throw error;
     throw new TenantError(
@@ -118,50 +109,5 @@ export async function forwardAgencyUsageRow(
       ],
     );
     return false;
-  }
-}
-
-export async function recordAgencyAgentCommand(
-  context: TenantContext,
-  workspaceId: string,
-  requestId: string,
-): Promise<void> {
-  const client = agencyBillingClient(context);
-  if (!client) return;
-  const idempotencyKey = `agency:command:${requestId}`;
-  try {
-    await context.pool.query(
-      `INSERT INTO billing_usage_outbox(
-         id, tenant_id, meter_key, quantity, source_type, source_id, idempotency_key
-       ) VALUES($1,$2,'agency_agent_commands',1,'agency_agent_command',$3,$4)
-       ON CONFLICT (idempotency_key) DO NOTHING`,
-      [randomUUID(), workspaceId, requestId, idempotencyKey],
-    );
-    const row = await context.pool.query<AgencyUsageOutboxRow>(
-      `SELECT id, tenant_id, meter_key, quantity::text,
-              source_type, source_id, idempotency_key, attempts
-         FROM billing_usage_outbox
-        WHERE idempotency_key=$1 AND delivered_at IS NULL`,
-      [idempotencyKey],
-    );
-    if (row.rows[0]) {
-      const delivered = await forwardAgencyUsageRow(
-        context.pool,
-        client,
-        row.rows[0],
-      );
-      if (!delivered)
-        console.error({
-          event: "billing.usage.sync_failed",
-          workspaceId,
-          requestId,
-        });
-    }
-  } catch (error) {
-    console.error({
-      event: "billing.usage.outbox_failed",
-      workspaceId,
-      error: error instanceof Error ? error.message : "unknown",
-    });
   }
 }

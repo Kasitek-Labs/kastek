@@ -11,7 +11,7 @@ export const customerOperationsEnvironment = (context: TenantContext) => ({ ...c
 const actions = new Set<CustomerAction>(['client.suspend', 'client.resume']);
 const titles: Record<string, string> = {
   clients: 'Clients', staff: 'Staff', domains: 'Domains', 'api-keys': 'API keys',
-  conversations: 'Agency conversations', usage: 'Usage', limits: 'Configured limits',
+  usage: 'Usage', limits: 'Configured limits',
   plans: 'Plans and entitlements', deployments: 'Shared deployments', operations: 'Operations',
 };
 const fact = (key: string, label: string, value: unknown) => ({ key, label, value: value == null ? null : String(value) });
@@ -26,7 +26,7 @@ export async function agencyCustomerCollection(context: TenantContext, customerI
   await agencyCustomerExists(context.pool, customerId);
   if (!Object.hasOwn(titles, collection)) throw missing('collection not found');
   const title = titles[collection]!;
-  const source = `agency.${({clients:'tenant_clients',staff:'tenant_users',domains:'workspace_domains','api-keys':'workspace_api_keys',conversations:'conversations',usage:'workspace_usage_events',limits:'workspace_usage_limits',operations:'admin_customer_operations'} as Record<string,string>)[collection] ?? collection}`;
+  const source = `agency.${({clients:'tenant_clients',staff:'tenant_users',domains:'workspace_domains','api-keys':'workspace_api_keys',usage:'workspace_usage_events',limits:'workspace_usage_limits',operations:'admin_customer_operations'} as Record<string,string>)[collection] ?? collection}`;
   if (collection === 'plans' || collection === 'deployments') return { id: collection, title, source, observedAt: null, status: 'unsupported', records: [], nextCursor: null };
   if (collection === 'usage' || collection === 'limits') {
     if (page.cursor) return { id: collection, title, source, observedAt: new Date().toISOString(), status: 'available', records: [], nextCursor: null };
@@ -46,7 +46,6 @@ export async function agencyCustomerCollection(context: TenantContext, customerI
     staff: { table: 'tenant_users', columns: 'id,status,last_login_at' },
     domains: { table: 'workspace_domains', columns: 'id,dns_status,verified_at,is_primary' },
     'api-keys': { table: 'workspace_api_keys', columns: 'id,revoked_at,expires_at,last_used_at' },
-    conversations: { table: 'conversations', columns: 'id,status,channel,tenant_client_id,last_message_at' },
     operations: { table: 'admin_customer_operations', columns: 'id,status,action,target_id,created_at,code' },
   };
   const def = definitions[collection]!;
@@ -54,7 +53,7 @@ export async function agencyCustomerCollection(context: TenantContext, customerI
   const records: CustomerRecord[] = rows.slice(0, page.limit).map(row => {
     let state = row.status ?? row.dns_status;
     if (collection === 'api-keys') state = row.revoked_at ? 'revoked' : row.expires_at && new Date(row.expires_at).getTime() <= Date.now() ? 'expired' : 'active';
-    const record: CustomerRecord = { id: row.id, label: `${collection === 'clients' ? 'Client' : collection === 'staff' ? 'Staff' : collection === 'domains' ? 'Domain' : collection === 'api-keys' ? 'Key' :collection === 'operations' ? 'Operation' : 'Conversation'} ${row.id}`, state, facts: Object.entries(row).filter(([key]) => !['id','status','dns_status'].includes(key)).map(([key,value]) => fact(key,key,value instanceof Date ? iso(value) : value)) };
+    const record: CustomerRecord = { id: row.id, label: `${collection === 'clients' ? 'Client' : collection === 'staff' ? 'Staff' : collection === 'domains' ? 'Domain' : collection === 'api-keys' ? 'Key' :collection === 'operations' ? 'Operation' : 'Record'} ${row.id}`, state, facts: Object.entries(row).filter(([key]) => !['id','status','dns_status'].includes(key)).map(([key,value]) => fact(key,key,value instanceof Date ? iso(value) : value)) };
     if (collection === 'clients' && ['active','suspended'].includes(state)) {
       const action = state === 'active' ? 'client.suspend' : 'client.resume';
       if (customerActionEnabled(action, customerOperationsEnvironment(context))) record.actions = [{action, label: state === 'active' ? 'Suspend client' : 'Resume client', targetId: row.id, expected: { state }}];

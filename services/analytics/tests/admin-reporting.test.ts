@@ -46,8 +46,8 @@ test("admin Analytics aggregates each promoted generation with bounded scoped co
   const base=await app.listen({host:"127.0.0.1",port:0});
   const client=new AnalyticsReportingClient(base,"unused-resolver-for-admin");
   const integrated=await loadAdminTrends("growth","admin-actor",parseAdminReportQuery({start,end,timezone:"UTC"}),async()=>({client,adminAuthority:{secret,role:"viewer"}}));
-  assert.equal(integrated.length,6);assert.equal(integrated.find(m=>m.key===metric.key)?.series[0]?.value,"11");
-  assert.equal(integrated.find(m=>m.key==="agent.native.root_tasks.completed")?.availability,"unavailable");
+  assert.equal(integrated.length,4);assert.equal(integrated.find(m=>m.key===metric.key)?.series[0]?.value,"11");
+  assert.equal(integrated.find(m=>m.key==="agent.native.root_tasks.completed"),undefined);
   await f.pool.query("UPDATE analytics.analytics_source_state SET latest_source_timestamp=NULL");
   const unknown=(await app.inject({url:path(),headers:headers(path())})).json();
   assert.equal(unknown.trends[0].availability,"partial");

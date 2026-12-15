@@ -21,7 +21,8 @@ import type { HttpFetch } from '../src/integrations/email.js';
 function key() {
   const dh = createECDH('prime256v1');
   dh.generateKeys();
-  return dh.getPrivateKey().toString('base64url');
+  const raw=dh.getPrivateKey();
+  return Buffer.concat([Buffer.alloc(Math.max(0,32-raw.length)),raw]).toString('base64url');
 }
 function checkProof(proof: string) {
   const [encodedHeader, encodedClaims, signature] = proof.split('.');

@@ -3,7 +3,6 @@ export default [
   index("app/page.tsx"),
   route("pricing", "app/pricing/page.tsx"),
   layout("app/(auth)/layout.tsx", [
-    route("oauth/consent", "app/(auth)/oauth/consent/page.tsx"),
     route("auth-error", "app/(auth)/auth-error/page.tsx"),
     route("invite", "app/(auth)/invite/page.tsx"),
     route("login", "app/(auth)/login/page.tsx"),
@@ -12,7 +11,6 @@ export default [
     route("verify-request", "app/(auth)/verify-request/page.tsx"),
   ]),
   layout("app/(dashboard)/layout.tsx", [
-    route("operations/reviews/:id", "app/(dashboard)/operations/reviews/[id]/page.tsx"),
     route("analytics", "app/(dashboard)/analytics/page.tsx"),
     route("analytics/playground", "app/(dashboard)/analytics/playground/page.tsx"),
     route("billing", "app/(dashboard)/billing/page.tsx"),
@@ -48,7 +46,6 @@ export default [
       route("developers/api-keys", "app/(dashboard)/developers/api-keys/page.tsx"),
       route("developers/api", "app/(dashboard)/developers/api/page.tsx"),
       route("developers/cli", "app/(dashboard)/developers/cli/page.tsx"),
-      route("developers/mcp", "app/(dashboard)/developers/mcp/page.tsx"),
       route("developers", "app/(dashboard)/developers/page.tsx"),
       route("developers/resources", "app/(dashboard)/developers/resources/page.tsx"),
     ]),

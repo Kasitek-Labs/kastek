@@ -30,7 +30,6 @@ import { parseOptionalDatetime } from "../services/social/common.js";
 import { delegatedSocialAuthority } from "./delegation.js";
 import { stampSocialPublicationAccounts, lockReviewedSocialAccounts } from "../services/social/account-admission.js";
 import { prepareGrowthMediaTransfer, finalizeGrowthMediaTransfer, type PrepareGrowthMediaTransferInput } from "./media-transfers.js";
-import type { GrowthReadDetails } from "./read-access.js";
 
 const text = (input: GrowthOperationInput, key: string) => input[key] as string;
 const object = (input: GrowthOperationInput, key: string) => input[key] as Record<string, unknown>;
@@ -103,8 +102,6 @@ export interface GrowthOperationExecutionOptions {
   expectedPostAgentRevision?: string;
   expectedAccounts?: Record<string, string>;
   expectedResourceRevisions?: Record<string, string>;
-  /** Private provenance from the authorized read, never part of the public operation result. */
-  readDetails?: GrowthReadDetails;
 }
 
 /**
@@ -213,22 +210,17 @@ async function dispatch(core: CoreContext, context: RequestContext, name: string
     case "operations.reviews.get": {
       const { getOperationReview, operationReviewView } = await import("./reviews.js");
       const review=await getOperationReview(core,context,text(input,"reviewId"));
-      if(options.readDetails)options.readDetails.review={id:review.id,operation:review.operation,taskId:review.taskId,conversationId:review.conversationId,operationId:review.operationId,
-        payloadDigest:review.payloadDigest,userId:review.userId,principalId:review.principalId,principalKind:review.principalKind};
       return { review: operationReviewView(core,review) };
     }
     case "content.actions.preview": {
       const { prepareContentActionPreview } = await import("./reviews.js");
-      const value=await prepareContentActionPreview(core, context, {action:text(input,"action"), input:object(input,"input"), requestId:input.requestId as string | undefined}, options.previewBinding);
-      if(options.readDetails){const {getOperationReview}=await import("./reviews.js");const review=await getOperationReview(core,context,String(value.preview.previewId));options.readDetails.review={id:review.id,operation:review.operation,taskId:review.taskId,conversationId:review.conversationId,operationId:review.operationId,payloadDigest:review.payloadDigest,userId:review.userId,principalId:review.principalId,principalKind:review.principalKind};}
-      return value;
+      return prepareContentActionPreview(core, context, {action:text(input,"action"), input:object(input,"input"), requestId:input.requestId as string | undefined}, options.previewBinding);
     }
-    case "content.posts.publish_batch.preflight": return batches.preflight(pool, context, text(input, "postId"),options.readDetails?value=>{options.readDetails!.preflight=value;}:undefined);
+    case "content.posts.publish_batch.preflight": return batches.preflight(pool, context, text(input, "postId"));
     case "content.posts.publish": return batches.publishBatch(pool, context, text(input, "postId"), options.expectedSnapshotHash, { ...options, platform: text(input, "platform") });
     case "content.posts.publish_batch": return batches.publishBatch(pool, context, text(input, "postId"), options.expectedSnapshotHash, options);
     case "content.posts.publish_batch.status": {
-      const capture=options.readDetails?(value:unknown)=>{options.readDetails!.batch=value;}:undefined;
-      return input.batchId ? batches.getBatch(pool, context, text(input, "batchId"),capture) : { batch: await batches.getLatestBatchForPost(pool, context, text(input, "postId"),capture) };
+      return input.batchId ? batches.getBatch(pool, context, text(input, "batchId")) : { batch: await batches.getLatestBatchForPost(pool, context, text(input, "postId")) };
     }
     case "content.posts.publish_batch.retry": return batches.retryFailedBatch(pool, context, text(input, "batchId"), options);
     case "content.posts.schedule": return content.schedule(pool, context, text(input, "postId"), text(input, "scheduledFor"), options);
@@ -247,11 +239,8 @@ async function dispatch(core: CoreContext, context: RequestContext, name: string
       return contacts.updateAgentContact(pool, org, text(input, "contactId"), { ...patch, full_name: patch.fullName as string | null | undefined }, context.idempotencyKey!, { expectedSnapshot: options.expectedResourceRevisions?.contactId });
     }
     case "inbox.conversations.list": {
-      const sources:import("../services/inbox/types.js").InboxReadSource[]=[];
-      const result = await inbox.listInboxConversations(pool, org, {...inboxOptions(core),...(options.readDetails?{captureReadSource:(source:import("../services/inbox/types.js").InboxReadSource)=>sources.push(source)}:{})});
-      const selected=page(result.conversations, input, "conversations");
-      if(options.readDetails){const ids=new Set((selected.conversations as Record<string,unknown>[]).map(row=>row.id));options.readDetails.inbox=sources.filter(source=>ids.has(source.conversationId));}
-      return selected;
+      const result = await inbox.listInboxConversations(pool, org, inboxOptions(core));
+      return page(result.conversations, input, "conversations");
     }
     case "inbox.messages.list": {
       const result = await inbox.listConversationMessages(pool, org, text(input, "conversationId"), inboxOptions(core));
@@ -291,7 +280,7 @@ async function dispatch(core: CoreContext, context: RequestContext, name: string
       if (from >= to || to.getTime() - from.getTime() > 366 * 86400000) throw new ApiError(422, "operation_arguments_invalid", "Choose an increasing report range of at most 366 days");
       try { new Intl.DateTimeFormat("en", { timeZone: text(input, "timezone") }); } catch { throw new ApiError(422, "operation_arguments_invalid", "Choose a valid reporting timezone"); }
       const query = { range_start: input.from, range_end: input.to, timezone: input.timezone, metrics: input.metrics ?? [], breakdowns: input.breakdowns ?? [], filters: input.filters ?? {}, include_descendants: false } as ReportQueryInput;
-      return { report: await reportForOrganization(core, user(context), org, query, options.readDetails ? scope=>{options.readDetails!.analyticsScope=scope;} : undefined) };
+      return { report: await reportForOrganization(core, user(context), org, query) };
     }
     default: throw new ApiError(404, "operation_not_found", "Growth operation not found");
   }

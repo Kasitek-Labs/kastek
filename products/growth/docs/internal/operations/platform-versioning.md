@@ -25,7 +25,7 @@ Examples:
 ```text
 VERSION                 0.1.0
 release tag             platform-v0.1.0
-service artifact        agents:platform-v0.1.0+abc1234
+service artifact        agency:platform-v0.1.0+abc1234
 ```
 
 The version validator is intentionally read-only:
@@ -45,11 +45,11 @@ commit has passed the staging release gates.
 | --- | --- |
 | Git commit SHA | Exact source snapshot. |
 | Platform release | Coordinated, tested KasiTek deployment. |
-| Service artifact | A deployable client, Core, Tenants, Agents, or Analytics artifact. |
+| Service artifact | A deployable client, Core, Agency, Analytics or Operations artifact. |
 | API version | External compatibility contract such as `/api/v1`; it changes only for contract-breaking changes. |
 | Migration version | Database schema history identifier. |
 | Event schema version | Analytics or integration event compatibility identifier. |
-| Agent version | Customer or system agent lifecycle version, independent of the platform release. |
+| Product release version | Optional product-defined release lifecycle version, independent of the platform release. |
 
 Package versions in `package.json` are package metadata. They are not the platform release
 identity. Retired Rust baselines remain recoverable from Git history.
@@ -63,7 +63,7 @@ identity. Retired Rust baselines remain recoverable from Git history.
   runtime health response.
 - Production must promote the exact artifact tested in staging.
 - Release notes must identify the tag, commit, affected services, migrations, and rollback target.
-- Database, API, event, and agent versions must not be changed merely because the platform version
+- Database, API, event and product-defined versions must not be changed merely because the platform version
   changed.
 
 ## Release sequence

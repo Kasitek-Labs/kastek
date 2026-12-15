@@ -24,10 +24,6 @@ previous artifact and rollback source settings. Record names and references with
 | --- | --- | --- |
 | Growth client | Monorepo root | Build shared packages, generate `@kasitek/database`, then build `client`; app path `products/growth/web` |
 | Growth Core | Monorepo root | Build shared packages then `@kasitek/growth-core`; run in `products/growth/api` |
-| Agents API | Monorepo root | `products/agents/api/railway.api.json`; Dockerfile `products/agents/api/Dockerfile` |
-| Agents gateway | Monorepo root | `products/agents/api/railway.gateway.json`; same backend image, separate process |
-| Agents worker | Monorepo root | `products/agents/api/railway.worker.json`; same backend image, separate process |
-| Agents UI | Monorepo root | Dockerfile `products/agents/web/Dockerfile` |
 | Agency API | Monorepo root | Build shared packages then `@kasitek/agency-tenants`; run in `products/agency/api` |
 | Agency portal | Monorepo root | Build `tenant-portal`; app path `products/agency/web` |
 | Analytics API/workers | Monorepo root | Build shared packages then `@kasitek/analytics`; keep independent start commands |
@@ -54,10 +50,10 @@ and Railway IaC retains its isolated npm lockfile.
 ## Verification and promotion
 
 1. Run a clean frozen workspace install, boundary checks, shared tests and the selected product builds.
-2. Build both Agents images from the repository root. Confirm packaged contracts can be loaded,
+2. Build the affected images from the repository root. Confirm packaged contracts can be loaded,
    migrations are present, and no secret/local files enter the context or runtime image.
 3. Start each artifact with isolated staging dependencies. Verify readiness, sign-in, service
-   authentication, gateway/worker execution and existing telemetry as applicable.
+   authentication and existing telemetry as applicable.
 4. Configure source settings per service, retain its previous artifact, and deploy to staging.
 5. Record tested SHA/artifact digest/configuration revision. Promote only after rollout approval.
 6. Observe health, errors, queue behavior and service/release identities. Revert that service to its
@@ -76,9 +72,9 @@ rollbacks and final source reconciliation remain completion gates.
 
 ## Vercel frontend release candidate
 
-The 2 November 2026 rollout prepares five separate Vercel projects. Set each project's root to
-its application directory and enable access to workspace files outside that root. Growth,
-Agents and Agency use the checked-in application `vercel.json` to build from the frozen root
+The 2 November 2026 rollout prepares separate Vercel projects for Growth, Agency, Admin and Labs. Set each project's root to
+its application directory and enable access to workspace files outside that root. Growth
+and Agency use the checked-in application `vercel.json` to build from the frozen root
 workspace, then run `scripts/hosting/vercel-output.mjs`. That command writes the application's
 `.vercel/output` Build Output API artifact. Admin and Labs use their normal Next.js builds.
 The source configuration does not establish hosted acceptance or change production aliases.
@@ -88,7 +84,6 @@ Supply these build-time origins before packaging:
 | App | Backend origin | Public frontend origin |
 | --- | --- | --- |
 | Growth | `CORE_API_BASE_URL` | `FRONTEND_URL` |
-| Agents | `AGENTS_API_PROXY_TARGET` | `FRONTEND_URL` |
 | Agency | `TENANT_BACKEND_URL` | `FRONTEND_URL` |
 
 Origins must use HTTPS, with no credentials, path, query or fragment. Generated routing includes
@@ -105,10 +100,9 @@ private routes follow the route inventory, unknown routes and missing assets ret
 maps and hidden files remain unavailable, and documents use `no-store`. No Growth Vercel function
 or function runtime environment is required.
 
-MCP clients must connect to the Railway Growth API's canonical public origin. Its OAuth discovery,
-registration, authorization, token and revocation endpoints remain on that API origin. Do not
-advertise the Vercel frontend as the canonical MCP resource: Vercel reserves `/.well-known`
-routing, and a function proxy would introduce payload and invocation-duration restrictions.
+Growth MCP and Growth agent OAuth were retired; the Growth browser/API proxy no longer forwards
+`/mcp`, `/.well-known` or Growth OAuth endpoints. The Vercel rewrite keeps `/api` and `/v1` on
+the Growth API origin.
 
 Agency accepts its exact `FRONTEND_URL` host and an explicitly configured verified wildcard.
 For the existing deployment, set `FRONTEND_URL=https://portal.kasitek.co.za` and

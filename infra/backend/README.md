@@ -31,10 +31,8 @@ The separate Growth publisher runs analytics publication and backfill only; leav
 `KASITEK_MEDIA_STORAGE_PATH`, so independent API/worker volumes would not provide shared media.
 Preserve the existing encryption keys when restoring Growth data. Each product uses its own database.
 
-Agents uses its existing `products/agents/api/Dockerfile` and Railway API/worker configurations.
-Run `node dist/composition/setup.js` as a release job against the fresh dedicated Agents database,
-then register its deployed worker with the pinned Restate runtime. The retired gateway and
-Temporal commands are not supported.
+The legacy in-repo Agents services, runtime and deployment manifests were retired. The
+independent Agents platform owns its own images and release process outside this repository.
 
 ## Release decisions
 

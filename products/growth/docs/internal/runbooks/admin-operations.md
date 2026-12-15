@@ -19,8 +19,8 @@ or destination secrets while replaying a delivery.
 2. Use the supported admin business view under that grant.
 3. Revoke the grant when the investigation ends.
 
-Support grants do not grant shared execution control. For agent incidents, inspect the owning
-Agents service using its current task/operation identifiers and current authorization.
+Support grants do not grant shared execution control. The legacy in-repo Agents service and its
+operator controls were retired; the independent Agents platform owns any agent-side incidents.
 Do not restore obsolete installation credentials, disable tenant checks, or place secrets or
 customer message text in logs.
 
@@ -59,6 +59,6 @@ Sent/reminded controls record external bookkeeping only and make no provider cal
 Release impact: standard risk; Growth API, Growth schema, and admin UI. No new analytics events
 or telemetry exporter changes (not applicable); transactional audit is the operational evidence.
 Release identity is the implementation Git commit until an owner-authorized release is prepared.
-Validation uses isolated SQL fixtures and provider doubles. Deployment, live sends, and owner evals
-are outside development verification. Revert application controls to disable; do not delete attempts
+Validation uses isolated SQL fixtures and provider doubles. Deployment, live sends and owner
+evidence are outside development verification. Revert application controls to disable; do not delete attempts
 or audit rows during rollback. Production retention/alerts remain release-owner decisions.

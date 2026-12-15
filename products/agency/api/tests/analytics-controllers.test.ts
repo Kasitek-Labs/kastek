@@ -12,8 +12,6 @@ import { apiJson } from "../src/json.js";
 import { installErrorHandler } from "../src/error.js";
 import { tokenHash } from "../src/middleware.js";
 import { registerDashboardRoutes } from "../src/controllers/dashboard.js";
-import { registerConversationsRoutes } from "../src/controllers/conversations.js";
-import { registerAgentsRoutes } from "../src/controllers/agents.js";
 import { registerUsageRoutes } from "../src/controllers/usage.js";
 import { registerClientPortalRoutes } from "../src/controllers/client-portal.js";
 import {
@@ -73,8 +71,6 @@ async function controllerFixture(extra: Record<string, string> = {}) {
     const context = { pool: db.pool, config };
     for (const register of [
       registerDashboardRoutes,
-      registerConversationsRoutes,
-      registerAgentsRoutes,
       registerUsageRoutes,
       registerClientPortalRoutes,
       registerAnalyticsRoutes,
@@ -106,8 +102,6 @@ test(
     try {
       for (const url of [
         "/api/dashboard/summary",
-        "/api/conversations",
-        "/api/agents",
         "/api/usage",
         "/api/client/overview",
       ])
@@ -139,36 +133,8 @@ test(
         [
           ["workspace", true],
           ["clients", true],
-          ["agents", true],
-          ["conversations", true],
           ["leads", false],
         ],
-      );
-      const agents = await f.app.inject({
-        url: "/api/agents",
-        headers: f.owner,
-      });
-      assert.match(agents.body, /"large":9007199254740993/);
-      assert.match(agents.body, /"float":1\.0/);
-      assert.equal(agents.json().agents.length, 1);
-      assert.equal(
-        (
-          await f.app.inject({
-            url: "/api/agents/foreign-agent",
-            headers: f.owner,
-          })
-        ).statusCode,
-        404,
-      );
-      assert.equal(
-        (await f.app.inject({ url: "/api/agents", headers: f.viewer }))
-          .statusCode,
-        403,
-      );
-      assert.equal(
-        (await f.app.inject({ url: "/api/conversations", headers: f.viewer }))
-          .statusCode,
-        403,
       );
       const usage = await f.app.inject({
         url: "/api/usage",
@@ -176,80 +142,18 @@ test(
       });
       assert.match(usage.body, /"requestsThisMonth":9007199254740993/);
       assert.equal(usage.json().usage.limits.requestsPerMonth, 0);
-      const conversations = await f.app.inject({
-        url: "/api/conversations",
-        headers: f.owner,
-      });
-      assert.equal(conversations.json().conversations.length, 2);
-      const messages = await f.app.inject({
-        url: "/api/conversations/own/messages",
-        headers: f.owner,
-      });
-      assert.match(messages.body, /2030-01-01T00:00:00\.123456Z/);
-      assert.equal(messages.json().messages.length, 1);
-      assert.equal(
-        (
-          await f.app.inject({
-            url: "/api/conversations/foreign-conversation/messages",
-            headers: f.owner,
-          })
-        ).statusCode,
-        404,
-      );
       const overview = await f.app.inject({
         url: "/api/client/overview",
         headers: f.member,
       });
-      assert.equal(overview.json().overview.totalConversations, 1);
-      assert.equal(overview.json().overview.totalMessages, 1);
-      assert.equal(
-        (
-          await f.app.inject({
-            url: "/api/client/conversations",
-            headers: f.member,
-          })
-        ).json().conversations.length,
-        1,
-      );
-      assert.equal(
-        (
-          await f.app.inject({
-            url: "/api/client/conversations/own",
-            headers: f.member,
-          })
-        ).statusCode,
-        200,
-      );
-      assert.equal(
-        (
-          await f.app.inject({
-            url: "/api/client/conversations/other/messages",
-            headers: f.member,
-          })
-        ).statusCode,
-        404,
-      );
-      assert.equal(
-        (
-          await f.app.inject({
-            url: "/api/client/conversations/own/messages",
-            headers: f.member,
-          })
-        ).json().messages.length,
-        1,
-      );
+      assert.equal(overview.json().overview.tenantClientId, "client");
+      assert.equal(overview.json().overview.totalUsers, 1);
+      for (const retired of ["/api/conversations", "/api/agents", "/api/client/conversations"]) {
+        assert.equal((await f.app.inject({ url: retired, headers: f.owner })).statusCode, 404, retired);
+      }
       await f.pool.query(
         `INSERT INTO workspace_api_keys(id,workspace_id,label,key_prefix,key_hash,scopes) VALUES('fixture-key','w','Fixture','fixture',$1,'["tenant:portal"]')`,
         [tokenHash("fixture-api-key")],
-      );
-      assert.equal(
-        (
-          await f.app.inject({
-            url: "/api/agents",
-            headers: { authorization: "Bearer fixture-api-key" },
-          })
-        ).statusCode,
-        200,
       );
       assert.equal(
         (

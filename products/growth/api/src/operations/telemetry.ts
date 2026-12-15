@@ -5,7 +5,7 @@ import { ApiError } from "../error.js";
 import { beginRequest, finishRequest, publicRateLimit } from "../services/public-api.js";
 import { getGrowthOperation } from "./catalog.js";
 
-const meter = metrics.getMeter("kasitek.growth.agent-access");
+const meter = metrics.getMeter("kasitek.growth.operations");
 const count = meter.createCounter("growth.operation.count");
 const duration = meter.createHistogram("growth.operation.duration", { unit: "s" });
 

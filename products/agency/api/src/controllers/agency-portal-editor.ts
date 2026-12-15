@@ -78,7 +78,7 @@ function readWriteBody(value: unknown): { design: PortalDesign; revision: number
 function liveDesign(row: DesignRow): PortalDesign {
   return {
     headline: `Welcome to ${row.display_name}`,
-    welcomeMessage: 'Sign in to access your workspace, reports, and conversations.',
+    welcomeMessage: 'Sign in to access your workspace, reports, and content.',
     coverImageUrl: null,
     layout: 'split',
     homeHeadline: 'Welcome back',

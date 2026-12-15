@@ -28,7 +28,6 @@ const sidebars = {
         "operations/clients",
         "operations/leads",
         "operations/conversations",
-        "operations/audio-input",
         "operations/marketing",
         "operations/social-connections",
         "operations/content-reuse",
@@ -44,11 +43,6 @@ const sidebars = {
       label: "API",
       items: [
         "api/public-v1",
-        "api/agent-connection-guide",
-        "api/agent-spec",
-        "api/agent-composition",
-        "api/agent-rest",
-        "api/mcp-integration",
       ],
     },
     {

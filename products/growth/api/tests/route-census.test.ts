@@ -19,7 +19,8 @@ test("Growth registers the recorded API route contract", async () => {
   assert.equal(fixture.routeCount,fixture.routes.length);
   const expected=new Set(fixture.routes);
   assert.equal(expected.size,fixture.routeCount);
-  for(const route of ['POST /api/quote-requests','POST /api/waitlist','GET /api/inbox/conversations','GET /api/agents/bootstrap','POST /internal/agents/actions'])assert.ok(expected.has(route),route);
+  for(const route of ['POST /api/quote-requests','POST /api/waitlist','GET /api/inbox/conversations','GET /v1/operations','POST /v1/operations/:operation'])assert.ok(expected.has(route),route);
+  for(const route of ['GET /api/agents/bootstrap','POST /internal/agents/actions','GET /mcp','GET /oauth/authorize','GET /.well-known/oauth-protected-resource','GET /api/telegram/connections','DELETE /api/assistant/channels/:id/link','POST /api/social-agents'])assert.ok(!expected.has(route),route);
   assert.ok(![...expected].some(route=>route.includes('/api/widget/v1/')||route.includes('/api/agents/installations/')||route.includes('/api/internal/agents/v1/')));
   const actual = new Set<string>(["GET /", "GET /health"]);
   const config = readConfig({

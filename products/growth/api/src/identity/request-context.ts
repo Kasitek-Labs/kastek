@@ -4,7 +4,6 @@ import { ApiError } from '../error.js';
 import { directUser, publicApiPolicy, type Principal, type ActorKind } from './principal.js';
 import { extractUser, resolveActiveOrgId, sha256 } from './session.js';
 import { unauthorized } from './provider.js';
-import { resolveGrowthOAuthContext } from '../oauth/index.js';
 export interface RequestContext { principal: Principal; organizationId:string; userId:string|null; clientId:string|null; effectiveGrants:Set<string>; apiScopes:Set<string>|null; correlationId:string|null; causationId:string|null; idempotencyKey:string|null; operationReviewId?:string }
 export function directScope(context: RequestContext): {type:'direct';organisation_id:string} { return {type:'direct',organisation_id:context.organizationId}; }
 export function hasGrant(context: RequestContext, grant:string): boolean {return context.effectiveGrants.has(grant);}
@@ -29,12 +28,7 @@ export async function resolvePublicCredentialContext(request:FastifyRequest,core
   const path=request.url.split('?')[0]!;
   if(core.config.env.PUBLIC_API_DISABLED_ROUTES?.split(',').some(p=>p.trim()===path))throw new ApiError(503,'service_unavailable','This public API route is disabled by deployment policy');
   const token=bearerToken(request);let context:RequestContext;
-  if(token?.startsWith('growth_oauth_')) {
-    if(core.config.env.GROWTH_AGENT_ACCESS_ENABLED==='false'||(core.config.environment==='production'&&core.config.env.GROWTH_AGENT_ACCESS_ENABLED!=='true'))throw new ApiError(503,'agent_access_disabled','Agent access is unavailable');
-    const oauth=await resolveGrowthOAuthContext(core,token);
-    if(!oauth)throw unauthorized();
-    context={...oauth,...traces(request)};
-  }else if(token?.startsWith('kst_')) {
+  if(token?.startsWith('kst_')) {
     if(!validApiSecret(token))throw unauthorized();
     const result=await core.pool.query<{id:string;orgId:string;createdById:string;scopes:string[]}>('SELECT id,"orgId","createdById",scopes FROM "DeveloperApiKey" WHERE "keyHash"=$1 AND status=\'ACTIVE\' AND ("expiresAt" IS NULL OR "expiresAt">NOW())',[sha256(token)]);
     const auth=result.rows[0];if(!auth)throw unauthorized();

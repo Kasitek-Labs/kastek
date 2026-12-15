@@ -16,7 +16,6 @@ import {registerAgencyPortalEditorRoutes} from './controllers/agency-portal-edit
 import {registerClientAuthRoutes} from './controllers/client-auth.js';
 import {registerClientPortalRoutes} from './controllers/client-portal.js';
 import {registerClientsRoutes} from './controllers/clients.js';
-import {registerConversationsRoutes} from './controllers/conversations.js';
 import {registerDashboardRoutes} from './controllers/dashboard.js';
 import {registerEmailSettingsRoutes} from './controllers/email-settings.js';
 import {registerLeadsRoutes} from './controllers/leads.js';
@@ -25,4 +24,4 @@ import {registerUsageRoutes} from './controllers/usage.js';
 import {registerWorkspaceRoutes} from './controllers/workspace.js';
 import {registerWorkspaceEngagementRoutes} from './controllers/workspace-engagement.js';
 import {registerAgencyChannelRoutes} from './controllers/agency-channels.js';
-export const routes:RouteRegistrar[]=[registerAdminRoutes,registerAdminReportingRoutes,registerAdminCustomerRoutes,registerAdminInvitesRoutes,registerAnalyticsRoutes,registerAuthRoutes,registerBillingRoutes,registerAgencyAuthRoutes,registerAgencyPasskeyRoutes,registerAgencyConsoleRoutes,registerAgencyMemberRoutes,registerAgencyEngagementRoutes,registerAgencyAssetRoutes,registerAgencyPortalEditorRoutes,registerAgencyChannelRoutes,registerClientAuthRoutes,registerClientPortalRoutes,registerClientsRoutes,registerConversationsRoutes,registerDashboardRoutes,registerEmailSettingsRoutes,registerLeadsRoutes,registerSessionRoutes,registerUsageRoutes,registerWorkspaceRoutes,registerWorkspaceEngagementRoutes];
+export const routes:RouteRegistrar[]=[registerAdminRoutes,registerAdminReportingRoutes,registerAdminCustomerRoutes,registerAdminInvitesRoutes,registerAnalyticsRoutes,registerAuthRoutes,registerBillingRoutes,registerAgencyAuthRoutes,registerAgencyPasskeyRoutes,registerAgencyConsoleRoutes,registerAgencyMemberRoutes,registerAgencyEngagementRoutes,registerAgencyAssetRoutes,registerAgencyPortalEditorRoutes,registerAgencyChannelRoutes,registerClientAuthRoutes,registerClientPortalRoutes,registerClientsRoutes,registerDashboardRoutes,registerEmailSettingsRoutes,registerLeadsRoutes,registerSessionRoutes,registerUsageRoutes,registerWorkspaceRoutes,registerWorkspaceEngagementRoutes];

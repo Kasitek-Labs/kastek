@@ -17,7 +17,7 @@ import * as api from "../services/public-api.js";
 import * as webhooks from "../services/public-webhooks.js";
 import { queryI64, queryU64, typedQuery } from "../typed-query.js";
 import { executeGrowthOperation } from "../operations/reviews.js";
-import { growthToolArguments, growthToolInputSchema, requireGrowthAgentAccess } from "../operations/transport.js";
+import { growthToolArguments, growthToolInputSchema } from "../operations/transport.js";
 import { growthOperations } from "../operations/catalog.js";
 import { listGrowthOperations } from "../operations/policy.js";
 import { requireOrigin } from "../identity/session.js";
@@ -124,7 +124,6 @@ const id = (request: FastifyRequest): string =>
 export function registerPublicV1Routes(
   app: FastifyInstance,
   core: CoreContext,
-  _domains: api.PublicDomainAdapter,
 ): void {
   const states = new WeakMap<
       FastifyRequest,
@@ -251,11 +250,11 @@ export function registerPublicV1Routes(
       );
       routes.get("/whoami", async (request) => {
         const value = await context(request);
-        if (value.principal.kind !== "workspace_api_key" && value.principal.kind !== "oauth_user")
+        if (value.principal.kind !== "workspace_api_key")
           throw new ApiError(401, "unauthorized", "Unauthorized");
         return {
           principal: value.principal.kind,
-          ...(value.principal.kind === "workspace_api_key" ? {apiKeyId:value.principal.id} : {connectionId:value.principal.id}),
+          apiKeyId: value.principal.id,
           organizationId: value.organizationId,
           scopes: [...(value.apiScopes ?? [])],
         };
@@ -264,7 +263,6 @@ export function registerPublicV1Routes(
         api.requestMetrics(core.pool, await context(request)),
       );
       routes.get("/capabilities", async (request) => {
-        requireGrowthAgentAccess(core);
         const query = page(request),
           limit = BigInt(query.limit ?? 100),
           cursor = BigInt(query.cursor ?? 0);
@@ -291,10 +289,6 @@ export function registerPublicV1Routes(
           },
           principalPolicy: {
             supported: SUPPORTED_PUBLIC_API_PRINCIPALS,
-            agentInstallationRequirements: [
-              "permitted operation scope",
-              "current workspace access",
-            ],
             notYetSupported: UNSUPPORTED_PUBLIC_API_PRINCIPALS,
           },
           transportPolicy: {
@@ -316,7 +310,6 @@ export function registerPublicV1Routes(
         };
       });
       async function operationRead(request:FastifyRequest,name:string,input:Row):Promise<Row> {
-        requireGrowthAgentAccess(core);
         const value=await context(request);
         states.get(request)!.audit!.action=name;
         const {continuation}=growthToolArguments({_continuation:(request.query as Row)._continuation});
@@ -342,7 +335,6 @@ export function registerPublicV1Routes(
         request: FastifyRequest,
         create: boolean,
       ): Promise<Row> {
-        requireGrowthAgentAccess(core);
         const value=await context(request);
         if(value.principal.kind==="direct_user")requireOrigin(request,core);
         const name=create?"content.posts.draft.create":"content.posts.draft.update";

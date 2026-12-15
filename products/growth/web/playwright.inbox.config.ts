@@ -16,10 +16,10 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "node e2e/fixtures/growth-agents-api.mjs",
+      command: "node e2e/fixtures/growth-fixture-api.mjs",
       url: "http://127.0.0.1:4311/health",
       env: {
-        GROWTH_AGENTS_FIXTURE_API_PORT: "4311",
+        GROWTH_FIXTURE_API_PORT: "4311",
         GROWTH_MIGRATION_FIXTURE: "1",
         GROWTH_WEB_ORIGIN: baseURL,
       },

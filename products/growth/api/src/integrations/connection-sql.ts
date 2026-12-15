@@ -203,11 +203,10 @@ export const SYNC_CAPABILITIES_1 = `INSERT INTO "ExternalConnectionCapability" (
         FROM "ExternalConnection" connection
         CROSS JOIN LATERAL (
             SELECT * FROM (VALUES
-                ('MESSAGING_INBOUND', NULL::text, ARRAY['WHATSAPP', 'FACEBOOK', 'INSTAGRAM', 'TELEGRAM']),
-                ('MESSAGING_OUTBOUND', NULL::text, ARRAY['WHATSAPP', 'FACEBOOK', 'INSTAGRAM', 'TELEGRAM']),
+                ('MESSAGING_INBOUND', NULL::text, ARRAY['WHATSAPP', 'FACEBOOK', 'INSTAGRAM']),
+                ('MESSAGING_OUTBOUND', NULL::text, ARRAY['WHATSAPP', 'FACEBOOK', 'INSTAGRAM']),
                 ('CAMPAIGNS_SEND', 'feature.campaigns.send', ARRAY['WHATSAPP']),
                 ('TEMPLATES_MANAGE', 'feature.templates.manage', ARRAY['WHATSAPP']),
-                ('AGENT_CHANNEL', 'feature.agents.manage', ARRAY['WHATSAPP', 'FACEBOOK', 'INSTAGRAM', 'TELEGRAM']),
                 ('SOCIAL_PUBLISH', 'feature.content.publish', ARRAY['FACEBOOK', 'INSTAGRAM', 'THREADS', 'TIKTOK', 'BLUESKY', 'LINKEDIN', 'X']),
                 ('SOCIAL_ANALYTICS', 'feature.analytics.view', ARRAY['FACEBOOK', 'INSTAGRAM', 'THREADS', 'TIKTOK', 'BLUESKY', 'LINKEDIN', 'X']),
                 ('COMMENTS_MANAGE', 'feature.content.manage', ARRAY['FACEBOOK', 'INSTAGRAM', 'X']),
@@ -219,13 +218,12 @@ export const SYNC_CAPABILITIES_1 = `INSERT INTO "ExternalConnectionCapability" (
                 ('EMAIL_INBOUND', NULL::text, ARRAY['GOOGLE', 'MICROSOFT']),
                 ('EMAIL_READ', NULL::text, ARRAY['GOOGLE', 'MICROSOFT']),
                 ('EMAIL_OUTBOUND', NULL::text, ARRAY['GOOGLE', 'MICROSOFT']),
-                ('EMAIL_REPLY', NULL::text, ARRAY['GOOGLE', 'MICROSOFT']),
-                ('AGENT_EMAIL', 'feature.agents.manage', ARRAY['GOOGLE', 'MICROSOFT'])
+                ('EMAIL_REPLY', NULL::text, ARRAY['GOOGLE', 'MICROSOFT'])
             ) AS definition(key, entitlement_key, providers)
             WHERE connection.provider = ANY(definition.providers)
               AND (
                 (
-                    definition.key NOT IN ('EMAIL_INBOUND', 'EMAIL_READ', 'EMAIL_OUTBOUND', 'EMAIL_REPLY', 'AGENT_EMAIL')
+                    definition.key NOT IN ('EMAIL_INBOUND', 'EMAIL_READ', 'EMAIL_OUTBOUND', 'EMAIL_REPLY')
                     OR connection."sourceType" = 'EMAIL'
                 )
                 AND (
@@ -249,11 +247,10 @@ export const SYNC_CONSUMERS_1 = `INSERT INTO "ExternalConnectionConsumer" (
         FROM "ExternalConnection" connection
         CROSS JOIN LATERAL (
             SELECT unnest(CASE
-                WHEN connection."sourceType" = 'EMAIL' THEN ARRAY['inbox', 'agents']
-                WHEN connection.provider = 'WHATSAPP' THEN ARRAY['inbox', 'campaigns', 'agents']
-                WHEN connection.provider = 'FACEBOOK' THEN ARRAY['inbox', 'content', 'agents']
-                WHEN connection.provider = 'INSTAGRAM' THEN ARRAY['inbox', 'content', 'agents']
-                WHEN connection.provider = 'TELEGRAM' THEN ARRAY['agents']
+                WHEN connection."sourceType" = 'EMAIL' THEN ARRAY['inbox']
+                WHEN connection.provider = 'WHATSAPP' THEN ARRAY['inbox', 'campaigns']
+                WHEN connection.provider = 'FACEBOOK' THEN ARRAY['inbox', 'content']
+                WHEN connection.provider = 'INSTAGRAM' THEN ARRAY['inbox', 'content']
                 WHEN connection.provider = 'TWILIO' THEN ARRAY['calls', 'inbox']
                 ELSE ARRAY['content']
             END) AS product_key

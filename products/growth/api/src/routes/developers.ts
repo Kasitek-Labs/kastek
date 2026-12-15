@@ -9,7 +9,6 @@ import {
   rotateApiKey,
 } from "../services/public-api.js";
 import { ApiError } from "../error.js";
-import { growthAgentAccessEnabled } from "../operations/transport.js";
 export function registerDeveloperRoutes(
   app: FastifyInstance,
   context: CoreContext,
@@ -26,11 +25,6 @@ export function registerDeveloperRoutes(
       apiKeys: await listApiKeys(context.pool, org),
       config: {
         restBaseUrl: `${context.config.publicApiUrl.replace(/\/+$/, "")}/v1`,
-        mcpAvailable: growthAgentAccessEnabled(context),
-        mcpEndpoint: growthAgentAccessEnabled(context) ? `${context.config.publicApiUrl}/mcp` : null,
-        mcpOAuth: true,
-        mcpPackage: null,
-        clients: [],
       },
     };
   });

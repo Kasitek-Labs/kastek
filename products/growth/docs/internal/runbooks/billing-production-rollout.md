@@ -73,8 +73,6 @@ Free plans do not have Paystack codes.
 ## 5. Configure products
 
 - [ ] Set Growth `BILLING_SERVICE_URL`, `BILLING_SERVICE_SECRET`, `BILLING_SNAPSHOT_SECRET`.
-- [ ] Set Agents `BILLING_SERVICE_URL`, `BILLING_SERVICE_SECRET`, `BILLING_SNAPSHOT_SECRET`.
-- [ ] Set `AGENTS_BILLING_ENFORCEMENT=1`.
 - [ ] Keep Agency enforcement off while its plans are draft.
 - [ ] Add the billing return origins to the product origins.
 
@@ -83,9 +81,6 @@ Free plans do not have Paystack codes.
 - [ ] Buy Growth Starter with a real card.
 - [ ] Confirm one billing account, one Paystack customer, one paid invoice, an active subscription
       and USD 10.00 AI usage.
-- [ ] Buy Agents Starter with the same owner identity and billing email.
-- [ ] Confirm the Agents workspace links to the same billing account, with a second subscription and
-      a second invoice.
 - [ ] Confirm the product entitlement snapshots update.
 - [ ] Process a live renewal.
 - [ ] Process a live refund and confirm only that subscription's unspent plan usage is revoked.
@@ -95,11 +90,11 @@ Free plans do not have Paystack codes.
 
 ## 7. Managed model cost
 
-- [ ] Confirm `agent_ai_cost` and `growth_ai_cost` exist at 1 credit per micro-USD, and both token meters are priced at 0.
+- [ ] Confirm the `growth_ai_cost` meter exists at 1 credit per micro-USD and historical legacy meters remain readable.
 - [ ] Run one managed-model turn and confirm `usage_ledger.managed_cost_micros` equals the reservation's `actual_micros`.
 - [ ] Confirm the billing usage event debits exactly that amount and the credit balance moves by the same number.
 - [ ] Run one bring-your-own-key turn and confirm the balance does not move.
-- [ ] Rotate the allowlist with `AGENTS_DEFAULT_MODEL_IDS`, refresh the connection, and confirm removed models become unavailable instead of staying priced.
+- [ ] Rotate the managed-model allowlist, refresh the connection, and confirm removed models become unavailable instead of staying priced.
 - [ ] Confirm a free-plan workspace sees only the free managed models and cannot add a provider key.
 
 ## 8. Monitoring and rollback

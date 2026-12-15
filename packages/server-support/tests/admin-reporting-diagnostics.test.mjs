@@ -4,12 +4,12 @@ import pg from 'pg';
 import {randomUUID} from 'node:crypto';
 import {readProductDiagnostics,collectReportingDiagnostics,sanitizeReportingDiagnostics,unavailableDiagnostics} from '../dist/admin-reporting-diagnostics.js';
 test('strict diagnostics projection excludes raw content and rejects unbounded counts',()=>{
- const report=unavailableDiagnostics('agents');const clean=sanitizeReportingDiagnostics({...report,secret:'private'},'agents');assert(!JSON.stringify(clean).includes('private'));
- assert.throws(()=>sanitizeReportingDiagnostics({...report,service:'growth'},'agents'));
- assert.throws(()=>sanitizeReportingDiagnostics({...report,publication:{pending:-1}},'agents'));
+ const report=unavailableDiagnostics('agency');const clean=sanitizeReportingDiagnostics({...report,secret:'private'},'agency');assert(!JSON.stringify(clean).includes('private'));
+ assert.throws(()=>sanitizeReportingDiagnostics({...report,service:'growth'},'agency'));
+ assert.throws(()=>sanitizeReportingDiagnostics({...report,publication:{pending:-1}},'agency'));
 });
 test('collector preserves isolated sources, rejects authority and bounds streams',async()=>{
- const denied=await collectReportingDiagnostics('agents','http://fixture',{},undefined,async()=>new Response('{}',{status:403}));assert.equal(denied.connectivity.state,'unauthorized');
+ const denied=await collectReportingDiagnostics('agency','http://fixture',{},undefined,async()=>new Response('{}',{status:403}));assert.equal(denied.connectivity.state,'unauthorized');
  const oversized=await collectReportingDiagnostics('growth','http://fixture',{},undefined,async()=>new Response('x'.repeat(65537)));assert.equal(oversized.connectivity.state,'disconnected');
  const report=unavailableDiagnostics('agency');assert.deepEqual(await collectReportingDiagnostics('agency','http://fixture',{},undefined,async()=>Response.json(report)),report);
  const controller=new AbortController();controller.abort(Error('cancelled'));await assert.rejects(()=>collectReportingDiagnostics('agency','http://fixture',{},controller.signal,async()=>{throw Error();}),/cancelled/);
@@ -24,8 +24,5 @@ test('product diagnostics observe durable backlog without publication or secret 
   result=await readProductDiagnostics(pool,'agency',{ANALYTICS_TENANT_INGESTION_TOKEN:'never-return-this'});assert.equal(result.reads.state,'ready');assert.equal(result.publication.pending,'1');assert.equal(result.publication.retrying,'1');assert.equal(result.publication.quarantined,'1');assert.equal(result.publication.state,'quarantined');assert.equal(result.publication.lastPublishedAt,'2026-10-02T00:00:00.000Z');assert(!JSON.stringify(result).includes('never-return-this'));
   assert.equal((await pool.query('SELECT count(*) FROM analytics_outbox')).rows[0].count,'3');
   assert.equal(sanitizeReportingDiagnostics(result,'agency').publication.state,'quarantined');
-  await pool.query(`DELETE FROM analytics_outbox;CREATE SCHEMA agents_platform;CREATE TABLE agents_platform.tasks(id text);CREATE TABLE agents_platform.analytics_event_receipts(state text);INSERT INTO agents_platform.analytics_event_receipts VALUES('pending');`);
-  result=await readProductDiagnostics(pool,'agents',{});assert.equal(result.publication.pending,'0');assert.equal(result.publication.pendingReceipts,'1');assert.equal(result.publication.state,'backfilling');
-  await pool.query("UPDATE agents_platform.analytics_event_receipts SET state='queued'");result=await readProductDiagnostics(pool,'agents',{});assert.equal(result.publication.state,'no_activity');
  }finally{await pool.end();await parent.query(`DROP DATABASE "${name}"`);await parent.end();}
 });

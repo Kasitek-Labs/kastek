@@ -1,18 +1,17 @@
 # KasiTek Public API v1
 
 The Growth public API uses `/v1`, separately from private `/api/*` product routes.
-The standalone Agents product and its execution service have a separate contract.
-Growth product agents use their own authenticated product routes and signed shared-execution commands.
+The standalone Agents platform owns a separate contract. Growth MCP and delegated agent OAuth
+were retired; use a Growth user session or a workspace Developer API key.
 
 ## Authentication
 
-Use a Growth user session, a workspace Developer API key, or a delegated Growth OAuth
-access token. OAuth tokens issued for the configured Growth MCP resource are also accepted
-by the REST operations and typed aliases. Connect through the [OAuth MCP flow](./mcp-integration.md).
-Developer keys are created in **Developers → API Keys**; their raw value is shown once.
+Use a Growth user session or a workspace Developer API key. Developer keys are created in
+**Developers → API Keys**; their raw value is shown once. Retired OAuth tokens and MCP
+endpoints are not accepted by the current Growth API.
 
-Send `Authorization: Bearer <credential>`. The operation's `growth:read`, `growth:draft`,
-`growth:publish`, or `growth:manage` scope and current workspace access are checked at execution.
+Send `Authorization: Bearer <credential>` for API-key requests. The operation's `growth:read`,
+`growth:draft`, `growth:publish`, or `growth:manage` scope and current workspace access are checked at execution.
 Choose the required scopes when creating a Developer API key. Rotation preserves that key's scopes. Legacy `api:read` permits reads and `api:write` permits drafts; neither grants publication or
 destructive authority. Revoked credentials never fall back to a browser session.
 
@@ -20,9 +19,8 @@ destructive authority. Revoked credentials never fall back to a browser session.
 
 ## Capability discovery
 
-`GET /capabilities` returns the same canonical Growth operation definitions used by
-`GET /operations`, MCP tools, and internal agents, filtered by current workspace access,
-entitlements and credential scopes. Definitions include the input schema, effect, required
+`GET /capabilities` returns the canonical Growth operation definitions filtered by current
+workspace access, entitlements and credential scopes. Definitions include the input schema, effect, required
 scope, review and idempotency policy.
 
 Discovery accepts `limit` (1–200, default 100), `cursor` (a zero-based offset), and `version=v1`.
@@ -47,14 +45,14 @@ reviews. These aliases reject publication and scheduling fields.
 Public/destructive content actions execute through canonical operation tools under current scopes
 and validation, without a separate Growth approval. `content.actions.preview` is optional; passing
 its `_previewId` binds execution to unchanged content and the same request identity. See
-[agent REST](./agent-rest.md) for exact inputs, receipts and recovery rules.
+See the [Public API v1](./public-v1.md) operation and content sections for exact inputs, receipts and recovery rules.
 
 ## Organization read routes
 
 The following typed aliases share canonical authorization, service results and credential
-sanitization with MCP and internal agents. Authorized contact details, message content and
-business records are present when the operation permits them; the aliases do not apply an
-additional independent redaction policy.
+sanitization with the operation API. Authorized contact details, message content and business
+records are present when the operation permits them; the aliases do not apply an additional
+independent redaction policy.
 
 - `GET /contacts` accepts `q`, `optIn`, `excluded`, `tag`, `location`, `listLabel`, `limit` and `cursor`;
 - `GET /inbox/conversations` and `/inbox/conversations/{id}/messages`;

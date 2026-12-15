@@ -25,7 +25,6 @@
     "@kasitek-labs/channel-providers": "workspace:*",
     "@kasitek-labs/contracts": "workspace:*",
     "@kasitek-labs/server-support": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "@opentelemetry/api": "1.9.0",
     "@paralleldrive/cuid2": "^2.3.1",
     "ajv": "8.17.1",

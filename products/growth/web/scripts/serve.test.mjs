@@ -41,18 +41,18 @@ test('production serves prerendered root, known private routes and accurate miss
     assert.equal(home.status, 200);
     assert.match(home.body.toString(), /Growth landing/);
     assert.equal(home.headers['x-robots-tag'], undefined);
-    const privatePage = await raw(app.origin, '/agents/conversations/abc');
+    const privatePage = await raw(app.origin, '/content/posts/abc');
     assert.equal(privatePage.status, 200);
     assert.match(privatePage.body.toString(), /App/);
     assert.equal(privatePage.headers['x-robots-tag'], 'noindex, nofollow');
     assert.equal(privatePage.headers['cache-control'], 'no-store');
     for (const path of ['/missing', '/assets/missing.js', '/__spa-fallback.html', '/index.html.map', '/analytics/playground', '/analytics/playground/']) assert.equal((await raw(app.origin, path)).status, 404, path);
-    assert.equal((await raw(app.origin, '/agents', {}, 'POST')).status, 405);
+    assert.equal((await raw(app.origin, '/content/posts', {}, 'POST')).status, 405);
     assert.equal((await raw(app.origin, '/__health')).body.toString(), 'ok');
   } finally { await app.cleanup(); }
 });
 
-test('same-origin MCP, OAuth discovery and REST proxy to Core while consent remains a page', async () => {
+test('same-origin REST proxy forwards v1 operations to Core and retired agent endpoints are absent', async () => {
   const received = [];
   const app = await fixture((request, response) => {
     received.push({ url: request.url, authorization: request.headers.authorization });
@@ -60,16 +60,18 @@ test('same-origin MCP, OAuth discovery and REST proxy to Core while consent rema
     response.end(JSON.stringify({ proxied: request.url }));
   });
   try {
-    for (const path of ['/mcp','/v1/operations','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp','/.well-known/oauth-authorization-server','/oauth/authorize?state=preserved','/oauth/token','/oauth/register','/oauth/revoke']) {
-      const response = await raw(app.origin, path, { authorization: 'Bearer fixture' }, path === '/mcp' ? 'POST' : 'GET');
+    for (const [path, method] of [['/v1/operations','GET'],['/v1/operations/content.media.list','POST']]) {
+      const response = await raw(app.origin, path, { authorization: 'Bearer fixture' }, method);
       assert.equal(response.status, 200);
       assert.equal(JSON.parse(response.body.toString()).proxied, path);
       assert.equal(received.at(-1).authorization, 'Bearer fixture');
     }
     const count = received.length;
-    assert.match((await raw(app.origin, '/oauth/consent?request=fixture')).body.toString(), /App/);
+    for (const [path, method] of [['/mcp','POST'],['/.well-known/oauth-protected-resource','GET'],['/oauth/token','GET'],['/oauth/consent?request=fixture','GET']]) {
+      const status=(await raw(app.origin, path, {}, method)).status;
+      assert.ok(status===404||status===405, `${path}: ${status}`);
+    }
     assert.equal(received.length, count);
-    assert.equal((await raw(app.origin, '/oauth/unknown')).status, 404);
   } finally { await app.cleanup(); }
 });
 
@@ -227,7 +229,7 @@ test('retained builds provide only missing hashed assets and cannot replace curr
     await writeFile(join(retained, 'assets/unhashed-old.js'), 'not-a-hash');
     assert.equal((await raw(app.origin, '/assets/unhashed-old.js')).status, 404);
     assert.equal((await raw(app.origin, '/')).body.toString(), '<h1>Growth landing</h1>');
-    assert.equal((await raw(app.origin, '/agents')).body.toString(), '<div>App</div>');
+    assert.equal((await raw(app.origin, '/content/posts')).body.toString(), '<div>App</div>');
     assert.equal((await raw(app.origin, '/api/old')).body.toString(), 'api');
     assert.equal((await raw(app.origin, '/assets/%2e%2e/index.html')).status, 400);
   } finally { await app.cleanup(); await rm(retained, { recursive: true, force: true }); }

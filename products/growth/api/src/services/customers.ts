@@ -36,6 +36,6 @@ export async function getCustomerDetail(pool:Pool,orgId:string,customerId:string
   contacts:contacts!.rows.map(row=>fields(row,{id:'id',phone:'phone',fullName:'full_name',tags:'tags',listLabel:'list_label',optIn:'opt_in',optInSource:'opt_in_source',optInDate:'opt_in_date',excluded:'excluded',notes:'notes',lastMarketingSent:'last_marketing_sent'})),
   conversations:conversations!.rows.map(row=>fields(row,{id:'id',channel:'channel',customerIdentifier:'customer_identifier',customerName:'customer_name',status:'status',lastMessageAt:'last_message_at',unreadCount:'unread_count',connectionLabel:'connection_label'})),
   campaigns:campaigns!.rows.map(row=>fields(row,{id:'id',name:'name',status:'status',templateName:'template_name',sentCount:'sent_count',deliveredCount:'delivered_count',readCount:'read_count',lastSentAt:'last_sent_at'})),
-  bookings:await listBookingsForCustomer(pool,orgId,customerId),agentEvents:[],
+  bookings:await listBookingsForCustomer(pool,orgId,customerId),
  };
 }

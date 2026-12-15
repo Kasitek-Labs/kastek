@@ -18,13 +18,7 @@ export const COVERAGE = {
       status: "available",
       detail: "WhatsApp send-event records",
     },
-    {
-      key: "agent_runs",
-      label: "Agent runs and model cost",
-      status: "unavailable",
-      detail:
-        "Agent Platform reporting scope is not connected to this boundary",
-    },
+
     {
       key: "social_insights",
       label: "Social reach and engagement",

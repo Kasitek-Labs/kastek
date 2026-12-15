@@ -90,23 +90,25 @@ explicit error rather than inventing permission.
 The new tools publish typed result envelopes, domain records, continuation chunks and error codes
 through shared JSON schemas; generated OpenAPI uses those same contracts.
 All operations are defined in `packages/contracts/src/growth-operations.ts` and invoke the same
-handlers through browser session REST, scoped Developer API keys, OAuth MCP and signed internal
-agent execution. Reads require `growth:read`; private saves and metadata edits require
-`growth:draft`; archive/restore require `growth:manage` and workspace administration. Writes use
+handlers through browser-session `/v1/operations` and the public REST API with scoped Developer
+API keys. Reads require `growth:read`; private saves and metadata edits require
+`growth:draft`; archive/restore require `growth:manage` and workspace administration. Retired MCP,
+delegated agent OAuth and internal agent transports are no longer registered. Writes use
 stable request identities and durable operation receipts. Current credentials and membership are
 rechecked before execution and receipt observation. Large observations use the existing bounded
 JSON continuation contract.
 
-New internal agent configurations use publication revision 11 and runtime adapter release 8.
-Retained publication 10/runtime 7 keep their original identities and tool sets. Existing pinned
-agents receive the new tools through the existing explicit defaults-upgrade action.
+Retained operation rows and receipts from the retired agent publications remain immutable in
+Growth's database for reconciliation and historical evidence. No active publication setup or
+agent defaults-upgrade worker remains.
 
 ## Verification and release
 
 Real PostgreSQL checks live in `content-media-library.test.ts`, `content-templates.test.ts` and
-`content-library-operations.test.ts` and `content-library-video.test.ts`. Existing social CRUD/publishing, media transfer, content chat,
-MCP transport and internal publication tests remain relevant. UI verification uses an owned fixture
-schema and temporary content storage, with no social-provider writes.
+`content-delivery-media.test.ts`. Existing social CRUD/publishing and media-transfer checks remain
+relevant. Retired MCP/internal publication transport tests were removed with those modules. UI
+verification uses an owned fixture schema and temporary content storage, with no social-provider
+writes.
 
 Apply `20261103110000_content_media_library` before `20261103111000_content_templates` using the
 normal migration ledger. Prisma migrations mirror API SQL; apply one copy only. See the

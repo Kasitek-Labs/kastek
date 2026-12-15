@@ -14,8 +14,8 @@ A scheduled publication is one destination and revision. Treat its outcome separ
 ## WhatsApp delivery
 
 Growth owns WhatsApp marketing campaigns, recipient snapshots and queue processing. The Vite
-client uses the same-origin Growth API. The shared Agents platform remains an authenticated
-HTTP integration; Campaigns' Ask agent action retains the selected campaign context.
+client uses the same-origin Growth API. The retired Agents integration and Campaigns Ask agent
+context action are no longer present; manual campaign workflows remain independent.
 
 ## Browser workflow
 

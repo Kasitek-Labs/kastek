@@ -543,7 +543,11 @@ The final event catalogue must define producer, owner, schema, ordering expectat
 
 ## 11. Agents and workflows
 
-Shared Agents execution runs Growth-owned features under bounded product authorization. Standalone Agents owns customer-service configuration and deployments. External clients call Growth's canonical operations through OAuth MCP or scoped REST credentials when enabled by the deployment. Internal agents invoke the same policy and reviewed dispatcher directly. See [Growth agent execution](./growth-agent-execution.md) for the current product boundary.
+The legacy in-repo Agents/Evals platform, its shared runtime, MCP/OAuth transports and embedded
+assistant were retired in Plan 01. Growth and Agency retain their manual workflows; the independent
+Agents platform owns standalone agent products outside this repository. Growth still exposes its
+public REST operation catalogue for workspace sessions and Developer API keys under current
+permissions and receipts. Historical agent architecture documents are marked superseded.
 
 ```text
 Human | schedule | business event | approved external agent
@@ -607,7 +611,7 @@ Agents never receive unrestricted SQL, provider credentials, or broad internal A
 
 MCP and A2A are adapters over the capability and policy layers. They are not alternate permission systems.
 
-The [Action Platform Technical Design](./action-platform-technical-design.md) remains a supporting core-action reference. Retired root planning documents are not active sources of truth.
+The [Action Platform Technical Design](./action-platform-technical-design.md) is retained only as a superseded historical reference; the action platform source was retired. Retired planning documents are not active sources of truth.
 
 ## 12. Security, privacy, and compliance
 

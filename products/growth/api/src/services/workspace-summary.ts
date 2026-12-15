@@ -66,7 +66,6 @@ export async function workspaceSummary(
   });
   return {
     summary: {
-      agentCount: null,
       socialPostCount: count(rows[0]!),
       connections: connectionViews,
       templateStatusMap: Object.fromEntries(statusMap),
@@ -104,7 +103,6 @@ export async function workspaceSummary(
       })),
       attention: {
         unreadConversations: count(rows[11]!),
-        agentAttention: null,
         campaignFailures:
           BigInt(aggregate.failed_count) + BigInt(aggregate.blocked_count),
         socialAttention: count(rows[12]!),

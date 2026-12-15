@@ -1,6 +1,6 @@
 # Product Lab
 
-A clickable UI prototype for Growth, Agency, and Agents. All three share the same shell, navigation primitives, theme, command palette, and component catalog. Growth and Agency share the marketing suite with tenant-isolated data. Agents remains a shell with placeholders.
+A clickable UI prototype for Growth and Agency. Both share the same shell, navigation primitives, theme, command palette, and component catalog. The marketing suite uses tenant-isolated local data for each product.
 
 ## Simulation scope and boundaries
 
@@ -120,5 +120,4 @@ src/
   products/
     growth/       Growth shell, connections, and non-marketing screens
     agency/       Agency cross-client overview and isolated client workspaces
-    agents/       Agents shell (untouched)
 ```

@@ -27,9 +27,8 @@ and verification evidence. When that program is complete:
 4. Remove stale navigation and references.
 
 Exploration and research belong in the owning product's Stash project or a scoped Growth planning
-directory such as `analytics/`. The current Agents architecture and implementation plan live in
-the Kasitek Agents Stash project. The repository keeps the [architecture summary](../../../agents/docs/architecture/agent-platform-architecture.md)
-and [implementation status](../../../agents/docs/source-boundary.md).
+directory such as `analytics/`. The legacy in-repo Agents/Evals planning references are historical;
+the independent Agents platform owns its current architecture and planning outside this repository.
 Do not move a parked plan back into active use simply because a related task resumes; reconcile
 it with the current issue and code first.
 

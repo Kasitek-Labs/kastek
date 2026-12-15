@@ -16,14 +16,13 @@ import { beginRequest, finishRequest, publicRateLimit, type RequestAuditHandle }
 import { operationDomainKey, reconcileGrowthOperationReceipt } from "./reconciliation.js";
 import { recordGrowthOperation } from "./telemetry.js";
 import { getSocialPost } from "../services/social/posts.js";
-import type { GrowthReadDetails } from "./read-access.js";
 import { reviewedRecipientLabel } from "./review-recipient.js";
 
 export interface OperationReviewRow {
   id: string; orgId: string; userId: string; principalId: string; principalKind: string;
   operation: string; version: string; requestKey: string; payloadDigest: string;
   input: Record<string, unknown>; snapshot: Record<string, string>; state: string; result: unknown;
-  decisionSource?: "requested_draft" | "requested_action" | "growth_ui" | "mcp_form" | "mcp_app" | null;
+  decisionSource?: "requested_draft" | "requested_action" | "growth_ui" | null;
   errorCode: string | null; createdAt: Date; updatedAt: Date; expiresAt: Date; taskId: string | null; conversationId: string | null; operationId: string | null;
 }
 export interface OperationInvocation {
@@ -34,8 +33,6 @@ export interface OperationInvocation {
   forceReviewed?: boolean;
   continuation?: string;
   requestAudit?: RequestAuditHandle;
-  captureRead?: (result: Record<string, unknown>, details: GrowthReadDetails, native: Record<string, unknown>) => Promise<(bounded: Record<string, unknown>) => Promise<void>>;
-  projectRead?: (result: Record<string, unknown>) => Record<string, unknown>;
 }
 const digest = (value: unknown) => createHash("sha256").update(canonicalJson(JSON.parse(apiJson(value)))).digest("hex");
 const conflict = (message: string) => new ApiError(409, "operation_review_conflict", message);
@@ -49,7 +46,6 @@ export function operationReviewView(core: CoreContext, row: OperationReviewRow) 
   return { id: row.id, requestId: row.requestKey, operation: row.operation, version: row.version,
     state: operationReviewState(row), decisionSource: row.decisionSource ?? null,
     payloadDigest: row.payloadDigest, expiresAt: new Date(row.expiresAt).toISOString(),
-    reviewUrl: `${core.config.frontendUrl}/operations/reviews/${encodeURIComponent(row.id)}`,
     ...(row.snapshot.preview ? { preview: JSON.parse(row.snapshot.preview) } : {}),
     input: { ...row.input, ...(typeof row.input.base64 === "string" ? { base64: `[${row.input.base64.length} base64 characters; digest ${digest(row.input.base64)}]` } : {}) },
     result: row.result, errorCode: row.errorCode };
@@ -185,60 +181,6 @@ export async function prepareContentActionPreview(core: CoreContext, ctx: Reques
   return {preview:{...review,previewId:review.id}};
 }
 
-/** An internal action gets its own proposed review; preview approval is never reassigned. */
-export async function prepareInternalContentActionFromPreview(core:CoreContext,ctx:RequestContext,previewId:string,call:OperationInvocation) {
-  const source=await getOperationReview(core,ctx,previewId);
-  if (!isContentAction(call.operation) || !call.taskId || !call.conversationId || !call.operationId || source.taskId!==call.taskId || source.conversationId!==call.conversationId || !source.operationId)
-    throw new ApiError(403,"operation_review_denied","The preview belongs to another task or conversation");
-  if (source.operation!==call.operation || source.payloadDigest!==growthOperationPayloadDigest(call.operation,call.input)) throw conflict("The preview belongs to different content or an action");
-  if (source.state!=="proposed" || +new Date(source.expiresAt)<=Date.now()) throw conflict("Prepare a fresh preview for this action");
-  await authorizeGrowthOperation(core,{...ctx,idempotencyKey:call.operationId},call.operation);
-  const current=await resourceSnapshot(core,ctx,call.input,call.operation);
-  if (digest(current)!==digest(source.snapshot)) throw conflict("The content, account or record changed. Prepare a new preview.");
-  const value=await executeGrowthOperation(core,ctx,{...call,reviewId:undefined,requestId:call.operationId,prepareOnly:true});
-  const id=(value.review as {id?:string}|undefined)?.id;
-  if (!id) throw conflict("This action did not produce a review");
-  const prepared=await getOperationReview(core,ctx,id);
-  if (prepared.taskId!==call.taskId || prepared.conversationId!==call.conversationId || prepared.operationId!==call.operationId || digest(prepared.snapshot)!==digest(source.snapshot)) throw conflict("The action review does not match the exact preview");
-  return value;
-}
-
-/** Trusted transport boundary. A model-supplied approval field is never accepted here. */
-async function decideContentOperationReview(core:CoreContext,ctx:RequestContext,id:string,payloadDigest:string,source:"mcp_form"|"mcp_app",decision:"approve"|"reject") {
-  if (source !== "mcp_form" && source !== "mcp_app") throw new ApiError(403,"forbidden","Unsupported content confirmation source");
-  const row = await getOperationReview(core,ctx,id);
-  if (!isContentAction(row.operation)) throw new ApiError(403,"forbidden","This confirmation is only valid for content actions");
-  await authorizeGrowthOperation(core,{...ctx,idempotencyKey:row.requestKey},row.operation);
-  if (row.payloadDigest !== payloadDigest) throw conflict("The previewed action changed");
-  if (decision === "approve" && row.decisionSource === source && ["approved","executing","succeeded","uncertain"].includes(row.state)) return row;
-  if (decision === "reject" && row.state === "rejected" && row.decisionSource === source) return row;
-  if (+new Date(row.expiresAt) <= Date.now()) throw conflict("This preview expired");
-  if (row.state !== "proposed") throw conflict("This preview was already decided");
-  const snapshot = await resourceSnapshot(core,ctx,row.input,row.operation);
-  if (digest(snapshot) !== digest(row.snapshot)) throw conflict("The content, account or record changed. Prepare a new preview.");
-  if (decision === "approve" && snapshot.preview && JSON.parse(snapshot.preview).validation?.ready === false)
-    throw conflict("Resolve the preview validation issues before confirming");
-  return transaction(core.pool,async db=>{
-    const result = await db.query<OperationReviewRow>(`UPDATE "GrowthOperationReview" SET state=$2,"decisionSource"=$3,"updatedAt"=now() WHERE id=$1 AND state='proposed' RETURNING *`,[id,decision === "approve" ? "approved" : "rejected",source]);
-    const saved=result.rows[0];
-    if (!saved) throw conflict("This preview was already decided");
-    await enqueueGrowthAgentAccess(db,{orgId:saved.orgId,subjectId:saved.id,kind:"operation",action:decision === "approve" ? "approved" : "rejected",operation:saved.operation,time:saved.updatedAt});
-    return saved;
-  });
-}
-export const confirmContentOperationReview = (core:CoreContext,ctx:RequestContext,id:string,payloadDigest:string,source:"mcp_form"|"mcp_app") => decideContentOperationReview(core,ctx,id,payloadDigest,source,"approve");
-export const rejectContentOperationReview = (core:CoreContext,ctx:RequestContext,id:string,payloadDigest:string,source:"mcp_form"|"mcp_app") => decideContentOperationReview(core,ctx,id,payloadDigest,source,"reject");
-
-/** Refresh may issue another UI nonce, but never extends the original review deadline. */
-export async function refreshContentOperationPreview(core:CoreContext,ctx:RequestContext,id:string,payloadDigest:string) {
-  const row=await getOperationReview(core,ctx,id);
-  if (!isContentAction(row.operation) || row.payloadDigest!==payloadDigest || row.state!=="proposed" || +new Date(row.expiresAt)<=Date.now()) throw conflict("Only an unexpired unchanged proposed preview can be refreshed");
-  await authorizeGrowthOperation(core,{...ctx,idempotencyKey:row.requestKey},row.operation);
-  const current=await resourceSnapshot(core,ctx,row.input,row.operation);
-  if (digest(current)!==digest(row.snapshot)) throw conflict("The content, account or record changed. Prepare a new preview.");
-  return row;
-}
-
 /** Observes an existing admission only; it never invokes a new business action. */
 export async function observeGrowthOperationReceipt(core:CoreContext,ctx:RequestContext,row:OperationReviewRow):Promise<OperationReviewRow> {
   if (!["executing","uncertain"].includes(row.state)) return row;
@@ -253,7 +195,7 @@ export async function observeGrowthOperationReceipt(core:CoreContext,ctx:Request
 }
 
 /** Content uses durable requested actions; other effects retain their exact review policy. */
-async function runGrowthOperation(core: CoreContext, ctx: RequestContext, call: OperationInvocation, readDetails: GrowthReadDetails = {}): Promise<Record<string, unknown>> {
+async function runGrowthOperation(core: CoreContext, ctx: RequestContext, call: OperationInvocation): Promise<Record<string, unknown>> {
   const definition = getGrowthOperation(call.operation);
   validateGrowthOperationInput(call.operation, call.input);
   const owned = call.reviewId ? await getOperationReview(core,ctx,call.reviewId) : undefined;
@@ -263,9 +205,8 @@ async function runGrowthOperation(core: CoreContext, ctx: RequestContext, call: 
   const requestedContentWrite = directContentWrite || isContentAction(definition.name);
   if (definition.review === "none" && !requestedContentWrite) {
     if (call.continuation && definition.effect !== "read") throw new ApiError(409, "operation_continuation_changed", "A continuation can only observe an existing result");
-    return { state: "succeeded", result: await invokeGrowthOperation(core, context, call.operation, call.input, {...(call.captureRead ? {readDetails} : {}),previewBinding:{taskId:call.taskId,conversationId:call.conversationId,operationId:call.operationId}}) };
+    return { state: "succeeded", result: await invokeGrowthOperation(core, context, call.operation, call.input, {previewBinding:{taskId:call.taskId,conversationId:call.conversationId,operationId:call.operationId}}) };
   }
-  if (!call.prepareOnly && ["external_effect", "destructive"].includes(definition.effect) && (core.config.env.GROWTH_AGENT_EFFECTS_ENABLED === "false" || core.config.environment === "production" && core.config.env.GROWTH_AGENT_EFFECTS_ENABLED !== "true")) throw new ApiError(503, "agent_effects_disabled", "New external agent actions are disabled");
   const payloadDigest = digest({ operation: definition.name, version: definition.version, input: call.input });
   let row: OperationReviewRow;
   if (owned) row = owned;
@@ -354,12 +295,8 @@ export async function executeGrowthOperation(core: CoreContext, context: Request
   const audit = call.requestAudit ?? await beginRequest(core.pool, publicRateLimit(core.config), context, "POST", `/operations/${call.operation}`);
   audit.action = call.operation;
   try {
-    const details: GrowthReadDetails = {};
-    const unbounded = await runGrowthOperation(core, context, call, details);
-    const projected = call.projectRead ? call.projectRead(unbounded) : unbounded;
-    const finishRead = call.captureRead ? await call.captureRead(projected, details, unbounded) : undefined;
-    const result = boundedGrowthOperationResult(projected, call.continuation);
-    await finishRead?.(result);
+    const unbounded = await runGrowthOperation(core, context, call);
+    const result = boundedGrowthOperationResult(unbounded, call.continuation);
     if (!call.requestAudit) await finishRequest(core.pool, audit, 200);
     recordGrowthOperation(context, call.operation, String(result.state), started);
     return result;

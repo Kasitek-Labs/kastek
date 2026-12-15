@@ -68,7 +68,6 @@ import { CampaignStatusBadge } from "@/shared/components/campaign-status-badge";
 import type { CampaignStatus } from "@/shared/data/types";
 import type { ProductConfig } from "@/shared/products";
 import {
-  AgentsIcon,
   AnalyticsIcon,
   BookingsIcon,
   CallsIcon,
@@ -128,7 +127,6 @@ const statuses: CampaignStatus[] = [
 
 const catalogIcons = [
   { label: "Overview", Icon: OverviewIcon },
-  { label: "Agents", Icon: AgentsIcon },
   { label: "Inbox", Icon: InboxIcon },
   { label: "Calls", Icon: CallsIcon },
   { label: "Contacts", Icon: ContactsIcon },

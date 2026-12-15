@@ -176,7 +176,7 @@ export function PublicPricingPage({
           <p className={landing.kicker}>KasiTek Growth</p>
           <h1 className={styles.heading}>Plans for every stage.</h1>
           <p className={landing.intro}>
-            Start with the inbox. Add campaigns, content and workspace agents when you need them.
+            Start with the inbox. Add campaigns and content when you need them.
           </p>
           <div className={landing.actions}>
             <Link to="/signup" className={landing.cta}>

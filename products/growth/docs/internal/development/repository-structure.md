@@ -22,20 +22,20 @@ relative to that product directory. Install applications from the root Node 24/p
 | `docs/internal-site/` | Internal documentation site tooling |
 | `docs/plans/`, `docs/archive/` | Historical or parked implementation material |
 
-Other owners are `products/agents/`, `products/agency/`, root `apps/`, `services/analytics/`,
-`packages/` and `infra/`. The root `ARCHITECTURE.md` is the full source ownership map.
+Other owners are `products/agency/`, root `apps/`, `services/analytics/`, `services/billing/`,
+`services/channels/`, `services/operations/`, `packages/` and `infra/`. The legacy in-repo
+`products/agents/` and `services/evals/` trees were retired. The root `ARCHITECTURE.md` is the full source ownership map.
 Root `.github/workflows/` contains CI and root `scripts/` contains workspace tooling.
 
 ## Ownership boundaries
 
-Core, Agents, Analytics and Agency keep separate databases and permissions. Cross-service
+Core, Analytics and Agency keep separate databases and permissions. Cross-service
 behavior uses supported HTTP, event, queue or shared-contract interfaces. Shared package exports
 are explicit; production code may not import another product's private source. Run
 `pnpm verify:boundaries` from the repository root after changes affecting those boundaries.
 
-The Admin UI calls Growth Core and Agency over HTTP. Growth's Kāsiai assistant is an Agents API
-consumer; the Agents runtime and management UI remain owned by the Agents product. Each product
-retains its independent environment and deployment lifecycle.
+The Admin UI calls Growth Core, Agency and Analytics over HTTP. Each product retains its
+independent environment and deployment lifecycle.
 
 ## Where a change belongs
 
