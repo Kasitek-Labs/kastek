@@ -2,8 +2,6 @@ name: Monorepo validation
 
 on:
   pull_request:
-  push:
-    branches: [main, rewrite]
   workflow_dispatch:
 
 permissions:
@@ -85,17 +83,14 @@ jobs:
       - run: pnpm build:shared
       - name: Build selected product
         run: ${{ matrix.command }}
-      - name: Verify Growth browser contracts
+      - name: Verify Growth contracts
         if: matrix.name == 'growth'
         run: |
           pnpm --filter client typecheck
           pnpm --filter client check:routes
           pnpm --filter @kasitek/growth-core exec tsx --tsconfig ../web/tsconfig.json --test ../web/scripts/workspace-bootstrap.test.ts
           pnpm --filter client lint
-          pnpm --filter client exec playwright install --with-deps chromium
           pnpm --filter client test:frontend
-          pnpm --filter client test:e2e:migration
-          pnpm --filter client test:e2e:agents
   required:
     name: Monorepo required checks
     needs: [select, shared, products]

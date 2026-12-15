@@ -1,0 +1,107 @@
+name: Browser E2E
+
+on:
+  pull_request:
+    types: [labeled]
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Suite to run"
+        required: false
+        type: choice
+        options: [all, growth, agents]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  growth:
+    name: Growth browser E2E
+    if: >-
+      (github.event_name == 'pull_request' && github.event.label.name == 'e2e') ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'growth'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.1
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build shared packages and Growth app
+        run: |
+          pnpm build:shared
+          pnpm --filter @kasitek/database generate
+          pnpm --filter @kasitek/growth-core build
+          pnpm --filter client build
+      - name: Install Playwright Chromium
+        run: pnpm --filter client exec playwright install --with-deps chromium
+      - name: Run Growth browser suites
+        run: |
+          pnpm --filter client test:browser:pwa
+          pnpm --filter client test:e2e:migration
+          pnpm --filter client test:e2e:agents
+      - name: Preserve browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: growth-browser-failures
+          path: products/growth/web/test-results
+          if-no-files-found: ignore
+
+  agents:
+    name: Agents web browser E2E
+    if: >-
+      (github.event_name == 'pull_request' && github.event.label.name == 'e2e') ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'agents'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.1
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build shared packages and Agents web
+        run: |
+          pnpm build:shared
+          pnpm --filter @kasitek/agent-platform typecheck
+          pnpm --filter @kasitek/agent-platform build
+      - name: Install Playwright Chromium
+        run: pnpm --filter @kasitek/agent-platform exec playwright install --with-deps chromium
+      - name: Verify Agents interface with controlled API fixtures
+        run: pnpm --filter @kasitek/agent-platform test:ci
+      - name: Preserve browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agents-interface-failures
+          path: products/agents/web/.artifacts/browser
+          if-no-files-found: ignore
