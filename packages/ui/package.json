@@ -219,6 +219,10 @@
     "./screens/contacts": {
       "types": "./dist/screens/contacts.d.ts",
       "default": "./dist/screens/contacts.js"
+    },
+    "./features": {
+      "types": "./dist/features.d.ts",
+      "default": "./dist/features.js"
     }
   },
   "scripts": {
