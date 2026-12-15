@@ -19,8 +19,9 @@ explicit approval.
     routes/workers, hosting/CI manifests and workspace/lockfile entries.
   - `83dcc7546` — removal of Agents from admin reporting, diagnostics and customer operations.
   - `6e996ae13` — Growth/Agency product integration cleanup, public transport/contract cleanup,
-    tests/fixtures updates, documentation and runbook updates (including this record's verification
-    follow-up commit).
+    tests/fixtures updates, documentation and runbook updates.
+  - `061d38bbc` — retirement verification record.
+  - `7ebd7264a` — unused legacy UI import cleanup after lint verification.
 - No production deployment, provider identity, credential, DNS record, database or customer data
   was changed while performing this cleanup.
 
@@ -114,8 +115,16 @@ Verified locally on `feat/shared-content-management` at `6e996ae13` (plus docs-o
 - `pnpm --filter @kasitek/agency-tenants test` — 38 tests, 17 passed, 21 database-gated skipped,
   0 failures. Agency route fixture matches 125 routes.
 - Growth web: `pnpm --filter client build` passed; `pnpm --filter client test:frontend` 37/37
-  passed; canonical route check passed for the 48-route map; `workspace-bootstrap` passed 5/5.
-- Product Lab: `pnpm --filter @kasitek/product-lab test` 12/12 passed; build passed.
+  passed; canonical route check passed for the 48-route map; `workspace-bootstrap` passed 5/5;
+  `pnpm --filter client lint` passed after unused-import cleanup (`7ebd7264a`).
+- Product Lab: `pnpm --filter @kasitek/product-lab test` 12/12 passed; build passed;
+  `pnpm --filter @kasitek/product-lab test:e2e` passed 13/13 Playwright journeys covering Growth
+  manual campaign/content/recovery, Agency two-client isolation and sign-off, role restrictions,
+  scoped reload/reset, disconnected provider recovery and phone/tablet layouts. The synthetic
+  fixture is local-only with no legacy network requests or missing modules.
+- Lint: `pnpm --filter tenant-portal lint` and `pnpm --filter labs lint` passed; Admin lint reports
+  one pre-existing `@next/next/no-html-link-for-pages` error in the untouched
+  `apps/admin-site/src/app/(auth)/login/page.tsx` (29 problems, 1 error; unchanged by Plan 01).
 - Other checks: `pnpm --filter @kasitek/growth-core build`,
   `pnpm --filter @kasitek/agency-tenants build`, `pnpm --filter tenant-portal build`,
   `pnpm --filter client build`, Admin build, Labs build, `pnpm --filter labs test`,
@@ -132,8 +141,9 @@ Verified locally on `feat/shared-content-management` at `6e996ae13` (plus docs-o
 ## Exclusions, skipped verification and owner review
 
 - Database-backed integration suites skipped without configured disposable database URLs
-  (Growth 83, Agency 21, server-support 3); live provider and browser journeys against staging or
-  production were not run. Local Product Lab and frontend/build tests passed.
+  (Growth 83, Agency 21, server-support 3); live provider and production staging/browser journeys
+  were not run. Local Product Lab Playwright journeys (13/13) and frontend/build tests passed.
+  Admin lint retains one pre-existing login-page lint error outside Plan 01 changes.
 - Production decommissioning remains outside this source change: no live services were stopped,
   no credentials/OAuth connections were revoked, no DNS changed, and no data was deleted.
   Existing accepted or queued work on legacy deployments must be drained, transferred or retired
