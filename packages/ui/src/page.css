@@ -596,3 +596,60 @@ a.lab-stat-card:hover {border-color: var(--line-strong);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--ink-2);}
+
+/* Shared tab strip (used by Calls and other status-tab screens). */
+.lab-tabs {
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+  padding: 0 var(--lab-section-x);
+  scrollbar-width: none;
+}
+
+.lab-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.lab-tab {
+  display: flex;
+  min-height: 44px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 2px solid transparent;
+  padding: 10px 4px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.lab-tab:hover {
+  color: var(--ink-1);
+}
+
+.lab-tab.is-active {
+  border-bottom-color: var(--brand);
+  color: var(--brand);
+  font-weight: 500;
+}
+
+.lab-tab-count {
+  display: inline-flex;
+  min-width: 20px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: var(--surface-2);
+  padding: 0 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+
+.lab-tab.is-active .lab-tab-count {
+  background: var(--brand-soft);
+  color: var(--brand);
+}

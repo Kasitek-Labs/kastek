@@ -244,6 +244,10 @@
     "./screens/brand-icon": {
       "types": "./dist/screens/brand-icon.d.ts",
       "default": "./dist/screens/brand-icon.js"
+    },
+    "./screens/calls": {
+      "types": "./dist/screens/calls.d.ts",
+      "default": "./dist/screens/calls.js"
     }
   },
   "scripts": {

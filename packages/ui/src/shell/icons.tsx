@@ -38,6 +38,9 @@ import {
   SearchX,
   Mail,
   Phone,
+  PhoneOutgoing,
+  PhoneIncoming,
+  PhoneCall,
   MessageCircle,
   Pencil,
   Trash2,
@@ -153,6 +156,9 @@ export const OverviewIcon = roundedIcon(DashboardCircleIcon);
 export const SearchXIcon = roundedIcon(SearchX);
 export const MailIcon = roundedIcon(Mail);
 export const PhoneIcon = roundedIcon(Phone);
+export const PhoneOutgoingIcon = roundedIcon(PhoneOutgoing);
+export const PhoneIncomingIcon = roundedIcon(PhoneIncoming);
+export const PhoneCallIcon = roundedIcon(PhoneCall);
 export const MessageCircleIcon = roundedIcon(MessageCircle);
 export const PencilIcon = roundedIcon(Pencil);
 export const Trash2Icon = roundedIcon(Trash2);

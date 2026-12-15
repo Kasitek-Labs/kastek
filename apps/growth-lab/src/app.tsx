@@ -5,6 +5,7 @@ import { WorkStoreProvider } from "@/shared/store/work-store";
 import { GrowthShell } from "@/products/growth/growth-shell";
 import { UpgradePage } from "@/products/growth/screens/billing/upgrade-page";
 import { BookingsPage } from "@/products/growth/screens/bookings/bookings-page";
+import { CallsPage } from "@/products/growth/screens/calls/calls-page";
 import { GrowthCalendarPage } from "@/products/growth/screens/calendar/calendar-page";
 import { CatalogPage } from "@/products/growth/screens/catalog/catalog-page";
 import { ConnectionsPage } from "@/products/growth/screens/connections/connections-page";
@@ -137,7 +138,7 @@ export function App() {
           <Route path="inbox" element={<InboxPage />} />
           <Route path="contacts" element={<ContactsPage />} />
           <Route path="contacts/:id" element={<ContactDetailRedirect />} />
-          <Route path="calls" element={<Navigate to="/inbox" replace />} />
+          <Route path="calls" element={<CallsPage />} />
           <Route path="bookings" element={<BookingsPage />} />
           <Route path="calendar" element={<GrowthCalendarPage />} />
 

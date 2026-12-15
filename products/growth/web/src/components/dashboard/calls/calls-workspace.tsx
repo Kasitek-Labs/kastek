@@ -4,10 +4,6 @@ import { toast } from "sonner";
 import {
   PhoneCall,
   Phone,
-  Search,
-  Plus,
-  ArrowUpRight,
-  X,
   MessageCircle,
 } from "@/components/ui/interface-icons";
 import { Button } from "@/components/ui/button";
@@ -18,7 +14,6 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   Select,
   SelectContent,
@@ -30,6 +25,8 @@ import { apiUrl } from "@/lib/server-api";
 import { getPlatformBrandIcon } from "@/lib/platform-icons";
 import { cn } from "@/lib/utils";
 import { useBrowserCall } from "./use-browser-call";
+import { CallsScreen, formatCallDuration } from "@kasitek-labs/ui/screens/calls";
+import "@kasitek-labs/ui/page.css";
 
 const WhatsAppIcon = getPlatformBrandIcon("WHATSAPP") ?? MessageCircle;
 export type CallRecord = {
@@ -93,12 +90,9 @@ export type CallSummary = {
   }>;
 };
 
-type CallFilter = "all" | "live" | "missed" | "completed";
 type LoadErrors = Partial<
   Record<"calls" | "summary" | "providers" | "connections", string>
 >;
-const live = (call: CallRecord) =>
-  ["RINGING", "CONNECTING", "ACTIVE"].includes(call.status);
 const contact = (call: CallRecord) =>
   call.conversationCustomerName ||
   (call.direction === "INBOUND" ? call.fromPhone : call.toPhone);
@@ -109,41 +103,13 @@ const providerLabel = (value: string) =>
     : value === "WHATSAPP"
       ? "WhatsApp"
       : label(value);
-const duration = (seconds: number | null) =>
-  seconds === null ? "—" : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-function time(value: string | null, full = false) {
-  if (!value || Number.isNaN(Date.parse(value))) return "—";
-  return new Date(value).toLocaleString(
-    "en-ZA",
-    full
-      ? {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          timeZoneName: "short",
-        }
-      : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" },
-  );
-}
-function Status({ status }: { status: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex rounded px-1.5 py-0.5 text-[11px] capitalize",
-        status === "COMPLETED" || status === "ACTIVE"
-          ? "bg-status-success-soft text-status-success"
-          : ["FAILED", "MISSED", "REJECTED"].includes(status)
-            ? "bg-status-danger-soft text-destructive"
-            : "bg-secondary text-muted-foreground",
-      )}
-    >
-      {label(status)}
-    </span>
-  );
-}
 
+/**
+ * Production Calls adapter (Plan 03 C4): the shared CallsScreen chrome
+ * (same component the Lab renders) backed by real provider data and the
+ * Twilio browser-call session. Registration/readiness dialogs, the
+ * active-call banner, and navigation blocking stay here as slots.
+ */
 export function CallsWorkspace({
   initialCalls: loadedCalls,
   summary,
@@ -167,12 +133,6 @@ export function CallsWorkspace({
     void revalidator.revalidate();
   });
   const blocker = useBlocker(browserCall.busy);
-  const [filter, setFilter] = useState<CallFilter>("all");
-  const [query, setQuery] = useState("");
-  const [direction, setDirection] = useState("all");
-  const [number, setNumber] = useState("all");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [smallScreen, setSmallScreen] = useState(false);
   const [dialog, setDialog] = useState<"options" | "register" | "dial" | null>(
     null,
   );
@@ -189,7 +149,6 @@ export function CallsWorkspace({
     useState<VoiceConnection | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  const rowOpener = useRef<HTMLElement | null>(null);
   const pendingRegistration = useRef(false);
   const connections = useMemo(
     () =>
@@ -217,69 +176,10 @@ export function CallsWorkspace({
           ? "Browser setup needed"
           : "Not connected";
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 1279px)");
-    const update = () => setSmallScreen(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  useEffect(() => {
     if (!connections.some((item) => item.id === dialConnection))
       setDialConnection(connections[0]?.id || "");
   }, [connections, dialConnection]);
-  useEffect(() => {
-    if (selectedId && !initialCalls.some((item) => item.id === selectedId))
-      setSelectedId(null);
-  }, [initialCalls, selectedId]);
-  const scope = useMemo(
-    () =>
-      initialCalls.filter(
-        (item) =>
-          (direction === "all" || item.direction === direction) &&
-          (number === "all" || item.connectionId === number) &&
-          [
-            contact(item),
-            item.fromPhone,
-            item.toPhone,
-            item.connectionLabel,
-            item.agentLabel,
-            item.provider,
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-      ),
-    [initialCalls, direction, number, query],
-  );
-  const tabs: { id: CallFilter; title: string; count: number }[] = [
-    { id: "all", title: "All calls", count: scope.length },
-    { id: "live", title: "Live", count: scope.filter(live).length },
-    {
-      id: "missed",
-      title: "Missed",
-      count: scope.filter((item) => item.status === "MISSED").length,
-    },
-    {
-      id: "completed",
-      title: "Completed",
-      count: scope.filter((item) => item.status === "COMPLETED").length,
-    },
-  ];
-  const calls = scope.filter(
-    (item) =>
-      filter === "all" ||
-      (filter === "live" && live(item)) ||
-      item.status === filter.toUpperCase(),
-  );
-  const selected = initialCalls.find((item) => item.id === selectedId);
-  const numbers = Array.from(
-    new Map(
-      initialCalls.map((item) => [
-        item.connectionId,
-        item.connectionLabel || item.connectionId,
-      ]),
-    ).entries(),
-  );
+
   function open(value: "options" | "register" | "dial", element?: HTMLElement) {
     if (element) opener.current = element;
     setDialog(value);
@@ -369,325 +269,115 @@ export function CallsWorkspace({
       {revalidator.state !== "idle" ? "Retrying…" : "Retry"}
     </Button>
   );
-  return (
-    <div className="min-h-full bg-background">
-      <div
-        className={cn(
-          "grid min-h-[calc(100dvh-56px)]",
-          selected && "xl:grid-cols-[minmax(0,1fr)_320px]",
-        )}
-      >
-        <main className="min-w-0 px-4 py-5 md:px-6">
-          <header className="flex items-center justify-between gap-3">
-            <h1 className="text-[26px] font-semibold tracking-tight">Calls</h1>
+
+  const sharedCalls = initialCalls.map((item) => ({
+    id: item.id,
+    customerName: contact(item),
+    phone: item.direction === "INBOUND" ? item.fromPhone : item.toPhone,
+    direction: (item.direction === "INBOUND" ? "INBOUND" : "OUTBOUND") as
+      | "INBOUND"
+      | "OUTBOUND",
+    status: item.status,
+    agent: item.agentLabel ?? "",
+    connection: item.connectionLabel || providerLabel(item.provider),
+    connectionId: item.connectionId || undefined,
+    startedAt: item.startedAt || item.createdAt,
+    durationSeconds: item.durationSeconds,
+    provider: providerLabel(item.provider),
+    fromPhone: item.fromPhone,
+    toPhone: item.toPhone,
+    answeredAt: item.answeredAt,
+    endedAt: item.endedAt,
+    errorMessage: [item.errorCode, item.errorMessage].filter(Boolean).join(" · ") || null,
+    conversationId: item.conversationId,
+  }));
+
+  const banner = (
+    <>
+      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs text-muted-foreground">
+        <Link
+          to="/inbox"
+          className="flex min-h-8 items-center gap-2 hover:text-foreground"
+        >
+          <WhatsAppIcon className="size-4 text-emerald-600" />
+          WhatsApp · Inbox calling
+        </Link>
+        <button
+          className="flex min-h-8 items-center gap-2 hover:text-foreground"
+          onClick={(event) => open("options", event.currentTarget)}
+        >
+          <Phone className="size-4 text-primary" />
+          Business phone · {readiness}
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              ready ? "bg-status-success" : "bg-muted-foreground",
+            )}
+          />
+        </button>
+      </div>
+      {browserCall.busy && (
+        <div
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-secondary/50 p-3"
+          role="status"
+        >
+          <span className="flex items-center gap-2 text-sm">
+            <PhoneCall className="size-4 text-primary" />
+            {callStateLabel} · {destination}
+            {browserCall.state === "active" && (
+              <span className="tabular-nums">
+                {formatCallDuration(browserCall.seconds)}
+              </span>
+            )}
+          </span>
+          <div className="flex gap-2">
             <Button
-              onClick={(event) =>
-                open(browserCall.busy ? "dial" : "options", event.currentTarget)
+              size="sm"
+              variant="outline"
+              onClick={() => setDialog("dial")}
+            >
+              Show call
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() =>
+                browserCall.state === "active"
+                  ? setConfirmEnd(true)
+                  : browserCall.end()
               }
             >
-              <Plus className="size-4" />
-              New call
+              {browserCall.state === "active" ? "End call" : "Cancel call"}
             </Button>
-          </header>
-          <div className="my-5 flex flex-wrap items-center gap-x-6 gap-y-3 text-xs text-muted-foreground">
-            <Link
-              to="/inbox"
-              className="flex min-h-8 items-center gap-2 hover:text-foreground"
-            >
-              <WhatsAppIcon className="size-4 text-emerald-600" />
-              WhatsApp · Inbox calling
-            </Link>
-            <button
-              className="flex min-h-8 items-center gap-2 hover:text-foreground"
-              onClick={(event) => open("options", event.currentTarget)}
-            >
-              <Phone className="size-4 text-primary" />
-              Business phone · {readiness}
-              <span
-                className={cn(
-                  "size-1.5 rounded-full",
-                  ready ? "bg-status-success" : "bg-muted-foreground",
-                )}
-              />
-            </button>
           </div>
-          {browserCall.busy && (
-            <div
-              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-secondary/50 p-3"
-              role="status"
-            >
-              <span className="flex items-center gap-2 text-sm">
-                <PhoneCall className="size-4 text-primary" />
-                {callStateLabel} · {destination}
-                {browserCall.state === "active" && (
-                  <span className="tabular-nums">
-                    {duration(browserCall.seconds)}
-                  </span>
-                )}
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setDialog("dial")}
-                >
-                  Show call
-                </Button>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() =>
-                    browserCall.state === "active"
-                      ? setConfirmEnd(true)
-                      : browserCall.end()
-                  }
-                >
-                  {browserCall.state === "active" ? "End call" : "Cancel call"}
-                </Button>
-              </div>
-            </div>
-          )}
-          {Object.entries(errors)
-            .filter(([, value]) => value)
-            .map(([key, value]) => (
-              <div
-                key={key}
-                role="alert"
-                className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm"
-              >
-                <span>
-                  {key === "calls"
-                    ? "Call history"
-                    : key === "summary"
-                      ? "Call summary"
-                      : key === "providers"
-                        ? "Calling status"
-                        : "Business numbers"}
-                  : {value}
-                </span>
-                {retry}
-              </div>
-            ))}
+        </div>
+      )}
+      {Object.entries(errors)
+        .filter(([, value]) => value)
+        .map(([key, value]) => (
           <div
-            className="flex gap-5 overflow-x-auto border-b border-border"
-            aria-label="Call status"
+            key={key}
+            role="alert"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm"
           >
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                aria-pressed={filter === tab.id}
-                onClick={() => setFilter(tab.id)}
-                className={cn(
-                  "min-h-11 shrink-0 border-b-2 px-0.5 text-sm",
-                  filter === tab.id
-                    ? "border-primary font-medium text-primary"
-                    : "border-transparent text-muted-foreground",
-                )}
-              >
-                {tab.title}
-                <span className="ml-2 rounded bg-secondary px-1.5 text-[11px] tabular-nums text-muted-foreground">
-                  {tab.count}
-                </span>
-              </button>
-            ))}
+            <span>
+              {key === "calls"
+                ? "Call history"
+                : key === "summary"
+                  ? "Call summary"
+                  : key === "providers"
+                    ? "Calling status"
+                    : "Business numbers"}
+              : {value}
+            </span>
+            {retry}
           </div>
-          <div className="flex flex-wrap gap-2 py-3">
-            <div className="relative min-w-0 basis-full sm:basis-auto sm:w-56">
-              <Search className="absolute left-2.5 top-3 size-4 text-muted-foreground" />
-              <Input
-                aria-label="Search calls"
-                placeholder="Search calls…"
-                className="pl-9"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </div>
-            <Select value={direction} onValueChange={setDirection}>
-              <SelectTrigger
-                aria-label="Call direction"
-                className="min-w-0 flex-1 sm:w-40 sm:flex-none"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All directions</SelectItem>
-                <SelectItem value="INBOUND">Inbound</SelectItem>
-                <SelectItem value="OUTBOUND">Outbound</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={number} onValueChange={setNumber}>
-              <SelectTrigger
-                aria-label="Connected number"
-                className="min-w-0 flex-1 sm:w-44 sm:flex-none"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All numbers</SelectItem>
-                {numbers.map(([id, name]) => (
-                  <SelectItem key={id} value={id}>
-                    {name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {calls.length ? (
-            <div className="overflow-x-auto rounded-md border border-border">
-              <table className="w-full min-w-[680px] text-left text-xs">
-                <thead className="h-9 bg-secondary/50 text-muted-foreground">
-                  <tr>
-                    {[
-                      "Contact",
-                      "Direction",
-                      "Number",
-                      "Status",
-                      "Duration",
-                      "Started",
-                      "Handled by",
-                    ].map((name) => (
-                      <th key={name} className="px-3 font-medium">
-                        {name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {calls.map((item) => (
-                    <tr
-                      key={item.id}
-                      className={cn(
-                        "h-14 border-t border-border hover:bg-secondary/40",
-                        selectedId === item.id && "bg-primary/8",
-                      )}
-                    >
-                      <td className="max-w-48 px-3">
-                        <button
-                          onClick={(event) => {
-                            rowOpener.current = event.currentTarget;
-                            setSelectedId(item.id);
-                          }}
-                          className="min-h-11 max-w-full truncate text-left font-medium hover:text-primary"
-                        >
-                          {contact(item)}
-                        </button>
-                      </td>
-                      <td className="px-3">
-                        <span className="flex items-center gap-1.5 capitalize">
-                          <ArrowUpRight
-                            className={cn(
-                              "size-3.5",
-                              item.direction === "INBOUND" &&
-                                "rotate-180 text-primary",
-                            )}
-                          />
-                          {label(item.direction)}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-3">
-                        <span className="flex items-center gap-1.5">
-                          {item.provider === "WHATSAPP" ? (
-                            <WhatsAppIcon className="size-3.5 text-emerald-600" />
-                          ) : (
-                            <Phone className="size-3.5 text-primary" />
-                          )}
-                          {item.direction === "INBOUND"
-                            ? item.fromPhone
-                            : item.toPhone}
-                        </span>
-                      </td>
-                      <td className="px-3">
-                        <Status status={item.status} />
-                      </td>
-                      <td className="whitespace-nowrap px-3 tabular-nums">
-                        {duration(item.durationSeconds)}
-                      </td>
-                      <td className="whitespace-nowrap px-3 text-muted-foreground">
-                        {time(item.startedAt || item.createdAt)}
-                      </td>
-                      <td className="max-w-32 truncate px-3 text-muted-foreground">
-                        {item.agentLabel || "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            !errors.calls && (
-              <div className="flex min-h-72 flex-col items-center justify-center gap-3 text-sm">
-                <PhoneCall className="size-6 text-muted-foreground" />
-                <p>
-                  {initialCalls.length ? "No matching calls" : "No calls yet"}
-                </p>
-                {initialCalls.length ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setFilter("all");
-                      setQuery("");
-                      setDirection("all");
-                      setNumber("all");
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    onClick={(event) => open("options", event.currentTarget)}
-                  >
-                    New call
-                  </Button>
-                )}
-              </div>
-            )
-          )}
-          {summary && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              {summary.summary.totalCalls} calls in the last {summary.days} days
-              · History shown: {initialCalls.length}
-            </p>
-          )}
-        </main>
-        {selected && !smallScreen && (
-          <aside className="border-l border-border p-5">
-            <div className="mb-6 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Call details</h2>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Close call details"
-                onClick={() => {
-                  setSelectedId(null);
-                  rowOpener.current?.focus();
-                }}
-              >
-                <X className="size-4" />
-              </Button>
-            </div>
-            <CallDetails call={selected} />
-          </aside>
-        )}
-      </div>
-      <Sheet
-        open={Boolean(selected && smallScreen)}
-        onOpenChange={(value) => {
-          if (!value) setSelectedId(null);
-        }}
-      >
-        <SheetContent
-          className="w-full max-w-[360px] p-5"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            rowOpener.current?.focus();
-          }}
-        >
-          <SheetTitle>Call details</SheetTitle>
-          {selected && <CallDetails call={selected} />}
-        </SheetContent>
-      </Sheet>
+        ))}
+    </>
+  );
+
+  const dialogs = (
+    <>
       <Dialog
         open={dialog !== null}
         onOpenChange={(value) => {
@@ -844,7 +534,7 @@ export function CallsWorkspace({
               <p role="status" className="text-sm text-muted-foreground">
                 {callStateLabel}
                 {browserCall.state === "active"
-                  ? ` · ${duration(browserCall.seconds)}`
+                  ? ` · ${formatCallDuration(browserCall.seconds)}`
                   : ""}
               </p>
               {(dialError || browserCall.error) && (
@@ -870,9 +560,7 @@ export function CallsWorkspace({
                         : browserCall.end()
                     }
                   >
-                    {browserCall.state === "active"
-                      ? "End call"
-                      : "Cancel call"}
+                    {browserCall.state === "active" ? "End call" : "Cancel call"}
                   </Button>
                 ) : (
                   <Button type="button" disabled={!ready} onClick={start}>
@@ -924,60 +612,31 @@ export function CallsWorkspace({
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
-}
-function CallDetails({ call }: { call: CallRecord }) {
+
   return (
-    <div className="space-y-6">
-      <div className="border-b border-border pb-5">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="min-w-0 break-words text-sm font-semibold">
-            {contact(call)}
-          </h3>
-          <Status status={call.status} />
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {call.direction === "INBOUND" ? call.fromPhone : call.toPhone}
-        </p>
-      </div>
-      <dl className="space-y-4 text-xs">
-        {[
-          ["Direction", label(call.direction)],
-          ["Provider", providerLabel(call.provider)],
-          ["Connected number", call.connectionLabel || "—"],
-          ["From", call.fromPhone],
-          ["To", call.toPhone],
-          ["Started", time(call.startedAt || call.createdAt, true)],
-          ["Answered", time(call.answeredAt, true)],
-          ["Ended", time(call.endedAt, true)],
-          ["Duration", duration(call.durationSeconds)],
-          ["Handled by", call.agentLabel || "Unassigned"],
-        ].map(([title, value]) => (
-          <div
-            className="grid grid-cols-[110px_minmax(0,1fr)] gap-3"
-            key={title}
-          >
-            <dt className="text-muted-foreground">{title}</dt>
-            <dd className="break-words capitalize">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {(call.errorCode || call.errorMessage) && (
-        <p className="break-words rounded-md bg-status-danger-soft p-3 text-xs text-destructive">
-          {[call.errorCode, call.errorMessage].filter(Boolean).join(" · ")}
-        </p>
-      )}
-      {call.conversationId && (
-        <Button asChild variant="outline" className="w-full">
-          <Link
-            to={`/inbox?conversation=${encodeURIComponent(call.conversationId)}`}
-          >
-            <MessageCircle className="size-4" />
-            Open conversation
-          </Link>
-        </Button>
-      )}
-    </div>
+    <CallsScreen
+      calls={sharedCalls}
+      onNewCallRequest={(initial) => {
+        if (initial?.phone) setDestination(initial.phone);
+        open(browserCall.busy ? "dial" : "options");
+      }}
+      onEndCall={
+        browserCall.busy
+          ? () =>
+              browserCall.state === "active"
+                ? setConfirmEnd(true)
+                : browserCall.end()
+          : undefined
+      }
+      banner={banner}
+      footerNote={
+        summary
+          ? `${summary.summary.totalCalls} calls in the last ${summary.days} days · History shown: ${initialCalls.length}`
+          : undefined
+      }
+      slots={{ extraDialogs: dialogs }}
+    />
   );
 }
