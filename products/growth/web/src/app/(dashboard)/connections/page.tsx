@@ -45,8 +45,21 @@ export async function clientLoader(route: ClientLoaderFunctionArgs) {
 export default function ConnectionsPage() {
   const { params, requestedCapabilities, sharedResponse, whatsappResponse, emailResponse } = useLoaderData<typeof clientLoader>();
   return (
-    <div className="p-4 sm:p-6">
-      <div className="mx-auto max-w-[1440px] space-y-6">
+    <ConnectionsManager
+      emailConnections={emailResponse.connections}
+      emailLoadFailed={emailResponse.loadFailed}
+      connections={sharedResponse.connections}
+      loadFailed={sharedResponse.loadFailed}
+      initialAccessRequest={params.connectionId ? {
+        connectionId: params.connectionId,
+        capabilities: requestedCapabilities,
+        provider: params.provider,
+      } : params.provider ? {
+        capabilities: requestedCapabilities,
+        provider: params.provider,
+      } : undefined}
+      beforeGroups={
+        <>
         {params.connected === "meta" && params.instagram_count === "0" ? (
           <div className="flex items-start justify-between gap-3 rounded-xl border border-status-attention/30 bg-status-attention-soft px-4 py-3 text-sm text-status-attention">
             <span>
@@ -110,32 +123,18 @@ export default function ConnectionsPage() {
             Connection access updated.
           </div>
         ) : null}
-
-
-        <WhatsappEmbeddedSignupCard
-          connections={whatsappResponse.connections}
-          hidden
-          accessRequest={params.access === "required" ? {
-            connectionId: params.connectionId,
-            capabilities: requestedCapabilities,
-          } : undefined}
-        />
-
-        <ConnectionsManager
-          emailConnections={emailResponse.connections}
-          emailLoadFailed={emailResponse.loadFailed}
-          connections={sharedResponse.connections}
-          loadFailed={sharedResponse.loadFailed}
-          initialAccessRequest={params.connectionId ? {
-            connectionId: params.connectionId,
-            capabilities: requestedCapabilities,
-            provider: params.provider,
-          } : params.provider ? {
-            capabilities: requestedCapabilities,
-            provider: params.provider,
-          } : undefined}
-        />
-
+          <WhatsappEmbeddedSignupCard
+            connections={whatsappResponse.connections}
+            hidden
+            accessRequest={params.access === "required" ? {
+              connectionId: params.connectionId,
+              capabilities: requestedCapabilities,
+            } : undefined}
+          />
+        </>
+      }
+      afterGroups={
+        <>
         <details id="connection-reporting" className="rounded-lg border border-border"><summary className="cursor-pointer p-4 text-sm font-medium">Connection reporting</summary><div className="border-t border-border p-4"><FeatureAnalyticsPanel title="Connection" description="Lifecycle and health reporting." metricKeys={CONNECTION_ANALYTICS_METRICS} /></div></details>
 
         <section id="whatsapp-setup" className="scroll-mt-6 space-y-3">
@@ -152,7 +151,8 @@ export default function ConnectionsPage() {
             </div>
           </details>
         </section>
-      </div>
-    </div>
+        </>
+      }
+    />
   );
 }

@@ -53,7 +53,7 @@ export const FEATURE_REGISTRY: Record<FeatureId, FeatureRegistration> = {
   analytics: { state: "experimental", note: "Standalone analytics page reuses shared Overview; full screen extraction pending." },
   settings: { state: "integrated" },
   developers: { state: "integrated" },
-  connections: { state: "experimental" },
+  connections: { state: "integrated" },
   templates: { state: "experimental" },
   posts: { state: "experimental" },
   campaigns: { state: "integrated" },

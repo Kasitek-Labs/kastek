@@ -11,8 +11,10 @@ import { apiUrl } from "@/lib/server-api";
 import { Link } from "react-router";
 import { FaMicrosoft } from "react-icons/fa";
 import { Search, Plus, MoreHorizontal, ArrowRight, Clock } from "@/components/ui/interface-icons";
-import { PageHeader, PageHeaderTitle, PageHeaderContent, PageHeaderActions } from "@/components/ui/page-header";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ConnectionsScreen } from "@kasitek-labs/ui/screens/connections";
+import "@kasitek-labs/ui/page.css";
+import "@kasitek-labs/ui/screens/connections.css";
 import "./connections-workspace.css";
 import { getPlatformBrandColor, getPlatformBrandIcon } from "@/lib/platform-icons";
 import {
@@ -26,7 +28,7 @@ import {
   X as CloseIcon,
 } from "lucide-react";
 import { useRevalidator } from "react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 
@@ -282,12 +284,16 @@ export function ConnectionsManager({
   initialAccessRequest,
   emailConnections = [],
   emailLoadFailed = false,
+  beforeGroups,
+  afterGroups,
 }: {
   connections: WorkspaceConnection[];
   loadFailed?: boolean;
   initialAccessRequest?: InitialAccessRequest;
   emailConnections?: MailboxConnection[];
   emailLoadFailed?: boolean;
+  beforeGroups?: ReactNode;
+  afterGroups?: ReactNode;
 }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -502,65 +508,244 @@ export function ConnectionsManager({
     }
   }
 
-  return (
-    <div className="connections-workspace space-y-7">
-      {error ? (
-        <div className="flex items-start justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          <span>{error}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="-mr-2 -mt-2 shrink-0 text-current hover:bg-destructive/10"
-            onClick={() => setError("")}
-            aria-label="Dismiss message"
-          >
-            <CloseIcon />
-          </Button>
-        </div>
-      ) : null}
+  const fullById = new Map(shownConnections.map((connection) => [connection.id, connection]));
+  const mailboxById = new Map(emailConnections.map((connection) => [connection.id, connection]));
 
-      <PageHeader>
-        <PageHeaderContent><PageHeaderTitle>Connections</PageHeaderTitle></PageHeaderContent>
-        <PageHeaderActions><label className="connections-search"><Search className="size-4 text-muted-foreground" /><Input aria-label="Search connections" placeholder="Search connections…" value={search} onChange={event => setSearch(event.target.value)} /></label><Button onClick={() => setAddOpen(true)}><Plus className="size-4" />Add connection</Button></PageHeaderActions>
-      </PageHeader>
-      <div className="connections-status-tabs" role="group" aria-label="Connection status">
-        {([{ id: "all", label: "All", count: counts.all }, { id: "connected", label: "Connected", count: counts.connected }, { id: "attention", label: "Needs attention", count: counts.attention }]).map(tab => <button key={tab.id} type="button" aria-pressed={statusFilter === tab.id} onClick={() => setStatusFilter(tab.id)}>{tab.label}<span>{tab.count}</span></button>)}
+  const sharedGroups = [
+    {
+      label: "Connected accounts",
+      items: filteredConnections.map((connection) => {
+        const detail = providerDetails[connection.provider as keyof typeof providerDetails];
+        const Icon = detail?.icon ?? Radio;
+        const access = [...new Set(connection.permissions.filter((item) => item.state === "GRANTED").map((item) => (item.group === "MESSAGING" ? "Messages" : item.group === "PUBLISHING" ? "Publishing" : readableStatus(item.group))))];
+        return {
+          id: connection.id,
+          name: connection.displayName,
+          providerLabel: detail?.label ?? connection.provider,
+          accountLabel: connection.handle ?? undefined,
+          metaLabel: access.join(", ") || "Not verified",
+          status: connection.status,
+          lastCheckedLabel: connection.lastCheckedAt ?? undefined,
+          description: connection.lastError ?? undefined,
+          icon: <Icon className={`size-7 ${detail?.iconClass ?? ""}`} />,
+        };
+      }),
+    },
+    {
+      label: "Email accounts",
+      items: filteredMailboxes.map((connection) => {
+        const provider = connection.provider === "GOOGLE" ? "google" : "microsoft";
+        return {
+          id: connection.id,
+          name: connection.displayName || connection.emailAddress,
+          providerLabel: provider === "google" ? "Gmail" : "Outlook",
+          accountLabel: connection.emailAddress,
+          metaLabel: "Email",
+          status: emailStatus(connection),
+          icon: <MailBrand provider={provider} />,
+          externalSelect: true,
+        };
+      }),
+    },
+  ].filter((group) => group.items.length > 0);
+
+  const catalogueItems = [
+    ...catalogue.map(([provider, detail]) => {
+      const Icon = detail.icon;
+      return {
+        id: provider,
+        label: detail.label,
+        description: providerPurposes[provider] ?? detail.availableLabel ?? "",
+        icon: <Icon className={`size-7 ${detail.iconClass}`} />,
+      };
+    }),
+    ...(category === "all" || category === "email"
+      ? [
+          { id: "email:google", label: "Gmail", description: "Email conversations", icon: <MailBrand provider="google" /> },
+          { id: "email:microsoft", label: "Outlook", description: "Email conversations", icon: <MailBrand provider="microsoft" /> },
+        ]
+      : []),
+  ];
+
+  function renderConnectionDetail(item: { id: string }) {
+    const selectedConnection = fullById.get(item.id);
+    if (!selectedConnection) return null;
+    const providerDetail = providerDetails[selectedConnection.provider as keyof typeof providerDetails];
+    const requestablePermissions = selectedConnection.permissions.filter((permission) => permission.requestable && providerAccessIsAvailable(selectedConnection.provider, permission.key));
+    const rows = [
+      ["Provider", providerDetail?.label ?? selectedConnection.provider],
+      ["Account ID", selectedConnection.externalAccountId ?? "—"],
+      ["Handle", selectedConnection.handle ?? "—"],
+      ["Credentials", readableStatus(selectedConnection.credentialStatus)],
+      ["Health", readableStatus(selectedConnection.healthStatus)],
+      ["Webhook", readableStatus(selectedConnection.webhookStatus)],
+      ["Last checked", selectedConnection.lastCheckedAt ?? "Not checked yet"],
+      ["Connected", selectedConnection.createdAt],
+      ["Last updated", selectedConnection.updatedAt],
+    ];
+    return (
+      <div className="space-y-6">
+        <div className="space-y-1 rounded-lg border p-3">
+                  {rows.map(([label, value]) => <div key={label} className="grid grid-cols-[8rem_1fr] gap-3 py-2 text-sm"><span className="text-muted-foreground">{label}</span><span className="break-all font-medium">{value}</span></div>)}
+                </div>
+
+                <div><h3 className="mb-2 text-sm font-semibold">Workspace use</h3><div className="flex flex-wrap gap-1.5">{selectedConnection.consumers.length ? selectedConnection.consumers.map((item) => <Badge key={item} variant="secondary">{productLabels[item] ?? item}</Badge>) : <span className="text-sm text-muted-foreground">Not assigned to a workspace feature yet.</span>}</div></div>
+
+                <div><h3 className="mb-2 text-sm font-semibold">Capabilities</h3><div className="flex flex-wrap gap-1.5">{selectedConnection.capabilities.length ? selectedConnection.capabilities.map((capability) => <Badge key={capability.key} variant="outline" className={!capability.enabled ? "opacity-50" : ""}>{capability.key.toLowerCase().replaceAll("_", " ")}{capability.entitlementKey ? ` · ${capability.entitlementKey}` : ""}</Badge>) : <span className="text-sm text-muted-foreground">No capabilities reported.</span>}</div></div>
+
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold">Access</h3>
+                      <p className="text-xs text-muted-foreground">Provider access for this connection.</p>
+                    </div>
+                    {selectedConnection.permissions.some((permission) => permission.authMode) ? (
+                      <Badge variant="outline" className="text-xs">
+                        {selectedConnection.permissions.find((permission) => permission.authMode)?.authMode === "instagram_login"
+                          ? "Instagram Login"
+                          : selectedConnection.permissions.find((permission) => permission.authMode)?.authMode === "whatsapp_embedded_signup"
+                            ? "Embedded Signup"
+                            : selectedConnection.permissions.find((permission) => permission.authMode)?.authMode?.replaceAll("_", " ") ?? "Provider access"}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2 rounded-lg border p-3">
+                    {selectedConnection.permissions.length ? selectedConnection.permissions.map((permission) => (
+                      <label key={permission.key} className={`flex items-start gap-3 rounded-md p-2 ${permission.requestable && providerAccessIsAvailable(selectedConnection.provider, permission.key) ? "cursor-pointer hover:bg-secondary/50" : ""}`}>
+                        {permission.requestable && providerAccessIsAvailable(selectedConnection.provider, permission.key) ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`Request ${permission.label}`}
+                            className="mt-0.5 size-4 accent-primary"
+                            checked={requestedPermissionKeys.includes(permission.key)}
+                            onChange={(event) => setRequestedPermissionKeys((current) => event.target.checked
+                              ? [...current, permission.key]
+                              : current.filter((key) => key !== permission.key))}
+                          />
+                        ) : permission.state === "GRANTED" ? (
+                          <Check className="mt-0.5 size-4 text-status-success" aria-label="Granted" />
+                        ) : (
+                          <LockKeyhole className="mt-0.5 size-4 text-muted-foreground" aria-label={accessStateLabels[permission.state] ?? "Unavailable"} />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                            {permission.label}
+                            <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${accessStateClass(permission.state)}`}>
+                              {accessStateLabels[permission.state] ?? permission.state.replaceAll("_", " ")}
+                            </span>
+                          </span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground">{permission.description}</span>
+                          {!providerAccessIsAvailable(selectedConnection.provider, permission.key) ? <span className="mt-0.5 block text-xs text-muted-foreground">Requires provider approval.</span> : permission.state === "UNSUPPORTED" ? <span className="mt-0.5 block text-xs text-muted-foreground">This access is not available through this connection type.</span> : null}
+                        </span>
+                      </label>
+                    )) : <span className="text-sm text-muted-foreground">Access has not been verified yet.</span>}
+                  </div>
+                  {requestablePermissions.length ? (
+                    <Button
+                      size="sm"
+                      className="mt-3"
+                      disabled={pending !== null || requestedPermissionKeys.length === 0}
+                      onClick={requestConnectionAccess}
+                    >
+                      <LockKeyhole />{selectedConnection.provider === "WHATSAPP" ? "Open setup" : "Grant access"}
+                    </Button>
+                  ) : null}
+                </div>
+
+                {selectedConnection.lastError ? <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{selectedConnection.lastError}</div> : null}
+
+                
+        {selectedConnection.status !== "REVOKED" ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={pending !== null}
+            onClick={() => void confirmStatusUpdate(selectedConnection, "REVOKED")}
+          >
+            <Bot />Mark revoked
+          </Button>
+        ) : null}
       </div>
-      <section aria-labelledby="connected-accounts-heading">
-        <h2 id="connected-accounts-heading" className="mb-4 text-base font-semibold">Connected accounts</h2>
-        {loadFailed ? <div role="alert" className="connections-feedback">Unable to load connected accounts.<Button variant="outline" size="sm" onClick={() => revalidator.revalidate()}>Retry</Button></div> : null}
-        {emailLoadFailed ? <div role="alert" className="connections-feedback">Unable to load email accounts.<Button variant="outline" size="sm" onClick={() => revalidator.revalidate()}>Retry</Button></div> : null}
-        <div className="connections-table-scroll" role="region" aria-label="Connected accounts" tabIndex={0}>
-          <table className="connections-account-table"><thead><tr><th>Account</th><th>Platform</th><th>Access</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-            {filteredConnections.map(connection => {
-              const detail = providerDetails[connection.provider as keyof typeof providerDetails];
-              const Icon = detail?.icon ?? Radio;
-              const status = statusPresentation(connection.status);
-              const access = [...new Set(connection.permissions.filter(item => item.state === "GRANTED").map(item => item.group === "MESSAGING" ? "Messages" : item.group === "PUBLISHING" ? "Publishing" : readableStatus(item.group)))];
-              return <tr key={connection.id}>
-                <td><button type="button" className="connections-account-name" onClick={() => { setRequestedPermissionKeys([]); setSelectedConnection(connection); }}><span className="connections-provider-mark"><Icon className={`size-7 ${detail?.iconClass ?? "text-muted-foreground"}`} /></span><span className="min-w-0"><span className="block truncate font-medium">{connection.displayName}</span>{connection.handle ? <span className="mt-0.5 block truncate text-xs text-muted-foreground">{connection.handle}</span> : null}</span></button></td>
-                <td><span className="inline-flex items-center gap-2"><Icon className={`size-4 ${detail?.iconClass ?? ""}`} />{detail?.label ?? connection.provider}</span></td>
-                <td className="text-muted-foreground">{access.join(", ") || "Not verified"}</td>
-                <td><span className={`connections-status ${status.className}`}><span className="size-1.5 rounded-full bg-current" />{status.label}</span></td>
-                <td><div className="flex items-center justify-end gap-2">{connection.status === "NEEDS_ATTENTION" ? <Button variant="outline" size="sm" onClick={() => setSelectedConnection(connection)}>Reconnect</Button> : null}<DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${connection.displayName}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => { setRequestedPermissionKeys([]); setSelectedConnection(connection); }}>Manage account</DropdownMenuItem><DropdownMenuItem disabled={pending !== null} onSelect={() => void confirmStatusUpdate(connection, "DISCONNECTED")} className="text-destructive">Disconnect</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div></td>
-              </tr>;
-            })}
-            {filteredMailboxes.map(connection => {
-              const provider = connection.provider === "GOOGLE" ? "google" : "microsoft";
-              const status = statusPresentation(emailStatus(connection) as WorkspaceConnection["status"]);
-              return <tr key={`email:${connection.id}`}><td><button type="button" className="connections-account-name" onClick={() => setMailbox(connection)}><span className="connections-provider-mark"><MailBrand provider={provider} /></span><span className="min-w-0"><span className="block truncate font-medium">{connection.displayName || connection.emailAddress}</span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{connection.emailAddress}</span></span></button></td><td>{provider === "google" ? "Gmail" : "Outlook"}</td><td className="text-muted-foreground">Email</td><td><span className={`connections-status ${status.className}`}><span className="size-1.5 rounded-full bg-current" />{status.label}</span></td><td className="text-right"><Button variant="ghost" size="icon" aria-label={`Manage ${connection.emailAddress}`} onClick={() => setMailbox(connection)}><MoreHorizontal className="size-4" /></Button></td></tr>;
-            })}
-          </tbody></table>
-          {!filteredConnections.length && !filteredMailboxes.length ? <div className="connections-empty">{query || statusFilter !== "all" ? "No matching accounts" : "No accounts connected"}</div> : null}
-        </div>
-      </section>
-      <section aria-labelledby="platform-catalogue-heading">
-        <h2 id="platform-catalogue-heading" className="mb-3 text-base font-semibold">Add a platform</h2>
-        <div className="connections-categories" role="group" aria-label="Platform category">{[["all", "All platforms"], ["messaging", "Messaging"], ["publishing", "Publishing"], ["email", "Email"]].map(([id, label]) => <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}</div>
-        {renderCatalogue()}
-      </section>
-      <a href="#connection-reporting" className="inline-flex min-h-9 items-center gap-2 text-xs font-medium text-primary"><Clock className="size-4" />Connection reporting<ArrowRight className="size-3.5" /></a>
+    );
+  }
+
+  return (
+    <>
+      <ConnectionsScreen
+        groups={sharedGroups}
+        catalog={catalogueItems}
+        filter={{
+          options: [
+            { value: "all", label: "All" },
+            { value: "connected", label: "Connected" },
+            { value: "attention", label: "Needs attention" },
+          ],
+          value: statusFilter,
+          onChange: setStatusFilter,
+          counts: { all: counts.all, connected: counts.connected, attention: counts.attention },
+        }}
+        stats={[
+          { label: "Connected", value: counts.connected },
+          { label: "Needs attention", value: counts.attention },
+          { label: "All accounts", value: counts.all },
+        ]}
+        showSearch
+        headerActions={
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="size-4" />Add connection
+          </Button>
+        }
+        banner={
+          <>
+            {error ? (
+              <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                <span>{error}</span>
+                <Button type="button" variant="ghost" size="icon-sm" className="-mr-2 -mt-2 shrink-0 text-current hover:bg-destructive/10" onClick={() => setError("")} aria-label="Dismiss message">
+                  <CloseIcon />
+                </Button>
+              </div>
+            ) : null}
+            {loadFailed ? <div role="alert" className="connections-feedback mb-4">Unable to load connected accounts.<Button variant="outline" size="sm" onClick={() => revalidator.revalidate()}>Retry</Button></div> : null}
+            {emailLoadFailed ? <div role="alert" className="connections-feedback mb-4">Unable to load email accounts.<Button variant="outline" size="sm" onClick={() => revalidator.revalidate()}>Retry</Button></div> : null}
+          </>
+        }
+        beforeGroups={
+          <>
+            {beforeGroups}
+            <div className="connections-categories mb-4" role="group" aria-label="Platform category">{([["all", "All platforms"], ["messaging", "Messaging"], ["publishing", "Publishing"], ["email", "Email"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}</div>
+          </>
+        }
+        afterGroups={afterGroups}
+        onCatalogConnect={(item) => {
+          if (item.id === "email:google") void connectEmail("google");
+          else if (item.id === "email:microsoft") void connectEmail("microsoft");
+          else connectProvider(item.id);
+        }}
+        onConnect={(item) => {
+          const connection = fullById.get(item.id);
+          if (!connection) return;
+          if (connection.provider === "WHATSAPP") {
+            beginWhatsappEmbeddedSignup();
+            return;
+          }
+          const path = providerDetails[connection.provider as keyof typeof providerDetails]?.connectPath;
+          if (path && path !== "#whatsapp-setup" && connection.status !== "CONNECTED") {
+            startOAuthConnection(path);
+            return;
+          }
+          setRequestedPermissionKeys([]);
+          connectProvider(connection.provider);
+        }}
+        onDisconnect={(item) => {
+          const connection = fullById.get(item.id);
+          if (connection) void confirmStatusUpdate(connection, "DISCONNECTED");
+        }}
+        onSelectItem={(item) => {
+          const mailboxConnection = mailboxById.get(item.id);
+          if (mailboxConnection) setMailbox(mailboxConnection);
+        }}
+        detailExtra={(item) => renderConnectionDetail(item)}
+      />
       <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent className="connections-add-dialog"><DialogHeader><DialogTitle>Add connection</DialogTitle><DialogDescription className="sr-only">Choose an account provider</DialogDescription></DialogHeader>{renderCatalogue()}</DialogContent></Dialog>
       <Dialog open={Boolean(mailbox)} onOpenChange={open => !open && setMailbox(null)}><DialogContent><DialogHeader><DialogTitle>{mailbox?.emailAddress}</DialogTitle><DialogDescription>Email account</DialogDescription></DialogHeader>{mailbox ? <><dl className="space-y-3 text-sm">{[["Health", mailbox.healthStatus], ["Sync", mailbox.syncStatus], ["Inbox", mailbox.inboxStatus], ["Inbound", mailbox.inboundStatus], ["Outbound", mailbox.outboundStatus]].map(([label,value]) => <div key={label} className="flex justify-between gap-4"><dt className="text-muted-foreground">{label}</dt><dd>{readableStatus(value)}</dd></div>)}</dl><DialogFooter><Button variant="outline" asChild><Link to="/inbox?channel=email">View inbox</Link></Button><Button disabled={pending !== null} onClick={() => void connectEmail(mailbox.provider === "GOOGLE" ? "google" : "microsoft")}>Reconnect</Button></DialogFooter></> : null}</DialogContent></Dialog>
 
@@ -745,150 +930,6 @@ export function ConnectionsManager({
           </div>
         </SheetContent>
       </Sheet>
-
-      <Sheet open={selectedConnection !== null} onOpenChange={(open: boolean) => { if (!open) setSelectedConnection(null); }}>
-        <SheetContent side="right" className="w-full max-w-xl overflow-y-auto border-l border-border p-5 sm:w-[32rem]">
-          {selectedConnection ? (() => {
-            const providerDetail = providerDetails[selectedConnection.provider as keyof typeof providerDetails];
-            const Icon = providerDetail?.icon ?? Radio;
-            const status = statusPresentation(selectedConnection.status);
-            const isLinkedInPage = selectedConnection.provider === "LINKEDIN"
-              && selectedConnection.metadata?.accountType === "organization";
-            const reconnectPath = providerDetail?.connectPath;
-            const requestablePermissions = selectedConnection.permissions.filter((permission) => permission.requestable && providerAccessIsAvailable(selectedConnection.provider, permission.key));
-            const rows = [
-              ["Provider", providerDetail?.label ?? selectedConnection.provider],
-              ["Account ID", selectedConnection.externalAccountId ?? "—"],
-              ["Handle", selectedConnection.handle ?? "—"],
-              ["Credentials", readableStatus(selectedConnection.credentialStatus)],
-              ["Health", readableStatus(selectedConnection.healthStatus)],
-              ["Webhook", readableStatus(selectedConnection.webhookStatus)],
-              ["Last checked", selectedConnection.lastCheckedAt ?? "Not checked yet"],
-              ["Connected", selectedConnection.createdAt],
-              ["Last updated", selectedConnection.updatedAt],
-            ];
-
-            return (
-              <div className="space-y-6">
-                <div className="flex items-center gap-3 pr-8">
-                    <div className="rounded-md border bg-secondary p-2"><Icon className={`h-5 w-5 ${providerDetail?.iconClass ?? "text-muted-foreground"}`} /></div>
-                    <div><p className="font-semibold">{selectedConnection.displayName}</p><p className="text-sm text-muted-foreground">{isLinkedInPage ? "LinkedIn Company Page" : "Connection details"}</p></div>
-                </div>
-
-                <Badge variant="outline" className={status.className}>{status.label}</Badge>
-
-                <div className="space-y-1 rounded-lg border p-3">
-                  {rows.map(([label, value]) => <div key={label} className="grid grid-cols-[8rem_1fr] gap-3 py-2 text-sm"><span className="text-muted-foreground">{label}</span><span className="break-all font-medium">{value}</span></div>)}
-                </div>
-
-                <div><h3 className="mb-2 text-sm font-semibold">Workspace use</h3><div className="flex flex-wrap gap-1.5">{selectedConnection.consumers.length ? selectedConnection.consumers.map((item) => <Badge key={item} variant="secondary">{productLabels[item] ?? item}</Badge>) : <span className="text-sm text-muted-foreground">Not assigned to a workspace feature yet.</span>}</div></div>
-
-                <div><h3 className="mb-2 text-sm font-semibold">Capabilities</h3><div className="flex flex-wrap gap-1.5">{selectedConnection.capabilities.length ? selectedConnection.capabilities.map((capability) => <Badge key={capability.key} variant="outline" className={!capability.enabled ? "opacity-50" : ""}>{capability.key.toLowerCase().replaceAll("_", " ")}{capability.entitlementKey ? ` · ${capability.entitlementKey}` : ""}</Badge>) : <span className="text-sm text-muted-foreground">No capabilities reported.</span>}</div></div>
-
-                <div>
-                  <div className="mb-2 flex items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-semibold">Access</h3>
-                      <p className="text-xs text-muted-foreground">Provider access for this connection.</p>
-                    </div>
-                    {selectedConnection.permissions.some((permission) => permission.authMode) ? (
-                      <Badge variant="outline" className="text-xs">
-                        {selectedConnection.permissions.find((permission) => permission.authMode)?.authMode === "instagram_login"
-                          ? "Instagram Login"
-                          : selectedConnection.permissions.find((permission) => permission.authMode)?.authMode === "whatsapp_embedded_signup"
-                            ? "Embedded Signup"
-                            : selectedConnection.permissions.find((permission) => permission.authMode)?.authMode?.replaceAll("_", " ") ?? "Provider access"}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <div className="space-y-2 rounded-lg border p-3">
-                    {selectedConnection.permissions.length ? selectedConnection.permissions.map((permission) => (
-                      <label key={permission.key} className={`flex items-start gap-3 rounded-md p-2 ${permission.requestable && providerAccessIsAvailable(selectedConnection.provider, permission.key) ? "cursor-pointer hover:bg-secondary/50" : ""}`}>
-                        {permission.requestable && providerAccessIsAvailable(selectedConnection.provider, permission.key) ? (
-                          <input
-                            type="checkbox"
-                            aria-label={`Request ${permission.label}`}
-                            className="mt-0.5 size-4 accent-primary"
-                            checked={requestedPermissionKeys.includes(permission.key)}
-                            onChange={(event) => setRequestedPermissionKeys((current) => event.target.checked
-                              ? [...current, permission.key]
-                              : current.filter((key) => key !== permission.key))}
-                          />
-                        ) : permission.state === "GRANTED" ? (
-                          <Check className="mt-0.5 size-4 text-status-success" aria-label="Granted" />
-                        ) : (
-                          <LockKeyhole className="mt-0.5 size-4 text-muted-foreground" aria-label={accessStateLabels[permission.state] ?? "Unavailable"} />
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                            {permission.label}
-                            <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${accessStateClass(permission.state)}`}>
-                              {accessStateLabels[permission.state] ?? permission.state.replaceAll("_", " ")}
-                            </span>
-                          </span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">{permission.description}</span>
-                          {!providerAccessIsAvailable(selectedConnection.provider, permission.key) ? <span className="mt-0.5 block text-xs text-muted-foreground">Requires provider approval.</span> : permission.state === "UNSUPPORTED" ? <span className="mt-0.5 block text-xs text-muted-foreground">This access is not available through this connection type.</span> : null}
-                        </span>
-                      </label>
-                    )) : <span className="text-sm text-muted-foreground">Access has not been verified yet.</span>}
-                  </div>
-                  {requestablePermissions.length ? (
-                    <Button
-                      size="sm"
-                      className="mt-3"
-                      disabled={pending !== null || requestedPermissionKeys.length === 0}
-                      onClick={requestConnectionAccess}
-                    >
-                      <LockKeyhole />{selectedConnection.provider === "WHATSAPP" ? "Open setup" : "Grant access"}
-                    </Button>
-                  ) : null}
-                </div>
-
-                {selectedConnection.lastError ? <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{selectedConnection.lastError}</div> : null}
-
-                <div className="flex flex-wrap gap-2 border-t pt-4">
-                  {selectedConnection.provider === "WHATSAPP" ? (
-                    <Button
-                      size="sm"
-                      disabled={pending !== null}
-                      onClick={() => {
-                        setSelectedConnection(null);
-                        beginWhatsappEmbeddedSignup();
-                      }}
-                    >
-                      <RefreshCw />Reconnect with Meta
-                    </Button>
-                  ) : selectedConnection.status !== "CONNECTED" && reconnectPath ? (
-                    <Button size="sm" onClick={() => startOAuthConnection(reconnectPath)}>
-                      <RefreshCw />Reconnect
-                    </Button>
-                  ) : null}
-                  {selectedConnection.status === "CONNECTED" ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={pending !== null}
-                      onClick={() => void confirmStatusUpdate(selectedConnection, "DISCONNECTED")}
-                    >
-                      <Unplug />Remove
-                    </Button>
-                  ) : null}
-                  {selectedConnection.status !== "REVOKED" ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={pending !== null}
-                      onClick={() => void confirmStatusUpdate(selectedConnection, "REVOKED")}
-                    >
-                      <Bot />Mark revoked
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })() : null}
-        </SheetContent>
-      </Sheet>
-    </div>
+    </>
   );
 }

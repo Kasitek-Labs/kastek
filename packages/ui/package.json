@@ -264,7 +264,12 @@
     "./screens/developers": {
       "types": "./dist/screens/developers.d.ts",
       "default": "./dist/screens/developers.js"
-    }
+    },
+    "./screens/connections": {
+      "types": "./dist/screens/connections.d.ts",
+      "default": "./dist/screens/connections.js"
+    },
+    "./screens/connections.css": "./src/screens/connections.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
