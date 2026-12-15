@@ -1,0 +1,175 @@
+/* Shared overview screen styles extracted from the Lab stylesheet (Plan 02 whole-frontend extraction). */
+:root {
+  --lab-sidebar-width: 250px;
+  --lab-topbar-height: 56px;
+  --lab-section-gap: 12px;
+  --lab-section-radius: 16px;
+  --lab-shell-gap: 12px;
+  --lab-page-inset: 16px;
+  --lab-section-y: 16px;
+  --lab-section-x: 18px;
+  --lab-glass-strength: 50;
+  --lab-page-transparency: 56;
+  --lab-bg-blur: 0;
+  --lab-bg-overlay: 0;
+  --lab-bg-opacity: 100;
+  --lab-glass-rgb: 255 255 255;
+  --lab-glass-blur: calc(var(--lab-glass-strength) * 0.5px);
+  --lab-glass-saturate: calc(1 + var(--lab-glass-strength) * 0.002);
+  --lab-glass-alpha: calc(1 - var(--lab-glass-strength) * 0.0038);
+  --lab-page-rgb: 244 246 249;
+  --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
+  --lab-section-bg: rgb(255 255 255 / calc(1 - var(--lab-glass-strength) * 0.005));
+  --lab-section-border: rgb(255 255 255 / 0.78);
+  --lab-section-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.85), 0 1px 2px rgb(16 24 40 / 0.055),
+    0 6px 18px -10px rgb(16 24 40 / 0.16);
+  --lab-chrome-bg: rgb(var(--lab-glass-rgb) / var(--lab-glass-alpha));
+  --lab-control-bg: rgb(var(--lab-glass-rgb) / var(--lab-glass-alpha));
+  --lab-border-soft: rgba(255, 255, 255, 0.55);
+  --lab-edge-line: rgba(17, 19, 23, 0.13);
+  --lab-line: rgba(17, 19, 23, 0.09);
+  --lab-hover: rgba(17, 19, 23, 0.045);
+  --lab-active: color-mix(in srgb, var(--brand) 14%, transparent);
+  --lab-shadow-page: 0 16px 48px -18px rgba(16, 24, 40, 0.35);
+}
+
+:root[data-theme="dark"],
+.dark {
+  --lab-glass-rgb: 30 34 40;
+  --lab-page-rgb: 30 34 40;
+  --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
+  --lab-section-bg: rgb(39 43 49 / calc(1 - var(--lab-glass-strength) * 0.003));
+  --lab-section-border: rgb(255 255 255 / 0.13);
+  --lab-section-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.065), 0 1px 2px rgb(0 0 0 / 0.12),
+    0 8px 18px -12px rgb(0 0 0 / 0.38);
+  --lab-control-bg: rgb(255 255 255 / 0.08);
+  --lab-border-soft: rgba(255, 255, 255, 0.14);
+  --lab-edge-line: rgba(255, 255, 255, 0.16);
+  --lab-line: rgba(255, 255, 255, 0.11);
+  --lab-hover: rgba(255, 255, 255, 0.07);
+  --lab-active: color-mix(in srgb, var(--brand) 18%, transparent);
+  --lab-shadow-page: 0 18px 60px -20px rgba(0, 0, 0, 0.6);
+}
+
+.lab-section-grid,
+.lab-kpi-grid,
+.lab-overview-cards,
+.lab-stats-grid,
+.lab-card-grid,
+.lab-media-grid,
+.lab-panel-grid {display: grid;
+  gap: var(--lab-section-gap);
+  min-width: 0;}
+
+.lab-section,
+.lab-page-head,
+.lab-glass-card,
+.lab-card,
+.lab-media-card,
+.lab-panel,
+.lab-stat-card,
+.lab-table-surface,
+.lab-content-nav,
+.lab-stat-strip,
+.lab-page-surface > :is(.lab-tabs, .lab-toolbar, .lab-empty-state),
+.lab-page-body > :is(.lab-tabs, .lab-toolbar, .lab-empty-state) {min-width: 0;
+  border: 1px solid var(--lab-section-border);
+  border-radius: var(--lab-section-radius);
+  background: var(--lab-section-bg);
+  box-shadow: var(--lab-section-shadow);}
+
+.lab-glass-card,
+.lab-card,
+.lab-stat-card,
+.lab-page-header {padding: var(--lab-section-y) var(--lab-section-x);}
+
+.lab-data-table-wrap {overflow-x: auto;}
+
+.lab-data-table {width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  color: var(--ink-1);
+  font-size: 13px;
+  line-height: 20px;}
+
+.lab-data-table th {height: 44px;
+  border-block: 1px solid var(--lab-line);
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+  padding: 10px 18px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;}
+
+.lab-data-table td {border-bottom: 1px solid var(--lab-line);
+  padding: 14px 18px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;}
+
+.lab-data-table tbody tr {transition: background-color 120ms ease;}
+
+.lab-data-table tbody tr.is-clickable {cursor: pointer;}
+
+.lab-data-table tbody tr:hover {background: color-mix(in srgb, var(--surface-2) 45%, transparent);}
+
+.lab-data-table .lab-cell-title {color: var(--ink-1);
+  font-weight: 500;}
+
+.lab-data-table .lab-cell-num {font-variant-numeric: tabular-nums;}
+
+.lab-data-table .lab-cell-actions {text-align: right;}
+
+.lab-chart-svg {width: 100%;
+  height: auto;}
+
+@media (max-width: 767px) {
+  .lab-data-table {min-width: 680px;}
+}
+
+.lab-glass-card h3 {font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-1);}
+
+.lab-glass-card .kpi-value {display: block;
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-1);}
+
+.lab-glass-card .kpi-delta {font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-2);}
+
+.lab-kpi-grid {grid-template-columns: repeat(4, minmax(0, 1fr));}
+
+.lab-overview-row-main {grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);}
+
+.lab-overview-row-three {grid-template-columns: repeat(3, minmax(0, 1fr));}
+
+.lab-glass-card .mini-chart {margin-top: 12px;
+  height: 46px;
+  width: 100%;
+  display: block;}
+
+@media (max-width: 1100px) {
+  .lab-kpi-grid {grid-template-columns: repeat(2, minmax(0, 1fr));}
+  .lab-overview-row-main,
+  .lab-overview-row-three {grid-template-columns: minmax(0, 1fr);}
+}
+
+@media (max-width: 640px) {
+  .lab-kpi-grid {grid-template-columns: minmax(0, 1fr);}
+}
+
+.lab-glass-chip {background: rgb(255 255 255 / 0.7);}
+
+.lab-glass-btn {border: 1px solid rgb(255 255 255 / 0.7);
+  background: rgb(255 255 255 / 0.5);}
+
+.lab-glass-btn:hover {background: rgb(255 255 255 / 0.85);}
+
+.lab-work-card .lab-glass-btn {color: var(--brand);}

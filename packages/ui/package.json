@@ -210,7 +210,12 @@
       "types": "./dist/page.d.ts",
       "default": "./dist/page.js"
     },
-    "./page.css": "./src/page.css"
+    "./page.css": "./src/page.css",
+    "./screens/overview": {
+      "types": "./dist/screens/overview.d.ts",
+      "default": "./dist/screens/overview.js"
+    },
+    "./screens/overview.css": "./src/screens/overview.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
