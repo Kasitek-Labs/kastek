@@ -1,21 +1,19 @@
 import {
   AnalyticsIcon,
-  CalendarDays,
+  CalendarDaysIcon,
   CampaignsIcon,
   ClientsIcon,
   ConnectionsIcon,
   ContactsIcon,
+  ContentIcon,
   DevelopersIcon,
   InboxIcon,
   MyWorkIcon,
   OverviewIcon,
-  TeamIcon,
-  ContentIcon,
-  PostsIcon,
   TasksIcon,
-  WorkIcon,
+  TeamIcon,
   TemplatesIcon,
-} from "@/shared/icons";
+} from "@kasitek-labs/ui/shell/icons";
 import type { ProductId } from "@/shared/data/types";
 
 import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
@@ -48,7 +46,7 @@ export const growthProduct: ProductConfig = {
     },
     {
       label: "Schedule",
-      items: [{ name: "Calendar", href: "/growth/calendar", icon: CalendarDays }],
+      items: [{ name: "Calendar", href: "/growth/calendar", icon: CalendarDaysIcon }],
     },
     {
       label: "Marketing",

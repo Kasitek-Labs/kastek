@@ -1,21 +1,19 @@
 import {
   AnalyticsIcon,
-  CalendarDays,
+  CalendarDaysIcon,
   CampaignsIcon,
   ClientsIcon,
   ConnectionsIcon,
   ContactsIcon,
+  ContentIcon,
   DevelopersIcon,
   InboxIcon,
   MyWorkIcon,
   OverviewIcon,
-  TeamIcon,
-  ContentIcon,
-  PostsIcon,
   TasksIcon,
-  WorkIcon,
+  TeamIcon,
   TemplatesIcon,
-} from "@/shared/icons";
+} from "@kasitek-labs/ui/shell/icons";
 import type { ProductId } from "@/shared/data/types";
 
 import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
@@ -30,7 +28,7 @@ const growthIconResolver = (iconKey: string) => {
     case "tasks": return TasksIcon;
     case "inbox": return InboxIcon;
     case "contacts": return ContactsIcon;
-    case "calendar": return CalendarDays;
+    case "calendar": return CalendarDaysIcon;
     case "campaigns": return CampaignsIcon;
     case "content": return ContentIcon;
     case "templates": return TemplatesIcon;

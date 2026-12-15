@@ -31,6 +31,7 @@ import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher
 import { AppShell } from "@kasitek-labs/ui/shell/app-shell";
 import type { ShellCommand } from "@kasitek-labs/ui/shell/command-palette";
 import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
+import { ClientsIcon, ContentIcon, OverviewIcon, TeamIcon } from "@kasitek-labs/ui/shell/icons";
 import {
   buildNavGroups,
   AGENCY_NAV_REGISTRY,
@@ -86,9 +87,9 @@ const workspaceItems = [
 
 function agencyNavIcon(iconKey: string) {
   switch (iconKey) {
-    case "content": return CalendarDays;
-    case "clients": return Building2;
-    case "members": return Users;
+    case "content": return ContentIcon;
+    case "clients": return ClientsIcon;
+    case "members": return TeamIcon;
     case "brief": return FileText;
     case "campaigns": return Megaphone;
     case "work": return ListChecks;
@@ -99,7 +100,7 @@ function agencyNavIcon(iconKey: string) {
     case "billing": return CreditCard;
     case "settings": return Settings;
     case "account": return UserRound;
-    default: return LayoutDashboard;
+    default: return OverviewIcon;
   }
 }
 

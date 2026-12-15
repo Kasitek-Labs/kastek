@@ -3,6 +3,18 @@ import {
   Building2,
   ArrowLeft,
   Bell,
+  Building02Icon,
+  Link01Icon,
+  CodeSquareIcon,
+  Analytics01Icon,
+  File01Icon,
+  NewspaperIcon,
+  Megaphone02Icon,
+  UserMultiple02Icon,
+  MailOpen01Icon,
+  Task01Icon,
+  CheckListIcon,
+  DashboardCircleIcon,
   CalendarDays,
   Clock3,
   Check,
@@ -91,6 +103,19 @@ export const RotateCcwIcon = roundedIcon(RotateCcw);
 export const LabIcon = roundedIcon(FlaskConicalIcon);
 export const CatalogIcon = roundedIcon(GridViewIcon);
 export const SettingsNavIcon = roundedIcon(Settings01Icon);
+export const ClientsIcon = roundedIcon(Building02Icon);
+export const ConnectionsIcon = roundedIcon(Link01Icon);
+export const DevelopersIcon = roundedIcon(CodeSquareIcon);
+export const AnalyticsIcon = roundedIcon(Analytics01Icon);
+export const TemplatesIcon = roundedIcon(File01Icon);
+export const ContentIcon = roundedIcon(NewspaperIcon);
+export const CampaignsIcon = roundedIcon(Megaphone02Icon);
+export const ContactsIcon = roundedIcon(UserMultiple02Icon);
+export const TeamIcon = roundedIcon(UserMultiple02Icon);
+export const InboxIcon = roundedIcon(MailOpen01Icon);
+export const TasksIcon = roundedIcon(Task01Icon);
+export const MyWorkIcon = roundedIcon(CheckListIcon);
+export const OverviewIcon = roundedIcon(DashboardCircleIcon);
 export const SearchXIcon = roundedIcon(SearchX);
 export const MailIcon = roundedIcon(Mail);
 export const PhoneIcon = roundedIcon(Phone);

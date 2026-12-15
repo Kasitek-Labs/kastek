@@ -57,6 +57,20 @@ import { toast } from "sonner";
 import { Topbar } from "@kasitek-labs/ui/shell/topbar";
 import { AppShell } from "@kasitek-labs/ui/shell/app-shell";
 import { buildNavGroups, GROWTH_NAV_REGISTRY } from "@kasitek-labs/ui/nav-registry";
+import {
+  AnalyticsIcon,
+  CalendarDaysIcon,
+  CampaignsIcon,
+  ConnectionsIcon,
+  ContactsIcon,
+  ContentIcon,
+  DevelopersIcon,
+  InboxIcon,
+  MyWorkIcon,
+  OverviewIcon,
+  TasksIcon,
+  TemplatesIcon,
+} from "@kasitek-labs/ui/shell/icons";
 import type { ShellCommand } from "@kasitek-labs/ui/shell/command-palette";
 import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
 import "@kasitek-labs/ui/shell.css";
@@ -109,18 +123,20 @@ function tourTarget(href: string) {
 
 function growthNavIcon(iconKey: string) {
   switch (iconKey) {
-    case "inbox": return Inbox;
+    case "inbox": return InboxIcon;
     case "calls": return PhoneCall;
-    case "contacts": return Users;
+    case "contacts": return ContactsIcon;
     case "bookings": return CalendarCheck;
-    case "calendar": return CalendarDays;
-    case "campaigns": return Send;
-    case "content": return Sparkles;
-    case "templates": return FileText;
-    case "analytics": return Grid2x2;
-    case "developers": return Code2;
-    case "connections": return Cable;
-    default: return LayoutGrid;
+    case "calendar": return CalendarDaysIcon;
+    case "campaigns": return CampaignsIcon;
+    case "content": return ContentIcon;
+    case "templates": return TemplatesIcon;
+    case "analytics": return AnalyticsIcon;
+    case "developers": return DevelopersIcon;
+    case "connections": return ConnectionsIcon;
+    case "work": return MyWorkIcon;
+    case "tasks": return TasksIcon;
+    default: return OverviewIcon;
   }
 }
 
