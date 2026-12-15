@@ -1,7 +1,7 @@
-import { CalendarView } from "@/components/social/calendar-view";
+import { CalendarPageClient } from "@/components/dashboard/calendar-page-client";
 
 export function meta() { return [{ title: "Calendar | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 export default function CalendarPage() {
-  return <CalendarView />;
+  return <CalendarPageClient />;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { RefreshCw } from "lucide-react";
 import { apiUrl } from "@/lib/server-api";
 import { Button } from "@/components/ui/button";
@@ -139,6 +140,16 @@ export function BookingsPageClient() {
   }));
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const bookingId = searchParams.get("booking");
+    if (!bookingId) return;
+    setSelectedId(bookingId);
+    const next = new URLSearchParams(searchParams);
+    next.delete("booking");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   return (
     <div className="px-4 py-6 lg:px-6">
