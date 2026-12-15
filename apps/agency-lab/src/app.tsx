@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 
 import { WorkStoreProvider } from "@/shared/store/work-store";
 
@@ -21,6 +21,16 @@ import { agencyProduct } from "@/shared/products";
 import { LabPanel } from "@/shared/lab-panel";
 import { PlaceholderPage } from "@/shared/screens/placeholder-page";
 
+const IS_DEMO = import.meta.env.VITE_KASITEK_DEMO === "true";
+
+// Legacy combined-Lab bookmarks carried /growth or /agency prefixes.
+// Strip the prefix and preserve path + query (campaign IDs, client context).
+function LegacyPrefixRedirect({ prefix }: { prefix: string }) {
+  const { pathname, search } = useLocation();
+  const to = pathname.slice(prefix.length) || "/";
+  return <Navigate to={`${to}${search}`} replace />;
+}
+
 export function App() {
   return (
     <WorkStoreProvider>
@@ -29,9 +39,9 @@ export function App() {
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="overview" element={<AgencyOverviewPage />} />
           <Route path="clients" element={<AgencyClientsPage />} />
-          <Route path="members" element={<PlaceholderPage product={agencyProduct} />} />
-          <Route path="catalog" element={<CatalogPage product={agencyProduct} />} />
-          <Route path="settings" element={<PlaceholderPage product={agencyProduct} />} />
+          <Route path="members" element={IS_DEMO ? <Navigate to="/overview" replace /> : <PlaceholderPage product={agencyProduct} />} />
+          <Route path="catalog" element={IS_DEMO ? <Navigate to="/overview" replace /> : <CatalogPage product={agencyProduct} />} />
+          <Route path="settings" element={IS_DEMO ? <Navigate to="/overview" replace /> : <PlaceholderPage product={agencyProduct} />} />
           <Route path="*" element={<PlaceholderPage product={agencyProduct} />} />
         </Route>
 
@@ -48,6 +58,7 @@ export function App() {
           <Route path="*" element={<ClientWorkspacePage />} />
         </Route>
 
+        <Route path="/agency/*" element={<LegacyPrefixRedirect prefix="/agency" />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Routes>
       <LabPanel floating={false} />

@@ -2,6 +2,7 @@ import * as React from "react";
 import {useLocation} from "react-router";
 import {toast} from "sonner";
 import {useDemoStore} from "../store/demo-store";
+import {demoScopeKey} from "../demo";
 import {campaignPlaybooks} from "./marketing-fixtures";
 import {defaultDestinations,parseLab,seedLab,syncConnectionsToState,type LabState} from "./lab-state";
 import {processDue} from "./delivery-engine";
@@ -214,7 +215,7 @@ export function MarketingStoreProvider({children}:{children:React.ReactNode}){
  const {activeOrg}=useDemoStore();
  const {pathname}=useLocation();
  const client=pathname.match(/^\/agency\/clients\/([^/]+)/)?.[1];
- const scopeKey="kasitek-lab:marketing:"+(client?"agency:"+client:"growth:"+activeOrg.id);
+ const scopeKey=demoScopeKey("kasitek-lab:marketing:"+(client?"agency:"+client:"growth:"+activeOrg.id));
  return <Scope key={scopeKey} scopeKey={scopeKey}>{children}</Scope>
 }
 export function useMarketingStore(){

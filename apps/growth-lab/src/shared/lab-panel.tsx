@@ -28,6 +28,8 @@ import { SectionAppearance } from "@/shared/components/section-appearance";
 import { AccentPicker } from "@/shared/components/accent-picker";
 import { growthProduct, labProducts } from "@/shared/products";
 import { useDemoStore } from "@/shared/store/demo-store";
+import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import { DEMO_SCENARIO_VERSION, IS_DEMO, resetDemoStorage } from "@/shared/demo";
 import { useTheme } from "@/shared/theme";
 
 const HIDDEN_KEY = "kasitek-lab-hide-controls";
@@ -40,6 +42,7 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
       (product) => pathname === product.basePath || pathname.startsWith(`${product.basePath}/`),
     ) ?? growthProduct;
   const { reset } = useDemoStore();
+  const { confirm } = useConfirmationDialog();
   const {
     failNextSync,
     simulateExternalMove,
@@ -100,6 +103,26 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
     } catch {
       // Ignore storage failures.
     }
+  }
+
+  if (IS_DEMO) {
+    return (
+      <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 shadow-lg">
+        <span className="text-xs font-semibold">Demo</span>
+        <span className="text-[10px] text-muted-foreground">Scenario {DEMO_SCENARIO_VERSION}</span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            resetDemoStorage();
+            window.location.reload();
+          }}
+        >
+          <RotateCcw className="size-3.5" />
+          Reset demo
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -228,7 +251,8 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
                 variant="ghost"
                 size="sm"
                 className="col-span-2 justify-start"
-                onClick={() => {
+                onClick={async () => {
+                  if (!(await confirm({ title: "Reset calendar demo?", description: "This restores the seeded calendar.", confirmLabel: "Reset" }))) return;
                   resetCalendar();
                   toast.success("Calendar demo reset.");
                 }}
@@ -246,7 +270,8 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
+                onClick={async () => {
+                  if (!(await confirm({ title: "Reset demo data?", description: "This restores the seeded campaigns and conversations.", confirmLabel: "Reset" }))) return;
                   reset();
                   toast.success("Demo data reset.");
                 }}

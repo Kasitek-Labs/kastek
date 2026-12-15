@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useParams } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 
 import { WorkStoreProvider } from "@/shared/store/work-store";
 
@@ -37,6 +37,16 @@ const GROWTH_MARKETING_CONTEXT: MarketingWorkspaceContext = {
   overviewHref: "/overview",
 };
 
+const IS_DEMO = import.meta.env.VITE_KASITEK_DEMO === "true";
+
+// Legacy combined-Lab bookmarks carried /growth or /agency prefixes.
+// Strip the prefix and preserve path + query (campaign IDs, client context).
+function LegacyPrefixRedirect({ prefix }: { prefix: string }) {
+  const { pathname, search } = useLocation();
+  const to = pathname.slice(prefix.length) || "/";
+  return <Navigate to={`${to}${search}`} replace />;
+}
+
 function ContactDetailRedirect() {
   const { id } = useParams();
   return (
@@ -56,8 +66,8 @@ export function App() {
         <Route path="/" element={<GrowthShell />}>
           <Route index element={<Navigate to="/campaigns" replace />} />
           <Route path="workspace" element={<OverviewPage />} />
-          <Route path="work" element={<MyWorkPage />} />
-          <Route path="tasks" element={<TasksPage />} />
+          <Route path="work" element={IS_DEMO ? <Navigate to="/campaigns" replace /> : <MyWorkPage />} />
+          <Route path="tasks" element={IS_DEMO ? <Navigate to="/campaigns" replace /> : <TasksPage />} />
           <Route path="workspace/settings" element={<SettingsPage />} />
           <Route path="workspace/team" element={<TeamPage />} />
           <Route
@@ -136,9 +146,10 @@ export function App() {
           <Route path="developers/mcp" element={<DevelopersPage />} />
           <Route path="developers/resources" element={<DevelopersPage />} />
           <Route path="connections" element={<ConnectionsPage />} />
-          <Route path="catalog" element={<CatalogPage product={growthProduct} />} />
+          <Route path="catalog" element={IS_DEMO ? <Navigate to="/campaigns" replace /> : <CatalogPage product={growthProduct} />} />
           <Route path="*" element={<PlaceholderPage product={growthProduct} />} />
         </Route>
+        <Route path="/growth/*" element={<LegacyPrefixRedirect prefix="/growth" />} />
         <Route path="*" element={<Navigate to="/campaigns" replace />} />
       </Routes>
       <LabPanel floating={false} />
