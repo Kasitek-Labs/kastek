@@ -24,6 +24,8 @@ export type OverviewSummary = {
   templateStatusMap: Record<string, number>;
   connections: { id: string; phoneDisplayNumber: string | null; phoneNumberId: string; currentQualityRating: string }[];
   contactsAggregate?: { total: number };
+  campaignStatusMap?: Record<string, number>;
+  topChannels?: { channel: string; count: number }[];
   attention?: { unreadConversations: number; socialAttention: number; connectionAttention: number; campaignFailures: number };
 };
 
@@ -126,6 +128,30 @@ export function WorkspaceAnalyticsOverview({ summary }: { summary?: OverviewSumm
               { label: "Approved templates", value: summary.templateStatusMap.APPROVED || 0, href: "/templates" },
               { label: "Connected WhatsApp numbers", value: summary.connections.length, href: "/connections" },
               ...(summary.contactsAggregate ? [{ label: "Contacts", value: summary.contactsAggregate.total, href: "/contacts" }] : []),
+            ]
+          : undefined
+      }
+      channels={
+        summary?.topChannels?.length
+          ? (() => {
+              const max = Math.max(1, ...summary.topChannels.map((c) => c.count));
+              const labels: Record<string, string> = { whatsapp: "WhatsApp", x: "X" };
+              return summary.topChannels.map((c) => ({
+                label: labels[c.channel] ?? c.channel.charAt(0).toUpperCase() + c.channel.slice(1),
+                value: c.count.toLocaleString(),
+                pct: Math.round((c.count / max) * 100),
+              }));
+            })()
+          : undefined
+      }
+      mix={
+        summary
+          ? [
+              { label: "Ongoing", value: Number(summary.campaignStatusMap?.SENDING ?? 0), color: "var(--brand)" },
+              { label: "Scheduled", value: Number(summary.campaignStatusMap?.SCHEDULED ?? 0), color: "#8b5cf6" },
+              { label: "Planning", value: Number(summary.campaignStatusMap?.DRAFT ?? 0), color: "#14b8a6" },
+              { label: "Completed", value: Number(summary.campaignStatusMap?.COMPLETED ?? 0), color: "#c2902f" },
+              { label: "Paused", value: Number(summary.campaignStatusMap?.PAUSED ?? 0), color: "#94a3b8" },
             ]
           : undefined
       }

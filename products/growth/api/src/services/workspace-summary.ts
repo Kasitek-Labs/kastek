@@ -30,6 +30,8 @@ export async function workspaceSummary(
     [sql.UNREAD_CONVERSATIONS_SQL, [org]],
     [sql.SOCIAL_ATTENTION_SQL, [org]],
     [sql.CONNECTION_ATTENTION_SQL, [org]],
+    [sql.CAMPAIGN_STATUS_SQL, [org]],
+    [sql.CHANNEL_VOLUME_SQL, [org, since30]],
   ];
   const rows = await Promise.all(
     queries.map(
@@ -100,6 +102,11 @@ export async function workspaceSummary(
         status: r.status,
         body: r.body,
         connectionLabel: r.connection_label,
+      })),
+      campaignStatusMap: Object.fromEntries(buckets(rows[14]!)),
+      topChannels: rows[15]!.map((r) => ({
+        channel: String(r.channel),
+        count: Number(r.count),
       })),
       attention: {
         unreadConversations: count(rows[11]!),

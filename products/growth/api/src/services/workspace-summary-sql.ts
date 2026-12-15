@@ -76,3 +76,21 @@ export const SOCIAL_ATTENTION_SQL = `SELECT COUNT(*) FROM "SocialPost" WHERE "or
 
 export const CONNECTION_ATTENTION_SQL = `SELECT COUNT(*) FROM "ExternalConnection" WHERE "orgId" = $1
       AND (status IN ('DISCONNECTED', 'REVOKED', 'NEEDS_ATTENTION') OR "healthStatus" = 'NEEDS_ATTENTION')`;
+
+export const CAMPAIGN_STATUS_SQL = `SELECT status::text AS status, COUNT(*) AS count
+    FROM "WhatsappCampaign"
+    WHERE "orgId" = $1
+    GROUP BY status`;
+
+export const CHANNEL_VOLUME_SQL = `SELECT channel, SUM(count)::bigint AS count FROM (
+      SELECT 'whatsapp' AS channel, COUNT(*)::bigint AS count
+        FROM "WhatsappSendEvent"
+        WHERE "orgId" = $1 AND "createdAt" >= $2
+      UNION ALL
+      SELECT lower(platform::text) AS channel, COUNT(*)::bigint AS count
+        FROM "SocialPost", unnest(channels) AS platform
+        WHERE "orgId" = $1 AND "publishedAt" >= $2
+        GROUP BY platform
+    ) volumes
+    GROUP BY channel
+    ORDER BY count DESC`;
