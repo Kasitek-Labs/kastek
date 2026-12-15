@@ -1,0 +1,91 @@
+import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react";
+import {
+  Building2,
+  Bell,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  FlaskConicalIcon,
+  Grid3X3Icon as Grid3X3Glyph,
+  GridViewIcon,
+  HelpCircleIcon as HelpCircleGlyph,
+  Info,
+  LogOut,
+  Menu,
+  Moon,
+  Plus,
+  RotateCcw,
+  Search,
+  Settings,
+  Settings01Icon,
+  Sparkles,
+  Sun,
+  UserRound,
+  Users,
+  XCircle,
+  ChartColumnIcon,
+  CheckmarkCircle02Icon,
+} from "@hugeicons/core-free-icons";
+
+type InterfaceIconProps = Omit<HugeiconsIconProps, "icon">;
+
+/**
+ * Shared shell icon set (Plan 02 whole-frontend extraction). Glyphs and
+ * names mirror the Lab icon set so Lab and production shells render
+ * identically.
+ */
+function roundedIcon(icon: IconSvgElement, defaultStrokeWidth = 2) {
+  return function RoundedIcon({
+    size = 20,
+    strokeWidth = defaultStrokeWidth,
+    ...props
+  }: InterfaceIconProps) {
+    return (
+      <HugeiconsIcon
+        icon={icon}
+        size={size}
+        strokeWidth={strokeWidth}
+        aria-hidden={props["aria-label"] || props["aria-labelledby"] ? undefined : true}
+        {...props}
+      />
+    );
+  };
+}
+
+export const ChevronDownIcon = roundedIcon(ChevronDown);
+export const ChevronRightIcon = roundedIcon(ChevronRight);
+export const MenuIcon = roundedIcon(Menu);
+export const MoonIcon = roundedIcon(Moon);
+export const SunIcon = roundedIcon(Sun);
+export const SearchIcon = roundedIcon(Search);
+export const BellIcon = roundedIcon(Bell);
+export const CheckCircle2Icon = roundedIcon(CheckmarkCircle02Icon);
+export const CircleAlertIcon = roundedIcon(CircleAlert);
+export const XCircleIcon = roundedIcon(XCircle);
+export const InfoIcon = roundedIcon(Info);
+export const HelpCircleIcon = roundedIcon(HelpCircleGlyph);
+export const LogOutIcon = roundedIcon(LogOut);
+export const SettingsIcon = roundedIcon(Settings);
+export const SparklesIcon = roundedIcon(Sparkles);
+export const UserRoundIcon = roundedIcon(UserRound);
+export const UsersIcon = roundedIcon(Users);
+export const Building2Icon = roundedIcon(Building2);
+export const CheckIcon = roundedIcon(Check);
+export const PlusIcon = roundedIcon(Plus);
+export const BarChart3Icon = roundedIcon(ChartColumnIcon);
+export const Grid3X3Icon = roundedIcon(Grid3X3Glyph, 1.85);
+export const RotateCcwIcon = roundedIcon(RotateCcw);
+export const LabIcon = roundedIcon(FlaskConicalIcon);
+export const CatalogIcon = roundedIcon(GridViewIcon);
+export const SettingsNavIcon = roundedIcon(Settings01Icon);
+
+export function AppSwitcherGridIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className={className}>
+      {[2.5, 8, 13.5].map((cy) =>
+        [2.5, 8, 13.5].map((cx) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="1.6" />),
+      )}
+    </svg>
+  );
+}

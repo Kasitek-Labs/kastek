@@ -147,6 +147,38 @@
     "./shell/nav": {
       "types": "./dist/shell/nav.d.ts",
       "default": "./dist/shell/nav.js"
+    },
+    "./shell/app-shell": {
+      "types": "./dist/shell/app-shell.d.ts",
+      "default": "./dist/shell/app-shell.js"
+    },
+    "./shell/sidebar": {
+      "types": "./dist/shell/sidebar.d.ts",
+      "default": "./dist/shell/sidebar.js"
+    },
+    "./shell/topbar": {
+      "types": "./dist/shell/topbar.d.ts",
+      "default": "./dist/shell/topbar.js"
+    },
+    "./shell/command-palette": {
+      "types": "./dist/shell/command-palette.d.ts",
+      "default": "./dist/shell/command-palette.js"
+    },
+    "./shell/account-menu": {
+      "types": "./dist/shell/account-menu.d.ts",
+      "default": "./dist/shell/account-menu.js"
+    },
+    "./shell/notifications-menu": {
+      "types": "./dist/shell/notifications-menu.d.ts",
+      "default": "./dist/shell/notifications-menu.js"
+    },
+    "./shell/org-menu": {
+      "types": "./dist/shell/org-menu.d.ts",
+      "default": "./dist/shell/org-menu.js"
+    },
+    "./shell/icons": {
+      "types": "./dist/shell/icons.d.ts",
+      "default": "./dist/shell/icons.js"
     }
   },
   "scripts": {
@@ -181,7 +213,9 @@
     "sonner": "2.0.7",
     "react-icons": "5.6.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "@hugeicons/core-free-icons": "^4.3.5",
+    "@hugeicons/react": "^1.1.10"
   },
   "devDependencies": {
     "@types/react": "19.2.14",

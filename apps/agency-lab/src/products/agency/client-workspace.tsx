@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link, Navigate, useParams } from "react-router";
+import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
 
 import { TemplatesPage } from "@/products/agency/screens/templates-page";
 import { LabPage, LabPageLayout, LabPill } from "@/shared/components/lab-page";
@@ -13,8 +13,9 @@ import { AgencyCommitmentsSection, evaluateDeliveryExceptions } from "@/shared/m
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import { MarketingTools } from "@/shared/marketing/marketing-tools";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
-import type { ProductConfig } from "@/shared/products";
+import { getActiveNavItem, getSectionLabel, type ProductConfig } from "@/shared/products";
 import {
   AnalyticsIcon,
   BusinessProfileIcon,
@@ -29,7 +30,16 @@ import {
   WorkIcon,
 } from "@/shared/icons";
 import { PlaceholderPage } from "@/shared/screens/placeholder-page";
-import { AppShell } from "@/shared/shell/app-shell";
+import { AppShell } from "@kasitek-labs/ui/shell/app-shell";
+import { ProductSwitcher } from "@/shared/shell/product-switcher";
+import {
+  buildShellCommands,
+  LabAccountMenu,
+  LabNotificationsMenu,
+  LabSidebarAccountButton,
+} from "@/shared/shell-adapter";
+import { useDemoStore } from "@/shared/store/demo-store";
+import { useTheme } from "@/shared/theme";
 
 import { ClientMenu } from "./components/client-menu";
 import { getAgencyClient, type AgencyClient } from "./data/clients";
@@ -80,6 +90,10 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
 
 export function AgencyClientShell() {
   const { clientId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { state, reset, unreadCount } = useDemoStore();
+  const { theme, toggleTheme } = useTheme();
   const client = getAgencyClient(clientId);
 
   if (!client) return <Navigate to="/clients" replace />;
@@ -98,6 +112,13 @@ export function AgencyClientShell() {
     overviewHref: `${base}/overview`,
   };
 
+  const commands = buildShellCommands({
+    product,
+    navigate,
+    toggleTheme,
+    onResetDemo: reset,
+  });
+
   return (
     <ClientWorkspaceContext.Provider value={{ client, product, marketingContext }}>
       <AppShell
@@ -110,7 +131,29 @@ export function AgencyClientShell() {
             Clients
           </Link>
         }
-      />
+        pathname={location.pathname}
+        sectionLabel={getSectionLabel(product, location.pathname)}
+        activeHref={getActiveNavItem(product, location.pathname)?.href ?? null}
+        unreadCount={unreadCount}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onNavigateItem={(href) => navigate(href)}
+        onOpenLab={() => window.dispatchEvent(new Event("kasitek:open-lab"))}
+        commands={commands}
+        productSwitcher={<ProductSwitcher current={product} />}
+        accountButton={<LabSidebarAccountButton />}
+        notifications={<LabNotificationsMenu />}
+        contentTop={<MarketingTools />}
+        account={
+          <LabAccountMenu>
+            <button type="button" aria-label="Account" className="lab-avatar-button">
+              {state.user.initials}
+            </button>
+          </LabAccountMenu>
+        }
+      >
+        <Outlet />
+      </AppShell>
     </ClientWorkspaceContext.Provider>
   );
 }

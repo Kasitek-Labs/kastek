@@ -1,15 +1,15 @@
 import * as React from "react";
-import { Search } from "@/shared/icons";
+import { SearchIcon } from "./icons.js";
 
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from "@kasitek-labs/ui/dialog";
-import { cn } from "@kasitek-labs/ui/utils";
+} from "../dialog.js";
+import { cn } from "../utils.js";
 
-export type LabCommand = {
+export type ShellCommand = {
   id: string;
   label: string;
   description?: string;
@@ -19,6 +19,9 @@ export type LabCommand = {
   run: () => void;
 };
 
+/** Backwards-compatible alias for Lab callers. */
+export type LabCommand = ShellCommand;
+
 export function CommandPalette({
   open,
   onOpenChange,
@@ -26,7 +29,7 @@ export function CommandPalette({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  commands: LabCommand[];
+  commands: ShellCommand[];
 }) {
   const [query, setQuery] = React.useState("");
   const [selectedIndex, setSelectedIndex] = React.useState(0);
@@ -55,7 +58,7 @@ export function CommandPalette({
     setSelectedIndex(0);
   }, [query]);
 
-  function runCommand(command: LabCommand | undefined) {
+  function runCommand(command: ShellCommand | undefined) {
     if (!command) return;
     onOpenChange(false);
     command.run();
@@ -83,10 +86,10 @@ export function CommandPalette({
       <DialogContent showCloseButton={false} className="gap-0 overflow-hidden p-0 sm:max-w-xl">
         <DialogTitle className="sr-only">Command menu</DialogTitle>
         <DialogDescription className="sr-only">
-          Jump to a screen or run a lab action.
+          Jump to a screen or run an action.
         </DialogDescription>
         <div className="flex items-center gap-2 border-b px-4 py-3">
-          <Search className="size-4 shrink-0 text-muted-foreground" />
+          <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
           <input
             ref={inputRef}
             value={query}

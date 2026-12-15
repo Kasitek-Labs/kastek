@@ -1,27 +1,27 @@
-import { ChevronRight, Menu, Moon, Search, Sun } from "@/shared/icons";
-
-import { useTheme } from "@/shared/theme";
-import { useDemoStore } from "@/shared/store/demo-store";
-import type { ProductConfig } from "@/shared/products";
-import { NotificationsMenu } from "@/shared/shell/notifications-menu";
-import { AccountMenu } from "@/shared/shell/account-menu";
+import * as React from "react";
+import { ChevronRightIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./icons.js";
 
 export function Topbar({
-  product,
+  productName,
   sectionLabel,
   contextLabel,
+  theme,
+  onToggleTheme,
   onOpenCommand,
   onOpenMobileNav,
+  notifications,
+  account,
 }: {
-  product: ProductConfig;
+  productName: string;
   sectionLabel: string;
   contextLabel?: string;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
   onOpenCommand: () => void;
   onOpenMobileNav: () => void;
+  notifications?: React.ReactNode;
+  account?: React.ReactNode;
 }) {
-  const { state } = useDemoStore();
-  const { theme, toggleTheme } = useTheme();
-
   return (
     <header className="lab-topbar">
       <button
@@ -30,18 +30,18 @@ export function Topbar({
         aria-label="Open navigation"
         onClick={onOpenMobileNav}
       >
-        <Menu className="size-4" />
+        <MenuIcon className="size-4" />
       </button>
 
       <nav className="lab-breadcrumb" aria-label="Breadcrumb">
-        <span className="lab-breadcrumb-root">{product.name}</span>
-        <ChevronRight className="size-3.5 shrink-0 text-ink-3" />
+        <span className="lab-breadcrumb-root">{productName}</span>
+        <ChevronRightIcon className="size-3.5 shrink-0 text-ink-3" />
         {contextLabel ? (
           <>
             <span className="lab-breadcrumb-context" title={contextLabel}>
               {contextLabel}
             </span>
-            <ChevronRight className="size-3.5 shrink-0 text-ink-3" />
+            <ChevronRightIcon className="size-3.5 shrink-0 text-ink-3" />
           </>
         ) : null}
         <span className="lab-breadcrumb-current">{sectionLabel}</span>
@@ -53,7 +53,7 @@ export function Topbar({
         className="lab-command-trigger"
         aria-label="Search"
       >
-        <Search className="size-4 shrink-0" />
+        <SearchIcon className="size-4 shrink-0" />
         <span>Search…</span>
         <kbd className="lab-kbd">⌘K</kbd>
       </button>
@@ -65,22 +65,18 @@ export function Topbar({
           aria-label="Search"
           onClick={onOpenCommand}
         >
-          <Search className="size-4" />
+          <SearchIcon className="size-4" />
         </button>
-        <NotificationsMenu />
+        {notifications}
         <button
           type="button"
-          onClick={toggleTheme}
+          onClick={onToggleTheme}
           aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
           className="lab-theme-button"
         >
-          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          {theme === "dark" ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
         </button>
-        <AccountMenu>
-          <button type="button" aria-label="Account" className="lab-avatar-button">
-            {state.user.initials}
-          </button>
-        </AccountMenu>
+        {account}
       </div>
     </header>
   );

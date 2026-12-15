@@ -1,35 +1,58 @@
-import { Bell, CheckCircle2, CircleAlert, Info, XCircle } from "@/shared/icons";
-import { useNavigate } from "react-router";
+import {
+  BellIcon,
+  CheckCircle2Icon,
+  CircleAlertIcon,
+  InfoIcon,
+  XCircleIcon,
+} from "./icons.js";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@kasitek-labs/ui/dropdown-menu";
-import { cn } from "@kasitek-labs/ui/utils";
+} from "../dropdown-menu.js";
+import { cn } from "../utils.js";
 
-import type { WorkNotification } from "@/shared/data/work";
-import { useWorkStore } from "@/shared/store/work-store";
+export type ShellNotificationTone = "success" | "danger" | "warning" | "info";
 
-function ToneIcon({ tone }: { tone: WorkNotification["tone"] }) {
-  if (tone === "success") return <CheckCircle2 className="size-3.5 text-status-success" aria-hidden="true" />;
-  if (tone === "danger") return <XCircle className="size-3.5 text-destructive" aria-hidden="true" />;
-  if (tone === "warning") return <CircleAlert className="size-3.5 text-status-attention" aria-hidden="true" />;
-  return <Info className="size-3.5 text-primary" aria-hidden="true" />;
+export type ShellNotification = {
+  id: string;
+  title: string;
+  description: string;
+  time: string;
+  href: string;
+  tone: ShellNotificationTone;
+  group: string;
+  read: boolean;
+};
+
+function ToneIcon({ tone }: { tone: ShellNotificationTone }) {
+  if (tone === "success") return <CheckCircle2Icon className="size-3.5 text-status-success" aria-hidden="true" />;
+  if (tone === "danger") return <XCircleIcon className="size-3.5 text-destructive" aria-hidden="true" />;
+  if (tone === "warning") return <CircleAlertIcon className="size-3.5 text-status-attention" aria-hidden="true" />;
+  return <InfoIcon className="size-3.5 text-primary" aria-hidden="true" />;
 }
 
-const groupOrder: WorkNotification["group"][] = [
-  "Conversations",
-  "Requests",
-  "Campaigns",
-];
-
-export function NotificationsMenu() {
-  const navigate = useNavigate();
-  const { notifications, unreadCount, markNotificationRead, markAllNotificationsRead } =
-    useWorkStore();
-
+export function NotificationsMenu({
+  notifications,
+  unreadCount,
+  groupOrder,
+  onMarkRead,
+  onMarkAllRead,
+  onOpenNotification,
+  onOpenMyWork,
+  onOpenSettings,
+}: {
+  notifications: ShellNotification[];
+  unreadCount: number;
+  groupOrder: string[];
+  onMarkRead: (id: string) => void;
+  onMarkAllRead: () => void;
+  onOpenNotification: (notification: ShellNotification) => void;
+  onOpenMyWork: () => void;
+  onOpenSettings: () => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -38,7 +61,7 @@ export function NotificationsMenu() {
           aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
           className="lab-icon-button"
         >
-          <Bell className="size-4" />
+          <BellIcon className="size-4" />
           {unreadCount > 0 ? <span className="lab-notification-dot" aria-hidden="true" /> : null}
         </button>
       </DropdownMenuTrigger>
@@ -56,7 +79,7 @@ export function NotificationsMenu() {
             ) : null}
             <button
               type="button"
-              onClick={markAllNotificationsRead}
+              onClick={onMarkAllRead}
               className="text-[11px] font-medium text-primary hover:underline"
             >
               Mark all read
@@ -79,8 +102,8 @@ export function NotificationsMenu() {
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        markNotificationRead(item.id);
-                        navigate(item.href);
+                        onMarkRead(item.id);
+                        onOpenNotification(item);
                       }}
                       className={cn(
                         "flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -116,14 +139,14 @@ export function NotificationsMenu() {
         <div className="flex items-center justify-between px-4 py-2.5">
           <button
             type="button"
-            onClick={() => navigate("/growth/work")}
+            onClick={onOpenMyWork}
             className="text-xs font-medium text-primary hover:underline"
           >
             Open My work
           </button>
           <button
             type="button"
-            onClick={() => navigate("/growth/workspace/settings?section=notifications")}
+            onClick={onOpenSettings}
             className="text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             Settings

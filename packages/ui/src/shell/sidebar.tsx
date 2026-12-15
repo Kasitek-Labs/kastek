@@ -1,49 +1,66 @@
 import * as React from "react";
-import { ChevronDown } from "@/shared/icons";
-import { Link, useLocation } from "react-router";
+import { CatalogIcon, ChevronDownIcon, LabIcon, SettingsNavIcon } from "./icons.js";
+import type { ProductConfig } from "./nav.js";
 
-import { cn } from "@kasitek-labs/ui/utils";
-
-import { getActiveNavItem, type ProductConfig } from "@/shared/products";
-import { CatalogIcon, LabIcon, SettingsNavIcon } from "@/shared/icons";
-import { useDemoStore } from "@/shared/store/demo-store";
-import { ProductSwitcher } from "@/shared/shell/product-switcher";
-import { SidebarAccountButton } from "@/shared/shell/account-menu";
+import { cn } from "../utils.js";
 
 export function SidebarContent({
   product,
   brand,
   sidebarLeading,
+  activeHref,
+  unreadCount = 0,
+  productSwitcher,
+  accountButton,
+  onNavigateItem,
   onNavigate,
+  onOpenLab,
+  pathname,
   mobile = false,
 }: {
   product: ProductConfig;
   brand?: React.ReactNode;
   sidebarLeading?: React.ReactNode;
+  /** Href of the active nav item, computed by the caller from the current pathname. */
+  activeHref?: string | null;
+  unreadCount?: number;
+  productSwitcher?: React.ReactNode;
+  accountButton?: React.ReactNode;
+  onNavigateItem?: (href: string) => void;
   onNavigate?: () => void;
+  onOpenLab?: () => void;
+  pathname: string;
   mobile?: boolean;
 }) {
-  const { pathname } = useLocation();
-  const { unreadCount } = useDemoStore();
-  const activeItem = getActiveNavItem(product, pathname);
   const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>({});
 
   const isCatalog = pathname === product.catalogHref;
-  const isSettings = pathname === product.settingsHref || pathname.startsWith(`${product.settingsHref}/`);
+  const isSettings =
+    pathname === product.settingsHref || pathname.startsWith(`${product.settingsHref}/`);
   const hasSettingsInNav = product.navGroups.some((group) =>
     group.items.some((item) => item.href === product.settingsHref),
   );
+
+  function navClick(href: string) {
+    return (event: React.MouseEvent) => {
+      onNavigate?.();
+      if (onNavigateItem) {
+        event.preventDefault();
+        onNavigateItem(href);
+      }
+    };
+  }
 
   return (
     <aside className={cn("lab-sidebar", mobile && "lab-sidebar-mobile")}>
       <div className="lab-sidebar-head">
         {brand ?? (
-          <Link to={product.homeHref} onClick={onNavigate} className="lab-brand">
+          <a href={product.homeHref} onClick={navClick(product.homeHref)} className="lab-brand">
             <img src="/logo.svg" alt="" className="lab-brand-mark" />
             <span className="lab-brand-name">{product.name}</span>
-          </Link>
+          </a>
         )}
-        <ProductSwitcher current={product} className="ml-auto" />
+        {productSwitcher ? <div className="ml-auto">{productSwitcher}</div> : null}
       </div>
 
       <div className="lab-sidebar-body">
@@ -65,7 +82,7 @@ export function SidebarContent({
                   aria-expanded={!isCollapsed}
                 >
                   <span>{group.label}</span>
-                  <ChevronDown
+                  <ChevronDownIcon
                     className={cn(
                       "size-3 transition-transform duration-150",
                       isCollapsed && "-rotate-90",
@@ -76,13 +93,13 @@ export function SidebarContent({
                   <div className="space-y-0.5">
                     {group.items.map((item) => {
                       const Icon = item.icon;
-                      const active = activeItem?.href === item.href;
+                      const active = activeHref === item.href;
                       const badge = item.badgeKey === "inbox" ? unreadCount : 0;
                       return (
-                        <Link
+                        <a
                           key={item.href}
-                          to={item.href}
-                          onClick={onNavigate}
+                          href={item.href}
+                          onClick={navClick(item.href)}
                           aria-current={active ? "page" : undefined}
                           className={cn("lab-nav-item", active && "is-active")}
                         >
@@ -91,7 +108,7 @@ export function SidebarContent({
                           {badge > 0 ? (
                             <span className="lab-nav-badge">{badge > 99 ? "99+" : badge}</span>
                           ) : null}
-                        </Link>
+                        </a>
                       );
                     })}
                   </div>
@@ -102,33 +119,35 @@ export function SidebarContent({
         </nav>
 
         <div className="lab-sidebar-footer">
-          <button
-            type="button"
-            className="lab-sidebar-footer-link lab-lab-link w-full text-left"
-            onClick={() => window.dispatchEvent(new Event("kasitek:open-lab"))}
-          >
-            <LabIcon className="size-4 shrink-0" />
-            Lab
-          </button>
-          <Link
-            to={product.catalogHref}
-            onClick={onNavigate}
+          {onOpenLab ? (
+            <button
+              type="button"
+              className="lab-sidebar-footer-link lab-lab-link w-full text-left"
+              onClick={onOpenLab}
+            >
+              <LabIcon className="size-4 shrink-0" />
+              Lab
+            </button>
+          ) : null}
+          <a
+            href={product.catalogHref}
+            onClick={navClick(product.catalogHref)}
             className={cn("lab-sidebar-footer-link", isCatalog && "is-active")}
           >
             <CatalogIcon className="size-4 shrink-0" />
             Catalog
-          </Link>
+          </a>
           {!hasSettingsInNav ? (
-            <Link
-              to={product.settingsHref}
-              onClick={onNavigate}
+            <a
+              href={product.settingsHref}
+              onClick={navClick(product.settingsHref)}
               className={cn("lab-sidebar-footer-link", isSettings && "is-active")}
             >
               <SettingsNavIcon className="size-4 shrink-0" />
               Settings
-            </Link>
+            </a>
           ) : null}
-          <SidebarAccountButton />
+          {accountButton}
         </div>
       </div>
     </aside>
