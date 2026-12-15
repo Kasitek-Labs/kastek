@@ -82,7 +82,7 @@ export function MarketingTools(){
  const {state,problem,replace}=useMarketingStore();
  const [panel,setPanel]=React.useState<"Simulation"|"Assistant"|null>(null);
  const campaignId=pathname.match(/\/campaigns\/([^/]+)/)?.[1];
- if(!/^\/(growth|agency\/clients\/[^/]+)\/(campaigns|content|templates|analytics|connections|settings|overview)(\/|$)/.test(pathname)){
+ if(!/^\/(campaigns|content|templates|analytics|connections|settings|overview)(\/|$)/.test(pathname)){
  const record=state.outcomes.find(o=>o.id===params.get("outcome"));
  if(!record)return null;
  const item=state.deliverables.find(i=>i.id===record.deliverableId);

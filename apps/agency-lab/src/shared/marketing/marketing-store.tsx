@@ -214,7 +214,7 @@ function Scope({scopeKey,children}:{scopeKey:string;children:React.ReactNode}){
 export function MarketingStoreProvider({children}:{children:React.ReactNode}){
  const {activeOrg}=useDemoStore();
  const {pathname}=useLocation();
- const client=pathname.match(/^\/agency\/clients\/([^/]+)/)?.[1];
+ const client=pathname.match(/^\/clients\/([^/]+)/)?.[1];
  const scopeKey=demoScopeKey("kasitek-lab:marketing:"+(client?"agency:"+client:"growth:"+activeOrg.id));
  return <Scope key={scopeKey} scopeKey={scopeKey}>{children}</Scope>
 }
