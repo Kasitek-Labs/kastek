@@ -3,7 +3,9 @@ import CampaignCreateForm from "@/components/dashboard/campaigns/campaign-create
 import { getWorkspaceSession } from "@/lib/core-auth";
 import { fetchCoreJson } from "@/lib/core-server-api";
 import { redirect } from "react-router";
-import { MotionReveal } from "@/components/ui/motion-reveal";
+import { CampaignCreateScreen } from "@kasitek-labs/ui/screens/campaigns";
+import "@kasitek-labs/ui/page.css";
+import { useNavigate } from "react-router";
 
 export function meta() {
   return [
@@ -66,23 +68,22 @@ export async function clientLoader({ request }: { request: Request }) {
 }
 
 export default function ReachCampaignsCreatePage() {
+  const navigate = useNavigate();
   const { connectionResponse, templateResponse, contactResponse } =
     useLoaderData<typeof clientLoader>();
   return (
-    <MotionReveal className="campaign-create-page p-4 sm:p-6 lg:p-8">
-      <div className="mx-auto max-w-[1280px] space-y-6">
-        <div>
-          <h1 className="text-[26px] font-semibold tracking-tight text-foreground">
-            Create campaign
-          </h1>
-        </div>
-
-        <CampaignCreateForm
-          connections={connectionResponse.connections}
-          templates={templateResponse.templates}
-          lists={contactResponse.lists}
-        />
-      </div>
-    </MotionReveal>
+    <CampaignCreateScreen
+      title="Create campaign"
+      description="Details, audience, message and review — pricing and consent are checked before anything sends."
+      backHref="/campaigns"
+      backLabel="Campaigns"
+      onNavigateItem={(href) => navigate(href)}
+    >
+      <CampaignCreateForm
+        connections={connectionResponse.connections}
+        templates={templateResponse.templates}
+        lists={contactResponse.lists}
+      />
+    </CampaignCreateScreen>
   );
 }

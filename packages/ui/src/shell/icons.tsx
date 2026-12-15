@@ -2,6 +2,7 @@ import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hu
 import {
   Building2,
   ArrowLeft,
+  ArrowRight,
   Bell,
   Zap,
   Star,
@@ -156,6 +157,7 @@ export const OverviewIcon = roundedIcon(DashboardCircleIcon);
 export const SearchXIcon = roundedIcon(SearchX);
 export const MailIcon = roundedIcon(Mail);
 export const PhoneIcon = roundedIcon(Phone);
+export const ArrowRightIcon = roundedIcon(ArrowRight);
 export const PhoneOutgoingIcon = roundedIcon(PhoneOutgoing);
 export const PhoneIncomingIcon = roundedIcon(PhoneIncoming);
 export const PhoneCallIcon = roundedIcon(PhoneCall);

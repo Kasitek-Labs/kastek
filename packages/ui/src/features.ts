@@ -56,10 +56,7 @@ export const FEATURE_REGISTRY: Record<FeatureId, FeatureRegistration> = {
   connections: { state: "experimental" },
   templates: { state: "experimental" },
   posts: { state: "experimental" },
-  campaigns: {
-    state: "experimental",
-    note: "Deferred by owner: prod campaigns remain backend-only until redesigned; Lab screens are prototype-only.",
-  },
+  campaigns: { state: "integrated" },
   work: { state: "experimental", note: "Lab-only concept, no prod equivalent." },
   tasks: { state: "experimental", note: "Lab-only concept, no prod equivalent." },
   catalog: { state: "experimental", note: "Lab component catalog, not a product feature." },

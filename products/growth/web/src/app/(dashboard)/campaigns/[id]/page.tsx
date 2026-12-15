@@ -1,5 +1,5 @@
 import { useLoaderData, type ClientLoaderFunctionArgs } from "react-router";
-import CampaignDetailPageClient from "@/components/dashboard/campaigns/campaign-detail-page-client";
+import CampaignDetailAdapter from "@/components/dashboard/campaigns/campaign-detail-adapter";
 import { getWorkspaceSession } from "@/lib/core-auth";
 import { ApiError, fetchCoreJson } from "@/lib/core-server-api";
 import { redirect } from "react-router";
@@ -124,7 +124,7 @@ export async function clientLoader(route: ClientLoaderFunctionArgs) {
 export default function ReachCampaignDetailPage() {
   const { recipients, campaign } = useLoaderData<typeof clientLoader>();
   return (
-    <CampaignDetailPageClient
+    <CampaignDetailAdapter
       campaign={{
         id: campaign.id,
         name: campaign.name,

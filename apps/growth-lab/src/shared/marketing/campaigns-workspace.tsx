@@ -37,6 +37,7 @@ import {
 import { useMarketingStore } from "./marketing-store";
 import type { CampaignDetailStage, MarketingWorkspaceContext } from "./marketing-types";
 import { Results } from "./results";
+import { CampaignDetailScreen } from "@kasitek-labs/ui/screens/campaigns";
 
 const ALL_STAGES: CampaignDetailStage[] = [
   "Overview",
@@ -48,6 +49,7 @@ const ALL_STAGES: CampaignDetailStage[] = [
   "Results",
 ];
 
+/** Lab Campaigns detail adapter: shared CampaignDetailScreen chrome with Lab stage bodies (plan/audience/content/review/launch/results) and pause/resume/close dialogs preserved verbatim from the Lab workspace. */
 export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceContext }) {
   const { campaignId } = useParams();
   const [params, setParams] = useSearchParams();
@@ -179,8 +181,8 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
   }
 
   return (
-    <LabPageLayout>
-      <LabPage
+    <>
+      <CampaignDetailScreen
         title={campaign.name}
         backHref={back}
         backLabel="Campaigns"
@@ -191,11 +193,15 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
           plan.owner,
           campaign.dateRange,
         ].join(" · ")}
-        actions={
+        statusLabel={campaign.cancelled ? "Cancelled" : status.label}
+        statusTone={campaign.cancelled ? "neutral" : status.tone}
+        stages={stages}
+        stage={stage}
+        onStageChange={(s) => setStage(s as CampaignDetailStage)}
+        stageLabels={Object.fromEntries(stages.map((s) => [s, stageName(s)]))}
+        stageBadges={summary.reviews > 0 ? { Review: summary.reviews } : undefined}
+        headerActions={<>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="lab-status-dot" data-tone={campaign.cancelled ? "neutral" : status.tone}>
-              {campaign.cancelled ? "Cancelled" : status.label}
-            </span>
             {canEdit && (campaign.status === "ongoing" || campaign.status === "scheduled") && (
               <Button
                 variant="outline"
@@ -230,22 +236,8 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
               </Button>
             )}
           </div>
-        }
+        </>}
       >
-        <nav className="lab-content-nav" aria-label="Campaign workspace stages">
-          {stages.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStage(s)}
-              aria-current={stage === s ? "page" : undefined}
-              className={s === stage ? "is-active" : ""}
-            >
-              {stageName(s)}
-              {s === "Review" && summary.reviews > 0 ? " (" + summary.reviews + ")" : ""}
-            </button>
-          ))}
-        </nav>
 
         {stage === "Overview" && (
           <>
@@ -491,7 +483,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
         {stage === "Review" && <ReviewQueue campaignId={campaign.id} />}
         {stage === "Launch" && <Launch campaignId={campaign.id} />}
         {stage === "Results" && <Results campaignId={campaign.id} />}
-      </LabPage>
+      </CampaignDetailScreen>
 
       {/* Missed-Work Review Dialog on Resume */}
       <Dialog open={resumeOpen} onOpenChange={setResumeOpen}>
@@ -647,6 +639,6 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </LabPageLayout>
+    </>
   );
 }
