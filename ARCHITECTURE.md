@@ -20,7 +20,8 @@ this repository; future standalone Agents integration remains deferred.
 | `products/agency/api-client/` | Private React tenant API client |
 | `apps/admin-site/` | Privileged UI using Growth, Agency and Analytics reporting APIs over HTTP |
 | `apps/labs-site/` | Public Labs website |
-| `apps/product-lab/` | Local Growth and Agency marketing prototype with browser-persisted fixtures |
+| `apps/growth-lab/` | Local Growth Lab: marketing/customer UI prototype with browser-persisted fixtures (port 3020) |
+| `apps/agency-lab/` | Local Agency Lab: partner/client marketing UI prototype with browser-persisted fixtures (port 3022) |
 | `packages/contracts/` | Shared transport and event contracts |
 | `packages/server-support/` | Shared server implementation behind explicit exports |
 | `packages/ui/` | Shared workspace theme, appearance definitions and generic React controls |

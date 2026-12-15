@@ -8,7 +8,8 @@ packages:
   - products/agency/api
   - apps/admin-site
   - apps/labs-site
-  - apps/product-lab
+  - apps/growth-lab
+  - apps/agency-lab
   - packages/ui
   - packages/contracts
   - packages/channel-providers

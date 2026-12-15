@@ -10,7 +10,7 @@ const state=JSON.parse(await readFile(resolve(root,'.runtime/admin-reporting/acc
 const origin='http://localhost:3001';
 const proof=process.env.CUSTOMER_OPERATIONS_PROOF_DIR??'/tmp/kasitek-customer-operations-proof';
 await mkdir(proof,{recursive:true});
-const {chromium}=await import(pathToFileURL(resolve(root,'apps/product-lab/node_modules/@playwright/test/index.mjs')).href);
+const {chromium}=await import(pathToFileURL(resolve(root,'apps/growth-lab/node_modules/@playwright/test/index.mjs')).href);
 const json=async(path,cookie=state.adminCookie,init={})=>{
  const response=await fetch(origin+path,{...init,headers:{cookie,origin,'Content-Type':'application/json',...init.headers}});
  return {status:response.status,body:await response.json()};

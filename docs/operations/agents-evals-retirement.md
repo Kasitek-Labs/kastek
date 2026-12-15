@@ -180,3 +180,12 @@ approval and resource-level evidence:
 - **Rollout/rollback:** source-only cleanup. Revert the retirement commits to restore the prior
   source; `1760bea9c` shared build rehearsal passed with no data migration. Production rollback and
   teardown remain separate operational decisions using retained artifacts/configuration.
+
+## Addendum — Plan 02 Lab split (supersedes Product Lab paths above)
+
+The combined `apps/product-lab/` has been split into separate applications
+under Plan 02: `apps/growth-lab/` (port 3020) and `apps/agency-lab/`
+(port 3022), each root-mounted with browser-scoped simulation storage. The
+verification commands above that reference `@kasitek/product-lab` are
+historical for the retirement state; use `@kasitek/growth-lab` and
+`@kasitek/agency-lab` for current Lab builds and tests.

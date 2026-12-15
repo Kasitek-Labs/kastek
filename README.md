@@ -13,7 +13,7 @@ The unified development branch remains `rewrite`.
 | --- | --- |
 | `products/growth/web/`, `api/`, `database/` | Growth UI, API and workers, and database package |
 | `products/agency/web/`, `api/`, `api-client/` | Agency portal, tenant API, and private React API client |
-| `apps/labs-site/`, `apps/admin-site/`, `apps/product-lab/` | Public website, central administration and local Growth/Agency Product Lab |
+| `apps/labs-site/`, `apps/admin-site/`, `apps/growth-lab/`, `apps/agency-lab/` | Public website, central administration and local Growth and Agency Labs |
 | `packages/contracts/`, `packages/server-support/`, `packages/ui/`, `packages/channel-providers/` | Explicit shared contracts, implementation, UI controls and provider adapters |
 | `services/analytics/`, `services/billing/`, `services/channels/`, `services/operations/` | Shared platform services |
 | `infra/identity-ory/`, `infra/observability/` | Shared identity and telemetry configuration |
@@ -41,7 +41,7 @@ pnpm verify:boundaries
 
 Start one product with `pnpm dev:growth` or `pnpm dev:agency`.
 Their APIs use `pnpm dev:growth-api` or `pnpm dev:agency-api`.
-`pnpm dev:labs`, `pnpm dev:admin` and `pnpm dev:product-lab` start the standalone apps.
+`pnpm dev:labs`, `pnpm dev:admin`, `pnpm dev:growth-lab` and `pnpm dev:agency-lab` start the standalone apps.
 Each package retains its product-specific commands and environment template. Never copy a
 production environment into a test run. Backend migrations and external dependencies remain
 product-specific; a root install does not start databases or Ory.
