@@ -499,8 +499,8 @@
 .lab-table-surface,
 .lab-content-nav,
 .lab-stat-strip,
-.lab-page-surface > :is(.lab-tabs, .lab-toolbar, .lab-empty-state),
-.lab-page-body > :is(.lab-tabs, .lab-toolbar, .lab-empty-state) {min-width: 0;
+.lab-page-surface > :is(.lab-empty-state),
+.lab-page-body > :is(.lab-empty-state) {min-width: 0;
   border: 1px solid var(--lab-section-border);
   border-radius: var(--lab-section-radius);
   background: var(--lab-section-bg);
