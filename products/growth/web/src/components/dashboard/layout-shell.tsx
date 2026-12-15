@@ -8,7 +8,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import {
   Cable,
@@ -26,16 +25,18 @@ import {
   LockKeyhole,
   Menu,
   PhoneCall,
+  Moon,
   Search,
   Send,
   Settings,
+  Sun,
   Sparkles,
   UserRound,
   Users,
 } from "@/components/ui/interface-icons";
 
 import { AccountMenuItems } from "@/components/auth/account-menu-items";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { useLocation } from "react-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
@@ -50,9 +51,11 @@ import type { BillingSummary, CapabilityKey } from "@/lib/billing";
 import type { Org } from "@/lib/orgs";
 import type { ProductTourStatus } from "@/lib/product-tour";
 import { ProductTour } from "@/components/dashboard/product-tour";
-import { CommandPalette } from "@/components/dashboard/command-palette";
 import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher";
 import { Topbar } from "@kasitek-labs/ui/shell/topbar";
+import { AppShell } from "@kasitek-labs/ui/shell/app-shell";
+import type { ShellCommand } from "@kasitek-labs/ui/shell/command-palette";
+import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
 import "@kasitek-labs/ui/shell.css";
 import {
   applyTheme,
@@ -152,174 +155,6 @@ function getSectionLabel(pathname: string) {
   return getActiveNavItem(pathname)[0]?.name ?? "Home";
 }
 
-function NavigationSection({
-  group,
-  pathname,
-  collapsed,
-  onNavigate,
-  inboxUnreadCount,
-  billingSummary,
-}: {
-  group: NavigationGroup;
-  pathname: string;
-  collapsed: boolean;
-  onNavigate?: () => void;
-  inboxUnreadCount: number;
-  billingSummary: BillingSummary | null;
-}) {
-  const [isOpen, setIsOpen] = useState(true);
-
-  return (
-    <section className="space-y-0.5">
-      {!collapsed ? (
-        <button
-          type="button"
-          onClick={() => setIsOpen((open) => !open)}
-          className="flex w-full items-center justify-between px-2.5 pb-1.5 pt-3 text-[11px] font-medium text-muted-foreground transition-colors hover:text-sidebar-foreground"
-          aria-expanded={isOpen}
-          aria-controls={`sidebar-section-${group.label.toLowerCase()}`}
-        >
-          <span>{group.label}</span>
-          <ChevronDown className={cn("h-3 w-3 transition-transform duration-150", !isOpen && "-rotate-90")} />
-        </button>
-      ) : null}
-      {(collapsed || isOpen) ? <div id={`sidebar-section-${group.label.toLowerCase()}`} className="space-y-0.5">{group.items.map((item, index) => {
-        const active = isItemActive(pathname, item.href);
-        const showBadge = item.href === "/inbox" && inboxUnreadCount > 0;
-        const feature = item.featureKey
-          ? billingSummary?.features?.find((candidate) => candidate.key === item.featureKey)
-          : null;
-        const locked = Boolean(item.featureKey && feature && !feature.enabled);
-        const href = locked ? "/upgrade" : item.href;
-
-        return (
-          <motion.div key={item.href} variants={VANTAGE_LIST_ITEM_VARIANTS} initial="hidden" animate="visible" custom={index}>
-          <Link
-            to={href}
-            data-tour={tourTarget(item.href)}
-            onClick={onNavigate}
-            aria-current={active ? "page" : undefined}
-            aria-label={collapsed ? item.name : undefined}
-            title={collapsed ? item.name : undefined}
-            className={cn(
-              "relative flex min-h-9 items-center rounded-md text-[13px] font-normal leading-5 no-underline transition-colors duration-[150ms] [&_svg]:stroke-[1.5]",
-              collapsed ? "justify-center px-2 py-2" : "gap-2 px-2.5 py-2",
-              active
-                ? "font-medium text-sidebar-accent-foreground"
-                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-            )}
-            >
-            {active ? <motion.span layoutId="kasitek-sidebar-active" transition={VANTAGE_SELECTION_SPRING} className="absolute inset-0 rounded-md bg-sidebar-accent" /> : null}
-              <item.icon className="relative z-10 h-4 w-4 shrink-0" />
-            {!collapsed ? <span className="relative z-10">{item.name}</span> : null}
-            {locked ? (
-              <LockKeyhole
-                className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground", !collapsed && "ml-auto")}
-                aria-label={`${item.name} requires an upgrade`}
-              />
-            ) : null}
-            {showBadge ? (
-              <span
-                className={cn(
-                  "ml-auto shrink-0 rounded-full bg-status-attention text-[11px] font-semibold text-primary-foreground",
-                  collapsed ? "absolute right-0 top-0 z-20 h-4 min-w-4 px-1 py-0 text-center text-[10px] leading-4" : "px-2 py-0.5",
-                )}
-              >
-                {inboxUnreadCount > 99 ? "99+" : inboxUnreadCount}
-              </span>
-            ) : null}
-          </Link>
-          </motion.div>
-        );
-      })}</div> : null}
-    </section>
-  );
-}
-
-function SidebarContent({
-  collapsed,
-  setCollapsed,
-  onNavigate,
-  billingSummary = null,
-  orgs = [],
-  activeOrgId = null,
-  user,
-  onOpenCommand,
-}: {
-  orgs?: Org[];
-  activeOrgId?: string | null;
-  user?: { name?: string | null; email?: string | null; image?: string | null };
-  onOpenCommand?: () => void;
-  collapsed: boolean;
-  setCollapsed?: (value: boolean) => void;
-  onNavigate?: () => void;
-  billingSummary?: BillingSummary | null;
-}) {
-  const { pathname } = useLocation();
-  const liveInboxUnreadCount = useWhatsappInboxUnreadCount();
-  const accountName = user?.name || "Account";
-  const accountInitials = accountName.split(/\s+/).filter(Boolean).slice(0,2).map(part => part[0]).join("").toUpperCase();
-
-  return (
-    <div className="growth-sidebar flex h-full min-w-0 flex-col overflow-x-hidden border-r border-sidebar-border text-sidebar-foreground">
-      <div
-        className={cn(
-          "flex h-14 items-center border-b border-line",
-          collapsed ? "justify-center px-3" : "justify-between gap-2 px-3",
-        )}
-      >
-        <Link
-          to="/workspace"
-          onClick={onNavigate}
-          className={cn("flex min-w-0 items-center gap-2 text-left no-underline transition-opacity hover:opacity-90", collapsed && "justify-center")}
-        >
-          <img src="/logo.png" alt="KasiTek" width={32} height={32} className="growth-brand-mark" />
-          {!collapsed ? <span className="flex items-center gap-1.5 text-base font-semibold text-foreground">Growth</span> : null}
-        </Link>
-        {!collapsed ? <AppSwitcher current="growth" apps={growthAppLinks()} /> : null}
-
-      </div>
-
-      <div className={cn("shrink-0 space-y-3 p-3", collapsed && "px-2")}>
-        {orgs.length ? <div data-tour="workspace-switcher"><OrgSwitcher orgs={orgs} activeOrgId={activeOrgId} collapsed={collapsed} /></div> : null}
-        <button type="button" onClick={onOpenCommand} aria-label="Quick search" className={cn("growth-quick-search", collapsed && "justify-center px-0")}><Search className="size-4 shrink-0" />{!collapsed ? <><span className="flex-1 text-left">Quick search</span><kbd>⌘K</kbd></> : null}</button>
-      </div>
-      <nav className={cn("sidebar-nav-scroll min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto px-2.5 py-2", collapsed && "px-2")}>
-        {navigationGroups.map((group) => (
-          <NavigationSection
-            key={group.label}
-            group={group}
-            pathname={pathname}
-            collapsed={collapsed}
-            onNavigate={onNavigate}
-            inboxUnreadCount={liveInboxUnreadCount}
-            billingSummary={billingSummary}
-          />
-        ))}
-      </nav>
-
-      <div className="growth-sidebar-footer shrink-0 border-t border-border p-2">
-        <Link to="/workspace/settings" onClick={onNavigate} className={cn("flex min-h-10 items-center gap-3 rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground", collapsed && "justify-center px-0")} aria-label="Settings"><Settings className="size-4" />{!collapsed ? "Settings" : null}</Link>
-        <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Workspace account" className={cn("flex min-h-12 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-secondary",collapsed && "justify-center px-0")}><Avatar className="size-8 shrink-0">{user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}<AvatarFallback className="text-xs">{accountInitials}</AvatarFallback></Avatar>{!collapsed ? <><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium">{accountName}</span><span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{user?.email}</span></span><ChevronDown className="size-3.5 text-muted-foreground" /></> : null}</button></DropdownMenuTrigger><DropdownMenuContent side="top" align="start" className="w-56"><DropdownMenuItem asChild><Link to="/workspace/settings?section=profile">Profile</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/workspace/team">Team</Link></DropdownMenuItem><DropdownMenuSeparator /><AccountMenuItems /></DropdownMenuContent></DropdownMenu>
-      </div>
-      {setCollapsed ? (
-        <div className="shrink-0 border-t border-border p-2">
-          <Button
-            variant="ghost"
-            className={cn("h-8 w-full rounded-md text-xs text-muted-foreground hover:bg-secondary hover:text-foreground", collapsed ? "px-0" : "justify-center gap-2")}
-            onClick={() => setCollapsed(!collapsed)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            data-tour="sidebar-toggle"
-          >
-            {collapsed ? <ChevronsRight className="h-4 w-4" /> : <ChevronsLeft className="h-4 w-4" />}
-            {!collapsed ? <span>Collapse</span> : null}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function PwaUpdateBanner({
   visible,
 }: {
@@ -351,6 +186,170 @@ function PwaUpdateBanner({
   );
 }
 
+
+function GrowthWorkspaceInner({
+  children,
+  user,
+  orgs,
+  activeOrgId,
+  billingSummary,
+  productTourStatus,
+  hasPwaUpdate,
+  theme,
+  onToggleTheme,
+  sectionLabel,
+  pathname,
+  accountMenu,
+}: {
+  children: React.ReactNode;
+  user?: { id?: string; name?: string | null; email?: string | null; image?: string | null };
+  orgs: Org[];
+  activeOrgId: string | null;
+  billingSummary: BillingSummary | null;
+  productTourStatus: ProductTourStatus | null;
+  hasPwaUpdate: boolean;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+  sectionLabel: string;
+  pathname: string;
+  accountMenu: React.ReactNode;
+}) {
+  const navigate = useNavigate();
+  const liveInboxUnreadCount = useWhatsappInboxUnreadCount();
+  const accountName = user?.name || "Account";
+  const accountInitials = accountName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+
+  const product: ProductConfig = {
+    id: "growth",
+    name: "Growth",
+    tagline: "Marketing and customer workspace",
+    basePath: "",
+    homeHref: "/workspace",
+    homeLabel: "Overview",
+    settingsHref: "/workspace/settings",
+    catalogHref: "",
+    navGroups: navigationGroups.map((group) => ({
+      label: group.label,
+      items: group.items.map((item) => {
+        const feature = item.featureKey
+          ? billingSummary?.features?.find((candidate) => candidate.key === item.featureKey)
+          : null;
+        const locked = Boolean(item.featureKey && feature && !feature.enabled);
+        return {
+          name: item.name,
+          href: item.href,
+          icon: item.icon,
+          badgeKey: item.href === "/inbox" ? ("inbox" as const) : undefined,
+          locked,
+          lockedHref: locked ? "/upgrade" : undefined,
+          tourId: tourTarget(item.href),
+        };
+      }),
+    })),
+  };
+
+  const commands: ShellCommand[] = [
+    ...product.navGroups.flatMap((group) =>
+      group.items.map((item) => ({
+        id: item.href,
+        label: item.name,
+        description: `Go to ${item.name}`,
+        group: group.label,
+        icon: item.icon,
+        run: () => navigate(item.locked ? item.lockedHref ?? item.href : item.href),
+      })),
+    ),
+    {
+      id: "theme",
+      label: "Toggle theme",
+      description: "Switch between light and dark",
+      group: "Actions",
+      icon: theme === "dark" ? Sun : Moon,
+      run: onToggleTheme,
+    },
+  ];
+
+  return (
+    <>
+      <div className={cn("dashboard-theme", pathname === "/inbox" && "h-dvh overflow-hidden")}>
+        <AppShell
+          product={product}
+          brand={
+            <Link to="/workspace" className="lab-brand">
+              <img src="/logo.png" alt="KasiTek" width={32} height={32} className="lab-brand-mark" />
+              <span className="lab-brand-name">Growth</span>
+            </Link>
+          }
+          sidebarLeading={
+            <>
+              {orgs.length ? (
+                <div data-tour="workspace-switcher">
+                  <OrgSwitcher orgs={orgs} activeOrgId={activeOrgId} />
+                </div>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
+                aria-label="Quick search"
+                className="growth-quick-search"
+              >
+                <Search className="size-4 shrink-0" />
+                <span className="flex-1 text-left">Quick search</span>
+                <kbd>⌘K</kbd>
+              </button>
+            </>
+          }
+          pathname={pathname}
+          sectionLabel={sectionLabel}
+          activeHref={getActiveNavItem(pathname)[0]?.href ?? null}
+          unreadCount={liveInboxUnreadCount}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onNavigateItem={(href) => navigate(href)}
+          commands={commands}
+          productSwitcher={<AppSwitcher current="growth" apps={growthAppLinks()} />}
+          accountButton={
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" aria-label="Workspace account" className="lab-sidebar-account">
+                  <Avatar className="size-8 shrink-0">
+                    {user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}
+                    <AvatarFallback className="text-xs">{accountInitials}</AvatarFallback>
+                  </Avatar>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium">{accountName}</span>
+                    <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{user?.email}</span>
+                  </span>
+                  <ChevronDown className="size-3.5 text-muted-foreground" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="w-56">
+                <DropdownMenuItem asChild><Link to="/workspace/settings?section=profile">Profile</Link></DropdownMenuItem>
+                <DropdownMenuItem asChild><Link to="/workspace/team">Team</Link></DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <AccountMenuItems />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+          notifications={<NotificationPopover />}
+          account={accountMenu}
+          contentTop={
+            <>
+              <PwaUpdateBanner visible={hasPwaUpdate} />
+              <PushNotificationReminder />
+            </>
+          }
+        >
+          <div className={cn("v-route-enter min-w-0 flex-1", pathname === "/inbox" && "flex min-h-0 flex-col")}>
+            {children}
+          </div>
+        </AppShell>
+      </div>
+      <ProductTour status={productTourStatus} />
+    </>
+  );
+}
+
 function WorkspaceShell({
   children,
   user,
@@ -368,14 +367,10 @@ function WorkspaceShell({
   billingSummary?: BillingSummary | null;
   productTourStatus?: ProductTourStatus | null;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
   const [hasPwaUpdate, setHasPwaUpdate] = useState(false);
-  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
-  const [commandOpen, setCommandOpen] = useState(false);
   const appearance = useAppearance();
   const { pathname } = useLocation();
   const sectionLabel = getSectionLabel(pathname);
-  const organizationName = orgs.find((org) => org.id === activeOrgId)?.name ?? "Workspace";
   const theme = useSyncExternalStore(subscribeToThemeChange, resolveStoredTheme, serverThemeSnapshot);
   const toggleTheme = useCallback(() => applyTheme(theme === "dark" ? "light" : "dark"), [theme]);
   const accountName = user?.name ?? "Account";
@@ -419,34 +414,6 @@ function WorkspaceShell({
           </DropdownMenuContent>
         </DropdownMenu>
   );
-  const setSidebarCollapsed = useCallback((value: boolean) => {
-    setCollapsed(value);
-    try {
-      window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, value ? "1" : "0");
-    } catch {
-      // Sidebar state is an enhancement; blocked storage must not break navigation.
-    }
-  }, []);
-
-  useEffect(() => {
-    const query = window.matchMedia("(min-width: 768px) and (max-width: 1279px)");
-    const apply = () => {
-      if (query.matches) {
-        setCollapsed(true);
-        return;
-      }
-      setCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === "1");
-    };
-    apply();
-    query.addEventListener("change", apply);
-    return () => query.removeEventListener("change", apply);
-  }, []);
-
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => setMobileSheetOpen(false));
-    return () => window.cancelAnimationFrame(frame);
-  }, [pathname]);
-
   useEffect(() => {
     const onPwaUpdate = (event: Event) => {
       const customEvent = event as CustomEvent<{ waiting?: boolean }>;
@@ -463,64 +430,21 @@ function WorkspaceShell({
   return (
     <MotionConfig reducedMotion={appearance.interface.reduceMotion ? "always" : "user"}>
       <WhatsappRealtimeProvider key={activeOrgId ?? "no-org"} initialInboxUnreadCount={inboxUnreadCount}>
-        <>
-        <div className={cn("dashboard-theme flex min-h-[100dvh] bg-canvas", pathname === "/inbox" && "h-dvh overflow-hidden")}>
-          <aside className={cn("fixed inset-y-0 left-0 z-20 hidden transition-[width] duration-[var(--v-motion-shell)] ease-out md:flex md:flex-col", collapsed ? "w-[64px]" : "w-[256px]")}>
-              <SidebarContent
-                orgs={orgs}
-                activeOrgId={activeOrgId}
-                user={user}
-                onOpenCommand={() => setCommandOpen(true)}
-                collapsed={collapsed}
-                setCollapsed={setSidebarCollapsed}
-                billingSummary={billingSummary}
-              />
-            </aside>
-          <Sheet open={mobileSheetOpen} onOpenChange={setMobileSheetOpen}>
-            <SheetContent side="left" className="flex w-64 flex-col gap-0 overflow-hidden p-0">
-              <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
-              <SheetDescription className="sr-only">Navigate between KasiTek workspace sections.</SheetDescription>
-              <div className="min-h-0 flex-1">
-                <SidebarContent
-                  orgs={orgs}
-                  activeOrgId={activeOrgId}
-                  user={user}
-                  onOpenCommand={() => { setMobileSheetOpen(false); setCommandOpen(true); }}
-                  collapsed={false}
-                  billingSummary={billingSummary}
-                  onNavigate={() => setMobileSheetOpen(false)}
-                />
-              </div>
-            </SheetContent>
-          </Sheet>
-          <main className={cn("flex min-h-0 min-w-0 flex-1 flex-col", collapsed ? "md:pl-[64px]" : "md:pl-[256px]")}>
-            <Topbar
-              productName="Growth"
-              sectionLabel={sectionLabel}
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              onOpenCommand={() => setCommandOpen(true)}
-              onOpenMobileNav={() => setMobileSheetOpen(true)}
-              notifications={
-                <>
-                  <AppSwitcher current="growth" apps={growthAppLinks()} />
-                  <NotificationPopover />
-                </>
-              }
-              account={accountMenu}
-            />
-            <PwaUpdateBanner visible={hasPwaUpdate} />
-            <PushNotificationReminder />
-            <div className="flex min-h-0 min-w-0 flex-1">
-            <div key={pathname} className={cn("v-route-enter min-w-0 flex-1", pathname === "/inbox" && "flex min-h-0 flex-col")}>
-              {children}
-            </div>
-            </div>
-          </main>
-          <ProductTour status={productTourStatus} />
-          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
-        </div>
-        </>
+        <GrowthWorkspaceInner
+          user={user}
+          orgs={orgs}
+          activeOrgId={activeOrgId}
+          billingSummary={billingSummary}
+          productTourStatus={productTourStatus}
+          hasPwaUpdate={hasPwaUpdate}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          sectionLabel={sectionLabel}
+          pathname={pathname}
+          accountMenu={accountMenu}
+        >
+          {children}
+        </GrowthWorkspaceInner>
       </WhatsappRealtimeProvider>
     </MotionConfig>
   );

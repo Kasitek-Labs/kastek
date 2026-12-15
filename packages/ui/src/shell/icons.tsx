@@ -17,6 +17,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SquareLock02Icon,
   Settings,
   Settings01Icon,
   Sparkles,
@@ -79,6 +80,7 @@ export const RotateCcwIcon = roundedIcon(RotateCcw);
 export const LabIcon = roundedIcon(FlaskConicalIcon);
 export const CatalogIcon = roundedIcon(GridViewIcon);
 export const SettingsNavIcon = roundedIcon(Settings01Icon);
+export const LockIcon = roundedIcon(SquareLock02Icon);
 
 export function AppSwitcherGridIcon({ className }: { className?: string }) {
   return (

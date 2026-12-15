@@ -10,6 +10,12 @@ export type LabNavItem = {
   href: string;
   icon: ComponentType<{ className?: string; size?: number }>;
   badgeKey?: "inbox";
+  /** Feature not enabled on the current plan (rendered locked). */
+  locked?: boolean;
+  /** Destination used instead of href while locked (e.g. an upgrade page). */
+  lockedHref?: string;
+  /** Tour anchor (data-tour) for guided product tours. */
+  tourId?: string;
 };
 
 export type LabNavGroup = {

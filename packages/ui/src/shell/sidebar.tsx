@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CatalogIcon, ChevronDownIcon, LabIcon, SettingsNavIcon } from "./icons.js";
+import { CatalogIcon, ChevronDownIcon, LabIcon, LockIcon, SettingsNavIcon } from "./icons.js";
 import type { ProductConfig } from "./nav.js";
 
 import { cn } from "../utils.js";
@@ -95,16 +95,22 @@ export function SidebarContent({
                       const Icon = item.icon;
                       const active = activeHref === item.href;
                       const badge = item.badgeKey === "inbox" ? unreadCount : 0;
+                      const lockedHref = item.locked ? item.lockedHref ?? item.href : item.href;
                       return (
                         <a
                           key={item.href}
-                          href={item.href}
-                          onClick={navClick(item.href)}
+                          href={lockedHref}
+                          onClick={navClick(lockedHref)}
                           aria-current={active ? "page" : undefined}
+                          data-tour={item.tourId}
+                          title={item.locked ? `${item.name} requires an upgrade` : undefined}
                           className={cn("lab-nav-item", active && "is-active")}
                         >
                           <Icon className="size-4 shrink-0" />
                           <span>{item.name}</span>
+                          {item.locked ? (
+                            <LockIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground" aria-label={`${item.name} requires an upgrade`} />
+                          ) : null}
                           {badge > 0 ? (
                             <span className="lab-nav-badge">{badge > 99 ? "99+" : badge}</span>
                           ) : null}
@@ -129,14 +135,16 @@ export function SidebarContent({
               Lab
             </button>
           ) : null}
-          <a
-            href={product.catalogHref}
-            onClick={navClick(product.catalogHref)}
-            className={cn("lab-sidebar-footer-link", isCatalog && "is-active")}
-          >
-            <CatalogIcon className="size-4 shrink-0" />
-            Catalog
-          </a>
+          {product.catalogHref ? (
+            <a
+              href={product.catalogHref}
+              onClick={navClick(product.catalogHref)}
+              className={cn("lab-sidebar-footer-link", isCatalog && "is-active")}
+            >
+              <CatalogIcon className="size-4 shrink-0" />
+              Catalog
+            </a>
+          ) : null}
           {!hasSettingsInNav ? (
             <a
               href={product.settingsHref}
