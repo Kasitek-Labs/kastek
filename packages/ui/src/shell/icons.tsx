@@ -18,6 +18,7 @@ import {
   FileImage,
   FileAudioIcon as FileAudio,
   Copy,
+  CreditCard,
   CheckCheck,
   AlertCircle,
   Building02Icon,
@@ -138,6 +139,7 @@ export const FileTextIcon = roundedIcon(FileText);
 export const FileImageIcon = roundedIcon(FileImage);
 export const FileAudioIcon = roundedIcon(FileAudio);
 export const CopyIcon = roundedIcon(Copy);
+export const CreditCardIcon = roundedIcon(CreditCard);
 export const CheckCheckIcon = roundedIcon(CheckCheck);
 export const AlertCircleIcon = roundedIcon(AlertCircle);
 export const XIcon = roundedIcon(X);

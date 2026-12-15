@@ -3,54 +3,37 @@ import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
-import { Input } from "@kasitek-labs/ui/input";
-import { Label } from "@kasitek-labs/ui/label";
-import { Progress } from "@kasitek-labs/ui/progress";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@kasitek-labs/ui/select";
-import { Switch } from "@kasitek-labs/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
+import { SettingsScreen } from "@kasitek-labs/ui/screens/settings";
+import type { AppearanceSettingsProps } from "@kasitek-labs/ui/screens/appearance-settings";
 
 import { SectionAppearance } from "@/shared/components/section-appearance";
-import { AccentPicker } from "@/shared/components/accent-picker";
+import { LAB_ACCENTS } from "@/shared/accent-presets";
 import { LabPill } from "@/shared/components/lab-page";
 import { useDemoStore } from "@/shared/store/demo-store";
-import { BarChart3, Megaphone, MessageSquare, Users, CreditCard, Download } from "@/shared/icons";
-import { ColorScheme } from "./color-scheme";
-import "./settings.css";
+import { BarChart3, Megaphone, MessageSquare, Users, CreditCard } from "@/shared/icons";
 import { useTheme } from "@/shared/theme";
 
-const sections = ["Workspace", "Profile", "Appearance", "Notifications", "Billing"].map(
-  (label) => ({
-    label,
-    value: label.toLowerCase(),
-  }),
-);
-
+/**
+ * Lab Settings adapter: demo-store workspace/profile + Lab theme state
+ * mapped onto the shared @kasitek-labs/ui SettingsScreen (the same
+ * screen production renders through its real settings adapters). Lab
+ * glass/layout appearance sliders plug in as appearance children.
+ */
 export function SettingsPage() {
   const { activeOrg, state, dispatch } = useDemoStore();
-  const { accentPreset, reduceMotion, setReduceMotion } = useTheme();
+  const { themePreference, setTheme, accent, setAccent, reduceMotion, setReduceMotion } = useTheme();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("section");
-  const tab = sections.find(({ value }) => value === tabParam)?.value ?? "workspace";
-  const [workspaceName, setWorkspaceName] = React.useState(activeOrg.name);
-  const [timezone, setTimezone] = React.useState("Africa/Johannesburg");
-  const [currency, setCurrency] = React.useState("ZAR");
-  const [profileName, setProfileName] = React.useState(state.user.name);
-  const [profileEmail, setProfileEmail] = React.useState(state.user.email);
+  const tab = ["workspace", "profile", "appearance", "notifications", "billing"].includes(tabParam ?? "")
+    ? (tabParam as string)
+    : "workspace";
+
+  const [liveIndicators, setLiveIndicators] = React.useState(true);
+  const [weekStartsMonday, setWeekStartsMonday] = React.useState(true);
   const [campaignUpdates, setCampaignUpdates] = React.useState(true);
   const [newMessages, setNewMessages] = React.useState(true);
   const [weeklySummary, setWeeklySummary] = React.useState(false);
-
-  React.useEffect(() => {
-    setWorkspaceName(activeOrg.name);
-  }, [activeOrg.id, activeOrg.name]);
 
   function setTab(next: string) {
     const params = new URLSearchParams(searchParams);
@@ -59,307 +42,143 @@ export function SettingsPage() {
     setSearchParams(params, { replace: true });
   }
 
-  return (
-    <section className="lab-page-surface settings-page">
-      <Tabs value={tab} onValueChange={setTab} className="lab-section settings-panel">
-        <h1 className="lab-page-title">Settings</h1>
-        <TabsList aria-label="Settings" className="settings-tabs">
-          {sections.map(({ label, value }) => (
-            <TabsTrigger key={value} value={value}>
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <Select value={tab} onValueChange={setTab}>
-          <SelectTrigger className="settings-picker" aria-label="Settings section">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {sections.map(({ label, value }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+  const appearanceProps: AppearanceSettingsProps = {
+    theme: themePreference,
+    accentId: accent,
+    accents: LAB_ACCENTS.map((preset) => ({ id: preset.id, name: preset.name, swatch: preset.swatch })),
+    density: "comfortable",
+    interfacePreferences: { reduceMotion, liveIndicators, weekStartsMonday },
+    onThemeChange: setTheme,
+    onAccentChange: (id) => setAccent(id as (typeof LAB_ACCENTS)[number]["id"]),
+    onDensityChange: () => {},
+    onInterfaceChange: (key, checked) => {
+      if (key === "reduceMotion") setReduceMotion(checked);
+      else if (key === "liveIndicators") setLiveIndicators(checked);
+      else setWeekStartsMonday(checked);
+    },
+    showDensity: false,
+    children: (
+      <>
+        <SectionAppearance group="glass" />
+        <SectionAppearance group="layout" />
+      </>
+    ),
+  };
 
-        <TabsContent value="workspace">
-          <div className="settings-workspace">
-            <div className="space-y-5">
-              <div className="grid gap-2">
-                <Label htmlFor="workspace-name">Workspace name</Label>
-                <Input
-                  id="workspace-name"
-                  value={workspaceName}
-                  onChange={(event) => setWorkspaceName(event.target.value)}
-                />
+  return (
+    <SettingsScreen
+      sections={[
+        { id: "workspace", label: "Workspace" },
+        { id: "profile", label: "Profile" },
+        { id: "appearance", label: "Appearance" },
+        { id: "notifications", label: "Notifications" },
+        { id: "billing", label: "Billing" },
+      ]}
+      activeSection={tab}
+      onSectionChange={setTab}
+      onNavigateItem={(href) => navigate(href)}
+      workspace={{
+        name: activeOrg.name,
+        onSave: ({ name }) => {
+          dispatch({ type: "renameOrg", id: activeOrg.id, name });
+          toast.success("Workspace settings saved.");
+        },
+      }}
+      workspaceExtra={
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+            <div className="flex items-center gap-3">
+              <Users aria-hidden="true" className="size-5 text-muted-foreground" />
+              <div>
+                <p className="text-sm font-medium">Team</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Invite people and manage roles.</p>
               </div>
-              <div className="settings-fields">
-                <div className="grid gap-2">
-                  <Label>Timezone</Label>
-                  <Select value={timezone} onValueChange={setTimezone}>
-                    <SelectTrigger className="w-full" aria-label="Timezone">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Africa/Johannesburg">Africa/Johannesburg</SelectItem>
-                      <SelectItem value="Europe/London">Europe/London</SelectItem>
-                      <SelectItem value="America/New_York">America/New_York</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-2">
-                  <Label>Currency</Label>
-                  <Select value={currency} onValueChange={setCurrency}>
-                    <SelectTrigger className="w-full" aria-label="Currency">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ZAR">ZAR</SelectItem>
-                      <SelectItem value="USD">USD</SelectItem>
-                      <SelectItem value="EUR">EUR</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => navigate("/workspace/team")}>
+              Manage team
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+            <div className="flex items-center gap-3">
+              <CreditCard aria-hidden="true" className="size-5 text-muted-foreground" />
+              <div>
+                <p className="text-sm font-medium">Current plan</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Growth workspace · billed monthly</p>
               </div>
-              <Button
-                onClick={() => {
-                  if (!workspaceName.trim()) return;
-                  dispatch({ type: "renameOrg", id: activeOrg.id, name: workspaceName.trim() });
-                  toast.success("Workspace settings saved.");
-                }}
-              >
-                Save workspace
+            </div>
+            <div className="flex items-center gap-2">
+              <LabPill tone="info">Pro</LabPill>
+              <Button variant="outline" size="sm" onClick={() => navigate("/upgrade")}>
+                Manage plan
               </Button>
             </div>
-            <div className="settings-sections">
-              <div className="settings-block">
-                <div className="settings-row">
-                  <div className="settings-item">
-                    <Users aria-hidden="true" />
-                    <div>
-                      <p className="text-sm font-medium">Team</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        Invite people and manage roles.
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate("/workspace/team")}
-                  >
-                    Manage team
-                  </Button>
-                </div>
-              </div>
-              <div className="settings-block">
-                <div className="settings-row">
-                  <div className="settings-item">
-                    <CreditCard aria-hidden="true" />
-                    <div>
-                      <p className="text-sm font-medium">Current plan</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        Growth workspace · billed monthly
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <LabPill tone="info">Pro</LabPill>
-                    <Button variant="outline" size="sm" onClick={() => navigate("/upgrade")}>
-                      Manage plan
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
-        </TabsContent>
-
-        <TabsContent value="profile">
-          <div className="space-y-5">
-            <div className="flex min-w-0 items-center gap-3 break-all">
-              <span className="settings-avatar">{state.user.initials}</span>
-              <div>
-                <p className="text-sm font-medium">{state.user.name}</p>
-                <p className="text-xs text-muted-foreground">{state.user.email}</p>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="profile-name">Name</Label>
-              <Input
-                id="profile-name"
-                value={profileName}
-                onChange={(event) => setProfileName(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="profile-email">Email</Label>
-              <Input
-                id="profile-email"
-                type="email"
-                value={profileEmail}
-                onChange={(event) => setProfileEmail(event.target.value)}
-              />
-            </div>
-            <Button
-              onClick={() => {
-                if (!profileName.trim() || !profileEmail.trim()) return;
-                const initials =
-                  profileName
-                    .trim()
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((part) => part[0]?.toUpperCase() ?? "")
-                    .join("") || "KT";
-                dispatch({
-                  type: "updateUser",
-                  patch: { name: profileName.trim(), email: profileEmail.trim(), initials },
-                });
-                toast.success("Profile saved.");
-              }}
-            >
-              Save profile
-            </Button>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="appearance">
-          <ColorScheme />
-          <div className="settings-accent">
-            <h2 className="settings-label">
-              Accent color <span>{accentPreset.name}</span>
-            </h2>
-            <AccentPicker showLabel={false} className="settings-swatches" />
-          </div>
-          <SectionAppearance group="glass" />
-          <SectionAppearance group="layout" />
-          <div className="settings-row settings-divider">
-            <div>
-              <p className="text-sm font-medium">Reduce motion</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Limit non-essential interface animation.
-              </p>
-            </div>
-            <Switch
-              checked={reduceMotion}
-              onCheckedChange={setReduceMotion}
-              aria-label="Reduce motion"
-            />
-          </div>
-        </TabsContent>
-
-        <TabsContent value="notifications">
-          <div className="divide-y">
-            {[
-              {
-                label: "Campaign updates",
-                icon: Megaphone,
-                description: "Delivery, completion and failure events.",
-                checked: campaignUpdates,
-                set: setCampaignUpdates,
-              },
-              {
-                label: "New messages",
-                icon: MessageSquare,
-                description: "New WhatsApp conversations and replies.",
-                checked: newMessages,
-                set: setNewMessages,
-              },
-              {
-                label: "Weekly summary",
-                icon: BarChart3,
-                description: "A Monday summary of workspace activity.",
-                checked: weeklySummary,
-                set: setWeeklySummary,
-              },
-            ].map((item) => (
-              <div key={item.label} className="settings-row">
-                <div className="settings-item">
-                  <item.icon aria-hidden="true" />
-                  <div>
-                    <p className="text-sm font-medium">{item.label}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">{item.description}</p>
-                  </div>
-                </div>
-                <Switch checked={item.checked} onCheckedChange={item.set} aria-label={item.label} />
-              </div>
-            ))}
-          </div>
-          <div className="border-t pt-5">
-            <Button onClick={() => toast.success("Notification settings saved.")}>
-              Save notifications
-            </Button>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="billing">
-          <div className="settings-sections">
-            <div className="settings-block">
-              <div className="settings-row">
-                <div className="settings-item">
-                  <CreditCard aria-hidden="true" />
-                  <div>
-                    <p className="settings-label">Growth Pro</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      R499 per month · renews 7 January 2027
-                    </p>
-                  </div>
-                </div>
-                <Button variant="outline" size="sm" onClick={() => navigate("/upgrade")}>
-                  Change plan
-                </Button>
-              </div>
-            </div>
-
-            <div className="settings-usage space-y-5">
-              <p className="settings-label">Usage this month</p>
-              {[
-                { label: "Messages sent", value: 1231, max: 5000 },
-                { label: "Contacts", value: 8, max: 1000 },
-                { label: "Team members", value: 4, max: 5 },
-              ].map((row) => (
-                <div key={row.label} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">{row.label}</span>
-                    <span className="tabular-nums">
-                      {row.value.toLocaleString("en-US")} / {row.max.toLocaleString("en-US")}
-                    </span>
-                  </div>
-                  <Progress value={(row.value / row.max) * 100} className="h-1.5" />
-                </div>
-              ))}
-            </div>
-
-            <div className="overflow-hidden">
-              <div className="flex items-center justify-between border-b py-3">
-                <p className="text-sm font-medium">Invoices</p>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => toast.success("Invoices exported.")}
-                >
-                  <Download aria-hidden="true" /> Export
-                </Button>
-              </div>
-              {[
-                ["7 Dec 2026", "R499.00", "Paid"],
-                ["7 Nov 2026", "R499.00", "Paid"],
-                ["7 Oct 2026", "R499.00", "Paid"],
-              ].map(([date, amount, status]) => (
-                <div
-                  key={date}
-                  className="flex flex-wrap items-center justify-between gap-2 border-b py-3 text-xs last:border-0"
-                >
-                  <span className="text-muted-foreground">{date}</span>
-                  <span className="tabular-nums">{amount}</span>
-                  <LabPill tone="success">{status}</LabPill>
-                </div>
-              ))}
-            </div>
-          </div>
-        </TabsContent>
-      </Tabs>
-    </section>
+        </div>
+      }
+      profile={{
+        name: state.user.name,
+        email: state.user.email,
+        initials: state.user.initials,
+        onSave: ({ name, email }) => {
+          const initials =
+            name
+              .trim()
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((part) => part[0]?.toUpperCase() ?? "")
+              .join("") || "KT";
+          dispatch({ type: "updateUser", patch: { name, email, initials } });
+          toast.success("Profile saved.");
+        },
+      }}
+      appearance={appearanceProps}
+      notifications={{
+        items: [
+          {
+            id: "campaignUpdates",
+            label: "Campaign updates",
+            description: "Delivery, completion and failure events.",
+            checked: campaignUpdates,
+            icon: <Megaphone aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />,
+          },
+          {
+            id: "newMessages",
+            label: "New messages",
+            description: "New WhatsApp conversations and replies.",
+            checked: newMessages,
+            icon: <MessageSquare aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />,
+          },
+          {
+            id: "weeklySummary",
+            label: "Weekly summary",
+            description: "A Monday summary of workspace activity.",
+            checked: weeklySummary,
+            icon: <BarChart3 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />,
+          },
+        ],
+        onToggle: (id, checked) => {
+          if (id === "campaignUpdates") setCampaignUpdates(checked);
+          else if (id === "newMessages") setNewMessages(checked);
+          else setWeeklySummary(checked);
+        },
+        onSave: () => toast.success("Notification settings saved."),
+      }}
+      billing={{
+        planName: "Growth Pro",
+        planDetail: "R499 per month · renews 7 January 2027",
+        usage: [
+          { label: "Messages sent", value: 1231, max: 5000 },
+          { label: "Contacts", value: 8, max: 1000 },
+          { label: "Team members", value: 4, max: 5 },
+        ],
+        invoices: [
+          { date: "7 Dec 2026", amount: "R499.00", status: "Paid" },
+          { date: "7 Nov 2026", amount: "R499.00", status: "Paid" },
+          { date: "7 Oct 2026", amount: "R499.00", status: "Paid" },
+        ],
+        onManagePlan: () => navigate("/upgrade"),
+        onExportInvoices: () => toast.success("Invoices exported."),
+      }}
+    />
   );
 }

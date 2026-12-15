@@ -252,6 +252,14 @@
     "./screens/campaigns": {
       "types": "./dist/screens/campaigns.d.ts",
       "default": "./dist/screens/campaigns.js"
+    },
+    "./screens/settings": {
+      "types": "./dist/screens/settings.d.ts",
+      "default": "./dist/screens/settings.js"
+    },
+    "./screens/appearance-settings": {
+      "types": "./dist/screens/appearance-settings.d.ts",
+      "default": "./dist/screens/appearance-settings.js"
     }
   },
   "scripts": {

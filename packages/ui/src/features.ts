@@ -51,7 +51,7 @@ export const FEATURE_REGISTRY: Record<FeatureId, FeatureRegistration> = {
   bookings: { state: "experimental" },
   calls: { state: "integrated" },
   analytics: { state: "experimental", note: "Standalone analytics page reuses shared Overview; full screen extraction pending." },
-  settings: { state: "experimental" },
+  settings: { state: "integrated" },
   developers: { state: "experimental" },
   connections: { state: "experimental" },
   templates: { state: "experimental" },

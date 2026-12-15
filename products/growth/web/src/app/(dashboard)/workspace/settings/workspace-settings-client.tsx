@@ -1,13 +1,12 @@
 import type { Org } from "@/lib/orgs";
 import type { BillingCredits, BillingSummary, AvailablePlan, BillingUsage } from "@/lib/billing";
 import { apiUrl } from "@/lib/server-api";
-import { cn } from "@/lib/utils";
-import { BarChart3, Bell, Building2, CreditCard, ImagePlus, Palette, Upload, UserRound, X } from "lucide-react";
+import { ImagePlus, Upload, X } from "lucide-react";
 import { Link } from "react-router";
 import { useNavigate, useRevalidator } from "react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { MotionConfig } from "framer-motion";
 import { AppearancePanel } from "@/components/dashboard/settings/appearance-panel";
 import { WorkspaceNotificationsPanel } from "@/components/dashboard/settings/workspace-notifications-panel";
 import { BillingPanel } from "@/components/dashboard/billing/billing-panel";
@@ -16,8 +15,9 @@ import ProfileForm from "@/components/dashboard/profile/profile-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { VANTAGE_EXPO, VANTAGE_MOTION, VANTAGE_SELECTION_SPRING } from "@/lib/motion";
 import { useAppearance } from "@/lib/appearance";
+import { SettingsScreen } from "@kasitek-labs/ui/screens/settings";
+import "@kasitek-labs/ui/page.css";
 
 export type LocalSettingsTab = "profile" | "organization" | "appearance" | "notifications" | "billing" | "usage";
 
@@ -31,15 +31,13 @@ export type WorkspaceProfile = {
   };
 };
 
-const SETTINGS_LINKS = [
-  { id: "profile", label: "Profile", icon: UserRound },
-  { id: "organization", label: "Organization", icon: Building2 },
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "billing", label: "Billing", icon: CreditCard },
-  { id: "usage", label: "Usage", icon: BarChart3 },
-] as const;
-
+/**
+ * Production settings adapter (Plan 03 C6): org state/logo upload/save
+ * and tab routing stay here (real authority via org APIs + role gate);
+ * chrome and section forms come from the shared SettingsScreen, with
+ * deep prod panels (profile security, billing, usage, push
+ * notifications) plugged in through section slots.
+ */
 export function WorkspaceSettingsClient({
   org,
   canManage,
@@ -146,82 +144,66 @@ export function WorkspaceSettingsClient({
 
   return (
     <MotionConfig reducedMotion={appearance.interface.reduceMotion ? "always" : "user"}>
-    <div className="min-h-[100dvh] px-4 py-6 lg:px-6">
-      <div className="mx-auto max-w-[1440px]">
-        <header>
-          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.02em] text-foreground">Settings</h1>
-          <p className="mt-1 text-[13px] text-muted-foreground">Manage your workspace settings and billing.</p>
-        </header>
-
-        <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-start">
-          <nav aria-label="Settings sections" className="-mx-4 flex shrink-0 gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:w-[200px] md:flex-col md:overflow-visible md:px-0 md:pb-0">
-            {SETTINGS_LINKS.map(({ id, label, icon: Icon }) => {
-              const active = tab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => selectTab(id)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn("relative flex h-10 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md px-3 text-left text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground")}
-                >
-                  {active ? <motion.span layoutId="settings-tab-active" transition={VANTAGE_SELECTION_SPRING} className="absolute inset-0 rounded-md bg-primary/10" /> : null}
-                  <Icon className="relative z-10" size={16} />
-                  <span className="relative z-10">{label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="min-w-0 w-full max-w-[1080px] flex-1">
-            <AnimatePresence initial={false} mode="wait">
-            <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: VANTAGE_MOTION.shell / 1000, ease: VANTAGE_EXPO }}>
-            {tab === "profile" ? (
-              <div className="space-y-5">
-                <ProfileForm user={{ ...profile.user, emailVerified: !!profile.user.emailVerified }} />
-                <section className="v-settings-card rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
-                  <h2 className="text-base font-semibold text-foreground">Workspace access</h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Manage the people in this workspace.</p>
-                  <Button asChild variant="outline" className="mt-4"><Link to="/workspace/team">Team</Link></Button>
-                </section>
-              </div>
-            ) : tab === "appearance" ? <AppearancePanel /> : tab === "notifications" ? <WorkspaceNotificationsPanel /> : tab === "billing" ? <BillingPanel embedded summary={billingSummary} planResponse={billingPlans} billingCredits={billingCredits} query={billingQuery} /> : tab === "usage" ? <UsagePanel embedded usage={billingUsage} credits={billingCredits} /> : tab === "organization" ? (
+      <SettingsScreen
+        sections={[
+          { id: "profile", label: "Profile" },
+          { id: "organization", label: "Organization" },
+          { id: "appearance", label: "Appearance" },
+          { id: "notifications", label: "Notifications" },
+          { id: "billing", label: "Billing" },
+          { id: "usage", label: "Usage" },
+        ]}
+        activeSection={tab}
+        onSectionChange={(id) => selectTab(id as LocalSettingsTab)}
+        onNavigateItem={(href) => navigateTo(href)}
+        slots={{
+          profile: (
+            <div className="space-y-5">
+              <ProfileForm user={{ ...profile.user, emailVerified: !!profile.user.emailVerified }} />
               <section className="v-settings-card rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
-                <h2 className="text-base font-semibold text-foreground">Organization settings</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">Manage the identity shown across KasiTek.</p>
-                {message ? <p className="mt-3 text-sm text-destructive" role="alert">{message}</p> : null}
-                <div className="mt-5 grid max-w-xl gap-4">
-                  <label className="text-sm"><span className="text-muted-foreground">Organization name</span><Input disabled={!canManage} value={name} onChange={(event) => setName(event.target.value)} className="mt-2" /></label>
-                  <div className="text-sm">
-                    <span className="text-muted-foreground">Organization logo</span>
-                    <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-secondary/20 p-3">
-                      <Avatar className="size-14 rounded-lg border border-border bg-background">
-                        <AvatarImage src={logoPreview || logo || undefined} alt="Organization logo preview" className="rounded-lg object-cover" />
-                        <AvatarFallback className="rounded-lg bg-primary/10 text-primary"><ImagePlus className="size-5" /></AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button type="button" variant="outline" size="sm" disabled={!canManage || saving} onClick={() => document.getElementById("organization-logo-upload")?.click()}>
-                            <Upload className="mr-1.5 size-3.5" />Upload image
-                          </Button>
-                          {(logo || logoFile) && canManage ? <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setLogo(""); setLogoFile(null); }}><X className="mr-1.5 size-3.5" />Remove</Button> : null}
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">PNG, JPEG, WebP, or GIF · up to 5 MB</p>
-                      </div>
-                      <input id="organization-logo-upload" type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" disabled={!canManage || saving} onChange={(event) => { chooseLogo(event.target.files?.[0] ?? null); event.currentTarget.value = ""; }} />
-                    </div>
-                    <label className="mt-3 block text-xs text-muted-foreground">Or use an image URL<Input disabled={!canManage || saving || !!logoFile} value={logo} onChange={(event) => setLogo(event.target.value)} placeholder="https://…" className="mt-1.5 text-sm" /></label>
-                  </div>
-                </div>
-                {canManage ? <Button type="button" onClick={save} disabled={saving || !name.trim()} className="mt-5">{saving ? "Saving…" : "Save changes"}</Button> : null}
+                <h2 className="text-base font-semibold text-foreground">Workspace access</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">Manage the people in this workspace.</p>
+                <Button asChild variant="outline" className="mt-4"><Link to="/workspace/team">Team</Link></Button>
               </section>
-            ) : null}
-            </motion.div>
-            </AnimatePresence>
-          </div>
-        </div>
-      </div>
-    </div>
+            </div>
+          ),
+          organization: (
+            <section className="v-settings-card rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+                            <h2 className="text-base font-semibold text-foreground">Organization settings</h2>
+                            <p className="mt-0.5 text-xs text-muted-foreground">Manage the identity shown across KasiTek.</p>
+                            {message ? <p className="mt-3 text-sm text-destructive" role="alert">{message}</p> : null}
+                            <div className="mt-5 grid max-w-xl gap-4">
+                              <label className="text-sm"><span className="text-muted-foreground">Organization name</span><Input disabled={!canManage} value={name} onChange={(event) => setName(event.target.value)} className="mt-2" /></label>
+                              <div className="text-sm">
+                                <span className="text-muted-foreground">Organization logo</span>
+                                <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-secondary/20 p-3">
+                                  <Avatar className="size-14 rounded-lg border border-border bg-background">
+                                    <AvatarImage src={logoPreview || logo || undefined} alt="Organization logo preview" className="rounded-lg object-cover" />
+                                    <AvatarFallback className="rounded-lg bg-primary/10 text-primary"><ImagePlus className="size-5" /></AvatarFallback>
+                                  </Avatar>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <Button type="button" variant="outline" size="sm" disabled={!canManage || saving} onClick={() => document.getElementById("organization-logo-upload")?.click()}>
+                                        <Upload className="mr-1.5 size-3.5" />Upload image
+                                      </Button>
+                                      {(logo || logoFile) && canManage ? <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setLogo(""); setLogoFile(null); }}><X className="mr-1.5 size-3.5" />Remove</Button> : null}
+                                    </div>
+                                    <p className="mt-1 text-xs text-muted-foreground">PNG, JPEG, WebP, or GIF · up to 5 MB</p>
+                                  </div>
+                                  <input id="organization-logo-upload" type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" disabled={!canManage || saving} onChange={(event) => { chooseLogo(event.target.files?.[0] ?? null); event.currentTarget.value = ""; }} />
+                                </div>
+                                <label className="mt-3 block text-xs text-muted-foreground">Or use an image URL<Input disabled={!canManage || saving || !!logoFile} value={logo} onChange={(event) => setLogo(event.target.value)} placeholder="https://…" className="mt-1.5 text-sm" /></label>
+                              </div>
+                            </div>
+                            {canManage ? <Button type="button" onClick={save} disabled={saving || !name.trim()} className="mt-5">{saving ? "Saving…" : "Save changes"}</Button> : null}
+                          </section>
+          ),
+          appearance: <AppearancePanel />,
+          notifications: <WorkspaceNotificationsPanel />,
+          billing: <BillingPanel embedded summary={billingSummary} planResponse={billingPlans} billingCredits={billingCredits} query={billingQuery} />,
+          usage: <UsagePanel embedded usage={billingUsage} credits={billingCredits} />,
+        }}
+      />
     </MotionConfig>
   );
 }
