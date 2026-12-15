@@ -1,3 +1,4 @@
+import "@kasitek-labs/ui/page.css";
 import { useState } from "react";
 import { useListAeoContent, useCreateAeoContent, useGetAeoCitations } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
@@ -71,8 +72,8 @@ export default function AEO() {
         <div className="p-8 space-y-8 animate-in fade-in duration-500">
           <div className="flex justify-between items-end">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Answer Engine Optimization</h1>
-              <p className="text-muted-foreground mt-1">Optimize your brand presence in AI models and search chats.</p>
+              <h1 className="lab-page-title">Answer Engine Optimization</h1>
+              <p className="lab-page-description">Optimize your brand presence in AI models and search chats.</p>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>

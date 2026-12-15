@@ -1,3 +1,4 @@
+import "@kasitek-labs/ui/page.css";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "@kasitek-labs/ui/badge";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@kasitek-labs/ui/empty";
@@ -67,13 +68,13 @@ export function PageHeader({
   back?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <header className="lab-page-head lab-page-header">
       <div className="min-w-0">
         {back ? <div className="mb-2">{back}</div> : null}
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-        {description ? <p className="mt-2 text-sm text-muted-foreground">{description}</p> : null}
+        <h1 className="lab-page-title">{title}</h1>
+        {description ? <p className="lab-page-description">{description}</p> : null}
       </div>
-      {action ? <div className="flex flex-wrap gap-3">{action}</div> : null}
+      {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
     </header>
   );
 }

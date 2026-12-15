@@ -1,3 +1,4 @@
+import "@kasitek-labs/ui/page.css";
 import { useState } from "react";
 import { useListReviewCampaigns, useCreateReviewCampaign, useGetReviewStats } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
@@ -76,8 +77,8 @@ export default function Reviews() {
         <div className="p-8 space-y-8 animate-in fade-in duration-500">
           <div className="flex justify-between items-end">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Reputation Management</h1>
-              <p className="text-muted-foreground mt-1">Automate review generation and intercept negative feedback.</p>
+              <h1 className="lab-page-title">Reputation Management</h1>
+              <p className="lab-page-description">Automate review generation and intercept negative feedback.</p>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>

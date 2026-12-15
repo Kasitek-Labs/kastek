@@ -1,3 +1,4 @@
+import "@kasitek-labs/ui/page.css";
 import { useState } from "react";
 import { useListReportingDashboards, useCreateReportingDashboard, useGetDashboardMetrics } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
@@ -77,8 +78,8 @@ export default function Reporting() {
           <TenantAnalyticsPanel audience="workspace" includeDescendants={user?.roles.some((role) => ["owner", "admin", "account_manager"].includes(role))} />
           <div className="flex justify-between items-end">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Customer Reporting</h1>
-              <p className="text-muted-foreground mt-1">Manage branded performance dashboards for your customers.</p>
+              <h1 className="lab-page-title">Customer Reporting</h1>
+              <p className="lab-page-description">Manage branded performance dashboards for your customers.</p>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>

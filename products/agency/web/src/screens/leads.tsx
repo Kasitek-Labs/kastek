@@ -1,5 +1,6 @@
 "use client";
 
+import "@kasitek-labs/ui/page.css";
 import { useMemo, useState } from "react";
 import {
   getGetLeadsStatsQueryKey,
@@ -152,8 +153,8 @@ export default function LeadsScreen() {
         <div className="space-y-8 p-8 animate-in fade-in duration-500">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Lead Pipeline</h1>
-              <p className="mt-1 text-muted-foreground">
+              <h1 className="lab-page-title">Lead Pipeline</h1>
+              <p className="lab-page-description">
                 Track tenant-wide inbound leads and keep them segmented by customer account.
               </p>
             </div>

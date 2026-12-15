@@ -282,7 +282,11 @@
       "types": "./dist/screens/auth-shell.d.ts",
       "default": "./dist/screens/auth-shell.js"
     },
-    "./screens/auth-shell.css": "./src/screens/auth-shell.css"
+    "./screens/auth-shell.css": "./src/screens/auth-shell.css",
+    "./screens/reviews": {
+      "types": "./dist/screens/reviews.d.ts",
+      "default": "./dist/screens/reviews.js"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

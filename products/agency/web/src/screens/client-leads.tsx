@@ -1,5 +1,6 @@
 "use client";
 
+import "@kasitek-labs/ui/page.css";
 import { useMemo, useState } from "react";
 import { useGetClientLeadStats, useListClientLeads } from "@workspace/api-client-react";
 import { ClientLayout } from "@/components/client-layout";
@@ -46,8 +47,8 @@ export default function ClientLeadsScreen() {
       <ClientLayout>
         <div className="space-y-6">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Leads</h1>
-            <p className="mt-2 text-muted-foreground">
+            <h1 className="lab-page-title">Leads</h1>
+            <p className="lab-page-description">
               View the leads captured for your client account inside this tenant portal.
             </p>
           </div>

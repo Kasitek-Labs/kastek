@@ -1,3 +1,4 @@
+import "@kasitek-labs/ui/page.css";
 import { useState } from "react";
 import { useListNurturingSequences, useCreateNurturingSequence, useGetNurturingStats } from "@workspace/api-client-react";
 import { ProtectedRoute } from "@/lib/auth";
@@ -77,8 +78,8 @@ export default function Nurturing() {
         <div className="p-8 space-y-8 animate-in fade-in duration-500">
           <div className="flex justify-between items-end">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Lead Nurturing</h1>
-              <p className="text-muted-foreground mt-1">Automated sequences to convert leads into customers.</p>
+              <h1 className="lab-page-title">Lead Nurturing</h1>
+              <p className="lab-page-description">Automated sequences to convert leads into customers.</p>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>
