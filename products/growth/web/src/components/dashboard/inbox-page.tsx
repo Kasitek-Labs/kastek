@@ -34,6 +34,7 @@ import {
 import { getPlatformBrandColor, getPlatformBrandIcon } from "@/lib/platform-icons";
 import { apiUrl } from "@/lib/server-api";
 import { InboxScreen, type Conversation, type InboxDispatchAction, type Message } from "@kasitek-labs/ui/screens/inbox";
+import "@kasitek-labs/ui/page.css";
 import "@kasitek-labs/ui/screens/inbox.css";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";

@@ -25,17 +25,30 @@ export const BRAND_LABEL: Record<BrandKey, string> = {
   tiktok: "TikTok",
 };
 
+// Brand SVGs live in the shared UI package so every app (Lab, Growth,
+// Agency) renders channel icons without per-app public assets.
+import whatsappUrl from "./assets/brand-icons/whatsapp.svg";
+import gmailUrl from "./assets/brand-icons/gmail.svg";
+import instagramUrl from "./assets/brand-icons/instagram.svg";
+import messengerUrl from "./assets/brand-icons/messenger.svg";
+import smsUrl from "./assets/brand-icons/sms.svg";
+import facebookUrl from "./assets/brand-icons/facebook.svg";
+import googleUrl from "./assets/brand-icons/google.svg";
+import googleCalendarUrl from "./assets/brand-icons/google-calendar.svg";
+import stripeUrl from "./assets/brand-icons/stripe.svg";
+import tiktokUrl from "./assets/brand-icons/tiktok.svg";
+
 const brandAssets: Record<BrandKey, string> = {
-  whatsapp: "/brand-icons/whatsapp.svg",
-  gmail: "/brand-icons/gmail.svg",
-  instagram: "/brand-icons/instagram.svg",
-  messenger: "/brand-icons/messenger.svg",
-  sms: "/brand-icons/sms.svg",
-  facebook: "/brand-icons/facebook.svg",
-  google: "/brand-icons/google.svg",
-  "google-calendar": "/brand-icons/google-calendar.svg",
-  stripe: "/brand-icons/stripe.svg",
-  tiktok: "/brand-icons/tiktok.svg",
+  whatsapp: whatsappUrl,
+  gmail: gmailUrl,
+  instagram: instagramUrl,
+  messenger: messengerUrl,
+  sms: smsUrl,
+  facebook: facebookUrl,
+  google: googleUrl,
+  "google-calendar": googleCalendarUrl,
+  stripe: stripeUrl,
+  tiktok: tiktokUrl,
 };
 
 export function BrandIcon({
