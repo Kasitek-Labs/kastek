@@ -227,6 +227,10 @@
     "./nav-registry": {
       "types": "./dist/nav-registry.d.ts",
       "default": "./dist/nav-registry.js"
+    },
+    "./screens/bookings": {
+      "types": "./dist/screens/bookings.d.ts",
+      "default": "./dist/screens/bookings.js"
     }
   },
   "scripts": {

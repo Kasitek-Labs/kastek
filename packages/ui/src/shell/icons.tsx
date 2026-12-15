@@ -47,6 +47,7 @@ import {
   Sun,
   UserRound,
   Users,
+  X,
   XCircle,
   ChartColumnIcon,
   CheckmarkCircle02Icon,
@@ -103,6 +104,7 @@ export const RotateCcwIcon = roundedIcon(RotateCcw);
 export const LabIcon = roundedIcon(FlaskConicalIcon);
 export const CatalogIcon = roundedIcon(GridViewIcon);
 export const SettingsNavIcon = roundedIcon(Settings01Icon);
+export const XIcon = roundedIcon(X);
 export const ClientsIcon = roundedIcon(Building02Icon);
 export const ConnectionsIcon = roundedIcon(Link01Icon);
 export const DevelopersIcon = roundedIcon(CodeSquareIcon);
