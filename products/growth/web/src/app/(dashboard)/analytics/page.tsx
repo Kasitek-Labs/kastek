@@ -2,7 +2,8 @@ import { redirect } from "react-router";
 
 import { AnalyticsCatalogStatus } from "@/components/analytics/analytics-catalog-status";
 import { WorkspaceAnalyticsOverview } from "@/components/dashboard/workspace-analytics-overview";
-import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/components/ui/page-header";
+import { Page, PageLayout } from "@kasitek-labs/ui/page";
+import "@kasitek-labs/ui/page.css";
 import { fetchBillingSummary, planAllowsAnalytics } from "@/lib/billing";
 import { getWorkspaceSession } from "@/lib/core-auth";
 
@@ -18,19 +19,11 @@ export async function clientLoader({ request }: { request: Request }) {
 
 export default function AnalyticsPage() {
   return (
-    <>
-      <AnalyticsCatalogStatus />
-      <div className="px-4 py-6 lg:px-6">
-        <div className="mx-auto max-w-[1440px]">
-          <PageHeader>
-            <PageHeaderContent>
-              <PageHeaderDescription>Reporting</PageHeaderDescription>
-              <PageHeaderTitle>Analytics</PageHeaderTitle>
-            </PageHeaderContent>
-          </PageHeader>
-          <WorkspaceAnalyticsOverview />
-        </div>
-      </div>
-    </>
+    <PageLayout>
+      <Page title="Analytics" description="Reporting">
+        <AnalyticsCatalogStatus />
+        <WorkspaceAnalyticsOverview />
+      </Page>
+    </PageLayout>
   );
 }

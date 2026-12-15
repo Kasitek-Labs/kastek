@@ -50,7 +50,7 @@ export const FEATURE_REGISTRY: Record<FeatureId, FeatureRegistration> = {
   inbox: { state: "integrated" },
   bookings: { state: "experimental" },
   calls: { state: "integrated" },
-  analytics: { state: "experimental", note: "Standalone analytics page reuses shared Overview; full screen extraction pending." },
+  analytics: { state: "integrated" },
   settings: { state: "integrated" },
   developers: { state: "integrated" },
   connections: { state: "integrated" },
