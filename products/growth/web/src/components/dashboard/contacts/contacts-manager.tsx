@@ -17,12 +17,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
-  PageHeader,
-  PageHeaderActions,
-  PageHeaderContent,
-  PageHeaderTitle,
-} from "@/components/ui/page-header";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -31,8 +25,9 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiUrl } from "@/lib/server-api";
+import { ContactsScreen, type ContactFormValues, type SharedContact } from "@kasitek-labs/ui/screens/contacts";
+import "@kasitek-labs/ui/page.css";
 import { MoreHorizontal, Search, Download, X, Users, Phone, ArrowLeft, ChevronRight } from "@/components/ui/interface-icons";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import "./contacts-workspace.css";
 import { Link } from "react-router";
 import { useNavigate, useRevalidator } from "react-router";
@@ -86,36 +81,12 @@ type ContactsManagerProps = {
   };
 };
 
-type EditFormState = {
-  fullName: string;
-  phone: string;
-  location: string;
-  tags: string;
-  notes: string;
-  listLabel: string;
-  optIn: boolean;
-  excluded: boolean;
-};
-
 type ImportProgressState = {
   phase: "idle" | "reading" | "uploading" | "processing" | "done";
   totalRows: number;
   uploadedRows: number;
   percent: number;
 };
-
-function toEditForm(contact: ContactView): EditFormState {
-  return {
-    fullName: contact.fullName || "",
-    phone: contact.phone,
-    location: contact.location || "",
-    tags: contact.tags.join(", "),
-    notes: contact.notes || "",
-    listLabel: contact.listLabel,
-    optIn: contact.optIn,
-    excluded: contact.excluded,
-  };
-}
 
 function buildSearchParams(filters: ContactsManagerProps["filters"]) {
   const params = new URLSearchParams();
@@ -202,9 +173,6 @@ export default function ContactsManager({
   });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [form, setForm] = useState<EditFormState | null>(null);
   const [renamingListLabel, setRenamingListLabel] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleteTargetLabel, setDeleteTargetLabel] = useState<string | null>(null);
@@ -214,22 +182,11 @@ export default function ContactsManager({
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set());
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
-  const [showAddContact, setShowAddContact] = useState(false);
-  const [addingContact, setAddingContact] = useState(false);
-  const [addContactError, setAddContactError] = useState("");
-  const [addContactForm, setAddContactForm] = useState({ fullName: "", phone: "", listLabel: "default", location: "", tags: "", notes: "", optIn: false, consentConfirmed: false });
   const selectionScope = buildSearchParams(filters).toString();
   useEffect(() => { setCheckedIds(new Set()); }, [selectionScope]);
   const [inspectingId, setInspectingId] = useState<string | null>(null);
-  const [wideDetails, setWideDetails] = useState(false);
   const [searchInput, setSearchInput] = useState(filters.q);
   useEffect(() => { setSearchInput(filters.q); }, [filters.q]);
-  useEffect(() => {
-    const media = window.matchMedia("(min-width: 1280px)");
-    const apply = () => setWideDetails(media.matches);
-    apply(); media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, []);
   const allKnownContacts = useMemo(() => {
     const byId = new Map<string, ContactView>();
     for (const contact of contacts) {
@@ -243,10 +200,6 @@ export default function ContactsManager({
     return [...byId.values()];
   }, [contacts, searchResults]);
 
-  const selectedContact = useMemo(
-    () => allKnownContacts.find((contact) => contact.id === editingId) || null,
-    [allKnownContacts, editingId],
-  );
 
   const activeList = useMemo(
     () => lists.find((list) => list.label === filters.listLabel) || null,
@@ -418,58 +371,6 @@ export default function ContactsManager({
     }
   }
 
-  function startEdit(contact: ContactView) {
-    setEditingId(contact.id);
-    setForm(toEditForm(contact));
-    setError("");
-    setNotice("");
-  }
-
-  async function saveEdit() {
-    if (!editingId || !form) return;
-
-    setSavingId(editingId);
-    setError("");
-    setNotice("");
-
-    try {
-      const res = await fetch(apiUrl(`/api/whatsapp/contacts/${editingId}`), {
-        method: "PATCH",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          fullName: form.fullName,
-          phone: form.phone,
-          location: form.location,
-          tags: form.tags
-            .split(",")
-            .map((tag) => tag.trim())
-            .filter(Boolean),
-          notes: form.notes,
-          listLabel: form.listLabel,
-          optIn: form.optIn,
-          excluded: form.excluded,
-        }),
-      });
-
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to update contact");
-      }
-
-      setNotice("Contact updated.");
-      setEditingId(null);
-      setForm(null);
-      revalidator.revalidate();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update contact");
-    } finally {
-      setSavingId(null);
-    }
-  }
-
   async function renameList(label: string, nextLabel: string) {
     const normalizedNextLabel = nextLabel.trim();
     if (!normalizedNextLabel || normalizedNextLabel === label) {
@@ -584,245 +485,239 @@ export default function ContactsManager({
     setNotice(`Exported ${checkedContacts.length} ${checkedContacts.length === 1 ? "contact" : "contacts"}.`);
   }
 
-  async function addContact() {
-    if (!addContactForm.phone.trim()) { setAddContactError("Enter a phone number."); return; }
-    if (addContactForm.optIn && !addContactForm.consentConfirmed) { setAddContactError("Confirm permission to record consent."); return; }
-    setAddingContact(true); setAddContactError("");
-    try {
-      const csv = contactCsv([["phone", "fullName", "location", "tags", "notes", "optIn"], [addContactForm.phone.trim(), addContactForm.fullName.trim(), addContactForm.location.trim(), addContactForm.tags, addContactForm.notes, String(addContactForm.optIn)]]);
-      const payload = new FormData();
-      payload.append("file", new File([csv], "contact.csv", { type: "text/csv" }));
-      payload.append("listLabel", addContactForm.listLabel.trim() || "default");
-      payload.append("defaultOptIn", "false");
-      payload.append("consentConfirmed", String(addContactForm.consentConfirmed));
-      const response = await fetch(apiUrl("/api/whatsapp/contacts/import"), { method: "POST", credentials: "include", body: payload });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Failed to add contact");
-      if (result.summary?.invalidRows) throw new Error(result.invalid?.[0]?.error || "Check the contact's phone number.");
-      setShowAddContact(false); setNotice("Contact saved.");
-      setAddContactForm({ fullName: "", phone: "", listLabel: "default", location: "", tags: "", notes: "", optIn: false, consentConfirmed: false });
-      setView("contacts"); navigate({ listLabel: addContactForm.listLabel.trim() || "default", q: "", optIn: "all", excluded: "all", tag: "", location: "" });
-      revalidator.revalidate();
-    } catch (error) { setAddContactError(error instanceof Error ? error.message : "Failed to add contact"); }
-    finally { setAddingContact(false); }
-  }
-
   function openImport() {
     setImportListLabel(filters.listLabel || "default");
     setCsvFile(null); setDefaultOptIn(false); setConsentConfirmed(false); setShowImportModal(true);
   }
 
-  function closeInspector() { setInspectingId(null); }
 
-  function contactDetails(contact: ContactView) {
-    return <div className="contacts-record-content">
-      <div className="contacts-record-heading">
-        <div className="contacts-person-avatar" data-tone={avatarTone(contact.fullName || contact.phone)}>{initials(contact.fullName, contact.phone)}</div>
-        <h2>{contact.fullName || contact.phone}</h2>
-        <p><Phone className="size-4" />{contact.phone}</p>
-        <div className="contacts-tags">{contact.tags.map(tag => <span key={tag}>{tag}</span>)}</div>
-      </div>
-      <section>
-        <div className="contacts-record-section-heading"><h3>Contact details</h3><Button variant="ghost" size="sm" onClick={() => { closeInspector(); startEdit(contact); }}>Edit</Button></div>
-        <dl>
-          <div><dt>Full name</dt><dd>{contact.fullName || "—"}</dd></div>
-          <div><dt>Phone</dt><dd>{contact.phone}</dd></div>
-          <div><dt>List</dt><dd>{contact.listLabel}</dd></div>
-          <div><dt>Location</dt><dd>{contact.location || "—"}</dd></div>
-          <div><dt>Consent</dt><dd><span className={contact.optIn ? "contacts-consent is-opted-in" : "contacts-consent"}>{contact.optIn ? "Opted in" : "Not opted in"}</span></dd></div>
-          <div><dt>Excluded</dt><dd>{contact.excluded ? "Yes" : "No"}</dd></div>
-          {contact.optInSource ? <div><dt>Consent source</dt><dd>{contact.optInSource}</dd></div> : null}
-          {contact.optInDate ? <div><dt>Consent recorded</dt><dd>{recordDate(contact.optInDate)}</dd></div> : null}
-        </dl>
-      </section>
-      {Object.keys(contact.metadata || {}).length ? <section><h3>Custom fields</h3><dl>{Object.entries(contact.metadata || {}).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{renderMetadataValue(value)}</dd></div>)}</dl></section> : null}
-      {contact.notes ? <section><h3>Notes</h3><p className="contacts-record-notes">{contact.notes}</p></section> : null}
-      <section><h3>Record activity</h3><dl><div><dt>Added</dt><dd>{recordDate(contact.createdAt)}</dd></div><div><dt>Updated</dt><dd>{recordDate(contact.updatedAt)}</dd></div><div><dt>Last marketing</dt><dd>{contact.lastMarketingSent ? recordDate(contact.lastMarketingSent) : "Never"}</dd></div></dl></section>
-      {contact.customerId ? <section><CustomerDetailsLink customerId={contact.customerId} /></section> : null}
-    </div>;
+  const contactById = useMemo(() => new Map(allKnownContacts.map((c) => [c.id, c] as const)), [allKnownContacts]);
+  function toSharedContact(c: ContactView): SharedContact {
+    return {
+      id: c.id,
+      name: c.fullName || "",
+      phone: c.phone,
+      email: "",
+      list: c.listLabel,
+      location: c.location || "",
+      tags: c.tags,
+      notes: c.notes || "",
+      optIn: c.optIn,
+      excluded: c.excluded,
+      lastActivity: c.lastMarketingSent ? recordDate(c.lastMarketingSent) : "—",
+      createdAt: c.createdAt,
+    };
+  }
+
+  async function saveContactValues(values: ContactFormValues, editingId: string | null) {
+    setError(""); setNotice("");
+    if (editingId) {
+      const res = await fetch(apiUrl(`/api/whatsapp/contacts/${editingId}`), {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: values.name,
+          phone: values.phone,
+          location: values.location,
+          tags: values.tags,
+          notes: values.notes,
+          listLabel: values.list,
+          optIn: values.optIn,
+          excluded: values.excluded,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Failed to update contact");
+      setNotice("Contact updated.");
+      revalidator.revalidate();
+      return;
+    }
+    if (!values.phone.trim()) throw new Error("Enter a phone number.");
+    const csv = contactCsv([["phone", "fullName", "location", "tags", "notes", "optIn"], [values.phone.trim(), values.name.trim(), values.location.trim(), values.tags.join(","), values.notes, String(values.optIn)]]);
+    const payload = new FormData();
+    payload.append("file", new File([csv], "contact.csv", { type: "text/csv" }));
+    payload.append("listLabel", values.list.trim() || "default");
+    payload.append("defaultOptIn", "false");
+    payload.append("consentConfirmed", String(values.optIn));
+    const response = await fetch(apiUrl("/api/whatsapp/contacts/import"), { method: "POST", credentials: "include", body: payload });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Failed to add contact");
+    if (result.summary?.invalidRows) throw new Error(result.invalid?.[0]?.error || "Check the contact's phone number.");
+    setNotice("Contact saved.");
+    setView("contacts");
+    navigate({ listLabel: values.list.trim() || "default", q: "", optIn: "all", excluded: "all", tag: "", location: "" });
+    revalidator.revalidate();
+  }
+
+  function detailExtras(shared: SharedContact) {
+    const c = contactById.get(shared.id);
+    if (!c) return null;
+    return (
+      <>
+        {(c.optInSource || c.optInDate) ? (
+          <div>
+            <p className="text-[10px] font-medium uppercase tracking-[0.04em] text-muted-foreground">Consent record</p>
+            <dl className="mt-1.5 space-y-1 text-sm">
+              {c.optInSource ? <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Source</dt><dd>{c.optInSource}</dd></div> : null}
+              {c.optInDate ? <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Recorded</dt><dd>{recordDate(c.optInDate)}</dd></div> : null}
+            </dl>
+          </div>
+        ) : null}
+        {Object.keys(c.metadata || {}).length ? (
+          <div>
+            <p className="text-[10px] font-medium uppercase tracking-[0.04em] text-muted-foreground">Custom fields</p>
+            <dl className="mt-1.5 space-y-1 text-sm">
+              {Object.entries(c.metadata || {}).map(([key, value]) => (
+                <div key={key} className="flex justify-between gap-4"><dt className="text-muted-foreground">{key}</dt><dd>{renderMetadataValue(value)}</dd></div>
+              ))}
+            </dl>
+          </div>
+        ) : null}
+        <div>
+          <p className="text-[10px] font-medium uppercase tracking-[0.04em] text-muted-foreground">Record activity</p>
+          <dl className="mt-1.5 space-y-1 text-sm">
+            <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Updated</dt><dd>{recordDate(c.updatedAt)}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Last marketing</dt><dd>{c.lastMarketingSent ? recordDate(c.lastMarketingSent) : "Never"}</dd></div>
+          </dl>
+        </div>
+        {c.customerId ? <CustomerDetailsLink customerId={c.customerId} /> : null}
+      </>
+    );
   }
 
   return (
-    <div className="contacts-workspace" data-record-open={Boolean(inspectedContact)}>
-      <div className="contacts-main">
-        <PageHeader className="contacts-page-header">
-          <PageHeaderContent><PageHeaderTitle>Contacts</PageHeaderTitle></PageHeaderContent>
-          <PageHeaderActions><Button variant="outline" onClick={openImport}><Download className="size-4 rotate-180" />Import contacts</Button><Button onClick={() => { setAddContactError(""); setAddContactForm(current => ({ ...current, listLabel: filters.listLabel || "default" })); setShowAddContact(true); }}>Add contact</Button></PageHeaderActions>
-        </PageHeader>
-
-        <div className="contacts-view-tabs" aria-label="Contact views">
-          <button type="button" aria-current={view === "contacts" && filters.optIn === "all" && filters.excluded === "all" ? "page" : undefined} onClick={() => { setView("contacts"); navigate({ optIn: "all", excluded: "all" }); }}>All contacts <span>{stats.totalContacts}</span></button>
-          <button type="button" aria-current={view === "contacts" && filters.optIn === "true" ? "page" : undefined} onClick={() => { setView("contacts"); navigate({ optIn: "true", excluded: "all" }); }}>Opted in <span>{stats.optedInContacts}</span></button>
-          <button type="button" aria-current={view === "contacts" && filters.excluded === "true" ? "page" : undefined} onClick={() => { setView("contacts"); navigate({ excluded: "true", optIn: "all" }); }}>Excluded <span>{stats.excludedContacts}</span></button>
-          <button type="button" aria-current={view === "lists" ? "page" : undefined} onClick={() => setView("lists")}>Lists <span>{lists.length}</span></button>
-        </div>
-
-        {(error || notice) ? <div className={`contacts-feedback ${error ? "is-error" : ""}`} role={error ? "alert" : "status"}>{error || notice}</div> : null}
-        {(importing || importProgress.phase === "done") && !showImportModal ? <ImportProgressPanel progress={importProgress} /> : null}
-
-        <div className="contacts-toolbar">
-          <form onSubmit={event => { event.preventDefault(); setView("contacts"); navigate({ q: searchInput.trim() }); }} className="contacts-search">
-            <Search className="size-4" />
-            <Input name="q" value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="Search contacts..." aria-label="Search contacts" />
-            <Button type="submit" variant="ghost" size="sm">Search</Button>
-          </form>
-          <Select value={filters.listLabel || "all"} onValueChange={value => { setView("contacts"); navigate({ listLabel: value === "all" ? "" : value }); }}>
-            <SelectTrigger aria-label="Contact list"><SelectValue placeholder="All lists" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">All lists</SelectItem>{sortedLists.map(list => <SelectItem key={list.label} value={list.label}>{list.label}</SelectItem>)}</SelectContent>
-          </Select>
-          <Button variant="outline" size="sm" onClick={() => setShowFilters(true)}>Filters</Button>
-          {view === "contacts" ? <>
-            <Select value={sortField} onValueChange={value => setSortField(value as typeof sortField)}><SelectTrigger aria-label="Sort current page"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="name">Name · this page</SelectItem><SelectItem value="phone">Phone · this page</SelectItem><SelectItem value="added">Added · this page</SelectItem></SelectContent></Select>
-            <Button size="sm" variant="outline" aria-label={`Sort current page ${sortDirection === "asc" ? "descending" : "ascending"}`} onClick={() => setSortDirection(direction => direction === "asc" ? "desc" : "asc")}>{sortDirection === "asc" ? "Ascending" : "Descending"}</Button>
-            <DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="outline">Columns</Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuCheckboxItem checked disabled>Contact</DropdownMenuCheckboxItem>{contactColumns.map(column => <DropdownMenuCheckboxItem key={column.id} checked={!hiddenColumns.has(column.id)} onSelect={event => event.preventDefault()} onCheckedChange={checked => setHiddenColumns(current => { const next = new Set(current); if (checked) next.delete(column.id); else next.add(column.id); return next; })}>{column.label}</DropdownMenuCheckboxItem>)}</DropdownMenuContent></DropdownMenu>
-          </> : null}
-          <Dialog open={showFilters} onOpenChange={setShowFilters}><DialogContent className="sm:max-w-sm"><DialogHeader><DialogTitle>Contact filters</DialogTitle><DialogDescription className="sr-only">Filter contacts by consent, exclusion, tag or location.</DialogDescription></DialogHeader>
+    <>
+      {(error || notice) ? <div className={`contacts-feedback ${error ? "is-error" : ""}`} role={error ? "alert" : "status"}>{error || notice}</div> : null}
+      {(importing || importProgress.phase === "done") && !showImportModal ? <ImportProgressPanel progress={importProgress} /> : null}
+      <ContactsScreen
+        contacts={pageContacts.map(toSharedContact)}
+        lists={sortedLists.map((l) => l.label)}
+        viewTabs={[
+          { label: "All contacts", count: stats.totalContacts, active: view === "contacts" && filters.optIn === "all" && filters.excluded === "all", onSelect: () => { setView("contacts"); navigate({ optIn: "all", excluded: "all" }); } },
+          { label: "Opted in", count: stats.optedInContacts, active: view === "contacts" && filters.optIn === "true", onSelect: () => { setView("contacts"); navigate({ optIn: "true", excluded: "all" }); } },
+          { label: "Excluded", count: stats.excludedContacts, active: view === "contacts" && filters.excluded === "true", onSelect: () => { setView("contacts"); navigate({ excluded: "true", optIn: "all" }); } },
+          { label: "Lists", count: lists.length, active: view === "lists", onSelect: () => setView("lists") },
+        ]}
+        view={view}
+        onViewChange={setView}
+        query={searchInput}
+        onQueryChange={setSearchInput}
+        onSearchSubmit={() => { setView("contacts"); navigate({ q: searchInput.trim() }); }}
+        optInFilter={filters.optIn === "true" ? "opted-in" : filters.optIn === "false" ? "opted-out" : "all"}
+        onOptInChange={(value) => { setView("contacts"); navigate({ optIn: value === "opted-in" ? "true" : value === "opted-out" ? "false" : "all", excluded: "all" }); }}
+        onClearFilters={() => { setSearchInput(""); navigate({ q: "", listLabel: "", tag: "", location: "", optIn: "all", excluded: "all" }); }}
+        listFilter={filters.listLabel || "all"}
+        onListChange={(value) => { setView("contacts"); navigate({ listLabel: value === "all" ? "" : value }); }}
+        clientFilter={false}
+        selectedId={inspectingId}
+        onSelectContact={(contact) => setInspectingId(contact?.id ?? null)}
+        onSaveContact={saveContactValues}
+        detailExtra={detailExtras}
+        toolbarActions={<Button variant="outline" onClick={openImport}><Download className="size-4 rotate-180" />Import contacts</Button>}
+        filtersExtra={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setShowFilters(true)}>Filters</Button>
+            {view === "contacts" ? (
+              <>
+                <Select value={sortField} onValueChange={(value) => setSortField(value as typeof sortField)}>
+                  <SelectTrigger aria-label="Sort current page"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="name">Name · this page</SelectItem>
+                    <SelectItem value="phone">Phone · this page</SelectItem>
+                    <SelectItem value="added">Added · this page</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button size="sm" variant="outline" aria-label={`Sort current page ${sortDirection === "asc" ? "descending" : "ascending"}`} onClick={() => setSortDirection((direction) => direction === "asc" ? "desc" : "asc")}>{sortDirection === "asc" ? "Ascending" : "Descending"}</Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild><Button size="sm" variant="outline">Columns</Button></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuCheckboxItem checked disabled>Contact</DropdownMenuCheckboxItem>
+                    {contactColumns.map((column) => (
+                      <DropdownMenuCheckboxItem key={column.id} checked={!hiddenColumns.has(column.id)} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => setHiddenColumns((current) => { const next = new Set(current); if (checked) next.delete(column.id); else next.add(column.id); return next; })}>{column.label}</DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            ) : null}
+            <Dialog open={showFilters} onOpenChange={setShowFilters}><DialogContent className="sm:max-w-sm"><DialogHeader><DialogTitle>Contact filters</DialogTitle><DialogDescription className="sr-only">Filter contacts by consent, exclusion, tag or location.</DialogDescription></DialogHeader>
             <div className="contacts-filter-fields">
               <label>Consent<Select value={filters.optIn || "all"} onValueChange={value => navigate({ optIn: value })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Any consent</SelectItem><SelectItem value="true">Opted in</SelectItem><SelectItem value="false">Not opted in</SelectItem></SelectContent></Select></label>
               <label>Exclusion<Select value={filters.excluded || "all"} onValueChange={value => navigate({ excluded: value })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Any exclusion</SelectItem><SelectItem value="true">Excluded</SelectItem><SelectItem value="false">Not excluded</SelectItem></SelectContent></Select></label>
               <form onSubmit={event => { event.preventDefault(); const values = new FormData(event.currentTarget); navigate({ tag: String(values.get("tag") || ""), location: String(values.get("location") || "") }); setShowFilters(false); }}><label>Tag<Input name="tag" defaultValue={filters.tag} /></label><label>Location<Input name="location" defaultValue={filters.location} /></label><Button type="submit" size="sm">Apply filters</Button></form>
             </div>
           </DialogContent></Dialog>
-          {filters.listLabel ? <ListActionsMenu label={filters.listLabel} onAddContacts={prepareAddContacts} onDownload={downloadListCsv} onRename={openRenameModal} onDelete={openDeleteModal} /> : null}
-          {(filters.q || filters.listLabel || filters.tag || filters.location || filters.optIn !== "all" || filters.excluded !== "all") ? <Button variant="ghost" size="sm" onClick={() => { setSearchInput(""); navigate({ q: "", listLabel: "", tag: "", location: "", optIn: "all", excluded: "all" }); }}>Clear filters</Button> : null}
-        </div>
-
-        {view === "contacts" && checkedContacts.length ? <div className="contacts-selection-bar" role="status"><span>{checkedContacts.length} selected on this page</span><Button size="sm" variant="outline" onClick={exportCheckedContacts}>Export selected CSV</Button><Button size="sm" variant="ghost" onClick={() => setCheckedIds(new Set())}>Clear selection</Button></div> : null}
-        {view === "lists" ? <div className="contacts-table-scroll" role="region" aria-label="Contact lists table" tabIndex={0}><table className="contacts-table"><caption className="sr-only">Contact lists</caption><thead><tr><th>List</th><th>Contacts</th><th>Location</th><th>Custom fields</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{sortedLists.map(list => <tr key={list.label}><td><button className="contacts-name-button" onClick={() => { setView("contacts"); navigate({ listLabel: list.label }); }}>{list.label}</button></td><td>{list.totalContacts}</td><td>{list.primaryLocation || "—"}</td><td><div className="contacts-tags">{list.metadataKeys.map(key => <span key={key}>{key}</span>)}</div></td><td><ListActionsMenu label={list.label} onAddContacts={prepareAddContacts} onDownload={downloadListCsv} onRename={openRenameModal} onDelete={openDeleteModal} /></td></tr>)}</tbody></table>{!lists.length ? <div className="contacts-empty"><Users className="size-6" /><p>No lists yet</p><Button size="sm" onClick={openImport}>Import contacts</Button></div> : null}</div> : <>
-          <div className="contacts-table-scroll" role="region" aria-label="Contacts table" tabIndex={0}>
-            <table className="contacts-table"><caption className="sr-only">Contacts</caption><thead><tr><th className="contacts-checkbox-cell"><Checkbox aria-label="Select contacts on this page" disabled={!pageContacts.length} checked={checkedContacts.length === pageContacts.length && pageContacts.length > 0 ? true : checkedContacts.length ? "indeterminate" : false} onCheckedChange={checked => setCheckedIds(checked ? new Set(pageContacts.map(contact => contact.id)) : new Set())} /></th><th>Contact</th>{visibleContactColumns.map(column => <th key={column.id}>{column.label}</th>)}<th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{pageContacts.map(contact => <tr key={contact.id} data-selected={checkedIds.has(contact.id) || contact.id === inspectingId}><td className="contacts-checkbox-cell"><Checkbox aria-label={`Select contact ${contact.fullName || contact.phone}`} checked={checkedIds.has(contact.id)} onCheckedChange={checked => setCheckedIds(current => { const next = new Set(current); if (checked) next.add(contact.id); else next.delete(contact.id); return next; })} /></td><td><button type="button" className="contacts-name-button" aria-label={`View contact ${contact.fullName || contact.phone}`} onClick={() => setInspectingId(contact.id)}><span className="contacts-person-avatar" data-tone={avatarTone(contact.fullName || contact.phone)}>{initials(contact.fullName, contact.phone)}</span><span>{contact.fullName || "Unnamed contact"}</span></button></td>{visibleContactColumns.map(column => <td key={column.id}>{contactCell(contact, column.id)}</td>)}<td><Button size="sm" variant="ghost" onClick={() => startEdit(contact)}>Edit</Button></td></tr>)}</tbody>
-            </table>
-            {!displayedContacts.length ? <div className="contacts-empty"><Users className="size-6" /><p>{contacts.length || filters.q ? "No matching contacts" : "No contacts yet"}</p><Button size="sm" onClick={openImport}>Import contacts</Button></div> : null}
-          </div>
-          <footer className="contacts-table-footer"><span>{filteredTotal ? `${(currentPage - 1) * 50 + 1}–${(currentPage - 1) * 50 + displayedContacts.length} of ${filteredTotal}` : "0"} {filteredTotal === 1 ? "contact" : "contacts"}</span><nav aria-label="Contacts pagination"><Button variant="outline" size="icon-sm" aria-label="Previous contacts page" disabled={currentPage <= 1} onClick={() => navigate({ page: currentPage - 1 })}><ArrowLeft className="size-4" /></Button><span>Page {currentPage} of {pageCount}</span><Button variant="outline" size="icon-sm" aria-label="Next contacts page" disabled={currentPage >= pageCount} onClick={() => navigate({ page: currentPage + 1 })}><ChevronRight className="size-4" /></Button></nav></footer>
-        </>}
-
-        {inspectedContact && wideDetails ? <aside className="contacts-record-panel" aria-label="Contact details"><Button variant="ghost" size="icon" aria-label="Close contact details" className="contacts-record-close" onClick={closeInspector}><X className="size-4" /></Button>{contactDetails(inspectedContact)}</aside> : null}
-        <Sheet open={Boolean(inspectedContact && !wideDetails)} onOpenChange={open => { if (!open) closeInspector(); }}><SheetContent className="contacts-record-sheet w-[min(360px,100vw)] overflow-y-auto p-0"><SheetHeader className="sr-only"><SheetTitle>Contact details</SheetTitle><SheetDescription>Contact record and consent</SheetDescription></SheetHeader>{inspectedContact ? contactDetails(inspectedContact) : null}</SheetContent></Sheet>
-        <Dialog open={Boolean(selectedContact && form)} onOpenChange={open => { if (!open && !savingId) { setEditingId(null); setForm(null); } }}>
-          <DialogContent className="contacts-edit-dialog max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-          {selectedContact && form ? <div>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
-                <DialogTitle>Edit contact</DialogTitle>
-                <DialogDescription>{selectedContact.phone}</DialogDescription>
-              </div>
-              <Button
-                type="button"
-                onClick={() => {
-                  setEditingId(null);
-                  setForm(null);
-                }}
-                size="sm"
-                disabled={Boolean(savingId)}
-                variant="outline"
-              >
-                Close
-              </Button>
+            {filters.listLabel ? <ListActionsMenu label={filters.listLabel} onAddContacts={prepareAddContacts} onDownload={downloadListCsv} onRename={openRenameModal} onDelete={openDeleteModal} /> : null}
+            {(filters.q || filters.listLabel || filters.tag || filters.location || filters.optIn !== "all" || filters.excluded !== "all") ? (
+              <Button variant="ghost" size="sm" onClick={() => { setSearchInput(""); navigate({ q: "", listLabel: "", tag: "", location: "", optIn: "all", excluded: "all" }); }}>Clear filters</Button>
+            ) : null}
+          </>
+        }
+        selectionBar={
+          view === "contacts" && checkedContacts.length ? (
+            <div className="contacts-selection-bar" role="status">
+              <span>{checkedContacts.length} selected on this page</span>
+              <Button size="sm" variant="outline" onClick={exportCheckedContacts}>Export selected CSV</Button>
+              <Button size="sm" variant="ghost" onClick={() => setCheckedIds(new Set())}>Clear selection</Button>
             </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-              <label className="space-y-2 text-sm">
-                <span className="text-muted-foreground">Full name</span>
-                <Input
-                  value={form.fullName}
-                  onChange={(event) => setForm({ ...form, fullName: event.target.value })}
-                />
-              </label>
-
-              <label className="space-y-2 text-sm">
-                <span className="text-muted-foreground">Phone</span>
-                <Input
-                  value={form.phone}
-                  onChange={(event) => setForm({ ...form, phone: event.target.value })}
-                />
-              </label>
-
-              <label className="space-y-2 text-sm">
-                <span className="text-muted-foreground">List label</span>
-                <Input
-                  list="contact-list-labels"
-                  value={form.listLabel}
-                  onChange={(event) => setForm({ ...form, listLabel: event.target.value })}
-                />
-              </label>
-
-              <label className="space-y-2 text-sm">
-                <span className="text-muted-foreground">Location</span>
-                <Input
-                  value={form.location}
-                  onChange={(event) => setForm({ ...form, location: event.target.value })}
-                />
-              </label>
-
-              <label className="space-y-2 text-sm md:col-span-2">
-                <span className="text-muted-foreground">Tags</span>
-                <Input
-                  value={form.tags}
-                  onChange={(event) => setForm({ ...form, tags: event.target.value })}
-                  placeholder="vip, johannesburg, retail"
-                />
-              </label>
-            </div>
-
-            <label className="mt-4 block space-y-2 text-sm">
-              <span className="text-muted-foreground">Notes</span>
-              <Textarea
-                rows={3}
-                value={form.notes}
-                onChange={(event) => setForm({ ...form, notes: event.target.value })}
-              />
-            </label>
-
-            <div className="mt-4 flex flex-wrap gap-4 text-sm text-muted-foreground">
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={form.optIn}
-                  onCheckedChange={(checked) => setForm({ ...form, optIn: checked === true })}
-                />
-                Opted in
-              </label>
-
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={form.excluded}
-                  onCheckedChange={(checked) => setForm({ ...form, excluded: checked === true })}
-                />
-                Excluded
-              </label>
-            </div>
-
-            <div className="mt-5 flex justify-end">
-              <Button
-                type="button"
-                onClick={saveEdit}
-                disabled={savingId === selectedContact.id}
-              >
-                {savingId === selectedContact.id ? "Saving..." : "Save changes"}
-              </Button>
-            </div>
-          </div> : null}
-          </DialogContent>
-        </Dialog>
-
-        <Dialog open={showAddContact} onOpenChange={open => { if (!addingContact) setShowAddContact(open); }}>
-          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-            <DialogHeader><DialogTitle>Add contact</DialogTitle><DialogDescription>An existing phone number updates its contact.</DialogDescription></DialogHeader>
-            <form onSubmit={event => { event.preventDefault(); void addContact(); }} className="contacts-add-form" noValidate>
-              <label>Full name<Input value={addContactForm.fullName} onChange={event => setAddContactForm(current => ({ ...current, fullName: event.target.value }))} /></label>
-              <label>Phone<Input type="tel" aria-invalid={Boolean(addContactError)} value={addContactForm.phone} onChange={event => setAddContactForm(current => ({ ...current, phone: event.target.value }))} />{addContactError ? <span role="alert" className="text-destructive">{addContactError}</span> : null}</label>
-              <label>List<Input value={addContactForm.listLabel} onChange={event => setAddContactForm(current => ({ ...current, listLabel: event.target.value }))} /></label>
-              <label>Location<Input value={addContactForm.location} onChange={event => setAddContactForm(current => ({ ...current, location: event.target.value }))} /></label>
-              <label>Tags<Input value={addContactForm.tags} onChange={event => setAddContactForm(current => ({ ...current, tags: event.target.value }))} /></label>
-              <label className="contacts-add-notes">Notes<Textarea rows={2} value={addContactForm.notes} onChange={event => setAddContactForm(current => ({ ...current, notes: event.target.value }))} /></label>
-              <label className="contacts-add-consent"><Checkbox checked={addContactForm.optIn} onCheckedChange={checked => setAddContactForm(current => ({ ...current, optIn: checked === true }))} />Opted in to marketing</label>
-              {addContactForm.optIn ? <label className="contacts-add-consent"><Checkbox checked={addContactForm.consentConfirmed} onCheckedChange={checked => setAddContactForm(current => ({ ...current, consentConfirmed: checked === true }))} />I have permission to record this marketing consent.</label> : null}
-              <DialogFooter className="contacts-add-footer"><Button type="button" variant="outline" disabled={addingContact} onClick={() => setShowAddContact(false)}>Cancel</Button><Button type="submit" disabled={addingContact || (addContactForm.optIn && !addContactForm.consentConfirmed)}>{addingContact ? "Saving..." : "Save contact"}</Button></DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-        <Dialog open={showImportModal} onOpenChange={setShowImportModal}>
+          ) : undefined
+        }
+        checkedIds={checkedIds}
+        onToggleChecked={(id, checked) =>
+          setCheckedIds((current) => {
+            const next = new Set(current);
+            if (checked) next.add(id); else next.delete(id);
+            return next;
+          })
+        }
+        onToggleAllChecked={(checked) =>
+          setCheckedIds(checked ? new Set(pageContacts.map((c) => c.id)) : new Set())
+        }
+        columns={[
+          {
+            id: "contact",
+            label: "Contact",
+            render: (s: SharedContact) => {
+              const c = contactById.get(s.id);
+              if (!c) return s.name || s.phone;
+              return (
+                <button type="button" className="contacts-name-button" aria-label={`View contact ${c.fullName || c.phone}`} onClick={() => setInspectingId(c.id)}>
+                  <span className="contacts-person-avatar" data-tone={avatarTone(c.fullName || c.phone)}>{initials(c.fullName, c.phone)}</span>
+                  <span>{c.fullName || "Unnamed contact"}</span>
+                </button>
+              );
+            },
+          },
+          ...visibleContactColumns.map((column) => ({
+            id: column.id,
+            label: column.label,
+            render: (s: SharedContact) => {
+              const c = contactById.get(s.id);
+              return c ? contactCell(c, column.id) : null;
+            },
+          })),
+        ]}
+        listsView={{
+          lists: sortedLists,
+          onOpenList: (label) => { setView("contacts"); navigate({ listLabel: label }); },
+          renderListActions: (label) => (
+            <ListActionsMenu label={label} onAddContacts={prepareAddContacts} onDownload={downloadListCsv} onRename={openRenameModal} onDelete={openDeleteModal} />
+          ),
+        }}
+        footer={
+          <>
+            <span>{filteredTotal ? `${(currentPage - 1) * 50 + 1}–${(currentPage - 1) * 50 + displayedContacts.length} of ${filteredTotal}` : "0"} {filteredTotal === 1 ? "contact" : "contacts"}</span>
+            <nav aria-label="Contacts pagination">
+              <Button variant="outline" size="icon-sm" aria-label="Previous contacts page" disabled={currentPage <= 1} onClick={() => navigate({ page: currentPage - 1 })}><ArrowLeft className="size-4" /></Button>
+              <span>Page {currentPage} of {pageCount}</span>
+              <Button variant="outline" size="icon-sm" aria-label="Next contacts page" disabled={currentPage >= pageCount} onClick={() => navigate({ page: currentPage + 1 })}><ChevronRight className="size-4" /></Button>
+            </nav>
+          </>
+        }
+        showExcludedField
+        formatDate={(iso) => recordDate(iso)}
+      />
+      <Dialog open={showImportModal} onOpenChange={setShowImportModal}>
           <DialogContent className="max-h-[calc(100svh-2rem)] max-w-2xl overflow-y-auto">
               <div className="flex items-start justify-between gap-4">
                 <DialogHeader>
@@ -903,8 +798,7 @@ export default function ContactsManager({
               </DialogFooter>
           </DialogContent>
         </Dialog>
-
-        <Dialog open={Boolean(renamingListLabel)} onOpenChange={(open) => {
+      <Dialog open={Boolean(renamingListLabel)} onOpenChange={(open) => {
           if (!open) {
             setRenamingListLabel(null);
             setRenameValue("");
@@ -946,8 +840,7 @@ export default function ContactsManager({
               </DialogFooter>
           </DialogContent>
         </Dialog>
-
-        <Dialog open={Boolean(deleteTargetLabel)} onOpenChange={(open) => !open && setDeleteTargetLabel(null)}>
+      <Dialog open={Boolean(deleteTargetLabel)} onOpenChange={(open) => !open && setDeleteTargetLabel(null)}>
           <DialogContent className="max-w-md">
               <DialogHeader>
                 <DialogTitle>Remove list</DialogTitle>
@@ -974,8 +867,7 @@ export default function ContactsManager({
               </DialogFooter>
           </DialogContent>
         </Dialog>
-      </div>
-    </div>
+    </>
   );
 }
 
