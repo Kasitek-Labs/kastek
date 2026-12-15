@@ -22,6 +22,29 @@ function cookieOptions(context: CoreContext, login = false) {
   return { path: login ? '/api/auth' : '/', httpOnly: true, secure: context.config.environment.toLowerCase() === 'production', sameSite: 'lax' as const, maxAge: login ? 600 : 30 * 86400 };
 }
 function clearLogin(reply: FastifyReply, context: CoreContext): void { reply.clearCookie('kasitek_login', cookieOptions(context, true)); }
+
+// Outside production the same dev frontend is reachable as both
+// localhost:<port> and 127.0.0.1:<port>. Cookies are host-only, so the
+// OAuth redirect must return to the exact host the login started from;
+// otherwise the kasitek_login transaction cookie is not sent to the
+// callback and the transaction lookup misses. Production always uses the
+// configured frontend origin.
+function authOrigin(request: { headers: { host?: string } }, context: CoreContext): string {
+  const configured = context.config.frontendUrl.replace(/\/$/, '');
+  if (context.config.environment.toLowerCase() === 'production') return configured;
+  const host = request.headers.host;
+  if (!host) return configured;
+  try {
+    const configuredUrl = new URL(configured);
+    const alternate = configuredUrl.hostname === 'localhost' ? '127.0.0.1' : configuredUrl.hostname === '127.0.0.1' ? 'localhost' : null;
+    const requestUrl = new URL(`http://${host}`);
+    if ((requestUrl.hostname === configuredUrl.hostname || requestUrl.hostname === alternate) && requestUrl.port === configuredUrl.port) {
+      return `http://${host}`;
+    }
+  } catch { /* fall through to the configured origin */ }
+  return configured;
+}
+
 export async function registerAuthRoutes(app: FastifyInstance, context: CoreContext): Promise<void> {
   app.get<{ Querystring: { returnTo?: string; screen?: string } }>('/api/auth/login', async (request, reply) => {
     const query = typedQuery<{ returnTo?: string; screen?: string }>(
@@ -35,7 +58,7 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
     const state = oidc.randomState();
     const nonce = oidc.randomNonce();
     const browser = randomBytes(32).toString('base64url');
-    const parameters: Record<string, string> = { redirect_uri: setting(context, 'OIDC_REDIRECT_URI'), scope: 'openid email profile offline_access', code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256', state, nonce, max_age: '2592000' };
+    const parameters: Record<string, string> = { redirect_uri: `${authOrigin(request, context)}/api/auth/callback`, scope: 'openid email profile offline_access', code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256', state, nonce, max_age: '2592000' };
     const existing = request.cookies[USER_SESSION_COOKIE];
     if (existing) {
       const valid = await context.pool.query<{ exists: boolean }>('SELECT EXISTS(SELECT 1 FROM "Session" WHERE "sessionToken"=$1 AND expires>NOW() AND "lastActivityAt">NOW()-INTERVAL \'7 days\')', [sha256(existing)]);
@@ -57,6 +80,7 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
       ['state', 'code', 'error'],
     );
     reply.header('Cache-Control', 'no-store');
+    const origin = authOrigin(request, context);
     try {
       const browser = request.cookies.kasitek_login;
       const state = query.state;
@@ -66,10 +90,10 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
       const tx = transactions.rows[0];
       if (!tx) throw unauthorized();
       clearLogin(reply, context);
-      if (query.error) return reply.redirect(`${context.config.frontendUrl.replace(/\/$/, '')}/auth-error?code=LOGIN_CANCELLED`);
+      if (query.error) return reply.redirect(`${origin}/auth-error?code=LOGIN_CANCELLED`);
       if (!query.code) throw unauthorized();
       const config = await provider(context);
-      const callback = new URL(setting(context, 'OIDC_REDIRECT_URI'));
+      const callback = new URL(`${origin}/api/auth/callback`);
       callback.search = new URL(request.url, 'http://internal.invalid').search;
       const tokens = await oidc.authorizationCodeGrant(config, callback, { pkceCodeVerifier: tx.verifier, expectedState: state, expectedNonce: tx.nonce, idTokenExpected: true });
       const claims = tokens.claims();
@@ -96,14 +120,14 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
         request.log.info({ event: 'auth.login.success', userId }, 'Shared login completed');
       } catch (error) { await db.query('ROLLBACK'); throw error; } finally { db.release(); }
       reply.setCookie(USER_SESSION_COOKIE, token!, cookieOptions(context));
-      return reply.redirect(`${context.config.frontendUrl.replace(/\/$/, '')}${tx.returnTo}`);
+      return reply.redirect(`${origin}${tx.returnTo}`);
     } catch (error) {
       const code = error instanceof ApiError && error.status === 503 ? 'IDENTITY_UNAVAILABLE' : 'LOGIN_FAILED';
       const failure = error as { code?: unknown; cause?: { code?: unknown } };
       const failureCode = typeof failure.code === 'string' ? failure.code : typeof failure.cause?.code === 'string' ? failure.cause.code : undefined;
       request.log.warn({ event: 'auth.callback.failed', errorCode: code, ...(failureCode ? { failureCode } : {}) }, 'Shared login callback failed');
       clearLogin(reply, context);
-      return reply.redirect(`${context.config.frontendUrl.replace(/\/$/, '')}/auth-error?code=${code}`);
+      return reply.redirect(`${origin}/auth-error?code=${code}`);
     }
   });
   app.get('/api/auth/me', async (request, reply) => reply.header('Cache-Control', 'no-store').send({ user: await extractUser(request, context) }));
@@ -123,7 +147,7 @@ export async function registerAuthRoutes(app: FastifyInstance, context: CoreCont
     if (all) await logoutAll(context, session.userId);
     else await context.pool.query('DELETE FROM "Session" WHERE "sessionToken"=$1', [hash]);
     const url = new URL(`${setting(context, 'OIDC_ISSUER_URL').replace(/\/$/, '')}/oauth2/sessions/logout`);
-    url.search = new URLSearchParams({ id_token_hint: session.idToken, client_id: setting(context, 'OIDC_CLIENT_ID'), post_logout_redirect_uri: `${context.config.frontendUrl.replace(/\/$/, '')}/login` }).toString();
+    url.search = new URLSearchParams({ id_token_hint: session.idToken, client_id: setting(context, 'OIDC_CLIENT_ID'), post_logout_redirect_uri: `${authOrigin(request, context)}/login` }).toString();
     return reply.header('Cache-Control', 'no-store').clearCookie(USER_SESSION_COOKIE, cookieOptions(context)).send({ redirectUrl: url.href });
   });
   app.post('/api/auth/backchannel-logout', {
