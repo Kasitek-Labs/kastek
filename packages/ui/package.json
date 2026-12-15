@@ -179,7 +179,8 @@
     "./shell/icons": {
       "types": "./dist/shell/icons.d.ts",
       "default": "./dist/shell/icons.js"
-    }
+    },
+    "./shell.css": "./src/shell/shell.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

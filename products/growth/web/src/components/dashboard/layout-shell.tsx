@@ -8,7 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import {
   Cable,
@@ -17,7 +17,6 @@ import {
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
-  ChevronRight,
   Download,
   FileText,
   Grid2x2,
@@ -26,13 +25,11 @@ import {
   LayoutGrid,
   LockKeyhole,
   Menu,
-  Moon,
   PhoneCall,
   Search,
   Send,
   Settings,
   Sparkles,
-  Sun,
   UserRound,
   Users,
 } from "@/components/ui/interface-icons";
@@ -55,6 +52,8 @@ import type { ProductTourStatus } from "@/lib/product-tour";
 import { ProductTour } from "@/components/dashboard/product-tour";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher";
+import { Topbar } from "@kasitek-labs/ui/shell/topbar";
+import "@kasitek-labs/ui/shell.css";
 import {
   applyTheme,
   resolveStoredTheme,
@@ -138,44 +137,6 @@ const navigationGroups: NavigationGroup[] = [
   },
 ];
 
-function ThemeToggleSimple({ className, iconOnly = false }: { className?: string; iconOnly?: boolean }) {
-  const theme = useSyncExternalStore(
-    subscribeToThemeChange,
-    resolveStoredTheme,
-    serverThemeSnapshot,
-  );
-
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        const nextTheme = theme === "dark" ? "light" : "dark";
-        applyTheme(nextTheme);
-      }}
-      className={cn(
-        "inline-flex h-9 items-center justify-center gap-2 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
-        className,
-      )}
-      aria-label="Toggle theme"
-      data-tour="theme"
-    >
-      <AnimatePresence initial={false} mode="wait">
-        <motion.span
-          key={theme}
-          initial={{ opacity: 0, rotate: -90, scale: 0.8 }}
-          animate={{ opacity: 1, rotate: 0, scale: 1 }}
-          exit={{ opacity: 0, rotate: 90, scale: 0.8 }}
-          transition={VANTAGE_SELECTION_SPRING}
-          className="inline-flex"
-        >
-          {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </motion.span>
-      </AnimatePresence>
-      <span className={iconOnly ? "sr-only" : undefined}>{theme === "dark" ? "Light" : "Dark"}</span>
-    </button>
-  );
-}
-
 function getActiveNavItem(pathname: string) {
   return navigationGroups
     .flatMap((group) => group.items)
@@ -189,163 +150,6 @@ function isItemActive(pathname: string, href: string) {
 
 function getSectionLabel(pathname: string) {
   return getActiveNavItem(pathname)[0]?.name ?? "Home";
-}
-
-function DesktopTopbar({
-  organizationName,
-  sectionLabel,
-  user,
-  onOpenCommand,
-}: {
-  organizationName: string;
-  sectionLabel: string;
-  user?: { id?: string; name?: string | null; email?: string | null; image?: string | null };
-  onOpenCommand: () => void;
-}) {
-  const accountName = user?.name ?? "Account";
-  const initials = accountName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "KT";
-
-  return (
-    <header className="sticky top-0 z-[var(--z-topbar)] hidden h-14 items-center gap-3 border-b border-line bg-surface px-4 [&_svg]:stroke-[1.5] md:flex lg:px-6">
-      <AppSwitcher current="growth" apps={growthAppLinks()} />
-      <nav className="flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2" aria-label="Breadcrumb">
-        <span title={organizationName}>Growth</span>
-        <ChevronRight className="size-[13px] shrink-0 text-ink-3" />
-        <span className="truncate font-medium text-ink-1">{sectionLabel}</span>
-      </nav>
-
-      <div className="mx-auto w-full max-w-sm flex-1 px-2">
-        <button type="button" onClick={onOpenCommand} className="flex h-8 w-full items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-[13px] text-ink-3 transition-colors duration-150 hover:border-line-strong hover:text-ink-2">
-          <Search className="size-3.5" />
-          <span className="flex-1 text-left">Search…</span>
-          <kbd className="rounded-sm border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-2">⌘K</kbd>
-        </button>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <NotificationPopover />
-        <ThemeToggleSimple iconOnly className="size-9 px-0" />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" aria-label="Account" data-tour="profile" className="rounded-full">
-              <Avatar className="size-8 ring-1 ring-line">
-                {user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}
-                <AvatarFallback className="bg-surface-2 text-[11px] font-medium text-ink-2">{initials}</AvatarFallback>
-              </Avatar>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <div className="flex items-center gap-2 px-2 py-2">
-              <Avatar className="h-8 w-8 shrink-0 ring-1 ring-line">
-                {user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}
-                <AvatarFallback className="bg-surface-2 text-[10px] font-medium text-ink-2">{initials}</AvatarFallback>
-              </Avatar>
-              <div className="min-w-0">
-                <p className="truncate text-[13px] font-medium text-ink-1">{accountName}</p>
-                <p className="truncate text-[11px] text-ink-3">{user?.email ?? ""}</p>
-              </div>
-            </div>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild><Link to="/workspace/settings?section=profile"><UserRound className="mr-2 size-4" />Profile</Link></DropdownMenuItem>
-            <DropdownMenuItem asChild><Link to="/workspace/team"><Users className="mr-2 size-4" />Team</Link></DropdownMenuItem>
-            <DropdownMenuItem asChild><Link to="/workspace/settings"><Settings className="mr-2 size-4" />Settings</Link></DropdownMenuItem>
-            <DropdownMenuItem asChild><Link to="/upgrade"><Sparkles className="mr-2 size-4" />Upgrade</Link></DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={(event) => {
-                event.preventDefault();
-                window.dispatchEvent(new CustomEvent("kasitek:restart-product-tour"));
-              }}
-            >
-              <HelpCircle className="mr-2 size-4" />Take a tour
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <AccountMenuItems />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </header>
-  );
-}
-
-function MobileTopbar({
-  sectionLabel,
-  user,
-  onOpenCommand,
-}: {
-  sectionLabel: string;
-  user?: { id?: string; name?: string | null; email?: string | null; image?: string | null };
-  onOpenCommand: () => void;
-}) {
-  const accountName = user?.name ?? "Account";
-  const initials = accountName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "KT";
-
-  return (
-    <div className="fixed inset-x-0 top-0 z-[var(--z-mobile-topbar)] flex h-16 items-center gap-2 border-b border-line bg-surface px-3 [&_svg]:stroke-[1.5] md:hidden">
-      <SheetTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Open menu">
-          <Menu className="h-5 w-5" />
-        </Button>
-      </SheetTrigger>
-
-      <Link to="/workspace" className="flex min-w-0 items-center gap-2 text-left no-underline">
-        <img src="/logo.png" alt="KasiTek" width={24} height={24} className="h-6 w-6 rounded-sm" />
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">Growth</p>
-          <p className="truncate text-[11px] text-muted-foreground">{sectionLabel}</p>
-        </div>
-      </Link>
-      <AppSwitcher current="growth" apps={growthAppLinks()} />
-
-      <div className="flex-1" />
-      <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={onOpenCommand} aria-label="Search">
-        <Search className="h-4 w-4" />
-      </Button>
-      <NotificationPopover buttonClassName="border-0 bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground" />
-      <ThemeToggleSimple iconOnly className="h-9 w-9 shrink-0 px-0" />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button type="button" aria-label="Account" data-tour="profile" className="shrink-0 rounded-full">
-            <Avatar className="h-8 w-8 ring-1 ring-line">
-              {user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}
-              <AvatarFallback className="bg-surface-2 text-[10px] font-medium text-ink-2">{initials}</AvatarFallback>
-            </Avatar>
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
-          <div className="flex items-center gap-2 px-2 py-2">
-            <Avatar className="h-8 w-8 shrink-0 ring-1 ring-line">
-              {user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}
-              <AvatarFallback className="bg-surface-2 text-[10px] font-medium text-ink-2">{initials}</AvatarFallback>
-            </Avatar>
-            <div className="min-w-0">
-              <p className="truncate text-[13px] font-medium text-foreground">{accountName}</p>
-              <p className="truncate text-[11px] text-muted-foreground">{user?.email ?? ""}</p>
-            </div>
-          </div>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem asChild><Link to="/workspace/settings?section=profile"><UserRound className="mr-2 h-4 w-4" />Profile</Link></DropdownMenuItem>
-          <DropdownMenuItem asChild><Link to="/workspace/team"><Users className="mr-2 h-4 w-4" />Team</Link></DropdownMenuItem>
-          <DropdownMenuItem asChild><Link to="/workspace/settings"><Settings className="mr-2 h-4 w-4" />Settings</Link></DropdownMenuItem>
-          <DropdownMenuItem asChild><Link to="/upgrade"><Sparkles className="mr-2 h-4 w-4" />Upgrade</Link></DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={(event) => {
-              event.preventDefault();
-              window.dispatchEvent(new CustomEvent("kasitek:restart-product-tour"));
-            }}
-          >
-            <HelpCircle className="mr-2 h-4 w-4" />Take a tour
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <AccountMenuItems />
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
 }
 
 function NavigationSection({
@@ -572,6 +376,49 @@ function WorkspaceShell({
   const { pathname } = useLocation();
   const sectionLabel = getSectionLabel(pathname);
   const organizationName = orgs.find((org) => org.id === activeOrgId)?.name ?? "Workspace";
+  const theme = useSyncExternalStore(subscribeToThemeChange, resolveStoredTheme, serverThemeSnapshot);
+  const toggleTheme = useCallback(() => applyTheme(theme === "dark" ? "light" : "dark"), [theme]);
+  const accountName = user?.name ?? "Account";
+  const accountInitials = accountName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "KT";
+  const accountMenu = (
+    <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="Account" data-tour="profile" className="rounded-full">
+              <Avatar className="size-8 ring-1 ring-line">
+                {user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}
+                <AvatarFallback className="bg-surface-2 text-[11px] font-medium text-ink-2">{accountInitials}</AvatarFallback>
+              </Avatar>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            <div className="flex items-center gap-2 px-2 py-2">
+              <Avatar className="h-8 w-8 shrink-0 ring-1 ring-line">
+                {user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}
+                <AvatarFallback className="bg-surface-2 text-[10px] font-medium text-ink-2">{accountInitials}</AvatarFallback>
+              </Avatar>
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-medium text-ink-1">{accountName}</p>
+                <p className="truncate text-[11px] text-ink-3">{user?.email ?? ""}</p>
+              </div>
+            </div>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild><Link to="/workspace/settings?section=profile"><UserRound className="mr-2 size-4" />Profile</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link to="/workspace/team"><Users className="mr-2 size-4" />Team</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link to="/workspace/settings"><Settings className="mr-2 size-4" />Settings</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link to="/upgrade"><Sparkles className="mr-2 size-4" />Upgrade</Link></DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={(event) => {
+                event.preventDefault();
+                window.dispatchEvent(new CustomEvent("kasitek:restart-product-tour"));
+              }}
+            >
+              <HelpCircle className="mr-2 size-4" />Take a tour
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <AccountMenuItems />
+          </DropdownMenuContent>
+        </DropdownMenu>
+  );
   const setSidebarCollapsed = useCallback((value: boolean) => {
     setCollapsed(value);
     try {
@@ -630,7 +477,6 @@ function WorkspaceShell({
               />
             </aside>
           <Sheet open={mobileSheetOpen} onOpenChange={setMobileSheetOpen}>
-            <MobileTopbar sectionLabel={sectionLabel} user={user} onOpenCommand={() => setCommandOpen(true)} />
             <SheetContent side="left" className="flex w-64 flex-col gap-0 overflow-hidden p-0">
               <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
               <SheetDescription className="sr-only">Navigate between KasiTek workspace sections.</SheetDescription>
@@ -647,12 +493,21 @@ function WorkspaceShell({
               </div>
             </SheetContent>
           </Sheet>
-          <main className={cn("flex min-h-0 min-w-0 flex-1 flex-col pt-16 transition-[padding] duration-[var(--v-motion-shell)] ease-out md:pt-0", collapsed ? "md:pl-[64px]" : "md:pl-[256px]")}>
-            <DesktopTopbar
-              organizationName={organizationName}
+          <main className={cn("flex min-h-0 min-w-0 flex-1 flex-col", collapsed ? "md:pl-[64px]" : "md:pl-[256px]")}>
+            <Topbar
+              productName="Growth"
               sectionLabel={sectionLabel}
-              user={user}
+              theme={theme}
+              onToggleTheme={toggleTheme}
               onOpenCommand={() => setCommandOpen(true)}
+              onOpenMobileNav={() => setMobileSheetOpen(true)}
+              notifications={
+                <>
+                  <AppSwitcher current="growth" apps={growthAppLinks()} />
+                  <NotificationPopover />
+                </>
+              }
+              account={accountMenu}
             />
             <PwaUpdateBanner visible={hasPwaUpdate} />
             <PushNotificationReminder />

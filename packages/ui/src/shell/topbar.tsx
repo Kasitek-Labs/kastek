@@ -73,6 +73,7 @@ export function Topbar({
           onClick={onToggleTheme}
           aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
           className="lab-theme-button"
+          data-tour="theme"
         >
           {theme === "dark" ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
         </button>
