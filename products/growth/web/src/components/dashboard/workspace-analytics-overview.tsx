@@ -4,6 +4,8 @@ import { Cable, FileText, MessageCircle, Send, Users } from "@/components/ui/int
 import { AnalyticsCoverageBadge, AnalyticsFreshnessBadge } from "@/components/analytics/analytics-feedback";
 import { createAnalyticsDateRange, fetchAnalyticsCatalog, fetchAnalyticsReport, hasObservedAnalyticsData, latestObservedAnalyticsValue, type AnalyticsReport } from "@/lib/analytics";
 import { OverviewScreen } from "@kasitek-labs/ui/screens/overview";
+import { Page, PageLayout } from "@kasitek-labs/ui/page";
+import "@kasitek-labs/ui/page.css";
 import "@kasitek-labs/ui/screens/overview.css";
 
 const OVERVIEW_METRIC_SET = "overview.summary@1";
@@ -99,9 +101,8 @@ export function WorkspaceAnalyticsOverview({ summary }: { summary?: OverviewSumm
     </details>
   ) : undefined;
 
-  return (
+  const screen = (
     <OverviewScreen
-      title={summary ? "Overview" : undefined}
       days={days}
       onDaysChange={setDays}
       onNavigateItem={(href) => navigate(href)}
@@ -179,6 +180,13 @@ export function WorkspaceAnalyticsOverview({ summary }: { summary?: OverviewSumm
           : undefined
       }
     />
+  );
+
+  if (!summary) return screen;
+  return (
+    <PageLayout>
+      <Page title="Overview">{screen}</Page>
+    </PageLayout>
   );
 }
 
