@@ -26,7 +26,6 @@ import {
   Search,
   Send,
   Smile,
-  Sparkles,
   Star,
   Trash2,
   Users,

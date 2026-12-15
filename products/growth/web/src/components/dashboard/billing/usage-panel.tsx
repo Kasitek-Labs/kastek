@@ -4,7 +4,7 @@ import { fetchBillingUsage } from "@/lib/billing-client";
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/components/ui/page-header";
 import { Link } from "react-router";
 import { billingAllowance } from "@kasitek-labs/ui/billing-allowance";
-import { Activity, AlertTriangle, BarChart3, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, AlertTriangle, Wallet, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type UsageRange = "7d" | "30d" | "90d";

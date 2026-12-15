@@ -45,7 +45,6 @@ export function WorkspaceAnalyticsOverview({ summary }: { summary?: OverviewSumm
   const results = new Map((report?.metrics ?? []).map((metric) => [`${metric.key}@${metric.version}`, metric]));
   const selectedMetric = results.get(chart);
   const selectedConfig = chartConfig.find((config) => config.key === chart)!;
-  const populated = report?.metrics.some(hasObservedAnalyticsData);
   const reportActions = <><Link to="/analytics" className="inline-flex min-h-9 items-center gap-1 text-xs text-muted-foreground">View report<ArrowUpRight className="size-3.5" /></Link></>;
   return <section className="growth-overview" aria-labelledby="workspace-analytics-title">
     <header className="mb-6 flex flex-wrap items-center justify-between gap-3">{summary ? <h1 id="workspace-analytics-title" className="text-[28px] font-semibold tracking-tight">Overview</h1> : <h2 id="workspace-analytics-title" className="text-lg font-semibold tracking-tight">Analytics</h2>}<Select value={days} onValueChange={setDays}><SelectTrigger aria-label="Overview date range" className="h-9 w-40"><CalendarDays className="size-4" /><SelectValue /></SelectTrigger><SelectContent>{[7, 30, 90].map((value) => <SelectItem key={value} value={String(value)}>Last {value} days</SelectItem>)}</SelectContent></Select></header>

@@ -3,7 +3,7 @@
 import { MotionReveal as SharedMotionReveal, type MotionRevealProps } from "@kasitek-labs/ui/motion-reveal";
 import { useAppearance } from "@/lib/appearance";
 
-export function MotionReveal({ reducedMotion: _reducedMotion, ...props }: MotionRevealProps) {
+export function MotionReveal(props: MotionRevealProps) {
   const preferences = useAppearance();
   return (
     <SharedMotionReveal

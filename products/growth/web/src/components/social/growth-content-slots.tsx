@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { Activity, Clock3, ExternalLink, FileText, RotateCcw, Sparkles } from "lucide-react";
-import type { ContentDraft, ContentItem, ChannelPlatform } from "@kasitek-labs/contracts/content";
+import { Activity, Clock3, ExternalLink, FileText, RotateCcw } from "lucide-react";
+import type { ContentItem } from "@kasitek-labs/contracts/content";
 import type { ContentStudioSlots } from "@kasitek-labs/ui/content";
-import { getChannelLabel } from "@kasitek-labs/contracts/content";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
