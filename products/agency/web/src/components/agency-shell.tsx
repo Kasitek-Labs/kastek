@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Building2,
   CalendarDays,
-  ChevronLeft,
   ChevronRight,
-  Menu,
   Moon,
   Sun,
   Settings,
@@ -17,17 +15,10 @@ import {
   ListChecks,
   FolderOpen,
   Megaphone,
-  MessageSquare,
   CreditCard,
   UserRound,
   ClipboardCheck,
 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@kasitek-labs/ui/dialog";
 import { Button } from "@kasitek-labs/ui/button";
 import {
   DropdownMenu,
@@ -37,7 +28,10 @@ import {
   DropdownMenuTrigger,
 } from "@kasitek-labs/ui/dropdown-menu";
 import { AppSwitcher, buildKasitekAppLinks } from "@kasitek-labs/ui/app-switcher";
-import { cn } from "@/lib/utils";
+import { AppShell } from "@kasitek-labs/ui/shell/app-shell";
+import type { ShellCommand } from "@kasitek-labs/ui/shell/command-palette";
+import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
+import "@kasitek-labs/ui/shell.css";
 import { NotificationBell } from "@/components/notification-bell";
 import { setTheme, useAppearance, resolveTheme } from "@/lib/appearance";
 import { useAuth } from "@/lib/auth";
@@ -74,6 +68,14 @@ const workspaceItems = [
   ["/billing", "Billing", CreditCard, "billing"],
   ["/settings", "Settings", Settings, "settings"],
 ] as const;
+
+/**
+ * Agency shell composed on the shared @kasitek-labs/ui AppShell
+ * (Plan 02 whole-frontend extraction). Tenant/agency context, branding,
+ * business switching, route access, and sign-out stay Agency-owned and
+ * are injected through slots; layout, navigation, topbar, and command
+ * palette are the shared shell.
+ */
 export function AgencyShell({
   children,
   mode = "workspace",
@@ -86,16 +88,8 @@ export function AgencyShell({
   const agencyContext = useAgencyContext();
   const agencyEngagement = agencyContext.context.features.engagement;
   const location = useLocation();
+  const navigate = useNavigate();
   const appearance = useAppearance();
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem("kasitek-agency-sidebar-collapsed") === "1";
-    } catch {
-      return false;
-    }
-  });
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [error, setError] = useState("");
   const [switching, setSwitching] = useState(false);
@@ -121,9 +115,6 @@ export function AgencyShell({
   }, [agency, mode, location.pathname]);
   const agencyMode = mode === "agency";
   const client = mode === "client";
-  useEffect(() => {
-    document.getElementById("main-content")?.scrollTo({ top: 0 });
-  }, [location.pathname]);
   const items = agencyMode
     ? [
         ...(agencyEngagement
@@ -164,6 +155,13 @@ export function AgencyShell({
               ? location.pathname === item.path
               : location.pathname.startsWith(item.path),
           )?.name || (agencyMode ? "Client settings" : "Workspace");
+  const activeItem = [...items]
+    .reverse()
+    .find((item) =>
+      item.path === "/" || item.path === "/client"
+        ? location.pathname === item.path
+        : location.pathname.startsWith(item.path),
+    );
   const appLinks = buildKasitekAppLinks({
     current: "agency",
     growthUrl:
@@ -174,16 +172,6 @@ export function AgencyShell({
   const brandLogo = agencyMode ? agencyContext.logoUrl : logoUrl;
   const accountName = agency?.identity.displayName?.trim() || agency?.identity.email || "Account";
   const darkTheme = resolveTheme(appearance.theme) === "dark";
-  function toggleCollapsed() {
-    const next = !collapsed;
-    setCollapsed(next);
-    try {
-      localStorage.setItem(
-        "kasitek-agency-sidebar-collapsed",
-        next ? "1" : "0",
-      );
-    } catch {}
-  }
   async function signOut() {
     try {
       await logout();
@@ -191,241 +179,151 @@ export function AgencyShell({
       setError("Could not sign out. Please try again.");
     }
   }
-  const sidebar = (compact: boolean) => (
-    <>
-      <NavLink
-        to={agencyMode ? "/app" : "/"}
-        className={cn(
-          "flex h-16 shrink-0 items-center gap-3 px-5 font-semibold tracking-tight",
-          !agencyMode && "border-b border-border",
-          compact && "justify-center px-2",
-        )}
-        onClick={() => setMobileOpen(false)}
-        aria-label={`${brand} home`}
-      >
-        <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-md bg-primary text-xs text-primary-foreground" aria-hidden="true">
-          {brandLogo ? (
-            <img src={brandLogo} alt="" className="size-full object-contain" />
-          ) : agencyMode ? initials(brand) : (
-            <Building2 className="size-4" />
-          )}
-        </span>
-        {!compact && <span className="truncate">{brand}</span>}
-      </NavLink>
-      <nav
-        aria-label={agencyMode ? "Agency navigation" : "Workspace navigation"}
-        className="flex-1 space-y-5 overflow-y-auto px-3 py-5"
-      >
-        <section>
-          {!compact && !agencyMode && (
-            <h2 className="px-2.5 pb-2 text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">
-              {client ? "Customer portal" : "Workspace"}
-            </h2>
-          )}
-          <div className="space-y-1">
-            {items.map((item) => (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                end={item.path === "/" || item.path === "/client"}
-                onClick={() => setMobileOpen(false)}
-                aria-label={compact ? item.name : undefined}
-                title={compact ? item.name : undefined}
-                className={({ isActive }) =>
-                  cn(
-                    "group relative flex h-10 items-center gap-3 rounded-md px-3 text-sm transition-colors",
-                    appearance.density === "compact" && "md:h-9",
-                    compact && "justify-center px-0",
-                    isActive || (agencyMode && item.path === "/clients" && location.pathname === "/onboarding")
-                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                      : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-                  )
-                }
-              >
-                <item.icon className="size-[18px] shrink-0 group-aria-[current=page]:text-ring" />
-                {!compact && item.name}
-              </NavLink>
-            ))}
-          </div>
-        </section>
-      </nav>
-      {agencyMode ? (
-        <div className="shrink-0 bg-sidebar p-3">
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                className={cn("h-11 w-full gap-2.5 px-2 text-left", compact ? "justify-center" : "justify-start")}
-                aria-label="Account menu"
-              >
-                <span className="grid size-7 shrink-0 place-items-center rounded-full border border-input text-[11px] font-semibold" aria-hidden="true">
-                  {initials(accountName)}
-                </span>
-                {!compact && (
-                  <>
-                    <span className="min-w-0 flex-1 truncate">{accountName}</span>
-                    <ChevronRight className="size-4 text-muted-foreground" />
-                  </>
-                )}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="top" className="w-52">
-              <DropdownMenuItem asChild>
-                <NavLink to="/app/settings" onClick={() => setMobileOpen(false)}>
-                  <Settings />
-                  Settings
-                </NavLink>
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setTheme(darkTheme ? "light" : "dark")}>
-                {darkTheme ? <Sun /> : <Moon />}
-                {darkTheme ? "Light mode" : "Dark mode"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void signOut()}>
-                <LogOut />
-                Sign out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      ) : <div className="shrink-0 border-t border-border bg-sidebar p-3">
-        {!compact && (
-          <div className="mb-3 truncate px-2 text-xs text-muted-foreground">
-            {agency?.identity.email || user?.email || clientUser?.email}
-          </div>
-        )}
+
+  const product: ProductConfig = {
+    id: mode,
+    name: brand,
+    tagline: "",
+    basePath: "",
+    homeHref: agencyMode ? "/app" : client ? "/client" : "/",
+    homeLabel: "Overview",
+    settingsHref: agencyMode ? "/app/settings" : client ? "/client/account" : "/settings",
+    catalogHref: "",
+    navGroups: [
+      {
+        label: agencyMode ? "" : client ? "Customer portal" : "Workspace",
+        items: items.map((item) => ({ name: item.name, href: item.path, icon: item.icon })),
+      },
+    ],
+  };
+
+  const commands: ShellCommand[] = [
+    ...items.map((item) => ({
+      id: item.path,
+      label: item.name,
+      description: `Go to ${item.name}`,
+      group: agencyMode ? "Agency" : client ? "Customer portal" : "Workspace",
+      icon: item.icon,
+      run: () => navigate(item.path),
+    })),
+    {
+      id: "theme",
+      label: "Toggle theme",
+      description: "Switch between light and dark",
+      group: "Actions",
+      icon: darkTheme ? Sun : Moon,
+      run: () => setTheme(darkTheme ? "light" : "dark"),
+    },
+  ];
+
+  const accountDropdown = (side: "top" | "bottom") => (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="w-full text-muted-foreground"
-          size="sm"
-          onClick={toggleCollapsed}
-          aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
+          className="h-11 w-full gap-2.5 px-2 text-left"
+          aria-label="Account menu"
         >
-          {compact ? (
-            <ChevronRight />
-          ) : (
-            <>
-              <ChevronLeft />
-              Collapse sidebar
-            </>
-          )}
+          <span className="grid size-7 shrink-0 place-items-center rounded-full border border-input text-[11px] font-semibold" aria-hidden="true">
+            {initials(accountName)}
+          </span>
+          <span className="min-w-0 flex-1 truncate">{accountName}</span>
+          <ChevronRight className="size-4 text-muted-foreground" />
         </Button>
-      </div>}
-    </>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side={side} className="w-52">
+        <DropdownMenuItem asChild>
+          <NavLink to={agencyMode ? "/app/settings" : client ? "/client/account" : "/settings"}>
+            <Settings />
+            Settings
+          </NavLink>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setTheme(darkTheme ? "light" : "dark")}>
+          {darkTheme ? <Sun /> : <Moon />}
+          {darkTheme ? "Light mode" : "Dark mode"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void signOut()}>
+          <LogOut />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
+
   return (
-    <div className="dashboard-theme h-dvh overflow-hidden bg-background text-foreground">
+    <>
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-card focus:p-3"
       >
         Skip to content
       </a>
-      <div className="flex h-full min-h-0">
-        <aside
-          className={cn(
-            "hidden h-full shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar transition-[width] md:flex",
-            agencyMode ? "w-56" : collapsed ? "w-[68px]" : "w-[264px]",
-          )}
-        >
-          {sidebar(!agencyMode && collapsed)}
-        </aside>
-        <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-          <DialogContent
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              trigger.current?.focus();
-            }}
-            className="inset-y-0 left-0 flex h-dvh max-h-dvh w-[264px] max-w-[85vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-sidebar p-0 sm:max-w-[264px]"
-          >
-            <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
-            <DialogDescription className="sr-only">
-              Navigate your Agency workspace.
-            </DialogDescription>
-            {sidebar(false)}
-          </DialogContent>
-        </Dialog>
-        <div className="flex h-full min-w-0 flex-1 flex-col">
-        {agencyMode ? (
-          <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b border-border bg-background px-3 md:hidden">
-            <Button ref={trigger} variant="ghost" size="icon" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
-              <Menu />
-            </Button>
-            <span className="truncate text-sm font-semibold">{brand}</span>
-          </header>
-        ) : <header className="sticky top-0 z-10 flex h-16 items-center justify-between gap-4 border-b border-border bg-background/95 px-4 backdrop-blur-sm sm:px-7">
-          <div className="flex min-w-0 items-center gap-3">
-            <Button
-              ref={trigger}
-              variant="ghost"
-              size="icon"
-              className="md:hidden"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
-            >
-              <Menu />
-            </Button>
-            {businesses.length > 0 ? (
-              <>
-                <label htmlFor="active-business" className="sr-only">
-                  Client
-                </label>
-                <select
-                  id="active-business"
-                  value={context.workspace?.slug || getAgencyWorkspaceSlug() || ""}
-                  disabled={switching}
-                  onChange={(event) => {
-                    setSwitching(true);
-                    openAgencyWorkspace(event.target.value);
-                  }}
-                  className="min-w-0 max-w-40 rounded-md border border-border bg-background px-2 py-1 text-sm sm:max-w-56"
-                >
-                  {businesses.map((b) => (
-                    <option key={b.id} value={b.slug}>
-                      {b.displayName}
-                    </option>
-                  ))}
-                </select>
-                <span className="hidden text-border sm:block">/</span>
-              </>
-            ) : null}
-            <span className="truncate text-sm font-medium">{title}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {!agencyMode && !client ? <NotificationBell /> : null}
-            <AppSwitcher current="agency" apps={appLinks} />
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Toggle theme"
-              onClick={() =>
-                setTheme(
-                  resolveTheme(appearance.theme) === "dark" ? "light" : "dark",
-                )
-              }
-            >
-              {resolveTheme(appearance.theme) === "dark" ? <Sun /> : <Moon />}
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Sign out"
-              onClick={() => void signOut()}
-            >
-              <LogOut />
-            </Button>
-          </div>
-        </header>}
-        {error && (
-          <p role="alert" className="px-7 py-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <main id="main-content" className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          {children}
-        </main>
-        </div>
-      </div>
-    </div>
+      <AppShell
+        product={product}
+        brand={
+          <NavLink to={product.homeHref} className="lab-brand" aria-label={`${brand} home`}>
+            <span className="lab-brand-mark grid size-8 shrink-0 place-items-center overflow-hidden rounded-md bg-primary text-xs text-primary-foreground" aria-hidden="true">
+              {brandLogo ? (
+                <img src={brandLogo} alt="" className="size-full object-contain" />
+              ) : agencyMode ? initials(brand) : (
+                <Building2 className="size-4" />
+              )}
+            </span>
+            <span className="lab-brand-name">{brand}</span>
+          </NavLink>
+        }
+        sidebarLeading={
+          agencyMode ? undefined : businesses.length > 0 ? (
+            <>
+              <label htmlFor="active-business" className="sr-only">
+                Client
+              </label>
+              <select
+                id="active-business"
+                value={context.workspace?.slug || getAgencyWorkspaceSlug() || ""}
+                disabled={switching}
+                onChange={(event) => {
+                  setSwitching(true);
+                  openAgencyWorkspace(event.target.value);
+                }}
+                className="w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-sm"
+              >
+                {businesses.map((b) => (
+                  <option key={b.id} value={b.slug}>
+                    {b.displayName}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <div className="truncate px-2 text-xs text-muted-foreground">
+              {agency?.identity.email || user?.email || clientUser?.email}
+            </div>
+          )
+        }
+        pathname={location.pathname}
+        sectionLabel={title}
+        activeHref={activeItem?.path ?? null}
+        theme={darkTheme ? "dark" : "light"}
+        onToggleTheme={() => setTheme(darkTheme ? "light" : "dark")}
+        onNavigateItem={(href) => navigate(href)}
+        commands={commands}
+        productSwitcher={<AppSwitcher current="agency" apps={appLinks} />}
+        accountButton={accountDropdown("top")}
+        notifications={!agencyMode && !client ? <NotificationBell /> : undefined}
+        account={accountDropdown("bottom")}
+        contentTop={
+          error ? (
+            <p role="alert" className="px-7 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          ) : undefined
+        }
+        mainId="main-content"
+      >
+        {children}
+      </AppShell>
+    </>
   );
 }

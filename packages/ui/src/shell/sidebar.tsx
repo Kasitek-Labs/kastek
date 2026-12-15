@@ -67,9 +67,10 @@ export function SidebarContent({
         {sidebarLeading ? <div className="lab-sidebar-leading">{sidebarLeading}</div> : null}
         <nav className="lab-nav" aria-label="Workspace">
           {product.navGroups.map((group) => {
-            const isCollapsed = Boolean(collapsedGroups[group.label]);
+            const isCollapsed = group.label ? Boolean(collapsedGroups[group.label]) : false;
             return (
               <section key={group.label} className="lab-nav-group">
+                {group.label ? (
                 <button
                   type="button"
                   onClick={() =>
@@ -89,6 +90,7 @@ export function SidebarContent({
                     )}
                   />
                 </button>
+                ) : null}
                 {!isCollapsed ? (
                   <div className="space-y-0.5">
                     {group.items.map((item) => {

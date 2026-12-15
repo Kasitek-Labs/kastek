@@ -31,6 +31,7 @@ export function AppShell({
   notifications,
   account,
   contentTop,
+  mainId,
   children,
 }: {
   product: ProductConfig;
@@ -51,6 +52,7 @@ export function AppShell({
   notifications?: React.ReactNode;
   account?: React.ReactNode;
   contentTop?: React.ReactNode;
+  mainId?: string;
   children: React.ReactNode;
 }) {
   const [commandOpen, setCommandOpen] = React.useState(false);
@@ -124,7 +126,7 @@ export function AppShell({
           </SheetContent>
         </Sheet>
 
-        <main className="lab-main">
+        <main id={mainId} className="lab-main">
           <Topbar
             productName={product.name}
             sectionLabel={sectionLabel}
