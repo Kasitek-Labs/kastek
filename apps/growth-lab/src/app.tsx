@@ -21,6 +21,7 @@ import { LabPanel } from "@/shared/lab-panel";
 import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-view";
 import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
+import { LabContentPage } from "@/shared/marketing/lab-content-page";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
 import { growthProduct } from "@/shared/products";
@@ -104,7 +105,7 @@ export function App() {
           />
           <Route
             path="content"
-            element={<ContentWorkspace context={GROWTH_MARKETING_CONTEXT} />}
+            element={<LabContentPage context={GROWTH_MARKETING_CONTEXT} />}
           />
           <Route path="content/posts" element={<Navigate to="/content" replace />} />
           <Route path="content/posts/:id" element={<PostDetailRedirect />} />

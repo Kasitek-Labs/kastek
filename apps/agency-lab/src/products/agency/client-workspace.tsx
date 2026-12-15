@@ -11,6 +11,7 @@ import {
 } from "@/shared/marketing/connections-workspace";
 import { AgencyCommitmentsSection, evaluateDeliveryExceptions } from "@/shared/marketing/agency-commitments";
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
+import { LabContentPage } from "@/shared/marketing/lab-content-page";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
 import { MarketingTools } from "@/shared/marketing/marketing-tools";
@@ -176,7 +177,7 @@ export function AgencyCampaignsPage() {
 
 export function AgencyContentPage() {
   const { marketingContext } = useClientWorkspace();
-  return <ContentWorkspace context={marketingContext} />;
+  return <LabContentPage context={marketingContext} />;
 }
 
 export function AgencyTemplatesPage() {
