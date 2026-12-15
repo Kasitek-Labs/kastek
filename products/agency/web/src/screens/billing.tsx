@@ -76,6 +76,9 @@ function date(value: string | null) {
     : "—";
 }
 
+import { UpgradeScreen, type SharedPlan } from "@kasitek-labs/ui/screens/billing";
+import "@kasitek-labs/ui/page.css";
+
 export default function Billing() {
   const [data, setData] = useState<Billing | null>(null);
   const [error, setError] = useState("");
@@ -104,6 +107,17 @@ export default function Billing() {
   const invoices = data?.invoices ?? account?.invoices ?? [];
   const plans = data?.plans ?? [];
 
+  const sharedPlans: SharedPlan[] = plans.map((plan) => ({
+    key: plan.key,
+    name: plan.name,
+    description: plan.description ?? undefined,
+    priceLabel: money(plan.amountMinor, plan.currency),
+    periodSuffix: "/ month",
+    creditsLabel: `${usd(plan.creditsPerPeriod)} AI usage`,
+    current: subscription?.planKey === plan.key,
+    hideAction: true,
+  }));
+
   return (
     <ProtectedRoute allowedRoles={TENANT_ROUTE_ACCESS.billing}>
       <Layout>
@@ -128,8 +142,13 @@ export default function Billing() {
           ) : null}
 
           {data?.configured ? (
-            <>
-              <div className="grid gap-4 sm:grid-cols-3">
+            <UpgradeScreen
+              title="Plans"
+              description="Current monthly options."
+              plans={sharedPlans}
+              topSummary={
+                <>
+<div className="grid gap-4 sm:grid-cols-3">
                 <Card>
                   <CardHeader className="pb-2">
                     <CardDescription>Plan</CardDescription>
@@ -167,40 +186,11 @@ export default function Billing() {
                   </CardContent>
                 </Card>
               </div>
-
-              {plans.length ? (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Plans</CardTitle>
-                    <CardDescription>Current monthly options.</CardDescription>
-                  </CardHeader>
-                  <CardContent className="divide-y divide-border p-0">
-                    {plans.map((plan) => (
-                      <div
-                        key={plan.key}
-                        className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 text-sm"
-                      >
-                        <div>
-                          <p className="font-medium">{plan.name}</p>
-                          {plan.description ? (
-                            <p className="text-xs text-muted-foreground">
-                              {plan.description}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="text-right">
-                          <p>{money(plan.amountMinor, plan.currency)} / month</p>
-                          <p className="text-xs text-muted-foreground">
-                            {usd(plan.creditsPerPeriod)} AI usage
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              <Card>
+                </>
+              }
+              bottomSections={
+                <>
+<Card>
                 <CardHeader>
                   <CardTitle className="text-base">Invoices</CardTitle>
                   <CardDescription>Your billing documents.</CardDescription>
@@ -244,14 +234,15 @@ export default function Billing() {
                   )}
                 </CardContent>
               </Card>
-
-              {account?.issues?.length ? (
+{account?.issues?.length ? (
                 <p className="text-sm text-amber-600">
                   {account.issues.length} billing issue
                   {account.issues.length === 1 ? "" : "s"} need attention.
                 </p>
               ) : null}
-            </>
+                </>
+              }
+            />
           ) : null}
         </div>
       </Layout>

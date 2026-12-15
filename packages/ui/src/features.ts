@@ -24,6 +24,7 @@ export type FeatureId =
   | "bookings"
   | "calls"
   | "analytics"
+  | "billing"
   | "settings"
   | "developers"
   | "connections"
@@ -51,6 +52,7 @@ export const FEATURE_REGISTRY: Record<FeatureId, FeatureRegistration> = {
   bookings: { state: "experimental" },
   calls: { state: "integrated" },
   analytics: { state: "integrated" },
+  billing: { state: "integrated" },
   settings: { state: "integrated" },
   developers: { state: "integrated" },
   connections: { state: "integrated" },

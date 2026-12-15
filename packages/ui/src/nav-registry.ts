@@ -104,7 +104,7 @@ export const WORKSPACE_NAV_REGISTRY: NavItemDef[] = [
   { id: "ws-approvals", label: "Approvals", group: "Workspace", iconKey: "approvals", demoHref: "/approvals", prodHref: "/approvals", demoVisible: false, prodVisible: true },
   { id: "ws-reports", label: "Reports", group: "Workspace", iconKey: "reports", demoHref: "/reports", prodHref: "/reports", demoVisible: false, prodVisible: true },
   { id: "ws-leads", label: "Leads", group: "Workspace", iconKey: "leads", demoHref: "/leads", prodHref: "/leads", demoVisible: false, prodVisible: true },
-  { id: "ws-billing", label: "Billing", group: "Workspace", iconKey: "billing", demoHref: "/billing", prodHref: "/billing", demoVisible: false, prodVisible: true },
+  { id: "ws-billing", label: "Billing", group: "Workspace", iconKey: "billing", demoHref: "/billing", prodHref: "/billing", feature: "billing", demoVisible: false, prodVisible: true },
   { id: "ws-settings", label: "Settings", group: "Workspace", iconKey: "settings", demoHref: "/settings", prodHref: "/settings", demoVisible: false, prodVisible: true },
 ];
 

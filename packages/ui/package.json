@@ -273,6 +273,10 @@
     "./screens/templates": {
       "types": "./dist/screens/templates.d.ts",
       "default": "./dist/screens/templates.js"
+    },
+    "./screens/billing": {
+      "types": "./dist/screens/billing.d.ts",
+      "default": "./dist/screens/billing.js"
     }
   },
   "scripts": {
