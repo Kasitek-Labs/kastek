@@ -1,4 +1,3 @@
-import type * as React from "react";
 import {
   AnalyticsIcon,
   CalendarDays,
@@ -19,29 +18,8 @@ import {
 } from "@/shared/icons";
 import type { ProductId } from "@/shared/data/types";
 
-export type LabNavItem = {
-  name: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string; size?: number }>;
-  badgeKey?: "inbox";
-};
-
-export type LabNavGroup = {
-  label: string;
-  items: LabNavItem[];
-};
-
-export type ProductConfig = {
-  id: ProductId;
-  name: string;
-  tagline: string;
-  basePath: string;
-  homeHref: string;
-  homeLabel: string;
-  settingsHref: string;
-  catalogHref: string;
-  navGroups: LabNavGroup[];
-};
+import type { ProductConfig } from "@kasitek-labs/ui/shell/nav";
+export type { LabNavItem, LabNavGroup, ProductConfig } from "@kasitek-labs/ui/shell/nav";
 
 export const growthProduct: ProductConfig = {
   id: "growth",
