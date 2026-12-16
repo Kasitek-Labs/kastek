@@ -43,6 +43,21 @@ Before an API release unit starts, the Coolify compose stack runs a one-shot mig
 
 After triggering Coolify, `scripts/hosting/coolify-deploy.mjs` waits for every updated application to report a fresh running state and checks the public production health endpoints. On verification failure it restores each changed service's previous `docker_compose_raw` and redeploys it. Staging endpoints are IP-restricted to the operator and staging host, so staging verification relies on Coolify application state.
 
+## Database backups
+
+The `kastek-backups` image (`infra/backups/Dockerfile`) packages PostgreSQL 17
+`pg_dump`/`pg_restore` and `rclone`. Coolify runs it as a persistent idle container on each
+environment's database network (`kasitek-backups` in production, `kasitek-staging-backups`
+in staging) and executes `/usr/local/bin/backup-databases` through a Coolify scheduled task
+at `0 2 * * *` UTC. The script dumps every database named by `BACKUP_DB_<NAME>_URL` in
+custom format, verifies each dump with `pg_restore --list`, and uploads it plus a SHA-256
+manifest to the `kasitek-db-backups` Cloudflare R2 bucket under
+`postgres/<environment>/<database>/<timestamp>.dump`. A 30-day R2 lifecycle rule deletes
+expired objects. Credentials live only in the host env files `/opt/kasi/backups.env` and
+`/opt/kasi-staging/env/backups.env`. Restore uses `rclone copyto` to fetch the dump and
+`pg_restore --no-owner --no-privileges --dbname <target-url> <dump>` against a scratch or
+restored database; applied schema migrations are never reversed by a backup restore.
+
 ## Shared production settings
 
 Analytics ingestion and reporting URLs on Growth, Agents and Agency use direct Railway
