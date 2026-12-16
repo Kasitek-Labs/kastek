@@ -153,6 +153,7 @@ test("A02: annual signup, resend/verify, personal onboarding and review create o
     page.getByRole("heading", { level: 1, name: "Set up your personal workspace." }),
   ).toBeVisible();
   await expect(page.getByLabel("Display name", { exact: true })).toHaveValue("Annual Buyer");
+  await expect(page.getByText(/Connect a channel/i)).toHaveCount(0);
   await page.getByRole("button", { name: "Create personal workspace" }).click();
 
   await page.waitForURL(

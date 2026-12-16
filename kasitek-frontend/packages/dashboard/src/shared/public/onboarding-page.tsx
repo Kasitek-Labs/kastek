@@ -35,8 +35,6 @@ type Draft = {
   clientContactName: string;
   clientContactEmail: string;
   approvalWorkflow: boolean;
-  channel: string;
-  channelStatus: "idle" | "connecting" | "connected" | "error" | "skipped";
 };
 
 function draftKey(product: ProductId, userId: string) {
@@ -120,7 +118,7 @@ function Field({
   );
 }
 
-export function OnboardingPage({ product, labMode }: { product: ProductId; labMode: boolean }) {
+export function OnboardingPage({ product }: { product: ProductId }) {
   const store = useDemoStore();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -151,27 +149,17 @@ export function OnboardingPage({ product, labMode }: { product: ProductId; labMo
     clientContactName: "",
     clientContactEmail: "",
     approvalWorkflow: true,
-    channel: "WhatsApp",
-    channelStatus: "idle",
     ...(loadedDraft ?? {}),
   }));
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [notice, setNotice] = React.useState("");
   const finishedRef = React.useRef(false);
   const submittingRef = React.useRef(false);
-  const channelTimer = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     if (!key || finishedRef.current) return;
     saveDraft(key, draft);
   }, [draft, key]);
-
-  React.useEffect(
-    () => () => {
-      if (channelTimer.current) window.clearTimeout(channelTimer.current);
-    },
-    [],
-  );
 
   if (store.session.status !== "signed-in" || !account) {
     return (
@@ -233,17 +221,6 @@ export function OnboardingPage({ product, labMode }: { product: ProductId; labMo
     const destination = finishDestination();
     store.clearPendingSignup();
     navigate(destination, { replace: true });
-  }
-
-  function connectChannel(simulateFailure = false) {
-    if (channelTimer.current) window.clearTimeout(channelTimer.current);
-    setDraft((current) => ({ ...current, channelStatus: "connecting" }));
-    channelTimer.current = window.setTimeout(() => {
-      setDraft((current) => ({
-        ...current,
-        channelStatus: simulateFailure ? "error" : "connected",
-      }));
-    }, 350);
   }
 
   // -------------------------------------------------------------------------
@@ -387,95 +364,6 @@ export function OnboardingPage({ product, labMode }: { product: ProductId; labMo
             <p className={styles.hint}>
               Workspace name: <strong>{draft.displayName.trim() || "Your workspace"}</strong>
             </p>
-            <div className={styles.channelBox}>
-              <p className={styles.sectionTitle}>Connect a channel (optional)</p>
-              <p className={styles.sectionHint}>
-                No access to your real accounts.
-              </p>
-              <div className={styles.channelRow}>
-                <select
-                  className={styles.select}
-                  aria-label="Channel"
-                  value={draft.channel}
-                  disabled={draft.channelStatus === "connecting"}
-                  onChange={(event) => update({ channel: event.target.value })}
-                  style={{ width: 160 }}
-                >
-                  <option value="WhatsApp">WhatsApp</option>
-                  <option value="Instagram">Instagram</option>
-                  <option value="Email">Email</option>
-                </select>
-                {draft.channelStatus === "idle" ? (
-                  <>
-                    <button
-                      type="button"
-                      className={styles.secondary}
-                      onClick={() => connectChannel(false)}
-                    >
-                      Connect demo account
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.textButton}
-                      onClick={() => update({ channelStatus: "skipped" })}
-                    >
-                      Skip
-                    </button>
-                  </>
-                ) : null}
-                {draft.channelStatus === "connecting" ? (
-                  <>
-                    <span className={styles.statusLine}>Connecting {draft.channel}…</span>
-                    <button
-                      type="button"
-                      className={styles.textButton}
-                      onClick={() => {
-                        if (channelTimer.current) window.clearTimeout(channelTimer.current);
-                        update({ channelStatus: "idle" });
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  </>
-                ) : null}
-                {draft.channelStatus === "connected" ? (
-                  <span className={styles.statusLine}>{draft.channel} demo connected.</span>
-                ) : null}
-                {draft.channelStatus === "skipped" ? (
-                  <span className={styles.statusLine}>Channel setup skipped.</span>
-                ) : null}
-                {draft.channelStatus === "error" ? (
-                  <>
-                    <span className={styles.statusLine} role="alert">
-                      Couldn't connect {draft.channel}.
-                    </span>
-                    <button
-                      type="button"
-                      className={styles.secondary}
-                      onClick={() => connectChannel(false)}
-                    >
-                      Retry
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.textButton}
-                      onClick={() => update({ channelStatus: "skipped" })}
-                    >
-                      Skip
-                    </button>
-                  </>
-                ) : null}
-                {labMode && draft.channelStatus === "idle" ? (
-                  <button
-                    type="button"
-                    className={styles.textButton}
-                    onClick={() => connectChannel(true)}
-                  >
-                    Simulate failure
-                  </button>
-                ) : null}
-              </div>
-            </div>
             {notice ? (
               <p className={`${styles.alert} ${styles.alertError}`} role="alert">
                 {notice}
