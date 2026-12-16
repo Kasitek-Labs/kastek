@@ -64,28 +64,12 @@
   padding: 72px 40px 56px;
 }
 
-.kicker {
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-weight: 600;
-  color: #617168;
-}
-
 .intro h1 {
-  margin: 20px 0 0;
+  margin: 0;
   font-size: clamp(44px, 6.4vw, 76px);
   line-height: 1.04;
   letter-spacing: -0.06em;
   font-weight: 500;
-}
-
-.lede {
-  max-width: 540px;
-  margin: 18px 0 0;
-  color: #617168;
-  font-size: 17px;
-  line-height: 1.65;
 }
 
 .page .freshButton {

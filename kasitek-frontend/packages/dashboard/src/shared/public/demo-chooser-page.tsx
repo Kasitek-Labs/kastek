@@ -12,7 +12,7 @@ const PRODUCTS = [
   {
     id: "growth",
     name: "Growth",
-    blurb: "Marketing and customer workspace.",
+    blurb: "Plan campaigns and reply to customers.",
     home: "/growth/campaigns",
     preview: "/images/public/growth-preview.jpg",
     alt: "Growth campaigns workspace preview.",
@@ -20,7 +20,7 @@ const PRODUCTS = [
   {
     id: "agency",
     name: "Agency",
-    blurb: "Partner and client workspaces.",
+    blurb: "Manage clients and review their campaigns.",
     home: "/agency/overview",
     preview: "/images/product/agency-preview.jpg",
     alt: "Agency client workspace preview.",
@@ -48,11 +48,7 @@ export function DemoChooserPage() {
 
       <main className={styles.main}>
         <section className={styles.intro} aria-labelledby="chooser-heading">
-          <p className={styles.kicker}>Demo</p>
           <h1 id="chooser-heading">Choose a workspace.</h1>
-          <p className={styles.lede}>
-            Explore Growth or Agency with a seeded example, or try a simulated signup.
-          </p>
           {labMode && session.status === "signed-in" ? (
             <button type="button" className={styles.freshButton} onClick={signOut}>
               Fresh visitor

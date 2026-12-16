@@ -61,14 +61,6 @@
   padding: 96px 40px 88px;
 }
 
-.kicker {
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-weight: 600;
-  color: #617168;
-}
-
 .page h1 {
   font-size: clamp(58px, 8vw, 108px);
   line-height: 1.03;
@@ -129,14 +121,6 @@
   text-underline-offset: 4px;
 }
 
-.footnote {
-  font-size: 12px;
-  line-height: 1.6;
-  color: #65726c;
-  margin-top: 22px;
-  max-width: 470px;
-}
-
 .possibilities {
   background: #e8ebe1;
   padding: 70px 40px;
@@ -187,14 +171,6 @@
   padding: 72px 40px;
 }
 
-.productIntro {
-  max-width: 600px;
-  margin: 22px 0 30px;
-  font-size: 16px;
-  line-height: 1.7;
-  color: #617168;
-}
-
 .preview {
   margin: 0;
 }
@@ -206,14 +182,6 @@
   border: 1px solid #182b2524;
   border-radius: 12px;
   box-shadow: 0 18px 50px #182b2512;
-}
-
-.preview figcaption {
-  max-width: 800px;
-  margin-top: 16px;
-  font-size: 12px;
-  line-height: 1.7;
-  color: #617168;
 }
 
 .closing {

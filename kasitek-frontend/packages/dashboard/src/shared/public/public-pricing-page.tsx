@@ -32,7 +32,6 @@ const COPY: Record<
   ProductId,
   {
     brand: string;
-    kicker: string;
     heading: string;
     intro: string;
     home: string;
@@ -42,18 +41,16 @@ const COPY: Record<
 > = {
   growth: {
     brand: "growth",
-    kicker: "KasiTek Growth",
     heading: "Plans for every stage.",
-    intro: "Start with the inbox. Add campaigns and content when you need them.",
+    intro: "Compare contact limits and team seats.",
     home: "/growth",
     homeLabel: "Growth",
     dashboard: "/growth/campaigns",
   },
   agency: {
     brand: "agency",
-    kicker: "KasiTek Agency",
     heading: "Plans for your agency.",
-    intro: "Choose a workspace for your clients and team.",
+    intro: "Compare client limits and team seats.",
     home: "/agency",
     homeLabel: "Agency",
     dashboard: "/agency/overview",
@@ -252,7 +249,6 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
 
       <main>
         <section className={styles.hero} aria-labelledby="pricing-heading">
-          <p className={styles.kicker}>{copy.kicker}</p>
           <h1 id="pricing-heading" className={styles.heading}>
             {copy.heading}
           </h1>
@@ -323,7 +319,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
 
         {plans.length ? <ComparePlans product={product} plans={plans} cadence={cadence} /> : null}
 
-        <p className={styles.note}>Example pricing and limits for this local demo.</p>
+        <p className={styles.note}>Demo prices only. No charges apply.</p>
       </main>
 
       <footer className={styles.footer}>
@@ -351,8 +347,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
           <DialogHeader>
             <DialogTitle>Choose workspace</DialogTitle>
             <DialogDescription>
-              Select which workspace will pay for {payerTarget?.plan.name ?? "this plan"}. The plan
-              is never moved to another workspace automatically.
+              Which workspace will pay for {payerTarget?.plan.name ?? "this plan"}?
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

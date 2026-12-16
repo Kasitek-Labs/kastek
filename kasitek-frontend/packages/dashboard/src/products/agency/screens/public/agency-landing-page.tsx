@@ -27,15 +27,13 @@ function AgencyLandingPage() {
       </nav>
       <main>
         <section className={styles.hero} aria-labelledby="agency-heading">
-          <p className={styles.kicker}>Your agency. Your brand.</p>
           <h1 id="agency-heading">
-            Make room for
+            A workspace for
             <br />
-            your next <em>chapter.</em>
+            <em>each client.</em>
           </h1>
           <p className={styles.intro}>
-            Create a white-label workspace for your agency. Bring your brand, your team and your
-            clients together.
+            Manage client campaigns and collect approvals under your own brand.
           </p>
           <div className={styles.actions}>
             <Link to="/agency/signup" className={styles.cta}>
@@ -56,17 +54,11 @@ function AgencyLandingPage() {
               Try demo
             </button>
           </div>
-          <p className={styles.footnote}>
-            Start with a workspace. Set up your branding and invite the people you work with.
-          </p>
         </section>
         <section id="possibilities" className={styles.possibilities}>
           <div className={styles.sectionHead}>
-            <p className={styles.kicker}>A workspace that belongs to you</p>
             <h2>
-              From your first client
-              <br />
-              to the team behind it.
+              Client access and branding
             </h2>
           </div>
           <div className={styles.cards}>
@@ -74,13 +66,12 @@ function AgencyLandingPage() {
               <Building2 aria-hidden="true" />
               <h3>Your clients</h3>
               <p>
-                Create and manage separate client workspaces from one agency account. Keep each
-                client's workspace and data separate.
+                Switch clients without mixing their contacts or campaigns.
               </p>
             </article>
             <article>
               <Palette aria-hidden="true" />
-              <h3>Your identity</h3>
+              <h3>Client branding</h3>
               <p>
                 Choose the client's name, logo and colours. Give their customers a portal that
                 reflects their brand.
@@ -88,25 +79,17 @@ function AgencyLandingPage() {
             </article>
             <article>
               <Users aria-hidden="true" />
-              <h3>Your people</h3>
+              <h3>Team access</h3>
               <p>
-                Invite teammates with the right access. Add clients and give each one their own
-                workspace.
+                Choose who can edit work and who can approve it.
               </p>
             </article>
           </div>
         </section>
         <section className={styles.product} aria-labelledby="product-preview-title">
-          <p className={styles.kicker}>Inside your workspace</p>
           <h2 id="product-preview-title">
-            Set it up.
-            <br />
-            Make it yours.
+            Client settings
           </h2>
-          <p className={styles.productIntro}>
-            Create a client, shape its branding and manage your team and its customers. You can
-            return to each client whenever you need.
-          </p>
           <figure className={styles.preview}>
             <img
               src="/images/product/agency-preview.jpg"
@@ -116,16 +99,11 @@ function AgencyLandingPage() {
               decoding="async"
               alt="Agency client settings showing the client setup checklist and branding controls."
             />
-            <figcaption>
-              Local development screenshot of Agency client setup and branding.
-            </figcaption>
           </figure>
         </section>
         <section className={styles.closing}>
           <h2>
-            Your next chapter
-            <br />
-            starts here.
+            Set up your agency
           </h2>
           <Link to="/agency/signup" className={styles.cta}>
             Create your account

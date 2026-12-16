@@ -51,7 +51,6 @@ function GrowthLandingPage() {
 
       <main>
         <section className={styles.hero} aria-labelledby="growth-heading">
-          <p className={styles.kicker}>KasiTek Growth</p>
           <h1 id="growth-heading">
             Stay close to
             <br />
@@ -80,8 +79,7 @@ function GrowthLandingPage() {
 
         <section className={styles.possibilities} aria-labelledby="workspace-heading">
           <div className={styles.sectionHead}>
-            <p className={styles.kicker}>Your workspace</p>
-            <h2 id="workspace-heading">Keep your business moving.</h2>
+            <h2 id="workspace-heading">Plan campaigns and manage replies</h2>
           </div>
           <div className={styles.cards}>
             <article>
@@ -96,10 +94,9 @@ function GrowthLandingPage() {
             </article>
             <article>
               <Bot aria-hidden="true" />
-              <h3>Keep work in one place</h3>
+              <h3>Schedule content</h3>
               <p>
-                Move from an idea to a scheduled post, campaign or conversation without switching
-                tools.
+                See upcoming posts and bookings on your calendar.
               </p>
             </article>
           </div>
@@ -107,8 +104,7 @@ function GrowthLandingPage() {
 
         <section className={styles.product} aria-labelledby="inside-heading">
           <div className={styles.sectionHead}>
-            <p className={styles.kicker}>Inside your workspace</p>
-            <h2 id="inside-heading">Campaigns, content, inbox and scheduling.</h2>
+            <h2 id="inside-heading">Growth in action</h2>
           </div>
           <div className={styles.previews}>
             {PREVIEWS.map((preview) => (

@@ -133,7 +133,7 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
   await page.goto(AGENCY + "/");
   await expect(page).toHaveURL(AGENCY + "/agency");
   await expect(page).toHaveTitle("Agency | KasiTek");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Make room for");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("A workspace for");
   await expect(page.locator(".lab-shell")).toHaveCount(0);
   await expect(
     page.getByRole("img", {

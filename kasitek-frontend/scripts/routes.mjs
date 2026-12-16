@@ -28,7 +28,7 @@ try {
 
   await page.goto("http://127.0.0.1:3031/");
   await page.waitForURL("http://127.0.0.1:3031/agency");
-  await page.getByRole("heading", { level: 1 }).filter({ hasText: "Make room for" }).waitFor();
+  await page.getByRole("heading", { level: 1 }).filter({ hasText: "A workspace for" }).waitFor();
   await page.goto("http://127.0.0.1:3031/agency/overview");
   await page.waitForURL("http://127.0.0.1:3031/agency");
   await page.goto("http://127.0.0.1:3031/pricing");

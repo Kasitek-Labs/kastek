@@ -60,14 +60,6 @@
   padding: 96px 40px 88px;
 }
 
-.kicker {
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  font-weight: 600;
-  color: #617168;
-}
-
 .hero h1 {
   font-size: clamp(58px, 8vw, 108px);
   line-height: 1.03;
