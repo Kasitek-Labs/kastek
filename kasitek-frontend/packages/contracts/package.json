@@ -1,0 +1,59 @@
+{
+  "name": "@kasitek-labs/contracts",
+  "version": "0.2.0",
+  "type": "module",
+  "repository": "https://github.com/Kasitek-Labs/kastek.git",
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "types": "./dist/index.d.ts",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/index.js",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./agency-portal": {
+      "import": {
+        "types": "./dist/agency-portal.d.ts",
+        "default": "./dist/agency-portal.js"
+      },
+      "require": {
+        "types": "./dist/agency-portal.d.ts",
+        "default": "./dist/cjs/agency-portal.js"
+      }
+    },
+    "./content": {
+      "import": {
+        "types": "./dist/content/index.d.ts",
+        "default": "./dist/content/index.js"
+      },
+      "require": {
+        "types": "./dist/content/index.d.ts",
+        "default": "./dist/cjs/content/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node scripts/write-cjs-package-type.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:content": "pnpm build && node --test tests/content.test.mjs"
+  }
+}
