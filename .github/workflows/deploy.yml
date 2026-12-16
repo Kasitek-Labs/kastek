@@ -98,7 +98,7 @@ jobs:
       needs.select.outputs.any == 'true' &&
       (github.event_name == 'push' || inputs.deploy_staging != false)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment:
       name: staging
       url: https://staging-app.kasitek.co.za
@@ -122,12 +122,16 @@ jobs:
     name: Deploy production
     needs: [select, build, deploy-staging]
     if: >-
+      always() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
       inputs.deploy_production == true &&
-      needs.select.outputs.production_any == 'true' 
+      needs.select.result == 'success' &&
+      needs.select.outputs.production_any == 'true' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment:
       name: production
       url: https://app.kasitek.co.za

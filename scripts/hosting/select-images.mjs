@@ -70,6 +70,15 @@ function changedFiles(base, head) {
   return output.split("\n").filter(Boolean);
 }
 
+export function expandSelection(selected, all = Object.keys(imageGroups)) {
+  const expanded = new Set(selected);
+  if (expanded.has("growth-api") || expanded.has("growth-migrate")) {
+    expanded.add("growth-api");
+    expanded.add("growth-migrate");
+  }
+  return all.filter((name) => expanded.has(name));
+}
+
 export function selectGroups({ base, head, forceAll, explicitServices, eventName }) {
   const all = Object.keys(imageGroups);
   const explicit = (explicitServices || "")
@@ -81,11 +90,11 @@ export function selectGroups({ base, head, forceAll, explicitServices, eventName
     if (unknown.length > 0) {
       throw new Error(`Unknown image group(s): ${unknown.join(", ")}`);
     }
-    return [...new Set(explicit)];
+    return expandSelection([...new Set(explicit)], all);
   }
-  if (forceAll) return all;
-  if (eventName === "workflow_dispatch") return all;
-  if (!base || /^0+$/.test(base)) return all;
+  if (forceAll) return expandSelection(all, all);
+  if (eventName === "workflow_dispatch") return expandSelection(all, all);
+  if (!base || /^0+$/.test(base)) return expandSelection(all, all);
 
   const watchPaths = readWatchPaths();
   const changed = changedFiles(base, head || "HEAD");
@@ -100,7 +109,7 @@ export function selectGroups({ base, head, forceAll, explicitServices, eventName
       selected.push(name);
     }
   }
-  return selected;
+  return expandSelection(selected, all);
 }
 
 function main() {
