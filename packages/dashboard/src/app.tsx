@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
+import { useEffect } from "react";
+import { useNavigationType, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 
 import { WorkStoreProvider } from "@/shared/store/work-store";
 
@@ -63,8 +64,34 @@ function PostDetailRedirect() {
   return <Navigate to={`/growth/content?edit=${encodeURIComponent(id ?? "")}`} replace />;
 }
 
-export function App() {
+export type DashboardProduct = "growth" | "agency" | "demo";
+
+function SwitchHost({ port }: { port: string }) {
+  const { pathname, search, hash } = useLocation();
+  useEffect(() => {
+    const target = new URL(window.location.origin);
+    target.port = port;
+    target.pathname = pathname;
+    target.search = search;
+    target.hash = hash;
+    window.location.replace(target.href);
+  }, [port, pathname, search, hash]);
+  return null;
+}
+
+export function App({ product = "demo" }: { product?: DashboardProduct }) {
   const { pathname } = useLocation();
+  const navigation = useNavigationType();
+  const home = product === "agency" ? agencyProduct : growthProduct;
+  if (product !== "demo" && pathname !== home.basePath && !pathname.startsWith(home.basePath + "/")) {
+    // Preserve the Lab switcher on the local previews while keeping direct entry product-specific.
+    const other = product === "agency" ? growthProduct : agencyProduct;
+    if (navigation === "PUSH" && pathname.startsWith(other.basePath + "/")) {
+      return <SwitchHost port={product === "agency" ? "3030" : "3031"} />;
+    }
+    return <Navigate to={pathname === "/catalog" ? home.catalogHref : home.homeHref} replace />;
+  }
+
   const inProductShell = ["/growth", "/agency"].some(
     (base) => pathname === base || pathname.startsWith(`${base}/`),
   );
@@ -182,9 +209,9 @@ export function App() {
           <Route path="catalog" element={<CatalogPage product={agencyProduct} />} />
           <Route path="settings" element={<PlaceholderPage product={agencyProduct} />} />
         </Route>
-        <Route path="*" element={<Navigate to="/growth/campaigns" replace />} />
+        <Route path="*" element={<Navigate to={home.homeHref} replace />} />
       </Routes>
-      <LabPanel floating={!inProductShell} />
+      <LabPanel product={product} floating={!inProductShell} />
     </WorkStoreProvider>
   );
 }

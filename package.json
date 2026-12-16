@@ -1,15 +1,23 @@
 {
-  "name": "product-lab-standalone",
+  "name": "kasitek-frontend",
   "private": true,
   "packageManager": "pnpm@10.30.1",
   "scripts": {
     "prepare": "pnpm --filter @kasitek-labs/contracts build && pnpm --filter @kasitek-labs/ui build",
     "dev": "pnpm --filter @kasitek/product-lab exec vite",
-    "build": "pnpm --filter @kasitek/product-lab build",
+    "dev:dashboard": "pnpm --filter @kasitek/product-lab exec vite",
+    "dev:growth": "pnpm --filter @kasitek/growth dev",
+    "dev:agency": "pnpm --filter @kasitek/agency dev",
+    "dev:demo": "pnpm --filter @kasitek/demo dev",
+    "dev:all": "pnpm --filter @kasitek-labs/ui build && pnpm --parallel --filter @kasitek/growth --filter @kasitek/agency --filter @kasitek/demo exec vite",
+    "build": "pnpm --filter @kasitek/product-lab build && pnpm --filter @kasitek/growth build && pnpm --filter @kasitek/agency build && pnpm --filter @kasitek/demo build",
+    "build:dashboard": "pnpm --filter @kasitek/product-lab build",
+    "build:growth": "pnpm --filter @kasitek/growth build",
+    "build:agency": "pnpm --filter @kasitek/agency build",
+    "build:demo": "pnpm --filter @kasitek/demo build",
+    "typecheck": "pnpm --filter @kasitek/product-lab typecheck && pnpm --filter @kasitek/growth typecheck && pnpm --filter @kasitek/agency typecheck && pnpm --filter @kasitek/demo typecheck",
     "test": "pnpm --filter @kasitek/product-lab test",
     "test:e2e": "pnpm --filter @kasitek/product-lab test:e2e",
-    "dev:product-lab": "pnpm dev",
-    "build:product-lab": "pnpm build",
     "verify:boundaries": "node scripts/check-boundaries.mjs"
   },
   "devDependencies": {

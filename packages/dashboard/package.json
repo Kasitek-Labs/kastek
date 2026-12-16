@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./mount": {
+      "types": "./src/mount.tsx",
+      "default": "./src/mount.tsx"
+    }
+  },
   "scripts": {
     "dev": "pnpm --filter @kasitek-labs/ui build && vite",
     "build": "pnpm --filter @kasitek-labs/ui build && tsc --noEmit && vite build",

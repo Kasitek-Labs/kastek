@@ -32,7 +32,7 @@ import { useTheme } from "@/shared/theme";
 
 const HIDDEN_KEY = "kasitek-lab-hide-controls";
 
-export function LabPanel({ floating = true }: { floating?: boolean }) {
+export function LabPanel({ floating = true, product = "demo" }: { floating?: boolean; product?: import("@/app").DashboardProduct }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const currentProduct =
@@ -274,6 +274,7 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
                 <LayoutDashboard className="size-4" />
                 {currentProduct.name} home
               </Button>
+              {product !== "agency" && (<>
               <Button
                 variant="outline"
                 className="justify-start"
@@ -307,6 +308,8 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
                 <Inbox className="size-4" />
                 Growth inbox
               </Button>
+              </>)}
+              {product !== "growth" && (
               <Button
                 variant="outline"
                 className="justify-start"
@@ -318,6 +321,7 @@ export function LabPanel({ floating = true }: { floating?: boolean }) {
                 <Building2 className="size-4" />
                 Agency clients
               </Button>
+              )}
               <Button
                 variant="outline"
                 className="justify-start"
