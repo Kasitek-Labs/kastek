@@ -48,7 +48,8 @@ for var in $(env | sed -n 's/^\(BACKUP_DB_[A-Z0-9_]*_URL\)=.*/\1/p' | sort); do
   checksum="$(sha256sum "$dump" | awk '{print $1}')"
   bytes="$(wc -c < "$dump" | tr -d ' ')"
   key="$PREFIX/$name/$STAMP.dump"
-  rclone copyto "$dump" "backup:$R2_BUCKET/$key" --s3-no-check-bucket --retries 3
+  # Older rclone HEADs objects with ?versionId= after PUT; R2 answers 501. Skip that check.
+  rclone copyto "$dump" "backup:$R2_BUCKET/$key" --s3-no-check-bucket --s3-no-head --retries 3
   printf '%s\t%s\t%s\t%s\n' "$name" "$key" "$checksum" "$bytes" >> "$MANIFEST"
   echo "uploaded $key sha256=$checksum bytes=$bytes"
 done
@@ -58,5 +59,5 @@ if [ "$found" -ne 1 ]; then
   exit 1
 fi
 
-rclone copyto "$MANIFEST" "backup:$R2_BUCKET/$PREFIX/$STAMP/manifest.txt" --s3-no-check-bucket --retries 3
+rclone copyto "$MANIFEST" "backup:$R2_BUCKET/$PREFIX/$STAMP/manifest.txt" --s3-no-check-bucket --s3-no-head --retries 3
 echo "backup complete: $BACKUP_ENVIRONMENT $STAMP"
