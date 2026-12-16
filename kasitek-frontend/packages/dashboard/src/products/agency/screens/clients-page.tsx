@@ -29,11 +29,8 @@ import { agencyClientStatusLabel, type AgencyClientStatus } from "../data/client
 
 type StatusFilter = "all" | AgencyClientStatus;
 
-const TIMEZONES = ["Africa/Johannesburg", "Europe/London", "America/New_York"];
-
 type ClientDraft = {
   name: string;
-  timezone: string;
   contactName: string;
   contactEmail: string;
   website: string;
@@ -78,7 +75,6 @@ export function AgencyClientsPage() {
   const [status, setStatus] = React.useState<StatusFilter>("all");
   const [addOpen, setAddOpen] = React.useState(false);
   const [name, setName] = React.useState("");
-  const [timezone, setTimezone] = React.useState("Africa/Johannesburg");
   const [contactName, setContactName] = React.useState("");
   const [contactEmail, setContactEmail] = React.useState("");
   const [website, setWebsite] = React.useState("");
@@ -96,7 +92,6 @@ export function AgencyClientsPage() {
     const draft = draftStorageKey ? loadClientDraft(draftStorageKey) : null;
     if (draft) {
       setName(draft.name ?? "");
-      setTimezone(draft.timezone ?? "Africa/Johannesburg");
       setContactName(draft.contactName ?? "");
       setContactEmail(draft.contactEmail ?? "");
       setWebsite(draft.website ?? "");
@@ -112,8 +107,8 @@ export function AgencyClientsPage() {
 
   React.useEffect(() => {
     if (!draftStorageKey || !addOpen) return;
-    saveClientDraft(draftStorageKey, { name, timezone, contactName, contactEmail, website });
-  }, [addOpen, contactEmail, contactName, draftStorageKey, name, timezone, website]);
+    saveClientDraft(draftStorageKey, { name, contactName, contactEmail, website });
+  }, [addOpen, contactEmail, contactName, draftStorageKey, name, website]);
 
   const filtered = React.useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -135,7 +130,6 @@ export function AgencyClientsPage() {
 
   function resetForm() {
     setName("");
-    setTimezone("Africa/Johannesburg");
     setContactName("");
     setContactEmail("");
     setWebsite("");
@@ -153,7 +147,6 @@ export function AgencyClientsPage() {
     }
     const result = store.addAgencyClient(store.activeOrg.id, {
       name: name.trim(),
-      timezone,
       contactName: contactName.trim() || undefined,
       contactEmail: contactEmail.trim() || undefined,
       website: website.trim() || undefined,
@@ -334,21 +327,7 @@ export function AgencyClientsPage() {
                 </p>
               ) : null}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="new-client-timezone">Reporting timezone</Label>
-              <Select value={timezone} onValueChange={setTimezone}>
-                <SelectTrigger id="new-client-timezone" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TIMEZONES.map((zone) => (
-                    <SelectItem key={zone} value={zone}>
-                      {zone}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="new-client-contact">Contact name (optional)</Label>

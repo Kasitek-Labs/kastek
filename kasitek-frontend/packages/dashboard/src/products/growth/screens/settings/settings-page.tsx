@@ -41,6 +41,7 @@ import { downloadLocalArtifact, formatSimDate } from "@/shared/lib/sim-format";
 import { formatZar, formatZarExact, planPriceMinor, type Cadence } from "@/shared/simulation/pricing";
 import { isValidEmail, normalizeEmail, passwordProblem } from "@/shared/simulation/auth";
 import { permissions } from "@/shared/simulation/identity";
+import { availableTimeZones, resolveTimeZone } from "@/shared/lib/timezone";
 import { usageDisplay } from "@/shared/simulation/eligibility";
 import { useDemoStore } from "@/shared/store/demo-store";
 import type { BillingProfile, PaymentMethod } from "@/shared/simulation/types";
@@ -63,7 +64,6 @@ const sections = ["Workspace", "Profile", "Appearance", "Notifications", "Billin
   }),
 );
 
-const TIMEZONES = ["Africa/Johannesburg", "Europe/London", "America/New_York"];
 const CURRENCIES = ["ZAR", "USD", "EUR"];
 
 function StatusBanner({
@@ -115,8 +115,9 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
   const isGrowth = product === "growth";
 
   const [workspaceName, setWorkspaceName] = React.useState(activeOrg.name);
-  const [timezone, setTimezone] = React.useState(activeOrg.timezone ?? "Africa/Johannesburg");
+  const [timezone, setTimezone] = React.useState(resolveTimeZone(activeOrg.timezone));
   const [currency, setCurrency] = React.useState(activeOrg.currency ?? "ZAR");
+  const timeZones = React.useMemo(() => availableTimeZones(activeOrg.timezone, timezone), [activeOrg.timezone, timezone]);
   const [profileName, setProfileName] = React.useState(account?.name ?? "");
   const [profileEmail, setProfileEmail] = React.useState(account?.email ?? "");
   const [profileImage, setProfileImage] = React.useState(account?.image ?? "");
@@ -150,7 +151,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
 
   React.useEffect(() => {
     setWorkspaceName(activeOrg.name);
-    setTimezone(activeOrg.timezone ?? "Africa/Johannesburg");
+    setTimezone(resolveTimeZone(activeOrg.timezone));
     setCurrency(activeOrg.currency ?? "ZAR");
   }, [activeOrg.id, activeOrg.name, activeOrg.timezone, activeOrg.currency]);
 
@@ -500,13 +501,11 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {Array.from(new Set([activeOrg.timezone ?? "Africa/Johannesburg", ...TIMEZONES])).map(
-                        (zone) => (
-                          <SelectItem key={zone} value={zone}>
-                            {zone}
-                          </SelectItem>
-                        ),
-                      )}
+                      {timeZones.map((zone) => (
+                        <SelectItem key={zone} value={zone}>
+                          {zone}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

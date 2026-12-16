@@ -419,6 +419,11 @@ export type DemoStoreValue = {
       status?: AgencyClientRecord["status"];
     },
   ) => ReturnType<typeof actions.addAgencyClient>;
+  updateAgencyClient: (
+    workspaceId: string,
+    clientId: string,
+    patch: { timezone?: string },
+  ) => ReturnType<typeof actions.updateAgencyClient>;
   createUpgradeRequest: (
     workspaceId: string,
     targetPlanId: string,
@@ -992,6 +997,11 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         return run((state, time) =>
           actions.addAgencyClient(state, actorId, workspaceId, input, time),
         );
+      },
+      updateAgencyClient: (workspaceId, clientId, patch) => {
+        const actorId = requireActor();
+        if (!actorId) return { state: simRef.current, error: "permission" };
+        return run((state) => actions.updateAgencyClient(state, actorId, workspaceId, clientId, patch));
       },
       createUpgradeRequest: (workspaceId, targetPlanId, targetCadence, reason) => {
         const actorId = requireActor();

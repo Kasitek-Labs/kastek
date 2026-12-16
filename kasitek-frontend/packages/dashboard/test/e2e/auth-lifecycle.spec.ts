@@ -416,8 +416,8 @@ test("A03: session expiry mid-onboarding redirects to sign in and restores the d
   await expect(
     page.getByRole("heading", { level: 1, name: "Set up your personal workspace." }),
   ).toBeVisible();
+  await expect(page.getByLabel("Timezone", { exact: true })).toHaveCount(0);
   await page.getByLabel("Display name", { exact: true }).fill("Draft Restore Person");
-  await page.getByLabel("Timezone", { exact: true }).selectOption("Europe/London");
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -430,10 +430,10 @@ test("A03: session expiry mid-onboarding redirects to sign in and restores the d
           displayName?: string;
           timezone?: string;
         };
-        return `${draft.step}:${draft.displayName}:${draft.timezone}`;
+        return `${draft.step}:${draft.displayName}:${draft.timezone ?? "none"}`;
       }),
     )
-    .toBe("personal:Draft Restore Person:Europe/London");
+    .toBe("personal:Draft Restore Person:none");
 
   await page.keyboard.press("Control+Shift+L");
   await expect(page.getByRole("heading", { name: "Lab controls" })).toBeVisible();
@@ -462,7 +462,7 @@ test("A03: session expiry mid-onboarding redirects to sign in and restores the d
   await expect(page.getByLabel("Display name", { exact: true })).toHaveValue(
     "Draft Restore Person",
   );
-  await expect(page.getByLabel("Timezone", { exact: true })).toHaveValue("Europe/London");
+  await expect(page.getByLabel("Timezone", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Create personal workspace" })).toBeVisible();
 });
 

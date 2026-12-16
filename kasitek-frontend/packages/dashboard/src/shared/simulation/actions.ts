@@ -28,6 +28,7 @@ import {
   passwordProblem,
 } from "./auth";
 import { permissions, type Membership, type Workspace } from "./identity";
+import { isValidTimeZone, resolveCreationTimeZone } from "../lib/timezone";
 import { DECLINING_PAYMENT_METHOD } from "./fixtures";
 import type {
   Account,
@@ -462,7 +463,7 @@ export function createPersonalWorkspace(
     product: "growth",
     kind: "personal",
     ownerId: accountId,
-    timezone: input.timezone || "Africa/Johannesburg",
+    timezone: resolveCreationTimeZone(input.timezone),
     currency: "ZAR",
     contactsCount: 0,
     sendsCount: 0,
@@ -512,7 +513,7 @@ export function createOrganizationWorkspace(
     product: input.product,
     kind: "organization",
     ownerId: accountId,
-    timezone: input.timezone || "Africa/Johannesburg",
+    timezone: resolveCreationTimeZone(input.timezone),
     currency: input.currency || "ZAR",
     industry: input.industry?.trim() || undefined,
     contactsCount: 0,
@@ -1059,10 +1060,39 @@ export function addAgencyClient(
     workspaceId,
     product: "agency",
     createdAt: now,
-    timezone: input.timezone ?? "Africa/Johannesburg",
+    timezone: resolveCreationTimeZone(input.timezone),
     approvalWorkflow: input.approvalWorkflow ?? true,
   };
   return { state: { ...state, clients: [...state.clients, client] }, client };
+}
+
+export function updateAgencyClient(
+  state: SimState,
+  actorId: string,
+  workspaceId: string,
+  clientId: string,
+  patch: { timezone?: string },
+): ActionResult {
+  const workspace = state.workspaces.find(
+    (item) => item.id === workspaceId && item.product === "agency",
+  );
+  const client = state.clients.find(
+    (item) => item.id === clientId && item.workspaceId === workspaceId,
+  );
+  const membership = membershipFor(state, actorId, workspaceId);
+  if (!workspace || !client || !membership || !permissions(membership).manageSettings) {
+    return { state, error: "permission" };
+  }
+  if (patch.timezone !== undefined && !isValidTimeZone(patch.timezone)) {
+    return { state, error: "invalid_timezone" };
+  }
+  const next = { ...client, ...(patch.timezone ? { timezone: patch.timezone } : {}) };
+  return {
+    state: {
+      ...state,
+      clients: state.clients.map((item) => (item.id === clientId ? next : item)),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

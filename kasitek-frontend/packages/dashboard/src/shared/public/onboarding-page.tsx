@@ -10,7 +10,6 @@ import { useDemoStore } from "@/shared/store/demo-store";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import styles from "./onboarding-page.module.css";
 
-const TIMEZONES = ["Africa/Johannesburg", "Europe/London", "America/New_York"];
 const PRODUCT_LABEL: Record<ProductId, string> = { growth: "Growth", agency: "Agency" };
 
 type InviteDraft = { email: string; role: "admin" | "member" };
@@ -18,7 +17,6 @@ type InviteDraft = { email: string; role: "admin" | "member" };
 type Draft = {
   step: string;
   displayName: string;
-  timezone: string;
   organizationName: string;
   createdWorkspaceId: string;
   industry: string;
@@ -26,12 +24,10 @@ type Draft = {
   personalInvites: InviteDraft[];
   orgInvites: InviteDraft[];
   agencyName: string;
-  agencyTimezone: string;
   agencyIndustry: string;
   agencyLogo: string;
   agencyInvites: InviteDraft[];
   clientName: string;
-  clientTimezone: string;
   clientContactName: string;
   clientContactEmail: string;
   approvalWorkflow: boolean;
@@ -132,7 +128,6 @@ export function OnboardingPage({ product }: { product: ProductId }) {
   const [draft, setDraft] = React.useState<Draft>(() => ({
     step: product === "growth" ? "choice" : "agency",
     displayName: account?.name ?? "",
-    timezone: "Africa/Johannesburg",
     organizationName: "",
     createdWorkspaceId: "",
     industry: "",
@@ -140,12 +135,10 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     personalInvites: [{ email: "", role: "member" }],
     orgInvites: [{ email: "", role: "member" }],
     agencyName: "",
-    agencyTimezone: "Africa/Johannesburg",
     agencyIndustry: "",
     agencyLogo: "",
     agencyInvites: [{ email: "", role: "member" }],
     clientName: "",
-    clientTimezone: "Africa/Johannesburg",
     clientContactName: "",
     clientContactEmail: "",
     approvalWorkflow: true,
@@ -236,10 +229,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
       return;
     }
     submittingRef.current = true;
-    const result = store.createPersonalWorkspace({
-      name,
-      timezone: draft.timezone,
-    });
+    const result = store.createPersonalWorkspace({ name });
     if (result.error === "personal_exists") {
       completeAndGo();
       return;
@@ -282,7 +272,6 @@ export function OnboardingPage({ product }: { product: ProductId }) {
       store.createOrganizationWorkspace({
         product: "growth",
         name,
-        timezone: draft.timezone,
         industry: draft.industry.trim() || undefined,
         logo: draft.logo.trim() || null,
       }).workspace;
@@ -335,32 +324,13 @@ export function OnboardingPage({ product }: { product: ProductId }) {
             You can switch to an organization later.
           </p>
           <form className={styles.form} onSubmit={submitPersonal} noValidate>
-            <div className={styles.fieldsGrid}>
-              <Field
-                id="personal-display-name"
-                label="Display name"
-                value={draft.displayName}
-                error={errors.displayName}
-                onChange={(value) => update({ displayName: value })}
-              />
-              <div className={styles.field}>
-                <label className={styles.label} htmlFor="personal-timezone">
-                  Timezone
-                </label>
-                <select
-                  id="personal-timezone"
-                  className={styles.select}
-                  value={draft.timezone}
-                  onChange={(event) => update({ timezone: event.target.value })}
-                >
-                  {TIMEZONES.map((zone) => (
-                    <option key={zone} value={zone}>
-                      {zone}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <Field
+              id="personal-display-name"
+              label="Display name"
+              value={draft.displayName}
+              error={errors.displayName}
+              onChange={(value) => update({ displayName: value })}
+            />
             <p className={styles.hint}>
               Workspace name: <strong>{draft.displayName.trim() || "Your workspace"}</strong>
             </p>
@@ -408,32 +378,13 @@ export function OnboardingPage({ product }: { product: ProductId }) {
                 onChange={(value) => update({ industry: value })}
               />
             </div>
-            <div className={styles.fieldsGrid}>
-              <div className={styles.field}>
-                <label className={styles.label} htmlFor="org-timezone">
-                  Timezone
-                </label>
-                <select
-                  id="org-timezone"
-                  className={styles.select}
-                  value={draft.timezone}
-                  onChange={(event) => update({ timezone: event.target.value })}
-                >
-                  {TIMEZONES.map((zone) => (
-                    <option key={zone} value={zone}>
-                      {zone}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Field
-                id="org-logo"
-                label="Logo URL (optional)"
-                value={draft.logo}
-                placeholder="https://…"
-                onChange={(value) => update({ logo: value })}
-              />
-            </div>
+            <Field
+              id="org-logo"
+              label="Logo URL (optional)"
+              value={draft.logo}
+              placeholder="https://…"
+              onChange={(value) => update({ logo: value })}
+            />
             <div className={styles.section}>
               <p className={styles.sectionTitle}>Teammates (optional)</p>
               <p className={styles.sectionHint}>
@@ -657,7 +608,6 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     const result = store.createOrganizationWorkspace({
       product: "agency",
       name,
-      timezone: draft.agencyTimezone,
       industry: draft.agencyIndustry.trim() || undefined,
       logo: draft.agencyLogo.trim() || null,
     });
@@ -673,7 +623,6 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     if (includeClient) {
       store.addAgencyClient(workspaceId, {
         name: clientName,
-        timezone: draft.clientTimezone,
         contactName: draft.clientContactName.trim() || undefined,
         contactEmail: draft.clientContactEmail.trim() || undefined,
         approvalWorkflow: draft.approvalWorkflow,
@@ -787,32 +736,13 @@ export function OnboardingPage({ product }: { product: ProductId }) {
             }}
             noValidate
           >
-            <div className={styles.fieldsGrid}>
-              <Field
-                id="agency-client-name"
-                label="Client name"
-                value={draft.clientName}
-                error={errors.clientName}
-                onChange={(value) => update({ clientName: value })}
-              />
-              <div className={styles.field}>
-                <label className={styles.label} htmlFor="agency-client-timezone">
-                  Reporting timezone
-                </label>
-                <select
-                  id="agency-client-timezone"
-                  className={styles.select}
-                  value={draft.clientTimezone}
-                  onChange={(event) => update({ clientTimezone: event.target.value })}
-                >
-                  {TIMEZONES.map((zone) => (
-                    <option key={zone} value={zone}>
-                      {zone}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <Field
+              id="agency-client-name"
+              label="Client name"
+              value={draft.clientName}
+              error={errors.clientName}
+              onChange={(value) => update({ clientName: value })}
+            />
             <div className={styles.fieldsGrid}>
               <Field
                 id="agency-client-contact"
@@ -912,31 +842,12 @@ export function OnboardingPage({ product }: { product: ProductId }) {
             error={errors.agencyName}
             onChange={(value) => update({ agencyName: value })}
           />
-          <div className={styles.fieldsGrid}>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="agency-timezone">
-                Timezone
-              </label>
-              <select
-                id="agency-timezone"
-                className={styles.select}
-                value={draft.agencyTimezone}
-                onChange={(event) => update({ agencyTimezone: event.target.value })}
-              >
-                {TIMEZONES.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Field
-              id="agency-industry"
-              label="Industry (optional)"
-              value={draft.agencyIndustry}
-              onChange={(value) => update({ agencyIndustry: value })}
-            />
-          </div>
+          <Field
+            id="agency-industry"
+            label="Industry (optional)"
+            value={draft.agencyIndustry}
+            onChange={(value) => update({ agencyIndustry: value })}
+          />
           <Field
             id="agency-logo"
             label="Logo URL (optional)"
