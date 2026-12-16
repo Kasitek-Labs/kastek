@@ -1,0 +1,62 @@
+#!/bin/sh
+# Dumps every configured PostgreSQL database and uploads the custom-format
+# dumps plus a SHA-256 manifest to the Cloudflare R2 backup bucket.
+#
+# Required environment:
+#   BACKUP_ENVIRONMENT  staging | production
+#   R2_BUCKET           target R2 bucket name
+#   R2_ENDPOINT         https://<account-id>.r2.cloudflarestorage.com
+#   R2_ACCESS_KEY_ID    R2 S3 access key id
+#   R2_SECRET_ACCESS_KEY R2 S3 secret access key
+#   BACKUP_DB_<NAME>_URL  one or more PostgreSQL connection URLs
+set -eu
+
+: "${BACKUP_ENVIRONMENT:?BACKUP_ENVIRONMENT is required}"
+: "${R2_BUCKET:?R2_BUCKET is required}"
+: "${R2_ENDPOINT:?R2_ENDPOINT is required}"
+: "${R2_ACCESS_KEY_ID:?R2_ACCESS_KEY_ID is required}"
+: "${R2_SECRET_ACCESS_KEY:?R2_SECRET_ACCESS_KEY is required}"
+
+STAMP="${BACKUP_TIMESTAMP:-$(date -u +%Y%m%dT%H%M%SZ)}"
+PREFIX="postgres/${BACKUP_ENVIRONMENT}"
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/kasitek-backup.XXXXXX")"
+trap 'rm -rf "$WORKDIR"' EXIT
+
+export RCLONE_CONFIG_BACKUP_TYPE=s3
+export RCLONE_CONFIG_BACKUP_PROVIDER=Cloudflare
+export RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
+export RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+export RCLONE_CONFIG_BACKUP_ENDPOINT="$R2_ENDPOINT"
+export RCLONE_CONFIG_BACKUP_REGION=auto
+export RCLONE_CONFIG_BACKUP_NO_CHECK_BUCKET=true
+
+MANIFEST="$WORKDIR/manifest.txt"
+printf 'environment=%s\ntimestamp=%s\n' "$BACKUP_ENVIRONMENT" "$STAMP" > "$MANIFEST"
+printf 'name\tkey\tsha256\tbytes\n' >> "$MANIFEST"
+
+found=0
+for var in $(env | sed -n 's/^\(BACKUP_DB_[A-Z0-9_]*_URL\)=.*/\1/p' | sort); do
+  url="$(printenv "$var")"
+  [ -n "$url" ] || continue
+  found=1
+  name="$(printf '%s' "$var" | sed 's/^BACKUP_DB_//; s/_URL$//' | tr 'A-Z' 'a-z')"
+  dump="$WORKDIR/$name.dump"
+  echo "backing up $name"
+  pg_dump --dbname="$url" --format=custom -Z 6 --no-owner --no-privileges --file="$dump"
+  test -s "$dump"
+  pg_restore --list "$dump" >/dev/null
+  checksum="$(sha256sum "$dump" | awk '{print $1}')"
+  bytes="$(wc -c < "$dump" | tr -d ' ')"
+  key="$PREFIX/$name/$STAMP.dump"
+  rclone copyto "$dump" "backup:$R2_BUCKET/$key" --s3-no-check-bucket --retries 3
+  printf '%s\t%s\t%s\t%s\n' "$name" "$key" "$checksum" "$bytes" >> "$MANIFEST"
+  echo "uploaded $key sha256=$checksum bytes=$bytes"
+done
+
+if [ "$found" -ne 1 ]; then
+  echo "No BACKUP_DB_*_URL variables configured" >&2
+  exit 1
+fi
+
+rclone copyto "$MANIFEST" "backup:$R2_BUCKET/$PREFIX/$STAMP/manifest.txt" --s3-no-check-bucket --retries 3
+echo "backup complete: $BACKUP_ENVIRONMENT $STAMP"

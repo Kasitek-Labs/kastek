@@ -97,6 +97,14 @@ export const imageGroups = {
     dockerfile: "infra/growth-migrate/Dockerfile",
     buildArgs: {},
   },
+  backups: {
+    image: "kastek-backups",
+    composeServices: ["backup"],
+    watchPaths: ["/infra/backups/**"],
+    context: ".",
+    dockerfile: "infra/backups/Dockerfile",
+    buildArgs: {},
+  },
   restate: {
     image: "kastek-restate",
     composeServices: ["restate"],
