@@ -133,6 +133,15 @@ conversations after confirmation. Marketing and calendar have their own
 stores and resets. These browser fixtures do not provide authentication or
 enforce server-side access; production Ory authentication remains separate.
 
+New workspaces and agency clients detect the browser IANA timezone once on
+creation with a UTC fallback; onboarding has no timezone prompt. Saved zones
+stay unchanged on reload or travel to another browser timezone. Workspace and
+client settings allow manual changes from the full IANA timezone list. New
+campaigns default to the saved workspace zone, can adjust it in the campaign
+brief or scheduling controls, and keep scheduled instants when a campaign
+timezone changes. Analytics date filters and timestamps use the saved
+workspace or client zone.
+
 ## Simulation scenarios and billing limits
 
 Demo Lab mode adds scenario controls to the Lab panel: identity presets
