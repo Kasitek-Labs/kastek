@@ -176,9 +176,14 @@ button.choice:hover {
 
 .choice .choiceLink {
   margin-top: 4px;
+  border: 0;
+  padding: 0;
+  background: transparent;
   color: #182b25;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
+  text-align: left;
   text-decoration: underline;
   text-underline-offset: 3px;
 }

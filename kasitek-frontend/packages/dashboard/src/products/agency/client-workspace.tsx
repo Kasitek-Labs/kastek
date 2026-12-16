@@ -3,6 +3,12 @@ import { Link, Navigate, useParams } from "react-router";
 
 import { TemplatesPage } from "@/products/growth/screens/templates/templates-page";
 import { useDemoStore } from "@/shared/store/demo-store";
+import { effectiveInvitationStatus } from "@/shared/simulation/actions";
+import { isValidEmail, normalizeEmail } from "@/shared/simulation/auth";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { toast } from "sonner";
 import { LabPage, LabPageLayout, LabPill } from "@/shared/components/lab-page";
 import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-view";
 import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
@@ -36,7 +42,7 @@ import { ClientMenu } from "./components/client-menu";
 import type { AgencyClient } from "./data/clients";
 
 type ClientWorkspaceValue = {
-  client: AgencyClient;
+  client: AgencyClient & { workspaceId?: string };
   product: ProductConfig;
   marketingContext: MarketingWorkspaceContext;
 };
@@ -157,12 +163,58 @@ const connectionFilters: { value: MarketingConnectionFilter; label: string }[] =
 
 export function AgencyClientSettingsPage() {
   const { client } = useClientWorkspace();
+  const store = useDemoStore();
   const { connections } = useMarketingStore();
   const [filter, setFilter] = React.useState<MarketingConnectionFilter>("ALL");
+  const [reviewerEmail, setReviewerEmail] = React.useState("");
+  const [reviewerError, setReviewerError] = React.useState("");
+  const [reviewerNotice, setReviewerNotice] = React.useState("");
+  const canManageTeam = store.activePermissions.manageTeam;
+  const clientWorkspaceId = client.workspaceId ?? store.activeOrg.id;
+  const reviewerInvites = store.sim.invitations.filter(
+    (invitation) =>
+      invitation.workspaceId === clientWorkspaceId &&
+      invitation.clientId === client.id &&
+      invitation.role === "reviewer" &&
+      effectiveInvitationStatus(invitation, store.now) === "pending",
+  );
 
   const connected = connections.filter((c) => c.status === "connected").length;
   const expired = connections.filter((c) => c.status === "expired").length;
   const disconnected = connections.filter((c) => c.status === "disconnected").length;
+
+  function inviteReviewer(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setReviewerError("");
+    setReviewerNotice("");
+    const email = normalizeEmail(reviewerEmail);
+    if (!isValidEmail(email)) {
+      setReviewerError("Enter a valid email address.");
+      return;
+    }
+    const result = store.inviteMember(clientWorkspaceId, {
+      email,
+      role: "reviewer",
+      clientId: client.id,
+    });
+    if (result.error === "duplicate_invite") {
+      setReviewerError("A reviewer invitation is already pending for that email.");
+      return;
+    }
+    if (result.error === "already_member") {
+      setReviewerError("That person already has access to this agency.");
+      return;
+    }
+    if (result.error) {
+      setReviewerError("Could not create the reviewer invitation.");
+      return;
+    }
+    if (result.invitation) {
+      setReviewerNotice(`Invitation link: /agency/invite/${result.invitation.id}`);
+      setReviewerEmail("");
+      toast.success("Reviewer invitation ready.");
+    }
+  }
 
   return (
     <LabPageLayout>
@@ -199,12 +251,67 @@ export function AgencyClientSettingsPage() {
             <div>
               <h2 className="text-sm font-medium text-foreground">{client.name}</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Client contact: {client.contactName} · {client.website} · Isolated workspace scope
+                Client contact: {client.contactName || "—"} · {client.website} · Isolated workspace scope
               </p>
             </div>
             <LabPill tone="neutral">Client workspace isolated</LabPill>
           </div>
         </section>
+
+        {canManageTeam ? (
+          <section className="lab-section mb-5 rounded-xl border bg-card p-4">
+            <h2 className="text-sm font-semibold text-foreground">Client reviewers</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Reviewers can approve work for {client.name} only and never see agency billing or other
+              clients.
+            </p>
+            {reviewerInvites.length > 0 ? (
+              <ul className="mt-3 space-y-2 text-xs">
+                {reviewerInvites.map((invitation) => (
+                  <li
+                    key={invitation.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2"
+                  >
+                    <span>
+                      <strong className="font-medium">{invitation.email}</strong> · pending
+                    </span>
+                    <code className="text-[11px]">/agency/invite/{invitation.id}</code>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <form onSubmit={inviteReviewer} className="mt-3 flex flex-wrap items-end gap-2" noValidate>
+              <div className="min-w-[220px] flex-1 space-y-1.5">
+                <Label htmlFor="client-reviewer-email">Reviewer email</Label>
+                <Input
+                  id="client-reviewer-email"
+                  type="email"
+                  placeholder="reviewer@example.com"
+                  value={reviewerEmail}
+                  aria-invalid={reviewerError ? true : undefined}
+                  onChange={(event) => {
+                    setReviewerEmail(event.target.value);
+                    setReviewerError("");
+                    setReviewerNotice("");
+                  }}
+                />
+              </div>
+              <Button type="submit" size="sm">
+                Invite reviewer
+              </Button>
+            </form>
+            {reviewerError ? (
+              <p className="mt-2 text-xs text-destructive" role="alert">
+                {reviewerError}
+              </p>
+            ) : null}
+            {reviewerNotice ? (
+              <p className="mt-2 text-xs text-muted-foreground" role="status">
+                {reviewerNotice}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
         <MarketingConnectionsList
           filter={filter}

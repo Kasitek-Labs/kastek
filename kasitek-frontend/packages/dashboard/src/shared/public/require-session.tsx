@@ -26,14 +26,23 @@ export function RequireSession({ host }: { host: "growth" | "agency" | "demo" })
   const clientMatch = location.pathname.match(/^\/agency\/clients\/([^/]+)/);
   if (clientMatch) {
     const clientId = decodeURIComponent(clientMatch[1] ?? "");
+    const client = sim.clients.find((item) => item.id === clientId);
+    const workspaceId = client?.workspaceId ?? "agency-studio";
     const grants = sim.memberships.filter(
-      (membership) => membership.userId === account.id && membership.workspaceId === "agency-studio",
+      (membership) => membership.userId === account.id && membership.workspaceId === workspaceId,
     );
-    const allowed = grants.some(
-      (membership) => membership.role !== "reviewer" || membership.clientId === clientId,
-    );
+    const allowed =
+      Boolean(client) &&
+      grants.some(
+        (membership) => membership.role !== "reviewer" || membership.clientId === clientId,
+      );
     if (!allowed) {
-      const reviewerGrant = grants.find((membership) => membership.role === "reviewer");
+      const reviewerGrant = grants.find(
+        (membership) =>
+          membership.role === "reviewer" &&
+          membership.clientId &&
+          sim.clients.some((item) => item.id === membership.clientId),
+      );
       if (reviewerGrant?.clientId) {
         return <Navigate to={`/agency/clients/${reviewerGrant.clientId}/overview`} replace />;
       }

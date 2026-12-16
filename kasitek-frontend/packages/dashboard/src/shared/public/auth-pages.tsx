@@ -480,7 +480,10 @@ export function VerifyPage({ product }: { product: ProductId }) {
       return;
     }
     if (result.userId) {
-      const pending = result.state.pendingSignup;
+      const pending =
+        result.state.pendingSignup?.userId === result.userId
+          ? result.state.pendingSignup
+          : null;
       let destination = `/${product}/onboarding`;
       if (pending?.inviteId) {
         destination = pending.returnTo ?? `/${product}/invite/${pending.inviteId}`;
@@ -688,7 +691,7 @@ export function VerifyPage({ product }: { product: ProductId }) {
         {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend verification email"}
       </button>
       <div className={styles.inlineActions}>
-        <Link className={styles.link} to={`/${product}/signup?email=${encodeURIComponent(normalizedEmail)}`}>
+        <Link className={styles.link} to={`/${product}/signup`}>
           Change email
         </Link>
         <Link className={styles.link} to={`/${product}/login?email=${encodeURIComponent(normalizedEmail)}`}>

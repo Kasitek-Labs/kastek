@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { isDemoLabMode } from "@/shared/lab-mode";
+import { accessibleWorkspacesForAccount } from "@/shared/simulation/actions";
 import { PUBLIC_SITE_URL } from "@/shared/public/public-routes";
 import { useDemoStore } from "@/shared/store/demo-store";
 import styles from "./demo-chooser-page.module.css";
@@ -27,7 +28,8 @@ const PRODUCTS = [
 ] as const;
 
 export function DemoChooserPage() {
-  const { session, enterDemo, signOut } = useDemoStore();
+  const store = useDemoStore();
+  const { session, enterDemo, signOut, account, sim } = store;
   const navigate = useNavigate();
   const labMode = isDemoLabMode("demo");
   usePageTitle("Demo | KasiTek");
@@ -74,13 +76,24 @@ export function DemoChooserPage() {
                   <p>{product.blurb}</p>
                 </div>
                 <div className={styles.actions}>
-                  {session.status === "signed-in" ? (
+                  {session.status === "signed-in" &&
+                  account &&
+                  accessibleWorkspacesForAccount(sim, account.id, product.id).length > 0 ? (
                     <Link
                       to={product.home}
                       className={styles.cta}
                       aria-label={`Resume ${product.name}`}
                     >
                       Resume {product.name}
+                      <ArrowRight size={18} aria-hidden="true" />
+                    </Link>
+                  ) : session.status === "signed-in" ? (
+                    <Link
+                      to={`/${product.id}/onboarding`}
+                      className={styles.cta}
+                      aria-label={`Set up ${product.name}`}
+                    >
+                      Set up {product.name}
                       <ArrowRight size={18} aria-hidden="true" />
                     </Link>
                   ) : (

@@ -211,8 +211,15 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
     if (current && !hasBillingCadence(plan)) return;
     if (current && targetCadence === currentCadence) return;
 
+    const targetIndex = planIndex(product, plan.id);
+    const currentIndex = currentPlanId ? planIndex(product, currentPlanId) : 0;
+    const lower =
+      plan.monthly === 0 ||
+      targetIndex < currentIndex ||
+      (currentCadence === "annual" && targetCadence === "monthly");
+
     if (!manageBilling) {
-      if (plan.monthly <= (activePlan?.monthly ?? 0)) {
+      if (lower) {
         toast.error("Only the workspace billing owner can downgrade the plan.");
         return;
       }
@@ -224,12 +231,6 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
       return;
     }
 
-    const targetIndex = planIndex(product, plan.id);
-    const currentIndex = currentPlanId ? planIndex(product, currentPlanId) : 0;
-    const lower =
-      plan.monthly === 0 ||
-      targetIndex < currentIndex ||
-      (currentCadence === "annual" && targetCadence === "monthly");
     if (lower) {
       const issues = capacityIssuesForTarget(store.sim, activeOrg.id, plan.id);
       if (issues.length > 0) {
@@ -371,14 +372,14 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-base font-semibold">{plan.name}</p>
-                      <p className="mt-1 min-h-[36px] text-xs leading-5 text-muted-foreground">
+                      <p className="mt-1 min-h-[60px] text-xs leading-5 text-muted-foreground">
                         {plan.description}
                       </p>
                     </div>
                     {current ? <LabPill tone="info">Current</LabPill> : null}
                   </div>
                   <PriceBlock plan={plan} cadence={cadence} />
-                  <div className="mt-3 border-t pt-3">
+                  <div className="mt-3 flex flex-1 flex-col border-t pt-3">
                     <p className="flex items-start gap-2 text-xs font-medium">
                       <Check className="mt-0.5 size-3.5 shrink-0 text-[var(--success)]" aria-hidden="true" />
                       <span>
@@ -387,7 +388,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                           : `${plan.clients ?? 0} clients · ${plan.seats} team seats`}
                       </span>
                     </p>
-                    <ul className="mt-2.5 flex-1 space-y-1.5 text-xs text-muted-foreground">
+                    <ul className="mt-2.5 space-y-1.5 text-xs text-muted-foreground">
                       {plan.features.map((feature) => (
                         <li key={feature} className="flex items-start gap-2">
                           <Check

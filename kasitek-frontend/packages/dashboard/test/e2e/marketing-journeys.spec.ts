@@ -1,6 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
 
+// Simulation/Assistant controls are Lab-only; these journeys run in Demo Lab.
+test.use({ baseURL: "http://127.0.0.1:3024" });
+
 test.beforeEach(async ({ page }) => {
   await signInSeeded(page);
 });

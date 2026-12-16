@@ -22,6 +22,16 @@ export function formatZar(minor: number): string {
   }`;
 }
 
+// Invoice and receipt amounts always show two decimal places.
+export function formatZarExact(minor: number): string {
+  const rounded = Math.round(minor);
+  const negative = rounded < 0;
+  const absolute = Math.abs(rounded);
+  const whole = Math.floor(absolute / 100).toLocaleString("en-US");
+  const cents = String(absolute % 100).padStart(2, "0");
+  return `${negative ? "-" : ""}R${whole}.${cents}`;
+}
+
 // Equivalent monthly display rounds the annual minor amount to the nearest cent.
 export function equivalentMonthlyMinor(plan: Plan): number {
   return Math.round(plan.annual / 12);

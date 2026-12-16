@@ -59,7 +59,7 @@ const ROUTES = {
     path: "/growth/upgrade",
     expectedPath: "/growth/upgrade",
     expectedSearch: "",
-    requiredText: [/Upgrade/, /Starter/, /Growth/, /Scale/, /Choose plan/],
+    requiredText: [/Plans & pricing/, /Starter/, /Growth/, /Scale/, /Current plan/],
   },
   campaigns: {
     label: "Campaigns",

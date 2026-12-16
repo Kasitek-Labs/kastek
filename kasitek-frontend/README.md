@@ -39,9 +39,22 @@ Fresh origins open signed out:
   session and returns to the chooser.
 - `/pricing`, `/login`, `/signup` and `/register` are standalone aliases for
   the host product routes; `/growth/register` and `/agency/register` alias
-  signup.
-- `/growth/login`, `/growth/signup`, `/agency/login` and `/agency/signup`
-  are public account entry placeholders until the account lifecycle slice.
+  signup. Verification, recovery, invite and onboarding aliases also resolve
+  on standalone hosts.
+- `/growth/login`, `/growth/signup`, `/agency/login` and `/agency/signup` are
+  the simulated account entry screens. `/growth/verify`,
+  `/growth/forgot-password`, `/growth/reset-password`, `/growth/auth-error`
+  and the Agency prefixed equivalents complete the local account lifecycle.
+  Verification and reset links are local, expiring, single-use demo tokens.
+- `/growth/invite` and `/growth/invite/:id` (and Agency equivalents) show
+  invitation context before authentication, then accept, decline or explain
+  expired, revoked, already accepted and wrong-account states.
+- `/growth/onboarding` sets up personal, organization or invited workspaces;
+  `/agency/onboarding` sets up an agency and optional first client without
+  creating a Growth workspace.
+- `/growth/upgrade`, `/agency/upgrade`, `/growth/checkout`, `/agency/checkout`
+  and `/:product/billing/invoices/:id` cover plan comparison, synthetic
+  checkout and demo receipts. Billing lives in each workspace's Settings.
 
 ## Demo Lab mode
 
@@ -86,22 +99,62 @@ checkout does not follow these commits. The [baseline](scripts/baseline.md)
 records the earlier dashboard and public design references.
 
 Public entry opens signed out; `Try demo` opens the seeded owner session.
-The demo store exposes the session and a read-only subscription for the
-active Growth workspace or Agency organization. Selecting a client never
-transfers billing ownership. Synthetic plans, memberships and the fixed
-billing clock live in `packages/dashboard/src/shared/simulation`. Amounts are
-ZAR cents. Public pricing reads this catalog; the signed-in Upgrade and
-Settings screens still contain their original display fixtures until the
-billing UI phase. No plan selection changes access yet.
+Demo password for fixture identities is `kasi-demo-2026` (also shown in the
+sign-in screen's Demo accounts disclosure). Credentials are stored only as
+local fingerprints. The account, membership, invitation, subscription,
+quote, operation and invoice state persists under `kasitek:sim-state:v2`;
+the current session lives in `kasitek:sim-session:v1`, workspace selection
+in `kasitek:selection:v1:<product>:<user>`, and drafts in
+`kasitek:sim-draft:*`.
 
-Growth remembers an eligible workspace per user and product under
-`kasitek:selection:v1:<product>:<user>`. The old global preference is ignored.
-When storage is blocked the selection lasts only for this session.
-Agency portfolio storage is separate from client and Growth marketing data.
-The Growth Lab records reset restores only the active workspace's in-memory
-campaigns and conversations after confirmation. Marketing and calendar
-have their own stores and resets. These browser fixtures do not provide
-authentication or enforce server-side access.
+One subscription belongs to each Growth workspace or agency organization;
+selecting an Agency client never transfers agency billing ownership. Plans,
+members, invitations, clients, usage, payment methods, invoices and the
+simulation clock live in `packages/dashboard/src/shared/simulation`.
+Amounts are ZAR minor units. Public pricing, Plans & pricing, Settings,
+checkout and receipts all read the same catalog. Quotes expire and are
+bound to the payer, actor, catalog and subscription version. Immediate paid
+changes create one invoice on success; failed or scheduled future changes
+do not create invoices. Fresh free workspaces have no invented payment
+history. Demo receipts and exports are marked Demo; no real email, payment,
+provider consent or network request is made.
+
+Growth and Agency remember an eligible workspace per user and product under
+`kasitek:selection:v1:<product>:<user>`. When storage is blocked the
+selection lasts only for this session. Sign out clears the session, active
+selections, pending challenges and visible in-memory caches while keeping
+local workspace records available on a later sign-in. Agency portfolio
+storage is separate from client and Growth marketing data. The Growth Lab
+records reset restores only the active workspace's in-memory campaigns and
+conversations after confirmation. Marketing and calendar have their own
+stores and resets. These browser fixtures do not provide authentication or
+enforce server-side access; production Ory authentication remains separate.
+
+## Simulation scenarios and billing limits
+
+Demo Lab mode adds scenario controls to the Lab panel: identity presets
+(visitor, personal creator, billing manager, restricted member, invited
+user, agency owner, client reviewer, blank account, unverified creator,
+failed verification), workspace presets (Growth at 5/5 seats, Agency at
+client capacity), subscription presets (annual renewal, pending downgrade,
+trial ending, missed payment), payment presets (decline once, delayed
+success), clock advances (+1/+7/+30 days), fail-next-payment,
+fail-next-action and delayed-operation injections, a one-shot session
+expiry and a confirmed reset of all simulation fixtures. Appearance
+preferences are preserved by reset. Ordinary Demo and standalone builds
+never expose these controls.
+
+Inviting a sixth member at 5/5 seats opens the seat limit flow. Upgrading
+creates a quote in `/growth/checkout` with editable cadence, billing
+details and synthetic payment methods (Demo Visa 4242 succeeds; Demo Visa
+0002 declines). Declined charges keep the old plan and allow retry; delayed
+operations can be checked until they resolve once. Members without billing
+rights can send one upgrade request that the billing owner approves or
+declines in Settings → Billing. Downgrades over a plan limit are blocked
+until usage fits, schedule at period end with R0 due today, can be undone,
+and are rechecked at the effective date. Cancel renewal, resume, trial
+ending, failed renewal and payment-method updates follow the same local
+lifecycle.
 
 ## Verification
 
@@ -109,8 +162,12 @@ Run `pnpm verify:boundaries`, `pnpm test`, `pnpm build` and `pnpm test:e2e`.
 The browser suite starts local hosts on ports 3021-3024 for normal demo,
 standalone Growth (including an ignored `--mode lab`), standalone Agency and
 demo Lab mode. Dashboard browser suites sign in through
-`test/e2e/helpers.ts`; `public-entry.spec.ts` covers the signed-out public
-routes and guards.
+`test/e2e/helpers.ts`; `public-entry.spec.ts` covers signed-out public
+routes, `auth-lifecycle.spec.ts` covers account, recovery, invitation and
+conversion flows, `billing-lifecycle.spec.ts` covers plans, limits,
+checkout, downgrade and invoice flows, and `workspace-agency.spec.ts` covers
+workspace isolation, revocations, Agency onboarding, reviewer access and Lab
+mode behaviour.
 With all three default hosts running, run `node scripts/routes.mjs`.
 For [visual checks](scripts/parity.md), run the unchanged sibling Product Lab
 on port 3020 and run `node scripts/parity.mjs` here. Keep port 3020 reserved

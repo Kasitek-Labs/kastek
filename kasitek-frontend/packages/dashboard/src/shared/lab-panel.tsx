@@ -304,6 +304,18 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
                 </Button>
                 <Button
                   size="sm"
+                  variant={sim.injections.failNextAction ? "default" : "outline"}
+                  aria-pressed={sim.injections.failNextAction}
+                  onClick={() => {
+                    const next = !sim.injections.failNextAction;
+                    applyInjection({ failNextAction: next });
+                    toast.info(next ? "Next action will fail." : "Action failure cleared.");
+                  }}
+                >
+                  Fail next action: {sim.injections.failNextAction ? "on" : "off"}
+                </Button>
+                <Button
+                  size="sm"
                   variant={sim.injections.expireSessionOnNextLoad ? "default" : "outline"}
                   aria-pressed={sim.injections.expireSessionOnNextLoad}
                   onClick={() => {

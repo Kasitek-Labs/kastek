@@ -1,5 +1,5 @@
 import { createInitialSimState, SIM_FIXTURE_VERSION } from "./fixtures";
-import { fingerprintPassword } from "./auth";
+import { fingerprintPassword, newId, newToken } from "./auth";
 import { DEMO_PASSWORD, profiles } from "./identity";
 import type { Account, AgencyClientRecord, SimState } from "./types";
 
@@ -23,12 +23,16 @@ export const LAB_SCENARIOS: LabScenario[] = [
   { id: "agency-owner", group: "Identity", label: "Agency owner", description: "Owns the agency and its clients." },
   { id: "client-reviewer", group: "Identity", label: "Client reviewer", description: "Approves only the assigned client." },
   { id: "blank-account", group: "Identity", label: "Blank account", description: "Verified account with no workspace yet." },
+  { id: "unverified-creator", group: "Identity", label: "Unverified creator", description: "Pending verification link for a creator account." },
+  { id: "failed-verification", group: "Identity", label: "Failed verification", description: "Expired verification link ready to open." },
   { id: "growth-full-seats", group: "Workspace", label: "Growth at 5/5 seats", description: "Populated workspace with no free seats." },
   { id: "annual-renewal", group: "Subscription", label: "Annual renewal", description: "Growth workspace on an annual cycle." },
   { id: "pending-downgrade", group: "Subscription", label: "Pending downgrade", description: "Growth with a scheduled Starter downgrade." },
   { id: "trial-ending", group: "Subscription", label: "Trial ending", description: "Agency Studio trial ending in one day." },
   { id: "missed-payment", group: "Subscription", label: "Missed payment", description: "Growth workspace past due." },
   { id: "agency-client-capacity", group: "Workspace", label: "Agency at client capacity", description: "Agency Studio with 10 of 10 clients." },
+  { id: "decline-once", group: "Payments", label: "Decline once", description: "Next payment declines once, then retry succeeds." },
+  { id: "delayed-success", group: "Payments", label: "Delayed success", description: "Next operation stays processing until checked." },
 ];
 
 export type ScenarioResult = {
@@ -104,6 +108,51 @@ export function scenarioState(scenarioId: string, now = FIXTURE_TIME): ScenarioR
       state.accounts.push(account);
       return { state, accountId: account.id, navigateTo: "/growth/onboarding" };
     }
+    case "unverified-creator":
+    case "failed-verification": {
+      const creator = state.accounts.find((account) => account.id === profiles.creator.id);
+      if (creator) creator.emailVerified = false;
+      const expired = scenarioId === "failed-verification";
+      state.challenges.push({
+        id: newId("challenge"),
+        token: newToken("verify"),
+        userId: profiles.creator.id,
+        email: profiles.creator.email,
+        purpose: "verify",
+        createdAt: now - (expired ? 20 * 60_000 : 0),
+        expiresAt: now + (expired ? -5 * 60_000 : 15 * 60_000),
+        usedAt: null,
+        lastSentAt: now - (expired ? 20 * 60_000 : 0),
+      });
+      state.pendingSignup = {
+        userId: profiles.creator.id,
+        product: "growth",
+        name: profiles.creator.name,
+        email: profiles.creator.email,
+        createdAt: now,
+      };
+      return {
+        state,
+        accountId: null,
+        navigateTo: `/growth/verify?email=${encodeURIComponent(profiles.creator.email)}`,
+      };
+    }
+    case "decline-once":
+      state.injections.declineNextPayment = true;
+      return {
+        state,
+        accountId: profiles.owner.id,
+        selection: { product: "growth", workspaceId: "labs" },
+        navigateTo: "/growth/workspace/settings?section=billing",
+      };
+    case "delayed-success":
+      state.injections.delayedNextOperation = true;
+      return {
+        state,
+        accountId: profiles.owner.id,
+        selection: { product: "growth", workspaceId: "labs" },
+        navigateTo: "/growth/upgrade",
+      };
     case "growth-full-seats":
       return {
         state,
@@ -158,7 +207,7 @@ export function scenarioState(scenarioId: string, now = FIXTURE_TIME): ScenarioR
         sub.status = "trialing";
         sub.trialEndsAt = now + DAY;
         sub.cycleStart = now;
-        sub.cycleEnd = now + 30 * DAY;
+        sub.cycleEnd = now + DAY;
       }
       return {
         state,

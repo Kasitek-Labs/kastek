@@ -20,6 +20,7 @@ type Draft = {
   displayName: string;
   timezone: string;
   organizationName: string;
+  createdWorkspaceId: string;
   industry: string;
   logo: string;
   personalInvites: InviteDraft[];
@@ -135,6 +136,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     displayName: account?.name ?? "",
     timezone: "Africa/Johannesburg",
     organizationName: "",
+    createdWorkspaceId: "",
     industry: "",
     logo: "",
     personalInvites: [{ email: "", role: "member" }],
@@ -156,6 +158,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [notice, setNotice] = React.useState("");
   const finishedRef = React.useRef(false);
+  const submittingRef = React.useRef(false);
   const channelTimer = React.useRef<number | null>(null);
 
   React.useEffect(() => {
@@ -179,7 +182,10 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     );
   }
 
-  const pendingSignup = store.pendingSignup?.product === product ? store.pendingSignup : null;
+  const pendingSignup =
+    store.pendingSignup?.product === product && store.pendingSignup.userId === account.id
+      ? store.pendingSignup
+      : null;
   const pendingPlan = pendingSignup?.planId ? store.planFor(pendingSignup.planId, product) : undefined;
   const pendingInvitations = store.sim.invitations.filter(
     (invitation) =>
@@ -202,19 +208,27 @@ export function OnboardingPage({ product }: { product: ProductId }) {
 
   function finishDestination(): string {
     const home = product === "growth" ? "/growth/campaigns" : "/agency/overview";
+    const safeReturn =
+      pendingSignup?.returnTo?.startsWith(`/${product}/`) &&
+      !pendingSignup.returnTo.includes("/invite") &&
+      !pendingSignup.returnTo.includes("/onboarding") &&
+      !pendingSignup.returnTo.includes("/login") &&
+      !pendingSignup.returnTo.includes("/signup")
+        ? pendingSignup.returnTo
+        : null;
     if (pendingPlan && hasBillingCadence(pendingPlan) && pendingSignup) {
       const cadence = pendingSignup.cadence ?? "monthly";
-      return `/${product}/checkout?plan=${encodeURIComponent(pendingPlan.id)}&cadence=${encodeURIComponent(cadence)}`;
+      const returnQuery = safeReturn ? `&returnTo=${encodeURIComponent(safeReturn)}` : "";
+      return `/${product}/checkout?plan=${encodeURIComponent(pendingPlan.id)}&cadence=${encodeURIComponent(cadence)}${returnQuery}`;
     }
-    if (pendingSignup?.returnTo?.startsWith(`/${product}/`)) {
-      const returnTo = pendingSignup.returnTo;
-      if (!returnTo.includes("/invite") && !returnTo.includes("/onboarding")) return returnTo;
-    }
+    if (safeReturn) return safeReturn;
     return home;
   }
 
   function completeAndGo() {
+    if (finishedRef.current) return;
     finishedRef.current = true;
+    submittingRef.current = true;
     if (key) clearDraft(key);
     const destination = finishDestination();
     store.clearPendingSignup();
@@ -238,11 +252,13 @@ export function OnboardingPage({ product }: { product: ProductId }) {
 
   function submitPersonal(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current) return;
     const name = draft.displayName.trim();
     if (!name) {
       setErrors({ displayName: "Enter your display name." });
       return;
     }
+    submittingRef.current = true;
     const result = store.createPersonalWorkspace({
       name,
       timezone: draft.timezone,
@@ -252,6 +268,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
       return;
     }
     if (result.error) {
+      submittingRef.current = false;
       setNotice("Could not create the workspace. Try again.");
       return;
     }
@@ -260,6 +277,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
 
   function submitOrganization(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current) return;
     const name = draft.organizationName.trim();
     if (!name) {
       setErrors({ organizationName: "Enter an organization name." });
@@ -273,26 +291,41 @@ export function OnboardingPage({ product }: { product: ProductId }) {
       setErrors({ orgInvites: `Check the invitation email ${invalid.email}.` });
       return;
     }
-    const result = store.createOrganizationWorkspace({
-      product: "growth",
-      name,
-      timezone: draft.timezone,
-      industry: draft.industry.trim() || undefined,
-      logo: draft.logo.trim() || null,
-    });
-    if (!result.workspace) {
+    submittingRef.current = true;
+    const existingCreated = draft.createdWorkspaceId
+      ? store.sim.workspaces.find(
+          (workspace) =>
+            workspace.id === draft.createdWorkspaceId &&
+            workspace.product === "growth" &&
+            workspace.kind === "organization",
+        )
+      : undefined;
+    const created =
+      existingCreated ??
+      store.createOrganizationWorkspace({
+        product: "growth",
+        name,
+        timezone: draft.timezone,
+        industry: draft.industry.trim() || undefined,
+        logo: draft.logo.trim() || null,
+      }).workspace;
+    if (!created) {
+      submittingRef.current = false;
       setNotice("Could not create the workspace. Try again.");
       return;
     }
-    const workspaceId = result.workspace.id;
-    const plan = pendingPlan ?? store.planFor("starter", "growth");
+    const workspaceId = created.id;
+    if (!existingCreated) {
+      setDraft((current) => ({ ...current, createdWorkspaceId: workspaceId }));
+    }
+    const plan = store.planFor("starter", "growth");
     const seatLimit = plan?.seats ?? 2;
     const canInvite = invites.length <= seatLimit - 1;
     if (invites.length > 0 && canInvite) {
       let inviteProblem = "";
       for (const invite of invites) {
         const inviteResult = store.inviteMember(workspaceId, invite);
-        if (inviteResult.error === "limit_reached" || inviteResult.error === "limit_reached") {
+        if (inviteResult.error === "limit_reached") {
           inviteProblem = "The free plan cannot accommodate all invitations.";
           break;
         }
@@ -301,11 +334,13 @@ export function OnboardingPage({ product }: { product: ProductId }) {
         }
       }
       if (inviteProblem) {
+        submittingRef.current = false;
         setNotice(`${inviteProblem} Invitation drafts are saved.`);
         return;
       }
     }
     if (invites.length > 0 && !canInvite) {
+      submittingRef.current = false;
       setNotice(
         `${plan?.name ?? "Starter"} includes ${seatLimit} seats including you. Invitation drafts are saved — review plans or skip invitations.`,
       );
@@ -671,9 +706,16 @@ export function OnboardingPage({ product }: { product: ProductId }) {
             <strong>For myself</strong>
             <span>A personal workspace for your own work.</span>
             {existingPersonal ? (
-              <Link className={styles.choiceLink} to="/growth/campaigns">
+              <button
+                type="button"
+                className={styles.choiceLink}
+                onClick={() => {
+                  store.setActiveWorkspace(existingPersonal.id);
+                  navigate("/growth/campaigns");
+                }}
+              >
                 Open personal workspace
-              </Link>
+              </button>
             ) : (
               <button
                 type="button"
@@ -727,6 +769,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
   }
 
   function createAgency(includeClient: boolean) {
+    if (submittingRef.current) return;
     const name = draft.agencyName.trim();
     if (!name) {
       setErrors({ agencyName: "Enter your agency name." });
@@ -751,6 +794,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
       setErrors({ clientContactEmail: "Enter a valid client contact email." });
       return;
     }
+    submittingRef.current = true;
     const result = store.createOrganizationWorkspace({
       product: "agency",
       name,
@@ -759,6 +803,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
       logo: draft.agencyLogo.trim() || null,
     });
     if (!result.workspace) {
+      submittingRef.current = false;
       setNotice("Could not create the agency workspace. Try again.");
       return;
     }
@@ -767,16 +812,14 @@ export function OnboardingPage({ product }: { product: ProductId }) {
       store.inviteMember(workspaceId, invite);
     }
     if (includeClient) {
-      const clientResult = store.addAgencyClient(workspaceId, {
+      store.addAgencyClient(workspaceId, {
         name: clientName,
         timezone: draft.clientTimezone,
         contactName: draft.clientContactName.trim() || undefined,
         contactEmail: draft.clientContactEmail.trim() || undefined,
+        approvalWorkflow: draft.approvalWorkflow,
         status: "onboarding",
       });
-      if (clientResult.error === "limit_reached") {
-        setNotice("The client limit was reached. You can add clients later from Clients.");
-      }
     }
     completeAndGo();
   }

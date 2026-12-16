@@ -16,6 +16,8 @@ export type AgencyClientRecord = AgencyClient & {
   workspaceId: string;
   product: "agency";
   createdAt: number;
+  timezone?: string;
+  approvalWorkflow?: boolean;
 };
 
 export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";

@@ -3,11 +3,14 @@ import * as React from "react";
 import { BarChart3, Moon, Plus } from "@/shared/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
+import { Button } from "@kasitek-labs/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@kasitek-labs/ui/sheet";
 
 import { CampaignsIcon, InboxIcon, OverviewIcon } from "@/shared/icons";
+import { isDemoLabMode } from "@/shared/lab-mode";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { getSectionLabel, type ProductConfig } from "@/shared/products";
+import { useDemoStore } from "@/shared/store/demo-store";
 import { useTheme } from "@/shared/theme";
 import { CommandPalette, type LabCommand } from "@/shared/shell/command-palette";
 import { SidebarContent } from "@/shared/shell/sidebar";
@@ -27,6 +30,7 @@ export function AppShell({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { toggleTheme } = useTheme();
+  const { storageProblem, recoverStorage } = useDemoStore();
   const [commandOpen, setCommandOpen] = React.useState(false);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement>(null);
@@ -175,7 +179,18 @@ export function AppShell({
           />
           <div className="lab-content" ref={contentRef}>
             <div key={pathname} className="lab-route-enter">
-              <MarketingTools />
+              {storageProblem ? (
+                <div
+                  role="alert"
+                  className="lab-section mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-xs"
+                >
+                  <span>{storageProblem}</span>
+                  <Button size="sm" variant="outline" onClick={recoverStorage}>
+                    Reset local demo data
+                  </Button>
+                </div>
+              ) : null}
+              {isDemoLabMode("demo") ? <MarketingTools /> : null}
               <Outlet />
             </div>
           </div>

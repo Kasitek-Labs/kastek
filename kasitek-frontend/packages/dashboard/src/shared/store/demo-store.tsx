@@ -275,7 +275,12 @@ function writeSelection(key: string, value: string) {
 function clearSelectionKeys() {
   try {
     for (const key of Object.keys(window.localStorage)) {
-      if (key.startsWith("kasitek:selection:v1:")) window.localStorage.removeItem(key);
+      if (
+        key.startsWith("kasitek:selection:v1:") ||
+        key.startsWith("kasitek:sim-draft:")
+      ) {
+        window.localStorage.removeItem(key);
+      }
     }
     for (const key of Object.keys(window.sessionStorage)) {
       if (key.startsWith("kasitek:sim-draft:")) window.sessionStorage.removeItem(key);
@@ -410,6 +415,7 @@ export type DemoStoreValue = {
       contactName?: string;
       contactEmail?: string;
       website?: string;
+      approvalWorkflow?: boolean;
       status?: AgencyClientRecord["status"];
     },
   ) => ReturnType<typeof actions.addAgencyClient>;
@@ -560,6 +566,16 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  // Persist the initial fixture snapshot so other tabs and reloads share one state record.
+  React.useEffect(() => {
+    if (loadedRef.current?.problem) return;
+    try {
+      if (!window.localStorage.getItem(SIM_STATE_KEY)) saveSimState(simRef.current);
+    } catch {
+      // Storage may be blocked; the in-memory fixture still works.
+    }
+  }, []);
+
   // Resolve due subscription events whenever the app restores or the clock advances.
   React.useEffect(() => {
     if (simRef.current.injections.expireSessionOnNextLoad) {
@@ -657,6 +673,21 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     const next: SessionRecord = { userId: null, expiresAt: null, expired: false };
     sessionRecordRef.current = next;
     setSessionRecord(next);
+    const state = simRef.current;
+    const now = currentTime(state);
+    const hasPendingChallenges = state.challenges.some((challenge) => challenge.usedAt === null);
+    if (hasPendingChallenges || state.pendingSignup) {
+      const cleared: SimState = {
+        ...state,
+        challenges: state.challenges.map((challenge) =>
+          challenge.usedAt === null ? { ...challenge, usedAt: now } : challenge,
+        ),
+        pendingSignup: null,
+      };
+      simRef.current = cleared;
+      setSim(cleared);
+      saveSimState(cleared);
+    }
   }, []);
 
   const reset = React.useCallback(() => {

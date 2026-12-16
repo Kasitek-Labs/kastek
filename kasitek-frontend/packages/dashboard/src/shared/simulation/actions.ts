@@ -412,13 +412,24 @@ export function postAuthDestination(
   const fallback = product === "growth" ? "/growth/campaigns" : "/agency/overview";
   const candidate = safeReturnPath(returnTo, product);
   const workspaces = accessibleWorkspacesForAccount(state, accountId, product);
+  const reviewerGrant = state.memberships.find(
+    (membership) =>
+      membership.userId === accountId && membership.role === "reviewer" && membership.clientId,
+  );
   if (candidate) {
     if (candidate.includes("/invite")) return candidate;
     if (candidate.includes("/onboarding")) return candidate;
+    if (product === "agency" && reviewerGrant?.clientId) {
+      if (candidate.startsWith(`/agency/clients/${reviewerGrant.clientId}`)) return candidate;
+      return `/agency/clients/${reviewerGrant.clientId}/overview`;
+    }
     if (workspaces.length === 0 && candidate !== `/${product}`) {
       return `/${product}/onboarding`;
     }
     return candidate;
+  }
+  if (product === "agency" && reviewerGrant?.clientId) {
+    return `/agency/clients/${reviewerGrant.clientId}/overview`;
   }
   if (workspaces.length === 0) return `/${product}/onboarding`;
   return fallback;
@@ -521,7 +532,7 @@ export function createOrganizationWorkspace(
           status: "trialing",
           trialEndsAt: now + 14 * DAY,
           cycleStart: now,
-          cycleEnd: periodEndFor(now, "monthly"),
+          cycleEnd: now + 14 * DAY,
         })
       : freeSubscription(id, "growth", now, "starter");
   return {
@@ -1008,6 +1019,7 @@ export function addAgencyClient(
     contactName?: string;
     contactEmail?: string;
     website?: string;
+    approvalWorkflow?: boolean;
     status?: AgencyClientRecord["status"];
   },
   now: number,
@@ -1047,6 +1059,8 @@ export function addAgencyClient(
     workspaceId,
     product: "agency",
     createdAt: now,
+    timezone: input.timezone ?? "Africa/Johannesburg",
+    approvalWorkflow: input.approvalWorkflow ?? true,
   };
   return { state: { ...state, clients: [...state.clients, client] }, client };
 }
@@ -1158,6 +1172,10 @@ export function updateQuote(
   const quote = state.quotes.find((item) => item.id === quoteId);
   if (!quote) return { state, error: "quote_missing" };
   if (quote.actorUserId !== actorId) return { state, error: "permission" };
+  const actorMembership = membershipFor(state, actorId, quote.workspaceId);
+  if (!actorMembership || !permissions(actorMembership).manageBilling) {
+    return { state, error: "permission" };
+  }
   if (quote.status !== "open") return { state, error: "quote_unavailable" };
   if (patch.paymentMethodId !== undefined && patch.paymentMethodId !== null) {
     const method = state.paymentMethods.find(
@@ -1214,14 +1232,33 @@ export function createPlanQuote(
   const plan = getPlan(workspace.product, targetPlanId);
   if (!plan) return { state, error: "plan_missing" };
   if (plan.monthly === 0 && plan.annual === 0) targetCadence = null;
-  const quote = createQuote(
-    state,
-    workspace,
-    actorId,
-    targetPlanId,
-    targetCadence,
-    now,
-  );
+  const subscription = subscriptionForWorkspace(state, workspaceId);
+  if (!subscription) return { state, error: "subscription_missing" };
+  if (subscription.pendingChange) return { state, error: "pending_change" };
+  const currentPlan = getPlan(workspace.product, subscription.planId);
+  if (
+    currentPlan?.id === plan.id &&
+    (subscription.cadence === (plan.monthly > 0 ? targetCadence ?? "monthly" : null) ||
+      (currentPlan.monthly === 0 && plan.monthly === 0))
+  ) {
+    return { state, error: "already_active" };
+  }
+  let quote: Quote | null = null;
+  try {
+    quote = createQuote(
+      state,
+      workspace,
+      actorId,
+      targetPlanId,
+      targetCadence,
+      now,
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message === "The selected plan is already active.") {
+      return { state, error: "already_active" };
+    }
+    throw error;
+  }
   if (!quote) return { state, error: "quote_unavailable" };
   // Mark previous open quotes for this workspace as superseded.
   const quotes = state.quotes.map((item) =>
@@ -1251,6 +1288,8 @@ export function createCancelPlanQuote(
   const membership = membershipFor(state, actorId, workspaceId);
   if (!workspace || !membership) return { state, error: "permission" };
   if (!permissions(membership).cancelSubscription) return { state, error: "permission" };
+  const existingSubscription = subscriptionForWorkspace(state, workspaceId);
+  if (existingSubscription?.pendingChange) return { state, error: "pending_change" };
   const quote = createCancelQuote(state, workspace, actorId, now);
   if (!quote) return { state, error: "quote_unavailable" };
   const quotes = state.quotes.map((item) =>
@@ -1499,7 +1538,10 @@ export function confirmCheckout(
       (item) => item.id === (quote.paymentMethodId ?? subscription.paymentMethodId),
     );
     if (!method) return { state, error: "payment_method_required" };
-    const shouldDecline = method.kind === "declined" || state.injections.declineNextPayment;
+    const shouldDecline =
+      method.kind === "declined" ||
+      state.injections.declineNextPayment ||
+      state.injections.failNextAction;
     if (shouldDecline) {
       const operation: Operation = {
         id: newId("op"),
@@ -1519,9 +1561,8 @@ export function confirmCheckout(
         operations: [...state.operations, operation],
         injections: {
           ...state.injections,
-          declineNextPayment: state.injections.declineNextPayment
-            ? false
-            : state.injections.declineNextPayment,
+          declineNextPayment: state.injections.declineNextPayment ? false : state.injections.declineNextPayment,
+          failNextAction: state.injections.failNextAction ? false : state.injections.failNextAction,
         },
       };
       return { state: next, operation, error: "card_declined" };
@@ -1561,6 +1602,15 @@ export function checkOperationStatus(
   const operation = state.operations.find((item) => item.id === operationId);
   if (!operation) return { state, error: "operation_missing" };
   if (operation.status !== "processing") return { state, operation };
+  const actorMembership = membershipFor(state, operation.actorUserId, operation.workspaceId);
+  if (!actorMembership || !permissions(actorMembership).manageBilling) {
+    const next = { ...operation, status: "canceled" as const, completedAt: now, failureReason: "Permission revoked" };
+    return {
+      state: { ...state, operations: replaceById(state.operations, operation.id, next) },
+      operation: next,
+      error: "permission",
+    };
+  }
   const quote = state.quotes.find((item) => item.id === operation.quoteId);
   if (!quote) {
     const next = { ...operation, status: "unknown" as const, completedAt: now };
@@ -1643,7 +1693,10 @@ export function retryRenewal(
   if (!plan) return { state, error: "plan_missing" };
   const method = state.paymentMethods.find((item) => item.id === subscription.paymentMethodId);
   const shouldDecline =
-    !method || method.kind === "declined" || state.injections.declineNextPayment;
+    !method ||
+    method.kind === "declined" ||
+    state.injections.declineNextPayment ||
+    state.injections.failNextAction;
   if (shouldDecline) {
     const operation: Operation = {
       id: newId("op"),
@@ -1663,9 +1716,8 @@ export function retryRenewal(
         operations: [...state.operations, operation],
         injections: {
           ...state.injections,
-          declineNextPayment: state.injections.declineNextPayment
-            ? false
-            : state.injections.declineNextPayment,
+          declineNextPayment: state.injections.declineNextPayment ? false : state.injections.declineNextPayment,
+          failNextAction: state.injections.failNextAction ? false : state.injections.failNextAction,
         },
       },
       operation,
@@ -1805,11 +1857,47 @@ export function resolveDueEvents(state: SimState, now: number): SimState {
         continue;
       }
       const cadence = targetPlan.monthly > 0 ? (pending.cadence ?? "monthly") : null;
+      let nextStatus: Subscription["status"] = "active";
+      if (cadence) {
+        const method = state.paymentMethods.find((item) => item.id === current.paymentMethodId);
+        const declines =
+          !method || method.kind === "declined" || state.injections.declineNextPayment;
+        if (declines) {
+          nextStatus = "past_due";
+          if (state.injections.declineNextPayment) {
+            state = {
+              ...state,
+              injections: { ...state.injections, declineNextPayment: false },
+            };
+          }
+        } else {
+          const price = planPriceMinor(targetPlan, cadence);
+          const start = pending.effectiveAt;
+          const end = periodEndFor(start, cadence);
+          invoices.push({
+            id: newId("inv"),
+            number: invoiceNumber({ ...state, invoices }, pending.effectiveAt),
+            workspaceId: current.workspaceId,
+            product: workspace.product,
+            issuedAt: pending.effectiveAt,
+            paidAt: pending.effectiveAt,
+            status: "paid",
+            currency: "ZAR",
+            lines: [{ label: `${targetPlan.name} · ${cadence}`, amountMinor: price }],
+            totalMinor: price,
+            paymentMethodLabel: method.label,
+            description: `${targetPlan.name} scheduled change`,
+            periodStart: start,
+            periodEnd: end,
+            kind: "subscription",
+          });
+        }
+      }
       subscriptions[index] = {
         ...current,
         planId: targetPlan.id,
         cadence,
-        status: "active",
+        status: nextStatus,
         cycleStart: pending.effectiveAt,
         cycleEnd: cadence ? periodEndFor(pending.effectiveAt, cadence) : pending.effectiveAt,
         pendingChange: null,

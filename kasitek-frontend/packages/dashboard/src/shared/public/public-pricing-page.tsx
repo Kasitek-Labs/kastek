@@ -2,8 +2,18 @@ import * as React from "react";
 import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+
 import type { ProductId } from "@/shared/data/types";
 import { usePageTitle } from "@/shared/lib/use-page-title";
+import { accessibleWorkspacesForAccount } from "@/shared/simulation/actions";
 import { plansFor, type Plan } from "@/shared/simulation/catalog";
 import {
   annualSavingMinor,
@@ -91,10 +101,12 @@ function PlanCard({
   plan,
   cadence,
   product,
+  onChoose,
 }: {
   plan: Plan;
   cadence: Cadence;
   product: ProductId;
+  onChoose?: () => void;
 }) {
   const free = !hasBillingCadence(plan);
 
@@ -114,10 +126,17 @@ function PlanCard({
         ))}
       </ul>
       <div className={styles.cardAction}>
-        <Link className={styles.cardCta} to={signupHref(product, plan, cadence)}>
-          <span>{free ? "Get started" : `Choose ${plan.name}`}</span>
-          <ArrowRight size={16} aria-hidden="true" />
-        </Link>
+        {onChoose ? (
+          <button type="button" className={styles.cardCta} onClick={onChoose}>
+            <span>{free ? "Get started" : `Choose ${plan.name}`}</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        ) : (
+          <Link className={styles.cardCta} to={signupHref(product, plan, cadence)}>
+            <span>{free ? "Get started" : `Choose ${plan.name}`}</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        )}
       </div>
     </article>
   );
@@ -189,8 +208,21 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
   const copy = COPY[product];
   const plans = plansFor(product);
   const [cadence, setCadence] = React.useState<Cadence>("monthly");
-  const { session, enterDemo } = useDemoStore();
+  const store = useDemoStore();
+  const { session, enterDemo, account, sim } = store;
   const navigate = useNavigate();
+  const [payerTarget, setPayerTarget] = React.useState<{
+    plan: Plan;
+    cadence: Cadence;
+  } | null>(null);
+  const signedIn = session.status === "signed-in" && Boolean(account);
+  const eligibleWorkspaces =
+    signedIn && account ? accessibleWorkspacesForAccount(sim, account.id, product) : [];
+  const dashboardHref = signedIn
+    ? eligibleWorkspaces.length > 0
+      ? copy.dashboard
+      : `/${product}/onboarding`
+    : copy.dashboard;
 
   usePageTitle(product === "growth" ? "Pricing | KasiTek Growth" : "Pricing | KasiTek Agency");
 
@@ -205,7 +237,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
             Pricing
           </Link>
           {session.status === "signed-in" ? (
-            <Link to={copy.dashboard}>
+            <Link to={dashboardHref}>
               Open dashboard
               <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
@@ -265,7 +297,23 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
           {plans.length ? (
             <div className={styles.planGrid}>
               {plans.map((plan) => (
-                <PlanCard key={plan.id} plan={plan} cadence={cadence} product={product} />
+                <PlanCard
+                  key={plan.id}
+                  plan={plan}
+                  cadence={cadence}
+                  product={product}
+                  onChoose={
+                    signedIn
+                      ? () => {
+                          if (eligibleWorkspaces.length === 0) {
+                            navigate(`/${product}/onboarding`);
+                            return;
+                          }
+                          setPayerTarget({ plan, cadence });
+                        }
+                      : undefined
+                  }
+                />
               ))}
             </div>
           ) : (
@@ -284,7 +332,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
           <Link to={copy.home}>{copy.homeLabel}</Link>
           <Link to={`/${product}/pricing`}>Pricing</Link>
           {session.status === "signed-in" ? (
-            <Link to={copy.dashboard}>Open dashboard</Link>
+            <Link to={dashboardHref}>Open dashboard</Link>
           ) : (
             <Link to={`/${product}/login`}>Sign in</Link>
           )}
@@ -292,6 +340,69 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
           <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a>
         </nav>
       </footer>
+
+      <Dialog
+        open={Boolean(payerTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPayerTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Choose workspace</DialogTitle>
+            <DialogDescription>
+              Select which workspace will pay for {payerTarget?.plan.name ?? "this plan"}. The plan
+              is never moved to another workspace automatically.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {eligibleWorkspaces.map((workspace) => {
+              const subscription = sim.subscriptions.find(
+                (item) => item.workspaceId === workspace.id,
+              );
+              const plan = subscription
+                ? store.planFor(subscription.planId, workspace.product)
+                : undefined;
+              return (
+                <button
+                  key={workspace.id}
+                  type="button"
+                  className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-left text-sm hover:bg-secondary/40"
+                  onClick={() => {
+                    if (!payerTarget) return;
+                    store.setActiveWorkspace(workspace.id);
+                    const params = new URLSearchParams();
+                    params.set("plan", payerTarget.plan.id);
+                    if (hasBillingCadence(payerTarget.plan)) {
+                      params.set("cadence", payerTarget.cadence);
+                    }
+                    setPayerTarget(null);
+                    navigate(`/${product}/checkout?${params.toString()}`);
+                  }}
+                >
+                  <span>
+                    <span className="block font-medium">{workspace.name}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {workspace.kind === "personal" ? "Personal" : "Organization"}
+                      {plan ? ` · ${plan.name}` : ""}
+                    </span>
+                  </span>
+                  <ArrowRight className="size-4 text-muted-foreground" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+          <DialogFooter>
+            <button
+              type="button"
+              className={styles.tryDemo}
+              onClick={() => setPayerTarget(null)}
+            >
+              Cancel
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

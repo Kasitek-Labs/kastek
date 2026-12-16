@@ -229,9 +229,16 @@ export function createQuote(
   const subscription = state.subscriptions.find((item) => item.workspaceId === workspace.id);
   if (!subscription) return null;
   const fromPlan = getPlan(workspace.product, subscription.planId);
+  if (!fromPlan) return null;
   const toPlan = getPlan(workspace.product, targetPlanId);
-  if (!fromPlan || !toPlan) return null;
+  if (!toPlan) return null;
   const toCadence = toPlan.monthly > 0 ? (targetCadence ?? "monthly") : null;
+  if (
+    fromPlan.id === toPlan.id &&
+    (subscription.cadence === toCadence || (fromPlan.monthly === 0 && toPlan.monthly === 0))
+  ) {
+    return null;
+  }
   const draft = computeQuoteDraft({
     fromPlan,
     toPlan,
@@ -350,8 +357,15 @@ export function nextChargeAt(subscription: Subscription, now: number): number {
 
 export function invoiceNumber(state: SimState, now: number): string {
   const year = new Date(now).getUTCFullYear();
-  const count = state.invoices.length + 1;
-  return `INV-${year}-${String(count).padStart(4, "0")}`;
+  let maxSequence = 0;
+  for (const invoice of state.invoices) {
+    const match = invoice.number.match(/(\d+)$/);
+    if (!match) continue;
+    const sequence = Number(match[1]);
+    if (Number.isFinite(sequence) && sequence > maxSequence) maxSequence = sequence;
+  }
+  const next = maxSequence > 0 ? maxSequence + 1 : state.invoices.length + 1;
+  return `INV-${year}-${String(next).padStart(4, "0")}`;
 }
 
 export function makeInvoice({

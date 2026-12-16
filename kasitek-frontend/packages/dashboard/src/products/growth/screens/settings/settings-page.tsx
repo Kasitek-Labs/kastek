@@ -38,7 +38,7 @@ import { SectionAppearance } from "@/shared/components/section-appearance";
 import { AccentPicker } from "@/shared/components/accent-picker";
 import { LabPill } from "@/shared/components/lab-page";
 import { downloadLocalArtifact, formatSimDate } from "@/shared/lib/sim-format";
-import { planPriceMinor, type Cadence } from "@/shared/simulation/pricing";
+import { formatZar, formatZarExact, planPriceMinor, type Cadence } from "@/shared/simulation/pricing";
 import { isValidEmail, normalizeEmail, passwordProblem } from "@/shared/simulation/auth";
 import { permissions } from "@/shared/simulation/identity";
 import { usageDisplay } from "@/shared/simulation/eligibility";
@@ -144,6 +144,9 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
   const [billingError, setBillingError] = React.useState("");
   const [billingMessage, setBillingMessage] = React.useState("");
   const [requestNotice, setRequestNotice] = React.useState("");
+  const [convertOpen, setConvertOpen] = React.useState(false);
+  const [convertName, setConvertName] = React.useState("");
+  const [convertError, setConvertError] = React.useState("");
 
   React.useEffect(() => {
     setWorkspaceName(activeOrg.name);
@@ -446,9 +449,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
   const priceLabel = activePlan
     ? activePlan.monthly === 0
       ? "Free plan"
-      : `${new Intl.NumberFormat("en-US", { style: "currency", currency: "ZAR", maximumFractionDigits: 0 }).format(
-          planPriceMinor(activePlan, (activeSubscription?.cadence ?? "monthly") as Cadence) / 100,
-        ).replace("ZAR", "R")} / ${activeSubscription?.cadence === "annual" ? "year" : "month"}`
+      : `${formatZar(planPriceMinor(activePlan, (activeSubscription?.cadence ?? "monthly") as Cadence))} / ${activeSubscription?.cadence === "annual" ? "year" : "month"}`
     : "No plan";
 
   return (
@@ -587,6 +588,34 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                   </div>
                 </div>
               </div>
+              {activeOrg.kind === "personal" &&
+              activeOrg.ownerId === account?.id &&
+              activePermissions.manageSettings ? (
+                <div className="settings-block">
+                  <div className="settings-row">
+                    <div className="settings-item">
+                      <Building2 aria-hidden="true" />
+                      <div>
+                        <p className="text-sm font-medium">Personal workspace</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Convert in place to invite teammates. Data, ID and subscription stay.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setConvertName(`${account?.name ?? activeOrg.name} organization`);
+                        setConvertError("");
+                        setConvertOpen(true);
+                      }}
+                    >
+                      Convert to organization
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
               <div className="settings-block">
                 <div className="settings-row">
                   <div className="settings-item">
@@ -1111,14 +1140,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                           {formatSimDate(invoice.issuedAt)}
                         </span>
                         <span className="font-mono text-[11px]">{invoice.number}</span>
-                        <span className="tabular-nums">
-                          {new Intl.NumberFormat("en-US", {
-                            style: "currency",
-                            currency: invoice.currency,
-                          })
-                            .format(invoice.totalMinor / 100)
-                            .replace("ZAR", "R")}
-                        </span>
+                        <span className="tabular-nums">{formatZarExact(invoice.totalMinor)}</span>
                         <LabPill tone={invoice.status === "paid" ? "success" : "neutral"}>
                           {invoice.status === "paid" ? "Paid" : invoice.status}
                         </LabPill>
@@ -1134,6 +1156,58 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
           </div>
         </TabsContent>
       </Tabs>
+
+      <Dialog open={convertOpen} onOpenChange={setConvertOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Convert to organization?</DialogTitle>
+            <DialogDescription>
+              This workspace is updated in place. Its ID, contacts, campaigns, subscription and
+              invoices stay the same. No invitation is sent automatically.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="settings-convert-name">Organization name</Label>
+              <Input
+                id="settings-convert-name"
+                value={convertName}
+                onChange={(event) => {
+                  setConvertName(event.target.value);
+                  setConvertError("");
+                }}
+              />
+            </div>
+            {convertError ? (
+              <p className="text-sm text-destructive" role="alert">
+                {convertError}
+              </p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConvertOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (!convertName.trim()) {
+                  setConvertError("Enter an organization name.");
+                  return;
+                }
+                const result = store.convertWorkspace(activeOrg.id, convertName.trim());
+                if (result.error) {
+                  setConvertError("Could not convert the workspace.");
+                  return;
+                }
+                setConvertOpen(false);
+                toast.success("Workspace converted.");
+              }}
+            >
+              Convert workspace
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={paymentDialogOpen} onOpenChange={setPaymentDialogOpen}>
         <DialogContent className="sm:max-w-md">

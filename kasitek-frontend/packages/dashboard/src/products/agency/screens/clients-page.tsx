@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ArrowRight, Plus, SearchX } from "@/shared/icons";
 import { LabPage, LabSearch, LabTableSurface, LabPill } from "@/shared/components/lab-page";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
@@ -31,8 +31,48 @@ type StatusFilter = "all" | AgencyClientStatus;
 
 const TIMEZONES = ["Africa/Johannesburg", "Europe/London", "America/New_York"];
 
+type ClientDraft = {
+  name: string;
+  timezone: string;
+  contactName: string;
+  contactEmail: string;
+  website: string;
+};
+
+function clientDraftKey(workspaceId: string, userId: string) {
+  return `kasitek:sim-draft:client:${workspaceId}:${userId}`;
+}
+
+function loadClientDraft(key: string): Partial<ClientDraft> | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ClientDraft> | null;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveClientDraft(key: string, draft: ClientDraft) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // Draft stays in memory if storage is blocked.
+  }
+}
+
+function clearClientDraft(key: string) {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore blocked storage.
+  }
+}
+
 export function AgencyClientsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const store = useDemoStore();
   const [query, setQuery] = React.useState("");
   const [status, setStatus] = React.useState<StatusFilter>("all");
@@ -44,9 +84,36 @@ export function AgencyClientsPage() {
   const [website, setWebsite] = React.useState("");
   const [fieldError, setFieldError] = React.useState("");
   const [limit, setLimit] = React.useState<Eligibility | null>(null);
+  const [requested, setRequested] = React.useState(false);
+  const draftStorageKey =
+    store.account ? clientDraftKey(store.activeOrg.id, store.account.id) : null;
 
   const clients = store.activeClients;
   const canManage = store.activePermissions.manageSettings;
+
+  React.useEffect(() => {
+    if (searchParams.get("add") !== "1") return;
+    const draft = draftStorageKey ? loadClientDraft(draftStorageKey) : null;
+    if (draft) {
+      setName(draft.name ?? "");
+      setTimezone(draft.timezone ?? "Africa/Johannesburg");
+      setContactName(draft.contactName ?? "");
+      setContactEmail(draft.contactEmail ?? "");
+      setWebsite(draft.website ?? "");
+    }
+    setAddOpen(true);
+    setFieldError("");
+    setLimit(null);
+    const params = new URLSearchParams(searchParams);
+    params.delete("add");
+    setSearchParams(params, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, draftStorageKey]);
+
+  React.useEffect(() => {
+    if (!draftStorageKey || !addOpen) return;
+    saveClientDraft(draftStorageKey, { name, timezone, contactName, contactEmail, website });
+  }, [addOpen, contactEmail, contactName, draftStorageKey, name, timezone, website]);
 
   const filtered = React.useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -105,6 +172,7 @@ export function AgencyClientsPage() {
       return;
     }
     toast.success(`${result.client?.name ?? name.trim()} added.`);
+    if (draftStorageKey) clearClientDraft(draftStorageKey);
     setAddOpen(false);
     resetForm();
   }
@@ -236,7 +304,10 @@ export function AgencyClientsPage() {
         open={addOpen}
         onOpenChange={(open) => {
           setAddOpen(open);
-          if (!open) resetForm();
+          if (!open) {
+            resetForm();
+            setRequested(false);
+          }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -321,7 +392,7 @@ export function AgencyClientsPage() {
                       onClick={() => {
                         setAddOpen(false);
                         navigate(
-                          `/agency/checkout?plan=${encodeURIComponent(nextPlan.id)}&cadence=${encodeURIComponent(nextCadence ?? "monthly")}`,
+                          `/agency/checkout?plan=${encodeURIComponent(nextPlan.id)}&cadence=${encodeURIComponent(nextCadence ?? "monthly")}&returnTo=${encodeURIComponent("/agency/clients?add=1")}`,
                         );
                       }}
                     >
@@ -329,7 +400,31 @@ export function AgencyClientsPage() {
                     </Button>
                   ) : null}
                   {nextPlan && limit.nextAction === "request_upgrade" ? (
-                    <LabPill tone="info">Ask the billing owner to upgrade</LabPill>
+                    <Button
+                      size="sm"
+                      disabled={requested}
+                      onClick={() => {
+                        const result = store.createUpgradeRequest(
+                          store.activeOrg.id,
+                          nextPlan.id,
+                          nextCadence ?? "monthly",
+                          "Agency client limit reached",
+                        );
+                        if (result.error === "duplicate_request" || result.request) {
+                          setRequested(true);
+                          toast.info("Upgrade already requested.");
+                          return;
+                        }
+                        if (result.error) {
+                          toast.error("Could not send the upgrade request.");
+                          return;
+                        }
+                        setRequested(true);
+                        toast.success("Upgrade requested.");
+                      }}
+                    >
+                      {requested ? "Upgrade requested" : "Request upgrade"}
+                    </Button>
                   ) : null}
                   <Button size="sm" variant="outline" onClick={() => navigate("/agency/upgrade")}>
                     Compare plans

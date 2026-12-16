@@ -257,6 +257,39 @@ test("cancel, resume, renewal and failed renewal recovery keep coherent records"
   assert.equal(afterTrial.invoices.length, again.invoices.length);
 });
 
+test("scheduled paid changes invoice once at the effective date and already-active quotes are handled", () => {
+  const state = createInitialSimState(NOW);
+  const already = createPlanQuote(state, "user_enoch", "labs", "growth", "monthly", NOW);
+  assert.equal(already.error, "already_active");
+  assert.equal(already.quote, undefined);
+
+  const sub = state.subscriptions.find((item) => item.workspaceId === "labs")!;
+  sub.cadence = "annual";
+  const quote = createPlanQuote(state, "user_enoch", "labs", "growth", "monthly", NOW);
+  assert.equal(quote.error, undefined);
+  assert.equal(quote.quote?.immediate, false);
+  assert.equal(quote.quote?.nextChargeMinor, 49900);
+  assert.equal(quote.quote?.nextChargeAt, NOW + 15 * DAY);
+  const scheduled = confirmCheckout(quote.state, "user_enoch", quote.quote!.id, NOW + 100);
+  assert.equal(scheduled.operation?.status, "scheduled");
+  const labsInvoiceCount = (value: { invoices: Array<{ workspaceId: string }> }) =>
+    value.invoices.filter((invoice) => invoice.workspaceId === "labs").length;
+  const before = labsInvoiceCount(scheduled.state);
+  const applied = advanceSimulationClock(scheduled.state, 16 * DAY);
+  const updated = applied.subscriptions.find((item) => item.workspaceId === "labs")!;
+  assert.equal(updated.planId, "growth");
+  assert.equal(updated.cadence, "monthly");
+  assert.equal(updated.status, "active");
+  assert.equal(labsInvoiceCount(applied), before + 1);
+  assert.equal(applied.invoices.at(-1)?.workspaceId, "agency-studio");
+  assert.equal(
+    applied.invoices.filter((invoice) => invoice.workspaceId === "labs").at(-1)?.totalMinor,
+    49900,
+  );
+  const again = advanceSimulationClock(applied, 10 * DAY);
+  assert.equal(again.invoices.length, applied.invoices.length);
+});
+
 test("seat and client limits block actions and non-billing requests resolve once", () => {
   let state = createInitialSimState(NOW);
   const sixthSeat = evaluateEligibility(

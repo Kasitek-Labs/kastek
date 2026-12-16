@@ -283,13 +283,17 @@
   justify-content: space-between;
   gap: 16px;
   width: 100%;
+  border: 0;
   padding: 13px 15px;
   border-radius: 6px;
   background: #182b25;
   color: #f4f2ea;
+  font-family: inherit;
   font-size: 13px;
   font-weight: 500;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
   transition: background-color 0.18s ease;
 }
 

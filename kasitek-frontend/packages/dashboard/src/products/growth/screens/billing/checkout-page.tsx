@@ -26,9 +26,11 @@ import { LabPage, LabPageLayout, LabPill } from "@/shared/components/lab-page";
 import { plansFor, type Plan } from "@/shared/simulation/catalog";
 import {
   formatZar,
+  formatZarExact,
   hasBillingCadence,
   type Cadence,
 } from "@/shared/simulation/pricing";
+import { isValidEmail } from "@/shared/simulation/auth";
 import { downloadLocalArtifact, formatSimDate } from "@/shared/lib/sim-format";
 import { useDemoStore } from "@/shared/store/demo-store";
 import type { BillingProfile, Invoice, PaymentMethod, Quote } from "@/shared/simulation/types";
@@ -187,6 +189,25 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
       ? sim.quotes.find((quote) => quote.id === existingDraft.quoteId)
       : undefined;
     if (
+      existingDraft &&
+      existingDraft.workspaceId &&
+      existingDraft.workspaceId !== activeOrg.id &&
+      existing &&
+      (existing.status === "open" || existing.status === "used")
+    ) {
+      if (key) {
+        try {
+          window.localStorage.removeItem(key);
+        } catch {
+          // Ignore blocked storage.
+        }
+      }
+      setSetupError(
+        `This checkout was started for another workspace. Start a new review from ${activeOrg.name} in Plans & pricing.`,
+      );
+      return;
+    }
+    if (
       existing &&
       existing.workspaceId === activeOrg.id &&
       existing.toPlanId === selectedPlan.id &&
@@ -206,12 +227,16 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
       selectedPlan.id,
       desiredCadence,
     );
-    if (!result.quote) {
+    if (result.error || !result.quote) {
       if (result.error === "payment_attention") {
         setSetupError("Payment failed for this workspace. Update the payment method and retry the renewal before changing plans.");
       } else if (result.error === "capacity_blocked") {
         setSetupError("Downgrade blocked. Free capacity before scheduling this plan.");
         setSetupDetail((result as { message?: string }).message ?? "");
+      } else if (result.error === "already_active") {
+        setSetupError("This plan and cadence are already active for this workspace.");
+      } else if (result.error === "pending_change") {
+        setSetupError("A plan change is already scheduled for this workspace. Undo it in Billing before choosing another plan.");
       } else {
         setSetupError("This plan change isn't available right now.");
       }
@@ -268,8 +293,12 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
   function changeCadence(next: Cadence) {
     if (!quote || !selectedPlan || next === desiredCadence) return;
     const result = store.createPlanQuote(activeOrg.id, selectedPlan.id, next);
+    if (result.error === "already_active") {
+      setConfirmError("That plan and cadence are already active for this workspace.");
+      return;
+    }
     if (!result.quote) {
-      toast.error("Could not refresh the quote.");
+      setConfirmError("Could not refresh the quote for that cadence.");
       return;
     }
     setQuoteId(result.quote.id);
@@ -298,6 +327,10 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
       selectedPlan.id,
       quote.toCadence,
     );
+    if (result.error === "already_active") {
+      setConfirmError("This plan and cadence are already active. Return to billing.");
+      return;
+    }
     if (!result.quote) {
       setConfirmError("Could not refresh the quote. Return to plans and try again.");
       return;
@@ -349,6 +382,10 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
     if (!quote) return;
     if (!billingDraft.name.trim() || !billingDraft.email.trim()) {
       toast.error("Billing name and email are required.");
+      return;
+    }
+    if (!isValidEmail(billingDraft.email)) {
+      toast.error("Enter a valid billing email.");
       return;
     }
     const result = store.updateQuote(quote.id, { billingProfile: billingDraft });
@@ -589,7 +626,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
             <section className={styles.card}>
               <div className={styles.sectionHead}>
                 <div>
-                  <h2 className={styles.checkoutHeading}>Review subscription</h2>
+                  <h2 className={styles.checkoutHeading}>Plan change</h2>
                   <p className={styles.checkoutCopy}>
                     {activeOrg.name} · {fromPlan?.name ?? "Current"} → {toPlan?.name ?? "New plan"}
                   </p>
@@ -890,7 +927,10 @@ export function InvoiceReceiptPage({ product = "growth" }: { product?: ProductId
     product === "growth"
       ? "/growth/workspace/settings?section=billing"
       : "/agency/settings?section=billing";
-  const allowed = invoice && invoice.workspaceId === store.activeOrg.id;
+  const allowed =
+    invoice &&
+    invoice.workspaceId === store.activeOrg.id &&
+    store.activePermissions.manageBilling;
 
   if (!invoice || !allowed) {
     return (
@@ -1001,8 +1041,8 @@ export function InvoiceReceiptPage({ product = "growth" }: { product?: ProductId
                   <span className={styles.rowMuted}>{line.label}</span>
                   <span className="tabular-nums">
                     {line.amountMinor < 0
-                      ? `-${formatZar(Math.abs(line.amountMinor))}`
-                      : formatZar(line.amountMinor)}
+                      ? `-${formatZarExact(Math.abs(line.amountMinor))}`
+                      : formatZarExact(line.amountMinor)}
                   </span>
                 </div>
               ))}
@@ -1010,7 +1050,7 @@ export function InvoiceReceiptPage({ product = "growth" }: { product?: ProductId
                 <div className={styles.row}>
                   <span className="font-medium">Total</span>
                   <span className={`tabular-nums ${styles.total}`}>
-                    {formatZar(invoice.totalMinor)}
+                    {formatZarExact(invoice.totalMinor)}
                   </span>
                 </div>
               </div>
