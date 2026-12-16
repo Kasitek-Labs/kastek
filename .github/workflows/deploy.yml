@@ -43,6 +43,7 @@ jobs:
       groups: ${{ steps.select.outputs.groups }}
       production_any: ${{ steps.select.outputs.production_any }}
       production_groups: ${{ steps.select.outputs.production_groups }}
+      production_ory_groups: ${{ steps.select.outputs.production_ory_groups }}
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
       - name: Check out repository
@@ -138,6 +139,31 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Set up Docker Buildx for Ory images
+        if: needs.select.outputs.production_ory_groups != ''
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry for Ory images
+        if: needs.select.outputs.production_ory_groups != ''
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push Ory identity images
+        if: needs.select.outputs.production_ory_groups != ''
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          ORY_PUBLIC_ORIGIN: ${{ secrets.ORY_PUBLIC_ORIGIN }}
+          ORY_KRATOS_COOKIE_SECRET: ${{ secrets.ORY_KRATOS_COOKIE_SECRET }}
+          ORY_KRATOS_CIPHER_SECRET: ${{ secrets.ORY_KRATOS_CIPHER_SECRET }}
+          ORY_HYDRA_SYSTEM_SECRET: ${{ secrets.ORY_HYDRA_SYSTEM_SECRET }}
+          ORY_IDENTITY_EMAIL_SECRET: ${{ secrets.ORY_IDENTITY_EMAIL_SECRET }}
+          ORY_GOOGLE_CLIENT_ID: ${{ secrets.ORY_GOOGLE_CLIENT_ID }}
+          ORY_GOOGLE_CLIENT_SECRET: ${{ secrets.ORY_GOOGLE_CLIENT_SECRET }}
+        run: >-
+          node scripts/hosting/build-ory-images.mjs
+          --tag "${{ github.sha }}"
+          --groups "${{ needs.select.outputs.production_ory_groups }}"
       - name: Update Coolify production service and deploy
         env:
           COOLIFY_BASE_URL: ${{ secrets.COOLIFY_BASE_URL }}

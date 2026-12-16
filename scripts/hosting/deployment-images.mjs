@@ -5,8 +5,9 @@
  * from the monorepo root or a self-contained subdirectory. Compose services
  * listed on a group share that image and are updated together in Coolify.
  *
- * Ory identity images are intentionally not in this list: their production build
- * contexts are rendered from secrets and host configuration outside the git tree.
+ * Ory identity image groups are marked `buildInDeployJob`: their build contexts
+ * are rendered from production environment secrets inside the approved
+ * production deploy job instead of the standard image matrix.
  */
 export const imageRegistry = "ghcr.io/kasitek-labs";
 
@@ -129,6 +130,91 @@ export const imageGroups = {
     ],
     context: ".",
     dockerfile: "infra/staging-web/Dockerfile",
+    buildArgs: {},
+  },
+  "ory-kratos": {
+    image: "kastek-ory-kratos",
+    composeServices: ["ory-kratos"],
+    ory: true,
+    buildInDeployJob: true,
+    renderContext: "kratos",
+    health: {
+      production: ["https://auth.kasitek.co.za/health/ready"],
+    },
+    watchPaths: [
+      "/infra/identity-ory/**",
+      "/scripts/hosting/build-ory-images.mjs",
+    ],
+    context: ".",
+    dockerfile: "infra/identity-ory/production/Dockerfile.kratos",
+    buildArgs: {},
+  },
+  "ory-hydra": {
+    image: "kastek-ory-hydra",
+    composeServices: ["ory-hydra"],
+    ory: true,
+    buildInDeployJob: true,
+    renderContext: "hydra",
+    health: {
+      production: ["https://auth.kasitek.co.za/.well-known/openid-configuration"],
+    },
+    watchPaths: [
+      "/infra/identity-ory/**",
+      "/scripts/hosting/build-ory-images.mjs",
+    ],
+    context: ".",
+    dockerfile: "infra/identity-ory/production/Dockerfile.hydra",
+    buildArgs: {},
+  },
+  "ory-bridge": {
+    image: "kastek-ory-bridge",
+    composeServices: ["ory-bridge"],
+    ory: true,
+    buildInDeployJob: true,
+    renderContext: "bridge",
+    watchPaths: [
+      "/infra/identity-ory/**",
+      "/scripts/hosting/build-ory-images.mjs",
+    ],
+    context: ".",
+    dockerfile: "infra/identity-ory/production/Dockerfile.bridge",
+    buildArgs: {},
+  },
+  "ory-ui": {
+    image: "kastek-ory-ui",
+    composeServices: ["ory-ui"],
+    ory: true,
+    buildInDeployJob: true,
+    renderContext: "ui",
+    health: {
+      production: ["https://auth.kasitek.co.za/login"],
+    },
+    watchPaths: [
+      "/infra/identity-ory/**",
+      "/scripts/hosting/build-ory-images.mjs",
+    ],
+    context: ".",
+    dockerfile: "infra/identity-ory/production/Dockerfile.ui",
+    buildArgs: {},
+  },
+  "ory-proxy": {
+    image: "kastek-ory-proxy",
+    composeServices: ["ory-proxy"],
+    ory: true,
+    buildInDeployJob: true,
+    renderContext: "proxy",
+    health: {
+      production: [
+        "https://auth.kasitek.co.za/health/ready",
+        "https://auth.kasitek.co.za/.well-known/openid-configuration",
+      ],
+    },
+    watchPaths: [
+      "/infra/identity-ory/**",
+      "/scripts/hosting/build-ory-images.mjs",
+    ],
+    context: ".",
+    dockerfile: "infra/identity-ory/production/Dockerfile.proxy",
     buildArgs: {},
   },
 };

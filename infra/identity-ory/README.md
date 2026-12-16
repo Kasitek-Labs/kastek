@@ -162,3 +162,19 @@ dark from the same tokens; 16px inputs; 380px content width.
 - The email trait must declare `verification.via: email` and `recovery.via: email`, as
   `kratos/identity.schema.json` does. Do not declare `code` as a credential identifier:
   Kratos then treats registration as profile-only and hides the password field.
+
+## Production images and CI/CD
+
+Production Ory images are built by the `Build and deploy` GitHub Actions workflow inside the
+approved `production` deploy job. `scripts/hosting/build-ory-images.mjs` runs
+`production/render.mjs` with the `production` environment secrets (`ORY_PUBLIC_ORIGIN`,
+`ORY_KRATOS_COOKIE_SECRET`, `ORY_KRATOS_CIPHER_SECRET`, `ORY_HYDRA_SYSTEM_SECRET`,
+`ORY_IDENTITY_EMAIL_SECRET`, and optional `ORY_GOOGLE_CLIENT_ID`/`ORY_GOOGLE_CLIENT_SECRET`),
+then pushes immutable `ghcr.io/kasitek-labs/kastek-ory-*:<sha>` images. Coolify's
+`kasitek-identity` service updates those image tags through the same post-deploy verification
+and rollback path as other release units. Production dispatch requires `workflow_dispatch`,
+`deploy_production=true`, and `production` environment approval; pushes to `main` never deploy
+production. The Ory image tags remain pinned to the intentional Ory version in the Dockerfiles,
+so schema-changing Ory upgrades still need a reviewed migration run (`kratos migrate sql` /
+`hydra migrate sql`) before rollout. Staging identity keeps the pinned upstream images with host
+config mounts.
