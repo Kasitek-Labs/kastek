@@ -15,6 +15,9 @@ export const imageGroups = {
     image: "kastek-growth-api",
     composeServices: ["growth-api", "growth-analytics-worker"],
     watchServices: ["growth-api", "growth-analytics-worker"],
+    health: {
+      production: ["https://api.kasitek.co.za/health"],
+    },
     context: ".",
     dockerfile: "infra/backend/Dockerfile",
     buildArgs: {
@@ -26,6 +29,9 @@ export const imageGroups = {
     image: "kastek-agency-api",
     composeServices: ["agency-api", "agency-analytics-worker"],
     watchServices: ["agency-api", "agency-analytics-worker"],
+    health: {
+      production: ["https://api-tenants.kasitek.co.za/health"],
+    },
     context: ".",
     dockerfile: "infra/backend/Dockerfile",
     buildArgs: {
@@ -37,6 +43,9 @@ export const imageGroups = {
     image: "kastek-analytics-api",
     composeServices: ["analytics-api", "analytics-worker"],
     watchServices: ["analytics-api", "analytics-worker"],
+    health: {
+      production: ["https://analytics-api.kasitek.co.za/health/ready"],
+    },
     context: ".",
     dockerfile: "infra/backend/Dockerfile",
     buildArgs: {
@@ -48,6 +57,9 @@ export const imageGroups = {
     image: "kastek-operations-api",
     composeServices: ["operations-api", "operations-worker"],
     watchServices: ["operations-api", "operations-worker"],
+    health: {
+      production: ["https://ops-api.kasitek.co.za/health/ready"],
+    },
     context: ".",
     dockerfile: "infra/backend/Dockerfile",
     buildArgs: {
@@ -61,6 +73,27 @@ export const imageGroups = {
     watchServices: ["agents-api", "agents-worker"],
     context: ".",
     dockerfile: "products/agents/api/Dockerfile",
+    buildArgs: {},
+    health: {
+      production: ["https://agents-api.kasitek.co.za/health"],
+    },
+  },
+  "growth-migrate": {
+    image: "kastek-growth-migrate",
+    composeServices: [],
+    watchPaths: [
+      "/products/growth/database/prisma/schema.prisma",
+      "/products/growth/database/prisma/migrations/**/*.sql",
+      "/products/growth/database/prisma.config.ts",
+      "/products/growth/database/package.json",
+      "/infra/growth-migrate/**/*",
+      "/package.json",
+      "/pnpm-lock.yaml",
+      "/pnpm-workspace.yaml",
+      "/tsconfig.shared.json",
+    ],
+    context: ".",
+    dockerfile: "infra/growth-migrate/Dockerfile",
     buildArgs: {},
   },
   restate: {
@@ -97,6 +130,33 @@ export const imageGroups = {
     context: ".",
     dockerfile: "infra/staging-web/Dockerfile",
     buildArgs: {},
+  },
+};
+
+/**
+ * One-shot migration services inserted into a Coolify compose stack before the
+ * application containers start. Each service clones its parent's environment
+ * and network, runs to completion, and gates the application via depends_on.
+ *
+ * Growth's Prisma migration runs from its packaged `growth-migrate` image
+ * command; the other images already contain their compiled migration entrypoint.
+ */
+export const migrationJobs = {
+  "growth-api": {
+    service: "growth-migrate",
+    imageGroup: "growth-migrate",
+  },
+  "analytics-api": {
+    service: "analytics-migrate",
+    command: ["node", "dist/migrate-main.js"],
+  },
+  "operations-api": {
+    service: "operations-migrate",
+    command: ["node", "dist/migrate-main.js"],
+  },
+  "agents-api": {
+    service: "agents-migrate",
+    command: ["node", "dist/composition/setup.js"],
   },
 };
 

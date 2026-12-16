@@ -35,6 +35,14 @@ do not establish hosted deployment readiness or change live service settings.
 
 Human sign-in uses `https://auth.kasitek.co.za`. Configure the exact Hydra issuer and keep both admin APIs private. See `infra/identity-ory/README.md`.
 
+## Hosted CD migrations and verification
+
+The GitHub Actions `Build and deploy` workflow updates Coolify compose services with immutable GHCR image tags. A push to `main` deploys staging only; production requires `workflow_dispatch` with `deploy_production` and the `production` environment approval.
+
+Before an API release unit starts, the Coolify compose stack runs a one-shot migration service whose successful completion gates the API and worker containers (`depends_on: condition: service_completed_successfully`). Growth uses the packaged `kastek-growth-migrate` image to run `prisma migrate deploy` with `DIRECT_URL` derived from `DATABASE_URL`; Analytics, Operations and Agents run their compiled migration or setup entrypoints from the same release image. Agency keeps its advisory-locked startup migration. Migrations must stay expand/contract compatible: rolling back images restores the previous compose configuration and containers but does not reverse applied schema changes.
+
+After triggering Coolify, `scripts/hosting/coolify-deploy.mjs` waits for every updated application to report a fresh running state and checks the public production health endpoints. On verification failure it restores each changed service's previous `docker_compose_raw` and redeploys it. Staging endpoints are IP-restricted to the operator and staging host, so staging verification relies on Coolify application state.
+
 ## Shared production settings
 
 Analytics ingestion and reporting URLs on Growth, Agents and Agency use direct Railway
