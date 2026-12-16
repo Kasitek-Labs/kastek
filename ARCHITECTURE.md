@@ -10,6 +10,7 @@ membership, database access or permission to call internal operations.
 
 | Path | Responsibility |
 | --- | --- |
+| [`kasitek-frontend/`](kasitek-frontend/README.md) | Temporary home for all new simulated Growth, Agency and Demo frontend work. Run pnpm inside this independent workspace. The sibling checkout is a historical copy. |
 | `products/growth/web/` | Vite/React Router Growth UI, prerendered public landing, same-origin API proxy, and product-side Agents integrations |
 | `products/growth/database/` | Growth Prisma database package |
 | `products/growth/api/` | Growth API, provider callbacks and workers |
