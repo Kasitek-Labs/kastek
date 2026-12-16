@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link, Navigate, useParams } from "react-router";
 
 import { TemplatesPage } from "@/products/growth/screens/templates/templates-page";
+import { useDemoStore } from "@/shared/store/demo-store";
 import { LabPage, LabPageLayout, LabPill } from "@/shared/components/lab-page";
 import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-view";
 import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
@@ -32,7 +33,7 @@ import { PlaceholderPage } from "@/shared/screens/placeholder-page";
 import { AppShell } from "@/shared/shell/app-shell";
 
 import { ClientMenu } from "./components/client-menu";
-import { getAgencyClient, type AgencyClient } from "./data/clients";
+import type { AgencyClient } from "./data/clients";
 
 type ClientWorkspaceValue = {
   client: AgencyClient;
@@ -80,7 +81,8 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
 
 export function AgencyClientShell() {
   const { clientId } = useParams();
-  const client = getAgencyClient(clientId);
+  const store = useDemoStore();
+  const client = store.sim.clients.find((item) => item.id === clientId);
 
   if (!client) return <Navigate to="/agency/clients" replace />;
 

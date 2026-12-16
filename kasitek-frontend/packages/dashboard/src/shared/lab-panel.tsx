@@ -28,6 +28,8 @@ import { useCalendarStore } from "@/shared/calendar/calendar-store";
 import { SectionAppearance } from "@/shared/components/section-appearance";
 import { AccentPicker } from "@/shared/components/accent-picker";
 import { growthProduct, labProducts } from "@/shared/products";
+import { LAB_SCENARIOS } from "@/shared/simulation/scenarios";
+import { formatSimDate, formatSimDateTime } from "@/shared/lib/sim-format";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { useTheme } from "@/shared/theme";
 
@@ -40,7 +42,23 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
     labProducts.find(
       (product) => pathname === product.basePath || pathname.startsWith(`${product.basePath}/`),
     ) ?? growthProduct;
-  const { reset, activeOrg, session, signOut } = useDemoStore();
+  const {
+    reset,
+    activeOrg,
+    session,
+    signOut,
+    sim,
+    now,
+    activePlan,
+    activeSubscription,
+    advanceTime,
+    applyInjection,
+    applyScenario,
+    resetSimulation,
+    storageProblem,
+    recoverStorage,
+  } = useDemoStore();
+  const [scenarioChoice, setScenarioChoice] = React.useState(sim.scenario || "baseline");
   const { confirm } = useConfirmationDialog();
   const {
     failNextSync,
@@ -170,6 +188,182 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
               >
                 Fresh visitor
               </Button>
+            </div>
+
+            <div className="border-b py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="lab-lab-label">Scenario</p>
+                  <p className="lab-lab-hint">
+                    {activeOrg.name} · {activePlan?.name ?? "No plan"}
+                    {activeSubscription?.status ? ` · ${activeSubscription.status}` : ""} ·{" "}
+                    {formatSimDate(now)}
+                  </p>
+                </div>
+              </div>
+              <label className="mt-3 block">
+                <span className="sr-only">Scenario preset</span>
+                <select
+                  aria-label="Scenario preset"
+                  className="w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs"
+                  value={scenarioChoice}
+                  onChange={(event) => setScenarioChoice(event.target.value)}
+                >
+                  {(["Identity", "Workspace", "Subscription", "Payments"] as const).map((group) => {
+                    const items = LAB_SCENARIOS.filter((scenario) => scenario.group === group);
+                    if (items.length === 0) return null;
+                    return (
+                      <optgroup key={group} label={group}>
+                        {items.map((scenario) => (
+                          <option key={scenario.id} value={scenario.id}>
+                            {scenario.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+              </label>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                {LAB_SCENARIOS.find((scenario) => scenario.id === scenarioChoice)?.description}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const destination = applyScenario(scenarioChoice);
+                    setOpen(false);
+                    if (destination) navigate(destination);
+                    toast.success("Scenario applied.");
+                  }}
+                >
+                  Apply scenario
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    advanceTime(86_400_000);
+                    toast.success("Advanced 1 day.");
+                  }}
+                >
+                  +1 day
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    advanceTime(7 * 86_400_000);
+                    toast.success("Advanced 7 days.");
+                  }}
+                >
+                  +7 days
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    advanceTime(30 * 86_400_000);
+                    toast.success("Advanced 30 days.");
+                  }}
+                >
+                  +30 days
+                </Button>
+              </div>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Effective {formatSimDateTime(now)}
+              </p>
+            </div>
+
+            <div className="border-b py-3">
+              <p className="lab-lab-label">Payments & actions</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant={sim.injections.declineNextPayment ? "default" : "outline"}
+                  aria-pressed={sim.injections.declineNextPayment}
+                  onClick={() => {
+                    const next = !sim.injections.declineNextPayment;
+                    applyInjection({ declineNextPayment: next });
+                    toast.info(next ? "Next payment will fail." : "Payment failure cleared.");
+                  }}
+                >
+                  Fail next payment: {sim.injections.declineNextPayment ? "on" : "off"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={sim.injections.delayedNextOperation ? "default" : "outline"}
+                  aria-pressed={sim.injections.delayedNextOperation}
+                  onClick={() => {
+                    const next = !sim.injections.delayedNextOperation;
+                    applyInjection({ delayedNextOperation: next });
+                    toast.info(next ? "Next operation will stay processing." : "Delayed operation cleared.");
+                  }}
+                >
+                  Delay next operation: {sim.injections.delayedNextOperation ? "on" : "off"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={sim.injections.expireSessionOnNextLoad ? "default" : "outline"}
+                  aria-pressed={sim.injections.expireSessionOnNextLoad}
+                  onClick={() => {
+                    const next = !sim.injections.expireSessionOnNextLoad;
+                    applyInjection({ expireSessionOnNextLoad: next });
+                    toast.info(next ? "Session will expire once." : "Session expiry cleared.");
+                  }}
+                >
+                  Expire session once
+                </Button>
+              </div>
+            </div>
+
+            {storageProblem ? (
+              <div className="border-b py-3">
+                <p className="text-xs text-destructive" role="alert">
+                  {storageProblem}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => {
+                    recoverStorage();
+                    toast.success("Demo storage reset.");
+                  }}
+                >
+                  Recover demo storage
+                </Button>
+              </div>
+            ) : null}
+
+            <div className="border-b py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="lab-lab-label">Reset scenario</p>
+                  <p className="lab-lab-hint">Restore fixtures, clock and pending state.</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: "Reset simulation?",
+                      description:
+                        "Restore all demo accounts, workspaces, subscriptions and invoices to the fixture. Appearance preferences are preserved.",
+                      confirmLabel: "Reset simulation",
+                      variant: "destructive",
+                    });
+                    if (!ok) return;
+                    resetSimulation();
+                    setOpen(false);
+                    navigate("/");
+                    toast.success("Simulation reset.");
+                  }}
+                >
+                  <RotateCcw className="size-4" />
+                  Reset simulation
+                </Button>
+              </div>
             </div>
 
             <details className="border-b py-3">

@@ -14,7 +14,8 @@ import {
 } from "@/shared/marketing/agency-commitments";
 import { readScopeSnapshot } from "@/shared/marketing/marketing-store";
 
-import { AGENCY_NAME, agencyClients, agencyClientStatusLabel } from "../data/clients";
+import { useDemoStore } from "@/shared/store/demo-store";
+import { agencyClientStatusLabel } from "../data/clients";
 
 type ExceptionItem = {
   id: string;
@@ -27,6 +28,10 @@ type ExceptionItem = {
 };
 
 export function AgencyOverviewPage() {
+  const store = useDemoStore();
+  const agencyClients = store.sim.clients.filter(
+    (client) => client.workspaceId === store.activeOrg.id,
+  );
   const summaries = agencyClients.map((client) => {
     const scopeKey = `kasitek-lab:marketing:agency:${client.id}`;
     const state = readScopeSnapshot(scopeKey);
@@ -120,7 +125,7 @@ export function AgencyOverviewPage() {
     <LabPageLayout>
       <LabPage
         title="Agency Overview"
-        description={`${AGENCY_NAME} · Cross-client approvals, commitments, publishing health, and account connections`}
+        description={`${store.activeOrg.name} · Cross-client approvals, commitments, publishing health, and account connections`}
       >
         <LabStatGrid>
           <LabStatCard

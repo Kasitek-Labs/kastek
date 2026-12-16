@@ -1,10 +1,20 @@
 import * as React from "react";
 import { ArrowRight, Plus, SearchX } from "@/shared/icons";
-import { LabPage, LabSearch, LabTableSurface } from "@/shared/components/lab-page";
+import { LabPage, LabSearch, LabTableSurface, LabPill } from "@/shared/components/lab-page";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
 import {
   Select,
   SelectContent,
@@ -13,22 +23,34 @@ import {
   SelectValue,
 } from "@kasitek-labs/ui/select";
 
-import {
-  agencyClientStatusLabel,
-  agencyClients,
-  type AgencyClientStatus,
-} from "../data/clients";
+import { useDemoStore } from "@/shared/store/demo-store";
+import type { Eligibility } from "@/shared/simulation/types";
+import { agencyClientStatusLabel, type AgencyClientStatus } from "../data/clients";
 
 type StatusFilter = "all" | AgencyClientStatus;
 
+const TIMEZONES = ["Africa/Johannesburg", "Europe/London", "America/New_York"];
+
 export function AgencyClientsPage() {
   const navigate = useNavigate();
+  const store = useDemoStore();
   const [query, setQuery] = React.useState("");
   const [status, setStatus] = React.useState<StatusFilter>("all");
+  const [addOpen, setAddOpen] = React.useState(false);
+  const [name, setName] = React.useState("");
+  const [timezone, setTimezone] = React.useState("Africa/Johannesburg");
+  const [contactName, setContactName] = React.useState("");
+  const [contactEmail, setContactEmail] = React.useState("");
+  const [website, setWebsite] = React.useState("");
+  const [fieldError, setFieldError] = React.useState("");
+  const [limit, setLimit] = React.useState<Eligibility | null>(null);
+
+  const clients = store.activeClients;
+  const canManage = store.activePermissions.manageSettings;
 
   const filtered = React.useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return agencyClients.filter((client) => {
+    return clients.filter((client) => {
       const matchesStatus = status === "all" || client.status === status;
       const matchesQuery =
         !needle ||
@@ -38,16 +60,74 @@ export function AgencyClientsPage() {
           .includes(needle);
       return matchesStatus && matchesQuery;
     });
-  }, [query, status]);
+  }, [clients, query, status]);
 
-  const activeCount = agencyClients.filter((client) => client.status === "active").length;
+  const activeCount = clients.filter((client) => client.status === "active").length;
+  const plan = store.activePlan;
+  const clientLimit = plan?.clients ?? 0;
+
+  function resetForm() {
+    setName("");
+    setTimezone("Africa/Johannesburg");
+    setContactName("");
+    setContactEmail("");
+    setWebsite("");
+    setFieldError("");
+    setLimit(null);
+  }
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFieldError("");
+    setLimit(null);
+    if (!name.trim()) {
+      setFieldError("Enter a client name.");
+      return;
+    }
+    const result = store.addAgencyClient(store.activeOrg.id, {
+      name: name.trim(),
+      timezone,
+      contactName: contactName.trim() || undefined,
+      contactEmail: contactEmail.trim() || undefined,
+      website: website.trim() || undefined,
+      status: "onboarding",
+    });
+    if (result.error === "limit_reached" || result.error === "unavailable") {
+      setLimit(result.eligibility ?? null);
+      return;
+    }
+    if (result.error === "duplicate_client") {
+      setFieldError("A client with that name already exists.");
+      return;
+    }
+    if (result.error) {
+      setFieldError("Could not add the client.");
+      return;
+    }
+    toast.success(`${result.client?.name ?? name.trim()} added.`);
+    setAddOpen(false);
+    resetForm();
+  }
+
+  const nextPlan =
+    limit && "nextPlanId" in limit && limit.nextPlanId
+      ? store.planFor(limit.nextPlanId, "agency")
+      : undefined;
+  const nextCadence = limit && "nextCadence" in limit ? limit.nextCadence : undefined;
 
   return (
     <LabPage
       title="Clients"
-      description={`${agencyClients.length} clients · ${activeCount} active`}
+      description={`${clients.length} clients · ${activeCount} active · ${clientLimit || "—"} client allowance on ${plan?.name ?? "current plan"}`}
       actions={
-        <Button onClick={() => toast.info("New client flow is next.")}>
+        <Button
+          onClick={() => {
+            resetForm();
+            setAddOpen(true);
+          }}
+          disabled={!canManage}
+          title={!canManage ? "Only the agency owner or an admin can add clients." : undefined}
+        >
           <Plus className="size-4" />
           New client
         </Button>
@@ -107,7 +187,7 @@ export function AgencyClientsPage() {
                       <div className="lab-secondary">{client.website}</div>
                     </td>
                     <td>
-                      <span>{client.contactName}</span>
+                      <span>{client.contactName || "—"}</span>
                       <div className="lab-secondary">{client.contactEmail}</div>
                     </td>
                     <td>
@@ -126,36 +206,15 @@ export function AgencyClientsPage() {
           </div>
         ) : null}
 
-        {filtered.length ? (
-          <div className="lab-mobile-client-list">
-            {filtered.map((client) => (
-              <button
-                key={client.id}
-                type="button"
-                className="lab-mobile-client-row"
-                onClick={() => navigate(`/agency/clients/${client.id}/overview`)}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="lab-campaign-name">{client.name}</p>
-                    <p className="lab-secondary">
-                      {client.contactName} · {client.website}
-                    </p>
-                  </div>
-                  <span className="lab-client-status" data-status={client.status}>
-                    {agencyClientStatusLabel(client.status)}
-                  </span>
-                </div>
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="lab-date">{client.lastActivity}</span>
-                  <ArrowRight className="size-4 text-muted-foreground" />
-                </div>
-              </button>
-            ))}
+        {clients.length === 0 ? (
+          <div className="lab-empty-state">
+            <h2>No clients yet</h2>
+            <Button onClick={() => setAddOpen(true)} disabled={!canManage}>
+              <Plus className="size-4" />
+              Add client
+            </Button>
           </div>
-        ) : null}
-
-        {filtered.length === 0 ? (
+        ) : filtered.length === 0 ? (
           <div className="lab-empty-state">
             <SearchX className="size-8 text-muted-foreground" />
             <h2>No matching clients</h2>
@@ -172,6 +231,121 @@ export function AgencyClientsPage() {
           </div>
         ) : null}
       </LabTableSurface>
+
+      <Dialog
+        open={addOpen}
+        onOpenChange={(open) => {
+          setAddOpen(open);
+          if (!open) resetForm();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add client</DialogTitle>
+            <DialogDescription>Create a separate client workspace in {store.activeOrg.name}.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submit} className="space-y-4" noValidate>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-client-name">Client name</Label>
+              <Input
+                id="new-client-name"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setFieldError("");
+                  setLimit(null);
+                }}
+                aria-invalid={fieldError ? true : undefined}
+              />
+              {fieldError ? (
+                <p className="text-xs text-destructive" role="alert">
+                  {fieldError}
+                </p>
+              ) : null}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-client-timezone">Reporting timezone</Label>
+              <Select value={timezone} onValueChange={setTimezone}>
+                <SelectTrigger id="new-client-timezone" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TIMEZONES.map((zone) => (
+                    <SelectItem key={zone} value={zone}>
+                      {zone}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-client-contact">Contact name (optional)</Label>
+                <Input
+                  id="new-client-contact"
+                  value={contactName}
+                  onChange={(event) => setContactName(event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-client-email">Contact email (optional)</Label>
+                <Input
+                  id="new-client-email"
+                  type="email"
+                  value={contactEmail}
+                  onChange={(event) => setContactEmail(event.target.value)}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-client-website">Website (optional)</Label>
+              <Input
+                id="new-client-website"
+                value={website}
+                onChange={(event) => setWebsite(event.target.value)}
+              />
+            </div>
+            {limit && limit.status === "limit_reached" ? (
+              <div className="rounded-lg border border-border bg-secondary/30 p-3 text-sm" role="alert">
+                <p className="font-medium">Client limit reached</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {limit.current} of {limit.limit} clients used on {plan?.name ?? "the current plan"}.
+                  {nextPlan
+                    ? ` ${nextPlan.name} includes up to ${nextPlan.clients} clients for ${nextPlan.monthly > 0 ? `R${(nextPlan.monthly / 100).toLocaleString("en-US")}` : "R0"} per month.`
+                    : " Remove a client or manage the current plan."}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {nextPlan && limit.nextAction === "upgrade" ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setAddOpen(false);
+                        navigate(
+                          `/agency/checkout?plan=${encodeURIComponent(nextPlan.id)}&cadence=${encodeURIComponent(nextCadence ?? "monthly")}`,
+                        );
+                      }}
+                    >
+                      Review {nextPlan.name}
+                    </Button>
+                  ) : null}
+                  {nextPlan && limit.nextAction === "request_upgrade" ? (
+                    <LabPill tone="info">Ask the billing owner to upgrade</LabPill>
+                  ) : null}
+                  <Button size="sm" variant="outline" onClick={() => navigate("/agency/upgrade")}>
+                    Compare plans
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Add client</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </LabPage>
   );
 }

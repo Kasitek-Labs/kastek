@@ -98,7 +98,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   // Reference aliases resolve inside the product prefix; Demo aliases return to the chooser.
   await page.goto(GROWTH + "/login");
   await expect(page).toHaveURL(GROWTH + "/growth/login");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome back.");
   await page.goto(GROWTH + "/register");
   await expect(page).toHaveURL(GROWTH + "/growth/signup");
 
@@ -189,7 +189,7 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
 
   await page.goto(AGENCY + "/login");
   await expect(page).toHaveURL(AGENCY + "/agency/login");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome back.");
   await page.goto(AGENCY + "/register");
   await expect(page).toHaveURL(AGENCY + "/agency/signup");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account");
@@ -287,14 +287,20 @@ test("Demo Lab explicitly returns to a fresh visitor and keeps Catalog guarded",
     "user_enoch",
   );
 
+  await page.evaluate(() => {
+    localStorage.setItem("kasitek-lab:marketing:growth:labs", '{"sentinel":1}');
+  });
   await page.goto(LAB_DEMO + "/");
   await expect(page.getByRole("link", { name: "Resume Growth" })).toBeVisible();
   await page.getByRole("button", { name: "Fresh visitor" }).click();
   await expect(page.getByRole("button", { name: "Try Growth demo" })).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)).toBeNull();
   expect(
-    await page.evaluate(() => localStorage.getItem("kasitek:selection:v1:growth:user_enoch")),
-  ).toBe("e2e");
+    await page.evaluate(() => localStorage.getItem("kasitek:sim-draft:onboarding:growth:user_enoch")),
+  ).toBeNull();
+  expect(
+    await page.evaluate(() => localStorage.getItem("kasitek-lab:marketing:growth:labs")),
+  ).toBe('{"sentinel":1}');
 
   // Signed-out Catalog deep links stay on the chooser without exposing Lab-only content.
   await page.goto(LAB_DEMO + "/growth/catalog");

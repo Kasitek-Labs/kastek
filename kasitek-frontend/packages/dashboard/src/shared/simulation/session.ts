@@ -13,6 +13,55 @@ function defaultStorage(): StoragePort | undefined {
   }
 }
 
+export type StoredSession = {
+  userId: string;
+  expiresAt: number | null;
+};
+
+export function readStoredSessionRecord(
+  storage: StoragePort | undefined = defaultStorage(),
+): StoredSession | null {
+  try {
+    const raw = storage?.getItem(SIM_SESSION_KEY);
+    if (!raw) return null;
+    if (raw.startsWith("{")) {
+      const parsed = JSON.parse(raw) as { userId?: unknown; expiresAt?: unknown } | null;
+      if (!parsed || typeof parsed.userId !== "string" || !parsed.userId) return null;
+      return {
+        userId: parsed.userId,
+        expiresAt: typeof parsed.expiresAt === "number" ? parsed.expiresAt : null,
+      };
+    }
+    return { userId: raw, expiresAt: null };
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredSession(
+  userId: string,
+  expiresAt: number | null = null,
+  storage: StoragePort | undefined = defaultStorage(),
+): void {
+  try {
+    if (expiresAt === null) {
+      storage?.setItem(SIM_SESSION_KEY, userId);
+    } else {
+      storage?.setItem(SIM_SESSION_KEY, JSON.stringify({ userId, expiresAt }));
+    }
+  } catch {
+    // Storage can be blocked; the in-memory session still opens for this visit.
+  }
+}
+
+export function clearStoredSession(storage: StoragePort | undefined = defaultStorage()): void {
+  try {
+    storage?.removeItem(SIM_SESSION_KEY);
+  } catch {
+    // Storage can be blocked; the in-memory session still closes for this visit.
+  }
+}
+
 // The seeded showcase identity is the only account until the simulated
 // account lifecycle lands. A stored value never grants membership;
 // identity fixtures resolve permissions separately.
@@ -31,21 +80,13 @@ export function readEntrySession(
 export function enterDemoSession(
   storage: StoragePort | undefined = defaultStorage(),
 ): Session {
-  try {
-    storage?.setItem(SIM_SESSION_KEY, profiles.owner.id);
-  } catch {
-    // Storage can be blocked; the in-memory session still opens for this visit.
-  }
+  writeStoredSession(profiles.owner.id, null, storage);
   return { status: "signed-in", user: profiles.owner };
 }
 
 export function endEntrySession(
   storage: StoragePort | undefined = defaultStorage(),
 ): Session {
-  try {
-    storage?.removeItem(SIM_SESSION_KEY);
-  } catch {
-    // Storage can be blocked; the in-memory session still closes for this visit.
-  }
+  clearStoredSession(storage);
   return { status: "signed-out" };
 }

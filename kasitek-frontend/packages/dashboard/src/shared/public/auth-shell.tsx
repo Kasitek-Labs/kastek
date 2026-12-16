@@ -1,0 +1,58 @@
+import type * as React from "react";
+import { Link } from "react-router";
+
+import type { ProductId } from "@/shared/data/types";
+import { usePageTitle } from "@/shared/lib/use-page-title";
+import { PUBLIC_SITE_URL } from "./public-routes";
+import styles from "./auth-shell.module.css";
+
+const LABELS: Record<ProductId, { brand: string; label: string }> = {
+  growth: { brand: "growth", label: "Growth" },
+  agency: { brand: "agency", label: "Agency" },
+};
+
+export function AuthShell({
+  product,
+  title,
+  children,
+}: {
+  product: ProductId;
+  title: string;
+  children: React.ReactNode;
+}) {
+  const copy = LABELS[product];
+  usePageTitle(`${title} | KasiTek ${copy.label}`);
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.shell}>
+        <header className={styles.topbar}>
+          <Link
+            to={`/${product}`}
+            className={styles.brand}
+            aria-label={`KasiTek ${copy.label} home`}
+          >
+            kasitek<span>/ {copy.brand}</span>
+          </Link>
+          <Link to={`/${product}`} className={styles.home}>
+            Back to {copy.label}
+          </Link>
+        </header>
+        <main className={styles.main}>
+          <div className={styles.card}>
+            <div className={styles.cardHead}>
+              <img src="/logo.png" alt="" width={36} height={36} className={styles.logo} />
+              <span className={styles.cue}>Local demo · synthetic account</span>
+            </div>
+            {children}
+          </div>
+          <p className={styles.legal}>
+            By continuing you agree to the{" "}
+            <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a> and{" "}
+            <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy Policy</a>.
+          </p>
+        </main>
+      </div>
+    </div>
+  );
+}

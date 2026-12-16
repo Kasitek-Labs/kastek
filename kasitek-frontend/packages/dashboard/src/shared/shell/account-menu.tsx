@@ -8,7 +8,7 @@ import {
   UserRound,
   Users,
 } from "@/shared/icons";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Avatar, AvatarFallback } from "@kasitek-labs/ui/avatar";
@@ -26,8 +26,16 @@ import { useDemoStore } from "@/shared/store/demo-store";
 export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" }) {
   const { state, signOut } = useDemoStore();
   const navigate = useNavigate();
+  const location = useLocation();
   const { confirm } = useConfirmationDialog();
   const { user } = state;
+  const isAgency = location.pathname.startsWith("/agency");
+  const profileHref = isAgency
+    ? "/agency/settings?section=profile"
+    : "/growth/workspace/settings?section=profile";
+  const teamHref = isAgency ? "/agency/members" : "/growth/workspace/team";
+  const settingsHref = isAgency ? "/agency/settings" : "/growth/workspace/settings";
+  const upgradeHref = isAgency ? "/agency/upgrade" : "/growth/upgrade";
 
   return (
     <DropdownMenuContent align={align} className="w-56">
@@ -44,25 +52,25 @@ export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" 
       </div>
       <DropdownMenuSeparator />
       <DropdownMenuItem asChild>
-        <button type="button" onClick={() => navigate("/growth/workspace/settings?section=profile")}>
+        <button type="button" onClick={() => navigate(profileHref)}>
           <UserRound className="mr-2 size-4" />
           Profile
         </button>
       </DropdownMenuItem>
       <DropdownMenuItem asChild>
-        <button type="button" onClick={() => navigate("/growth/workspace/team")}>
+        <button type="button" onClick={() => navigate(teamHref)}>
           <Users className="mr-2 size-4" />
           Team
         </button>
       </DropdownMenuItem>
       <DropdownMenuItem asChild>
-        <button type="button" onClick={() => navigate("/growth/workspace/settings")}>
+        <button type="button" onClick={() => navigate(settingsHref)}>
           <Settings className="mr-2 size-4" />
           Settings
         </button>
       </DropdownMenuItem>
       <DropdownMenuItem asChild>
-        <button type="button" onClick={() => navigate("/growth/upgrade")}>
+        <button type="button" onClick={() => navigate(upgradeHref)}>
           <Sparkles className="mr-2 size-4" />
           Upgrade
         </button>

@@ -8,6 +8,7 @@ export type Plan = {
   seats: number;
   contacts: number | null;
   clients: number | null;
+  sends: number | null;
   features: readonly string[];
 };
 
@@ -29,6 +30,7 @@ const growthPlans: readonly Plan[] = Object.freeze([
     seats: 2,
     contacts: 1000,
     clients: null,
+    sends: 1000,
     features: ["1,000 contacts", "2 team members", "Campaigns and inbox"],
   }),
   freezePlan({
@@ -41,6 +43,7 @@ const growthPlans: readonly Plan[] = Object.freeze([
     seats: 5,
     contacts: 10000,
     clients: null,
+    sends: 5000,
     features: [
       "10,000 contacts",
       "5 team members",
@@ -58,6 +61,7 @@ const growthPlans: readonly Plan[] = Object.freeze([
     seats: 15,
     contacts: 50000,
     clients: null,
+    sends: 20000,
     features: [
       "50,000 contacts",
       "15 team members",
@@ -78,6 +82,7 @@ const agencyPlans: readonly Plan[] = Object.freeze([
     seats: 3,
     contacts: null,
     clients: 10,
+    sends: null,
     features: [
       "Up to 10 clients",
       "3 team seats",
@@ -95,6 +100,7 @@ const agencyPlans: readonly Plan[] = Object.freeze([
     seats: 8,
     contacts: null,
     clients: 30,
+    sends: null,
     features: [
       "Up to 30 clients",
       "8 team seats",

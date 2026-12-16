@@ -10,10 +10,28 @@ import {
   DropdownMenuTrigger,
 } from "@kasitek-labs/ui/dropdown-menu";
 
-import { agencyClients, type AgencyClient } from "../data/clients";
+import { useDemoStore } from "@/shared/store/demo-store";
+import type { AgencyClient } from "../data/clients";
 
-export function ClientMenu({ client }: { client: AgencyClient }) {
+export function ClientMenu({
+  client,
+}: {
+  client: AgencyClient & { workspaceId?: string };
+}) {
   const navigate = useNavigate();
+  const store = useDemoStore();
+  const workspaceId = client.workspaceId ?? store.activeOrg.id;
+  const reviewerGrant = store.sim.memberships.find(
+    (membership) =>
+      membership.userId === store.account?.id &&
+      membership.workspaceId === workspaceId &&
+      membership.role === "reviewer",
+  );
+  const clients = store.sim.clients.filter(
+    (item) =>
+      item.workspaceId === workspaceId &&
+      (!reviewerGrant || reviewerGrant.clientId === item.id),
+  );
 
   return (
     <DropdownMenu>
@@ -29,7 +47,7 @@ export function ClientMenu({ client }: { client: AgencyClient }) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        {agencyClients.map((item) => (
+        {clients.map((item) => (
           <DropdownMenuItem
             key={item.id}
             className="flex items-center gap-2"
@@ -47,16 +65,18 @@ export function ClientMenu({ client }: { client: AgencyClient }) {
             {item.id === client.id ? <Check className="size-3.5" /> : null}
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate("/agency/clients")}>
-          All clients
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => navigate(`/agency/clients/${client.id}/settings`)}
-        >
-          <Settings className="size-4" />
-          Client settings
-        </DropdownMenuItem>
+        {!reviewerGrant ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => navigate("/agency/clients")}>
+              All clients
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => navigate(`/agency/clients/${client.id}/settings`)}>
+              <Settings className="size-4" />
+              Client settings
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

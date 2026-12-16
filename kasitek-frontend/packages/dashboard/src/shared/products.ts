@@ -132,12 +132,21 @@ export function getSectionLabel(product: ProductConfig, pathname: string) {
     return "Settings";
   }
   if (product.id === "growth") {
-    if (pathname === "/growth/upgrade") return "Upgrade";
+    if (pathname === "/growth/upgrade") return "Plans & pricing";
+    if (pathname === "/growth/checkout") return "Review subscription";
+    if (pathname.startsWith("/growth/billing/invoices/")) return "Receipt";
     if (pathname === "/growth/billing") return "Billing";
     if (pathname === "/growth/calendar") return "Calendar";
     if (pathname === "/growth/bookings" || pathname.startsWith("/growth/bookings/")) {
       return "Bookings";
     }
+  }
+  if (product.id === "agency") {
+    if (pathname === "/agency/upgrade") return "Plans & pricing";
+    if (pathname === "/agency/checkout") return "Review subscription";
+    if (pathname.startsWith("/agency/billing/invoices/")) return "Receipt";
+    if (pathname === "/agency/settings") return "Settings";
+    if (pathname === "/agency/members") return "Team";
   }
   if (product.id === "growth") {
     if (pathname === "/growth/content/calendar") return "Calendar";

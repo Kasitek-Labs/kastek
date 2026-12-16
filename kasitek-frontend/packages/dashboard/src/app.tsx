@@ -21,6 +21,7 @@ import { AgencyEntryPage } from "@/products/agency/screens/public/agency-landing
 import { GrowthShell } from "@/products/growth/growth-shell";
 import { MyWorkPage } from "@/products/growth/screens/work/my-work-page";
 import { TasksPage } from "@/products/growth/screens/work/tasks-page";
+import { CheckoutPage, InvoiceReceiptPage } from "@/products/growth/screens/billing/checkout-page";
 import { UpgradePage } from "@/products/growth/screens/billing/upgrade-page";
 import { BookingsPage } from "@/products/growth/screens/bookings/bookings-page";
 import { GrowthCalendarPage } from "@/products/growth/screens/calendar/calendar-page";
@@ -42,7 +43,16 @@ import { ContentWorkspace } from "@/shared/marketing/content-workspace";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
 import { DemoChooserPage } from "@/shared/public/demo-chooser-page";
-import { PublicAccountStub } from "@/shared/public/public-account-stub";
+import {
+  AuthErrorPage,
+  ForgotPasswordPage,
+  ResetPasswordPage,
+  SignInPage,
+  SignUpPage,
+  VerifyPage,
+} from "@/shared/public/auth-pages";
+import { InviteAcceptPage, InviteLookupPage } from "@/shared/public/invite-pages";
+import { OnboardingPage } from "@/shared/public/onboarding-page";
 import { PublicPricingPage } from "@/shared/public/public-pricing-page";
 import { RequireSession } from "@/shared/public/require-session";
 import { agencyProduct, growthProduct } from "@/shared/products";
@@ -59,15 +69,63 @@ const GROWTH_MARKETING_CONTEXT: MarketingWorkspaceContext = {
   overviewHref: "/growth/overview",
 };
 
-const PUBLIC_PAGES = ["pricing", "login", "signup", "register"] as const;
-const PUBLIC_ALIASES = new Set(["/pricing", "/login", "/signup", "/register"]);
+const PUBLIC_PAGES = [
+  "pricing",
+  "login",
+  "signup",
+  "register",
+  "verify",
+  "forgot-password",
+  "reset-password",
+  "auth-error",
+  "invite",
+  "onboarding",
+] as const;
+const PUBLIC_ALIASES = new Set([
+  "/pricing",
+  "/login",
+  "/signup",
+  "/register",
+  "/verify",
+  "/forgot-password",
+  "/reset-password",
+  "/auth-error",
+  "/invite",
+  "/onboarding",
+]);
+
+function isAliasPathname(pathname: string) {
+  return PUBLIC_ALIASES.has(pathname) || pathname.startsWith("/invite/");
+}
 
 function isPublicPathname(pathname: string) {
   if (pathname === "/" || pathname === "/catalog") return true;
-  if (PUBLIC_ALIASES.has(pathname)) return true;
+  if (isAliasPathname(pathname)) return true;
   return ["/growth", "/agency"].some(
     (base) =>
-      pathname === base || PUBLIC_PAGES.some((page) => pathname === `${base}/${page}`),
+      pathname === base ||
+      PUBLIC_PAGES.some((page) => pathname === `${base}/${page}`) ||
+      pathname.startsWith(`${base}/invite/`),
+  );
+}
+
+function PageAlias({ product, page }: { product: DashboardProduct; page: string }) {
+  const location = useLocation();
+  if (product === "demo") return <Navigate to="/" replace />;
+  const base = product === "agency" ? "/agency" : "/growth";
+  return <Navigate to={`${base}/${page}${location.search}${location.hash}`} replace />;
+}
+
+function InviteAlias({ product }: { product: DashboardProduct }) {
+  const { id } = useParams();
+  const location = useLocation();
+  if (product === "demo") return <Navigate to="/" replace />;
+  const base = product === "agency" ? "/agency" : "/growth";
+  return (
+    <Navigate
+      to={`${base}/invite/${encodeURIComponent(id ?? "")}${location.search}${location.hash}`}
+      replace
+    />
   );
 }
 
@@ -109,7 +167,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
     pathname !== "/" &&
     pathname !== home.basePath &&
     !pathname.startsWith(home.basePath + "/") &&
-    !PUBLIC_ALIASES.has(pathname)
+    !isAliasPathname(pathname)
   ) {
     // Preserve the Lab switcher on the local previews while keeping direct entry product-specific.
     const other = product === "agency" ? growthProduct : agencyProduct;
@@ -119,7 +177,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
     return <Navigate to={home.basePath} replace />;
   }
 
-  const aliasTarget = (page: "pricing" | "login" | "signup") =>
+  const aliasTarget = (page: "pricing" | "login" | "signup" | "onboarding") =>
     product === "demo" ? "/" : `${home.basePath}/${page}`;
   const floatingLab = labMode && isPublicPathname(pathname);
 
@@ -140,6 +198,19 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
         <Route path="/login" element={<Navigate to={aliasTarget("login")} replace />} />
         <Route path="/signup" element={<Navigate to={aliasTarget("signup")} replace />} />
         <Route path="/register" element={<Navigate to={aliasTarget("signup")} replace />} />
+        <Route path="/verify" element={<PageAlias product={product} page="verify" />} />
+        <Route
+          path="/forgot-password"
+          element={<PageAlias product={product} page="forgot-password" />}
+        />
+        <Route
+          path="/reset-password"
+          element={<PageAlias product={product} page="reset-password" />}
+        />
+        <Route path="/auth-error" element={<PageAlias product={product} page="auth-error" />} />
+        <Route path="/invite" element={<PageAlias product={product} page="invite" />} />
+        <Route path="/invite/:id" element={<InviteAlias product={product} />} />
+        <Route path="/onboarding" element={<PageAlias product={product} page="onboarding" />} />
         <Route
           path="/catalog"
           element={<Navigate to={labMode ? "/growth/catalog" : "/growth/campaigns"} replace />}
@@ -148,8 +219,15 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
         <Route path="/growth">
           <Route index element={<GrowthEntryPage />} />
           <Route path="pricing" element={<PublicPricingPage product="growth" />} />
-          <Route path="login" element={<PublicAccountStub product="growth" mode="login" />} />
-          <Route path="signup" element={<PublicAccountStub product="growth" mode="signup" />} />
+          <Route path="login" element={<SignInPage product="growth" />} />
+          <Route path="signup" element={<SignUpPage product="growth" />} />
+          <Route path="verify" element={<VerifyPage product="growth" />} />
+          <Route path="forgot-password" element={<ForgotPasswordPage product="growth" />} />
+          <Route path="reset-password" element={<ResetPasswordPage product="growth" />} />
+          <Route path="auth-error" element={<AuthErrorPage product="growth" />} />
+          <Route path="invite" element={<InviteLookupPage product="growth" />} />
+          <Route path="invite/:id" element={<InviteAcceptPage product="growth" />} />
+          <Route path="onboarding" element={<OnboardingPage product="growth" />} />
           <Route path="register" element={<Navigate to="/growth/signup" replace />} />
           <Route element={<RequireSession host={product} />}>
             <Route element={<GrowthShell />}>
@@ -170,8 +248,13 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
                 path="workspace/profile"
                 element={<Navigate to="/growth/workspace/settings?section=profile" replace />}
               />
-              <Route path="upgrade" element={<UpgradePage />} />
+              <Route path="upgrade" element={<UpgradePage product="growth" />} />
               <Route path="upgrade/:planKey" element={<Navigate to="/growth/upgrade" replace />} />
+              <Route path="checkout" element={<CheckoutPage product="growth" />} />
+              <Route
+                path="billing/invoices/:invoiceId"
+                element={<InvoiceReceiptPage product="growth" />}
+              />
               <Route
                 path="billing"
                 element={<Navigate to="/growth/workspace/settings?section=billing" replace />}
@@ -281,14 +364,27 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
         <Route path="/agency">
           <Route index element={<AgencyEntryPage />} />
           <Route path="pricing" element={<PublicPricingPage product="agency" />} />
-          <Route path="login" element={<PublicAccountStub product="agency" mode="login" />} />
-          <Route path="signup" element={<PublicAccountStub product="agency" mode="signup" />} />
+          <Route path="login" element={<SignInPage product="agency" />} />
+          <Route path="signup" element={<SignUpPage product="agency" />} />
+          <Route path="verify" element={<VerifyPage product="agency" />} />
+          <Route path="forgot-password" element={<ForgotPasswordPage product="agency" />} />
+          <Route path="reset-password" element={<ResetPasswordPage product="agency" />} />
+          <Route path="auth-error" element={<AuthErrorPage product="agency" />} />
+          <Route path="invite" element={<InviteLookupPage product="agency" />} />
+          <Route path="invite/:id" element={<InviteAcceptPage product="agency" />} />
+          <Route path="onboarding" element={<OnboardingPage product="agency" />} />
           <Route path="register" element={<Navigate to="/agency/signup" replace />} />
           <Route element={<RequireSession host={product} />}>
             <Route element={<AgencyShell />}>
               <Route path="overview" element={<AgencyOverviewPage />} />
               <Route path="clients" element={<AgencyClientsPage />} />
-              <Route path="members" element={<PlaceholderPage product={agencyProduct} />} />
+              <Route path="members" element={<TeamPage product="agency" />} />
+              <Route path="upgrade" element={<UpgradePage product="agency" />} />
+              <Route path="checkout" element={<CheckoutPage product="agency" />} />
+              <Route
+                path="billing/invoices/:invoiceId"
+                element={<InvoiceReceiptPage product="agency" />}
+              />
               <Route
                 path="catalog"
                 element={
@@ -299,7 +395,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
                   )
                 }
               />
-              <Route path="settings" element={<PlaceholderPage product={agencyProduct} />} />
+              <Route path="settings" element={<SettingsPage product="agency" />} />
               <Route path="*" element={<Navigate to="/agency/overview" replace />} />
             </Route>
           </Route>
