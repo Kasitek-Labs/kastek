@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   applyMigration,
   findServiceBlock,
+  readinessIssues,
   updateCompose,
 } from "./coolify-deploy.mjs";
 import {
@@ -198,4 +199,40 @@ test("Staging-only images do not request production deployment", () => {
   assert.equal(outputs.production_any, "false");
   assert.equal(outputs.production_groups, "");
   assert.equal(outputs.production_ory_groups, "");
+});
+
+test("readiness requires finished service activity and fresh container online time", () => {
+  const startedAt = Date.parse("2026-12-16T14:01:33Z");
+  const expected = new Map([["growth", "ghcr.io/x/growth:new"]]);
+  const freshApp = {
+    name: "growth",
+    image: "ghcr.io/x/growth:new",
+    status: "running:unknown",
+    updated_at: "2026-12-16T14:02:01.000000Z",
+    last_online_at: "2026-12-16 14:02:01",
+  };
+  assert.deepEqual(
+    readinessIssues({ status: "running:unknown", applications: [freshApp] }, expected, startedAt),
+    [],
+  );
+  const starting = readinessIssues(
+    { status: "starting:unhealthy", applications: [freshApp] },
+    expected,
+    startedAt,
+  );
+  assert.match(starting.join("\n"), /service: status=starting:unhealthy/);
+  const stale = readinessIssues(
+    {
+      status: "running:unknown",
+      applications: [
+        {
+          ...freshApp,
+          last_online_at: "2026-12-16 13:40:22",
+        },
+      ],
+    },
+    expected,
+    startedAt,
+  );
+  assert.match(stale.join("\n"), /last_online_at=2026-12-16 13:40:22/);
 });
