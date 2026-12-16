@@ -310,11 +310,15 @@ function parseTimestamp(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function readinessIssues(service, expectedApps, sinceMs) {
+export function readinessIssues(service, expectedApps, sinceMs) {
+  const issues = [];
+  const serviceStatus = String(service.status || "");
+  if (!(serviceStatus.startsWith("running") && !serviceStatus.includes("unhealthy"))) {
+    issues.push(`service: status=${serviceStatus}`);
+  }
   const apps = new Map(
     (service.applications || []).map((application) => [application.name, application]),
   );
-  const issues = [];
   for (const [name, image] of expectedApps) {
     const application = apps.get(name);
     if (!application) {
@@ -323,11 +327,15 @@ function readinessIssues(service, expectedApps, sinceMs) {
     }
     const status = String(application.status || "");
     const running = status.startsWith("running") && !status.includes("unhealthy");
-    const fresh = parseTimestamp(application.updated_at) >= sinceMs - 10000;
+    // PATCH updates application rows before the container is recreated, so
+    // require both the row update and the container last-online time to be
+    // fresh relative to the deploy request.
+    const freshUpdated = parseTimestamp(application.updated_at) >= sinceMs - 10000;
+    const freshOnline = parseTimestamp(application.last_online_at) >= sinceMs - 10000;
     const imageOk = !image || application.image === image;
-    if (!(running && fresh && imageOk)) {
+    if (!(running && freshUpdated && freshOnline && imageOk)) {
       issues.push(
-        `${name}: status=${status} image=${application.image} updated_at=${application.updated_at}`,
+        `${name}: status=${status} image=${application.image} updated_at=${application.updated_at} last_online_at=${application.last_online_at}`,
       );
     }
   }

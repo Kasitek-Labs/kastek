@@ -112,22 +112,12 @@ export function selectGroups({ base, head, forceAll, explicitServices, eventName
   return expandSelection(selected, all);
 }
 
-function main() {
-  const eventName = process.env.EVENT_NAME || "";
-  const base = process.env.BASE_SHA || "";
-  const head = process.env.HEAD_SHA || "HEAD";
-  const forceAll = process.env.FORCE_ALL === "true";
-  const explicitServices = process.env.SERVICES || "";
-
-  const selected = selectGroups({
-    base,
-    head,
-    forceAll,
-    explicitServices,
-    eventName,
-  });
+export function buildSelectionOutputs(selected) {
+  const buildable = selected.filter(
+    (name) => !imageGroups[name].buildInDeployJob,
+  );
   const matrix = {
-    include: selected.map((name) => {
+    include: buildable.map((name) => {
       const group = imageGroups[name];
       return {
         name,
@@ -143,13 +133,34 @@ function main() {
   const productionSelected = selected.filter(
     (name) => !imageGroups[name].stagingOnly,
   );
-  const outputs = {
-    any: String(selected.length > 0),
-    groups: selected.join(","),
+  const productionOryGroups = productionSelected.filter(
+    (name) => imageGroups[name].ory,
+  );
+  return {
+    any: String(buildable.length > 0),
+    groups: buildable.join(","),
     production_any: String(productionSelected.length > 0),
     production_groups: productionSelected.join(","),
+    production_ory_groups: productionOryGroups.join(","),
     matrix: JSON.stringify(matrix),
   };
+}
+
+function main() {
+  const eventName = process.env.EVENT_NAME || "";
+  const base = process.env.BASE_SHA || "";
+  const head = process.env.HEAD_SHA || "HEAD";
+  const forceAll = process.env.FORCE_ALL === "true";
+  const explicitServices = process.env.SERVICES || "";
+
+  const selected = selectGroups({
+    base,
+    head,
+    forceAll,
+    explicitServices,
+    eventName,
+  });
+  const outputs = buildSelectionOutputs(selected);
   const outputFile = process.env.GITHUB_OUTPUT;
   if (outputFile) {
     appendFileSync(
@@ -159,7 +170,7 @@ function main() {
         .join(""),
     );
   }
-  console.log(JSON.stringify({ selected, matrix }, null, 2));
+  console.log(JSON.stringify({ selected, outputs }, null, 2));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

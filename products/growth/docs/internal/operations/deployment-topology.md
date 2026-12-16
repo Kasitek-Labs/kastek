@@ -33,7 +33,7 @@ do not establish hosted deployment readiness or change live service settings.
 
 ## Production Identity
 
-Human sign-in uses `https://auth.kasitek.co.za`. Configure the exact Hydra issuer and keep both admin APIs private. See `infra/identity-ory/README.md`.
+Human sign-in uses `https://auth.kasitek.co.za`. Configure the exact Hydra issuer and keep both admin APIs private. Production Ory images (`kastek-ory-kratos`, `kastek-ory-hydra`, `kastek-ory-bridge`, `kastek-ory-ui`, `kastek-ory-proxy`) are rendered from `production` environment secrets and pushed by the approved production deploy job; `kasitek-identity` then rolls them out through the Coolify verification and rollback path. See `infra/identity-ory/README.md`.
 
 ## Hosted CD migrations and verification
 

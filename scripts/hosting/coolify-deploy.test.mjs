@@ -3,9 +3,13 @@ import test from "node:test";
 import {
   applyMigration,
   findServiceBlock,
+  readinessIssues,
   updateCompose,
 } from "./coolify-deploy.mjs";
-import { expandSelection } from "./select-images.mjs";
+import {
+  buildSelectionOutputs,
+  expandSelection,
+} from "./select-images.mjs";
 import { imageGroups } from "./deployment-images.mjs";
 
 const sample = `services:
@@ -147,4 +151,88 @@ test("Growth migration image is selected together with the Growth API", () => {
   const fromApi = expandSelection(["growth-api"]);
   assert.deepEqual(fromApi, ["growth-api", "growth-migrate"]);
   assert.deepEqual(expandSelection(["analytics-api"]), ["analytics-api"]);
+});
+
+test("Ory image groups are excluded from the standard build matrix", () => {
+  const selected = [
+    "growth-api",
+    "growth-migrate",
+    "ory-kratos",
+    "ory-hydra",
+    "ory-bridge",
+    "ory-ui",
+    "ory-proxy",
+  ];
+  const outputs = buildSelectionOutputs(selected);
+  assert.equal(outputs.any, "true");
+  assert.equal(outputs.groups, "growth-api,growth-migrate");
+  const matrix = JSON.parse(outputs.matrix);
+  assert.deepEqual(
+    matrix.include.map((entry) => entry.name),
+    ["growth-api", "growth-migrate"],
+  );
+  assert.equal(outputs.production_any, "true");
+  assert.equal(
+    outputs.production_groups,
+    "growth-api,growth-migrate,ory-kratos,ory-hydra,ory-bridge,ory-ui,ory-proxy",
+  );
+  assert.equal(
+    outputs.production_ory_groups,
+    "ory-kratos,ory-hydra,ory-bridge,ory-ui,ory-proxy",
+  );
+});
+
+test("Ory-only selection skips standard build and staging deploy but allows production", () => {
+  const outputs = buildSelectionOutputs(["ory-kratos", "ory-hydra"]);
+  assert.equal(outputs.any, "false");
+  assert.equal(outputs.groups, "");
+  assert.deepEqual(JSON.parse(outputs.matrix), { include: [] });
+  assert.equal(outputs.production_any, "true");
+  assert.equal(outputs.production_groups, "ory-kratos,ory-hydra");
+  assert.equal(outputs.production_ory_groups, "ory-kratos,ory-hydra");
+});
+
+test("Staging-only images do not request production deployment", () => {
+  const outputs = buildSelectionOutputs(["staging-web"]);
+  assert.equal(outputs.any, "true");
+  assert.equal(outputs.groups, "staging-web");
+  assert.equal(outputs.production_any, "false");
+  assert.equal(outputs.production_groups, "");
+  assert.equal(outputs.production_ory_groups, "");
+});
+
+test("readiness requires finished service activity and fresh container online time", () => {
+  const startedAt = Date.parse("2026-12-16T14:01:33Z");
+  const expected = new Map([["growth", "ghcr.io/x/growth:new"]]);
+  const freshApp = {
+    name: "growth",
+    image: "ghcr.io/x/growth:new",
+    status: "running:unknown",
+    updated_at: "2026-12-16T14:02:01.000000Z",
+    last_online_at: "2026-12-16 14:02:01",
+  };
+  assert.deepEqual(
+    readinessIssues({ status: "running:unknown", applications: [freshApp] }, expected, startedAt),
+    [],
+  );
+  const starting = readinessIssues(
+    { status: "starting:unhealthy", applications: [freshApp] },
+    expected,
+    startedAt,
+  );
+  assert.match(starting.join("\n"), /service: status=starting:unhealthy/);
+  const stale = readinessIssues(
+    {
+      status: "running:unknown",
+      applications: [
+        {
+          ...freshApp,
+          last_online_at: "2026-12-16 13:40:22",
+        },
+      ],
+    },
+    expected,
+    startedAt,
+  );
+  assert.match(stale.join("\n"), /last_online_at=2026-12-16 13:40:22/);
 });
