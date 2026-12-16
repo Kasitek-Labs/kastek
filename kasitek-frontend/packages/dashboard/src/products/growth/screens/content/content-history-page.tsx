@@ -23,7 +23,7 @@ export function ContentHistoryPage() {
         title="History"
         description="Published posts and their performance."
         actions={
-          <Button variant="outline" onClick={() => toast.success("History exported — demo only.")}>
+          <Button variant="outline" onClick={() => toast.info("History export is unavailable in the demo.")}>
             <Download className="size-4" />
             Export
           </Button>

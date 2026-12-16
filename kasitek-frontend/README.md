@@ -49,8 +49,11 @@ Fresh origins open signed out:
 - `/growth/invite` and `/growth/invite/:id` (and Agency equivalents) show
   invitation context before authentication, then accept, decline or explain
   expired, revoked, already accepted and wrong-account states.
-- `/growth/onboarding` sets up personal, organization or invited workspaces;
-  `/agency/onboarding` sets up an agency and optional first client without
+- After verification, `/growth/onboarding` offers **For myself** and
+  **For an organization**. Existing personal workspace owners can reopen
+  their workspace. Invited users can follow the invitation link instead.
+  Only Demo Lab exposes the channel failure control during personal setup.
+- `/agency/onboarding` shows agency, team and first client steps without
   creating a Growth workspace.
 - `/growth/upgrade`, `/agency/upgrade`, `/growth/checkout`, `/agency/checkout`
   and `/:product/billing/invoices/:id` cover plan comparison, synthetic

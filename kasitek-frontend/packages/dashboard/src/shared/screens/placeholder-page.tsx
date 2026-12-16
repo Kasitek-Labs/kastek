@@ -1,4 +1,4 @@
-import { ArrowRight, Sparkles } from "@/shared/icons";
+import { ArrowRight } from "@/shared/icons";
 import { Link, useLocation } from "react-router";
 
 import { LabPage } from "@/shared/components/lab-page";
@@ -13,8 +13,7 @@ export function PlaceholderPage({ product }: { product: ProductConfig }) {
   return (
     <LabPage title={title}>
       <div className="lab-section lab-empty-state">
-        <Sparkles className="size-8 text-muted-foreground" />
-        <h2>This screen is next</h2>
+        <h2>Page unavailable</h2>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {pathname !== product.homeHref ? (
             <Button asChild>

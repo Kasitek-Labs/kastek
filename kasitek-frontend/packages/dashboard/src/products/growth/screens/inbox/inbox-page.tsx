@@ -2041,8 +2041,7 @@ export function InboxPage() {
             <Button
               variant="outline"
               onClick={() => {
-                toast.success("Download started — demo only.");
-                setPreview(null);
+                toast.info("Demo attachments can’t be downloaded.");
               }}
             >
               <Download className="size-4" />

@@ -103,7 +103,7 @@ export function CampaignReportDialog({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => toast.success("Report exported — demo only.")}
+            onClick={() => toast.info("Report export is unavailable in the demo.")}
           >
             <Download className="size-3.5" />
             Export report

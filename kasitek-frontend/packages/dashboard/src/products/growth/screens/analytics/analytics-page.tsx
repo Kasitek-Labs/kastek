@@ -101,7 +101,7 @@ export function AnalyticsPage() {
                 <SelectItem value="90">Last 90 days</SelectItem>
               </SelectContent>
             </Select>
-            <Button variant="outline" onClick={() => toast.success("Report exported — demo only.")}>
+            <Button variant="outline" onClick={() => toast.info("Report export is unavailable in the demo.")}>
               <Download className="size-4" />
               Export
             </Button>

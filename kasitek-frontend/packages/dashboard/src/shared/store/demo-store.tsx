@@ -480,10 +480,10 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const simRef = React.useRef(sim);
   const [storageProblem, setStorageProblem] = React.useState<string | null>(() => {
     if (loadedRef.current?.problem === "corrupt") {
-      return "Saved demo data could not be read. Reset local demo data to recover.";
+      return "Saved demo data couldn’t be read. Reset it to continue.";
     }
     if (loadedRef.current?.problem === "version") {
-      return "Saved demo data is from an older fixture. Reset local demo data to continue.";
+      return "This demo data is out of date. Reset it to continue.";
     }
     if (loadedRef.current?.problem === "storage") {
       return "Local storage is unavailable. Demo changes stay in this session.";
