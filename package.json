@@ -1,0 +1,18 @@
+{
+  "name": "product-lab-standalone",
+  "private": true,
+  "packageManager": "pnpm@10.30.1",
+  "scripts": {
+    "prepare": "pnpm --filter @kasitek-labs/contracts build && pnpm --filter @kasitek-labs/ui build",
+    "dev": "pnpm --filter @kasitek/product-lab exec vite",
+    "build": "pnpm --filter @kasitek/product-lab build",
+    "test": "pnpm --filter @kasitek/product-lab test",
+    "test:e2e": "pnpm --filter @kasitek/product-lab test:e2e",
+    "dev:product-lab": "pnpm dev",
+    "build:product-lab": "pnpm build",
+    "verify:boundaries": "node scripts/check-boundaries.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

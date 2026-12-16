@@ -1,0 +1,6 @@
+.marketing-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:12px;align-items:end}
+.marketing-fields label{display:grid;gap:6px;min-width:0;font-size:12px;font-weight:500;color:var(--ink-2)}
+.marketing-fields :is(select,input,textarea){width:100%;min-width:0;height:38px;border:1px solid var(--lab-edge-line);border-radius:9px;background:var(--background);color:var(--ink-1);font-size:14px;padding:6px 10px}
+.marketing-fields textarea{height:auto;resize:vertical}
+.marketing-sheet h3{font-weight:600;margin-bottom:10px}
+.marketing-sheet{overflow-wrap:anywhere}

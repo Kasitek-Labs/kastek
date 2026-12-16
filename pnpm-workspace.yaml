@@ -1,0 +1,6 @@
+packages:
+  - apps/product-lab
+  - packages/ui
+  - packages/contracts
+onlyBuiltDependencies:
+  - esbuild
