@@ -214,7 +214,10 @@ export function MarketingStoreProvider({children}:{children:React.ReactNode}){
  const {activeOrg}=useDemoStore();
  const {pathname}=useLocation();
  const client=pathname.match(/^\/agency\/clients\/([^/]+)/)?.[1];
- const scopeKey="kasitek-lab:marketing:"+(client?"agency:"+client:"growth:"+activeOrg.id);
+ const agency = pathname === "/agency" || pathname.startsWith("/agency/");
+ const scopeKey = "kasitek-lab:marketing:" + (agency
+   ? "agency:" + (client ?? "portfolio")
+   : "growth:" + activeOrg.id);
  return <Scope key={scopeKey} scopeKey={scopeKey}>{children}</Scope>
 }
 export function useMarketingStore(){

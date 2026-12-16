@@ -14,3 +14,11 @@ test("Growth restores a selected membership and Agency uses its own client conte
   await page.goto("/growth/workspace");
   await expect(switcher).toContainText("E2E Growth Second Workspace");
 });
+
+test("Agency overview never opens a Growth marketing store", async ({ page }) => {
+  await page.goto("/agency/overview");
+  await expect(page.locator(".lab-content")).toBeVisible();
+  const keys = await page.evaluate(() => Object.keys(localStorage));
+  expect(keys).toContain("kasitek-lab:marketing:agency:portfolio");
+  expect(keys.some(key => key.startsWith("kasitek-lab:marketing:growth:"))).toBe(false);
+});
