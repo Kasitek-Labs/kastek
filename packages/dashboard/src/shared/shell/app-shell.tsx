@@ -1,6 +1,6 @@
 import {MarketingTools} from "../marketing/marketing-tools";
 import * as React from "react";
-import { BarChart3, Grid3X3, Moon, Plus, RotateCcw } from "@/shared/icons";
+import { BarChart3, Moon, Plus, RotateCcw } from "@/shared/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
@@ -70,18 +70,10 @@ export function AppShell({
 
     const sharedCommands: LabCommand[] = [
       {
-        id: "catalog",
-        label: "Component catalog",
-        description: "Browse shared UI elements",
-        group: "Lab",
-        icon: Grid3X3,
-        run: () => navigate(product.catalogHref),
-      },
-      {
         id: "theme",
         label: "Toggle theme",
         description: "Switch between light and dark",
-        group: "Lab",
+        group: "Actions",
         icon: Moon,
         run: toggleTheme,
       },
@@ -89,7 +81,7 @@ export function AppShell({
         id: "reset",
         label: "Reset demo data",
         description: "Restore the seeded workspace",
-        group: "Lab",
+        group: "Actions",
         icon: RotateCcw,
         run: () => {
           reset();

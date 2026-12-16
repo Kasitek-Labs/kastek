@@ -33,6 +33,7 @@ import { SettingsPage } from "@/products/growth/screens/settings/settings-page";
 import { TeamPage } from "@/products/growth/screens/settings/team-page";
 import { TemplatesPage } from "@/products/growth/screens/templates/templates-page";
 import { LabPanel } from "@/shared/lab-panel";
+import { isDemoLabMode } from "@/shared/lab-mode";
 import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-view";
 import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
@@ -83,13 +84,14 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
   const { pathname } = useLocation();
   const navigation = useNavigationType();
   const home = product === "agency" ? agencyProduct : growthProduct;
+  const labMode = isDemoLabMode(product);
   if (product !== "demo" && pathname !== home.basePath && !pathname.startsWith(home.basePath + "/")) {
     // Preserve the Lab switcher on the local previews while keeping direct entry product-specific.
     const other = product === "agency" ? growthProduct : agencyProduct;
     if (navigation === "PUSH" && pathname.startsWith(other.basePath + "/")) {
       return <SwitchHost port={product === "agency" ? "3030" : "3031"} />;
     }
-    return <Navigate to={pathname === "/catalog" ? home.catalogHref : home.homeHref} replace />;
+    return <Navigate to={home.homeHref} replace />;
   }
 
   const inProductShell = ["/growth", "/agency"].some(
@@ -100,7 +102,10 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
     <WorkStoreProvider>
       <Routes>
         <Route path="/" element={<Navigate to="/growth/campaigns" replace />} />
-        <Route path="/catalog" element={<Navigate to="/growth/catalog" replace />} />
+        <Route
+          path="/catalog"
+          element={<Navigate to={labMode ? "/growth/catalog" : "/growth/campaigns"} replace />}
+        />
         <Route path="/growth" element={<GrowthShell />}>
           <Route index element={<Navigate to="/growth/campaigns" replace />} />
           <Route path="workspace" element={<OverviewPage />} />
@@ -184,7 +189,16 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           <Route path="developers/mcp" element={<DevelopersPage />} />
           <Route path="developers/resources" element={<DevelopersPage />} />
           <Route path="connections" element={<ConnectionsPage />} />
-          <Route path="catalog" element={<CatalogPage product={growthProduct} />} />
+          <Route
+            path="catalog"
+            element={
+              labMode ? (
+                <CatalogPage product={growthProduct} />
+              ) : (
+                <Navigate to="/growth/campaigns" replace />
+              )
+            }
+          />
           <Route path="*" element={<PlaceholderPage product={growthProduct} />} />
         </Route>
 
@@ -206,12 +220,21 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           <Route path="overview" element={<AgencyOverviewPage />} />
           <Route path="clients" element={<AgencyClientsPage />} />
           <Route path="members" element={<PlaceholderPage product={agencyProduct} />} />
-          <Route path="catalog" element={<CatalogPage product={agencyProduct} />} />
+          <Route
+            path="catalog"
+            element={
+              labMode ? (
+                <CatalogPage product={agencyProduct} />
+              ) : (
+                <Navigate to="/agency/overview" replace />
+              )
+            }
+          />
           <Route path="settings" element={<PlaceholderPage product={agencyProduct} />} />
         </Route>
         <Route path="*" element={<Navigate to={home.homeHref} replace />} />
       </Routes>
-      <LabPanel product={product} floating={!inProductShell} />
+      {labMode ? <LabPanel product={product} floating={!inProductShell} /> : null}
     </WorkStoreProvider>
   );
 }

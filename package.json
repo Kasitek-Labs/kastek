@@ -9,6 +9,7 @@
     "dev:growth": "pnpm --filter @kasitek/growth dev",
     "dev:agency": "pnpm --filter @kasitek/agency dev",
     "dev:demo": "pnpm --filter @kasitek/demo dev",
+    "dev:lab": "pnpm --filter @kasitek/demo dev:lab",
     "dev:all": "pnpm --filter @kasitek-labs/ui build && pnpm --parallel --filter @kasitek/growth --filter @kasitek/agency --filter @kasitek/demo exec vite",
     "build": "pnpm --filter @kasitek/product-lab build && pnpm --filter @kasitek/growth build && pnpm --filter @kasitek/agency build && pnpm --filter @kasitek/demo build",
     "build:dashboard": "pnpm --filter @kasitek/product-lab build",

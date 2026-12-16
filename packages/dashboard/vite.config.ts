@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
+  define: { __KASITEK_DEMO_LAB__: "false" },
   server: { host: "127.0.0.1", port: 3020, strictPort: true },
   preview: { host: "127.0.0.1", port: 3020, strictPort: true },
   build: { sourcemap: false },

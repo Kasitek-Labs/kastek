@@ -1,6 +1,6 @@
 # Product Lab
 
-A clickable UI prototype for Growth and Agency. Both share the same shell, navigation primitives, theme, command palette, and component catalog. The marketing suite uses tenant-isolated local data for each product.
+A clickable UI prototype for Growth and Agency. Both share the same shell, navigation primitives, theme, and command palette. The component catalog is available only in the demo host's explicit Lab mode. The marketing suite uses tenant-isolated local data for each product.
 
 ## Simulation scope and boundaries
 
@@ -103,7 +103,7 @@ Agency:
 Marketing data is stored under `kasitek-lab:marketing:<scope>` (`growth:<orgId>` or `agency:<clientId>`). Data persists across reloads and is reset per scope from the **Simulation** sheet (with confirmation).
 
 - `Ctrl/Cmd + K` — command palette
-- `Ctrl + Shift + L` — Lab controls
+- `Ctrl + Shift + L` — Lab controls and Component catalog in the demo host's explicit Lab mode only; standalone apps and the default demo do not expose them
 - **Simulation** — actor role (`owner`, `editor`, `reviewer`, `client`), open booking slots, demo clock (`+1 min` to `+1 week`), channel & per-platform failure simulation, disconnected insights toggle, outcome recorder, activity log, and scope reset
 - **Assistant** — simulated planning, audience proposal, stale-source detection, apply, and reject
 

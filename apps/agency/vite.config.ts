@@ -14,6 +14,7 @@ export default defineConfig({
       "@": fileURLToPath(new URL("../../packages/dashboard/src", import.meta.url)),
     },
   },
+  define: { __KASITEK_DEMO_LAB__: "false" },
   publicDir: fileURLToPath(new URL("../../packages/dashboard/public", import.meta.url)),
   server: { host: "127.0.0.1", port: 3031, strictPort: true },
   preview: { host: "127.0.0.1", port: 3031, strictPort: true },

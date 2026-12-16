@@ -5,7 +5,7 @@ import { Link, useLocation } from "react-router";
 import { cn } from "@kasitek-labs/ui/utils";
 
 import { getActiveNavItem, type ProductConfig } from "@/shared/products";
-import { CatalogIcon, LabIcon, SettingsNavIcon } from "@/shared/icons";
+import { SettingsNavIcon } from "@/shared/icons";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { ProductSwitcher } from "@/shared/shell/product-switcher";
 import { SidebarAccountButton } from "@/shared/shell/account-menu";
@@ -28,7 +28,6 @@ export function SidebarContent({
   const activeItem = getActiveNavItem(product, pathname);
   const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>({});
 
-  const isCatalog = pathname === product.catalogHref;
   const isSettings = pathname === product.settingsHref || pathname.startsWith(`${product.settingsHref}/`);
   const hasSettingsInNav = product.navGroups.some((group) =>
     group.items.some((item) => item.href === product.settingsHref),
@@ -102,22 +101,6 @@ export function SidebarContent({
         </nav>
 
         <div className="lab-sidebar-footer">
-          <button
-            type="button"
-            className="lab-sidebar-footer-link lab-lab-link w-full text-left"
-            onClick={() => window.dispatchEvent(new Event("kasitek:open-lab"))}
-          >
-            <LabIcon className="size-4 shrink-0" />
-            Lab
-          </button>
-          <Link
-            to={product.catalogHref}
-            onClick={onNavigate}
-            className={cn("lab-sidebar-footer-link", isCatalog && "is-active")}
-          >
-            <CatalogIcon className="size-4 shrink-0" />
-            Catalog
-          </Link>
           {!hasSettingsInNav ? (
             <Link
               to={product.settingsHref}

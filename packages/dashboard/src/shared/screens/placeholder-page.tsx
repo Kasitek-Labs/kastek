@@ -1,4 +1,4 @@
-import { ArrowRight, Grid3X3, Sparkles } from "@/shared/icons";
+import { ArrowRight, Sparkles } from "@/shared/icons";
 import { Link, useLocation } from "react-router";
 
 import { LabPage } from "@/shared/components/lab-page";
@@ -24,12 +24,6 @@ export function PlaceholderPage({ product }: { product: ProductConfig }) {
               </Link>
             </Button>
           ) : null}
-          <Button variant="outline" asChild>
-            <Link to={product.catalogHref}>
-              <Grid3X3 className="size-4" />
-              Open catalog
-            </Link>
-          </Button>
         </div>
       </div>
     </LabPage>

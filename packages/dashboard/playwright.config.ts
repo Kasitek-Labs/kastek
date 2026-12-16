@@ -13,10 +13,31 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  webServer: {
-    command: "pnpm exec vite --port 3021",
-    url: "http://127.0.0.1:3021",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: "pnpm exec vite --port 3021 --strictPort",
+      url: "http://127.0.0.1:3021",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      // Also proves the standalone app ignores the demo Lab mode flag.
+      command: "pnpm --filter @kasitek/growth exec vite --mode lab --port 3022 --strictPort",
+      url: "http://127.0.0.1:3022",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      command: "pnpm --filter @kasitek/agency exec vite --port 3023 --strictPort",
+      url: "http://127.0.0.1:3023",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      command: "pnpm --filter @kasitek/demo exec vite --mode lab --port 3024 --strictPort",
+      url: "http://127.0.0.1:3024",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+  ],
 });
