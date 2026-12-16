@@ -18,7 +18,7 @@ function discountError(body:string){
  return Array.from(body.matchAll(/(\d+(?:\.\d+)?)\s*%/g)).some(m=>Number(m[1])>15);
 }
 export function MarketingAssistant({campaignId,close}:{campaignId?:string;close:()=>void}){
- const {state:s,agentAction,mutate}=useMarketingStore();
+ const {state:s,agentAction,mutate,workspaceTimeZone}=useMarketingStore();
  const {confirm}=useConfirmationDialog();
  const navigate=useNavigate();
  const base=useLocation().pathname.split(/\/(campaigns|content|analytics|templates|connections)(\/|$)/)[0]+"/campaigns";
@@ -39,7 +39,7 @@ export function MarketingAssistant({campaignId,close}:{campaignId?:string;close:
  const item=goal==="Adapt campaign copy"?selected:undefined;
  if(booking&&(!s.capacity||discount<0||discount>15||!Number.isFinite(discount)))return toast.error("Check available slots and discount (0–15%).");
  const recipients=assessAudience(s,null,"whatsapp").filter(r=>!r.reason&&!r.contact.booked).map(r=>r.contact.id);
- const date=dayAt(s.now+7*86400000);
+ const date=dayAt(s.now+7*86400000, workspaceTimeZone);
  const p:Proposal={id:crypto.randomUUID(),requestedBy:s.actor,instruction:goal,campaignId:item?.campaignId??undefined,itemId:item?.id,
  title:item?.title??(booking?"Open appointments":"Product launch")+(topic.trim()?" · "+topic.trim():""),
  body:item?[item.body,topic.trim(),campaign?.brief.promoCode?"Code "+campaign.brief.promoCode:"",campaign?.brief.landingUrl].filter(x=>x&&!item.body.includes(x)||x===item.body).join("\n\n"):
@@ -61,10 +61,10 @@ export function MarketingAssistant({campaignId,close}:{campaignId?:string;close:
  }else{
  const slots=p.instruction==="Fill appointments";
  if(slots&&discountError(p.body))throw Error("Maximum booking discount is 15%.");
- const c=newCampaign(slots?"quick_send":"multi_phase");
+ const c=newCampaign(slots?"quick_send":"multi_phase",undefined,workspaceTimeZone);
  id=c.id;
  c.name=p.title;c.channels=slots?["whatsapp"]:["whatsapp","social"];
- const plan={...c.plan!,metric:slots?"Confirmed bookings":"Orders",objective:slots?"Bookings" as const:"Sales" as const,target:slots?d.capacity:undefined,availability:slots?d.capacity:undefined,start:p.scheduledDate,end:dayAt(Date.parse(p.scheduledDate)+6*86400000),discount:slots?Number(p.body.match(/(\d+(?:\.\d+)?)\s*%/)?.[1]??0):undefined};
+ const plan={...c.plan!,metric:slots?"Confirmed bookings":"Orders",objective:slots?"Bookings" as const:"Sales" as const,target:slots?d.capacity:undefined,availability:slots?d.capacity:undefined,start:p.scheduledDate,end:dayAt(Date.parse(p.scheduledDate)+6*86400000,workspaceTimeZone),discount:slots?Number(p.body.match(/(\d+(?:\.\d+)?)\s*%/)?.[1]??0):undefined};
  d.campaigns.unshift(applyPlan(c,plan,{...c.brief,goal:p.instruction,offerSummary:p.title}));
  if(d.actor==="owner"&&p.contactIds.length)prepareAudience(d,id,p.contactIds);
  for(const format of c.channels){

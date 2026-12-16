@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { LabPill, LabStatCard, LabStatGrid } from "@/shared/components/lab-page";
 import type { LabState } from "./lab-state";
 import type { MarketingWorkspaceContext } from "./marketing-types";
+import { useMarketingStore } from "./marketing-store";
 import {
   evaluateCommitments,
   evaluateDeliveryExceptions,
@@ -19,8 +20,9 @@ export function AgencyCommitmentsSection({
   context: MarketingWorkspaceContext;
   compact?: boolean;
 }) {
-  const rows = evaluateCommitments(state);
-  const exceptions = evaluateDeliveryExceptions(state);
+  const { workspaceTimeZone } = useMarketingStore();
+  const rows = evaluateCommitments(state, workspaceTimeZone);
+  const exceptions = evaluateDeliveryExceptions(state, workspaceTimeZone);
   const primary = rows[0];
 
   if (!rows.length) return null;

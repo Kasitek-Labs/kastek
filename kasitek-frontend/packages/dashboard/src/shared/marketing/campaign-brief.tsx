@@ -50,7 +50,13 @@ import {
   money,
   type CampaignPlan,
 } from "./campaign-planning";
-import { editPatch } from "./editorial";
+import { dayLabel, editPatch } from "./editorial";
+import {
+  availableTimeZones,
+  localInstantInZone,
+  resolveTimeZone,
+  wallTimeInZone,
+} from "../lib/timezone";
 
 export const fieldStyle =
   "h-9 min-w-0 w-full rounded-md border bg-background px-2.5 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
@@ -115,6 +121,7 @@ function Numeric({
 export function newCampaign(
   mode: CampaignMode = "quick_send",
   pb?: CampaignPlaybook,
+  timezone = "UTC",
 ): MarketingCampaign {
   return {
     id: crypto.randomUUID(),
@@ -130,7 +137,7 @@ export function newCampaign(
     phases: buildPhases(mode, pb?.id === "pb_bfcm"),
     plan: { ...blankPlan(), objective: "Promotion", metric: objectives.Promotion },
     brief: {
-      ...blankBrief(),
+      ...blankBrief(timezone),
       offerSummary: pb?.defaultOffer ?? "",
       promoCode: pb?.defaultCode ?? "",
     },
@@ -278,8 +285,18 @@ export function CampaignBriefDialog({
   onClose: () => void;
   onCreated?: (c: MarketingCampaign) => void;
 }) {
-  const { campaigns, deliverables, playbooks, offline, connections, mutate, now, actor, templates } =
-    useMarketingStore();
+  const {
+    campaigns,
+    deliverables,
+    playbooks,
+    offline,
+    connections,
+    mutate,
+    now,
+    actor,
+    templates,
+    workspaceTimeZone,
+  } = useMarketingStore();
   const template = templates.find((t) => t.id === templateId && t.status === "APPROVED");
 
   const [draft, setDraft] = React.useState<MarketingCampaign>(() =>
@@ -289,12 +306,13 @@ export function CampaignBriefDialog({
           plan: planFor(campaign),
           brief: {
             ...campaign.brief,
-            timezone: campaign.brief.timezone.includes("/")
-              ? campaign.brief.timezone
-              : "Africa/Johannesburg",
+            timezone: resolveTimeZone(
+              campaign.brief.timezone,
+              campaign.brief.timezone ? "Africa/Johannesburg" : workspaceTimeZone,
+            ),
           },
         }
-      : newCampaign(playbook?.mode ?? "quick_send", playbook),
+      : newCampaign(playbook?.mode ?? "quick_send", playbook, workspaceTimeZone),
   );
   const [origin, setOrigin] = React.useState(playbook?.id ?? "blank");
   const [showStarters, setShowStarters] = React.useState(Boolean(playbook || duplicateId));
@@ -451,7 +469,7 @@ export function CampaignBriefDialog({
   function chooseStarter(value: string) {
     if (value === "blank") {
       setOrigin("blank");
-      setDraft(newCampaign("quick_send"));
+      setDraft(newCampaign("quick_send", undefined, workspaceTimeZone));
       setShowDiscount(false);
       setShowCapacity(false);
       setReconfirmed(false);
@@ -460,7 +478,11 @@ export function CampaignBriefDialog({
     }
     const pb = playbooks.find((item) => item.id === value);
     const source = campaigns.find((item) => item.id === value);
-    const nextDraft = newCampaign(source?.mode ?? pb?.mode ?? "quick_send", pb);
+    const nextDraft = newCampaign(
+      source?.mode ?? pb?.mode ?? "quick_send",
+      pb,
+      workspaceTimeZone,
+    );
     if (source) {
       nextDraft.name = source.name + " · Copy";
       nextDraft.channels = [...source.channels];
@@ -577,6 +599,8 @@ export function CampaignBriefDialog({
             revision: plan.revision + 1,
             history: [...plan.history, { at: now, actor, revision: plan.revision, brief: c.brief }],
           };
+          const previousZone = resolveTimeZone(c.brief.timezone, "Africa/Johannesburg");
+          const nextZone = resolveTimeZone(next.brief.timezone, previousZone);
           for (const item of s.deliverables.filter((i) => impacts.some((d) => d.id === i.id))) {
             if (["published", "live"].includes(item.status)) {
               if (checked.includes(item.id))
@@ -587,7 +611,24 @@ export function CampaignBriefDialog({
                 });
               continue;
             }
-            Object.assign(item, editPatch(item));
+            const historyPatch = editPatch(item);
+            if (
+              previousZone !== nextZone &&
+              item.scheduledDate &&
+              /^\d{2}:\d{2}$/.test(item.scheduledTime)
+            ) {
+              const instant = localInstantInZone(
+                item.scheduledDate + "T" + item.scheduledTime,
+                previousZone,
+              );
+              if (Number.isFinite(instant)) {
+                const wall = wallTimeInZone(instant, nextZone);
+                item.scheduledDate = wall.slice(0, 10);
+                item.scheduledTime = wall.slice(11, 16);
+                item.scheduledDayLabel = dayLabel(item.scheduledDate);
+              }
+            }
+            Object.assign(item, historyPatch);
             if (!canChange(item) || !checked.includes(item.id)) continue;
             item.body = patchCopy(item.body, c.brief, next.brief);
             if (item.headline) item.headline = patchCopy(item.headline, c.brief, next.brief);
@@ -1382,6 +1423,23 @@ export function CampaignBriefDialog({
                     </Field>
                   </div>
                 )}
+                <Field
+                  title="Timezone"
+                  hint={brief.timezone === workspaceTimeZone ? "Workspace default" : "Custom"}
+                >
+                  <select
+                    aria-label="Campaign timezone"
+                    className={fieldStyle}
+                    value={brief.timezone}
+                    onChange={(e) => updateBrief({ timezone: e.target.value })}
+                  >
+                    {availableTimeZones(workspaceTimeZone, brief.timezone).map((zone) => (
+                      <option key={zone} value={zone}>
+                        {zone}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
               </section>
 
               {/* Branch B: Objective-Specific Details */}
@@ -1603,7 +1661,7 @@ export function CampaignBriefDialog({
                   onClick={() => setShowAdvanced((v) => !v)}
                   className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
                 >
-                  <span>More options (owner, timezone, UTM tracking, exclusions)</span>
+                  <span>More options (owner, UTM tracking, exclusions)</span>
                   <ChevronDown
                     className={"size-4 transition-transform " + (showAdvanced ? "rotate-180" : "")}
                   />
@@ -1615,24 +1673,6 @@ export function CampaignBriefDialog({
                         value={plan.owner}
                         onChange={(e) => updatePlan({ owner: e.target.value })}
                       />
-                    </Field>
-                    <Field title="Timezone">
-                      <select
-                        className={fieldStyle}
-                        value={brief.timezone}
-                        onChange={(e) => updateBrief({ timezone: e.target.value })}
-                      >
-                        {[
-                          "Africa/Johannesburg",
-                          "Africa/Nairobi",
-                          "Europe/London",
-                          "America/New_York",
-                          "Asia/Dubai",
-                          "UTC",
-                        ].map((z) => (
-                          <option key={z}>{z}</option>
-                        ))}
-                      </select>
                     </Field>
                     <Field title="Tracking campaign (UTM)">
                       <Input
@@ -1702,6 +1742,8 @@ export function CampaignBriefDialog({
                         : next.dateRange === "Undated"
                           ? "Schedule when drafting"
                           : next.dateRange}
+                      {" · "}
+                      {next.brief.timezone}
                     </dd>
                   </div>
 

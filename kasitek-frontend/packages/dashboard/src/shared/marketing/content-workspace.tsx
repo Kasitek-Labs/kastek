@@ -28,6 +28,7 @@ import { EditorialCalendar } from "./editorial-calendar";
 import { ReviewQueue, History } from "./editorial-reviews";
 import { assetUrl, canEdit, dayLabel } from "./editorial";
 import { dayAt } from "./lab-state";
+import { availableTimeZones, resolveTimeZone } from "../lib/timezone";
 import { AgencyCommitmentsSection } from "./agency-commitments";
 import { Launch } from "./delivery";
 import type {
@@ -73,7 +74,7 @@ function EditorialSeriesPanel({
   brandName: string;
   onDraftEdition: (seriesId: string, day?: string) => void;
 }) {
-  const { series, deliverables, campaigns, actor, now, createSeries, toggleSeries } =
+  const { series, deliverables, campaigns, actor, now, createSeries, toggleSeries, workspaceTimeZone } =
     useMarketingStore();
   const writable = actor === "owner" || actor === "editor";
   const [openNew, setOpenNew] = useState(false);
@@ -82,8 +83,9 @@ function EditorialSeriesPanel({
   const [format, setFormat] = useState<ChannelFormat>("social");
   const [channelLabel, setChannelLabel] = useState(CHANNEL_META.social.defaultChannel);
   const [cadenceDays, setCadenceDays] = useState(7);
-  const [nextDate, setNextDate] = useState(() => dayAt(now + 3 * 86400000));
+  const [nextDate, setNextDate] = useState(() => dayAt(now + 3 * 86400000, workspaceTimeZone));
   const [scheduledTime, setScheduledTime] = useState("09:00");
+  const [timezone, setTimezone] = useState(workspaceTimeZone);
   const [campaignId, setCampaignId] = useState("");
 
   function submitSeries() {
@@ -101,7 +103,7 @@ function EditorialSeriesPanel({
       cadenceDays: Math.max(1, cadenceDays),
       nextDate,
       scheduledTime,
-      timezone: "Africa/Johannesburg",
+      timezone: resolveTimeZone(timezone, workspaceTimeZone),
       campaignId: campaignId || null,
       active: true,
     });
@@ -264,12 +266,27 @@ function EditorialSeriesPanel({
               />
             </label>
             <label className="grid gap-1">
-              Time (SAST)
+              Time ({timezone})
               <Input
                 type="time"
                 value={scheduledTime}
                 onChange={(e) => setScheduledTime(e.target.value)}
               />
+            </label>
+            <label className="grid gap-1">
+              Timezone
+              <select
+                className="h-9 rounded-md border bg-background px-2 text-xs"
+                aria-label="Series timezone"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+              >
+                {availableTimeZones(workspaceTimeZone, timezone).map((zone) => (
+                  <option key={zone} value={zone}>
+                    {zone}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="grid gap-1">
               Optional campaign link

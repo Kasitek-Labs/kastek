@@ -2,6 +2,7 @@ import * as React from "react";
 import {useLocation} from "react-router";
 import {toast} from "sonner";
 import {useDemoStore} from "../store/demo-store";
+import {resolveTimeZone} from "../lib/timezone";
 import {campaignPlaybooks} from "./marketing-fixtures";
 import {defaultDestinations,parseLab,seedLab,syncConnectionsToState,type LabState} from "./lab-state";
 import {processDue} from "./delivery-engine";
@@ -43,7 +44,7 @@ function openScope(key:string){
  }
 }
 
-function useLab(scopeKey:string){
+function useLab(scopeKey:string,workspaceTimeZone:string){
  const [snapshot,setSnapshot]=React.useState(()=>openScope(scopeKey));
  const ref=React.useRef(snapshot);
  const [activeCampaignId,setActiveCampaignId]=React.useState(snapshot.data.campaigns[0]?.id??"");
@@ -132,7 +133,7 @@ function useLab(scopeKey:string){
  function updateDeliverable(id:string,fields:Partial<MarketingDeliverable>){
  return mutate("Updated content · "+(fields.title??state.deliverables.find(x=>x.id===id)?.title??id),d=>patch(d.deliverables,id,fields))
  }
- return {...state,state,scopeKey,problem,generation,replace,mutate,simulate,agentAction,
+ return {...state,state,scopeKey,workspaceTimeZone,problem,generation,replace,mutate,simulate,agentAction,
  playbooks:campaignPlaybooks,activeCampaignId,setActiveCampaignId,updateCampaign,
  createCampaign:(campaign:MarketingCampaign)=>mutate("Created "+campaign.name,d=>{d.campaigns.unshift(campaign)}),
  updateCampaignBrief:(id:string,fields:Partial<CampaignBrief>)=>mutate("Edited brief",d=>{const c=d.campaigns.find(c=>c.id===id);if(c)Object.assign(c.brief,fields)}),
@@ -202,23 +203,27 @@ function useLab(scopeKey:string){
  },updateDeliverable,
  addComment:(id:string,author:string,role:string,body:string)=>mutate("Added feedback",d=>{d.deliverables.find(x=>x.id===id)?.comments.push({id:crypto.randomUUID(),author,role,body,createdAt:new Date(d.now).toISOString()})}),
  };
- },[state,scopeKey,problem,generation,replace,mutate,simulate,agentAction,activeCampaignId])
+ },[state,scopeKey,workspaceTimeZone,problem,generation,replace,mutate,simulate,agentAction,activeCampaignId])
 }
 
 const Context=React.createContext<ReturnType<typeof useLab>|null>(null);
-function Scope({scopeKey,children}:{scopeKey:string;children:React.ReactNode}){
- const value=useLab(scopeKey);
+function Scope({scopeKey,workspaceTimeZone,children}:{scopeKey:string;workspaceTimeZone:string;children:React.ReactNode}){
+ const value=useLab(scopeKey,workspaceTimeZone);
  return <Context.Provider value={value}><React.Fragment key={value.generation}>{children}</React.Fragment></Context.Provider>
 }
 export function MarketingStoreProvider({children}:{children:React.ReactNode}){
- const {activeOrg}=useDemoStore();
+ const {activeOrg,sim}=useDemoStore();
  const {pathname}=useLocation();
  const client=pathname.match(/^\/agency\/clients\/([^/]+)/)?.[1];
  const agency = pathname === "/agency" || pathname.startsWith("/agency/");
  const scopeKey = "kasitek-lab:marketing:" + (agency
    ? "agency:" + (client ?? "portfolio")
    : "growth:" + activeOrg.id);
- return <Scope key={scopeKey} scopeKey={scopeKey}>{children}</Scope>
+ const clientRecord = agency && client
+   ? sim.clients.find((item) => item.id === client && item.workspaceId === activeOrg.id)
+   : undefined;
+ const workspaceTimeZone = resolveTimeZone(clientRecord?.timezone ?? activeOrg.timezone);
+ return <Scope key={scopeKey} scopeKey={scopeKey} workspaceTimeZone={workspaceTimeZone}>{children}</Scope>
 }
 export function useMarketingStore(){
  const store=React.useContext(Context);

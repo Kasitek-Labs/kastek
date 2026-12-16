@@ -1,4 +1,5 @@
 import type { LabState } from "./lab-state";
+import { localInstantInZone, resolveTimeZone, wallTimeInZone } from "../lib/timezone";
 import type {
   MarketingDeliverable as Item,
   MarketingCampaign,
@@ -120,28 +121,13 @@ export function personalise(item: Item, config: SendConfig, contact: DemoRecipie
   });
 }
 export function zoneFor(c?: MarketingCampaign) {
-  const zone = c?.brief.timezone;
-  return zone && zone.includes("/") ? zone : "Africa/Johannesburg";
+  return resolveTimeZone(c?.brief.timezone, "Africa/Johannesburg");
 }
 export function wallTime(at: number, timeZone: string) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  })
-    .format(at)
-    .replace(" ", "T");
+  return wallTimeInZone(at, resolveTimeZone(timeZone, "Africa/Johannesburg"));
 }
 export function localInstant(wall: string, timeZone: string) {
-  const utc = Date.parse(wall + "Z");
-  if (!Number.isFinite(utc)) return NaN;
-  let result = utc;
-  for (let i = 0; i < 3; i++) result += utc - Date.parse(wallTime(result, timeZone) + "Z");
-  return wallTime(result, timeZone) === wall ? result : NaN;
+  return localInstantInZone(wall, resolveTimeZone(timeZone, "Africa/Johannesburg"));
 }
 function campaignFor(s: LabState, item: Item) {
   return s.campaigns.find((c) => c.id === item.campaignId);

@@ -1,4 +1,5 @@
 import {growthContacts,type GrowthContact,growthTemplates,type GrowthTemplate} from "../../products/growth/data/growth-data";
+import {resolveTimeZone} from "../lib/timezone";
 import {seedDelivery, type DeliveryState} from "./delivery-engine";
 import {emptyLibrary, type Library} from "./editorial";
 import {initialCampaigns, initialDeliverables, initialGates, initialSchedules, initialSharedMedia} from "./marketing-fixtures";
@@ -38,7 +39,7 @@ export type LabState = {
 };
 
 export function dayAt(ms:number,zone="Africa/Johannesburg"){
- return new Intl.DateTimeFormat("sv-SE",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).format(ms)
+ return new Intl.DateTimeFormat("sv-SE",{timeZone:resolveTimeZone(zone,"Africa/Johannesburg"),year:"numeric",month:"2-digit",day:"2-digit"}).format(ms)
 }
 
 function scopeAccount(scopeKey:string){

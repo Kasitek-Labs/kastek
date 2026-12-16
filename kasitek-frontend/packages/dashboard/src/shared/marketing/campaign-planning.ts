@@ -56,14 +56,14 @@ export function blankPlan(): CampaignPlan {
   };
 }
 
-export function blankBrief(): CampaignBrief {
+export function blankBrief(timezone = "UTC"): CampaignBrief {
   return {
     goal: "",
     intendedAudience: "",
     measurement: "",
     targetRevenue: "",
     windowLabel: "",
-    timezone: "Africa/Johannesburg",
+    timezone,
     offerSummary: "",
     promoCode: "",
     exclusions: "",

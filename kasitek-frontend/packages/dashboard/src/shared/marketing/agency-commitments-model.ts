@@ -22,8 +22,8 @@ export type CommitmentProgress = {
   distinctMultiDestCount: number;
 };
 
-export function evaluateCommitments(state: LabState): CommitmentProgress[] {
-  const today = dayAt(state.now);
+export function evaluateCommitments(state: LabState, zone?: string): CommitmentProgress[] {
+  const today = dayAt(state.now, zone);
   return state.commitments.map((commitment) => {
     const promised = commitment.promised + (commitment.carryOver ?? 0);
     if (/report/i.test(commitment.unit)) {
@@ -63,8 +63,8 @@ export function evaluateCommitments(state: LabState): CommitmentProgress[] {
   });
 }
 
-export function evaluateDeliveryExceptions(state: LabState) {
-  const today = dayAt(state.now);
+export function evaluateDeliveryExceptions(state: LabState, zone?: string) {
+  const today = dayAt(state.now, zone);
   const failedAttempts = state.delivery.attempts.filter((a) =>
     ["failed", "unknown", "held"].includes(a.status),
   );

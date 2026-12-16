@@ -8,7 +8,15 @@ import { isValidEmail, normalizeEmail } from "@/shared/simulation/auth";
 import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { toast } from "sonner";
+import { availableTimeZones, resolveTimeZone } from "@/shared/lib/timezone";
 import { LabPage, LabPageLayout, LabPill } from "@/shared/components/lab-page";
 import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-view";
 import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
@@ -42,7 +50,7 @@ import { ClientMenu } from "./components/client-menu";
 import type { AgencyClient } from "./data/clients";
 
 type ClientWorkspaceValue = {
-  client: AgencyClient & { workspaceId?: string };
+  client: AgencyClient & { workspaceId?: string; timezone?: string };
   product: ProductConfig;
   marketingContext: MarketingWorkspaceContext;
 };
@@ -170,7 +178,27 @@ export function AgencyClientSettingsPage() {
   const [reviewerError, setReviewerError] = React.useState("");
   const [reviewerNotice, setReviewerNotice] = React.useState("");
   const canManageTeam = store.activePermissions.manageTeam;
+  const canManageSettings = store.activePermissions.manageSettings;
   const clientWorkspaceId = client.workspaceId ?? store.activeOrg.id;
+  const savedClientTimezone = resolveTimeZone(client.timezone ?? store.activeOrg.timezone);
+  const [clientTimezone, setClientTimezone] = React.useState(savedClientTimezone);
+  const clientTimeZones = React.useMemo(
+    () => availableTimeZones(store.activeOrg.timezone, client.timezone, clientTimezone),
+    [store.activeOrg.timezone, client.timezone, clientTimezone],
+  );
+  React.useEffect(() => {
+    setClientTimezone(resolveTimeZone(client.timezone ?? store.activeOrg.timezone));
+  }, [client.id, client.timezone, store.activeOrg.timezone]);
+  function saveClientTimezone() {
+    const result = store.updateAgencyClient(clientWorkspaceId, client.id, {
+      timezone: clientTimezone,
+    });
+    if (result.error) {
+      toast.error("Could not save client timezone.");
+      return;
+    }
+    toast.success("Client timezone saved.");
+  }
   const reviewerInvites = store.sim.invitations.filter(
     (invitation) =>
       invitation.workspaceId === clientWorkspaceId &&
@@ -256,6 +284,36 @@ export function AgencyClientSettingsPage() {
             </div>
             <LabPill tone="neutral">Client workspace isolated</LabPill>
           </div>
+          <div className="mt-4 flex flex-wrap items-end gap-3 border-t pt-4">
+            <div className="grid min-w-0 w-full gap-1.5 sm:w-64">
+              <Label htmlFor="client-timezone">Reporting timezone</Label>
+              <Select
+                value={clientTimezone}
+                onValueChange={setClientTimezone}
+                disabled={!canManageSettings}
+              >
+                <SelectTrigger id="client-timezone" className="w-full" aria-label="Client timezone">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {clientTimeZones.map((zone) => (
+                    <SelectItem key={zone} value={zone}>
+                      {zone}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {canManageSettings ? (
+              <Button
+                size="sm"
+                onClick={saveClientTimezone}
+                disabled={clientTimezone === savedClientTimezone}
+              >
+                Save timezone
+              </Button>
+            ) : null}
+          </div>
         </section>
 
         {canManageTeam ? (
@@ -326,8 +384,12 @@ export function AgencyClientSettingsPage() {
 
 export function AgencyClientOverviewPage() {
   const { client, marketingContext } = useClientWorkspace();
+  const store = useDemoStore();
   const { state, campaigns, connections } = useMarketingStore();
-  const exceptions = evaluateDeliveryExceptions(state);
+  const exceptions = evaluateDeliveryExceptions(
+    state,
+    resolveTimeZone(client.timezone ?? store.activeOrg.timezone),
+  );
   const activeCampaigns = campaigns.filter((c) => c.status === "ongoing" || c.status === "scheduled");
 
   return (

@@ -76,6 +76,8 @@ import {
   type EditorialFields,
 } from "./editorial";
 import { applyScheduleDates } from "./campaign-planning";
+import { zoneFor } from "./delivery-engine";
+import { resolveTimeZone } from "../lib/timezone";
 import "./editorial.css";
 
 type Item = MarketingDeliverable;
@@ -107,13 +109,19 @@ function textPreview(text: string) {
   );
 }
 export function Preview({ item, brandName }: { item: Item; brandName: string }) {
-  const { media, library, campaigns } = useMarketingStore();
+  const { media, library, campaigns, series, workspaceTimeZone } = useMarketingStore();
   const [slide, setSlide] = React.useState(0);
   const attachments = item.editorial?.mediaIds ?? [];
   const index = slide < attachments.length ? slide : 0;
   const current = media.find((a) => a.id === attachments[index]);
   const url = current ? assetUrl(current, library) : item.thumbnail;
   const campaign = campaigns.find((c) => c.id === item.campaignId);
+  const itemSeries = series.find((s) => s.id === item.seriesId);
+  const zone = itemSeries
+    ? resolveTimeZone(itemSeries.timezone, workspaceTimeZone)
+    : campaign
+      ? zoneFor(campaign)
+      : workspaceTimeZone;
   return (
     <div className="lab-glass-card min-w-0 space-y-3 [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 text-sm font-medium">
@@ -176,7 +184,7 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
       </div>
       <p className="text-xs text-muted-foreground">
         {dayLabel(item.scheduledDate)} {item.scheduledDate && item.scheduledTime}{" "}
-        {item.scheduledDate && (campaign?.brief.timezone || "SAST")} · v{item.version}
+        {item.scheduledDate && zone} · v{item.version}
       </p>
       {[item.templateName, item.recipientSegment, item.destinationUrl, item.utmTag]
         .filter(Boolean)
@@ -320,7 +328,7 @@ function Editor({
   onDone,
   onCancel,
 }: Props & { storageKey: string; format: ChannelFormat }) {
-  const { actor, library, media, campaigns, series, connections, mutate, templates, now } = useMarketingStore();
+  const { actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const recovered = library.autosaves?.[storageKey];
   const [item, setItem] = React.useState<Item>(() => {
@@ -391,6 +399,12 @@ function Editor({
   const [tested, setTested] = React.useState(false);
   const e = item.editorial!;
   const active = campaigns.find((c) => c.id === item.campaignId);
+  const itemSeries = series.find((s) => s.id === item.seriesId);
+  const scheduleZone = itemSeries
+    ? resolveTimeZone(itemSeries.timezone, workspaceTimeZone)
+    : active
+      ? zoneFor(active)
+      : workspaceTimeZone;
   const files = e.mediaIds ?? [];
   function patch(changes: Partial<Item>) {
     const next = { ...item, ...changes };
@@ -558,7 +572,7 @@ function Editor({
             "date",
           )}
           {field(
-            "Time · " + (active?.brief.timezone || "SAST"),
+            "Time · " + scheduleZone,
             item.scheduledTime,
             (scheduledTime) => patch({ scheduledTime }),
             "time",

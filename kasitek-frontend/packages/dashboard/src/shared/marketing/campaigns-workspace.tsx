@@ -433,7 +433,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                   >
                     <span>{i.title}</span>
                     <span className="text-xs text-muted-foreground">
-                      {i.scheduledDate} · {i.scheduledTime}
+                      {i.scheduledDate} · {i.scheduledTime} · {zone}
                     </span>
                     <LabPill tone={STATUS_META[i.status].tone}>
                       {STATUS_META[i.status].label}

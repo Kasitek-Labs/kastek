@@ -16,6 +16,7 @@ import { canEdit, editPatch, dayLabel } from "./editorial";
 import { dayAt } from "./lab-state";
 import { assessAudience, isDirect } from "./delivery-audience";
 import { localInstant, zoneFor } from "./delivery-engine";
+import { resolveTimeZone } from "../lib/timezone";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
 import type {
   ChannelFormat,
@@ -49,9 +50,10 @@ export function EditorialCalendar({
   create: (day: string) => void;
   draftSeries?: (seriesId: string, day?: string) => void;
 }) {
-  const { state, actor, mutate, now, campaigns, schedules, series } = useMarketingStore();
+  const { state, actor, mutate, now, campaigns, schedules, series, workspaceTimeZone } =
+    useMarketingStore();
   const { confirm } = useConfirmationDialog();
-  const today = dayAt(now);
+  const today = dayAt(now, workspaceTimeZone);
   const [date, setDate] = useState(today);
   const [mode, setMode] = useState("Month");
   const [selected, setSelected] = useState<string[]>([]);
@@ -79,7 +81,12 @@ export function EditorialCalendar({
   const days = Array.from({ length: mode === "Week" ? 7 : 42 }, (_, i) => iso(monday + i * step));
   const campaign = (item: Item) => campaigns.find((c) => c.id === item.campaignId);
   const seriesFor = (item: Item) => series.find((s) => s.id === item.seriesId);
-  const zone = (item: Item) => seriesFor(item)?.timezone || zoneFor(campaign(item));
+  const zone = (item: Item) => {
+    const seriesItem = seriesFor(item);
+    if (seriesItem) return resolveTimeZone(seriesItem.timezone, workspaceTimeZone);
+    const linkedCampaign = campaign(item);
+    return linkedCampaign ? zoneFor(linkedCampaign) : workspaceTimeZone;
+  };
   const coords = (item: Item) => item.scheduledDate + "T" + item.scheduledTime;
   const instant = (item: Item) => localInstant(coords(item), zone(item));
 
@@ -431,7 +438,7 @@ export function EditorialCalendar({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Local campaign & series times · Standalone items in SAST
+        Local campaign & series times · Standalone items in {workspaceTimeZone}
       </p>
 
       {editable && (
@@ -532,7 +539,7 @@ export function EditorialCalendar({
                     (s) =>
                       s.active &&
                       s.nextAt &&
-                      dayAt(s.nextAt, s.timezone || "Africa/Johannesburg") === day,
+                      dayAt(s.nextAt, resolveTimeZone(s.timezone, workspaceTimeZone)) === day,
                   )
                   .map((s) => (
                     <p className="mt-1 text-[11px] text-muted-foreground break-words" key={s.id}>

@@ -34,6 +34,7 @@ import {
   type Recovery,
   type SendConfig,
 } from "./delivery-engine";
+import { availableTimeZones, resolveTimeZone } from "../lib/timezone";
 
 type Scope = { campaignId?: string; deliverableId?: string };
 const field = "h-9 rounded-md border bg-background px-2 text-sm max-w-full min-w-0";
@@ -44,8 +45,9 @@ const money = (minor: number) => "R" + (minor / 100).toFixed(2);
 const date = (at: number, zone = "Africa/Johannesburg") => wallTime(at, zone).replace("T", " ");
 
 export function Audience({ campaignId }: Scope) {
-  const { state: s, mutate, simulate } = useMarketingStore();
+  const { state: s, mutate, simulate, workspaceTimeZone } = useMarketingStore();
   const campaign = s.campaigns.find((c) => c.id === campaignId);
+  const zone = campaign ? zoneFor(campaign) : resolveTimeZone(workspaceTimeZone);
   const directChannels = campaign
     ? campaign.channels.filter(isDirect)
     : (["whatsapp", "email"] as DirectChannel[]);
@@ -191,8 +193,10 @@ export function Audience({ campaignId }: Scope) {
           <p className={quiet}>
             {rules.review
               ? "Reviewed " +
-                date(rules.review.at) +
-                " SAST · " +
+                date(rules.review.at, zone) +
+                " " +
+                zone +
+                " · " +
                 additions +
                 " added · " +
                 removed +
@@ -319,7 +323,9 @@ export function Audience({ campaignId }: Scope) {
 }
 
 function MessageSetup({ item }: { item: Item }) {
-  const { state: s, mutate } = useMarketingStore();
+  const { state: s, mutate, workspaceTimeZone } = useMarketingStore();
+  const campaign = s.campaigns.find((c) => c.id === item.campaignId);
+  const zone = campaign ? zoneFor(campaign) : resolveTimeZone(workspaceTimeZone);
   const config = s.delivery.config[item.id] ?? defaultConfig();
   const [selected, setSelected] = React.useState("");
   if (!isDirect(item.format)) return null;
@@ -436,7 +442,7 @@ function MessageSetup({ item }: { item: Item }) {
         </Button>
         {last && (
           <p className={quiet}>
-            Last simulation · {date(last.at)} SAST · {last.destination}
+            Last simulation · {date(last.at, zone)} {zone} · {last.destination}
           </p>
         )}
       </div>
@@ -445,14 +451,18 @@ function MessageSetup({ item }: { item: Item }) {
 }
 
 function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
-  const { state: s, mutate, simulate } = useMarketingStore();
+  const { state: s, mutate, simulate, workspaceTimeZone } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const [batch, setBatch] = React.useState("");
   const [time, setTime] = React.useState(
     item.scheduledDate && item.scheduledTime ? item.scheduledDate + "T" + item.scheduledTime : "",
   );
   const [filter, setFilter] = React.useState("");
-  const zone = zoneFor(s.campaigns.find((c) => c.id === item.campaignId));
+  const campaign = s.campaigns.find((c) => c.id === item.campaignId);
+  const defaultZone = campaign
+    ? zoneFor(campaign)
+    : resolveTimeZone(workspaceTimeZone);
+  const [zone, setZone] = React.useState(defaultZone);
   const due = localInstant(time, zone);
   const attempts = s.delivery.attempts.filter((a) => a.deliverableId === item.id);
   const owner = s.actor === "owner";
@@ -695,6 +705,26 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
             <label className="grid min-w-0 gap-1 text-xs">
               Schedule · {zone}
               <Input type="datetime-local" value={time} onChange={(e) => setTime(e.target.value)} />
+            </label>
+            <label className="grid gap-1 text-xs">
+              Timezone
+              <select
+                aria-label="Schedule timezone"
+                className={field}
+                value={zone}
+                onChange={(e) => {
+                  const nextZone = e.target.value;
+                  const instant = localInstant(time, zone);
+                  setZone(nextZone);
+                  if (Number.isFinite(instant)) setTime(wallTime(instant, nextZone));
+                }}
+              >
+                {availableTimeZones(workspaceTimeZone, defaultZone, zone).map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
             </label>
             {isDirect(item.format) && (
               <label className="grid gap-1 text-xs">

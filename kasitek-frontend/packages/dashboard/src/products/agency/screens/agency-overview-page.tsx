@@ -13,6 +13,7 @@ import {
   evaluateDeliveryExceptions,
 } from "@/shared/marketing/agency-commitments";
 import { readScopeSnapshot } from "@/shared/marketing/marketing-store";
+import { resolveTimeZone } from "@/shared/lib/timezone";
 
 import { useDemoStore } from "@/shared/store/demo-store";
 import { agencyClientStatusLabel } from "../data/clients";
@@ -35,8 +36,9 @@ export function AgencyOverviewPage() {
   const summaries = agencyClients.map((client) => {
     const scopeKey = `kasitek-lab:marketing:agency:${client.id}`;
     const state = readScopeSnapshot(scopeKey);
-    const commitments = evaluateCommitments(state);
-    const exceptions = evaluateDeliveryExceptions(state);
+    const zone = resolveTimeZone(client.timezone ?? store.activeOrg.timezone);
+    const commitments = evaluateCommitments(state, zone);
+    const exceptions = evaluateDeliveryExceptions(state, zone);
     const primary = commitments[0];
     return {
       client,

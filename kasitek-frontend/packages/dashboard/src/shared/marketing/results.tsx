@@ -11,6 +11,7 @@ import { dayAt, type Outcome } from "./lab-state";
 import { CHANNEL_META } from "./marketing-fixtures";
 import { useMarketingStore } from "./marketing-store";
 import { attribution } from "./outcomes";
+import { formatZonedDateTime } from "../lib/timezone";
 
 export function Results({ campaignId }: { campaignId?: string }) {
   const {
@@ -22,7 +23,9 @@ export function Results({ campaignId }: { campaignId?: string }) {
     signOffClientReport,
     clientReports,
     actor,
+    workspaceTimeZone,
   } = useMarketingStore();
+  const zone = workspaceTimeZone;
   const { pathname } = useLocation();
   const base = pathname.split(/\/(campaigns|analytics|content)(\/|$)/)[0];
   const isAgency = pathname.startsWith("/agency/");
@@ -38,7 +41,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
   const campaign = s.campaigns.find((c) => c.id === id);
   const isOpenEnded =
     campaign && (campaign.duration ?? (campaign.mode === "ongoing" ? "open" : "fixed")) === "open";
-  const within = (ms: number) => (!since || dayAt(ms) >= since) && (!until || dayAt(ms) <= until);
+  const within = (ms: number) => (!since || dayAt(ms, zone) >= since) && (!until || dayAt(ms, zone) <= until);
   const items = s.deliverables.filter(
     (i) =>
       (!id || (id === "standalone" ? !i.campaignId : i.campaignId === id)) &&
@@ -100,9 +103,9 @@ export function Results({ campaignId }: { campaignId?: string }) {
     )
     .sort((a, b) => b.conversions - a.conversions || b.clicks - a.clicks);
 
-  const commitments = evaluateCommitments(s);
-  const exceptions = evaluateDeliveryExceptions(s);
-  const currentPeriod = dayAt(s.now).slice(0, 7);
+  const commitments = evaluateCommitments(s, zone);
+  const exceptions = evaluateDeliveryExceptions(s, zone);
+  const currentPeriod = dayAt(s.now, zone).slice(0, 7);
   const latestSignOff = clientReports.find((r) => r.period === currentPeriod);
   const canEdit = actor === "owner" || actor === "editor";
 
@@ -174,6 +177,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
             </Button>
           </div>
         </div>
+        <p className="text-[11px] text-muted-foreground">Dates and times in {zone}</p>
         <div className="marketing-fields">
           {!campaignId && (
             <label>
@@ -266,7 +270,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
             </div>
             {latestSignOff ? (
               <LabPill tone="success">
-                Signed off by {latestSignOff.signedOffBy} · {dayAt(latestSignOff.signedOffAt)}
+                Signed off by {latestSignOff.signedOffBy} · {dayAt(latestSignOff.signedOffAt, zone)}
               </LabPill>
             ) : (
               <LabPill tone="neutral">Awaiting account lead sign-off</LabPill>
@@ -384,7 +388,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
                     · {r.destination}
                   </span>
                   <span className="font-mono text-[11px] text-muted-foreground">
-                    {r.providerRef} · {new Date(r.at).toLocaleString()}
+                    {r.providerRef} · {formatZonedDateTime(r.at, zone)}
                   </span>
                 </div>
               ))}
@@ -406,7 +410,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-muted-foreground">
-              Insights refreshed: {new Date(insightsRefreshedAt).toLocaleTimeString()}
+              Insights refreshed: {formatZonedDateTime(insightsRefreshedAt, zone, { timeStyle: "medium" })}
             </span>
             {!insightsDisconnected && (
               <Button size="sm" variant="outline" onClick={() => refreshInsights()}>
@@ -541,7 +545,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
                   {o.reference} {o.note} · {o.match}
                 </p>
                 <small className="text-muted-foreground">
-                  {new Date(o.at).toLocaleString()} ·{" "}
+                  {formatZonedDateTime(o.at, zone)} ·{" "}
                   {visible.find((i) => i.id === o.deliverableId)?.title}
                 </small>
               </div>

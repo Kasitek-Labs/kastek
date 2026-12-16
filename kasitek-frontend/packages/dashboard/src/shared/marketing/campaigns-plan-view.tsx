@@ -14,6 +14,7 @@ import {
 import { CampaignBriefDialog, Field, fieldStyle } from "./campaign-brief";
 import { Recurrence } from "./campaign-recurrence";
 import { dateRange, shiftDate, planFor, createsCycle } from "./campaign-planning";
+import { zoneFor } from "./delivery-engine";
 import { useMarketingStore } from "./marketing-store";
 import { dayLabel, editPatch } from "./editorial";
 import { STATUS_META } from "./marketing-fixtures";
@@ -256,7 +257,7 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
         </dl>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
           <div className="text-xs text-muted-foreground">
-            {c.brief.timezone} · v{plan.revision} · {plan.owner}
+            {zoneFor(c)} · v{plan.revision} · {plan.owner}
           </div>
           <Button size="sm" variant="outline" onClick={() => onJumpToStage("Audience")}>
             View audience

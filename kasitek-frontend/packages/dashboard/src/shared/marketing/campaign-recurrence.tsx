@@ -13,6 +13,7 @@ import {
 import { Field, fieldStyle } from "./campaign-brief";
 import { useMarketingStore } from "./marketing-store";
 import { zoneFor, localInstant, wallTime, processDue } from "./delivery-engine";
+import { availableTimeZones, resolveTimeZone } from "../lib/timezone";
 import type {
   MarketingCampaign,
   RecurringScheduleItem,
@@ -28,14 +29,15 @@ const kinds: Record<RecurringScheduleKind, string> = {
 
 export function Recurrence({ campaign }: { campaign: MarketingCampaign }) {
   const { confirm } = useConfirmationDialog();
-  const { now, schedules, deliverables, actor, mutate, toggleScheduleActive } = useMarketingStore();
+  const { now, schedules, deliverables, actor, mutate, toggleScheduleActive, workspaceTimeZone } =
+    useMarketingStore();
   const items = deliverables.filter((d) => d.campaignId === campaign.id);
   const list = schedules.filter((s) => s.campaignId === campaign.id);
   const [draft, setDraft] = React.useState<RecurringScheduleItem>();
   const [time, setTime] = React.useState("");
   const [onlyNext, setOnlyNext] = React.useState(false);
   const [error, setError] = React.useState("");
-  const zone = draft?.timezone || zoneFor(campaign);
+  const zone = resolveTimeZone(draft?.timezone || zoneFor(campaign), workspaceTimeZone);
   function open(s?: RecurringScheduleItem, one = false) {
     const row = s ?? {
       id: crypto.randomUUID(),
@@ -251,17 +253,17 @@ export function Recurrence({ campaign }: { campaign: MarketingCampaign }) {
                     <select
                       className={fieldStyle}
                       value={zone}
-                      onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
+                      onChange={(e) => {
+                        const nextZone = e.target.value;
+                        const instant = localInstant(time, zone);
+                        setDraft({ ...draft, timezone: nextZone });
+                        if (Number.isFinite(instant)) setTime(wallTime(instant, nextZone));
+                      }}
                     >
-                      {[
-                        "Africa/Johannesburg",
-                        "Africa/Nairobi",
-                        "Asia/Dubai",
-                        "Europe/London",
-                        "America/New_York",
-                        "UTC",
-                      ].map((z) => (
-                        <option key={z}>{z}</option>
+                      {availableTimeZones(workspaceTimeZone, zone).map((z) => (
+                        <option key={z} value={z}>
+                          {z}
+                        </option>
                       ))}
                     </select>
                   </Field>
