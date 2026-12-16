@@ -1,4 +1,7 @@
 import * as React from "react";
+import { useLocation } from "react-router";
+import { selectableWorkspaces, type Session, type Workspace } from "../simulation/identity";
+import { fixtureTime, subscriptionFor } from "../simulation/subscription";
 
 import {
   seedCampaigns,
@@ -14,12 +17,11 @@ import type {
   Conversation,
   ConversationStatus,
   Message,
-  Org,
   User,
 } from "@/shared/data/types";
 
 export type DemoState = {
-  orgs: Org[];
+  orgs: Workspace[];
   activeOrgId: string;
   user: User;
   campaigns: Campaign[];
@@ -226,7 +228,9 @@ type DemoStoreValue = {
   state: DemoState;
   dispatch: React.Dispatch<DemoAction>;
   reset: () => void;
-  activeOrg: Org;
+  activeOrg: Workspace;
+  session: Session;
+  subscription: ReturnType<typeof subscriptionFor>;
   orgCampaigns: Campaign[];
   orgConversations: Conversation[];
   unreadCount: number;
@@ -235,6 +239,8 @@ type DemoStoreValue = {
 const DemoStoreContext = React.createContext<DemoStoreValue | null>(null);
 
 export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  const isAgency = pathname === "/agency" || pathname.startsWith("/agency/");
   const [selection] = React.useState(openSelection);
   const [state, dispatch] = React.useReducer(demoReducer, selection, createInitialState);
 
@@ -249,6 +255,9 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const value = React.useMemo<DemoStoreValue>(() => {
     const activeOrg =
       state.orgs.find((org) => org.id === state.activeOrgId) ?? state.orgs[0];
+    const session: Session = { status: "signed-in", user: state.user };
+    // A client route changes the client being viewed, never the agency payer.
+    const payer = isAgency ? selectableWorkspaces(session, "agency")[0] : activeOrg;
     const orgCampaigns = state.campaigns.filter(
       (campaign) => campaign.orgId === state.activeOrgId,
     );
@@ -260,6 +269,8 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       dispatch,
       reset,
       activeOrg,
+      session,
+      subscription: payer && subscriptionFor(session, payer, fixtureTime),
       orgCampaigns,
       orgConversations,
       unreadCount: orgConversations.reduce(
@@ -267,7 +278,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         0,
       ),
     };
-  }, [state, reset]);
+  }, [state, reset, isAgency]);
 
   return <DemoStoreContext.Provider value={value}>{children}</DemoStoreContext.Provider>;
 }
