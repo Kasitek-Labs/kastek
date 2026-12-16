@@ -6,6 +6,7 @@ import {
   seedMessages,
   seedUser,
 } from "@/shared/data/fixtures";
+import { resetWorkspaceRecords } from "../simulation/reset";
 import { workspaceSelection } from "../simulation/selection";
 import type {
   Campaign,
@@ -43,7 +44,7 @@ type DemoAction =
   | { type: "addMessage"; message: Message; unreadDelta?: number }
   | { type: "updateMessage"; id: string; patch: Partial<Message> }
   | { type: "deleteMessage"; id: string }
-  | { type: "reset"; state: DemoState };
+  | { type: "reset" };
 
 function openSelection() {
   let storage: Storage | undefined;
@@ -215,7 +216,7 @@ function demoReducer(state: DemoState, action: DemoAction): DemoState {
         messages: state.messages.filter((message) => message.id !== action.id),
       };
     case "reset":
-      return action.state;
+      return { ...state, ...resetWorkspaceRecords(state, state.activeOrgId) };
     default:
       return state;
   }
@@ -242,8 +243,8 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   }, [selection, state.activeOrgId]);
 
   const reset = React.useCallback(() => {
-    dispatch({ type: "reset", state: createInitialState(selection) });
-  }, [selection]);
+    dispatch({ type: "reset" });
+  }, []);
 
   const value = React.useMemo<DemoStoreValue>(() => {
     const activeOrg =

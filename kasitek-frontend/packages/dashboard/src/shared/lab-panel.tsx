@@ -14,6 +14,7 @@ import {
 import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { Button } from "@kasitek-labs/ui/button";
 import {
   Sheet,
@@ -39,7 +40,8 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
     labProducts.find(
       (product) => pathname === product.basePath || pathname.startsWith(`${product.basePath}/`),
     ) ?? growthProduct;
-  const { reset } = useDemoStore();
+  const { reset, activeOrg } = useDemoStore();
+  const { confirm } = useConfirmationDialog();
   const {
     failNextSync,
     simulateExternalMove,
@@ -238,23 +240,31 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
               </Button>
             </div>
 
-            <div className="lab-lab-row flex-wrap">
-              <div>
-                <p className="lab-lab-label">Demo data</p>
-                <p className="lab-lab-hint">Restore campaigns and conversations.</p>
+            {currentProduct.id === "growth" && (
+              <div className="lab-lab-row flex-wrap">
+                <div>
+                  <p className="lab-lab-label">Demo data</p>
+                  <p className="lab-lab-hint">Restore campaigns and conversations.</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    if (!await confirm({
+                      title: "Reset demo data?",
+                      description: `Restore the original inbox and campaign records for ${activeOrg.name}.`,
+                      confirmLabel: "Reset",
+                      variant: "destructive",
+                    })) return;
+                    reset();
+                    toast.success("Demo data reset.");
+                  }}
+                >
+                  <RotateCcw className="size-4" />
+                  Reset
+                </Button>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  reset();
-                  toast.success("Demo data reset.");
-                }}
-              >
-                <RotateCcw className="size-4" />
-                Reset
-              </Button>
-            </div>
+            )}
 
             <div className="lab-lab-row">
               <div>

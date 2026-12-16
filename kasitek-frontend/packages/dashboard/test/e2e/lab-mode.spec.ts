@@ -132,3 +132,23 @@ test("Demo Lab mode exposes intact catalog only through Lab panel for both produ
   );
   expect(overflow).toBeLessThanOrEqual(2);
 });
+
+test("the workspace reset requires confirmation in Growth Lab and stays out of Agency", async ({ page }) => {
+  await page.goto(LAB_DEMO + "/growth/inbox");
+  await expect(page.locator(".lab-content")).toBeVisible();
+  await page.keyboard.press("Control+Shift+L");
+  const reset = page.locator(".lab-lab-row").filter({ hasText: "Demo data" }).getByRole("button", { name: "Reset" });
+  await reset.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("LABS ORG");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await reset.click();
+  await dialog.getByRole("button", { name: "Reset" }).click();
+  await expect(page.getByText("Demo data reset.", { exact: true })).toBeVisible();
+  await page.goto(LAB_DEMO + "/agency/overview");
+  await expect(page.locator(".lab-content")).toBeVisible();
+  await page.keyboard.press("Control+Shift+L");
+  await expect(page.getByRole("heading", { name: "Lab controls" })).toBeVisible();
+  await expect(reset).toHaveCount(0);
+});

@@ -1,14 +1,12 @@
 import {MarketingTools} from "../marketing/marketing-tools";
 import * as React from "react";
-import { BarChart3, Moon, Plus, RotateCcw } from "@/shared/icons";
+import { BarChart3, Moon, Plus } from "@/shared/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
-import { toast } from "sonner";
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@kasitek-labs/ui/sheet";
 
 import { CampaignsIcon, InboxIcon, OverviewIcon } from "@/shared/icons";
 import { getSectionLabel, type ProductConfig } from "@/shared/products";
-import { useDemoStore } from "@/shared/store/demo-store";
 import { useTheme } from "@/shared/theme";
 import { CommandPalette, type LabCommand } from "@/shared/shell/command-palette";
 import { SidebarContent } from "@/shared/shell/sidebar";
@@ -27,7 +25,6 @@ export function AppShell({
 }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { reset } = useDemoStore();
   const { toggleTheme } = useTheme();
   const [commandOpen, setCommandOpen] = React.useState(false);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
@@ -76,17 +73,6 @@ export function AppShell({
         group: "Actions",
         icon: Moon,
         run: toggleTheme,
-      },
-      {
-        id: "reset",
-        label: "Reset demo data",
-        description: "Restore the seeded workspace",
-        group: "Actions",
-        icon: RotateCcw,
-        run: () => {
-          reset();
-          toast.success("Demo data reset.");
-        },
       },
     ];
 
@@ -147,7 +133,7 @@ export function AppShell({
           !["/growth/campaigns", "/growth/inbox", "/growth/workspace"].includes(command.id),
       ),
     ];
-  }, [navigate, product, reset, toggleTheme]);
+  }, [navigate, product, toggleTheme]);
 
   return (
     <>
