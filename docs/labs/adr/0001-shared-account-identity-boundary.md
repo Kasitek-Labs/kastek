@@ -8,7 +8,7 @@ The original source inventory below records the earlier decision context.
 
 ## Decision
 
-Labs self-hosts Keycloak and owns shared account authentication, credentials, verification, recovery, and provider operation. Growth is the first integration and retains its product users, organizations, memberships, roles, and business data.
+Labs self-hosts Ory and owns shared account authentication, credentials, verification, recovery, and provider operation. Growth is the first integration and retains its product users, organizations, memberships, roles, and business data.
 
 Offer email/password, Google social login, and passkeys. Registration is open, email/password accounts require email verification, and password reset uses email. Two-factor authentication is optional for administrators and ordinary users, with recovery codes for enrolled users.
 
@@ -24,7 +24,7 @@ Agency customer accounts remain agency-specific and isolated. Their provider iso
 
 ## Implementation scope
 
-Native local identity configuration lives in `infra/identity/`. No Docker. Production deployment is later work. The master administration realm is separate from shared KasiTek accounts. Use dedicated PostgreSQL storage and development email delivery. Production hosting, DNS, email delivery, secret storage, and rollout require separate preparation.
+Use the Ory Compose stack in `infra/identity-ory/` for local development. Keep admin endpoints private.
 
 Each product authorizes current local memberships. Existing service credentials and Core-to-Agents authentication remain separate from human login. Shared TypeScript packages may hold repeated client helpers; runtime authentication uses provider HTTPS interfaces.
 
@@ -39,7 +39,6 @@ This is a source/schema inventory only. No live account rows, credentials, or pr
 
 ## References
 
-- [Local identity setup and contract](../../../infra/identity/README.md).
+- [Local identity setup and contract](../../../infra/identity-ory/README.md).
 - [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html).
 - [OAuth security, RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html).
-- [Keycloak administration](https://www.keycloak.org/docs/latest/server_admin/index.html).

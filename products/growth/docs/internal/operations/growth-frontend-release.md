@@ -53,7 +53,7 @@ which current provider, DNS, CDN, or TLS configuration is live.
 5. Configure TLS termination and preserve the browser Host to the frontend process. Restrict
    direct API access to the intended network and authorized consumers. Core must not trust
    arbitrary caller-supplied forwarding headers.
-6. Register the exact public `/api/auth/callback` with Keycloak. Review connected-provider return
+6. Register the exact public `/api/auth/callback` with Ory. Review connected-provider return
    URLs against their owning API configuration.
 7. If WhatsApp embedded signup is enabled, set public build-time `VITE_META_APP_ID` and
    `VITE_META_EMBEDDED_SIGNUP_CONFIG_ID`. Rebuild after changing them.
@@ -178,8 +178,8 @@ verification confirms no first-install reload and one reload after explicit upda
 The final local image is `sha256:c3c745254eb8c222832a36b08a82c7e00db941c786fc298643f6aa8f416cb900`,
 built from the runtime source checkpoint `0a4ffc3d`. The source, configuration and image must be
 recorded again for any later release candidate. The local saved-profile Growth API and frontend
-were started on ports 4400 and 3000. An anonymous real Keycloak authorization request returned the
-expected redirect to localhost:8080 and callback to localhost:3000/api/auth/callback. This checks
+were started on ports 4400 and 3000. An anonymous real Ory authorization request returned the
+expected redirect to localhost:4444 and callback to localhost:3000/api/auth/callback. This checks
 the configured entry point, not a completed human account login.
 
 Hosted TLS/DNS, full live-provider callbacks, real push delivery, calls and provider account

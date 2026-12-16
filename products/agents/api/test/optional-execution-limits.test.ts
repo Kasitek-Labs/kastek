@@ -29,7 +29,7 @@ const url = process.env.AGENTS_TEST_DATABASE_URL;
     grantRootTokenLimit: number | null = null,
     pricing: { prompt: string; completion: string } = { prompt: "0", completion: "0" },
   ) {
-    const account = await store.ensureAccount({ issuer: "http://localhost:8080/realms/kasitek", subject: randomUUID(), email: "owner@example.test", displayName: "Owner" });
+    const account = await store.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "owner@example.test", displayName: "Owner" });
     const org = await store.createOrganization(account.id, "Optional limits fixture"), scope = { accountId: account.id, organizationId: org.id };
     await connectFixtureModel(pool, account.id, org.id, undefined, undefined, pricing);
     const configuration = defaultBusinessConfiguration();

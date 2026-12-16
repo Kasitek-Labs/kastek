@@ -77,7 +77,7 @@ Use Node 24 and the repository's pnpm workspace. Install dependencies from the r
 pnpm install
 ```
 
-Configure [local identity](../../infra/identity/README.md). Its Keycloak 26.6.0
+Configure [local identity](../../infra/identity-ory/README.md). Its Ory
 registration includes the separate `agents` client. Copy `api/.env.example` to
 `api/.env`, set independent local secrets, and use the matching Agents client secret.
 Keep that file private. Use `http://localhost:3100` consistently for the browser.

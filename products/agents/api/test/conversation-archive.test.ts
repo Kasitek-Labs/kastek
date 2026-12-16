@@ -19,7 +19,7 @@ const databaseUrl = process.env.AGENTS_TEST_DATABASE_URL;
     endpoint = await app.listen({ port: 0, host: "127.0.0.1" });
   },30_000);
   afterAll(async () => { await app?.close(); await pool?.end(); if (admin) { await dropClosedTestDatabase(admin, database); await admin.end(); } });
-  async function actor() { const user = await store.ensureAccount({ issuer: "http://localhost:8080/realms/kasitek", subject: randomUUID(), email: "archive@example.test", displayName: "Archivist" }); const session = await store.createSession({ accountId: user.id, providerSessionId: randomUUID(), expiresAt: new Date(Date.now() + 3600000) }); return { user, cookie: `agents_session=${session.token}` }; }
+  async function actor() { const user = await store.ensureAccount({ issuer: "http://localhost:4444", subject: randomUUID(), email: "archive@example.test", displayName: "Archivist" }); const session = await store.createSession({ accountId: user.id, providerSessionId: randomUUID(), expiresAt: new Date(Date.now() + 3600000) }); return { user, cookie: `agents_session=${session.token}` }; }
   async function call(method: string, path: string, cookie: string, body?: unknown) { const response = await fetch(endpoint + path, { method, headers: { cookie, "content-type": "application/json", origin }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: response.status, body: await response.json() as any }; }
   async function fixture() {
     const f = await actor(), org = await store.createOrganization(f.user.id, "Archive fixtures");

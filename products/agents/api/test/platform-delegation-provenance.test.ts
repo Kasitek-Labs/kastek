@@ -27,7 +27,7 @@ const url=process.env.AGENTS_TEST_DATABASE_URL;
  afterAll(async()=>{await app?.close();vi.restoreAllMocks();await pool?.end();if(admin){await dropClosedTestDatabase(admin,database);await admin.end();}});
  async function fixture(kind:"source"|"memory",metadataOnly=false){
   const contextEvidence=metadataOnly?new EvidenceStore(pool):evidence;
-  const account=await store.ensureAccount({issuer:"http://localhost:8080/realms/kasitek",subject:randomUUID(),email:"owner@example.test",displayName:"Owner"}),org=await store.createOrganization(account.id,"Brief origin"),scope={accountId:account.id,organizationId:org.id};
+  const account=await store.ensureAccount({issuer:"http://localhost:4444",subject:randomUUID(),email:"owner@example.test",displayName:"Owner"}),org=await store.createOrganization(account.id,"Brief origin"),scope={accountId:account.id,organizationId:org.id};
   await connectFixtureModel(pool,account.id,org.id);
   const source=kind==="source"?await publishFixtureSource(pool,{...scope,title:"Private guide",content:"Parent-only secret fact.",visibility:"private"},objects):undefined;
   const child=await store.createAgent({...scope,name:"Narrow specialist",configuration:defaultBusinessConfiguration()}),childVersion=await store.createVersion({...scope,agentId:child.id,expectedRevision:1});

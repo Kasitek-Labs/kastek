@@ -18,7 +18,7 @@ test('refresh-token authenticated encryption detects tampering and wrong keys',(
 });
 test('unsafe identity deployment configuration fails closed',()=>{
  assert.equal(operationsIdentityConfig({}),null);
- const base={OPS_OIDC_ISSUER:'http://localhost:8080/realms/kasitek',OPS_OIDC_CLIENT_SECRET:'test',OPS_SESSION_ENCRYPTION_KEY:key.toString('hex')};
+ const base={OPS_OIDC_ISSUER:'http://localhost:4444',OPS_OIDC_CLIENT_SECRET:'test',OPS_SESSION_ENCRYPTION_KEY:key.toString('hex')};
  assert.throws(()=>operationsIdentityConfig({...base,ENVIRONMENT:'production'}));
  assert.throws(()=>operationsIdentityConfig({...base,OPS_PUBLIC_URL:'http://evil.example'}));
  assert.throws(()=>operationsIdentityConfig({...base,OPS_OIDC_REDIRECT_URI:'http://localhost:9000/callback'}));

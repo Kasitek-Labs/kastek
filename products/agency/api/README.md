@@ -46,11 +46,11 @@ Useful auth and portal settings:
 - `TENANT_PARTNER_SESSION_ABSOLUTE_DAYS` (default 30)
 - `TENANT_PARTNER_MAX_BUSINESSES` (default 10)
 - `TENANT_PARTNER_OIDC_ISSUER_URL`, `TENANT_PARTNER_OIDC_CLIENT_ID`, `TENANT_PARTNER_OIDC_CLIENT_SECRET`
-- `TENANT_PARTNER_OIDC_ADMIN_CLIENT_ID` and `TENANT_PARTNER_OIDC_ADMIN_CLIENT_SECRET` for all-device provider logout
+- `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL` for all-device provider logout
 - `TENANT_PARTNER_OIDC_REDIRECT_URI` and `TENANT_PARTNER_APP_BASE_URL`
 - `TENANT_INVITE_TTL_HOURS`
 
-Agency partner sign-in uses the Labs Keycloak client `agency-partner`. Set its client secret in the ignored Labs identity `.env` and in this service's ignored `.env`, then run the Labs identity configuration script. The partner's Keycloak identity is separate from agency-specific staff and client accounts. Workspace membership is checked for every owner operation.
+The optional partner OIDC flow needs a separately registered Hydra client and matching callback. For all-device logout, configure private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL`. Tenant staff and client accounts remain separate.
 
 Analytics publication is a separate worker process. To enable it, set these values in the Tenant
 service environment; the token must match the `tenant-platform` credential configured in the
@@ -74,22 +74,22 @@ each Analytics acknowledgement without affecting the API process.
 
 ## Partner signup and self-service provisioning
 
-Agency partners register through Labs Keycloak and create their own businesses
+Agency partners register through Labs Ory and create their own businesses
 from the Agency portal. The partner becomes the primary owner. Workspace
 creation does not require Labs Admin, an admin secret, or a manual database
 insert. Internal admin provisioning remains available for platform support.
 
-Start native Keycloak and Mailpit from the Labs checkout, configure the
+Start Ory and Mailpit from the Labs checkout, configure the
 `agency-partner` client, then start the Tenant API and portal using the
 [repository setup](../README.md). In local development, visit
 `http://localhost:3010/register`, complete email verification from
 `http://localhost:8025`, sign in, and create a business. Keep the browser,
-Keycloak and WebAuthn relying-party hostname on `localhost`.
+Ory and WebAuthn relying-party hostname on `localhost`.
 
 The local Mailpit inbox captures verification messages; it does not deliver to
 the address's external inbox. Real inbox delivery needs a configured production
 email service. Google login also needs the authorized Google callback URI to
-match the Labs Keycloak broker. Partners can manage branding, invite staff,
+match the Labs Ory broker. Partners can manage branding, invite staff,
 create clients, and preview `/portal/<slug>` from their Agency workspace.
 
 Business creation saves an automatically generated portal slug, the selected

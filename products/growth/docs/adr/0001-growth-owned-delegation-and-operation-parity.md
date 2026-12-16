@@ -5,11 +5,11 @@ date: 2026-11-01
 
 # Growth owns delegated access and business operations
 
-Growth uses its existing Keycloak sign-in and a Growth-owned OAuth authorization layer for
+Growth uses its existing Ory sign-in and a Growth-owned OAuth authorization layer for
 workspace-specific agent connections, consent, resource-bound credentials and independent
 revocation. Identity tokens alone do not represent those delegated business grants; placing
-them entirely in Keycloak would couple Growth workspace consent and client lifecycle to realm
-configuration, while restoring the removed Agents gateway would put business authority in a
+them entirely in Ory would couple Growth workspace consent and client lifecycle to identity
+provider configuration, while restoring the removed Agents gateway would put business authority in a
 different product. The additional OAuth persistence and token lifecycle are therefore owned
 and operated by Growth, without a second password or account system.
 

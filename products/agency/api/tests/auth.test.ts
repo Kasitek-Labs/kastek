@@ -104,7 +104,7 @@ test(
         "INSERT INTO tenant_user_roles(tenant_user_id,role) VALUES ('staff-a','admin'),('staff-a','staff'),('setup-a','admin'),('owner-a','owner')",
       );
       await pool.query(
-        "INSERT INTO agency_partners(id,issuer,subject,email,email_verified) VALUES ('partner-a','http://issuer.example/realms/kasitek','subject-a','partner@example.test',TRUE)",
+        "INSERT INTO agency_partners(id,issuer,subject,email,email_verified) VALUES ('partner-a','http://issuer.example','subject-a','partner@example.test',TRUE)",
       );
       await pool.query(
         "INSERT INTO agency_partner_memberships(partner_id,workspace_id,tenant_user_id) VALUES ('partner-a','a','owner-a')",
@@ -116,7 +116,7 @@ test(
       );
       const emptyPartnerToken = newToken();
       await pool.query(
-        "INSERT INTO agency_partners(id,issuer,subject,email,email_verified) VALUES ('partner-empty','http://issuer.example/realms/kasitek','subject-empty','empty@example.test',TRUE)",
+        "INSERT INTO agency_partners(id,issuer,subject,email,email_verified) VALUES ('partner-empty','http://issuer.example','subject-empty','empty@example.test',TRUE)",
       );
       await pool.query(
         "INSERT INTO agency_partner_sessions(id,partner_id,token_hash,expires_at,last_used_at) VALUES ('partner-session-empty','partner-empty',$1,NOW()+INTERVAL '30 days',NOW())",
@@ -125,7 +125,7 @@ test(
       const idlePartnerToken = newToken();
       const expiredPartnerToken = newToken();
       await pool.query(
-        "INSERT INTO agency_partners(id,issuer,subject,email,email_verified) VALUES ('partner-idle','http://issuer.example/realms/kasitek','subject-idle','idle@example.test',TRUE),('partner-expired','http://issuer.example/realms/kasitek','subject-expired','expired@example.test',TRUE)",
+        "INSERT INTO agency_partners(id,issuer,subject,email,email_verified) VALUES ('partner-idle','http://issuer.example','subject-idle','idle@example.test',TRUE),('partner-expired','http://issuer.example','subject-expired','expired@example.test',TRUE)",
       );
       await pool.query(
         `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,expires_at,last_used_at)
@@ -941,9 +941,7 @@ test(
       Object.assign(oidcJwk, { kid: 'agency-test-key', alg: 'RS256', use: 'sig' });
       let signedIdToken = '';
       let observedTokenForm = '';
-      let adminLogoutPath = '';
-      let adminTokenAuthorization = '';
-      let adminLogoutAuthorization = '';
+      const revoked: string[] = [];
       const oidcServer = createServer(async (request, response) => {
         const url = new URL(request.url ?? '/', `http://${request.headers.host}`);
         response.setHeader('content-type', 'application/json');
@@ -961,16 +959,9 @@ test(
           let body = '';
           for await (const part of request) body += part;
           observedTokenForm = body;
-          const form = new URLSearchParams(body);
-          if (form.get('grant_type') === 'client_credentials') {
-            adminTokenAuthorization = String(request.headers.authorization ?? '');
-            response.end(JSON.stringify({ access_token: 'fixture-admin-access-token' }));
-          } else {
-            response.end(JSON.stringify({ id_token: signedIdToken }));
-          }
-        } else if (url.pathname.startsWith('/admin/realms/kasitek/users/')) {
-          adminLogoutPath = url.pathname;
-          adminLogoutAuthorization = String(request.headers.authorization ?? '');
+          response.end(JSON.stringify({ id_token: signedIdToken }));
+        } else if (request.method === 'DELETE' && url.pathname.startsWith('/admin/')) {
+          revoked.push(url.pathname + url.search);
           response.statusCode = 204;
           response.end();
         } else {
@@ -986,8 +977,8 @@ test(
       context.config.partner_oidc_issuer_url = oidcIssuer;
       context.config.partner_oidc_client_id = 'agency-partner-test';
       context.config.partner_oidc_client_secret = 'test-only-client-secret';
-      context.config.partner_oidc_admin_client_id = 'agency-partner-session-admin-test';
-      context.config.partner_oidc_admin_client_secret = 'test-only-session-admin-secret';
+      context.config.kratos_admin_url = oidcIssuer;
+      context.config.hydra_admin_url = oidcIssuer;
       context.config.partner_oidc_redirect_uri = 'http://localhost:3010/api/tenant/api/partner/auth/callback';
       context.config.partner_app_base_url = 'http://localhost:3010';
       context.config.session_cookie_secure = true;
@@ -1000,7 +991,6 @@ test(
         assert.equal(start.statusCode, 302, start.body);
         const authorizeUrl = new URL(start.headers.location!);
         assert.equal(authorizeUrl.searchParams.get('prompt'), 'create');
-        assert.equal(authorizeUrl.searchParams.has('kc_action'), false);
         assert.equal(authorizeUrl.searchParams.get('client_id'), 'agency-partner-test');
         assert.equal(authorizeUrl.searchParams.get('code_challenge_method'), 'S256');
         const flowState = authorizeUrl.searchParams.get('state')!;
@@ -1137,9 +1127,11 @@ test(
         });
         assert.equal(logoutAll.statusCode, 200, logoutAll.body);
         assert.equal(logoutAll.json().logoutUrl, 'http://localhost:3010/login?audience=partner');
-        assert.equal(adminTokenAuthorization, `Basic ${Buffer.from('agency-partner-session-admin-test:test-only-session-admin-secret').toString('base64')}`);
-        assert.equal(adminLogoutPath, '/admin/realms/kasitek/users/provider-subject-test/logout');
-        assert.equal(adminLogoutAuthorization, 'Bearer fixture-admin-access-token');
+        assert.deepEqual(revoked, [
+          '/admin/identities/provider-subject-test/sessions',
+          '/admin/oauth2/auth/sessions/login?subject=provider-subject-test',
+          '/admin/oauth2/auth/sessions/consent?subject=provider-subject-test',
+        ]);
         assert.ok((await pool.query(
           "SELECT revoked_at FROM agency_partner_sessions WHERE id='partner-session-logout-all'",
         )).rows[0].revoked_at);

@@ -89,7 +89,7 @@ operations. Authorized personal fields have the same visibility on each transpor
 credential-shaped fields are recursively removed.
 
 `api/src/oauth/` implements Growth-owned public-client OAuth authorization-code flow with PKCE
-S256, consent against the existing verified Keycloak session, dynamic registration and validated
+S256, consent against the existing verified Ory session, dynamic registration and validated
 HTTPS client metadata. Opaque token digests are stored in additive `GrowthOAuth*` tables.
 Connections bind user, organization, client, granted scope and exact `${publicApiUrl}/mcp` audience.
 The resolver rejects other resources; REST accepts this explicitly supported Growth resource too.
@@ -107,7 +107,7 @@ require reconciliation. A continuation carries no new authorization and only rea
 bounded observation. Staged media controls do not publish content.
 
 **Developers → MCP** displays the configured endpoint and current user's workspace connections,
-with individual revocation. Browser logout preserves independent connections. Verified Keycloak
+with individual revocation. Browser logout preserves independent connections. Verified Ory
 backchannel `sid` deletes that browser session only; subject-wide revocation and successful
 account-wide logout revoke delegated grants as well. Invalid identity signals cannot revoke a
 connection. Old installation JWTs remain rejected.

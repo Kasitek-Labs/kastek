@@ -65,7 +65,7 @@ services:
         condition: service_completed_successfully
     environment:
       DSN: postgres://ory:ory@postgres:5432/hydra?sslmode=disable
-      URLS_SELF_ISSUER: http://localhost:4444/
+      URLS_SELF_ISSUER: http://localhost:4444
       URLS_LOGIN: https://localhost:4455/login
       URLS_CONSENT: https://localhost:4455/consent
       URLS_LOGOUT: https://localhost:4455/logout
@@ -86,7 +86,7 @@ services:
       HYDRA_ADMIN_URL: http://hydra:4445
       KRATOS_PUBLIC_URL: https://kratos:4433
       NODE_TLS_REJECT_UNAUTHORIZED: "0"
-      LOGIN_UI_URL: https://localhost:3000/login
+      LOGIN_UI_URL: https://localhost:4456/login
       PUBLIC_HOST: localhost:4455
       PORT: "4455"
       HOST: 0.0.0.0
@@ -115,7 +115,7 @@ services:
       - ./ui:/app:ro
       - ./dev/certs:/etc/config/certs:ro
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:4456:3000"
     command: node server.mjs
 
 volumes:

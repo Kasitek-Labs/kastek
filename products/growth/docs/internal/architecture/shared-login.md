@@ -1,7 +1,6 @@
 # Growth shared login
 
-This page describes the current Growth login contract. Keycloak 26.6.4 is also selected for the
-initial standalone Agents product, with a separate application client and fresh Agents membership
+Growth and Agents use Ory, with a separate application client and fresh Agents membership
 records. Shared identity does not synchronize product permissions or workspace membership.
 
 Growth keeps its own authorization. Its shared-execution integration is not implemented yet.
@@ -10,9 +9,9 @@ architecture is recorded in `products/agents/docs/architecture/agent-platform-ar
 the repository. This browser login contract does not define external MCP OAuth access or machine
 delegation.
 
-Labs operates Keycloak. Growth never accepts human passwords, Google authorization codes,
+Labs operates Ory. Growth never accepts human passwords, Google authorization codes,
 OTP codes, or email-verification tokens. Passwords, Google, passkeys, optional MFA and
-recovery are configured in the Labs realm. A local account is keyed by the verified issuer
+recovery are configured in Kratos. A local account is keyed by the verified issuer
 and subject in `ExternalIdentity`; matching email addresses do not link accounts.
 
 ## HTTP contract
@@ -34,7 +33,7 @@ under its browser origin. Identity tokens never enter browser storage.
   renew product inactivity. Background non-GET requests must set `x-kasitek-background: 1`.
 - `POST /api/auth/logout`: returns `{redirectUrl}`; the browser navigates there to end
   central login in this browser. Core clears its local session and cookie first.
-- `POST /api/auth/logout-all`: invokes the dedicated provider service account to revoke
+- `POST /api/auth/logout-all`: invokes the private Kratos and Hydra APIs to revoke
   all provider sessions for this user, removes all Growth sessions and returns the logout redirect.
 - `POST /api/auth/backchannel-logout`: accepts provider form `logout_token`. RS256 signature,
   issuer, audience, event, sid/sub, issued-at age and one-time jti are checked. Replay is rejected.
@@ -66,14 +65,13 @@ and then completes onboarding, or accepts an invitation while authenticated. Exi
 membership and role checks remain database-backed. The active organization cookie is only
 a preference. It never supplies authorization. Legacy credential invitation activation and
 local profile password/email-change endpoints are not registered. Product name, image and
-phone editing remain product-local; login email changes happen in Keycloak and synchronize
+phone editing remain product-local; login email changes happen in Ory and synchronize
 at the next successful login.
 
 ## Configuration and schema
 
 Required: `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`.
-All-device logout additionally needs `OIDC_ADMIN_CLIENT_ID` and `OIDC_ADMIN_CLIENT_SECRET`
-for the Labs `growth-session-admin` service account. These values are server-only.
+All-device logout requires private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL` values. Set `ORY_UI_URL` when the UI runs on a separate origin.
 `FRONTEND_URL` must identify the frontend origin. The provider requires exact callback and
 post-logout URLs and a reachable direct Core backchannel logout URL.
 
@@ -108,10 +106,3 @@ Production monitoring and release date: pending production work. The Growth fron
 was promoted on 13 November 2026 from `398daac43` as deployment `dpl_BKKSFXsn3KVzMBuvMF3HkepqQfBr`;
 see [Release the Growth frontend](../operations/growth-frontend-release.md#production-promotion--login-redesign-13-november-2026).
 Full shared-login production acceptance remains pending.
-
-## References
-
-- [openidconnect authorization code and PKCE verification](https://docs.rs/openidconnect/latest/openidconnect/)
-- [OIDC Back-Channel Logout](https://openid.net/specs/openid-connect-backchannel-1_0.html)
-- [Keycloak refresh-token introspection implementation](https://github.com/keycloak/keycloak/blob/26.6.4/services/src/main/java/org/keycloak/protocol/oidc/RefreshTokenIntrospectionProvider.java)
-- [Mailpit Send API](https://mailpit.axllent.org/docs/api-v1/)

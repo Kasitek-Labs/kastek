@@ -21,7 +21,7 @@ publisher credential reaches Growth's in-app notification bridge. Human admin si
 identity-client credentials, and browser sessions remain outside the worker. There is no automatic
 business recovery and no cross-product database transaction.
 
-The admin uses a dedicated Keycloak client and Operations-owned opaque sessions. An explicit
+The admin uses a dedicated Ory client and Operations-owned opaque sessions. An explicit
 issuer and subject mapping grants a stable admin ID and role. Shared login, matching email, and
 product membership grant no administrative entitlement. Existing product admin records remain
 product-owned. Request-bound human assertions carry the verified platform actor into supported

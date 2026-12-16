@@ -41,7 +41,7 @@ external alerts, business recovery automation, or owner-run evals.
 4. Set `OPS_BACKEND_URL=http://127.0.0.1:14400` on the admin. Keep its existing product endpoints
    and server-only human assertion configuration.
 5. Configure the dedicated `labs-admin` identity client using the
-   [Labs admin identity contract](../../infra/identity/README.md#labs-admin-contract).
+   [Labs admin identity contract](../../infra/identity-ory/README.md#oauth2-clients).
 6. Apply reviewed product migrations through each owning runner before new source APIs start.
    Growth owns notification receipts and its heartbeat table. Agency, Agents, and Analytics own
    their heartbeat migrations. Keep the recorded migration checksums.
