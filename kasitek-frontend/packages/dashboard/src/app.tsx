@@ -227,7 +227,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           <Route path="auth-error" element={<AuthErrorPage product="growth" />} />
           <Route path="invite" element={<InviteLookupPage product="growth" />} />
           <Route path="invite/:id" element={<InviteAcceptPage product="growth" />} />
-          <Route path="onboarding" element={<OnboardingPage product="growth" />} />
+          <Route path="onboarding" element={<OnboardingPage labMode={labMode} product="growth" />} />
           <Route path="register" element={<Navigate to="/growth/signup" replace />} />
           <Route element={<RequireSession host={product} />}>
             <Route element={<GrowthShell />}>
@@ -372,7 +372,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           <Route path="auth-error" element={<AuthErrorPage product="agency" />} />
           <Route path="invite" element={<InviteLookupPage product="agency" />} />
           <Route path="invite/:id" element={<InviteAcceptPage product="agency" />} />
-          <Route path="onboarding" element={<OnboardingPage product="agency" />} />
+          <Route path="onboarding" element={<OnboardingPage labMode={labMode} product="agency" />} />
           <Route path="register" element={<Navigate to="/agency/signup" replace />} />
           <Route element={<RequireSession host={product} />}>
             <Route element={<AgencyShell />}>

@@ -434,8 +434,8 @@ test("A07: new agency account onboards with first client, adds a second, isolate
   await expect(
     page.getByRole("heading", { level: 1, name: "How will you use Growth?" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue with personal" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open personal workspace" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "For myself" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open personal workspace" })).toHaveCount(0);
 
   // Add a second client from the Clients page.
   await page.goto(NORMAL_DEMO + "/agency/clients");
@@ -863,4 +863,25 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
 
   expect(requests.external).toEqual([]);
   expect(requests.api).toEqual([]);
+});
+
+test("Growth onboarding presents two direct choices without internal step labels", async ({ page }) => {
+  await signInSeeded(page);
+  await page.goto(GROWTH + "/growth/onboarding?new=1");
+  const personal = page.getByRole("button", { name: "For myself", exact: true });
+  const organization = page.getByRole("button", { name: "For an organization" });
+  for (const width of [1440, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(personal).toBeVisible();
+    await expect(organization).toBeVisible();
+    await expect(page.getByText(/^(choice|welcome,.*)$/i)).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await organization.click();
+  await expect(page.getByLabel("Organization name")).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await personal.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Display name")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Simulate failure" })).toHaveCount(0);
 });

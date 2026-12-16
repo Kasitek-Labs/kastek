@@ -68,24 +68,17 @@
 .progress {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 18px;
+  gap: 8px 18px;
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
   color: #617168;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 14px;
 }
 
-.progress span[aria-current="step"] {
+.progress [aria-current="step"] {
   color: #182b25;
   font-weight: 600;
-}
-
-.progress span + span::before {
-  content: "/";
-  margin-right: 8px;
-  color: #a7b0aa;
 }
 
 .card {
@@ -94,15 +87,6 @@
   background: #fffdf8;
   padding: 30px;
   box-shadow: 0 18px 54px #182b250f;
-}
-
-.kicker {
-  margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: #617168;
 }
 
 .heading {
@@ -138,6 +122,7 @@
 }
 
 .choice {
+  cursor: pointer;
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -152,15 +137,19 @@
   text-align: left;
 }
 
-button.choice:hover {
-  border-color: #699236;
-}
-
-.choice[aria-pressed="true"],
-.choice[data-selected="true"] {
+.choice:hover,
+.choice:focus-visible {
   border-color: #699236;
   background: #eef2e2;
-  box-shadow: 0 0 0 1px #699236;
+}
+
+.choice svg:first-child {
+  margin-bottom: 10px;
+}
+
+.choice svg:last-child {
+  margin-top: auto;
+  align-self: flex-end;
 }
 
 .choice strong {
@@ -169,24 +158,11 @@ button.choice:hover {
 }
 
 .choice span {
-  color: #617168;
-  font-size: 12px;
+  color: #526259;
+  font-size: 14px;
   line-height: 1.5;
 }
 
-.choice .choiceLink {
-  margin-top: 4px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: #182b25;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 
 .form {
   display: grid;
@@ -446,12 +422,20 @@ button.choice:hover {
 }
 
 .linkRow {
-  margin: 18px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 12px 0 0;
   color: #617168;
   font-size: 13px;
 }
 
-.link {
+.page .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: #182b25;
   text-decoration: underline;
   text-underline-offset: 3px;

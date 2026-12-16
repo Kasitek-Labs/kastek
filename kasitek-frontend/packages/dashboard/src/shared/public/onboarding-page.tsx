@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, UserRound } from "lucide-react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 
 import type { ProductId } from "@/shared/data/types";
@@ -120,7 +120,7 @@ function Field({
   );
 }
 
-export function OnboardingPage({ product }: { product: ProductId }) {
+export function OnboardingPage({ product, labMode }: { product: ProductId; labMode: boolean }) {
   const store = useDemoStore();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -342,7 +342,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     if (invites.length > 0 && !canInvite) {
       submittingRef.current = false;
       setNotice(
-        `${plan?.name ?? "Starter"} includes ${seatLimit} seats including you. Invitation drafts are saved — review plans or skip invitations.`,
+        `${plan?.name ?? "Starter"} includes ${seatLimit} seats including you. Invitations saved as drafts.`,
       );
       return;
     }
@@ -353,10 +353,9 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     if (draft.step === "personal") {
       return (
         <>
-          <p className={styles.kicker}>Personal workspace</p>
           <h1 className={styles.heading}>Set up your personal workspace.</h1>
           <p className={styles.description}>
-            This workspace belongs only to you. You can convert it to an organization later.
+            You can switch to an organization later.
           </p>
           <form className={styles.form} onSubmit={submitPersonal} noValidate>
             <div className={styles.fieldsGrid}>
@@ -391,7 +390,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
             <div className={styles.channelBox}>
               <p className={styles.sectionTitle}>Connect a channel (optional)</p>
               <p className={styles.sectionHint}>
-                Synthetic account only. You can connect channels later.
+                No access to your real accounts.
               </p>
               <div className={styles.channelRow}>
                 <select
@@ -466,17 +465,11 @@ export function OnboardingPage({ product }: { product: ProductId }) {
                     </button>
                   </>
                 ) : null}
-                {draft.channelStatus === "idle" ? (
+                {labMode && draft.channelStatus === "idle" ? (
                   <button
                     type="button"
                     className={styles.textButton}
-                    onClick={() => {
-                      setDraft((current) => ({ ...current, channelStatus: "connecting" }));
-                      if (channelTimer.current) window.clearTimeout(channelTimer.current);
-                      channelTimer.current = window.setTimeout(() => {
-                        setDraft((current) => ({ ...current, channelStatus: "error" }));
-                      }, 350);
-                    }}
+                    onClick={() => connectChannel(true)}
                   >
                     Simulate failure
                   </button>
@@ -510,11 +503,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     if (draft.step === "organization") {
       return (
         <>
-          <p className={styles.kicker}>Organization workspace</p>
           <h1 className={styles.heading}>Set up your organization.</h1>
-          <p className={styles.description}>
-            Invite teammates when you're ready. The workspace is created once.
-          </p>
           <form className={styles.form} onSubmit={submitOrganization} noValidate>
             <div className={styles.fieldsGrid}>
               <Field
@@ -560,7 +549,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
             <div className={styles.section}>
               <p className={styles.sectionTitle}>Teammates (optional)</p>
               <p className={styles.sectionHint}>
-                Starter includes 2 seats including you. Invitations are sent when you submit.
+                Starter includes one teammate. Demo invitations stay in this browser.
               </p>
               {draft.orgInvites.map((invite, index) => (
                 <div className={styles.inviteRow} key={index}>
@@ -665,11 +654,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
 
     return (
       <>
-        <p className={styles.kicker}>Welcome, {account?.name.split(/\s+/)[0] ?? "there"}</p>
         <h1 className={styles.heading}>How will you use Growth?</h1>
-        <p className={styles.description}>
-          Choose a personal workspace or set up an organization for your team.
-        </p>
         {pendingPlan ? (
           <p className={styles.offer}>
             Selected offer: <strong>{pendingPlan.name}</strong>
@@ -702,55 +687,41 @@ export function OnboardingPage({ product }: { product: ProductId }) {
           </div>
         ) : null}
         <div className={styles.choiceGrid}>
-          <div className={styles.choice}>
-            <strong>For myself</strong>
-            <span>A personal workspace for your own work.</span>
-            {existingPersonal ? (
-              <button
-                type="button"
-                className={styles.choiceLink}
-                onClick={() => {
-                  store.setActiveWorkspace(existingPersonal.id);
-                  navigate("/growth/campaigns");
-                }}
-              >
-                Open personal workspace
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={styles.textButton}
-                onClick={() => update({ step: "personal" })}
-              >
-                Continue with personal
-              </button>
-            )}
-          </div>
-          <div className={styles.choice}>
-            <strong>For an organization</strong>
-            <span>Collaborate with teammates and manage roles.</span>
-            <button
-              type="button"
-              className={styles.textButton}
-              onClick={() => update({ step: "organization" })}
-            >
-              Set up organization
-            </button>
-          </div>
+          <button
+            type="button"
+            className={styles.choice}
+            aria-labelledby="personal-label"
+            aria-describedby="personal-detail"
+            onClick={() => {
+              if (!existingPersonal) return update({ step: "personal" });
+              store.setActiveWorkspace(existingPersonal.id);
+              navigate("/growth/campaigns");
+            }}
+          >
+            <UserRound size={21} aria-hidden="true" />
+            <strong id="personal-label">{existingPersonal ? "Open personal workspace" : "For myself"}</strong>
+            <span id="personal-detail">{existingPersonal ? existingPersonal.name : "Only you have access."}</span>
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={styles.choice}
+            aria-labelledby="organization-label"
+            aria-describedby="organization-detail"
+            onClick={() => update({ step: "organization" })}
+          >
+            <Building2 size={21} aria-hidden="true" />
+            <strong id="organization-label">For an organization</strong>
+            <span id="organization-detail">Invite teammates and manage access.</span>
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
         </div>
-        <p className={styles.linkRow}>
-          Have an invitation?{" "}
-          <Link className={styles.link} to={`/${product}/invite`}>
-            Join with invitation
+        <div className={styles.linkRow}>
+          <Link className={styles.link} to="/growth/invite">
+            Join with an invitation
           </Link>
-        </p>
-        {isNew ? (
-          <p className={styles.linkRow}>
-            <Link className={styles.link} to={product === "growth" ? "/growth/campaigns" : "/agency/overview"}>
-              Cancel
-            </Link>
-          </p>
-        ) : null}
+          {isNew && <Link className={styles.link} to="/growth/campaigns">Cancel</Link>}
+        </div>
       </>
     );
   }
@@ -828,11 +799,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     if (draft.step === "team") {
       return (
         <>
-          <p className={styles.kicker}>Agency team</p>
           <h1 className={styles.heading}>Invite your team.</h1>
-          <p className={styles.description}>
-            Optional. You can add teammates later from Members.
-          </p>
           <div className={styles.form}>
             <div className={styles.section} style={{ marginTop: 0, borderTop: 0, paddingTop: 0 }}>
               {draft.agencyInvites.map((invite, index) => (
@@ -923,11 +890,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     if (draft.step === "client") {
       return (
         <>
-          <p className={styles.kicker}>First client</p>
           <h1 className={styles.heading}>Add your first client.</h1>
-          <p className={styles.description}>
-            Optional. You can skip and add clients later from the Clients page.
-          </p>
           <form
             className={styles.form}
             onSubmit={(event) => {
@@ -1021,11 +984,7 @@ export function OnboardingPage({ product }: { product: ProductId }) {
 
     return (
       <>
-        <p className={styles.kicker}>Agency setup</p>
         <h1 className={styles.heading}>Create your agency workspace.</h1>
-        <p className={styles.description}>
-          This is separate from any Growth organization. Add your branding and team next.
-        </p>
         {pendingPlan ? (
           <p className={styles.offer}>
             Selected offer: <strong>{pendingPlan.name}</strong>
@@ -1111,22 +1070,6 @@ export function OnboardingPage({ product }: { product: ProductId }) {
     );
   }
 
-  const steps =
-    product === "growth"
-      ? [
-          { id: "choice", label: "Choice" },
-          ...(draft.step === "organization"
-            ? [{ id: "organization", label: "Organization" }]
-            : draft.step === "personal"
-              ? [{ id: "personal", label: "Personal" }]
-              : []),
-        ]
-      : [
-          { id: "agency", label: "Agency" },
-          { id: "team", label: "Team" },
-          { id: "client", label: "First client" },
-        ];
-
   return (
     <div className={styles.page}>
       <div className={styles.shell}>
@@ -1139,16 +1082,15 @@ export function OnboardingPage({ product }: { product: ProductId }) {
           </Link>
         </header>
         <main className={styles.main}>
-          <div className={styles.progress} aria-label="Setup progress">
-            {steps.map((step) => (
-              <span
-                key={step.id}
-                aria-current={draft.step === step.id ? "step" : undefined}
-              >
-                {step.label}
-              </span>
-            ))}
-          </div>
+          {product === "agency" && (
+            <ol className={styles.progress} aria-label="Agency setup">
+              {(["agency", "team", "client"] as const).map((step, index) => (
+                <li key={step} aria-current={draft.step === step ? "step" : undefined}>
+                  {index + 1}. {["Agency", "Team", "First client"][index]}
+                </li>
+              ))}
+            </ol>
+          )}
           <section className={styles.card}>
             {product === "growth" ? growthContent() : agencyContent()}
           </section>
