@@ -4,10 +4,10 @@ Recorded on 16 December 2026 for the Phase 0 slice of the frontend plan. Scope w
 
 ## Checkout and capture evidence
 
-- Working checkout: `/home/enoch/aworkspace/kasitek-labs/kastek/kasitek-frontend`.
+- Working checkout: `kastek/kasitek-frontend`.
 - Pre-change tracked HEAD inspected: `389d7a37f` (`Document the tracked simulation workspace as the frontend working copy`). Other workers were active during the session and later added Phase 1 simulation files; the captures below were taken before those Phase 1 changes.
 - Node `v24.22.3`, pnpm `10.30.1` from the requested Node 24 path.
-- Read-only design reference: sibling `/home/enoch/aworkspace/kasitek-labs/kastek-marketing-suite` at `40a32a577`. It was not modified.
+- Read-only design reference: sibling `kastek-marketing-suite` at `40a32a577`. It was not modified.
 - Existing servers on `3020` and `3030`–`3033` belonged to other checkouts/workers and were not used.
 - Capture tool: `scripts/baseline.mjs`, resolving the existing `@playwright/test` from `packages/dashboard/package.json`. It starts fresh Vite hosts from this checkout on isolated ports `3140` (Growth) and `3141` (Agency), captures each route in a fresh browser context with blocked service workers, cleared storage, fixed clock `2026-12-07T10:45:00+02:00`, `Africa/Johannesburg`, `en-ZA`, reduced motion, and stops its hosts on exit.
 
@@ -92,7 +92,7 @@ There are no `/growth` or `/agency` landing/pricing/account/auth/verification/re
 
 There is no authentication/session state in the tracked app. Every route opens directly into a seeded signed-in dashboard.
 
-- Seed identity: `user_enoch` / Enoch Chirima / `iamenochchirima@gmail.com` (`shared/data/fixtures.ts`).
+- Seed identity: `user_enoch` (`shared/data/fixtures.ts`).
 - Seed organisations: `labs` ("LABS ORG", logo `/org-avatar.jpg`) and `e2e` ("E2E Growth Second Workspace").
 - `DemoStoreProvider` reads `localStorage["kasitek-lab-org"]` at startup. If the stored ID matches a seed org it becomes `activeOrgId`; otherwise it falls back to the first seed org (`labs`). There is no membership, owner or permission validation. Active org changes are persisted back to the same key.
 - `OrgMenu` lists seed orgs, switches `activeOrgId`, re-navigates to the current pathname with `replace`, and toasts "Switched to …". This remounts the marketing provider with the new `growth:<orgId>` scope. "Manage organisation" navigates to the product settings path; "Create organisation" only toasts "Create organisation is not wired yet."
@@ -230,5 +230,4 @@ The following are proposed implementation assumptions for Phase 1 fixtures only.
 ## Phase 0 exit state
 
 - Captured 12 pre-change screenshots plus machine report under ignored `.playwright/baseline/`.
-- Added only `scripts/baseline.mjs` and this `scripts/baseline.md`; no application code, test config, parity thresholds or reference files changed, and no commits made.
-- Next slice is Phase 1 simulation foundation after owner approval; use this inventory and the capture script as the restart point.
+- This inventory describes the pre-change state. See the frontend README for current simulation behavior.

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SCRIPT_DIR, "..");
-const OUTPUT_DIR = path.join(ROOT_DIR, ".playwright", "baseline");
+const OUTPUT_DIR = path.join(ROOT_DIR, ".playwright", process.argv.includes("--candidate") ? "candidate" : "baseline");
 const SCREENSHOT_DIR = path.join(OUTPUT_DIR, "screenshots");
 const DASHBOARD_PACKAGE_JSON = path.join(ROOT_DIR, "packages", "dashboard", "package.json");
 

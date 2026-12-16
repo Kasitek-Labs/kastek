@@ -54,6 +54,29 @@ production surface.
 - The [original Lab guide](packages/dashboard/README.md) documents simulated workflows.
   Use the root commands here for this workspace.
 
+## Simulation foundation
+
+Use the tracked `kastek/kasitek-frontend` directory for all changes. The sibling
+checkout does not follow these commits. The [baseline](scripts/baseline.md)
+records the earlier dashboard and public design references.
+
+The showcase still opens as the seeded owner. The demo store exposes the
+session and a read-only subscription for the active Growth workspace or
+Agency organization. Selecting a client never transfers billing ownership.
+Synthetic plans, memberships and the fixed billing clock live in
+`packages/dashboard/src/shared/simulation`. Amounts are ZAR cents. The
+existing pricing and billing screens still contain their original display
+fixtures until the billing UI phase. No plan selection changes access yet.
+
+Growth remembers an eligible workspace per user and product under
+`kasitek:selection:v1:<product>:<user>`. The old global preference is ignored.
+When storage is blocked the selection lasts only for this session.
+Agency portfolio storage is separate from client and Growth marketing data.
+The Growth Lab records reset restores only the active workspace's in-memory
+campaigns and conversations after confirmation. Marketing and calendar
+have their own stores and resets. These browser fixtures do not provide
+authentication or enforce server-side access.
+
 ## Verification
 
 Run `pnpm verify:boundaries`, `pnpm test`, `pnpm build` and `pnpm test:e2e`.
@@ -64,6 +87,12 @@ With all three default hosts running, run `node scripts/routes.mjs`.
 For [visual checks](scripts/parity.md), run the unchanged sibling Product Lab
 on port 3020 and run `node scripts/parity.mjs` here. Keep port 3020 reserved
 for the reference during comparisons.
+
+For a same-checkout comparison, run `node scripts/baseline.mjs` before edits
+and `node scripts/baseline.mjs --candidate` afterwards. Compare using
+`diff -qr .playwright/baseline/screenshots .playwright/candidate/screenshots`.
+Both commands launch isolated Growth and Agency hosts. The baseline command
+replaces the previous local baseline.
 
 ## Release impact
 
