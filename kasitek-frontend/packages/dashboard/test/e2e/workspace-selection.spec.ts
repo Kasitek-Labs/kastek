@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { signInSeeded } from "./helpers";
+
+test.beforeEach(async ({ page }) => {
+  await signInSeeded(page);
+});
 
 test("Growth restores a selected membership and Agency uses its own client context", async ({ page }) => {
   await page.goto("/growth/workspace");

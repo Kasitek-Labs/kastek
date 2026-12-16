@@ -40,7 +40,7 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
     labProducts.find(
       (product) => pathname === product.basePath || pathname.startsWith(`${product.basePath}/`),
     ) ?? growthProduct;
-  const { reset, activeOrg } = useDemoStore();
+  const { reset, activeOrg, session, signOut } = useDemoStore();
   const { confirm } = useConfirmationDialog();
   const {
     failNextSync,
@@ -150,6 +150,26 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
                 <p className="lab-lab-hint">Used across the selected product.</p>
               </div>
               <AccentPicker />
+            </div>
+
+            <div className="lab-lab-row flex-wrap">
+              <div>
+                <p className="lab-lab-label">Visitor</p>
+                <p className="lab-lab-hint">Return to the public entry as a fresh visitor.</p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={session.status !== "signed-in"}
+                onClick={() => {
+                  signOut();
+                  setOpen(false);
+                  navigate("/");
+                  toast.success("Fresh demo visitor.");
+                }}
+              >
+                Fresh visitor
+              </Button>
             </div>
 
             <details className="border-b py-3">

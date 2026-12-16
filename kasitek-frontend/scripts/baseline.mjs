@@ -217,6 +217,7 @@ async function capture(browser, routeId, viewportId) {
         try {
           window.localStorage.clear();
           window.sessionStorage.clear();
+          window.localStorage.setItem("kasitek:sim-session:v1", "user_enoch");
         } catch {
           // Fresh context still isolates storage when localStorage is blocked.
         }

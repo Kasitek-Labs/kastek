@@ -1,9 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
+import { signInSeeded } from "./helpers";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const GROWTH = "http://127.0.0.1:3022";
 const AGENCY = "http://127.0.0.1:3023";
 const LAB_DEMO = "http://127.0.0.1:3024";
+
+test.beforeEach(async ({ page }) => {
+  await signInSeeded(page);
+});
 
 async function expectNoLabControlsOrCatalogNavigation(page: Page) {
   const sidebar = page.locator(".lab-sidebar").first();

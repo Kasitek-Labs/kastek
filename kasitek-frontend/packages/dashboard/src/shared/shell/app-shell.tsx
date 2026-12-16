@@ -6,6 +6,7 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@kasitek-labs/ui/sheet";
 
 import { CampaignsIcon, InboxIcon, OverviewIcon } from "@/shared/icons";
+import { usePageTitle } from "@/shared/lib/use-page-title";
 import { getSectionLabel, type ProductConfig } from "@/shared/products";
 import { useTheme } from "@/shared/theme";
 import { CommandPalette, type LabCommand } from "@/shared/shell/command-palette";
@@ -31,6 +32,7 @@ export function AppShell({
   const contentRef = React.useRef<HTMLDivElement>(null);
 
   const sectionLabel = getSectionLabel(product, pathname);
+  usePageTitle(`${sectionLabel} | KasiTek ${product.name}`);
 
   React.useEffect(() => {
     if (!contentRef.current) return;

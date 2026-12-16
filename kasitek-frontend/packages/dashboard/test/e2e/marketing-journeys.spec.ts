@@ -1,4 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
+import { signInSeeded } from "./helpers";
+
+test.beforeEach(async ({ page }) => {
+  await signInSeeded(page);
+});
 
 async function reset(page: Page, path = "/growth/campaigns") {
   await page.goto(path);

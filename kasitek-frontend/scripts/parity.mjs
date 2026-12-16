@@ -512,6 +512,7 @@ async function captureEntry(browser, analyzerPage, entry, options) {
         try {
           window.localStorage.clear();
           window.sessionStorage.clear();
+          window.localStorage.setItem("kasitek:sim-session:v1", "user_enoch");
         } catch {
           // Storage may be unavailable on some navigations; fresh contexts still isolate data.
         }

@@ -1,0 +1,297 @@
+import * as React from "react";
+import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+
+import type { ProductId } from "@/shared/data/types";
+import { usePageTitle } from "@/shared/lib/use-page-title";
+import { plansFor, type Plan } from "@/shared/simulation/catalog";
+import {
+  annualSavingMinor,
+  equivalentMonthlyMinor,
+  formatZar,
+  hasBillingCadence,
+  planPriceMinor,
+  signupHref,
+  type Cadence,
+} from "@/shared/simulation/pricing";
+import { useDemoStore } from "@/shared/store/demo-store";
+import { PUBLIC_SITE_URL } from "./public-routes";
+import styles from "./public-pricing-page.module.css";
+
+const COPY: Record<
+  ProductId,
+  {
+    brand: string;
+    kicker: string;
+    heading: string;
+    intro: string;
+    home: string;
+    homeLabel: string;
+    dashboard: string;
+  }
+> = {
+  growth: {
+    brand: "growth",
+    kicker: "KasiTek Growth",
+    heading: "Plans for every stage.",
+    intro: "Start with the inbox. Add campaigns and content when you need them.",
+    home: "/growth",
+    homeLabel: "Growth",
+    dashboard: "/growth/campaigns",
+  },
+  agency: {
+    brand: "agency",
+    kicker: "KasiTek Agency",
+    heading: "Plans for your agency.",
+    intro: "Choose a workspace for your clients and team.",
+    home: "/agency",
+    homeLabel: "Agency",
+    dashboard: "/agency/overview",
+  },
+};
+
+function PriceBlock({ plan, cadence }: { plan: Plan; cadence: Cadence }) {
+  if (!hasBillingCadence(plan)) {
+    return (
+      <div className={styles.priceBlock}>
+        <p className={styles.price}>{formatZar(0)}</p>
+        <p className={styles.priceNote}>Free plan</p>
+      </div>
+    );
+  }
+
+  if (cadence === "annual") {
+    return (
+      <div className={styles.priceBlock}>
+        <p className={styles.price}>
+          {formatZar(equivalentMonthlyMinor(plan))}
+          <span className={styles.priceUnit}> / month</span>
+        </p>
+        <p className={styles.priceNote}>{formatZar(plan.annual)} billed annually</p>
+        <p className={styles.priceNote}>
+          Save {formatZar(annualSavingMinor(plan))} compared with twelve {formatZar(plan.monthly)}{" "}
+          payments.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.priceBlock}>
+      <p className={styles.price}>
+        {formatZar(plan.monthly)}
+        <span className={styles.priceUnit}> / month</span>
+      </p>
+      <p className={styles.priceNote}>Billed monthly</p>
+    </div>
+  );
+}
+
+function PlanCard({
+  plan,
+  cadence,
+  product,
+}: {
+  plan: Plan;
+  cadence: Cadence;
+  product: ProductId;
+}) {
+  const free = !hasBillingCadence(plan);
+
+  return (
+    <article className={styles.card} data-plan={plan.id}>
+      <div className={styles.cardTop}>
+        <h2 className={styles.cardName}>{plan.name}</h2>
+      </div>
+      <p className={styles.tagline}>{plan.description}</p>
+      <PriceBlock plan={plan} cadence={cadence} />
+      <ul className={styles.features}>
+        {plan.features.map((feature) => (
+          <li key={feature} className={styles.feature}>
+            <Check className={styles.check} size={15} aria-hidden="true" />
+            <span>{feature}</span>
+          </li>
+        ))}
+      </ul>
+      <div className={styles.cardAction}>
+        <Link className={styles.cardCta} to={signupHref(product, plan, cadence)}>
+          <span>{free ? "Get started" : `Choose ${plan.name}`}</span>
+          <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+function ComparePlans({
+  product,
+  plans,
+  cadence,
+}: {
+  product: ProductId;
+  plans: readonly Plan[];
+  cadence: Cadence;
+}) {
+  const rows: Array<{ label: string; value: (plan: Plan) => string }> = [
+    {
+      label: product === "growth" ? "Contacts" : "Clients",
+      value: (plan) =>
+        product === "growth"
+          ? (plan.contacts ?? 0).toLocaleString("en-US")
+          : String(plan.clients ?? 0),
+    },
+    { label: "Team seats", value: (plan) => plan.seats.toLocaleString("en-US") },
+    { label: "Monthly price", value: (plan) => formatZar(plan.monthly) },
+    { label: "Annual price", value: (plan) => formatZar(plan.annual) },
+  ];
+
+  return (
+    <section className={styles.compareSection} aria-labelledby="compare-heading">
+      <h2 id="compare-heading" className={styles.sectionTitle}>
+        Compare plans
+      </h2>
+      <p className={styles.sectionCopy}>Limits and pricing side by side.</p>
+      <div className={styles.tableWrap}>
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <th scope="col">Plan</th>
+              {plans.map((plan) => (
+                <th key={plan.id} scope="col">
+                  <span className={styles.planHeading}>{plan.name}</span>
+                  <span className={styles.planPrice}>
+                    {formatZar(planPriceMinor(plan, cadence))}
+                    {hasBillingCadence(plan) ? (cadence === "annual" ? " / yr" : " / mo") : ""}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label}>
+                <th scope="row" className={styles.cellLabel}>
+                  {row.label}
+                </th>
+                {plans.map((plan) => (
+                  <td key={plan.id}>{row.value(plan)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export function PublicPricingPage({ product }: { product: ProductId }) {
+  const copy = COPY[product];
+  const plans = plansFor(product);
+  const [cadence, setCadence] = React.useState<Cadence>("monthly");
+  const { session, enterDemo } = useDemoStore();
+  const navigate = useNavigate();
+
+  usePageTitle(product === "growth" ? "Pricing | KasiTek Growth" : "Pricing | KasiTek Agency");
+
+  return (
+    <div className={styles.page}>
+      <header className={styles.nav}>
+        <Link to={copy.home} className={styles.brand} aria-label={`KasiTek ${copy.homeLabel} home`}>
+          kasitek<span>/ {copy.brand}</span>
+        </Link>
+        <nav aria-label="Public navigation">
+          <Link to={`/${product}/pricing`} aria-current="page">
+            Pricing
+          </Link>
+          {session.status === "signed-in" ? (
+            <Link to={copy.dashboard}>
+              Open dashboard
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          ) : (
+            <Link to={`/${product}/login`}>
+              Sign in
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          )}
+        </nav>
+      </header>
+
+      <main>
+        <section className={styles.hero} aria-labelledby="pricing-heading">
+          <p className={styles.kicker}>{copy.kicker}</p>
+          <h1 id="pricing-heading" className={styles.heading}>
+            {copy.heading}
+          </h1>
+          <p className={styles.intro}>{copy.intro}</p>
+          <div className={styles.actions}>
+            <Link to={`/${product}/signup`} className={styles.cta}>
+              Get started
+              <ArrowRight size={18} aria-hidden="true" />
+            </Link>
+            <button
+              type="button"
+              className={styles.tryDemo}
+              onClick={() => {
+                enterDemo();
+                navigate(copy.dashboard);
+              }}
+            >
+              Try demo
+            </button>
+          </div>
+        </section>
+
+        <section className={styles.plansSection} aria-label={`${copy.homeLabel} plans`}>
+          <div className={styles.cadenceRow}>
+            <div className={styles.cadence} role="group" aria-label="Billing cadence">
+              {(["monthly", "annual"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={cadence === value ? styles.cadenceActive : undefined}
+                  aria-pressed={cadence === value}
+                  onClick={() => setCadence(value)}
+                >
+                  {value === "monthly" ? "Monthly" : "Annual"}
+                </button>
+              ))}
+            </div>
+            <span className={styles.cadenceNote}>
+              Annual billing includes two months free.
+            </span>
+          </div>
+          {plans.length ? (
+            <div className={styles.planGrid}>
+              {plans.map((plan) => (
+                <PlanCard key={plan.id} plan={plan} cadence={cadence} product={product} />
+              ))}
+            </div>
+          ) : (
+            <p className={styles.intro}>No plans are available right now.</p>
+          )}
+        </section>
+
+        {plans.length ? <ComparePlans product={product} plans={plans} cadence={cadence} /> : null}
+
+        <p className={styles.note}>Example pricing and limits for this local demo.</p>
+      </main>
+
+      <footer className={styles.footer}>
+        <span>© {new Date().getFullYear()} KasiTek</span>
+        <nav aria-label="Footer navigation">
+          <Link to={copy.home}>{copy.homeLabel}</Link>
+          <Link to={`/${product}/pricing`}>Pricing</Link>
+          {session.status === "signed-in" ? (
+            <Link to={copy.dashboard}>Open dashboard</Link>
+          ) : (
+            <Link to={`/${product}/login`}>Sign in</Link>
+          )}
+          <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy</a>
+          <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a>
+        </nav>
+      </footer>
+    </div>
+  );
+}

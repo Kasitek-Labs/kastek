@@ -20,6 +20,29 @@ Direct links for the wrong product return to the host's home screen.
 The product switcher opens the other local host in standalone mode.
 Demo switches products on the same origin.
 
+## Public entry
+
+Fresh origins open signed out:
+
+- Growth `/growth` and Agency `/agency` show the product landing pages. `/`
+  redirects to the host product landing when signed out.
+- Growth `/growth/pricing` and Agency `/agency/pricing` show the shared
+  simulation catalog with a Monthly / Annual selector. The chosen plan and
+  cadence are carried in the signup link.
+- Demo `/` shows the product chooser with Growth and Agency previews.
+- `Try demo` opens the seeded owner session stored under
+  `kasitek:sim-session:v1`. Dashboard routes are guarded and signed-out deep
+  links return to the public entry. Entering the demo never clears existing
+  workspace selections or marketing records.
+- When a demo session exists, the chooser offers `Resume <product>`.
+  Demo Lab mode also exposes a `Fresh visitor` control that ends only the
+  session and returns to the chooser.
+- `/pricing`, `/login`, `/signup` and `/register` are standalone aliases for
+  the host product routes; `/growth/register` and `/agency/register` alias
+  signup.
+- `/growth/login`, `/growth/signup`, `/agency/login` and `/agency/signup`
+  are public account entry placeholders until the account lifecycle slice.
+
 ## Demo Lab mode
 
 The default Demo is public and matches standalone: no Lab panel, no
@@ -37,6 +60,8 @@ Lab mode is a local, demo-only Vite build flag:
   **Component catalog** opens `/growth/catalog` or `/agency/catalog` for the
   active product. The Catalog page stays intact and is not added back to any
   main sidebar or the command palette.
+- Lab mode also adds a `Fresh visitor` action to the public chooser and Lab
+  panel. It ends the seeded demo session without erasing workspace records.
 - A static lab build can be produced with
   `pnpm --filter @kasitek/demo exec vite build --mode lab`.
 
@@ -60,13 +85,14 @@ Use the tracked `kastek/kasitek-frontend` directory for all changes. The sibling
 checkout does not follow these commits. The [baseline](scripts/baseline.md)
 records the earlier dashboard and public design references.
 
-The showcase still opens as the seeded owner. The demo store exposes the
-session and a read-only subscription for the active Growth workspace or
-Agency organization. Selecting a client never transfers billing ownership.
-Synthetic plans, memberships and the fixed billing clock live in
-`packages/dashboard/src/shared/simulation`. Amounts are ZAR cents. The
-existing pricing and billing screens still contain their original display
-fixtures until the billing UI phase. No plan selection changes access yet.
+Public entry opens signed out; `Try demo` opens the seeded owner session.
+The demo store exposes the session and a read-only subscription for the
+active Growth workspace or Agency organization. Selecting a client never
+transfers billing ownership. Synthetic plans, memberships and the fixed
+billing clock live in `packages/dashboard/src/shared/simulation`. Amounts are
+ZAR cents. Public pricing reads this catalog; the signed-in Upgrade and
+Settings screens still contain their original display fixtures until the
+billing UI phase. No plan selection changes access yet.
 
 Growth remembers an eligible workspace per user and product under
 `kasitek:selection:v1:<product>:<user>`. The old global preference is ignored.
@@ -82,7 +108,9 @@ authentication or enforce server-side access.
 Run `pnpm verify:boundaries`, `pnpm test`, `pnpm build` and `pnpm test:e2e`.
 The browser suite starts local hosts on ports 3021-3024 for normal demo,
 standalone Growth (including an ignored `--mode lab`), standalone Agency and
-demo Lab mode.
+demo Lab mode. Dashboard browser suites sign in through
+`test/e2e/helpers.ts`; `public-entry.spec.ts` covers the signed-out public
+routes and guards.
 With all three default hosts running, run `node scripts/routes.mjs`.
 For [visual checks](scripts/parity.md), run the unchanged sibling Product Lab
 on port 3020 and run `node scripts/parity.mjs` here. Keep port 3020 reserved
@@ -91,8 +119,8 @@ for the reference during comparisons.
 For a same-checkout comparison, run `node scripts/baseline.mjs` before edits
 and `node scripts/baseline.mjs --candidate` afterwards. Compare using
 `diff -qr .playwright/baseline/screenshots .playwright/candidate/screenshots`.
-Both commands launch isolated Growth and Agency hosts. The baseline command
-replaces the previous local baseline.
+Both commands launch isolated Growth and Agency hosts and seed the dashboard
+session. The baseline command replaces the previous local baseline.
 
 ## Release impact
 

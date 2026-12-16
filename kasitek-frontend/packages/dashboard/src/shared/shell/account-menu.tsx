@@ -24,7 +24,7 @@ import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { useDemoStore } from "@/shared/store/demo-store";
 
 export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" }) {
-  const { state } = useDemoStore();
+  const { state, signOut } = useDemoStore();
   const navigate = useNavigate();
   const { confirm } = useConfirmationDialog();
   const { user } = state;
@@ -76,11 +76,14 @@ export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" 
         onSelect={async () => {
           const confirmed = await confirm({
             title: "Sign out?",
-            description: "This is a demo workspace. You will stay in the lab.",
+            description: "You will return to the public entry.",
             confirmLabel: "Sign out",
             variant: "destructive",
           });
-          if (confirmed) toast.success("Signed out — demo only.");
+          if (!confirmed) return;
+          signOut();
+          navigate("/");
+          toast.success("Signed out.");
         }}
       >
         <LogOut className="mr-2 size-4" />
