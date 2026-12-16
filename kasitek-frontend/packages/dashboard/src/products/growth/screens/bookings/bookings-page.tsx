@@ -7,6 +7,7 @@ import {
   Clock3,
   Plus,
   RefreshCw,
+  RotateCcw,
   SearchX,
   X,
 } from "@/shared/icons";
@@ -43,7 +44,7 @@ import {
   timeOf,
 } from "@/shared/calendar/calendar-utils";
 import { CalendarSyncBadge } from "@/shared/calendar/calendar-ui";
-import type { CalendarBookingStatus } from "@/shared/calendar/types";
+import type { CalendarBooking, CalendarBookingStatus } from "@/shared/calendar/types";
 import {
   LabDetailSheet,
   LabEmptyState,
@@ -54,7 +55,16 @@ import {
   LabStatStrip,
   LabTableSurface,
 } from "@/shared/components/lab-page";
-import { formatWeekdayDateTime } from "@/shared/lib/format";
+import { formatShortDateTime, formatWeekdayDateTime } from "@/shared/lib/format";
+import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import {
+  findMarketingContact,
+  followUpStatusLabel,
+  linkCalendarBookingOutcome,
+  linkedBookingOutcomes,
+  reopenBookingReminders,
+  type LinkedBooking,
+} from "@/shared/marketing/linked-outcomes";
 import { bookingServices, growthContacts } from "../../data/growth-data";
 
 type BookingFilter = "all" | CalendarBookingStatus;
@@ -79,8 +89,189 @@ function statusLabel(status: CalendarBookingStatus) {
 
 const defaultDate = "2026-12-08";
 
+type BookingRow = {
+  key: string;
+  booking: CalendarBooking | null;
+  linked: LinkedBooking | null;
+  customerName: string;
+  phone: string;
+  serviceName: string;
+  scheduledStart: string;
+  status: CalendarBookingStatus;
+};
+
+function formatRand(minor: number) {
+  return `R${(minor / 100).toFixed(2)}`;
+}
+
+function detailReminderLabel(state: LinkedBooking["reminderState"]) {
+  if (state === "reopened") return "Reopened";
+  if (state === "suppressed") return "Suppressed";
+  return "Active";
+}
+
+function rowReminderLabel(state: LinkedBooking["reminderState"]) {
+  if (state === "reopened") return "Reopened";
+  if (state === "suppressed") return "Reminders suppressed";
+  return "Reminders active";
+}
+
+function reminderTone(
+  state: LinkedBooking["reminderState"],
+): "success" | "warning" | "info" {
+  if (state === "reopened") return "success";
+  if (state === "suppressed") return "warning";
+  return "info";
+}
+
+function LinkedBookingDetails({
+  linked,
+  capacity,
+  onReopen,
+}: {
+  linked: LinkedBooking;
+  capacity: number;
+  onReopen: () => void;
+}) {
+  const followUp =
+    linked.followUps.find((task) => task.status === "pending") ??
+    linked.followUps[0];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <LabPill tone="info">Campaign booking</LabPill>
+        <LabPill tone="success">Confirmed</LabPill>
+        <LabPill tone={reminderTone(linked.reminderState)}>
+          {detailReminderLabel(linked.reminderState)}
+        </LabPill>
+        {linked.reference ? (
+          <span className="text-xs text-muted-foreground">Ref {linked.reference}</span>
+        ) : null}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <p className="lab-calendar-source-label">Source</p>
+          <p className="mt-1 text-sm">{linked.sourceTitle}</p>
+          {linked.campaignName ? (
+            <p className="mt-1 text-xs text-muted-foreground">{linked.campaignName}</p>
+          ) : null}
+        </div>
+        <div>
+          <p className="lab-calendar-source-label">Contact</p>
+          <p className="mt-1 text-sm">{linked.contactName}</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {[linked.contactPhone, linked.contactEmail].filter(Boolean).join(" · ") ||
+              "No contact details"}
+          </p>
+        </div>
+        <div>
+          <p className="lab-calendar-source-label">Recorded</p>
+          <p className="mt-1 text-sm">
+            {formatWeekdayDateTime(new Date(linked.recordedAt).toISOString())}
+          </p>
+        </div>
+        {linked.amountMinor > 0 ? (
+          <div>
+            <p className="lab-calendar-source-label">Amount</p>
+            <p className="mt-1 text-sm">{formatRand(linked.amountMinor)}</p>
+          </div>
+        ) : null}
+      </div>
+      {linked.notes ? (
+        <div>
+          <p className="lab-calendar-source-label">Notes</p>
+          <p className="mt-1.5 text-sm leading-5 text-muted-foreground">{linked.notes}</p>
+        </div>
+      ) : null}
+      <div className="lab-calendar-sync">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium">Reminders</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              {linked.reminderState === "suppressed"
+                ? linked.contactBooked
+                  ? "Contact booked"
+                  : "Reminder messages paused"
+                : linked.reminderState === "reopened"
+                  ? "Reminders reopened"
+                  : "Reminders active"}
+            </p>
+          </div>
+          <LabPill tone={reminderTone(linked.reminderState)}>
+            {detailReminderLabel(linked.reminderState)}
+          </LabPill>
+        </div>
+        {linked.suppressionRuns.length ? (
+          <ul className="mt-2 space-y-1 text-[11px] leading-5 text-muted-foreground">
+            {linked.suppressionRuns.map((run) => (
+              <li key={run.id}>
+                {run.ruleName}
+                {run.effect ? ` · ${run.effect}` : ""}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {followUp ? (
+          <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+            {followUpStatusLabel(followUp)}
+            {followUp.status === "pending"
+              ? ` · due ${formatShortDateTime(new Date(followUp.dueAt).toISOString())}`
+              : ""}
+          </p>
+        ) : null}
+        {linked.pendingFollowUps > 0 ? (
+          <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+            {linked.pendingFollowUps} pending{" "}
+            {linked.pendingFollowUps === 1 ? "follow-up" : "follow-ups"}
+          </p>
+        ) : null}
+        {capacity <= 0 ? (
+          <p className="mt-2 text-[11px] leading-5 text-[var(--warning)]">No open slots</p>
+        ) : null}
+        {linked.reminderState === "suppressed" ? (
+          <div className="mt-3">
+            <Button variant="outline" size="sm" onClick={onReopen}>
+              <RotateCcw className="size-3.5" />
+              Reopen reminders
+            </Button>
+          </div>
+        ) : null}
+        {linked.reminderState === "reopened" ? (
+          <div className="mt-2 space-y-0.5 text-[11px] leading-5 text-muted-foreground">
+            <p className="font-medium text-foreground">Notification sent</p>
+            {linked.reminderReopenedAt ? (
+              <p>{formatShortDateTime(new Date(linked.reminderReopenedAt).toISOString())}</p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <Link to={`/growth/contacts?contact=${encodeURIComponent(linked.contactId)}`}>
+            Open contact
+          </Link>
+        </Button>
+        {linked.campaignId ? (
+          <Button variant="outline" size="sm" asChild>
+            <Link to={`/growth/campaigns/${linked.campaignId}?stage=Content`}>
+              Open campaign
+            </Link>
+          </Button>
+        ) : linked.deliverableId ? (
+          <Button variant="outline" size="sm" asChild>
+            <Link to={`/growth/content?edit=${encodeURIComponent(linked.deliverableId)}`}>
+              Open content
+            </Link>
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function BookingsPage() {
   const { confirm } = useConfirmationDialog();
+  const { state: marketingState, mutate: mutateMarketing } = useMarketingStore();
   const {
     accounts,
     bookings,
@@ -95,6 +286,7 @@ export function BookingsPage() {
   const [statusFilter, setStatusFilter] = React.useState<BookingFilter>("all");
   const [query, setQuery] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [selectedOutcomeId, setSelectedOutcomeId] = React.useState<string | null>(null);
   const [newOpen, setNewOpen] = React.useState(false);
   const [contactName, setContactName] = React.useState(growthContacts[0]?.name ?? "");
   const [serviceId, setServiceId] = React.useState(bookingServices[0]?.id ?? "");
@@ -114,8 +306,58 @@ export function BookingsPage() {
     () => getSlots(date, selectedService?.durationMinutes ?? 30),
     [date, getSlots, selectedService],
   );
+
+  const linkedBookings = React.useMemo(
+    () => linkedBookingOutcomes(marketingState),
+    [marketingState],
+  );
+  const bookingRows = React.useMemo<BookingRow[]>(() => {
+    const bookingsById = new Map(bookings.map((booking) => [booking.id, booking]));
+    const linkedByBookingId = new Map<string, LinkedBooking>();
+    const marketingOnly: LinkedBooking[] = [];
+    for (const linked of linkedBookings) {
+      const booking = linked.reference ? bookingsById.get(linked.reference) : undefined;
+      if (booking) {
+        if (!linkedByBookingId.has(booking.id)) linkedByBookingId.set(booking.id, linked);
+      } else {
+        marketingOnly.push(linked);
+      }
+    }
+    const rows: BookingRow[] = bookings.map((booking) => ({
+      key: `booking_${booking.id}`,
+      booking,
+      linked: linkedByBookingId.get(booking.id) ?? null,
+      customerName: booking.customerName,
+      phone: booking.phone,
+      serviceName: booking.serviceName,
+      scheduledStart: booking.scheduledStart,
+      status: booking.status,
+    }));
+    for (const linked of marketingOnly) {
+      rows.push({
+        key: `outcome_${linked.outcomeId}`,
+        booking: null,
+        linked,
+        customerName: linked.contactName,
+        phone: linked.contactPhone || linked.contactEmail,
+        serviceName: "Campaign booking",
+        scheduledStart: new Date(linked.recordedAt).toISOString(),
+        status: "CONFIRMED",
+      });
+    }
+    return rows;
+  }, [bookings, linkedBookings]);
+
   const selected = selectedId
     ? (bookings.find((booking) => booking.id === selectedId) ?? null)
+    : null;
+  const selectedLinkedForCalendar = selected
+    ? (bookingRows.find((row) => row.booking?.id === selected.id)?.linked ?? null)
+    : null;
+  const selectedOutcomeBooking = selectedOutcomeId
+    ? (bookingRows.find(
+        (row) => !row.booking && row.linked?.outcomeId === selectedOutcomeId,
+      )?.linked ?? null)
     : null;
   const selectedSyncAccount = selected
     ? (accounts.find((account) => account.id === selected.sync.accountId) ?? null)
@@ -153,11 +395,29 @@ export function BookingsPage() {
   React.useEffect(() => {
     const bookingId = searchParams.get("booking");
     if (!bookingId) return;
+    setSelectedOutcomeId(null);
     setSelectedId(bookingId);
     const next = new URLSearchParams(searchParams);
     next.delete("booking");
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
+
+  React.useEffect(() => {
+    const outcomeId = searchParams.get("outcome");
+    if (!outcomeId) return;
+    const row = bookingRows.find((item) => item.linked?.outcomeId === outcomeId);
+    if (!row) return;
+    if (row.booking) {
+      setSelectedOutcomeId(null);
+      setSelectedId(row.booking.id);
+    } else if (row.linked) {
+      setSelectedId(null);
+      setSelectedOutcomeId(row.linked.outcomeId);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("outcome");
+    setSearchParams(next, { replace: true });
+  }, [bookingRows, searchParams, setSearchParams]);
 
   function openNewBooking() {
     setDate(defaultDate);
@@ -167,13 +427,43 @@ export function BookingsPage() {
     setNewOpen(true);
   }
 
+  function openBookingRow(row: BookingRow) {
+    if (row.booking) {
+      setSelectedOutcomeId(null);
+      setSelectedId(row.booking.id);
+    } else if (row.linked) {
+      setSelectedId(null);
+      setSelectedOutcomeId(row.linked.outcomeId);
+    }
+  }
+
+  function reopenReminders(linked: LinkedBooking) {
+    const changed = mutateMarketing(
+      `Reopened booking reminders · ${linked.contactName}`,
+      (draft) => {
+        if (!reopenBookingReminders(draft, linked.outcomeId)) {
+          throw Error("Booking reminders are already open.");
+        }
+      },
+    );
+    if (changed) toast.success("Reminders reopened.");
+  }
+
   const filtered = React.useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return bookings
-      .filter((booking) => {
-        if (statusFilter !== "all" && booking.status !== statusFilter) return false;
+    return bookingRows
+      .filter((row) => {
+        if (statusFilter !== "all" && row.status !== statusFilter) return false;
         if (!needle) return true;
-        return [booking.customerName, booking.phone, booking.serviceName]
+        return [
+          row.customerName,
+          row.phone,
+          row.serviceName,
+          row.linked?.reference ?? "",
+          row.linked?.sourceTitle ?? "",
+          row.linked?.campaignName ?? "",
+          row.linked?.contactEmail ?? "",
+        ]
           .join(" ")
           .toLowerCase()
           .includes(needle);
@@ -185,16 +475,18 @@ export function BookingsPage() {
         if (byGroup !== 0) return byGroup;
         return new Date(left.scheduledStart).getTime() - new Date(right.scheduledStart).getTime();
       });
-  }, [bookings, query, statusFilter]);
+  }, [bookingRows, query, statusFilter]);
 
-  const upcoming = bookings.filter((booking) =>
-    ["SCHEDULED", "CONFIRMED"].includes(booking.status),
+  const upcoming = bookingRows.filter((row) =>
+    ["SCHEDULED", "CONFIRMED"].includes(row.status),
   ).length;
-  const confirmed = bookings.filter((booking) => booking.status === "CONFIRMED").length;
-  const completed = bookings.filter((booking) => booking.status === "COMPLETED").length;
-  const unsynced = bookings.filter((booking) =>
-    ["failed", "external_missing"].includes(booking.sync.state),
+  const confirmed = bookingRows.filter((row) => row.status === "CONFIRMED").length;
+  const completed = bookingRows.filter((row) => row.status === "COMPLETED").length;
+  const unsynced = bookingRows.filter(
+    (row) =>
+      row.booking && ["failed", "external_missing"].includes(row.booking.sync.state),
   ).length;
+  const campaignBookingCount = bookingRows.filter((row) => row.linked).length;
 
   function submitBooking(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -230,7 +522,23 @@ export function BookingsPage() {
       toast.info("Booking scheduled without calendar sync.");
     }
 
+    if (
+      ["owner", "editor"].includes(marketingState.actor) &&
+      findMarketingContact(marketingState, contact.name, contact.phone)
+    ) {
+      mutateMarketing(`Linked booking · ${contact.name}`, (draft) => {
+        linkCalendarBookingOutcome(draft, {
+          bookingId: result.booking.id,
+          customerName: contact.name,
+          phone: contact.phone,
+          serviceName: selectedService.name,
+          notes: notes.trim(),
+        });
+      });
+    }
+
     setNewOpen(false);
+    setSelectedOutcomeId(null);
     setSelectedId(result.booking.id);
   }
 
@@ -332,6 +640,23 @@ export function BookingsPage() {
           ))}
         </div>
 
+        {campaignBookingCount > 0 ? (
+          <section className="lab-card" aria-label="Simulated campaign bookings">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-foreground">
+                  Simulated campaign bookings
+                </p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  {campaignBookingCount}{" "}
+                  {campaignBookingCount === 1 ? "booking" : "bookings"}
+                </p>
+              </div>
+              <LabPill tone="info">{campaignBookingCount}</LabPill>
+            </div>
+          </section>
+        ) : null}
+
         <LabTableSurface
           footer={`${filtered.length} ${filtered.length === 1 ? "booking" : "bookings"}`}
         >
@@ -349,40 +674,73 @@ export function BookingsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((booking) => (
-                    <tr
-                      key={booking.id}
-                      className="is-clickable"
-                      onClick={() => setSelectedId(booking.id)}
-                    >
-                      <td>
-                        <button
-                          type="button"
-                          className="lab-cell-title text-left hover:text-[var(--brand)]"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSelectedId(booking.id);
-                          }}
-                        >
-                          {booking.customerName}
-                        </button>
-                        <div className="lab-secondary">{booking.phone}</div>
-                      </td>
-                      <td>{booking.serviceName}</td>
-                      <td className="whitespace-nowrap text-xs text-muted-foreground">
-                        {formatWeekdayDateTime(booking.scheduledStart)}
-                      </td>
-                      <td>
-                        <LabPill tone={statusTone[booking.status]}>
-                          {statusLabel(booking.status)}
-                        </LabPill>
-                      </td>
-                      <td>
-                        <CalendarSyncBadge booking={booking} />
-                      </td>
-                      <td className="lab-cell-actions text-muted-foreground">→</td>
-                    </tr>
-                  ))}
+                  {filtered.map((row) => {
+                    const sourceText = row.linked
+                      ? [
+                          ...new Set(
+                            [row.linked.sourceTitle, row.linked.campaignName].filter(
+                              Boolean,
+                            ) as string[],
+                          ),
+                        ].join(" · ")
+                      : "";
+                    return (
+                      <tr
+                        key={row.key}
+                        className="is-clickable"
+                        onClick={() => openBookingRow(row)}
+                      >
+                        <td>
+                          <button
+                            type="button"
+                            className="lab-cell-title text-left hover:text-[var(--brand)]"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openBookingRow(row);
+                            }}
+                          >
+                            {row.customerName}
+                          </button>
+                          <div className="lab-secondary">{row.phone}</div>
+                        </td>
+                        <td>
+                          {row.serviceName}
+                          {sourceText ? (
+                            <div className="lab-secondary">{sourceText}</div>
+                          ) : null}
+                        </td>
+                        <td className="whitespace-nowrap text-xs text-muted-foreground">
+                          {formatWeekdayDateTime(row.scheduledStart)}
+                          {row.linked?.reference ? (
+                            <div className="lab-secondary">
+                              Ref {row.linked.reference}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td>
+                          <LabPill tone={statusTone[row.status]}>
+                            {statusLabel(row.status)}
+                          </LabPill>
+                        </td>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {row.booking ? (
+                              <CalendarSyncBadge booking={row.booking} />
+                            ) : null}
+                            {row.linked ? (
+                              <LabPill tone={reminderTone(row.linked.reminderState)}>
+                                {rowReminderLabel(row.linked.reminderState)}
+                              </LabPill>
+                            ) : null}
+                            {row.linked && marketingState.capacity <= 0 ? (
+                              <LabPill tone="warning">No open slots</LabPill>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="lab-cell-actions text-muted-foreground">→</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -786,7 +1144,41 @@ export function BookingsPage() {
                 {selected.notes || "No notes yet."}
               </p>
             </div>
+
+            {selectedLinkedForCalendar ? (
+              <div>
+                <p className="lab-calendar-source-label">Campaign booking</p>
+                <div className="mt-2">
+                  <LinkedBookingDetails
+                    linked={selectedLinkedForCalendar}
+                    capacity={marketingState.capacity}
+                    onReopen={() => reopenReminders(selectedLinkedForCalendar)}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
+        ) : null}
+      </LabDetailSheet>
+
+      <LabDetailSheet
+        open={Boolean(selectedOutcomeBooking)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedOutcomeId(null);
+        }}
+        title={selectedOutcomeBooking?.contactName ?? "Booking"}
+        description={
+          selectedOutcomeBooking
+            ? `Campaign booking · Ref ${selectedOutcomeBooking.reference || "—"}`
+            : undefined
+        }
+      >
+        {selectedOutcomeBooking ? (
+          <LinkedBookingDetails
+            linked={selectedOutcomeBooking}
+            capacity={marketingState.capacity}
+            onReopen={() => reopenReminders(selectedOutcomeBooking)}
+          />
         ) : null}
       </LabDetailSheet>
     </LabPageLayout>

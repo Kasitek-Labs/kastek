@@ -30,7 +30,12 @@ import { assetUrl, canEdit, dayLabel } from "./editorial";
 import { dayAt } from "./lab-state";
 import { availableTimeZones, resolveTimeZone } from "../lib/timezone";
 import { AgencyCommitmentsSection } from "./agency-commitments";
-import { Launch } from "./delivery";
+import {
+  ContentNeedsAttention,
+  ContentPublishQueue,
+  PUBLISH_FILTER_KEYS,
+} from "./content-publish-queue";
+import { ideaKey, VariantComparison, variantsForIdea } from "./content-variants";
 import type {
   ChannelFormat,
   MarketingDeliverable as Item,
@@ -49,7 +54,7 @@ function useContentActions() {
   const [params, set] = useSearchParams();
   function open(key: string, value: string, extra?: Record<string, string>) {
     const next = new URLSearchParams(params);
-    for (const k of ["edit", "create", "variant", "template", "series"]) next.delete(k);
+    for (const k of ["edit", "create", "variant", "template", "series", "compare"]) next.delete(k);
     if (key) next.set(key, value);
     if (extra) {
       for (const [ek, ev] of Object.entries(extra)) {
@@ -387,6 +392,14 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
         onCancel={back}
       />
     );
+  if (params.has("compare"))
+    return (
+      <VariantComparison
+        ideaId={params.get("compare") ?? ""}
+        onBack={back}
+        onEdit={(item) => edit(item)}
+      />
+    );
   const visible = items.filter(
     (i) =>
       [i.title, i.body, i.headline, i.channelLabel]
@@ -550,12 +563,8 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
             const parent = campaigns.find((c) => c.id === i.campaignId);
             const parentSeries = series.find((s) => s.id === i.seriesId);
             const attempts = delivery.attempts.filter((a) => a.deliverableId === i.id);
-            const versions = deliverables.filter(
-              (d) =>
-                d.id !== i.id &&
-                (d.editorial?.ideaId === i.id ||
-                  (i.editorial?.ideaId && d.editorial?.ideaId === i.editorial.ideaId)),
-            );
+            const variants = variantsForIdea(i, items);
+            const versions = variants.filter((d) => d.id !== i.id);
             return (
               <div key={i.id}>
                 <div className="editorial-row">
@@ -589,6 +598,15 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
                   </div>
                   <LabPill tone={STATUS_META[i.status].tone}>{STATUS_META[i.status].label}</LabPill>
                   <div className="flex flex-wrap gap-1">
+                    {variants.length > 1 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => open("compare", ideaKey(i))}
+                      >
+                        Compare variants
+                      </Button>
+                    )}
                     {writable && (
                       <>
                         <Button size="sm" variant="ghost" onClick={() => open("variant", i.id)}>
@@ -671,7 +689,30 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
       (a.scheduledDate + a.scheduledTime).localeCompare(b.scheduledDate + b.scheduledTime),
     );
   const failed = delivery.attempts.filter((a) => ["failed", "unknown", "held"].includes(a.status));
-  const href = (name: string) => context.contentHref + "?view=" + name;
+  function href(name: string, extra?: Record<string, string>) {
+    const next = new URLSearchParams();
+    next.set("view", name);
+    if (["publish", "reviews", "overview"].includes(name)) {
+      for (const key of PUBLISH_FILTER_KEYS) {
+        const value = params.get(key);
+        if (value) next.set(key, value);
+      }
+    }
+    if (["content", "calendar"].includes(name)) {
+      for (const key of ["query", "scope", "campaign", "series", "owner", "channel", "from", "to"]) {
+        const value = params.get(key);
+        if (value) next.set(key, value);
+      }
+      const status = params.get("status");
+      if (status && status in STATUS_META) next.set("status", status);
+    }
+    if (extra) {
+      for (const [key, value] of Object.entries(extra)) {
+        if (value) next.set(key, value);
+      }
+    }
+    return context.contentHref + "?" + next.toString();
+  }
   const writable = ["owner", "editor"].includes(actor);
   return (
     <LabPageLayout>
@@ -717,7 +758,7 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
             useTemplate={(id) => open("template", id)}
           />
         ) : view === "publish" ? (
-          <Launch />
+          <ContentPublishQueue context={context} />
         ) : (
           <>
             {context.product === "agency" && (
@@ -729,8 +770,14 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
                 <LabStatCard label="Drafts" value={drafts.length} href={href("content")} />
               )}
               <LabStatCard label="Awaiting review" value={pending.length} href={href("reviews")} />
-              <LabStatCard label="Delivery issues" value={failed.length} href={href("publish")} />
+              <LabStatCard
+                label="Delivery issues"
+                value={failed.length}
+                href={href("publish", { status: "failed" })}
+              />
             </LabStatGrid>
+
+            <ContentNeedsAttention context={context} />
 
             {series.length > 0 && (
               <section className="lab-glass-card space-y-3">
@@ -812,7 +859,11 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
                 {[...pending, ...deliverables.filter((i) => i.status === "changes_requested")]
                   .slice(0, 6)
                   .map((i) => (
-                    <Link key={i.id} to={href("reviews")} className="editorial-row text-sm">
+                    <Link
+                      key={i.id}
+                      to={href("reviews", { item: i.id })}
+                      className="editorial-row text-sm"
+                    >
                       <span className="flex-1">
                         {i.title}
                         <span className="block text-xs text-muted-foreground">

@@ -23,12 +23,18 @@ const groupOrder: WorkNotification["group"][] = [
   "Conversations",
   "Requests",
   "Campaigns",
+  "Agents",
 ];
 
 export function NotificationsMenu() {
   const navigate = useNavigate();
-  const { notifications, unreadCount, markNotificationRead, markAllNotificationsRead } =
-    useWorkStore();
+  const {
+    notifications,
+    unreadCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    route,
+  } = useWorkStore();
 
   return (
     <DropdownMenu>
@@ -116,14 +122,16 @@ export function NotificationsMenu() {
         <div className="flex items-center justify-between px-4 py-2.5">
           <button
             type="button"
-            onClick={() => navigate("/growth/work")}
+            onClick={() =>
+              navigate(route.product === "growth" ? route.workHref : route.overviewHref)
+            }
             className="text-xs font-medium text-primary hover:underline"
           >
-            Open My work
+            {route.product === "growth" ? "Open My work" : "Open overview"}
           </button>
           <button
             type="button"
-            onClick={() => navigate("/growth/workspace/settings?section=notifications")}
+            onClick={() => navigate(route.settingsHref)}
             className="text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             Settings

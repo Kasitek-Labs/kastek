@@ -1,11 +1,71 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { toast } from "sonner";
 import { useMarketingStore } from "./marketing-store";
-import { assetUrl } from "./editorial";
+import { assetUrl, type Library } from "./editorial";
 import { CHANNEL_META } from "./marketing-fixtures";
+
+type LibraryWithMediaMeta = Library & {
+  mediaMeta?: Record<string, { altText?: string }>;
+};
+
+export function mediaAltText(library: Library, mediaId: string) {
+  return (library as LibraryWithMediaMeta).mediaMeta?.[mediaId]?.altText ?? "";
+}
+
+function MediaAltField({
+  mediaId,
+  name,
+  value: initial,
+  writable,
+}: {
+  mediaId: string;
+  name: string;
+  value: string;
+  writable: boolean;
+}) {
+  const { mutate } = useMarketingStore();
+  const [value, setValue] = useState(initial);
+  const [saved, setSaved] = useState(initial);
+  useEffect(() => {
+    setValue(initial);
+    setSaved(initial);
+  }, [initial, mediaId]);
+  function save() {
+    if (!writable || value === saved) return;
+    if (
+      mutate("Updated alt text · " + name, (d) => {
+        const lib = d.library as LibraryWithMediaMeta;
+        lib.mediaMeta ??= {};
+        lib.mediaMeta[mediaId] = {
+          ...(lib.mediaMeta[mediaId] ?? {}),
+          altText: value.trim() || undefined,
+        };
+      })
+    )
+      setSaved(value);
+  }
+  return (
+    <label className="grid gap-1 text-[11px] text-muted-foreground">
+      Accessibility description
+      <Input
+        className="h-8 text-xs"
+        disabled={!writable}
+        aria-label={"Alt text for " + name}
+        placeholder="Describe this media"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+      />
+    </label>
+  );
+}
+
 export function EditorialLibrary({
   templates = false,
   useTemplate,
@@ -19,6 +79,7 @@ export function EditorialLibrary({
   const [query, setQuery] = useState("");
   const [brand, setBrand] = useState(library.brand);
   const [error, setError] = useState("");
+  const [failedFile, setFailedFile] = useState<File | null>(null);
   const writable = actor === "owner" || actor === "editor";
   const matches = (s: string) => s.toLowerCase().includes(query.toLowerCase());
   const [busy, setBusy] = useState(false);
@@ -28,16 +89,24 @@ export function EditorialLibrary({
       !["image/png", "image/jpeg", "image/webp", "video/mp4"].includes(file.type) ||
       file.size > 200 * 1024
     ) {
+      setFailedFile(null);
       setError("Choose a PNG, JPEG, WebP or MP4 up to 200 KB.");
       return;
     }
     const reader = new FileReader();
     setBusy(true);
+    reader.onerror = () => {
+      setBusy(false);
+      setFailedFile(file);
+      setError("File could not be read. Retry or choose another file.");
+    };
     reader.onloadend = () => {
+      if (reader.error) return;
       setBusy(false);
       const content = reader.result;
       if (typeof content !== "string") {
-        setError("File could not be read.");
+        setFailedFile(file);
+        setError("File could not be read. Retry or choose another file.");
         return;
       }
       if (
@@ -54,9 +123,13 @@ export function EditorialLibrary({
           });
           d.library.files[id] = content;
         })
-      )
+      ) {
+        setFailedFile(null);
         toast.success("Media saved");
-      else setError("Upload failed. Free storage and try again.");
+      } else {
+        setFailedFile(file);
+        setError("Upload failed. Free storage and try again.");
+      }
     };
     reader.readAsDataURL(file);
   }
@@ -147,9 +220,34 @@ export function EditorialLibrary({
             </label>
           )}
           {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+              {failedFile && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => upload(failedFile)}
+                  >
+                    Retry upload · {failedFile.name}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setFailedFile(null);
+                      setError("");
+                    }}
+                  >
+                    Dismiss
+                  </Button>
+                </>
+              )}
+            </div>
           )}
           <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]">
             {tab === "Templates"
@@ -192,6 +290,7 @@ export function EditorialLibrary({
                       ]),
                     ];
                     const url = assetUrl(m, library);
+                    const alt = mediaAltText(library, m.id);
                     return (
                       <div
                         key={m.id}
@@ -201,12 +300,24 @@ export function EditorialLibrary({
                           (url.startsWith("data:video") ? (
                             <video controls src={url} className="h-32 w-full rounded-lg" />
                           ) : (
-                            <img src={url} alt="" className="h-32 w-full rounded-lg object-cover" />
+                            <img
+                              src={url}
+                              alt={alt || m.name}
+                              className="h-32 w-full rounded-lg object-cover"
+                            />
                           ))}
                         <strong className="block">{m.name}</strong>
                         <p className="text-xs text-muted-foreground">
                           {m.kind} · {m.dimensions} · {m.updatedAt}
                         </p>
+                        {tab !== "Archived" && (writable || alt) && (
+                          <MediaAltField
+                            mediaId={m.id}
+                            name={m.name}
+                            value={alt}
+                            writable={writable}
+                          />
+                        )}
                         <p className="text-xs">
                           {uses.length ? "Used in " + uses.join(", ") : "Unused"}
                         </p>

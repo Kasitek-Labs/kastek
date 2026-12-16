@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Button } from "@kasitek-labs/ui/button";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
@@ -239,8 +240,13 @@ function Feedback({ item }: { item: Item }) {
 export function ReviewQueue({ campaignId }: { campaignId?: string }) {
   const { state, mutate, campaigns, series, library, actor, now } = useMarketingStore();
   const { confirm, prompt } = useConfirmationDialog();
+  const [params, setParams] = useSearchParams();
+  const requestedItem = params.get("item") ?? "";
   const [selected, setSelected] = useState<string[]>([]);
-  const [focus, setFocus] = useState("");
+  const [focus, setFocus] = useState(requestedItem);
+  useEffect(() => {
+    if (requestedItem) setFocus(requestedItem);
+  }, [requestedItem]);
   const items = state.deliverables
     .filter(
       (i) =>
@@ -343,7 +349,12 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
                   )}
                   <button
                     aria-pressed={active === i}
-                    onClick={() => setFocus(i.id)}
+                    onClick={() => {
+                      setFocus(i.id);
+                      const next = new URLSearchParams(params);
+                      next.set("item", i.id);
+                      setParams(next, { replace: true });
+                    }}
                     className={
                       "min-w-0 flex-1 text-left text-sm " + (active === i ? "text-primary" : "")
                     }

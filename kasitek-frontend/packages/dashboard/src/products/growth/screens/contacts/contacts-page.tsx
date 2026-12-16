@@ -14,11 +14,20 @@ import {
   Users,
   UserX,
 } from "@/shared/icons";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -40,6 +49,9 @@ import {
 import { formatDate } from "@/shared/lib/format";
 import { type GrowthContact } from "../../data/growth-data";
 import { ContactFormDialog, type ContactFormValues } from "./contact-form";
+import { SegmentsPanel } from "@/shared/marketing/segments-panel";
+import { contactTimeline } from "@/shared/marketing/timeline";
+import { importRecipients } from "@/shared/marketing/delivery-audience";
 
 type OptInFilter = "all" | "opted-in" | "opted-out";
 
@@ -67,6 +79,10 @@ export function ContactsPage() {
  })
  })
  }
+  const [view, setView] = React.useState<"contacts" | "segments">("contacts");
+  const [importOpen, setImportOpen] = React.useState(false);
+  const [importCsv, setImportCsv] = React.useState("");
+  const [importError, setImportError] = React.useState("");
   const [query, setQuery] = React.useState("");
   const [optInFilter, setOptInFilter] = React.useState<OptInFilter>("all");
   const [listFilter, setListFilter] = React.useState("all");
@@ -154,6 +170,40 @@ export function ContactsPage() {
     toast.success("Contact deleted.");
   }
 
+  function submitImport(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      const parsed = importRecipients(importCsv, state.delivery.contacts);
+      if (!parsed.length) {
+        setImportError("Add at least one contact row.");
+        return;
+      }
+      if (!setContacts((current) => [
+        ...parsed.map((person) => ({
+          id: person.id,
+          name: person.name,
+          phone: person.phone,
+          email: person.email,
+          tags: person.tags,
+          location: person.city,
+          list: person.tags[0] ?? "Imported",
+          optIn: person.consent,
+          excluded: false,
+          notes: "",
+          lastActivity: "Imported",
+          createdAt: new Date().toISOString(),
+        })),
+        ...current,
+      ])) return;
+      setImportOpen(false);
+      setImportCsv("");
+      setImportError("");
+      toast.success(`${parsed.length} contact${parsed.length === 1 ? "" : "s"} imported.`);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Could not import contacts.");
+    }
+  }
+
   function openEdit(contact: GrowthContact) {
     setSelected(null);
     setEditing(contact);
@@ -167,7 +217,13 @@ export function ContactsPage() {
         description="Everyone you can reach, with consent and segments."
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => toast.info("CSV import is next.")}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setImportError("");
+                setImportOpen(true);
+              }}
+            >
               <Download className="size-4" />
               Import
             </Button>
@@ -232,6 +288,25 @@ export function ContactsPage() {
         />
         }
       >
+      <nav className="lab-content-nav" aria-label="Contacts views">
+        <button
+          type="button"
+          className={view === "contacts" ? "is-active" : ""}
+          onClick={() => setView("contacts")}
+        >
+          Contacts
+        </button>
+        <button
+          type="button"
+          className={view === "segments" ? "is-active" : ""}
+          onClick={() => setView("segments")}
+        >
+          Segments
+        </button>
+      </nav>
+      {view === "segments" ? (
+        <SegmentsPanel />
+      ) : (
       <LabTableSurface
         footer={`${filtered.length} ${filtered.length === 1 ? "contact" : "contacts"}`}
       >
@@ -324,6 +399,7 @@ export function ContactsPage() {
           />
         )}
       </LabTableSurface>
+      )}
       </LabPage>
 
       <ContactFormDialog
@@ -336,6 +412,42 @@ export function ContactsPage() {
         lists={lists}
         onSubmit={upsertContact}
       />
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Import contacts</DialogTitle>
+            <DialogDescription>
+              CSV up to 64 KB and 250 rows. Include name and email or phone headers. Consent defaults to no.
+            </DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={submitImport}>
+            <Textarea
+              className="min-h-36 font-mono text-xs"
+              aria-label="CSV contacts"
+              placeholder="name,email,phone,city,stage,tag,consent"
+              value={importCsv}
+              onChange={(event) => {
+                setImportCsv(event.target.value);
+                setImportError("");
+              }}
+            />
+            {importError && (
+              <p className="text-xs text-destructive" role="alert">
+                {importError}
+              </p>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setImportOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!importCsv.trim()}>
+                Import contacts
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <LabDetailSheet
         open={Boolean(selected)}
@@ -444,6 +556,43 @@ export function ContactsPage() {
               <p className="mt-1.5 text-sm leading-5 text-muted-foreground">
                 {selected.notes || "No notes yet."}
               </p>
+            </div>
+
+            <div>
+              <p className="text-[10px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
+                Marketing timeline
+              </p>
+              <div className="mt-2 space-y-2">
+                {contactTimeline(state, selected.id).slice(0, 20).map((event) => (
+                  <div
+                    key={event.id}
+                    className="rounded-lg border border-border bg-card p-2.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-foreground">{event.title}</strong>
+                      <LabPill tone={event.kind === "suppression" ? "warning" : "info"}>
+                        {event.kind.replaceAll("-", " ")}
+                      </LabPill>
+                    </div>
+                    {event.detail && (
+                      <p className="mt-1 text-muted-foreground">{event.detail}</p>
+                    )}
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <span>{new Date(event.at).toLocaleString()}</span>
+                      {event.href && (
+                        <Link className="text-primary underline" to={event.href}>
+                          Open linked record
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {contactTimeline(state, selected.id).length === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    No message, click, reply, purchase, booking or suppression history yet.
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         ) : null}

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useLocation } from "react-router";
 
 import {
   seedNotifications,
@@ -7,6 +8,18 @@ import {
   type WorkNotification,
   type WorkTask,
 } from "@/shared/data/work";
+import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import { useDemoStore } from "@/shared/store/demo-store";
+import {
+  buildWorkCampaignGates,
+  type WorkCampaignGate,
+} from "@/shared/marketing/work-bridge-gates";
+import { deriveMarketingNotifications } from "@/shared/marketing/work-bridge-notifications";
+import {
+  localizeWorkHref,
+  resolveWorkRouteContext,
+  type WorkRouteContext,
+} from "@/shared/marketing/work-bridge-route";
 
 type WorkStoreValue = {
   tasks: WorkTask[];
@@ -24,7 +37,27 @@ type WorkStoreValue = {
   deleteTask: (id: string) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
+  campaignGates: WorkCampaignGate[];
+  toggleCampaignGate: (id: string) => boolean;
+  canEditCampaignGates: boolean;
+  route: WorkRouteContext;
+  scopeKey: string;
+  storageKey: string;
 };
+
+type StoredWorkState = {
+  version: 1;
+  tasks: WorkTask[];
+  readIds: string[];
+};
+
+type WorkState = StoredWorkState & {
+  scopeKey: string;
+  storageKey: string;
+};
+
+const WORK_STORAGE_VERSION = 1 as const;
+const WORK_STORAGE_PREFIX = "kasitek-lab:work:v1:";
 
 const WorkContext = React.createContext<WorkStoreValue | null>(null);
 
@@ -35,58 +68,245 @@ const dueLabels: Record<WorkTask["dueKey"], string> = {
   later: "Later",
 };
 
-export function WorkStoreProvider({ children }: { children: React.ReactNode }) {
-  const [tasks, setTasks] = React.useState<WorkTask[]>(seedTasks);
-  const [notifications, setNotifications] =
-    React.useState<WorkNotification[]>(seedNotifications);
+function isWorkTask(value: unknown): value is WorkTask {
+  if (!value || typeof value !== "object") return false;
+  const task = value as Record<string, unknown>;
+  return (
+    typeof task.id === "string" &&
+    typeof task.title === "string" &&
+    typeof task.due === "string" &&
+    ["today", "tomorrow", "week", "later"].includes(String(task.dueKey)) &&
+    ["high", "normal", "low"].includes(String(task.priority)) &&
+    typeof task.done === "boolean" &&
+    ["you", "agent"].includes(String(task.createdBy)) &&
+    (task.linkedTo === undefined || typeof task.linkedTo === "string") &&
+    (task.href === undefined || typeof task.href === "string")
+  );
+}
 
-  const value = React.useMemo<WorkStoreValue>(
-    () => ({
-      tasks,
+function isStoredWorkState(value: unknown): value is StoredWorkState {
+  if (!value || typeof value !== "object") return false;
+  const state = value as Record<string, unknown>;
+  return (
+    state.version === WORK_STORAGE_VERSION &&
+    Array.isArray(state.tasks) &&
+    state.tasks.every(isWorkTask) &&
+    Array.isArray(state.readIds) &&
+    state.readIds.every((id) => typeof id === "string")
+  );
+}
+
+function defaultWorkState(route: WorkRouteContext): StoredWorkState {
+  return {
+    version: WORK_STORAGE_VERSION,
+    tasks: seedTasks.map((task) => ({
+      ...task,
+      href: task.href ? localizeWorkHref(task.href, route) : undefined,
+    })),
+    readIds: seedNotifications
+      .filter((notification) => notification.read)
+      .map((notification) => notification.id),
+  };
+}
+
+function loadWorkState(
+  storageKey: string,
+  fallback: () => StoredWorkState,
+): StoredWorkState {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (raw === null) return fallback();
+    const parsed: unknown = JSON.parse(raw);
+    if (!isStoredWorkState(parsed)) return fallback();
+    return {
+      version: WORK_STORAGE_VERSION,
+      tasks: parsed.tasks,
+      readIds: parsed.readIds,
+    };
+  } catch {
+    return fallback();
+  }
+}
+
+function saveWorkState(storageKey: string, state: StoredWorkState) {
+  try {
+    const payload: StoredWorkState = {
+      version: WORK_STORAGE_VERSION,
+      tasks: state.tasks,
+      readIds: state.readIds,
+    };
+    window.localStorage.setItem(storageKey, JSON.stringify(payload));
+  } catch {
+    // Storage is blocked or full. Keep working from in-memory state.
+  }
+}
+
+export function WorkStoreProvider({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  const marketing = useMarketingStore();
+  const demo = useDemoStore();
+  const scopeKey = marketing.scopeKey || "kasitek-lab:marketing:growth:labs";
+  const accountKey = demo.account?.id ?? "guest";
+  const marketingState = marketing.state;
+  const workspaceTimeZone = marketing.workspaceTimeZone || "Africa/Johannesburg";
+  const storageKey = `${WORK_STORAGE_PREFIX}${scopeKey}:${accountKey}`;
+  const route = React.useMemo(
+    () => resolveWorkRouteContext(scopeKey, pathname),
+    [scopeKey, pathname],
+  );
+
+  const [work, setWork] = React.useState<WorkState>(() => ({
+    scopeKey,
+    storageKey,
+    ...loadWorkState(storageKey, () => defaultWorkState(route)),
+  }));
+
+  React.useEffect(() => {
+    setWork((current) => {
+      if (current.scopeKey === scopeKey && current.storageKey === storageKey) {
+        return current;
+      }
+      return {
+        scopeKey,
+        storageKey,
+        ...loadWorkState(storageKey, () => defaultWorkState(route)),
+      };
+    });
+  }, [scopeKey, storageKey, route]);
+
+  React.useEffect(() => {
+    if (work.scopeKey !== scopeKey || work.storageKey !== storageKey) return;
+    saveWorkState(storageKey, work);
+  }, [work, scopeKey, storageKey]);
+
+  const localizedSeedNotifications = React.useMemo<WorkNotification[]>(
+    () =>
+      seedNotifications.map((notification) => ({
+        ...notification,
+        href: localizeWorkHref(notification.href, route),
+        source: "seed",
+      })),
+    [route],
+  );
+
+  const generatedNotifications = React.useMemo(
+    () =>
+      deriveMarketingNotifications({
+        state: marketingState,
+        route,
+        workspaceTimeZone,
+      }),
+    [marketingState, route, workspaceTimeZone],
+  );
+
+  const notifications = React.useMemo<WorkNotification[]>(() => {
+    const readIds = new Set(work.readIds);
+    const generated = generatedNotifications.map((notification) => ({
+      ...notification,
+      read: readIds.has(notification.id),
+    }));
+    const seeds = localizedSeedNotifications.map((notification) => ({
+      ...notification,
+      read: notification.read || readIds.has(notification.id),
+    }));
+    return [...generated, ...seeds];
+  }, [generatedNotifications, localizedSeedNotifications, work.readIds]);
+
+  const campaignGates = React.useMemo(
+    () =>
+      buildWorkCampaignGates({
+        state: marketingState,
+        route,
+        workspaceTimeZone,
+      }),
+    [marketingState, route, workspaceTimeZone],
+  );
+
+  const canEditCampaignGates =
+    marketing.actor === "owner" || marketing.actor === "editor";
+  const toggleGate = marketing.toggleGate;
+
+  const toggleCampaignGate = React.useCallback(
+    (id: string) => {
+      if (!marketingState.gates?.some((gate) => gate.id === id)) return false;
+      try {
+        return Boolean(toggleGate(id));
+      } catch {
+        return false;
+      }
+    },
+    [marketingState.gates, toggleGate],
+  );
+
+  const value = React.useMemo<WorkStoreValue>(() => {
+    return {
+      tasks: work.tasks,
       notifications,
       workItems: seedWorkItems,
       unreadCount: notifications.filter((notification) => !notification.read).length,
       addTask: ({ title, dueKey, priority, linkedTo, href }) => {
         const created: WorkTask = {
-          id: `task_${Date.now()}`,
+          id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           title,
           due: dueLabels[dueKey],
           dueKey,
           priority,
           linkedTo,
-          href,
+          href: href ? localizeWorkHref(href, route) : undefined,
           done: false,
           createdBy: "you",
         };
-        setTasks((current) => [created, ...current]);
+        setWork((current) => ({
+          ...current,
+          tasks: [created, ...current.tasks],
+        }));
       },
       toggleTask: (id) => {
-        setTasks((current) =>
-          current.map((task) =>
+        setWork((current) => ({
+          ...current,
+          tasks: current.tasks.map((task) =>
             task.id === id ? { ...task, done: !task.done } : task,
           ),
-        );
+        }));
       },
       deleteTask: (id) => {
-        setTasks((current) => current.filter((task) => task.id !== id));
+        setWork((current) => ({
+          ...current,
+          tasks: current.tasks.filter((task) => task.id !== id),
+        }));
       },
       markNotificationRead: (id) => {
-        setNotifications((current) =>
-          current.map((notification) =>
-            notification.id === id
-              ? { ...notification, read: true }
-              : notification,
-          ),
+        setWork((current) =>
+          current.readIds.includes(id)
+            ? current
+            : { ...current, readIds: [...current.readIds, id] },
         );
       },
       markAllNotificationsRead: () => {
-        setNotifications((current) =>
-          current.map((notification) => ({ ...notification, read: true })),
-        );
+        const ids = notifications.map((notification) => notification.id);
+        setWork((current) => {
+          const next = new Set(current.readIds);
+          for (const id of ids) next.add(id);
+          return { ...current, readIds: [...next] };
+        });
       },
-    }),
-    [tasks, notifications],
-  );
+      campaignGates,
+      toggleCampaignGate,
+      canEditCampaignGates,
+      route,
+      scopeKey,
+      storageKey,
+    };
+  }, [
+    work.tasks,
+    notifications,
+    campaignGates,
+    toggleCampaignGate,
+    canEditCampaignGates,
+    route,
+    scopeKey,
+    storageKey,
+  ]);
 
   return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>;
 }

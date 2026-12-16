@@ -7,6 +7,7 @@ import type {
 } from "./marketing-types";
 import { reviewKey, submissionError } from "./editorial";
 import { applyScheduleDates } from "./campaign-planning";
+import { processRuleRuns } from "./automation";
 import {
   address,
   assessAudience,
@@ -580,6 +581,7 @@ function processSchedules(s: LabState) {
   }
 }
 export function processDue(s: LabState) {
+  processRuleRuns(s);
   processSchedules(s);
   const changed = new Set<Item>();
   for (const a of s.delivery.attempts) {

@@ -311,7 +311,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
         title="Campaigns"
         description={context.product === "agency" ? context.workspaceName : undefined}
         actions={
-          <Button disabled={!canEdit} size="sm" onClick={() => setNewCampaignOpen(true)}>
+          <Button id="new-campaign-trigger" disabled={!canEdit} size="sm" onClick={() => setNewCampaignOpen(true)}>
             <Plus className="size-4" />
             New campaign
           </Button>

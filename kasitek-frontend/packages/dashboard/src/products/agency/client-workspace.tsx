@@ -48,6 +48,7 @@ import { AppShell } from "@/shared/shell/app-shell";
 
 import { ClientMenu } from "./components/client-menu";
 import type { AgencyClient } from "./data/clients";
+import { agencyTeam, teamForClient } from "./data/workspace";
 
 type ClientWorkspaceValue = {
   client: AgencyClient & { workspaceId?: string; timezone?: string };
@@ -73,10 +74,6 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
         label: "Client",
         items: [
           { name: "Overview", href: `${base}/overview`, icon: OverviewIcon },
-          { name: "Business profile", href: `${base}/brief`, icon: BusinessProfileIcon },
-          { name: "Work", href: `${base}/work`, icon: WorkIcon },
-          { name: "Team", href: `${base}/team`, icon: TeamIcon },
-          { name: "Portal", href: `${base}/portal`, icon: PortalIcon },
           { name: "Connections", href: `${base}/settings`, icon: ConnectionsIcon },
         ],
       },
@@ -385,7 +382,9 @@ export function AgencyClientSettingsPage() {
 export function AgencyClientOverviewPage() {
   const { client, marketingContext } = useClientWorkspace();
   const store = useDemoStore();
-  const { state, campaigns, connections } = useMarketingStore();
+  const { state, campaigns, connections, mutate, actor } = useMarketingStore();
+  const assignedTeamIds = state.assignedTeam ?? teamForClient(client.id).map((member) => member.id);
+  const canManageClientTeam = ["owner", "editor"].includes(actor);
   const exceptions = evaluateDeliveryExceptions(
     state,
     resolveTimeZone(client.timezone ?? store.activeOrg.timezone),
@@ -475,6 +474,58 @@ export function AgencyClientOverviewPage() {
             </div>
           </section>
         </div>
+
+        <section className="lab-glass-card space-y-3" aria-label="Client team assignment">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Client team</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {assignedTeamIds.length} assigned · scoped to {client.name}
+              </p>
+            </div>
+            {!canManageClientTeam && <LabPill tone="neutral">Read only</LabPill>}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {agencyTeam.map((member) => {
+              const assigned = assignedTeamIds.includes(member.id);
+              return (
+                <div
+                  key={member.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <strong className="block text-foreground">{member.name}</strong>
+                    <span className="text-muted-foreground">
+                      {member.role} · {member.access}
+                    </span>
+                  </div>
+                  {canManageClientTeam ? (
+                    <Button
+                      size="sm"
+                      variant={assigned ? "outline" : "default"}
+                      aria-pressed={assigned}
+                      onClick={() => {
+                        mutate("Updated client team · " + member.name, (d) => {
+                          const current =
+                            d.assignedTeam ?? teamForClient(client.id).map((entry) => entry.id);
+                          d.assignedTeam = assigned
+                            ? current.filter((id) => id !== member.id)
+                            : [...new Set([...current, member.id])];
+                        });
+                      }}
+                    >
+                      {assigned ? "Remove" : "Assign"}
+                    </Button>
+                  ) : (
+                    <LabPill tone={assigned ? "success" : "neutral"}>
+                      {assigned ? "Assigned" : "Unassigned"}
+                    </LabPill>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         <section className="lab-glass-card space-y-3">
           <div className="flex items-center justify-between gap-2">

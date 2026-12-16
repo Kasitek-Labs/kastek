@@ -1,5 +1,6 @@
 import type { LabState } from "./lab-state";
 import type { MarketingDeliverable } from "./marketing-types";
+import { segmentMembers } from "./segments";
 
 export interface DemoRecipient {
   id: string;
@@ -51,6 +52,7 @@ export type AudienceRules = {
   include: string[];
   exclude: string[];
   ids?: string[];
+  segmentIds?: string[];
   omitted: string[];
   review?: { at: number; whatsapp: string[]; email: string[] };
 };
@@ -97,9 +99,18 @@ export function assessAudience(
   item?: MarketingDeliverable,
 ) {
   const campaign = s.campaigns.find((c) => c.id === campaignId);
+  const segmentIds = new Set<string>();
+  if (!rules.ids && rules.segmentIds?.length) {
+    for (const segmentId of rules.segmentIds) {
+      const segment = s.segments.find((item) => item.id === segmentId);
+      if (!segment) continue;
+      for (const member of segmentMembers(s, segment)) segmentIds.add(member.id);
+    }
+  }
   const seen = new Set<string>();
   const selected = [];
   for (const contact of s.delivery.contacts) {
+    if (!rules.ids && rules.segmentIds?.length && !segmentIds.has(contact.id)) continue;
     const labels = attributes(s, contact);
     if (rules.ids && !rules.ids.includes(contact.id)) continue;
     if (rules.include.length && !rules.include.some((key) => labels.includes(key))) continue;

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
@@ -29,7 +29,8 @@ import {
 } from "@/shared/components/lab-page";
 import { useWorkStore } from "@/shared/store/work-store";
 import type { TaskPriority, WorkTask } from "@/shared/data/work";
-import { Check, Plus, Sparkles, Trash2 } from "@/shared/icons";
+import type { WorkCampaignGate } from "@/shared/marketing/work-bridge-gates";
+import { Check, Plus, ShieldCheck, Sparkles, Trash2 } from "@/shared/icons";
 
 type TaskFilter = "all" | "open" | "done";
 
@@ -39,9 +40,42 @@ const priorityTone: Record<TaskPriority, "danger" | "neutral" | "info"> = {
   low: "info",
 };
 
+const categoryTone: Record<
+  WorkCampaignGate["category"],
+  "danger" | "neutral" | "info" | "warning"
+> = {
+  qa: "info",
+  approval: "warning",
+  tracking: "info",
+  audience: "neutral",
+  rollback: "danger",
+};
+
+function gateStatusLabel(gate: WorkCampaignGate) {
+  if (gate.done) return "Done";
+  if (gate.status === "overdue") return "Overdue";
+  if (gate.status === "blocked") return "Blocked";
+  return "Open";
+}
+
+function gateStatusTone(gate: WorkCampaignGate) {
+  if (gate.done) return "success" as const;
+  if (gate.status === "overdue") return "danger" as const;
+  if (gate.status === "blocked") return "warning" as const;
+  return "neutral" as const;
+}
+
 export function TasksPage() {
   const navigate = useNavigate();
-  const { tasks, addTask, toggleTask, deleteTask } = useWorkStore();
+  const {
+    tasks,
+    addTask,
+    toggleTask,
+    deleteTask,
+    campaignGates,
+    toggleCampaignGate,
+    canEditCampaignGates,
+  } = useWorkStore();
   const [filter, setFilter] = React.useState<TaskFilter>("open");
   const [query, setQuery] = React.useState("");
   const [open, setOpen] = React.useState(false);
@@ -50,17 +84,32 @@ export function TasksPage() {
   const [priority, setPriority] = React.useState<TaskPriority>("normal");
   const [error, setError] = React.useState("");
 
+  const needle = query.trim().toLowerCase();
   const filtered = tasks.filter((task) => {
     if (filter === "open" && task.done) return false;
     if (filter === "done" && !task.done) return false;
-    const needle = query.trim().toLowerCase();
     if (!needle) return true;
     return `${task.title} ${task.linkedTo ?? ""}`.toLowerCase().includes(needle);
   });
+  const filteredGates = campaignGates.filter((gate) => {
+    if (filter === "open" && gate.done) return false;
+    if (filter === "done" && !gate.done) return false;
+    if (!needle) return true;
+    return `${gate.title} ${gate.detail} ${gate.campaignName} ${gate.owner} ${gate.categoryLabel} ${gate.dueLabel} ${gate.dependencies.map((dependency) => dependency.title).join(" ")}`
+      .toLowerCase()
+      .includes(needle);
+  });
 
-  const openCount = tasks.filter((task) => !task.done).length;
-  const dueToday = tasks.filter((task) => !task.done && task.dueKey === "today").length;
-  const doneCount = tasks.filter((task) => task.done).length;
+  const shownCount = filtered.length + filteredGates.length;
+  const openCount =
+    tasks.filter((task) => !task.done).length +
+    campaignGates.filter((gate) => !gate.done).length;
+  const dueToday =
+    tasks.filter((task) => !task.done && task.dueKey === "today").length +
+    campaignGates.filter((gate) => !gate.done && gate.dueToday).length;
+  const doneCount =
+    tasks.filter((task) => task.done).length +
+    campaignGates.filter((gate) => gate.done).length;
 
   function submit() {
     if (!title.trim()) {
@@ -108,7 +157,7 @@ export function TasksPage() {
               ariaLabel="Search tasks"
             />
             <span className="ml-auto text-[11px] text-muted-foreground">
-              {filtered.length} shown
+              {shownCount} shown
             </span>
           </div>
         }
@@ -122,8 +171,8 @@ export function TasksPage() {
         />
         }
       >
-      <LabTableSurface footer={`${filtered.length} ${filtered.length === 1 ? "task" : "tasks"}`}>
-        {filtered.length ? (
+      <LabTableSurface footer={`${shownCount} ${shownCount === 1 ? "task" : "tasks"}`}>
+        {shownCount ? (
           <div className="divide-y">
             {filtered.map((task) => (
               <div key={task.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -174,6 +223,60 @@ export function TasksPage() {
                 >
                   <Trash2 className="size-4" />
                 </button>
+              </div>
+            ))}
+            {filteredGates.map((gate) => (
+              <div key={`gate:${gate.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => toggleCampaignGate(gate.id)}
+                  disabled={!canEditCampaignGates}
+                  aria-label={gate.done ? `Reopen ${gate.title}` : `Complete ${gate.title}`}
+                  className={`grid size-5 shrink-0 place-items-center rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                    gate.done
+                      ? "border-[var(--brand)] bg-[var(--brand)] text-white"
+                      : "text-transparent hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                  }`}
+                >
+                  <Check className="size-3.5" />
+                </button>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`text-sm font-medium ${gate.done ? "text-muted-foreground line-through" : ""}`}
+                    >
+                      {gate.title}
+                    </span>
+                    <LabPill tone="info">
+                      <ShieldCheck className="size-3" /> Campaign task
+                    </LabPill>
+                    {gate.blocking ? <LabPill tone="warning">Blocking</LabPill> : null}
+                    <LabPill tone={gateStatusTone(gate)}>{gateStatusLabel(gate)}</LabPill>
+                  </span>
+                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                    {gate.campaignName} · {gate.owner} · Due {gate.dueLabel || "not set"}
+                  </span>
+                  {gate.detail ? (
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {gate.detail}
+                    </span>
+                  ) : null}
+                  {gate.dependencies.length ? (
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      Depends on{" "}
+                      {gate.dependencies
+                        .map(
+                          (dependency) =>
+                            `${dependency.title} (${dependency.done ? "done" : "open"})`,
+                        )
+                        .join(", ")}
+                    </span>
+                  ) : null}
+                </span>
+                <LabPill tone={categoryTone[gate.category]}>{gate.categoryLabel}</LabPill>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link to={gate.planHref}>Open plan</Link>
+                </Button>
               </div>
             ))}
           </div>

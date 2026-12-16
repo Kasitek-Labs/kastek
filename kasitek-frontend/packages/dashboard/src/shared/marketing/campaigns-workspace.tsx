@@ -21,8 +21,19 @@ import {
   LabStatGrid,
 } from "@/shared/components/lab-page";
 
-import { campaignSummary, planFor } from "./campaign-planning";
+import { campaignSummary, dateRange, money, planFor } from "./campaign-planning";
 import { CampaignsPlanView } from "./campaigns-plan-view";
+import { CampaignRules } from "./campaign-rules";
+import { CampaignReviewSection } from "./campaign-review";
+import { CampaignDailyActions } from "./campaign-daily-actions";
+import { CampaignAttentionList, ImpactSummary } from "./campaign-attention";
+import {
+  campaignHref,
+  deriveCampaignAttention,
+  deriveCampaignHealth,
+  deriveCampaignPeriod,
+  deriveQuickSendProgress,
+} from "./campaign-insights";
 import { Audience, Launch } from "./delivery";
 import { localInstant, wallTime, zoneFor } from "./delivery-engine";
 import { ContentList } from "./content-workspace";
@@ -38,7 +49,9 @@ import { useMarketingStore } from "./marketing-store";
 import type { CampaignDetailStage, MarketingWorkspaceContext } from "./marketing-types";
 import { Results } from "./results";
 
-const ALL_STAGES: CampaignDetailStage[] = [
+type WorkspaceStage = CampaignDetailStage | "Rules";
+
+const ALL_STAGES: WorkspaceStage[] = [
   "Overview",
   "Plan",
   "Audience",
@@ -46,6 +59,7 @@ const ALL_STAGES: CampaignDetailStage[] = [
   "Review",
   "Launch",
   "Results",
+  "Rules",
 ];
 
 export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceContext }) {
@@ -64,7 +78,6 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
     resumeCampaign,
     closeCampaign,
     toggleGate,
-    updateCampaign,
   } = useMarketingStore();
 
   const [resumeOpen, setResumeOpen] = React.useState(false);
@@ -95,18 +108,23 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
   const requestedStage = ALL_STAGES.find(
     (s) => s.toLowerCase() === params.get("stage")?.toLowerCase(),
   );
-  const stage: CampaignDetailStage =
+  const stage: WorkspaceStage =
     requestedStage ?? (campaign.status === "planning" ? "Plan" : "Overview");
 
-  const setStage = (next: CampaignDetailStage) => {
+  const setStage = (next: WorkspaceStage) => {
     const query = new URLSearchParams(params);
     query.set("stage", next);
+    query.delete("item");
+    query.delete("attempt");
+    query.delete("gate");
+    query.delete("fix");
     setParams(query);
   };
 
   const plan = planFor(campaign);
   const quick = campaign.mode === "quick_send";
-  const isOpenEnded = (campaign.duration ?? (campaign.mode === "ongoing" ? "open" : "fixed")) === "open";
+  const isOpenEnded =
+    (campaign.duration ?? (campaign.mode === "ongoing" ? "open" : "fixed")) === "open";
   const tasks = gates.filter((g) => g.campaignId === campaign.id);
   const rollbackGates = tasks.filter((g) => g.category === "rollback");
   const openRollbackGates = rollbackGates.filter((g) => !g.done);
@@ -127,7 +145,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
     );
   const currentIndex = stages.indexOf(stage);
   const next = currentIndex >= 0 ? stages[currentIndex + 1] : undefined;
-  const stageName = (s: CampaignDetailStage) =>
+  const stageName = (s: WorkspaceStage) =>
     quick && s === "Content" && hasDirect && !campaign.channels.includes("social")
       ? "Message"
       : quick && s === "Plan"
@@ -136,6 +154,150 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
 
   const zone = zoneFor(campaign);
   const defaultRescheduleWall = wallTime(now + 86400000, zone).slice(0, 16);
+  const today = dayAt(now, zone);
+
+  const linkParams = new URLSearchParams(params);
+  for (const key of ["stage", "item", "attempt", "gate", "fix", "review", "section"])
+    linkParams.delete(key);
+  const attention = deriveCampaignAttention({
+    state,
+    campaign,
+    context,
+    zone,
+    returnParams: linkParams,
+  });
+  const quickProgress = quick ? deriveQuickSendProgress(state, campaign) : null;
+  const healthPeriod = deriveCampaignPeriod(
+    state,
+    campaign,
+    zone,
+    isOpenEnded ? 30 : 0,
+  );
+  const health = deriveCampaignHealth(
+    state,
+    campaign,
+    zone,
+    healthPeriod.summary,
+  );
+  const stateKey = campaign.cancelled ? "cancelled" : campaign.status;
+  const waitingGates = tasks.filter(
+    (gate) =>
+      !gate.done &&
+      (gate.dependsOn ?? []).some(
+        (id) => !tasks.find((item) => item.id === id)?.done,
+      ),
+  );
+  const audienceReviewed = Boolean(state.delivery.audiences[campaign.id]?.review);
+
+  const todayWork: { key: string; label: string; detail: string; href: string }[] = [];
+  if (stateKey === "planning") {
+    if (!items.length)
+      todayWork.push({
+        key: "draft",
+        label: "Draft campaign content",
+        detail: "Add the first message or creative.",
+        href: campaignHref(context, campaign.id, "Content", {}, linkParams),
+      });
+    if (summary.reviews > 0)
+      todayWork.push({
+        key: "review",
+        label: `${summary.reviews} content item${summary.reviews === 1 ? "" : "s"} awaiting review`,
+        detail: "Approve or resolve requested changes.",
+        href: campaignHref(context, campaign.id, "Review", {}, linkParams),
+      });
+    if (summary.blocking > 0)
+      todayWork.push({
+        key: "tasks",
+        label: `${summary.blocking} launch task${summary.blocking === 1 ? "" : "s"} need attention`,
+        detail: "Clear blocking tasks and dependencies.",
+        href: campaignHref(context, campaign.id, "Plan", {}, linkParams),
+      });
+    if (hasDirect && !audienceReviewed)
+      todayWork.push({
+        key: "audience",
+        label: "Confirm campaign audience",
+        detail: "Review eligibility before launch.",
+        href: campaignHref(context, campaign.id, "Audience", {}, linkParams),
+      });
+  } else if (stateKey === "scheduled" || stateKey === "ongoing") {
+    for (const gate of tasks) {
+      if (gate.done || !gate.dueLabel || !/^\d{4}-\d{2}-\d{2}$/.test(gate.dueLabel))
+        continue;
+      if (gate.dueLabel > today) continue;
+      todayWork.push({
+        key: `gate:${gate.id}`,
+        label: gate.title,
+        detail: `${gate.owner} · ${gate.dueLabel < today ? "Overdue" : "Due today"}`,
+        href:
+          campaignHref(context, campaign.id, "Plan", { gate: gate.id }, linkParams) +
+          `#gate-${gate.id}`,
+      });
+    }
+    for (const item of items) {
+      if (
+        !item.scheduledDate ||
+        item.scheduledDate > today ||
+        ["published", "live"].includes(item.status)
+      )
+        continue;
+      todayWork.push({
+        key: `content:${item.id}`,
+        label: item.title,
+        detail: `${item.scheduledDate} ${item.scheduledTime} · ${STATUS_META[item.status].label}`,
+        href: campaignHref(
+          context,
+          campaign.id,
+          ["needs_review", "changes_requested"].includes(item.status)
+            ? "Review"
+            : "Content",
+          { item: item.id },
+          linkParams,
+        ),
+      });
+    }
+    for (const attempt of attempts) {
+      if (!["queued", "processing"].includes(attempt.status)) continue;
+      const dueDay = wallTime(attempt.due, zone).slice(0, 10);
+      if (dueDay > today) continue;
+      const item = items.find((entry) => entry.id === attempt.deliverableId);
+      todayWork.push({
+        key: `attempt:${attempt.id}`,
+        label: `Send · ${item?.title ?? "Content"}`,
+        detail: `${attempt.destination} · ${dueDay < today ? "Overdue" : "Due today"}`,
+        href: campaignHref(
+          context,
+          campaign.id,
+          "Launch",
+          { item: attempt.deliverableId, attempt: attempt.id },
+          linkParams,
+        ),
+      });
+    }
+  } else if (stateKey === "completed" && openRollbackGates.length) {
+    for (const gate of openRollbackGates) {
+      todayWork.push({
+        key: `rollback:${gate.id}`,
+        label: gate.title,
+        detail: `${gate.owner} · Cleanup task`,
+        href:
+          campaignHref(context, campaign.id, "Plan", { gate: gate.id }, linkParams) +
+          `#gate-${gate.id}`,
+      });
+    }
+  }
+
+  const stateDescription =
+    stateKey === "planning"
+      ? "Finish setup, review content and clear blocking tasks before launch."
+      : stateKey === "scheduled"
+        ? "Work is queued for the campaign window. Check readiness and dependencies."
+        : stateKey === "ongoing"
+          ? "Monitor delivery, pacing and target progress against the review cadence."
+          : stateKey === "paused"
+            ? "Scheduled work is held. Review missed work before resuming."
+            : stateKey === "completed"
+              ? "Results and receipts are retained. Independent series continue."
+              : "Pending dispatches are stopped. Accepted work and results are retained.";
 
   function openResumeModal() {
     const init: Record<string, { action: "skip" | "reschedule"; when: string }> = {};
@@ -178,6 +340,15 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
     }
   }
 
+  const phaseTimeline = campaign.phases.map((phase) => {
+    const start = phase.start || "";
+    const end = phase.end || "";
+    const active =
+      !!start && !!end && start <= today && today <= end;
+    const past = !!end && end < today;
+    return { phase, active, past };
+  });
+
   return (
     <LabPageLayout>
       <LabPage
@@ -196,20 +367,22 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
             <span className="lab-status-dot" data-tone={campaign.cancelled ? "neutral" : status.tone}>
               {campaign.cancelled ? "Cancelled" : status.label}
             </span>
-            {canEdit && (campaign.status === "ongoing" || campaign.status === "scheduled") && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (pauseCampaign(campaign.id)) {
-                    toast.warning("Campaign paused. Scheduled work is held.");
-                  }
-                }}
-              >
-                Pause campaign
-              </Button>
-            )}
-            {canEdit && campaign.status === "paused" && (
+            {canEdit &&
+              !campaign.cancelled &&
+              (campaign.status === "ongoing" || campaign.status === "scheduled") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (pauseCampaign(campaign.id)) {
+                      toast.warning("Campaign paused. Scheduled work is held.");
+                    }
+                  }}
+                >
+                  Pause campaign
+                </Button>
+              )}
+            {canEdit && campaign.status === "paused" && !campaign.cancelled && (
               <Button variant="outline" size="sm" onClick={openResumeModal}>
                 Resume campaign
               </Button>
@@ -249,7 +422,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
 
         {stage === "Overview" && (
           <>
-            {campaign.status === "paused" && (
+            {campaign.status === "paused" && !campaign.cancelled && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs">
                 <div>
                   <strong className="font-semibold text-foreground">Campaign is paused.</strong>{" "}
@@ -260,9 +433,18 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                 </div>
                 {canEdit && (
                   <Button size="sm" variant="outline" onClick={openResumeModal}>
-                    Review missed work & resume
+                    Review missed work &amp; resume
                   </Button>
                 )}
+              </div>
+            )}
+
+            {campaign.cancelled && (
+              <div className="mb-4 rounded-lg border border-status-danger/35 bg-status-danger/10 px-4 py-3 text-xs">
+                <strong className="font-semibold text-foreground">Campaign cancelled.</strong>{" "}
+                <span className="text-muted-foreground">
+                  Pending dispatches are stopped. Accepted work, receipts and results are retained.
+                </span>
               </div>
             )}
 
@@ -276,150 +458,368 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
               </div>
             )}
 
-            <div className="lab-glass-card flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-semibold">{summary.next}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {campaign.brief.goal || plan.metric} {plan.target ?? ""} ·{" "}
-                  {campaign.channels.map((f) => CHANNEL_META[f].shortLabel).join(" · ")}
+            <section className="lab-glass-card space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-foreground">{summary.next}</span>
+                    <LabPill tone="info">{health.executionLabel}</LabPill>
+                    <LabPill tone={health.tone}>{health.label}</LabPill>
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    {stateDescription}
+                  </div>
                 </div>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setStage(
-                    campaign.status === "completed"
-                      ? "Results"
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setStage(
+                      campaign.cancelled
+                        ? "Results"
+                        : campaign.status === "completed"
+                          ? "Results"
+                          : needsHelp.length
+                            ? "Launch"
+                            : summary.blocking
+                              ? "Plan"
+                              : summary.reviews
+                                ? "Review"
+                                : summary.approved < items.length || !items.length
+                                  ? "Content"
+                                  : "Launch",
+                    )
+                  }
+                >
+                  {campaign.cancelled
+                    ? "View results"
+                    : campaign.status === "completed"
+                      ? "View results"
                       : needsHelp.length
-                        ? "Launch"
+                        ? "Resolve issues"
                         : summary.blocking
-                          ? "Plan"
+                          ? "Check tasks"
                           : summary.reviews
-                            ? "Review"
+                            ? "Review content"
                             : summary.approved < items.length || !items.length
-                              ? "Content"
-                              : "Launch",
-                  )
-                }
-              >
-                {campaign.status === "completed"
-                  ? "View results"
-                  : needsHelp.length
-                    ? "Resolve issues"
-                    : summary.blocking
-                      ? "Check tasks"
-                      : summary.reviews
-                        ? "Review content"
-                        : summary.approved < items.length || !items.length
-                          ? "Manage content"
-                          : "View launch"}
-              </Button>
-            </div>
+                              ? "Manage content"
+                              : "View launch"}
+                </Button>
+              </div>
+
+              <dl className="grid gap-3 border-t pt-3 text-xs sm:grid-cols-2 lg:grid-cols-5">
+                <div className="min-w-0">
+                  <dt className="text-muted-foreground">Owner</dt>
+                  <dd className="mt-0.5 break-words font-medium text-foreground">{plan.owner}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-muted-foreground">Target</dt>
+                  <dd className="mt-0.5 break-words font-medium text-foreground">
+                    {plan.target != null
+                      ? `${plan.target} ${plan.metric || "target"}`
+                      : campaign.brief.targetRevenue || plan.metric || "No target"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-muted-foreground">Progress</dt>
+                  <dd className="mt-0.5 break-words font-medium text-foreground">
+                    {health.hasData
+                      ? `${health.target.actual ?? "—"} / ${health.target.target ?? "—"} ${health.target.metric}`
+                      : "No data yet"}
+                    {health.target.progress != null ? ` · ${health.target.progress}%` : ""}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-muted-foreground">Deadline</dt>
+                  <dd className="mt-0.5 break-words font-medium text-foreground">
+                    {isOpenEnded
+                      ? "No end date"
+                      : plan.end
+                        ? `${dayAt(campaign.nextReviewAt ?? Date.parse(plan.end + "T12:00:00Z"), zone) && plan.end}`
+                        : campaign.dateRange}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-muted-foreground">Business health</dt>
+                  <dd className="mt-0.5 break-words font-medium text-foreground">
+                    {health.reasons[0] ?? health.label}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="border-t pt-3">
+                <CampaignDailyActions
+                  campaign={campaign}
+                  context={context}
+                  zone={zone}
+                  canEdit={canEdit}
+                />
+              </div>
+            </section>
+
+            <section className="lab-section space-y-3 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">Needs attention</h2>
+                  <p className="text-xs text-muted-foreground">
+                    {attention.length
+                      ? `${attention.length} open item${attention.length === 1 ? "" : "s"} · clears when the underlying issue is resolved.`
+                      : "Nothing needs attention right now."}
+                  </p>
+                </div>
+                <Link
+                  to={context.contentHref + "?view=publish"}
+                  className="text-xs font-medium text-foreground underline hover:opacity-80"
+                >
+                  Publish queue
+                </Link>
+              </div>
+              <CampaignAttentionList
+                items={attention}
+                emptyText="No failures, missing setup, blocked tasks or overdue reviews."
+              />
+            </section>
+
+            <section className="lab-section space-y-3 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-foreground">Today&apos;s work</h2>
+                <span className="text-xs text-muted-foreground">{today} · {zone}</span>
+              </div>
+              {todayWork.length ? (
+                <div className="divide-y rounded-lg border">
+                  {todayWork.slice(0, 10).map((work) => (
+                    <Link
+                      key={work.key}
+                      to={work.href}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs hover:bg-muted/40"
+                    >
+                      <span className="min-w-0 break-words font-medium text-foreground">
+                        {work.label}
+                      </span>
+                      <span className="text-muted-foreground">{work.detail}</span>
+                    </Link>
+                  ))}
+                  {todayWork.length > 10 && (
+                    <p className="px-3 py-2 text-xs text-muted-foreground">
+                      +{todayWork.length - 10} more items
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {stateKey === "paused"
+                    ? "Paused. Review missed work before resuming."
+                    : stateKey === "cancelled"
+                      ? "Campaign cancelled. No daily work scheduled."
+                      : stateKey === "completed"
+                        ? "Campaign completed. Review results and recorded decisions."
+                        : "Nothing due today."}
+                </p>
+              )}
+            </section>
 
             <LabStatGrid>
               <LabStatCard
-                label="Content ready"
-                value={summary.approved + " / " + items.length}
-                hint={summary.completed + " live or published"}
+                label="Target progress"
+                value={
+                  health.hasData
+                    ? health.target.actual != null
+                      ? `${health.target.actual}${health.target.target != null ? ` / ${health.target.target}` : ""}`
+                      : "—"
+                    : "No data yet"
+                }
+                hint={
+                  health.target.unknownReason ??
+                  (health.target.previous == null
+                    ? "No prior comparable data"
+                    : `${health.target.note}`)
+                }
               />
               <LabStatCard
-                label="Open checks"
-                value={summary.blocking}
-                hint={tasks.filter((g) => !g.done).length + " outstanding tasks"}
+                label="Delivery health"
+                value={`${health.delivery.failed + health.delivery.unknown} issues`}
+                hint={`${health.delivery.accepted} accepted · ${health.delivery.held} held · ${health.delivery.queued} queued`}
               />
               <LabStatCard
-                label="Delivery issues"
-                value={needsHelp.length}
-                hint={attempts.length + " attempts"}
+                label="Spend pacing"
+                value={
+                  health.spend.percent != null
+                    ? `${health.spend.percent}%`
+                    : health.spend.capMinor != null
+                      ? money(health.spend.spendMinor)
+                      : "No cap"
+                }
+                hint={
+                  health.spend.capMinor != null
+                    ? `${money(health.spend.spendMinor)} of ${money(health.spend.capMinor)}${health.spend.resetsOn ? ` · resets ${health.spend.resetsOn}` : ""}`
+                    : "Add a spend cap in Plan"
+                }
               />
               <LabStatCard
-                label="Spend cap"
-                value={campaign.brief.budgetTotal}
-                hint={campaign.brief.targetRevenue || campaign.brief.measurement || "No target"}
+                label="Creative health"
+                value={health.fatigue.flagged ? "Refresh due" : "OK"}
+                hint={`Next refresh: ${health.fatigue.nextRefreshLabel}`}
               />
             </LabStatGrid>
 
-            {isOpenEnded && (
-              <section className="lab-section space-y-3 p-4" aria-label="Active programme cadence">
+            {quick && quickProgress && (
+              <section className="lab-section space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-semibold text-foreground">
-                      Active programme review & pacing
-                    </h2>
+                    <h2 className="text-sm font-semibold text-foreground">Quick send status</h2>
                     <p className="text-xs text-muted-foreground">
-                      Current 30-day period vs previous comparable period · Review cadence
+                      Eligibility, test and batch progress from recorded attempts.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <LabPill tone="info">
-                      Next review:{" "}
-                      {campaign.nextReviewAt ? dayAt(campaign.nextReviewAt, zone) : "Set date"}
-                    </LabPill>
-                    {canEdit && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          if (
-                            updateCampaign(campaign.id, {
-                              nextReviewAt: now + 7 * 86400000,
-                            })
-                          ) {
-                            toast.success("Review logged. Next review scheduled in 7 days.");
-                          }
-                        }}
-                      >
-                        Log review (+7d)
-                      </Button>
-                    )}
-                  </div>
+                  <Button size="sm" variant="outline" onClick={() => setStage("Launch")}>
+                    Open launch
+                  </Button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-lg border p-3">
-                    <div className="text-[11px] font-medium text-muted-foreground">
-                      Current period vs target
+                  <div className="rounded-lg border p-3 text-xs">
+                    <div className="font-medium text-muted-foreground">Eligibility</div>
+                    <div className="mt-1 text-sm font-semibold text-foreground">
+                      {Object.keys(quickProgress.eligibleByChannel).length
+                        ? Object.entries(quickProgress.eligibleByChannel)
+                            .map(
+                              ([channel, count]) =>
+                                `${channel === "whatsapp" ? "WhatsApp" : "Email"} ${count}`,
+                            )
+                            .join(" · ")
+                        : "Public channels"}
                     </div>
-                    <div className="mt-1 text-base font-semibold text-foreground">
-                      {campaign.liveStats?.primaryMetricValue ?? "In progress"}
-                      {plan.target ? (
-                        <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                          / {plan.target} {plan.metric}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      Previous 30d comparable: {campaign.liveStats ? "312 leads (+23%)" : "Baseline period"}
+                    <div className="mt-0.5 text-muted-foreground">
+                      {audienceReviewed ? "Audience reviewed" : "Audience not reviewed"}
                     </div>
                   </div>
-                  <div className="rounded-lg border p-3">
-                    <div className="text-[11px] font-medium text-muted-foreground">
-                      Next creative refresh
-                    </div>
+                  <div className="rounded-lg border p-3 text-xs">
+                    <div className="font-medium text-muted-foreground">Test</div>
                     <div className="mt-1 text-sm font-semibold text-foreground">
-                      {campaignSchedules[0]?.title ?? linkedSeries[0]?.name ?? "Not scheduled"}
+                      {quickProgress.lastTest ? "Test recorded" : "No test recorded"}
                     </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      {campaignSchedules[0]?.nextRunLabel ??
-                        (linkedSeries[0] ? `Next edition ${linkedSeries[0].nextDate}` : "Add schedule in Plan")}
+                    <div className="mt-0.5 text-muted-foreground">
+                      {quickProgress.lastTest
+                        ? `${quickProgress.lastTest.destination} · ${wallTime(quickProgress.lastTest.at, zone).replace("T", " ")}`
+                        : "Send a test from launch before sending."}
                     </div>
                   </div>
-                  <div className="rounded-lg border p-3">
-                    <div className="text-[11px] font-medium text-muted-foreground">
-                      Monthly pacing
-                    </div>
+                  <div className="rounded-lg border p-3 text-xs">
+                    <div className="font-medium text-muted-foreground">Batch progress</div>
                     <div className="mt-1 text-sm font-semibold text-foreground">
-                      {campaign.liveStats
-                        ? `${campaign.liveStats.monthlySpendToDate} / ${campaign.liveStats.monthlyBudgetCap}`
-                        : campaign.brief.budgetTotal}
+                      {quickProgress.sent} sent · {quickProgress.remaining} remaining ·{" "}
+                      {quickProgress.failed} failed
                     </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      {campaign.liveStats?.healthNote ?? "Review budget cap in Plan"}
+                    <div className="mt-0.5 text-muted-foreground">
+                      {quickProgress.total || attempts.length} planned recipients
+                      {quickProgress.inFlight ? ` · ${quickProgress.inFlight} in flight` : ""}
+                    </div>
+                  </div>
+                </div>
+                {quickProgress.failedRecipients.length > 0 && (
+                  <div className="rounded-lg border border-red-500/30 bg-red-500/[0.04] p-3 text-xs">
+                    <div className="font-medium text-foreground">Failed recipients</div>
+                    <div className="mt-1.5 grid gap-1.5">
+                      {quickProgress.failedRecipients.slice(0, 8).map((row) => (
+                        <Link
+                          key={row.id}
+                          to={campaignHref(
+                            context,
+                            campaign.id,
+                            "Launch",
+                            { item: row.deliverableId, attempt: row.id },
+                            linkParams,
+                          )}
+                          className="flex flex-wrap items-center justify-between gap-2 hover:underline"
+                        >
+                          <span className="break-words text-foreground">{row.destination}</span>
+                          <span className="text-muted-foreground">
+                            {row.status}
+                            {row.reason ? ` · ${row.reason}` : ""}
+                          </span>
+                        </Link>
+                      ))}
+                      {quickProgress.failedRecipients.length > 8 && (
+                        <p className="text-muted-foreground">
+                          +{quickProgress.failedRecipients.length - 8} more failed recipients
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {campaign.mode === "multi_phase" && (
+              <section className="lab-section space-y-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-foreground">Launch plan</h2>
+                    <p className="text-xs text-muted-foreground">
+                      Phase timeline, dependencies, offer, budget and cleanup.
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => setStage("Plan")}>
+                    Open plan
+                  </Button>
+                </div>
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <div className="rounded-lg border p-3 text-xs">
+                    <div className="font-medium text-muted-foreground">Phase timeline</div>
+                    <div className="mt-2 space-y-1.5">
+                      {phaseTimeline.map(({ phase, active, past }) => (
+                        <div
+                          key={phase.id}
+                          className="flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span className="min-w-0 break-words font-medium text-foreground">
+                            {phase.title}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {phase.window || dateRange(phase.start, phase.end)}
+                            {active ? " · Current" : past ? " · Past" : " · Upcoming"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-3">
+                    <div className="rounded-lg border p-3 text-xs">
+                      <div className="font-medium text-muted-foreground">Offer &amp; budget</div>
+                      <div className="mt-1 break-words text-foreground">
+                        {[campaign.brief.offerSummary, campaign.brief.promoCode && `Code ${campaign.brief.promoCode}`]
+                          .filter(Boolean)
+                          .join(" · ") || "No offer set"}
+                      </div>
+                      <div className="mt-0.5 text-muted-foreground">
+                        Budget: {campaign.brief.budgetTotal || money(plan.budgetMinor)}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border p-3 text-xs">
+                      <div className="font-medium text-muted-foreground">Dependencies &amp; cleanup</div>
+                      <div className="mt-1 break-words text-foreground">
+                        {waitingGates.length
+                          ? `Waiting on: ${waitingGates.map((gate) => gate.title).join(", ")}`
+                          : "No task dependencies waiting"}
+                      </div>
+                      <div className="mt-0.5 text-muted-foreground">
+                        Cleanup {rollbackGates.length - openRollbackGates.length} /{" "}
+                        {rollbackGates.length} done
+                        {openRollbackGates.length
+                          ? ` · Open: ${openRollbackGates.map((gate) => gate.title).join(", ")}`
+                          : ""}
+                      </div>
                     </div>
                   </div>
                 </div>
               </section>
             )}
+
+            <CampaignReviewSection
+              campaign={campaign}
+              zone={zone}
+              canEdit={canEdit}
+              openEnded={isOpenEnded}
+            />
 
             <section className="lab-section divide-y">
               <h2 className="p-4 text-sm font-semibold">Upcoming content</h2>
@@ -491,19 +891,23 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
         {stage === "Review" && <ReviewQueue campaignId={campaign.id} />}
         {stage === "Launch" && <Launch campaignId={campaign.id} />}
         {stage === "Results" && <Results campaignId={campaign.id} />}
+        {stage === "Rules" && (
+          <CampaignRules campaign={campaign} zone={zone} canEdit={canEdit} />
+        )}
       </LabPage>
 
       {/* Missed-Work Review Dialog on Resume */}
       <Dialog open={resumeOpen} onOpenChange={setResumeOpen}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Resume campaign & review missed work</DialogTitle>
+            <DialogTitle>Resume campaign &amp; review missed work</DialogTitle>
             <DialogDescription>
               Missed occurrences while paused are never replayed automatically. Choose whether to
               skip or reschedule each held item.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-xs">
+            <ImpactSummary action="resume" attempts={attempts} />
             {missedAttempts.length ? (
               missedAttempts.map((a) => {
                 const item = deliverables.find((d) => d.id === a.deliverableId);
@@ -579,7 +983,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
             <Button variant="ghost" onClick={() => setResumeOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={confirmResume}>Confirm & resume</Button>
+            <Button onClick={confirmResume}>Confirm &amp; resume</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -595,10 +999,11 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 text-xs">
+            <ImpactSummary action="close" attempts={attempts} />
             {rollbackGates.length > 0 && (
               <div className="space-y-2">
                 <div className="font-semibold text-foreground">
-                  Cleanup & rollback checkpoints ({rollbackGates.length - openRollbackGates.length}/
+                  Cleanup &amp; rollback checkpoints ({rollbackGates.length - openRollbackGates.length}/
                   {rollbackGates.length} done)
                 </div>
                 {rollbackGates.map((g) => (

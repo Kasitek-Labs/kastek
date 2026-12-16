@@ -23,6 +23,7 @@ import { Button } from "@kasitek-labs/ui/button";
 
 import { LabPill } from "@/shared/components/lab-page";
 import { BrandIcon } from "@/shared/components/brand-icon";
+import { isDemoLabMode } from "@/shared/lab-mode";
 
 type CallStatus = "completed" | "missed" | "voicemail" | "ringing" | "live";
 type CallOutcome =
@@ -238,6 +239,7 @@ function Waveform({ playing }: { playing: boolean }) {
 }
 
 export function InboxCallsView({ onCountChange }: { onCountChange?: (count: number) => void }) {
+  const labMode = isDemoLabMode("demo");
   const [calls, setCalls] = React.useState<CallRecord[]>(seedCalls);
   const [filter, setFilter] = React.useState<CallFilter>("all");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -409,18 +411,20 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
             ) : null}
           </div>
 
-          <div className="border-t p-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={startIncoming}
-              disabled={phase === "ringing" || phase === "live"}
-            >
-              <PhoneIncoming className="size-4" />
-              Simulate inbound call
-            </Button>
-          </div>
+          {labMode ? (
+            <div className="border-t p-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={startIncoming}
+                disabled={phase === "ringing" || phase === "live"}
+              >
+                <PhoneIncoming className="size-4" />
+                Simulate inbound call
+              </Button>
+            </div>
+          ) : null}
         </div>
       </div>
 

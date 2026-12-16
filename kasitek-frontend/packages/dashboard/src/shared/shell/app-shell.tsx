@@ -6,10 +6,11 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 import { Button } from "@kasitek-labs/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@kasitek-labs/ui/sheet";
 
-import { CampaignsIcon, InboxIcon, OverviewIcon } from "@/shared/icons";
+import { CampaignsIcon, ContactsIcon, ContentIcon, CreditCard, InboxIcon, OverviewIcon } from "@/shared/icons";
 import { isDemoLabMode } from "@/shared/lab-mode";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { getSectionLabel, type ProductConfig } from "@/shared/products";
+import { useMarketingStore } from "@/shared/marketing/marketing-store";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { useTheme } from "@/shared/theme";
 import { CommandPalette, type LabCommand } from "@/shared/shell/command-palette";
@@ -31,6 +32,7 @@ export function AppShell({
   const navigate = useNavigate();
   const { toggleTheme } = useTheme();
   const { storageProblem, recoverStorage } = useDemoStore();
+  const { state: marketingState } = useMarketingStore();
   const [commandOpen, setCommandOpen] = React.useState(false);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement>(null);
@@ -131,6 +133,45 @@ export function AppShell({
       },
     ];
 
+    const recordCommands: LabCommand[] = [
+      ...marketingState.campaigns.map((campaign) => ({
+        id: `campaign:${campaign.id}`,
+        label: campaign.name,
+        description: `Campaign · ${campaign.status}`,
+        group: "Campaigns",
+        keywords: `${campaign.id} ${campaign.subtitle} ${campaign.brief.goal}`,
+        icon: CampaignsIcon,
+        run: () => navigate(`${product.basePath}/campaigns/${campaign.id}?stage=Overview`),
+      })),
+      ...marketingState.deliverables.map((item) => ({
+        id: `content:${item.id}`,
+        label: item.title,
+        description: `Content · ${item.channelLabel} · ${item.status.replaceAll("_", " ")}`,
+        group: "Content",
+        keywords: `${item.id} ${item.body} ${item.owner} ${item.channelLabel}`,
+        icon: ContentIcon,
+        run: () => navigate(`${product.basePath}/content?edit=${encodeURIComponent(item.id)}`),
+      })),
+      ...marketingState.delivery.contacts.map((contact) => ({
+        id: `contact:${contact.id}`,
+        label: contact.name,
+        description: `Contact · ${contact.email || contact.phone}`,
+        group: "Contacts",
+        keywords: `${contact.id} ${contact.email} ${contact.phone} ${contact.tags.join(" ")}`,
+        icon: ContactsIcon,
+        run: () => navigate(`/growth/contacts?contact=${encodeURIComponent(contact.id)}`),
+      })),
+      ...marketingState.orders.map((order) => ({
+        id: `order:${order.id}`,
+        label: `Order ${order.reference}`,
+        description: `Sale · ${order.status} · R${(order.amountMinor / 100).toFixed(2)}`,
+        group: "Sales",
+        keywords: `${order.id} ${order.promoCode ?? ""} ${order.reference}`,
+        icon: CreditCard,
+        run: () => navigate(`/growth/sales?order=${encodeURIComponent(order.id)}`),
+      })),
+    ];
+
     return [
       ...sharedCommands,
       ...growthCommands,
@@ -138,8 +179,9 @@ export function AppShell({
         (command) =>
           !["/growth/campaigns", "/growth/inbox", "/growth/workspace"].includes(command.id),
       ),
+      ...recordCommands,
     ];
-  }, [navigate, product, toggleTheme]);
+  }, [marketingState.campaigns, marketingState.deliverables, marketingState.delivery.contacts, marketingState.orders, navigate, product, toggleTheme]);
 
   return (
     <>

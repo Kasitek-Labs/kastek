@@ -34,6 +34,7 @@ import { CHANNEL_META, CAMPAIGN_MODE_LABEL } from "./marketing-fixtures";
 import type {
   CampaignBrief,
   CampaignPlaybook,
+  CampaignReviewCadence,
   MarketingCampaign,
   ChannelFormat,
   MarketingDeliverable,
@@ -48,6 +49,11 @@ import {
   planError,
   planFor,
   money,
+  normalizeReviewCadence,
+  reviewCadenceFor,
+  reviewCadenceLabel,
+  REVIEW_CADENCE_OPTIONS,
+  nextReviewAtFor,
   type CampaignPlan,
 } from "./campaign-planning";
 import { dayLabel, editPatch } from "./editorial";
@@ -143,6 +149,9 @@ export function newCampaign(
     },
     suppressRecentBuyers: false,
     emergencyPaused: false,
+    reviewCadence: "weekly",
+    reviewDecisions: [],
+    carryOverPolicy: "reset",
   };
 }
 
@@ -264,12 +273,6 @@ const SECONDARY_OBJECTIVES: ObjectiveKey[] = ["Audience growth", "Attendance", "
 const PUBLIC_CHANNELS: ChannelFormat[] = ["social", "ad", "blog", "landing_page"];
 const DIRECT_CHANNELS: ChannelFormat[] = ["whatsapp", "email"];
 
-const REVIEW_CADENCES = [
-  { value: "Weekly", label: "Weekly", hint: "Fast creative & spend checks" },
-  { value: "Every 2 weeks", label: "Bi-weekly", hint: "Balanced pacing review" },
-  { value: "Monthly", label: "Monthly", hint: "Retainer or loyalty rhythm" },
-];
-
 export function CampaignBriefDialog({
   campaign,
   playbook,
@@ -286,6 +289,7 @@ export function CampaignBriefDialog({
   onCreated?: (c: MarketingCampaign) => void;
 }) {
   const {
+    state,
     campaigns,
     deliverables,
     playbooks,
@@ -339,7 +343,9 @@ export function CampaignBriefDialog({
   const [quickTiming, setQuickTiming] = React.useState<"later" | "date">(
     campaign?.plan?.start ? "date" : "later",
   );
-  const [reviewCadence, setReviewCadence] = React.useState("Weekly");
+  const [reviewCadence, setReviewCadence] = React.useState<CampaignReviewCadence>(() =>
+    campaign ? reviewCadenceFor(campaign) : "weekly",
+  );
 
   const lock = React.useRef(false);
   const plan = draft.plan!;
@@ -420,7 +426,9 @@ export function CampaignBriefDialog({
       ...brief,
       measurement:
         brief.measurement ||
-        (isOngoing ? `${reviewCadence} pacing & outcome review` : brief.measurement),
+        (isOngoing
+          ? `${reviewCadenceLabel(reviewCadence)} pacing & outcome review`
+          : brief.measurement),
     },
   );
 
@@ -470,6 +478,7 @@ export function CampaignBriefDialog({
     if (value === "blank") {
       setOrigin("blank");
       setDraft(newCampaign("quick_send", undefined, workspaceTimeZone));
+      setReviewCadence("weekly");
       setShowDiscount(false);
       setShowCapacity(false);
       setReconfirmed(false);
@@ -501,9 +510,15 @@ export function CampaignBriefDialog({
       };
       nextDraft.brief.goal = source.brief.goal;
       nextDraft.brief.offerSummary = source.brief.offerSummary;
+      nextDraft.reviewCadence = reviewCadenceFor(source);
+      nextDraft.reviewDecisions = source.reviewDecisions
+        ? structuredClone(source.reviewDecisions)
+        : [];
+      nextDraft.carryOverPolicy = source.carryOverPolicy ?? "reset";
     }
     setOrigin(value);
     setDraft(nextDraft);
+    setReviewCadence(reviewCadenceFor(nextDraft));
     setShowDiscount(Boolean(pb?.defaultCode));
     setReconfirmed(false);
     setError("");
@@ -601,6 +616,18 @@ export function CampaignBriefDialog({
           };
           const previousZone = resolveTimeZone(c.brief.timezone, "Africa/Johannesburg");
           const nextZone = resolveTimeZone(next.brief.timezone, previousZone);
+          const cadence = normalizeReviewCadence(next.reviewCadence ?? reviewCadence);
+          const cadenceChanged = reviewCadenceFor(c) !== cadence;
+          const shouldRefreshNextReview =
+            cadenceChanged ||
+            (!c.nextReviewAt &&
+              (c.duration === "open" ||
+                c.mode === "ongoing" ||
+                next.duration === "open" ||
+                next.mode === "ongoing"));
+          const nextReviewAt = shouldRefreshNextReview
+            ? nextReviewAtFor({ ...c, reviewCadence: cadence }, s.now, nextZone)
+            : c.nextReviewAt;
           for (const item of s.deliverables.filter((i) => impacts.some((d) => d.id === i.id))) {
             if (["published", "live"].includes(item.status)) {
               if (checked.includes(item.id))
@@ -646,9 +673,25 @@ export function CampaignBriefDialog({
             dateRange: next.dateRange,
             startMonth: next.startMonth,
             phases: next.phases,
+            reviewCadence: cadence,
+            carryOverPolicy: next.carryOverPolicy ?? c.carryOverPolicy ?? "reset",
+            nextReviewAt,
           });
         } else {
           if (s.campaigns.some((i) => i.id === next.id)) throw Error("Campaign already created.");
+          const cadence = normalizeReviewCadence(next.reviewCadence ?? reviewCadence);
+          next.reviewCadence = cadence;
+          next.reviewDecisions ??= [];
+          next.carryOverPolicy ??= "reset";
+          if (
+            (next.mode === "ongoing" || next.duration === "open") &&
+            !next.nextReviewAt
+          )
+            next.nextReviewAt = nextReviewAtFor(
+              next,
+              s.now,
+              resolveTimeZone(next.brief.timezone, "Africa/Johannesburg"),
+            );
           s.campaigns.unshift(next);
           if (template && next.channels.includes("whatsapp") && !from) {
             s.deliverables.unshift({
@@ -814,7 +857,15 @@ export function CampaignBriefDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[88vh] w-[94vw] sm:max-w-[720px] flex-col gap-0 overflow-hidden p-0">
+      <DialogContent
+        className="flex max-h-[88vh] w-[94vw] sm:max-w-[720px] flex-col gap-0 overflow-hidden p-0"
+        onCloseAutoFocus={(event) => {
+          const trigger = document.getElementById("new-campaign-trigger");
+          if (!trigger) return;
+          event.preventDefault();
+          trigger.focus();
+        }}
+      >
         {/* Top Header + Adaptive Stepper */}
         <div className="border-b bg-muted/20 px-6 pt-5 pb-4">
           <DialogHeader className="space-y-1">
@@ -1390,13 +1441,17 @@ export function CampaignBriefDialog({
                 {isOngoing && (
                   <div className="space-y-3">
                     <div className="grid gap-2 sm:grid-cols-3">
-                      {REVIEW_CADENCES.map((c) => {
+                      {REVIEW_CADENCE_OPTIONS.map((c) => {
                         const active = reviewCadence === c.value;
                         return (
                           <button
                             key={c.value}
                             type="button"
-                            onClick={() => setReviewCadence(c.value)}
+                            aria-pressed={active}
+                            onClick={() => {
+                              setReviewCadence(c.value);
+                              edit({ reviewCadence: c.value });
+                            }}
                             className={
                               "rounded-lg border p-2.5 text-left transition-colors " +
                               (active
@@ -1738,7 +1793,7 @@ export function CampaignBriefDialog({
                     <dt className="font-medium text-muted-foreground">Timing</dt>
                     <dd className="mt-1 text-sm font-medium text-foreground">
                       {isOngoing
-                        ? `${reviewCadence} review · No end date`
+                        ? `${reviewCadenceLabel(reviewCadence)} review · No end date`
                         : next.dateRange === "Undated"
                           ? "Schedule when drafting"
                           : next.dateRange}
@@ -1836,6 +1891,53 @@ export function CampaignBriefDialog({
 
               {impacts.length > 0 && (
                 <div className="grid gap-2 rounded-xl border p-3.5 text-xs">
+                  <strong className="text-foreground">Change offer impact</strong>
+                  <div className="grid gap-1.5 text-muted-foreground sm:grid-cols-2">
+                    <span>
+                      Accepted or complete deliveries:{" "}
+                      <strong className="font-semibold text-foreground">
+                        {
+                          state.delivery.attempts.filter(
+                            (a) =>
+                              a.campaignId === campaign?.id &&
+                              ["delivered", "published", "completed", "exported", "accepted"].includes(
+                                a.status,
+                              ),
+                          ).length
+                        }
+                      </strong>{" "}
+                      · cannot be recalled
+                    </span>
+                    <span>
+                      Queued or held work:{" "}
+                      <strong className="font-semibold text-foreground">
+                        {
+                          state.delivery.attempts.filter(
+                            (a) =>
+                              a.campaignId === campaign?.id &&
+                              ["queued", "processing", "held"].includes(a.status),
+                          ).length
+                        }
+                      </strong>{" "}
+                      · held for review
+                    </span>
+                    <span>
+                      Published content needing correction:{" "}
+                      <strong className="font-semibold text-foreground">
+                        {
+                          impacts.filter((i) => ["published", "live"].includes(i.status)).length
+                        }
+                      </strong>
+                    </span>
+                    <span>
+                      Unpublished affected content reset to draft:{" "}
+                      <strong className="font-semibold text-foreground">
+                        {
+                          impacts.filter((i) => !["published", "live"].includes(i.status)).length
+                        }
+                      </strong>
+                    </span>
+                  </div>
                   <strong className="text-foreground">Affected content ({impacts.length})</strong>
                   <p className="text-muted-foreground">
                     Approved items move back to draft if updated. Published items need a manual

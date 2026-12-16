@@ -642,7 +642,7 @@ test("Scenario 5: Agency cross-client overview, retainer commitments, 390px revi
 
   // Tenant-isolated connection disconnect on Harbor leaves Northwind connected
   await page.goto("/agency/clients/harbor/settings");
-  await expect(page.locator(".lab-content")).toContainText("Simulation · Local mock accounts");
+  await expect(page.locator(".lab-content")).toContainText("Local demo accounts");
   await page.locator("button.lab-connection-row", { hasText: "Instagram" }).first().click();
   await page.getByRole("button", { name: "Disconnect" }).first().click();
   await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Disconnect" }).click();

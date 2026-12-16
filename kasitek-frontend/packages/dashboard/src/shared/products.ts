@@ -6,6 +6,7 @@ import {
   ClientsIcon,
   ConnectionsIcon,
   ContactsIcon,
+  CreditCard,
   DevelopersIcon,
   InboxIcon,
   MyWorkIcon,
@@ -106,6 +107,7 @@ export const agencyProduct: ProductConfig = {
       items: [
         { name: "Overview", href: "/agency/overview", icon: OverviewIcon },
         { name: "Clients", href: "/agency/clients", icon: ClientsIcon },
+        { name: "Calendar", href: "/agency/calendar", icon: CalendarDays },
         { name: "Members", href: "/agency/members", icon: TeamIcon },
       ],
     },
@@ -137,6 +139,7 @@ export function getSectionLabel(product: ProductConfig, pathname: string) {
     if (pathname.startsWith("/growth/billing/invoices/")) return "Receipt";
     if (pathname === "/growth/billing") return "Billing";
     if (pathname === "/growth/calendar") return "Calendar";
+    if (pathname === "/growth/sales" || pathname.startsWith("/growth/sales/")) return "Sales";
     if (pathname === "/growth/bookings" || pathname.startsWith("/growth/bookings/")) {
       return "Bookings";
     }
@@ -146,6 +149,7 @@ export function getSectionLabel(product: ProductConfig, pathname: string) {
     if (pathname === "/agency/checkout") return "Review subscription";
     if (pathname.startsWith("/agency/billing/invoices/")) return "Receipt";
     if (pathname === "/agency/settings") return "Settings";
+    if (pathname === "/agency/calendar") return "Calendar";
     if (pathname === "/agency/members") return "Team";
   }
   if (product.id === "growth") {

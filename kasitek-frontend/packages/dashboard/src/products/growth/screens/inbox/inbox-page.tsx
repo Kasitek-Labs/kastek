@@ -69,11 +69,20 @@ import type {
 import {
   formatConversationTime,
   formatDayLabel,
+  formatShortDateTime,
   formatTime,
   getInitials,
 } from "@/shared/lib/format";
 import { LabPage } from "@/shared/components/lab-page";
 import { useDemoStore } from "@/shared/store/demo-store";
+import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import {
+  followUpStatusLabel,
+  isLinkedReplyConversationId,
+  linkedReplyMeta,
+  mergeInboxConversations,
+  mergeInboxMessages,
+} from "@/shared/marketing/linked-outcomes";
 import { InboxCommentsDialog } from "./inbox-comments-dialog";
 import { InboxCallsView } from "./inbox-calls";
 import { InboxContactDetails } from "./inbox-contact-details";
@@ -279,6 +288,7 @@ function MessageAttachmentView({
 
 export function InboxPage() {
   const { orgConversations, state, dispatch } = useDemoStore();
+  const { state: marketingState, scopeKey: marketingScopeKey } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -301,6 +311,15 @@ export function InboxPage() {
   const [commentsOpen, setCommentsOpen] = React.useState(false);
   const [channelsOpen, setChannelsOpen] = React.useState(false);
   const [contactOpen, setContactOpen] = React.useState(false);
+  const [linkedOverrides, setLinkedOverrides] = React.useState<
+    Record<
+      string,
+      Partial<Pick<Conversation, "starred" | "status" | "unreadCount">>
+    >
+  >({});
+  const [hiddenLinkedIds, setHiddenLinkedIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
 
   const replyIndex = React.useRef(0);
   const aiIndex = React.useRef(0);
@@ -310,18 +329,32 @@ export function InboxPage() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const lastReadId = React.useRef<string | null>(null);
 
+  React.useEffect(() => {
+    setLinkedOverrides({});
+    setHiddenLinkedIds(new Set());
+  }, [marketingScopeKey]);
+
+  const conversations = React.useMemo(() => {
+    return mergeInboxConversations(orgConversations, marketingState)
+      .map((conversation) => {
+        const override = linkedOverrides[conversation.id];
+        return override ? { ...conversation, ...override } : conversation;
+      })
+      .filter((conversation) => !hiddenLinkedIds.has(conversation.id));
+  }, [orgConversations, marketingState, linkedOverrides, hiddenLinkedIds]);
+
+  const messages = React.useMemo(
+    () => mergeInboxMessages(state.messages, marketingState),
+    [state.messages, marketingState],
+  );
+
   const selectedId = searchParams.get("conversation");
   const selectedConversation =
-    orgConversations.find((conversation) => conversation.id === selectedId) ??
-    null;
-  const sortedConversations = React.useMemo(
-    () => sortConversations(orgConversations),
-    [orgConversations],
-  );
+    conversations.find((conversation) => conversation.id === selectedId) ?? null;
 
   const lastMessageByConversation = React.useMemo(() => {
     const map = new Map<string, Message>();
-    for (const message of state.messages) {
+    for (const message of messages) {
       const current = map.get(message.conversationId);
       if (
         !current ||
@@ -332,7 +365,33 @@ export function InboxPage() {
       }
     }
     return map;
-  }, [state.messages]);
+  }, [messages]);
+
+  const sortedConversations = React.useMemo(() => {
+    return sortConversations(
+      conversations.map((conversation) => {
+        const latest = lastMessageByConversation.get(conversation.id);
+        if (
+          latest &&
+          new Date(latest.timestamp).getTime() >
+            new Date(conversation.lastMessageAt).getTime()
+        ) {
+          return { ...conversation, lastMessageAt: latest.timestamp };
+        }
+        return conversation;
+      }),
+    );
+  }, [conversations, lastMessageByConversation]);
+
+  const selectedLinkedMeta = React.useMemo(() => {
+    if (
+      !selectedConversation ||
+      !isLinkedReplyConversationId(selectedConversation.id)
+    ) {
+      return null;
+    }
+    return linkedReplyMeta(marketingState, selectedConversation.id);
+  }, [marketingState, selectedConversation]);
 
   const channelConversations = React.useMemo(
     () =>
@@ -399,7 +458,7 @@ export function InboxPage() {
 
   const activeMessages = React.useMemo(() => {
     if (!selectedConversation) return [];
-    return state.messages
+    return messages
       .filter(
         (message) => message.conversationId === selectedConversation.id,
       )
@@ -408,7 +467,7 @@ export function InboxPage() {
           new Date(left.timestamp).getTime() -
           new Date(right.timestamp).getTime(),
       );
-  }, [selectedConversation, state.messages]);
+  }, [messages, selectedConversation]);
 
   const messageById = React.useMemo(() => {
     const map = new Map<string, Message>();
@@ -416,7 +475,7 @@ export function InboxPage() {
     return map;
   }, [activeMessages]);
 
-  const unreadCount = orgConversations.reduce(
+  const unreadCount = conversations.reduce(
     (total, conversation) => total + conversation.unreadCount,
     0,
   );
@@ -442,7 +501,7 @@ export function InboxPage() {
     {
       id: "all",
       label: "All conversations",
-      count: orgConversations.length,
+      count: conversations.length,
       disabled: false,
     },
     ...(
@@ -456,7 +515,7 @@ export function InboxPage() {
     ).map((id) => ({
       id,
       label: channelLabel(id, id === "email" ? emailTabProvider : undefined),
-      count: orgConversations.filter(
+      count: conversations.filter(
         (conversation) => conversation.channel === id,
       ).length,
       disabled: id === "sms",
@@ -481,6 +540,19 @@ export function InboxPage() {
   };
 
   React.useEffect(() => {
+    const outcomeId = searchParams.get("outcome");
+    if (!outcomeId) return;
+    const isReplyOutcome = marketingState.outcomes.some(
+      (outcome) => outcome.id === outcomeId && outcome.kind === "reply",
+    );
+    if (!isReplyOutcome) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("outcome");
+    next.set("conversation", `reply_${outcomeId}`);
+    setSearchParams(next, { replace: true });
+  }, [marketingState.outcomes, searchParams, setSearchParams]);
+
+  React.useEffect(() => {
     setDraft("");
     setReplyDraft(null);
     setAttachment(null);
@@ -497,7 +569,18 @@ export function InboxPage() {
     if (lastReadId.current === selectedConversation.id) return;
     lastReadId.current = selectedConversation.id;
     if (selectedConversation.unreadCount > 0) {
-      dispatch({ type: "markConversationRead", id: selectedConversation.id });
+      if (isLinkedReplyConversationId(selectedConversation.id)) {
+        const conversationId = selectedConversation.id;
+        setLinkedOverrides((current) => ({
+          ...current,
+          [conversationId]: {
+            ...current[conversationId],
+            unreadCount: 0,
+          },
+        }));
+      } else {
+        dispatch({ type: "markConversationRead", id: selectedConversation.id });
+      }
     }
   }, [dispatch, selectedConversation]);
 
@@ -555,24 +638,49 @@ export function InboxPage() {
   }
 
   function toggleStar(conversation: Conversation) {
-    dispatch({ type: "toggleConversationStar", id: conversation.id });
+    if (isLinkedReplyConversationId(conversation.id)) {
+      const nextStarred = !conversation.starred;
+      setLinkedOverrides((current) => ({
+        ...current,
+        [conversation.id]: {
+          ...current[conversation.id],
+          starred: nextStarred,
+        },
+      }));
+    } else {
+      dispatch({ type: "toggleConversationStar", id: conversation.id });
+    }
     toast.success(
       conversation.starred ? "Removed from starred." : "Conversation starred.",
     );
   }
 
   function markUnread(conversation: Conversation) {
-    dispatch({
-      type: "setConversationUnread",
-      id: conversation.id,
-      unread: true,
-    });
+    if (isLinkedReplyConversationId(conversation.id)) {
+      setLinkedOverrides((current) => ({
+        ...current,
+        [conversation.id]: { ...current[conversation.id], unreadCount: 1 },
+      }));
+    } else {
+      dispatch({
+        type: "setConversationUnread",
+        id: conversation.id,
+        unread: true,
+      });
+    }
     toast.success("Marked unread.");
   }
 
   function toggleStatus(conversation: Conversation) {
     const next = conversation.status === "open" ? "closed" : "open";
-    dispatch({ type: "setConversationStatus", id: conversation.id, status: next });
+    if (isLinkedReplyConversationId(conversation.id)) {
+      setLinkedOverrides((current) => ({
+        ...current,
+        [conversation.id]: { ...current[conversation.id], status: next },
+      }));
+    } else {
+      dispatch({ type: "setConversationStatus", id: conversation.id, status: next });
+    }
     toast.success(next === "open" ? "Conversation reopened." : "Conversation closed.");
   }
 
@@ -585,6 +693,16 @@ export function InboxPage() {
       variant: "destructive",
     });
     if (!confirmed) return;
+    if (isLinkedReplyConversationId(conversation.id)) {
+      setHiddenLinkedIds((current) => {
+        const next = new Set(current);
+        next.add(conversation.id);
+        return next;
+      });
+      clearConversation();
+      toast.success("Conversation hidden.");
+      return;
+    }
     dispatch({ type: "deleteConversation", id: conversation.id });
     clearConversation();
     toast.success("Conversation deleted.");
@@ -662,7 +780,14 @@ export function InboxPage() {
       },
     });
     if (selectedConversation.status === "closed") {
-      dispatch({ type: "setConversationStatus", id: conversationId, status: "open" });
+      if (isLinkedReplyConversationId(conversationId)) {
+        setLinkedOverrides((current) => ({
+          ...current,
+          [conversationId]: { ...current[conversationId], status: "open" },
+        }));
+      } else {
+        dispatch({ type: "setConversationStatus", id: conversationId, status: "open" });
+      }
     }
     dispatch({ type: "markConversationRead", id: conversationId });
 
@@ -1522,6 +1647,75 @@ export function InboxPage() {
                 </header>
 
                 <div className="lab-thread-body" ref={threadRef}>
+                  {selectedLinkedMeta ? (
+                    <section
+                      aria-label="Campaign reply"
+                      className="mb-3 rounded-lg border border-border bg-secondary/30 px-3 py-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="lab-pill" data-tone="info">
+                          Campaign reply
+                        </span>
+                        <strong className="min-w-0 break-words text-xs font-semibold text-foreground">
+                          {selectedLinkedMeta.sourceTitle}
+                        </strong>
+                        {selectedLinkedMeta.campaignName &&
+                        selectedLinkedMeta.campaignName !==
+                          selectedLinkedMeta.sourceTitle ? (
+                          <span className="min-w-0 break-words text-[11px] text-muted-foreground">
+                            {selectedLinkedMeta.campaignName}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1.5 break-words text-[11px] leading-4 text-muted-foreground">
+                        {[
+                          selectedLinkedMeta.channel === "email"
+                            ? "Email"
+                            : "WhatsApp",
+                          [
+                            selectedLinkedMeta.contact?.name,
+                            selectedLinkedMeta.contact?.phone,
+                            selectedLinkedMeta.contact?.email,
+                          ]
+                            .filter(Boolean)
+                            .join(" · "),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-4 text-muted-foreground">
+                        <span>
+                          {selectedLinkedMeta.assignment
+                            ? `Assigned to ${selectedLinkedMeta.assignedTo}`
+                            : "Unassigned"}
+                        </span>
+                        <span>
+                          {selectedLinkedMeta.followUp
+                            ? followUpStatusLabel(selectedLinkedMeta.followUp)
+                            : "No follow-up scheduled"}
+                        </span>
+                        {selectedLinkedMeta.followUp?.status === "pending" ? (
+                          <span>
+                            Due{" "}
+                            {formatShortDateTime(
+                              new Date(
+                                selectedLinkedMeta.followUp.dueAt,
+                              ).toISOString(),
+                            )}
+                          </span>
+                        ) : null}
+                        {selectedLinkedMeta.outcome.reference ? (
+                          <span>Ref {selectedLinkedMeta.outcome.reference}</span>
+                        ) : null}
+                        <Link
+                          to="/growth/work"
+                          className="underline underline-offset-2 hover:text-foreground"
+                        >
+                          Follow-ups
+                        </Link>
+                      </div>
+                    </section>
+                  ) : null}
                   {activeMessages.map((message, index) => {
                     const previous = activeMessages[index - 1];
                     const showDay =
@@ -1973,7 +2167,7 @@ export function InboxPage() {
       <InboxManageChannelsDialog
         open={channelsOpen}
         onOpenChange={setChannelsOpen}
-        conversations={orgConversations}
+        conversations={conversations}
       />
 
       <Sheet open={contactOpen} onOpenChange={setContactOpen}>

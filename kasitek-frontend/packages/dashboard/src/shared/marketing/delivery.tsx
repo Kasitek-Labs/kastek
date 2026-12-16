@@ -1,10 +1,13 @@
 import * as React from "react";
+import { Link, useLocation } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill, LabStatStrip } from "@/shared/components/lab-page";
 import { useMarketingStore } from "./marketing-store";
+import { dayLabel, reviewKey } from "./editorial";
+import { isDemoLabMode } from "../lab-mode";
 import type { MarketingDeliverable as Item } from "./marketing-types";
 import {
   assessAudience,
@@ -46,6 +49,7 @@ const date = (at: number, zone = "Africa/Johannesburg") => wallTime(at, zone).re
 
 export function Audience({ campaignId }: Scope) {
   const { state: s, mutate, simulate, workspaceTimeZone } = useMarketingStore();
+  const lab = isDemoLabMode("demo");
   const campaign = s.campaigns.find((c) => c.id === campaignId);
   const zone = campaign ? zoneFor(campaign) : resolveTimeZone(workspaceTimeZone);
   const directChannels = campaign
@@ -151,6 +155,52 @@ export function Audience({ campaignId }: Scope) {
             </Button>
           </div>
         )}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Saved segment"
+            value=""
+            className={field}
+            onChange={(e) => {
+              const id = e.target.value;
+              if (!id) return;
+              const current = rules.segmentIds ?? [];
+              if (!current.includes(id)) change({ ids: undefined, segmentIds: [...current, id] });
+            }}
+          >
+            <option value="" disabled>
+              Filter by saved segment · All contacts by default
+            </option>
+            {s.segments
+              .filter((segment) => !segment.archived && !(rules.segmentIds ?? []).includes(segment.id))
+              .map((segment) => (
+                <option key={segment.id} value={segment.id}>
+                  {segment.name} · {segment.mode === "fixed" ? "Fixed" : "Dynamic"}
+                </option>
+              ))}
+          </select>
+          {(rules.segmentIds ?? []).map((segmentId) => {
+            const segment = s.segments.find((item) => item.id === segmentId);
+            return (
+              <Button
+                key={segmentId}
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  change({
+                    segmentIds: (rules.segmentIds ?? []).filter((id) => id !== segmentId),
+                  })
+                }
+              >
+                {segment?.name ?? "Missing segment"} ×
+              </Button>
+            );
+          })}
+          {(rules.segmentIds ?? []).length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => change({ segmentIds: undefined })}>
+              Use all contacts
+            </Button>
+          )}
+        </div>
         {(["include", "exclude"] as const).map((name) => (
           <div key={name} className="flex flex-wrap items-center gap-2">
             <select
@@ -274,12 +324,12 @@ export function Audience({ campaignId }: Scope) {
                   <Button size="sm" variant="outline" onClick={() => toggle("omitted", c.id)}>
                     {rules.omitted.includes(c.id) ? "Include" : "Exclude"}
                   </Button>
-                  {owner && (
+                  {lab && owner && (
                     <Button
                       size="sm"
                       variant="ghost"
                       onClick={() =>
-                        mutate("Simulated consent change · " + c.name, (d) => {
+                        mutate("Recorded consent change · " + c.name, (d) => {
                           requireOwner(d);
                           const person = d.contacts.find((person) => person.id === c.id);
                           if (person) person.optIn = !c.consent;
@@ -424,7 +474,7 @@ function MessageSetup({ item }: { item: Item }) {
           disabled={!preview || !message.trim() || message.includes("{{") || s.actor !== "owner"}
           onClick={() => {
             if (
-              mutate("Simulated test · " + item.title, (d) => {
+              mutate("Send test · " + item.title, (d) => {
                 requireOwner(d);
                 d.delivery.tests.unshift({
                   at: d.now,
@@ -435,14 +485,14 @@ function MessageSetup({ item }: { item: Item }) {
                 d.delivery.tests.length = Math.min(d.delivery.tests.length, 50);
               })
             )
-              toast.success("Test simulated");
+              toast.success("Test sent");
           }}
         >
-          Simulate test
+          Send test
         </Button>
         {last && (
           <p className={quiet}>
-            Last simulation · {date(last.at, zone)} {zone} · {last.destination}
+            Last test · {date(last.at, zone)} {zone} · {last.destination}
           </p>
         )}
       </div>
@@ -450,9 +500,26 @@ function MessageSetup({ item }: { item: Item }) {
   );
 }
 
-function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
+export function Activity({
+  item,
+  coordinated,
+  selectable = false,
+  selected = false,
+  onSelect,
+  onOpen,
+  highlight = false,
+}: {
+  item: Item;
+  coordinated: boolean;
+  selectable?: boolean;
+  selected?: boolean;
+  onSelect?: (checked: boolean) => void;
+  onOpen?: () => void;
+  highlight?: boolean;
+}) {
   const { state: s, mutate, simulate, workspaceTimeZone } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
+  const lab = isDemoLabMode("demo");
   const [batch, setBatch] = React.useState("");
   const [time, setTime] = React.useState(
     item.scheduledDate && item.scheduledTime ? item.scheduledDate + "T" + item.scheduledTime : "",
@@ -477,6 +544,23 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
     item.format === "whatsapp"
       ? (s.delivery.config[item.id] ?? defaultConfig()).sender
       : item.editorial?.account || item.channelLabel;
+  const approvalExpired =
+    !!item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, campaign);
+  const approvalLabel = approvalExpired
+    ? "Approval expired"
+    : item.status === "needs_review"
+      ? "Awaiting review"
+      : item.status === "changes_requested"
+        ? "Changes requested"
+        : item.status === "published" || item.status === "live"
+          ? `Approved · v${item.version}`
+          : ["approved", "preloaded", "scheduled", "paused"].includes(item.status)
+            ? `Approved · v${item.version}`
+            : "Draft";
+  const acceptedCount = attempts.filter(
+    (a) => !!a.providerRef || ["accepted", "delivered", "published", "completed", "exported", "manual"].includes(a.status),
+  ).length;
+  const confirmedCount = attempts.filter(completed).length;
   async function launch(schedule: boolean) {
     const info = schedule ? later : preview;
     if (
@@ -534,15 +618,35 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
     ["Cancel", attempts.filter((a) => stoppable(a) || ["failed", "held"].includes(a.status))],
   ];
   return (
-    <section className={card}>
+    <section className={card + (highlight ? " ring-1 ring-primary" : "")}>
       <div className={row}>
-        <div className="min-w-0 break-words">
-          <h3 className="font-semibold">{item.title}</h3>
-          <p className={quiet}>
-            {item.channelLabel} · {target} · v{item.version}
-          </p>
+        <div className="flex min-w-0 items-start gap-2 break-words">
+          {selectable && (
+            <input
+              type="checkbox"
+              className="mt-1 size-4 shrink-0"
+              aria-label={"Select " + item.title}
+              checked={selected}
+              onChange={(e) => onSelect?.(e.target.checked)}
+            />
+          )}
+          <div className="min-w-0">
+            <h3 className="font-semibold">{item.title}</h3>
+            <p className={quiet}>
+              {item.channelLabel} · {target} · v{item.version}
+            </p>
+            <p className={quiet}>
+              {dayLabel(item.scheduledDate)} {item.scheduledDate && item.scheduledTime} · {item.owner}
+            </p>
+          </div>
         </div>
-        <LabPill
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onOpen && (
+            <Button size="sm" variant="outline" onClick={onOpen}>
+              Open
+            </Button>
+          )}
+          <LabPill
           tone={
             attempts.some((a) => ["failed", "unknown"].includes(a.status))
               ? "danger"
@@ -563,7 +667,36 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
                 : ready
                   ? "Ready"
                   : item.status.replaceAll("_", " ")}
-        </LabPill>
+          </LabPill>
+        </div>
+      </div>
+      <div className="grid gap-2 rounded-lg border bg-secondary/15 p-3 text-xs sm:grid-cols-3">
+        <div>
+          <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+            Internal approval
+          </span>
+          <strong className="font-medium text-foreground">{approvalLabel}</strong>
+        </div>
+        <div>
+          <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+            Provider acceptance
+          </span>
+          <strong className="font-medium text-foreground">
+            {attempts.length
+              ? `${acceptedCount} of ${attempts.length} accepted`
+              : preview.total
+                ? `${preview.total} target${preview.total === 1 ? "" : "s"} ready`
+                : "Not queued"}
+          </strong>
+        </div>
+        <div>
+          <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+            Confirmed delivery
+          </span>
+          <strong className="font-medium text-foreground">
+            {attempts.length ? `${confirmedCount} of ${attempts.length} confirmed` : "Not delivered"}
+          </strong>
+        </div>
       </div>
       {isDirect(item.format) && <MessageSetup item={item} />}
       {item.format === "ad" && <p className={quiet}>Paused export only · No advertising spend</p>}
@@ -634,7 +767,7 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
                     ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {owner && !destAttempt && (
+                    {lab && owner && !destAttempt && (
                       <select
                         aria-label={`Simulate outcome for ${dest.label}`}
                         className="h-7 rounded border bg-background px-1.5 text-[11px]"
@@ -862,6 +995,43 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
                     <p className={quiet}>
                       v{a.version} · {date(a.due, zone)} {zone}
                     </p>
+                    <div className="my-1 flex flex-wrap gap-1.5">
+                      <LabPill tone={approvalExpired ? "danger" : "neutral"}>
+                        Internal approval · {approvalLabel}
+                      </LabPill>
+                      <LabPill
+                        tone={
+                          a.status === "failed" || a.status === "unknown"
+                            ? "danger"
+                            : a.providerRef || a.status === "accepted"
+                              ? "success"
+                              : "neutral"
+                        }
+                      >
+                        Provider acceptance ·{" "}
+                        {a.providerRef
+                          ? `Accepted (${a.providerRef})`
+                          : a.status === "accepted"
+                            ? "Accepted · awaiting delivery"
+                            : a.status === "failed"
+                              ? "Failed"
+                              : a.status === "unknown"
+                                ? "Unknown · reconcile"
+                                : "Not accepted"}
+                      </LabPill>
+                      <LabPill tone={completed(a) ? "success" : "neutral"}>
+                        Confirmed delivery ·{" "}
+                        {completed(a)
+                          ? "Confirmed"
+                          : a.status === "manual"
+                            ? "Manual check"
+                            : a.status === "failed"
+                              ? "Not delivered"
+                              : a.status === "unknown"
+                                ? "Unknown"
+                                : "Pending"}
+                      </LabPill>
+                    </div>
                     <p className="my-2 break-words">{a.message}</p>
                     {a.history.map((h, index) => (
                       <p className={quiet} key={index}>
@@ -909,6 +1079,11 @@ function Activity({ item, coordinated }: { item: Item; coordinated: boolean }) {
 export function Launch({ campaignId, deliverableId }: Scope) {
   const { state: s, mutate } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
+  const { pathname } = useLocation();
+  const lab = isDemoLabMode("demo");
+  const contentBase = pathname.match(/^\/agency\/clients\/([^/]+)/)
+    ? `/agency/clients/${pathname.match(/^\/agency\/clients\/([^/]+)/)![1]}/content`
+    : "/growth/content";
   const [phase, setPhase] = React.useState("");
   const [channel, setChannel] = React.useState("");
   const campaign = s.campaigns.find((c) => c.id === campaignId);
@@ -1007,7 +1182,22 @@ export function Launch({ campaignId, deliverableId }: Scope) {
       <section className={card}>
         <div className={row}>
           <h2 className="font-semibold">Launch readiness</h2>
-          <LabPill tone="info">Simulation</LabPill>
+          <div className="flex flex-wrap items-center gap-2">
+            {lab && <LabPill tone="info">Simulation</LabPill>}
+            {campaign && (
+              <Button asChild size="sm" variant="outline">
+                <Link
+                  to={
+                    contentBase +
+                    "?view=publish&source=campaign&campaign=" +
+                    encodeURIComponent(campaign.id)
+                  }
+                >
+                  Open publishing queue
+                </Link>
+              </Button>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {campaign && (

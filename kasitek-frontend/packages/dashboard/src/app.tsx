@@ -16,6 +16,7 @@ import {
   ClientWorkspacePage,
 } from "@/products/agency/client-workspace";
 import { AgencyOverviewPage } from "@/products/agency/screens/agency-overview-page";
+import { AgencyCalendarPage } from "@/products/agency/screens/agency-calendar-page";
 import { AgencyClientsPage } from "@/products/agency/screens/clients-page";
 import { AgencyEntryPage } from "@/products/agency/screens/public/agency-landing-page";
 import { GrowthShell } from "@/products/growth/growth-shell";
@@ -31,6 +32,7 @@ import { ContactsPage } from "@/products/growth/screens/contacts/contacts-page";
 import { DevelopersPage } from "@/products/growth/screens/developers/developers-page";
 import { InboxPage } from "@/products/growth/screens/inbox/inbox-page";
 import { OverviewPage } from "@/products/growth/screens/overview/overview-page";
+import { SalesPage } from "@/products/growth/screens/sales/sales-page";
 import { SettingsPage } from "@/products/growth/screens/settings/settings-page";
 import { TeamPage } from "@/products/growth/screens/settings/team-page";
 import { TemplatesPage } from "@/products/growth/screens/templates/templates-page";
@@ -66,7 +68,7 @@ const GROWTH_MARKETING_CONTEXT: MarketingWorkspaceContext = {
   templatesHref: "/growth/templates",
   analyticsHref: "/growth/analytics",
   settingsHref: "/growth/connections",
-  overviewHref: "/growth/overview",
+  overviewHref: "/growth/workspace",
 };
 
 const PUBLIC_PAGES = [
@@ -232,6 +234,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           <Route element={<RequireSession host={product} />}>
             <Route element={<GrowthShell />}>
               <Route path="workspace" element={<OverviewPage />} />
+              <Route path="overview" element={<Navigate to="/growth/workspace" replace />} />
               <Route path="work" element={<MyWorkPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="workspace/settings" element={<SettingsPage />} />
@@ -319,6 +322,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
               <Route path="contacts/:id" element={<ContactDetailRedirect />} />
               <Route path="calls" element={<Navigate to="/growth/inbox" replace />} />
               <Route path="bookings" element={<BookingsPage />} />
+              <Route path="sales" element={<SalesPage />} />
               <Route path="calendar" element={<GrowthCalendarPage />} />
 
               {/* Manage & Home */}
@@ -378,6 +382,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
             <Route element={<AgencyShell />}>
               <Route path="overview" element={<AgencyOverviewPage />} />
               <Route path="clients" element={<AgencyClientsPage />} />
+              <Route path="calendar" element={<AgencyCalendarPage />} />
               <Route path="members" element={<TeamPage product="agency" />} />
               <Route path="upgrade" element={<UpgradePage product="agency" />} />
               <Route path="checkout" element={<CheckoutPage product="agency" />} />

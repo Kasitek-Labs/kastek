@@ -3,11 +3,17 @@ import type {
   CampaignMode,
   CampaignPhase,
   CampaignPhaseKey,
+  CampaignReviewCadence,
   ChannelFormat,
   MarketingCampaign,
   MarketingDeliverable,
   OperationalGate,
 } from "./marketing-types";
+import {
+  localInstantInZone,
+  resolveTimeZone,
+  wallTimeInZone,
+} from "../lib/timezone";
 
 export const objectives = {
   Sales: "Orders",
@@ -39,6 +45,98 @@ export type CampaignPlan = {
   revision: number;
   history: { at: number; actor: string; brief: CampaignBrief; revision: number }[];
 };
+
+export const REVIEW_CADENCE_OPTIONS: {
+  value: CampaignReviewCadence;
+  label: string;
+  shortLabel: string;
+  hint: string;
+}[] = [
+  { value: "weekly", label: "Weekly", shortLabel: "Weekly", hint: "Fast creative & spend checks" },
+  {
+    value: "fortnightly",
+    label: "Fortnightly",
+    shortLabel: "Bi-weekly",
+    hint: "Balanced pacing review",
+  },
+  { value: "monthly", label: "Monthly", shortLabel: "Monthly", hint: "Retainer or loyalty rhythm" },
+];
+
+export function normalizeReviewCadence(
+  value?: CampaignReviewCadence | string | null,
+): CampaignReviewCadence {
+  if (value === "weekly" || value === "fortnightly" || value === "monthly") return value;
+  const text = String(value ?? "").toLowerCase();
+  if (text.includes("month")) return "monthly";
+  if (text.includes("fortnight") || text.includes("bi-week") || text.includes("2 week"))
+    return "fortnightly";
+  return "weekly";
+}
+
+export function reviewCadenceFor(campaign: MarketingCampaign): CampaignReviewCadence {
+  if (campaign.reviewCadence) return normalizeReviewCadence(campaign.reviewCadence);
+  return normalizeReviewCadence(campaign.brief.measurement);
+}
+
+export function reviewCadenceLabel(cadence: CampaignReviewCadence) {
+  return REVIEW_CADENCE_OPTIONS.find((option) => option.value === cadence)?.label ?? "Weekly";
+}
+
+export function reviewCadenceSuffix(cadence: CampaignReviewCadence) {
+  return cadence === "weekly" ? "+7d" : cadence === "fortnightly" ? "+14d" : "+1 month";
+}
+
+function pad2(value: number) {
+  return String(value).padStart(2, "0");
+}
+
+export function advanceReviewDate(
+  baseAt: number,
+  cadence: CampaignReviewCadence,
+  timeZone: string,
+) {
+  const zone = resolveTimeZone(timeZone, "Africa/Johannesburg");
+  const wall = wallTimeInZone(baseAt, zone);
+  const [datePart, timePart = "09:00"] = wall.split("T");
+  const [year, month, day] = datePart.split("-").map(Number);
+  if (!year || !month || !day) throw Error("Choose a valid review date.");
+  let nextYear = year;
+  let nextMonth = month;
+  let nextDay = day;
+  if (cadence === "monthly") {
+    nextYear = month === 12 ? year + 1 : year;
+    nextMonth = month === 12 ? 1 : month + 1;
+    const lastDay = new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate();
+    nextDay = Math.min(day, lastDay);
+  } else {
+    const days = cadence === "weekly" ? 7 : 14;
+    const advanced = new Date(Date.UTC(year, month - 1, day + days));
+    nextYear = advanced.getUTCFullYear();
+    nextMonth = advanced.getUTCMonth() + 1;
+    nextDay = advanced.getUTCDate();
+  }
+  const nextWall = `${nextYear}-${pad2(nextMonth)}-${pad2(nextDay)}T${timePart}`;
+  const instant = localInstantInZone(nextWall, zone);
+  if (Number.isFinite(instant)) return instant;
+  return baseAt + (cadence === "monthly" ? 30 : cadence === "fortnightly" ? 14 : 7) * 86_400_000;
+}
+
+export function nextReviewAtFor(
+  campaign: MarketingCampaign,
+  baseAt: number,
+  timerZone: string,
+) {
+  return advanceReviewDate(baseAt, reviewCadenceFor(campaign), timerZone);
+}
+
+export function monthResetLabel(now: number, timeZone: string) {
+  const zone = resolveTimeZone(timeZone, "Africa/Johannesburg");
+  const wall = wallTimeInZone(now, zone);
+  const [year, month] = wall.slice(0, 10).split("-").map(Number);
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  return `${nextYear}-${pad2(nextMonth)}-01`;
+}
 
 export function blankPlan(): CampaignPlan {
   return {

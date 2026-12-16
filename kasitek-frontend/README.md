@@ -168,6 +168,51 @@ and are rechecked at the effective date. Cancel renewal, resume, trial
 ending, failed renewal and payment-method updates follow the same local
 lifecycle.
 
+## Marketing suite
+
+Growth, Agency and Demo share one simulated marketing implementation. New
+workspaces and clients start without prebuilt campaigns; the seeded demo
+workspaces keep the full fixture set. Demo Lab adds workspace presets for the
+coffee/retail baseline, salon appointments, retailer launch, services lead
+programme and an empty workspace.
+
+Key routes:
+
+- `/growth/workspace` (alias `/growth/overview`) — Marketing Overview built
+  from the same attempts, outcomes and orders as Results, with period filters
+  and drill-through links to campaigns, publishing, approvals, replies, sales,
+  bookings and recommendations.
+- `/growth/campaigns` and `/growth/campaigns/:id?stage=...` — portfolio,
+  creation, plan, audience, content, review, launch, rules and results.
+- `/growth/content?view=...` — independent series, calendar, content,
+  reviews, library and the unified publishing queue.
+- `/growth/contacts` — contacts, reusable segments, imports and the linked
+  marketing timeline. `/growth/sales` holds fictional products, promo codes,
+  orders, refunds and stock. `/growth/bookings` links campaign bookings,
+  contacts and reminder suppression. `/growth/inbox` receives simulated
+  replies with source, thread and ownership.
+- `/growth/analytics` — objective definitions, current and prior period
+  comparisons, confirmed/inferred/unattributed outcomes, client-safe reports
+  and reconciled JSON exports.
+- `/agency/clients/:clientId/...` — the same campaigns, content, templates,
+  analytics and settings surfaces, scoped to that client workspace.
+
+Marketing state lives under `kasitek-lab:marketing:growth:<workspaceId>` and
+`kasitek-lab:marketing:agency:<clientId>`, with versioned schema and stale-tab
+protection. Malformed or unsupported saved data is reported without silently
+overwriting it; a storage quota error keeps the current page interactive and
+explains that changes were not saved. If the tab falls behind another tab,
+reload before continuing. Scheduled work reconciles on cold start without
+re-sending completed recipients, unknown provider receipts require explicit
+confirmation or retry, and resets are confirmed per scope while appearance
+settings stay intact. These fixtures are local simulation only and do not
+provide production authentication or server-side security.
+
+The demo clock and simulation controls live only in Demo Lab mode. Advance the
+marketing clock there to process scheduled sends, delayed rules and follow-ups;
+use the deliveries and per-destination controls to test failure, replay and
+reconciliation without any external request.
+
 ## Verification
 
 Run `pnpm verify:boundaries`, `pnpm test`, `pnpm build` and `pnpm test:e2e`.
@@ -177,9 +222,11 @@ demo Lab mode. Dashboard browser suites sign in through
 `test/e2e/helpers.ts`; `public-entry.spec.ts` covers signed-out public
 routes, `auth-lifecycle.spec.ts` covers account, recovery, invitation and
 conversion flows, `billing-lifecycle.spec.ts` covers plans, limits,
-checkout, downgrade and invoice flows, and `workspace-agency.spec.ts` covers
+checkout, downgrade and invoice flows, `workspace-agency.spec.ts` covers
 workspace isolation, revocations, Agency onboarding, reviewer access and Lab
-mode behaviour.
+mode behaviour, and `marketing-suite.spec.ts` covers saved segments, linked
+sales/timelines, Marketing Overview reconciliation/export and signed-in
+client-reviewer permissions.
 With all three default hosts running, run `node scripts/routes.mjs`.
 For [visual checks](scripts/parity.md), run the unchanged sibling Product Lab
 on port 3020 and run `node scripts/parity.mjs` here. Keep port 3020 reserved

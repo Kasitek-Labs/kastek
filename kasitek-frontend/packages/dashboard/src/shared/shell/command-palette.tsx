@@ -83,7 +83,7 @@ export function CommandPalette({
       <DialogContent showCloseButton={false} className="gap-0 overflow-hidden p-0 sm:max-w-xl">
         <DialogTitle className="sr-only">Command menu</DialogTitle>
         <DialogDescription className="sr-only">
-          Jump to a screen or run a lab action.
+          Jump to a screen or record.
         </DialogDescription>
         <div className="flex items-center gap-2 border-b px-4 py-3">
           <Search className="size-4 shrink-0 text-muted-foreground" />
@@ -92,8 +92,8 @@ export function CommandPalette({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search screens and actions…"
-            aria-label="Search screens and actions"
+            placeholder="Search screens, records and actions…"
+            aria-label="Search records and actions"
             className="h-7 w-full border-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           <kbd className="rounded-sm border bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">

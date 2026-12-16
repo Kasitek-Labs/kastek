@@ -39,6 +39,20 @@ export type CampaignMode = "ongoing" | "multi_phase" | "quick_send";
 
 export type CampaignDuration = "fixed" | "open";
 
+export type CampaignReviewCadence = "weekly" | "fortnightly" | "monthly";
+
+export type CampaignReviewDecision = {
+  id: string;
+  at: number;
+  actor: string;
+  owner: string;
+  decision: string;
+  nextAt: number;
+  cadence: CampaignReviewCadence;
+};
+
+export type CampaignCarryOverPolicy = "reset" | "carry_over";
+
 export type ConnectionHealth = "connected" | "expired" | "disconnected";
 
 export type WorkspaceConnection = {
@@ -60,6 +74,7 @@ export type ClientReportSignOff = {
   signedOffBy: string;
   signedOffAt: number;
   note: string;
+  snapshot?: unknown;
 };
 
 export type PublicationDestination = {
@@ -238,6 +253,9 @@ export type MarketingCampaign = {
   dateRange: string;
   nextActionLabel: string;
   nextReviewAt?: number;
+  reviewCadence?: CampaignReviewCadence;
+  reviewDecisions?: CampaignReviewDecision[];
+  carryOverPolicy?: CampaignCarryOverPolicy;
   closedAt?: number;
   closureNote?: string;
   channels: ChannelFormat[];

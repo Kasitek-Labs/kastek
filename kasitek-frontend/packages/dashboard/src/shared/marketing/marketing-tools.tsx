@@ -11,6 +11,8 @@ import type {Actor,Outcome} from "./lab-state";
 import type {ChannelFormat} from "./marketing-types";
 import {processDue} from "./delivery-engine";
 import {recordOutcome} from "./outcomes";
+import {promoCodeCheck} from "./commerce";
+import {MARKETING_PRESETS,seedMarketingPreset,type MarketingPresetId} from "./fixture-presets";
 import {MarketingAssistant} from "./marketing-assistant";
 import "./marketing-tools.css";
 
@@ -19,31 +21,46 @@ function OutcomeForm(){
  const [kind,change]=React.useState<Outcome["kind"]>("booking");
  const [item,choose]=React.useState(state.delivery.attempts.at(-1)?.deliverableId??state.deliverables[0]?.id??"");
  const [contact,select]=React.useState(state.delivery.attempts.at(-1)?.contactId??state.delivery.contacts[0]?.id??"");
+ const [reference,setReference]=React.useState("");
+ const [note,setNote]=React.useState("");
+ const [productId,setProductId]=React.useState(state.products[0]?.id??"");
+ const [promoCode,setPromoCode]=React.useState("");
+ const [amount,setAmount]=React.useState("0");
  const referenced=kind==="booking"||kind==="purchase";
  const itemContacts=new Set(state.delivery.attempts.filter(a=>a.deliverableId===item&&a.status==="delivered").map(a=>a.contactId));
+ const promoCheck=promoCodeCheck(state,productId,promoCode,1);
+ React.useEffect(()=>{
+  setAmount(kind==="purchase"?(promoCheck.totalMinor/100).toFixed(2):"0");
+ },[productId,promoCode,kind]);
  return <form className="marketing-fields" onSubmit={e=>{
  e.preventDefault();
- const form=e.currentTarget; const data=new FormData(form);
- const input={kind,deliverableId:item,contactId:contact,amountMinor:Math.round(Number(data.get("amount"))*100),reference:String(data.get("reference")??""),note:String(data.get("note")??"")};
- if(simulate("Recorded "+kind,d=>{recordOutcome(d,input);processDue(d)})){toast.success("Outcome recorded");form.reset()}
+ const input={kind,deliverableId:item,contactId:contact,amountMinor:Math.round(Number(amount||0)*100),reference,note,productId:kind==="purchase"?productId:undefined,promoCode:kind==="purchase"?promoCode.trim()||undefined:undefined};
+ if(simulate("Recorded "+kind,d=>{recordOutcome(d,input);processDue(d)})){
+  toast.success("Outcome recorded");
+  setReference("");setNote("");setPromoCode("");
+ }
  }}>
  <label>Outcome<select value={kind} onChange={e=>change(e.target.value as Outcome["kind"])}>{["booking","purchase","lead","reply","click"].map(k=><option key={k}>{k}</option>)}</select></label>
  <label>Content<select value={item} onChange={e=>choose(e.target.value)}>{state.deliverables.map(i=><option key={i.id} value={i.id}>{i.title}</option>)}</select></label>
- <label>Contact<select value={contact} onChange={e=>select(e.target.value)}>{state.delivery.contacts.map(c=><option key={c.id} value={c.id}>{c.name}{itemContacts.has(c.id)?" · delivered":""}{c.booked?" · booked":""}</option>)}</select></label>
- {kind!=="click"&&<label>Reference<input name="reference" maxLength={80} required={referenced}/></label>}
- {referenced&&<label>Amount (ZAR)<input name="amount" type="number" min="0" step="0.01" required={kind==="purchase"}/></label>}
- <label>{kind==="reply"?"Message":"Note"}<input name="note" required={kind==="reply"} maxLength={400}/></label>
- <Button size="sm" type="submit">Record outcome</Button></form>
+ <label>Contact<select value={contact} onChange={e=>select(e.target.value)}>{state.delivery.contacts.map(c=><option key={c.id} value={c.id}>{c.name}{itemContacts.has(c.id)?" · delivered":""}{c.booked?" · booked":""}{c.purchased?" · purchased":""}</option>)}</select></label>
+ {kind==="purchase"&&<><label>Product<select value={productId} onChange={e=>setProductId(e.target.value)}>{state.products.filter(p=>p.active).map(p=><option key={p.id} value={p.id}>{p.name} · R{(p.priceMinor/100).toFixed(2)}{p.stock>900?"":" · "+p.stock+" left"}</option>)}</select></label>
+ <label>Promo code<input value={promoCode} onChange={e=>setPromoCode(e.target.value)} placeholder="WELCOME10"/></label>
+ {promoCode.trim()&&!promoCheck.valid&&<p role="alert" className="text-destructive">{promoCheck.reason}</p>}
+ {promoCode.trim()&&promoCheck.valid&&<p className="text-xs text-muted-foreground">Subtotal R{(promoCheck.subtotalMinor/100).toFixed(2)} · Discount -R{(promoCheck.discountMinor/100).toFixed(2)}</p>}</>}
+ {kind!=="click"&&<label>Reference<input value={reference} onChange={e=>setReference(e.target.value)} maxLength={80} required={referenced}/></label>}
+ {referenced&&<label>Amount (ZAR)<input value={amount} onChange={e=>setAmount(e.target.value)} type="number" min="0" step="0.01" required={kind==="purchase"}/></label>}
+ <label>{kind==="reply"?"Message":"Note"}<input value={note} onChange={e=>setNote(e.target.value)} required={kind==="reply"} maxLength={400}/></label>
+ <Button size="sm" type="submit" disabled={kind==="purchase"&&Boolean(promoCode.trim())&&!promoCheck.valid}>Record outcome</Button></form>
 }
-
 function Simulation(){
- const {actor,simulate,now,delivery,capacity,offline,activity,replace,scopeKey,insightsDisconnected,setInsightsDisconnected}=useMarketingStore();
+ const {actor,simulate,mutate,now,delivery,capacity,offline,activity,replace,scopeKey,insightsDisconnected,setInsightsDisconnected}=useMarketingStore();
+ const [preset,setPreset]=React.useState<MarketingPresetId>("baseline");
  const {confirm}=useConfirmationDialog();
  const [format,setFormat]=React.useState<ChannelFormat>("whatsapp");
  const mode=offline.includes(format)?"offline":delivery.failures[format]??"connected";
  return <div className="space-y-5 divide-y [&>section]:pt-4">
  <div className="marketing-fields">
- <label>Act as<select value={actor} onChange={e=>simulate("Switched to "+e.target.value,d=>{d.actor=e.target.value as Actor})}>{["owner","editor","reviewer","client"].map(r=><option key={r}>{r}</option>)}</select></label>
+ <label>Act as<select value={actor} onChange={e=>simulate("Switched to "+e.target.value,d=>{d.actor=e.target.value as Actor;d.actorOverride=true})}>{["owner","editor","reviewer","client"].map(r=><option key={r}>{r}</option>)}</select></label>
  <label>Open slots<input type="number" value={capacity} min="0" max="999" onChange={e=>{const n=e.target.valueAsNumber;if(Number.isInteger(n)&&n>=0&&n<=999)simulate("Capacity changed",d=>{d.capacity=n})}}/></label></div>
  <section><h3>Demo clock</h3><p className="mb-3 text-sm">{new Date(now).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"})} SAST</p>
  <div className="flex flex-wrap gap-2">{[1,60,1440,10080].map((mins,i)=><Button key={mins} variant="outline" size="sm" onClick={()=>simulate("Advanced clock "+mins+" minutes",d=>{d.offset+=mins*60000;d.now+=mins*60000;processDue(d)})}>{["+1 min","+1 hour","+1 day","+1 week"][i]}</Button>)}</div></section>
@@ -72,6 +89,11 @@ function Simulation(){
  </div>
  </div></section>
  <section><h3>Customer activity</h3><OutcomeForm/></section>
+ <section><h3>Workspace preset</h3><div className="marketing-fields">
+ <label>Preset<select value={preset} onChange={e=>setPreset(e.target.value as MarketingPresetId)}>{MARKETING_PRESETS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+ <p className="text-xs text-muted-foreground">{MARKETING_PRESETS.find(item=>item.id===preset)?.description}</p>
+ <Button size="sm" variant="outline" onClick={()=>{const label=MARKETING_PRESETS.find(item=>item.id===preset)?.label??preset;if(mutate("Loaded preset · "+label,d=>{const next=seedMarketingPreset(preset,d.now,scopeKey.split("kasitek-lab:marketing:")[1]??"growth:labs");Object.assign(d,next,{now:d.now,offset:d.offset,actor:d.actor,actorOverride:d.actorOverride});}))toast.success("Preset loaded.")}}>Load preset</Button>
+ </div></section>
  <section><h3>Activity log</h3>{activity.length===0&&<p>No activity yet</p>}{activity.slice(0,50).map((a,i)=><p key={i} className="mb-3 break-words text-sm">{a.label}<small className="block text-muted-foreground">{a.actor} · {new Date(a.at).toLocaleString()}</small></p>)}</section>
  <section><Button variant="outline" size="sm" onClick={async()=>{if(await confirm({title:"Reset marketing data?",description:"All marketing changes in "+scopeKey.split(":").slice(-2).join(" / ")+" will be lost.",variant:"destructive",confirmLabel:"Reset"}))replace(true)}}>Reset marketing data</Button></section></div>
 }

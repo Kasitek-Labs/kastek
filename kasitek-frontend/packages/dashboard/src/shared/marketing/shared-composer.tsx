@@ -66,6 +66,13 @@ import { Input } from "@kasitek-labs/ui/input";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import {
   assetUrl,
   canEdit,
   dayLabel,
@@ -75,6 +82,8 @@ import {
   whatsappTemplates,
   type EditorialFields,
 } from "./editorial";
+import { mediaAltText } from "./editorial-library";
+import { ideaKey, VariantComparison, variantsForIdea } from "./content-variants";
 import { applyScheduleDates } from "./campaign-planning";
 import { zoneFor } from "./delivery-engine";
 import { resolveTimeZone } from "../lib/timezone";
@@ -109,12 +118,16 @@ function textPreview(text: string) {
   );
 }
 export function Preview({ item, brandName }: { item: Item; brandName: string }) {
-  const { media, library, campaigns, series, workspaceTimeZone } = useMarketingStore();
+  const { media, library, campaigns, series, workspaceTimeZone, state } = useMarketingStore();
   const [slide, setSlide] = React.useState(0);
+  const [emailView, setEmailView] = React.useState<"mobile" | "desktop">("mobile");
   const attachments = item.editorial?.mediaIds ?? [];
   const index = slide < attachments.length ? slide : 0;
   const current = media.find((a) => a.id === attachments[index]);
   const url = current ? assetUrl(current, library) : item.thumbnail;
+  const alt = current
+    ? mediaAltText(library, current.id) || current.name
+    : item.headline || item.title || "Cover";
   const campaign = campaigns.find((c) => c.id === item.campaignId);
   const itemSeries = series.find((s) => s.id === item.seriesId);
   const zone = itemSeries
@@ -122,65 +135,335 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
     : campaign
       ? zoneFor(campaign)
       : workspaceTimeZone;
+  const channel = item.channelLabel.toLowerCase();
+  const isInstagram =
+    item.format === "social" &&
+    (channel.includes("instagram") ||
+      item.destinations?.some(
+        (d) => d.provider === "instagram" || d.label.toLowerCase().includes("instagram"),
+      ));
+  const isFacebook =
+    item.format === "social" &&
+    (channel.includes("facebook") ||
+      item.destinations?.some(
+        (d) => d.provider === "facebook" || d.label.toLowerCase().includes("facebook"),
+      ));
+  const isLinkedIn =
+    ["social", "blog"].includes(item.format) &&
+    (channel.includes("linkedin") ||
+      item.destinations?.some(
+        (d) => d.provider === "linkedin" || d.label.toLowerCase().includes("linkedin"),
+      ));
+  const placement = item.editorial?.placement ?? "Feed";
+  const instagramFrame =
+    placement === "Reel" || placement === "Story"
+      ? "mx-auto aspect-[9/16] w-full max-w-[220px]"
+      : placement === "Carousel"
+        ? "aspect-[4/5]"
+        : "aspect-square";
+  const whatsappConfig = state.delivery.config[item.id];
+  const whatsappLanguage = whatsappConfig?.language ?? "English (ZA)";
+  const whatsappSender = whatsappConfig?.sender ?? "Business +27 00 000 0000";
+  const sampleValues: Record<string, string> = {
+    name: "Sam",
+    phone: "+27 82 000 0000",
+    email: "sam@example.test",
+    city: "Cape Town",
+  };
+  const whatsappBody =
+    item.format === "whatsapp"
+      ? item.body.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
+          const rule = whatsappConfig?.fields?.[key];
+          if (rule?.field === "literal") return rule.fallback || `{{${key}}}`;
+          if (rule?.fallback) return rule.fallback;
+          if (rule?.field && sampleValues[rule.field]) return sampleValues[rule.field];
+          return sampleValues[key] ?? `{{${key}}}`;
+        })
+      : item.body;
+  const unresolvedWhatsapp =
+    item.format === "whatsapp"
+      ? [
+          ...new Set(
+            Array.from(whatsappBody.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g), (match) => match[1]),
+          ),
+        ]
+      : [];
+  const adAttempts = state.delivery.attempts.filter(
+    (a) =>
+      a.deliverableId === item.id &&
+      ["exported", "completed", "published"].includes(a.status),
+  );
+  const adReceipt = adAttempts.find((a) => a.providerRef)?.providerRef;
+  const landingChecks = [
+    {
+      label: "Destination URL",
+      ok: !!item.destinationUrl && /^https?:\/\/[^\s/]+/i.test(item.destinationUrl),
+    },
+    { label: "Headline", ok: !!item.headline?.trim() },
+    { label: "Body copy", ok: !!item.body.trim() },
+    { label: "Call to action", ok: !!item.ctaLabel?.trim() },
+    { label: "Media", ok: attachments.length > 0 || !!item.thumbnail },
+  ];
   return (
     <div className="lab-glass-card min-w-0 space-y-3 [overflow-wrap:anywhere]">
-      <div className="flex items-center gap-2 text-sm font-medium">
-        <ChannelFormatIcon format={item.format} />
-        {item.channelLabel}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
+        <span className="flex items-center gap-2">
+          <ChannelFormatIcon format={item.format} />
+          {item.channelLabel}
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isInstagram && <LabPill tone="info">Instagram · {placement}</LabPill>}
+          {isFacebook && <LabPill tone="info">Facebook Page</LabPill>}
+          {isLinkedIn && <LabPill tone="info">LinkedIn</LabPill>}
+          {item.format === "email" && (
+            <LabPill tone="info">Email · {emailView === "mobile" ? "Mobile" : "Desktop"}</LabPill>
+          )}
+        </div>
       </div>
-      <div className="space-y-3 rounded-xl border bg-background/60 p-4 text-sm">
-        <div className="flex items-center gap-2 text-xs font-medium">
-          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
-            {brandName.slice(0, 2).toUpperCase()}
-          </span>
-          {item.editorial?.sender || brandName} ·{" "}
-          {item.editorial?.account ||
-            item.editorial?.author ||
-            item.editorial?.placement ||
-            CHANNEL_META[item.format].shortLabel}
+      {item.format === "email" && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Email preview width">
+          <Button
+            size="sm"
+            variant={emailView === "mobile" ? "default" : "outline"}
+            aria-pressed={emailView === "mobile"}
+            onClick={() => setEmailView("mobile")}
+          >
+            Mobile
+          </Button>
+          <Button
+            size="sm"
+            variant={emailView === "desktop" ? "default" : "outline"}
+            aria-pressed={emailView === "desktop"}
+            onClick={() => setEmailView("desktop")}
+          >
+            Desktop
+          </Button>
         </div>
-        {item.headline && <h3 className="font-semibold">{item.headline}</h3>}
-        {item.format === "email" && <small>{item.editorial?.preheader}</small>}
-        {url &&
-          (url.startsWith("data:video") ? (
-            <video controls className="max-h-64 w-full" src={url} />
-          ) : (
-            <img
-              src={url}
-              alt={current?.name ?? "Cover"}
-              className="max-h-64 w-full rounded-lg object-cover"
-            />
-          ))}
-        {attachments.length > 1 && (
-          <div className="flex flex-wrap gap-1">
-            {attachments.map((id, i) => (
-              <Button
-                key={id}
-                variant={i === index ? "default" : "outline"}
-                size="sm"
-                onClick={() => setSlide(i)}
-              >
-                {i + 1}
-              </Button>
-            ))}
+      )}
+      <div
+        className={
+          item.format === "email"
+            ? "mx-auto w-full " + (emailView === "mobile" ? "max-w-[375px]" : "max-w-[640px]")
+            : ""
+        }
+      >
+        <div className="space-y-3 rounded-xl border bg-background/60 p-4 text-sm">
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+              {brandName.slice(0, 2).toUpperCase()}
+            </span>
+            {item.format === "whatsapp"
+              ? whatsappSender
+              : item.format === "email"
+                ? `${item.editorial?.sender || brandName} · ${item.editorial?.replyTo || "Reply to"}`
+                : `${item.editorial?.account || item.editorial?.author || brandName} · ${
+                    item.editorial?.placement || CHANNEL_META[item.format].shortLabel
+                  }`}
           </div>
-        )}
-        <div
-          className={
-            item.format === "whatsapp"
-              ? "rounded-lg bg-emerald-500/10 p-3 whitespace-pre-wrap"
-              : "whitespace-pre-wrap"
-          }
-        >
-          {item.format === "blog" ? textPreview(item.body) : item.body || "—"}
+          {isFacebook && (
+            <p className="text-xs text-muted-foreground">
+              Facebook Page · {item.editorial?.account || brandName}
+            </p>
+          )}
+          {item.format === "whatsapp" && (
+            <div className="space-y-1 rounded-lg bg-emerald-500/10 p-2 text-xs">
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                <span>Template · {item.templateName || "Not selected"}</span>
+                <span>Language · {whatsappLanguage}</span>
+              </div>
+              {unresolvedWhatsapp.length > 0 && (
+                <p role="alert" className="text-amber-700 dark:text-amber-300">
+                  Missing fallback for{" "}
+                  {unresolvedWhatsapp.map((key) => `{{${key}}}`).join(", ")}
+                </p>
+              )}
+              {whatsappConfig && Object.keys(whatsappConfig.fields).length > 0 && (
+                <p className="text-muted-foreground">
+                  Fallbacks ·{" "}
+                  {Object.entries(whatsappConfig.fields)
+                    .map(([key, value]) => `${key}: ${value.fallback || "not set"}`)
+                    .join(" · ")}
+                </p>
+              )}
+            </div>
+          )}
+          {item.format === "blog" && (
+            <div className="space-y-1 rounded-lg border bg-background/60 p-3 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Search preview
+              </span>
+              <strong className="block text-sm text-foreground">
+                {item.headline || item.title}
+              </strong>
+              <span className="block break-all text-emerald-700 dark:text-emerald-300">
+                {brandName.toLowerCase().replace(/[^a-z0-9]+/g, "")}.example/
+                {item.editorial?.slug || "slug"}
+              </span>
+              <p className="text-muted-foreground">
+                {item.editorial?.metadata || "No meta description"}
+              </p>
+              <p>
+                By {item.editorial?.author || item.owner}
+                {item.scheduledDate ? ` · ${dayLabel(item.scheduledDate)}` : ""}
+              </p>
+            </div>
+          )}
+          {item.headline && item.format !== "blog" && (
+            <h3 className="font-semibold">{item.headline}</h3>
+          )}
+          {item.format === "email" && <small>{item.editorial?.preheader}</small>}
+          {item.format === "blog" && item.headline && <h3 className="font-semibold">{item.headline}</h3>}
+          {url && (
+            <div
+              className={
+                isInstagram
+                  ? instagramFrame + " overflow-hidden rounded-lg border bg-muted"
+                  : ""
+              }
+            >
+              {url.startsWith("data:video") ? (
+                <video
+                  controls
+                  className={
+                    isInstagram ? "h-full w-full object-cover" : "max-h-64 w-full"
+                  }
+                  src={url}
+                />
+              ) : (
+                <img
+                  src={url}
+                  alt={alt}
+                  className={
+                    isInstagram
+                      ? "h-full w-full object-cover"
+                      : "max-h-64 w-full rounded-lg object-cover"
+                  }
+                />
+              )}
+            </div>
+          )}
+          {isInstagram && (
+            <p className="text-[11px] text-muted-foreground">
+              {placement === "Carousel"
+                ? `Carousel order · Cover first · ${attachments.length || 1} slide${attachments.length === 1 ? "" : "s"} · 4:5 crop`
+                : placement === "Reel"
+                  ? "Reel · 9:16 cover"
+                  : placement === "Story"
+                    ? "Story · 9:16 safe zone"
+                    : "Feed · 4:5 or 1:1 crop"}
+            </p>
+          )}
+          {isLinkedIn && attachments.length > 1 && (
+            <p className="text-[11px] text-muted-foreground">
+              LinkedIn document · {attachments.length} pages · formatting preserved
+            </p>
+          )}
+          {attachments.length > 1 && (
+            <div className="flex flex-wrap gap-1">
+              {attachments.map((id, i) => (
+                <Button
+                  key={id}
+                  variant={i === index ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setSlide(i)}
+                >
+                  {i === 0 ? "Cover" : `Slide ${i + 1}`}
+                </Button>
+              ))}
+            </div>
+          )}
+          <div
+            className={
+              item.format === "whatsapp"
+                ? "rounded-lg bg-emerald-500/10 p-3 whitespace-pre-wrap"
+                : "whitespace-pre-wrap"
+            }
+          >
+            {item.format === "blog"
+              ? textPreview(item.body)
+              : item.format === "whatsapp"
+                ? whatsappBody || "—"
+                : item.body || "—"}
+          </div>
+          {item.format === "whatsapp" && (
+            <div className="space-y-1 border-t pt-2 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Template buttons
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <span className="rounded-md border px-2 py-1">
+                  {item.ctaLabel || "View details"}
+                </span>
+                <span className="rounded-md border px-2 py-1">Reply</span>
+              </div>
+            </div>
+          )}
+          {item.ctaLabel && item.format !== "whatsapp" && (
+            <span className="block font-semibold text-primary">{item.ctaLabel}</span>
+          )}
+          {isFacebook && (item.headline || item.destinationUrl) && (
+            <div className="space-y-1 rounded-lg border bg-background/70 p-3 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Facebook Page link card
+              </span>
+              <strong className="block text-sm text-foreground">
+                {item.headline || item.title}
+              </strong>
+              <span className="block break-all text-muted-foreground">
+                {item.destinationUrl || "No destination URL"}
+              </span>
+              {item.ctaLabel && <span className="text-primary">{item.ctaLabel}</span>}
+            </div>
+          )}
+          {isLinkedIn && (
+            <p className="rounded-lg border bg-background/60 p-2 text-xs text-muted-foreground">
+              Formatting preserves line breaks · posting as{" "}
+              {item.editorial?.account || brandName}
+            </p>
+          )}
+          {item.format === "email" && (
+            <p className="border-t pt-2 text-xs text-muted-foreground">
+              Reply to {item.editorial?.replyTo} · <u>Unsubscribe</u>
+            </p>
+          )}
+          {item.format === "ad" && (
+            <div className="space-y-1 rounded-lg border bg-background/60 p-2 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Ad preview · {item.editorial?.placement || "Placement"}
+              </span>
+              <p>Sponsored · {item.editorial?.targeting || "No targeting set"}</p>
+              {attachments.length > 1 && (
+                <p>
+                  Creative variations · {attachments.length} assets ·{" "}
+                  {attachments.length > 1 ? "A/B ready" : "Single creative"}
+                </p>
+              )}
+              {adReceipt ? (
+                <p className="font-mono text-foreground">Paused export receipt · {adReceipt}</p>
+              ) : (
+                <p className="text-muted-foreground">Paused export only · No live spend</p>
+              )}
+            </div>
+          )}
+          {item.format === "landing_page" && (
+            <div className="space-y-1 rounded-lg border bg-background/60 p-2 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Landing readiness
+              </span>
+              <ul className="space-y-1">
+                {landingChecks.map((check) => (
+                  <li key={check.label} className="flex items-center gap-1.5">
+                    <span aria-hidden="true">{check.ok ? "✓" : "•"}</span>
+                    <span className={check.ok ? "" : "text-muted-foreground"}>
+                      {check.label} {check.ok ? "ready" : "missing"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-muted-foreground">Manual completion after verification</p>
+            </div>
+          )}
         </div>
-        {item.ctaLabel && <span className="block font-semibold text-primary">{item.ctaLabel}</span>}
-        {item.format === "email" && (
-          <p className="border-t pt-2 text-xs text-muted-foreground">
-            Reply to {item.editorial?.replyTo} · <u>Unsubscribe</u>
-          </p>
-        )}
-        {item.format === "ad" && <p className="text-xs">Sponsored · {item.editorial?.targeting}</p>}
       </div>
       <p className="text-xs text-muted-foreground">
         {dayLabel(item.scheduledDate)} {item.scheduledDate && item.scheduledTime}{" "}
@@ -328,8 +611,9 @@ function Editor({
   onDone,
   onCancel,
 }: Props & { storageKey: string; format: ChannelFormat }) {
-  const { actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone } = useMarketingStore();
+  const { actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone, deliverables } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
+  const [compareOpen, setCompareOpen] = React.useState(false);
   const recovered = library.autosaves?.[storageKey];
   const [item, setItem] = React.useState<Item>(() => {
     if (recovered) return recovered;
@@ -487,6 +771,10 @@ function Editor({
     );
   }
   const direct = format === "whatsapp" || format === "email";
+  const compareGroup = variantsForIdea(item, deliverables);
+  const canCompare =
+    compareGroup.length > 1 || compareGroup.some((deliverable) => deliverable.id !== item.id);
+  const compareIdeaId = ideaKey(item);
   return (
     <div className="editorial-columns">
       <div className="lab-glass-card space-y-4">
@@ -495,7 +783,14 @@ function Editor({
             <ArrowLeft />
             Back
           </Button>
-          <h2 className="font-semibold">{CHANNEL_META[format].label}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-semibold">{CHANNEL_META[format].label}</h2>
+            {canCompare && (
+              <Button variant="outline" size="sm" onClick={() => setCompareOpen(true)}>
+                Compare variants
+              </Button>
+            )}
+          </div>
           <span role="status" className="text-xs text-muted-foreground">
             {saved}
           </span>
@@ -820,9 +1115,9 @@ function Editor({
                 setTested(!message);
               }}
             >
-              Test message
+              Send test
             </Button>
-            {tested && <small>Simulated test · {item.body.replaceAll("{{name}}", "Sam")}</small>}
+            {tested && <small>Test sent · {item.body.replaceAll("{{name}}", "Sam")}</small>}
           </div>
         )}
         {error && (
@@ -862,6 +1157,21 @@ function Editor({
         </div>
       </div>
       <Preview item={item} brandName={brandName} />
+      <Dialog open={compareOpen} onOpenChange={setCompareOpen}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>Compare variants</DialogTitle>
+            <DialogDescription>
+              Compare destinations, copy and delivery, then apply linked or independent edits.
+            </DialogDescription>
+          </DialogHeader>
+          <VariantComparison
+            ideaId={compareIdeaId}
+            activeId={original?.id}
+            onBack={() => setCompareOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

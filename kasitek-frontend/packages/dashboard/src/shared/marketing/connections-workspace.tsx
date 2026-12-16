@@ -25,6 +25,7 @@ import {
 import { LinkedinBrand } from "@/shared/icons";
 
 import { useMarketingStore } from "./marketing-store";
+import { isDemoLabMode } from "../lab-mode";
 import type { ConnectionHealth, WorkspaceConnection } from "./marketing-types";
 
 export type MarketingConnectionFilter = "ALL" | ConnectionHealth;
@@ -95,6 +96,7 @@ export function MarketingConnectionsList({
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const selected = connections.find((c) => c.id === selectedId) ?? null;
   const readOnly = actor === "reviewer" || actor === "client";
+  const labMode = isDemoLabMode("demo");
 
   const filtered = connections.filter((c) => filter === "ALL" || c.status === filter);
   const groups = [
@@ -147,11 +149,9 @@ export function MarketingConnectionsList({
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-secondary/20 px-3 py-2 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
-          <LabPill tone="neutral">Simulation · Local mock accounts</LabPill>
+          <LabPill tone="neutral">Local demo accounts</LabPill>
           <span>
-            Select pages, test expired access, reconnect or disconnect accounts for{" "}
-            <strong className="font-medium text-foreground">{workspaceLabel}</strong>.
-            {isAgencyClient ? " Changes stay isolated to this client workspace." : ""}
+            Accounts for <strong className="font-medium text-foreground">{workspaceLabel}</strong>.
           </span>
         </div>
       </div>
@@ -233,21 +233,23 @@ export function MarketingConnectionsList({
         }}
         title={selected?.name ?? "Connection"}
         description={
-          selected ? `${workspaceLabel} · ${selected.kind} · Simulation` : undefined
+          selected ? `${workspaceLabel} · ${selected.kind}` : undefined
         }
         footer={
           selected ? (
             <div className="flex flex-wrap justify-between gap-2">
               {selected.status === "connected" ? (
                 <>
-                  <Button
-                    variant="outline"
-                    disabled={readOnly}
-                    onClick={() => simulateExpired(selected)}
-                  >
-                    <RefreshCw className="size-3.5" />
-                    Simulate expired access
-                  </Button>
+                  {labMode && (
+                    <Button
+                      variant="outline"
+                      disabled={readOnly}
+                      onClick={() => simulateExpired(selected)}
+                    >
+                      <RefreshCw className="size-3.5" />
+                      Simulate expired access
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     className="text-destructive"

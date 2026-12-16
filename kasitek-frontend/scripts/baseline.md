@@ -1,4 +1,6 @@
-# Phase 0 frontend baseline
+# Phase 0 frontend baseline (historical)
+
+> Historical inventory recorded before the simulated identity/workspace/billing slice and marketing-suite changes. Current commands, routes and behavior live in the root `README.md` and `packages/dashboard/README.md`; do not treat the reports below as current test results.
 
 Recorded on 16 December 2026 for the Phase 0 slice of the frontend plan. Scope was inspection, inventory and pre-change screenshots only. No tracked application code, parity thresholds or fixtures were changed.
 

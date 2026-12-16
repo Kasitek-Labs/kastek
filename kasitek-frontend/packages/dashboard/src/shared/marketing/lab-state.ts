@@ -2,6 +2,9 @@ import {growthContacts,type GrowthContact,growthTemplates,type GrowthTemplate} f
 import {resolveTimeZone} from "../lib/timezone";
 import {seedDelivery, type DeliveryState} from "./delivery-engine";
 import {emptyLibrary, type Library} from "./editorial";
+import {seedAutomationRules, type AutomationRule, type FollowUpTask, type InboxAssignment, type RuleRun} from "./automation";
+import {evaluateNode, seedSegments, type MarketingSegment} from "./segments";
+import {orderFromOutcome, promoCodeByValue, promoCodeCheck, productById, seedCommerceProducts, seedPromoCodes, type CommerceOrder, type CommerceProduct, type PromoCode} from "./commerce";
 import {initialCampaigns, initialDeliverables, initialGates, initialSchedules, initialSharedMedia} from "./marketing-fixtures";
 import type {
   AgencyCommitment,
@@ -19,7 +22,7 @@ import type {
 } from "./marketing-types";
 
 export type Actor = "owner"|"editor"|"reviewer"|"client";
-export type Outcome = {id:string; kind:"booking"|"purchase"|"lead"|"reply"|"click";contactId:string;deliverableId:string;at:number;amountMinor:number; reference?:string; note?:string};
+export type Outcome = {id:string; kind:"booking"|"purchase"|"lead"|"reply"|"click";contactId:string;deliverableId:string;at:number;amountMinor:number; reference?:string; note?:string; productId?:string; promoCode?:string; refundedAt?:number; reminderReopenedAt?:number};
 export type Proposal = {
  id:string; requestedBy:Actor; instruction:string; campaignId?:string; itemId?:string;
  title:string; body:string; contactIds:string[]; at:number; fingerprint:string;
@@ -31,10 +34,14 @@ export type LabState = {
  schedules:RecurringScheduleItem[]; media:SharedMediaAsset[]; library:Library;
  series:EditorialSeries[]; commitments:AgencyCommitment[];
  connections:WorkspaceConnection[];
+ actorOverride?:boolean;
  insightsDisconnected:boolean;
  insightsRefreshedAt:number;
  clientReports:ClientReportSignOff[];
  delivery:DeliveryState; offline:ChannelFormat[]; outcomes:Outcome[]; capacity:number;
+ segments:MarketingSegment[]; rules:AutomationRule[]; ruleRuns:RuleRun[]; followUps:FollowUpTask[]; inboxAssignments:InboxAssignment[];
+ assignedTeam?:string[];
+ products:CommerceProduct[]; promoCodes:PromoCode[]; orders:CommerceOrder[];
  activity:{at:number;actor:string;label:string}[]; proposals:Proposal[];
 };
 
@@ -43,10 +50,17 @@ export function dayAt(ms:number,zone="Africa/Johannesburg"){
 }
 
 function scopeAccount(scopeKey:string){
+ if(scopeKey==="growth:labs")return "Fieldwork Coffee";
  if(scopeKey.includes("harbor"))return "Harbor & Co";
  if(scopeKey.includes("northwind"))return "Northwind Studio";
  if(scopeKey.includes("e2e"))return "E2E Studio";
+ const suffix=scopeKey.replace(/^[^:]+:/,"").replace(/^agency:/,"");
+ if(suffix&&suffix!=="labs"&&suffix!=="portfolio")return suffix.split(/[-_:]+/).filter(Boolean).map((part)=>part.charAt(0).toUpperCase()+part.slice(1)).join(" ");
  return "Fieldwork Coffee";
+}
+
+function hasSeededMarketingFixture(scopeKey:string){
+ return scopeKey==="growth:labs" || scopeKey.endsWith(":labs") || scopeKey.includes("harbor") || scopeKey.includes("northwind") || scopeKey.includes("e2e");
 }
 
 export function seedConnections(scopeKey="growth:labs"):WorkspaceConnection[]{
@@ -123,19 +137,28 @@ export function syncConnectionsToState(state:LabState){
 }
 
 export function seedLab(now=Date.now(), scopeKey="growth:labs"):LabState{
+ const seeded=hasSeededMarketingFixture(scopeKey);
  const connections=seedConnections(scopeKey);
  const offline:ChannelFormat[]=connections
   .filter((c)=>(c.format==="email"||c.format==="whatsapp")&&c.status!=="connected")
   .map((c)=>c.format);
+ const delivery=seedDelivery();
+ if(!seeded)delivery.contacts=[];
  const data:LabState=structuredClone({
- contacts:growthContacts,templates:growthTemplates,schema:1,revision:0,now,offset:0,actor:"owner",campaigns:initialCampaigns,deliverables:initialDeliverables,
- gates:initialGates,schedules:initialSchedules,media:initialSharedMedia,library:emptyLibrary,delivery:seedDelivery(),
- series:seedSeries(now, scopeKey), commitments:seedCommitments(scopeKey,now),
- connections, insightsDisconnected:false, insightsRefreshedAt:now, clientReports:[],
- offline,outcomes:[],capacity:4,activity:[],proposals:[],
+ contacts:seeded?growthContacts:[],templates:growthTemplates,schema:1,revision:0,now,offset:0,actor:"owner",
+ campaigns:seeded?initialCampaigns:[],deliverables:seeded?initialDeliverables:[],
+ gates:seeded?initialGates:[],schedules:seeded?initialSchedules:[],media:seeded?initialSharedMedia:[],
+ library:{...emptyLibrary,policy:"internal",brand:{},files:{},archived:[],notes:[]},
+ delivery,
+ series:seeded?seedSeries(now, scopeKey):[], commitments:seeded?seedCommitments(scopeKey,now):[],
+ connections, actorOverride:false, insightsDisconnected:false, insightsRefreshedAt:now, clientReports:[],
+ offline,outcomes:[],capacity:4,segments:seeded?seedSegments():[],rules:seedAutomationRules(now),ruleRuns:[],followUps:[],inboxAssignments:[],
+ products:seedCommerceProducts(),promoCodes:seedPromoCodes(now),orders:[],activity:[],proposals:[],
  });
- for(const c of data.contacts){
- data.delivery.contacts.push({id:c.id,name:c.name,email:c.email,phone:c.phone,consent:c.optIn&&!c.excluded,tags:[c.list,...c.tags],city:c.location,stage:c.tags.includes("lead")?"Lead":"Customer",booked:false,purchased:false})
+ if(seeded){
+  for(const c of data.contacts){
+   data.delivery.contacts.push({id:c.id,name:c.name,email:c.email,phone:c.phone,consent:c.optIn&&!c.excluded,tags:[c.list,...c.tags],city:c.location,stage:c.tags.includes("lead")?"Lead":"Customer",booked:false,purchased:false})
+  }
  }
  const base = Date.parse("2026-11-24T00:00:00Z");
  for(const item of data.deliverables){
@@ -144,7 +167,13 @@ export function seedLab(now=Date.now(), scopeKey="growth:labs"):LabState{
   item.scheduledDate=dayAt(now+date-base);
   item.scheduledDayLabel=new Date(item.scheduledDate).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
  }
- return normalizeLab(data,scopeKey)
+ const normalized=normalizeLab(data,scopeKey);
+ for(const segment of normalized.segments){
+  const ids=normalized.delivery.contacts.filter((contact)=>evaluateNode(normalized,contact,segment.definition).matched).map((contact)=>contact.id);
+  if(segment.mode==="fixed")segment.fixedContactIds??=ids;
+  segment.lastSnapshotIds??=ids;
+ }
+ return normalized;
 }
 
 function nextWeekday(now:number, weekday:number){
@@ -215,9 +244,18 @@ export function normalizeLab(state:LabState, scopeKey="growth:labs"):LabState{
  state.series??=[];
  state.commitments??=seedCommitments(scopeKey,state.now);
  state.connections??=seedConnections(scopeKey);
+ state.actorOverride??=false;
  state.insightsDisconnected??=false;
  state.insightsRefreshedAt??=state.now;
  state.clientReports??=[];
+ state.segments??=seedSegments();
+ state.rules??=seedAutomationRules(state.now);
+ state.ruleRuns??=[];
+ state.followUps??=[];
+ state.inboxAssignments??=[];
+ state.products??=seedCommerceProducts();
+ state.promoCodes??=seedPromoCodes(state.now);
+ state.orders??=[];
  state.delivery.destinationFailures??={};
  for(const c of state.campaigns){
   c.duration??=c.mode==="ongoing"?"open":"fixed";
@@ -242,6 +280,15 @@ export function parseLab(raw:string, scopeKey="growth:labs"):LabState {
  (state.series!==undefined&&!Array.isArray(state.series)) ||
  (state.commitments!==undefined&&!Array.isArray(state.commitments)) ||
  (state.connections!==undefined&&!Array.isArray(state.connections)) ||
+ (state.segments!==undefined&&!Array.isArray(state.segments)) ||
+ (state.rules!==undefined&&!Array.isArray(state.rules)) ||
+ (state.ruleRuns!==undefined&&!Array.isArray(state.ruleRuns)) ||
+ (state.followUps!==undefined&&!Array.isArray(state.followUps)) ||
+ (state.inboxAssignments!==undefined&&!Array.isArray(state.inboxAssignments)) ||
+ (state.products!==undefined&&!Array.isArray(state.products)) ||
+ (state.promoCodes!==undefined&&!Array.isArray(state.promoCodes)) ||
+ (state.orders!==undefined&&!Array.isArray(state.orders)) ||
+ (state.assignedTeam!==undefined&&!Array.isArray(state.assignedTeam)) ||
  !state.campaigns.every((c:MarketingCampaign)=>c?.id && c.brief && Array.isArray(c.phases)) ||
  !state.deliverables.every((d:MarketingDeliverable)=>d?.id && d.format && Array.isArray(d.comments)))
  throw Error("Unsupported or damaged marketing data");
