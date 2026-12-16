@@ -49,6 +49,12 @@ type SimStateSnapshot = {
     kind: string;
   }>;
   operations: Array<{ id: string; workspaceId: string; status: string }>;
+  challenges: Array<{
+    token: string;
+    purpose: string;
+    expiresAt: number;
+    usedAt: number | null;
+  }>;
   pendingSignup: unknown;
 };
 
@@ -130,6 +136,10 @@ test("A02: annual signup, resend/verify, personal onboarding and review create o
     page.getByRole("heading", { level: 1, name: "This link has already been used." }),
   ).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("Sign in instead, or request a new link.");
+  await expect(page.getByRole("link", { name: "Request new link" })).toHaveAttribute(
+    "href",
+    "/growth/verify?email=annual.buyer%40example.com",
+  );
   expect(await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)).toBeNull();
 
   await page.goto(NORMAL_DEMO + secondHref!);
@@ -224,6 +234,7 @@ test("A03: invalid login, neutral recovery, single-use password reset and new pa
   page,
 }) => {
   await page.goto(NORMAL_DEMO + "/growth/login");
+  await expect(page.getByRole("link", { name: "Create account", exact: true })).toHaveCount(1);
   await fillSignIn(page, "iamenochchirima@gmail.com", "wrong-password-123");
   await expect(page.getByRole("alert")).toHaveText("Email or password is incorrect.");
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/login");
@@ -243,6 +254,7 @@ test("A03: invalid login, neutral recovery, single-use password reset and new pa
   );
   await expect(page.getByText("No local demo messages for that address.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open reset link" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to sign in", exact: true })).toHaveCount(1);
 
   await page.goto(NORMAL_DEMO + "/growth/forgot-password");
   await expect(
@@ -296,6 +308,56 @@ test("A03: invalid login, neutral recovery, single-use password reset and new pa
   const sessionRaw = await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY);
   expect(sessionRaw).toBeTruthy();
   expect(JSON.parse(sessionRaw!)).toMatchObject({ userId: "invited" });
+});
+
+test("Expired verification links recover through the local demo inbox", async ({ page }) => {
+  await page.goto(LAB_DEMO + "/");
+  await page.keyboard.press("Control+Shift+L");
+  await expect(page.getByRole("heading", { name: "Lab controls" })).toBeVisible();
+  await page.getByLabel("Scenario preset").selectOption("failed-verification");
+  await page.getByRole("button", { name: "Apply scenario" }).click();
+  await page.waitForURL(
+    (url) =>
+      url.pathname === "/growth/verify" && url.searchParams.get("email") === "ari@example.com",
+  );
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Verify your address." }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open verification link" })).toHaveCount(0);
+  await expect(
+    page.getByText("No active verification link. Resend below to create one."),
+  ).toBeVisible();
+
+  const state = await readSimState(page);
+  const expiredToken = state.challenges.find(
+    (challenge) => challenge.purpose === "verify" && challenge.usedAt === null,
+  )?.token;
+  expect(expiredToken).toBeTruthy();
+
+  await page.goto(LAB_DEMO + `/growth/verify?token=${encodeURIComponent(expiredToken!)}`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "This link has expired." }),
+  ).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText(
+    "Request a new verification email to continue.",
+  );
+  const requestLink = page.getByRole("link", { name: "Request new link" });
+  await expect(requestLink).toHaveAttribute(
+    "href",
+    "/growth/verify?email=ari%40example.com",
+  );
+  await requestLink.click();
+  await page.waitForURL(
+    (url) =>
+      url.pathname === "/growth/verify" && url.searchParams.get("email") === "ari@example.com",
+  );
+  await expect(page.getByRole("link", { name: "Open verification link" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Resend verification email" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "A new verification link is ready in the local demo inbox.",
+  );
+  await expect(page.getByRole("link", { name: "Open verification link" })).toBeVisible();
 });
 
 test("A03: sign out clears the session and browser Back cannot reopen the dashboard", async ({

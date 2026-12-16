@@ -44,11 +44,7 @@ export function InviteLookupPage({ product }: { product: ProductId }) {
 
   return (
     <AuthShell product={product} title="Join with invitation">
-      <p className={authStyles.kicker}>{PRODUCT_LABEL[product]}</p>
       <h1 className={authStyles.heading}>Join a workspace.</h1>
-      <p className={authStyles.description}>
-        Paste the invitation link or code you received.
-      </p>
       <form className={authStyles.form} onSubmit={submit} noValidate>
         <div className={authStyles.field}>
           <label className={authStyles.label} htmlFor="invite-lookup">
@@ -58,15 +54,16 @@ export function InviteLookupPage({ product }: { product: ProductId }) {
             id="invite-lookup"
             className={authStyles.input}
             value={value}
-            placeholder="Paste invitation link or code"
+            autoComplete="off"
             aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "invite-lookup-error" : undefined}
             onChange={(event) => {
               setValue(event.target.value);
               setError("");
             }}
           />
           {error ? (
-            <p className={authStyles.fieldError} role="alert">
+            <p id="invite-lookup-error" className={authStyles.fieldError} role="alert">
               {error}
             </p>
           ) : null}
@@ -254,20 +251,9 @@ export function InviteAcceptPage({ product }: { product: ProductId }) {
 
   return (
     <AuthShell product={product} title="Invitation">
-      <p className={authStyles.kicker}>Invitation</p>
       <h1 className={authStyles.heading}>Join {workspace.name}.</h1>
-      <p className={authStyles.description}>
-        {invitation.invitedByName} invited you to join {workspace.name} as{" "}
-        {invitation.role === "reviewer"
-          ? `a client reviewer${client ? ` for ${client.name}` : ""}`
-          : invitation.role}.
-      </p>
       <div className={styles.context}>
         <dl className={styles.rows}>
-          <div className={styles.row}>
-            <dt>Workspace</dt>
-            <dd>{workspace.name}</dd>
-          </div>
           <div className={styles.row}>
             <dt>Invited by</dt>
             <dd>{invitation.invitedByName}</dd>

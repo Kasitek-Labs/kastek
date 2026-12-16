@@ -184,7 +184,6 @@ export function SignInPage({ product }: { product: ProductId }) {
 
   return (
     <AuthShell product={product} title="Sign in">
-      <p className={styles.kicker}>{PRODUCT_LABEL[product]}</p>
       <h1 className={styles.heading}>Welcome back.</h1>
       <p className={styles.description}>
         {product === "growth" ? "Sign in to your workspace." : "Sign in to your agency."}
@@ -260,15 +259,6 @@ export function SignInPage({ product }: { product: ProductId }) {
           Create account
         </Link>
       </div>
-      <p className={styles.linkRow}>
-        {product === "growth" ? "New to KasiTek?" : "New agency?"}{" "}
-        <Link
-          className={styles.link}
-          to={`/${product}/signup${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`}
-        >
-          {product === "growth" ? "Create an account" : "Create one"}
-        </Link>
-      </p>
       <details className={styles.demoBox}>
         <summary>Demo accounts</summary>
         <p>
@@ -369,13 +359,7 @@ export function SignUpPage({ product }: { product: ProductId }) {
 
   return (
     <AuthShell product={product} title="Create account">
-      <p className={styles.kicker}>{PRODUCT_LABEL[product]}</p>
       <h1 className={styles.heading}>Create your account</h1>
-      <p className={styles.description}>
-        {product === "growth"
-          ? "Start with a workspace for your customers and campaigns."
-          : "Create an agency workspace for your team and clients."}
-      </p>
       {selectedPlan ? (
         <p className={styles.offer}>
           Selected offer: <strong>{selectedPlan.name}</strong>
@@ -419,7 +403,7 @@ export function SignUpPage({ product }: { product: ProductId }) {
           }}
           autoComplete="new-password"
           error={errors.password}
-          hint="At least 8 characters. Stored only as a local demo fingerprint."
+          hint="At least 8 characters. Demo only — credentials stay in this browser."
         />
         <PasswordField
           id="sign-up-confirm-password"
@@ -522,7 +506,8 @@ export function VerifyPage({ product }: { product: ProductId }) {
       (challenge) =>
         challenge.purpose === "verify" &&
         normalizeEmail(challenge.email) === normalizedEmail &&
-        challenge.usedAt === null,
+        challenge.usedAt === null &&
+        challenge.expiresAt > store.now,
     );
 
   function resend() {
@@ -565,7 +550,6 @@ export function VerifyPage({ product }: { product: ProductId }) {
         {outcome.status === "verifying" ? (
           <>
             <h1 className={styles.heading}>Verifying your email.</h1>
-            <p className={styles.description}>This only takes a moment.</p>
             <div className={styles.loadingRow} role="status">
               <Loader2 className={styles.spinner} size={18} aria-hidden="true" />
               Checking your link…
@@ -578,7 +562,6 @@ export function VerifyPage({ product }: { product: ProductId }) {
               <CheckCircle2 size={21} aria-hidden="true" />
             </span>
             <h1 className={`${styles.heading} ${styles.successHeading}`}>Email verified.</h1>
-            <p className={styles.description}>Taking you to the next step.</p>
             <div className={styles.loadingRow} role="status">
               <CheckCircle2 size={17} aria-hidden="true" />
               You are signed in.
@@ -612,12 +595,18 @@ export function VerifyPage({ product }: { product: ProductId }) {
                 Back to sign in
               </Link>
               {outcome.error !== "already_verified" ? (
-                <Link
-                  className={styles.smallButton}
-                  to={`/${product}/signup${normalizedEmail ? `?email=${encodeURIComponent(normalizedEmail)}` : ""}`}
-                >
-                  Use the signup form again
-                </Link>
+                normalizedEmail ? (
+                  <Link
+                    className={styles.smallButton}
+                    to={`/${product}/verify?email=${encodeURIComponent(normalizedEmail)}`}
+                  >
+                    Request new link
+                  </Link>
+                ) : (
+                  <Link className={styles.smallButton} to={`/${product}/signup`}>
+                    Create an account
+                  </Link>
+                )
               ) : null}
             </div>
           </>
@@ -646,7 +635,6 @@ export function VerifyPage({ product }: { product: ProductId }) {
 
   return (
     <AuthShell product={product} title="Verify your email">
-      <p className={styles.kicker}>Check your email</p>
       <h1 className={styles.heading}>Verify your address.</h1>
       <p className={styles.description}>
         We sent a verification link to{" "}
@@ -727,11 +715,8 @@ export function ForgotPasswordPage({ product }: { product: ProductId }) {
 
   return (
     <AuthShell product={product} title="Forgot password">
-      <p className={styles.kicker}>{PRODUCT_LABEL[product]}</p>
       <h1 className={styles.heading}>Reset your password.</h1>
-      <p className={styles.description}>
-        Enter your email and we will prepare a local demo reset link.
-      </p>
+      <p className={styles.description}>Enter your email to create a local demo reset link.</p>
       {submitted ? (
         <>
           <p
@@ -785,12 +770,13 @@ export function ForgotPasswordPage({ product }: { product: ProductId }) {
           </button>
         </form>
       )}
-      <p className={styles.linkRow}>
-        Remembered it?{" "}
-        <Link className={styles.link} to={loginTo}>
-          Sign in
-        </Link>
-      </p>
+      {!submitted ? (
+        <p className={styles.linkRow}>
+          <Link className={styles.link} to={loginTo}>
+            Back to sign in
+          </Link>
+        </p>
+      ) : null}
     </AuthShell>
   );
 }
@@ -888,7 +874,6 @@ export function ResetPasswordPage({ product }: { product: ProductId }) {
 
   return (
     <AuthShell product={product} title="Reset password">
-      <p className={styles.kicker}>{PRODUCT_LABEL[product]}</p>
       <h1 className={styles.heading}>Choose a new password.</h1>
       <p className={styles.description}>
         Use at least 8 characters. Earlier demo sessions for this account will be signed out.
