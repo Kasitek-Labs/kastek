@@ -42,7 +42,7 @@ export function AuthShell({
           <div className={styles.card}>
             <div className={styles.cardHead}>
               <img src="/logo.png" alt="" width={36} height={36} className={styles.logo} />
-              <span className={styles.cue}>Local demo · synthetic account</span>
+              <span className={styles.cue}>Demo only. Use a sample password.</span>
             </div>
             {children}
           </div>

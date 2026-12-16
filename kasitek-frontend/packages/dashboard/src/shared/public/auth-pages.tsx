@@ -184,13 +184,10 @@ export function SignInPage({ product }: { product: ProductId }) {
 
   return (
     <AuthShell product={product} title="Sign in">
-      <h1 className={styles.heading}>Welcome back.</h1>
-      <p className={styles.description}>
-        {product === "growth" ? "Sign in to your workspace." : "Sign in to your agency."}
-      </p>
+      <h1 className={styles.heading}>Sign in</h1>
       {resetNotice ? (
         <p className={`${styles.alert} ${styles.alertSuccess}`} role="status" style={{ marginTop: 18 }}>
-          Password updated. Sign in with your new demo credential.
+          Password updated. Sign in with your new password.
         </p>
       ) : null}
       {expiredNotice ? (
@@ -403,7 +400,7 @@ export function SignUpPage({ product }: { product: ProductId }) {
           }}
           autoComplete="new-password"
           error={errors.password}
-          hint="At least 8 characters. Demo only — credentials stay in this browser."
+          hint="At least 8 characters."
         />
         <PasswordField
           id="sign-up-confirm-password"
@@ -522,7 +519,7 @@ export function VerifyPage({ product }: { product: ProductId }) {
       return;
     }
     if (result.challenge) {
-      setResendMessage("A new verification link is ready in the local demo inbox.");
+      setResendMessage("New verification link ready.");
       setCooldown(3);
     }
   }
@@ -641,7 +638,7 @@ export function VerifyPage({ product }: { product: ProductId }) {
         <strong>{normalizedEmail ? maskEmail(normalizedEmail) : "your email"}</strong>.
       </p>
       <div className={styles.box}>
-        <p className={styles.boxTitle}>Local demo inbox</p>
+        <p className={styles.boxTitle}>Demo inbox</p>
         {latestChallenge ? (
           <>
             <p className={styles.boxText}>
@@ -657,7 +654,7 @@ export function VerifyPage({ product }: { product: ProductId }) {
           </>
         ) : (
           <p className={styles.boxText}>
-            No active verification link. Resend below to create one.
+            Request a new verification link.
           </p>
         )}
       </div>
@@ -716,7 +713,7 @@ export function ForgotPasswordPage({ product }: { product: ProductId }) {
   return (
     <AuthShell product={product} title="Forgot password">
       <h1 className={styles.heading}>Reset your password.</h1>
-      <p className={styles.description}>Enter your email to create a local demo reset link.</p>
+      <p className={styles.description}>Use the email on your account.</p>
       {submitted ? (
         <>
           <p
@@ -728,7 +725,7 @@ export function ForgotPasswordPage({ product }: { product: ProductId }) {
             ready.
           </p>
           <div className={styles.box}>
-            <p className={styles.boxTitle}>Local demo inbox</p>
+            <p className={styles.boxTitle}>Demo inbox</p>
             {challengeToken ? (
               <>
                 <p className={styles.boxText}>
@@ -743,7 +740,7 @@ export function ForgotPasswordPage({ product }: { product: ProductId }) {
                 </Link>
               </>
             ) : (
-              <p className={styles.boxText}>No local demo messages for that address.</p>
+              <p className={styles.boxText}>No messages for this address.</p>
             )}
           </div>
           <Link className={styles.primary} to={loginTo}>
@@ -838,7 +835,7 @@ export function ResetPasswordPage({ product }: { product: ProductId }) {
           <CheckCircle2 size={21} aria-hidden="true" />
         </span>
         <h1 className={`${styles.heading} ${styles.successHeading}`}>Password updated.</h1>
-        <p className={styles.description}>Sign in with your new demo credential.</p>
+        <p className={styles.description}>Sign in with your new password.</p>
         <Link className={styles.primary} to={`/${product}/login?reset=1`}>
           Sign in
           <ArrowRight size={17} aria-hidden="true" />

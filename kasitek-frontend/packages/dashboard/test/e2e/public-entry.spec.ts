@@ -98,7 +98,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   // Reference aliases resolve inside the product prefix; Demo aliases return to the chooser.
   await page.goto(GROWTH + "/login");
   await expect(page).toHaveURL(GROWTH + "/growth/login");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome back.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
   await page.goto(GROWTH + "/register");
   await expect(page).toHaveURL(GROWTH + "/growth/signup");
 
@@ -189,7 +189,7 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
 
   await page.goto(AGENCY + "/login");
   await expect(page).toHaveURL(AGENCY + "/agency/login");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome back.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
   await page.goto(AGENCY + "/register");
   await expect(page).toHaveURL(AGENCY + "/agency/signup");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account");
