@@ -32,6 +32,7 @@ import { useMarketingStore } from "@/shared/marketing/marketing-store";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
 import type { ProductConfig } from "@/shared/products";
 import {
+  AgentsIcon,
   AnalyticsIcon,
   BusinessProfileIcon,
   CampaignsIcon,
@@ -75,6 +76,7 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
         label: "Client",
         items: [
           { name: "Overview", href: `${base}/overview`, icon: OverviewIcon },
+          { name: "Agents", href: `${base}/agents`, icon: AgentsIcon },
           { name: "Connections", href: `${base}/settings`, icon: ConnectionsIcon },
         ],
       },

@@ -211,6 +211,12 @@ export type MarketingDeliverable = {
   scheduledDate: string; // YYYY-MM-DD
   scheduledDayLabel: string;
   scheduledTime: string;
+  sourceAgent?: {
+    agentId: string;
+    agentName: string;
+    runId: string;
+    configRevision?: number;
+  };
   owner: string;
   version: number;
   headline?: string;

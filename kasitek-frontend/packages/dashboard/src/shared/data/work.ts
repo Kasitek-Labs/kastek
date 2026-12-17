@@ -10,6 +10,16 @@ export type WorkTask = {
   href?: string;
   done: boolean;
   createdBy: "you" | "agent";
+  assignee?: string;
+  assigneeType?: "human" | "agent";
+  agentId?: string;
+  agentRunId?: string;
+  requester?: string;
+  progress?: number;
+  deliverableHref?: string;
+  reviewStatus?: "draft" | "needs_review" | "changes_requested" | "approved" | "scheduled" | "published";
+  sourceAgentRunId?: string;
+  createdAt?: number;
 };
 
 export type WorkQueue =

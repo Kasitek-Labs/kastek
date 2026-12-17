@@ -21,6 +21,12 @@ import { AgencyCalendarPage } from "@/products/agency/screens/agency-calendar-pa
 import { AgencyClientsPage } from "@/products/agency/screens/clients-page";
 import { AgencyEntryPage } from "@/products/agency/screens/public/agency-landing-page";
 import { GrowthShell } from "@/products/growth/growth-shell";
+import {
+  AgentDetailPage,
+} from "@/shared/agents/agent-detail-page";
+import { AgentsHubPage } from "@/shared/agents/agent-hub-page";
+import { AgentEditPage, AgentNewPage } from "@/shared/agents/agent-wizard-page";
+import { AgencyAgentsPortfolioPage } from "@/shared/agents/agency-agents-portfolio-page";
 import { MyWorkPage } from "@/products/growth/screens/work/my-work-page";
 import { TasksPage } from "@/products/growth/screens/work/tasks-page";
 import { CheckoutPage, InvoiceReceiptPage } from "@/products/growth/screens/billing/checkout-page";
@@ -244,6 +250,10 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
               <Route path="marketing" element={<Navigate to="/growth/marketing-overview" replace />} />
               <Route path="work" element={<MyWorkPage />} />
               <Route path="tasks" element={<TasksPage />} />
+              <Route path="agents" element={<AgentsHubPage />} />
+              <Route path="agents/new" element={<AgentNewPage />} />
+              <Route path="agents/:agentId" element={<AgentDetailPage />} />
+              <Route path="agents/:agentId/edit" element={<AgentEditPage />} />
               <Route path="workspace/settings" element={<SettingsPage />} />
               <Route path="workspace/team" element={<TeamPage />} />
               <Route
@@ -361,6 +371,10 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
             <Route element={<AgencyClientShell />}>
               <Route index element={<Navigate to="overview" replace />} />
               <Route path="overview" element={<AgencyClientOverviewPage />} />
+              <Route path="agents" element={<AgentsHubPage />} />
+              <Route path="agents/new" element={<AgentNewPage />} />
+              <Route path="agents/:agentId" element={<AgentDetailPage />} />
+              <Route path="agents/:agentId/edit" element={<AgentEditPage />} />
               <Route path="marketing-overview" element={<AgencyMarketingOverviewPage />} />
               <Route path="campaigns" element={<AgencyCampaignsPortfolioPage />} />
               <Route path="campaigns/:campaignId" element={<AgencyCampaignsPage />} />
@@ -390,6 +404,8 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
             <Route element={<AgencyShell />}>
               <Route path="overview" element={<AgencyOverviewPage />} />
               <Route path="clients" element={<AgencyClientsPage />} />
+              <Route path="agents" element={<AgencyAgentsPortfolioPage />} />
+              <Route path="agents/new" element={<Navigate to="/agency/clients" replace />} />
               <Route path="calendar" element={<AgencyCalendarPage />} />
               <Route path="members" element={<TeamPage product="agency" />} />
               <Route path="upgrade" element={<UpgradePage product="agency" />} />

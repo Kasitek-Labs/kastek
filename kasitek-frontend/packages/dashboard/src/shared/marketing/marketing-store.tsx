@@ -204,11 +204,14 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
  updateLibrary:(library:Library)=>mutate("Updated library",d=>{d.library=library}),
  updateMedia:(id:string,fields:Partial<SharedMediaAsset>)=>mutate("Edited media",d=>patch(d.media,id,fields)),
  createDeliverable:(input:NewDeliverableInput)=>{
- const baseItem:MarketingDeliverable={scheduledDate:"",scheduledDayLabel:"Unscheduled",scheduledTime:"",status:"draft",owner:state.actor,version:1,comments:[],...input,id:crypto.randomUUID()};
+ const existing=state.deliverables.find(d=>input.id&&d.id===input.id);
+ if(existing)return existing;
+ const id=input.id??crypto.randomUUID();
+ const baseItem:MarketingDeliverable={scheduledDate:"",scheduledDayLabel:"Unscheduled",scheduledTime:"",status:"draft",owner:state.actor,version:1,comments:[],...input,id};
  if(!baseItem.destinations&&baseItem.format!=="whatsapp"&&baseItem.format!=="email"){
   baseItem.destinations=defaultDestinations(baseItem,baseItem.editorial?.account||"Workspace",state.connections);
  }
- return mutate("Created "+baseItem.title,d=>{d.deliverables.unshift(baseItem)})?baseItem:undefined
+ return mutate("Created "+baseItem.title,d=>{if(d.deliverables.some(item=>item.id===id))throw Error("Content already exists.");d.deliverables.unshift(baseItem)})?baseItem:undefined
  },updateDeliverable,
  addComment:(id:string,author:string,role:string,body:string)=>mutate("Added feedback",d=>{d.deliverables.find(x=>x.id===id)?.comments.push({id:crypto.randomUUID(),author,role,body,createdAt:new Date(d.now).toISOString()})}),
  };

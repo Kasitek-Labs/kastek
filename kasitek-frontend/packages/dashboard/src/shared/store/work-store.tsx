@@ -27,12 +27,24 @@ type WorkStoreValue = {
   workItems: typeof seedWorkItems;
   unreadCount: number;
   addTask: (input: {
+    id?: string;
     title: string;
     dueKey: WorkTask["dueKey"];
     priority: WorkTask["priority"];
     linkedTo?: string;
     href?: string;
-  }) => void;
+    assignee?: string;
+    assigneeType?: "human" | "agent";
+    agentId?: string;
+    agentRunId?: string;
+    requester?: string;
+    progress?: number;
+    deliverableHref?: string;
+    reviewStatus?: WorkTask["reviewStatus"];
+    createdBy?: WorkTask["createdBy"];
+    dueLabel?: string;
+  }) => WorkTask;
+  updateTask: (id: string, patch: Partial<WorkTask>) => void;
   toggleTask: (id: string) => void;
   deleteTask: (id: string) => void;
   markNotificationRead: (id: string) => void;
@@ -80,7 +92,16 @@ function isWorkTask(value: unknown): value is WorkTask {
     typeof task.done === "boolean" &&
     ["you", "agent"].includes(String(task.createdBy)) &&
     (task.linkedTo === undefined || typeof task.linkedTo === "string") &&
-    (task.href === undefined || typeof task.href === "string")
+    (task.href === undefined || typeof task.href === "string") &&
+    (task.assignee === undefined || typeof task.assignee === "string") &&
+    (task.assigneeType === undefined || ["human", "agent"].includes(String(task.assigneeType))) &&
+    (task.agentId === undefined || typeof task.agentId === "string") &&
+    (task.agentRunId === undefined || typeof task.agentRunId === "string") &&
+    (task.requester === undefined || typeof task.requester === "string") &&
+    (task.progress === undefined || typeof task.progress === "number") &&
+    (task.deliverableHref === undefined || typeof task.deliverableHref === "string") &&
+    (task.reviewStatus === undefined || typeof task.reviewStatus === "string") &&
+    (task.sourceAgentRunId === undefined || typeof task.sourceAgentRunId === "string")
   );
 }
 
@@ -244,21 +265,60 @@ export function WorkStoreProvider({ children }: { children: React.ReactNode }) {
       notifications,
       workItems: seedWorkItems,
       unreadCount: notifications.filter((notification) => !notification.read).length,
-      addTask: ({ title, dueKey, priority, linkedTo, href }) => {
+      addTask: ({
+        id,
+        title,
+        dueKey,
+        priority,
+        linkedTo,
+        href,
+        assignee,
+        assigneeType,
+        agentId,
+        agentRunId,
+        requester,
+        progress,
+        deliverableHref,
+        reviewStatus,
+        createdBy,
+        dueLabel,
+      }) => {
         const created: WorkTask = {
-          id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id: id ?? `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           title,
-          due: dueLabels[dueKey],
+          due: dueLabel ?? dueLabels[dueKey],
           dueKey,
           priority,
           linkedTo,
           href: href ? localizeWorkHref(href, route) : undefined,
           done: false,
-          createdBy: "you",
+          createdBy: createdBy ?? "you",
+          assignee,
+          assigneeType,
+          agentId,
+          agentRunId,
+          requester,
+          progress,
+          deliverableHref,
+          reviewStatus,
+          createdAt: Date.now(),
         };
         setWork((current) => ({
           ...current,
-          tasks: [created, ...current.tasks],
+          tasks: current.tasks.some((task) => task.id === created.id)
+            ? current.tasks.map((task) =>
+                task.id === created.id ? { ...task, ...created } : task,
+              )
+            : [created, ...current.tasks],
+        }));
+        return created;
+      },
+      updateTask: (id, patch) => {
+        setWork((current) => ({
+          ...current,
+          tasks: current.tasks.map((task) =>
+            task.id === id ? { ...task, ...patch, id: task.id } : task,
+          ),
         }));
       },
       toggleTask: (id) => {

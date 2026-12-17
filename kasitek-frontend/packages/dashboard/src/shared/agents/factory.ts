@@ -179,6 +179,15 @@ export function applyTemplateConfig(
     grants: defaults.grants,
     triggers,
     limits: defaultLimits(),
+    prototype: template.customerFacing
+      ? {
+          supportDays: [1, 2, 3, 4, 5],
+          supportStart: "09:00",
+          supportEnd: "17:00",
+          timezone: context.timezone,
+          ...(draft.prototype ?? {}),
+        }
+      : draft.prototype,
     updatedAt: now,
   };
 }

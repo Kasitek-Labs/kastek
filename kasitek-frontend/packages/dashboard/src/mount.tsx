@@ -10,12 +10,14 @@ import { Toaster } from "@kasitek-labs/ui/sonner";
 import { TooltipProvider } from "@kasitek-labs/ui/tooltip";
 
 import { App, type DashboardProduct } from "@/app";
+import { AgentsStoreProvider } from "@/shared/agents/agents-store";
 import { CalendarStoreProvider } from "@/shared/calendar/calendar-store";
 import { MarketingStoreProvider } from "@/shared/marketing/marketing-store";
 import { DemoStoreProvider } from "@/shared/store/demo-store";
 import { ThemeProvider } from "@/shared/theme";
 import "./index.css";
 import "./lab.css";
+import "@/shared/agents/agents.css";
 
 export type { DashboardProduct } from "@/app";
 
@@ -26,14 +28,16 @@ export function DashboardRoot({ product }: { product?: DashboardProduct }) {
         <ThemeProvider>
           <DemoStoreProvider>
             <MarketingStoreProvider>
-              <CalendarStoreProvider>
-                <TooltipProvider>
-                  <ConfirmationProvider>
-                    <App product={product} />
-                    <Toaster position="bottom-center" />
-                  </ConfirmationProvider>
-                </TooltipProvider>
-              </CalendarStoreProvider>
+              <AgentsStoreProvider>
+                <CalendarStoreProvider>
+                  <TooltipProvider>
+                    <ConfirmationProvider>
+                      <App product={product} />
+                      <Toaster position="bottom-center" />
+                    </ConfirmationProvider>
+                  </TooltipProvider>
+                </CalendarStoreProvider>
+              </AgentsStoreProvider>
             </MarketingStoreProvider>
           </DemoStoreProvider>
         </ThemeProvider>

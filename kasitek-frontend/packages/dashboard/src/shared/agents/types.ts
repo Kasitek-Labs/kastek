@@ -170,6 +170,14 @@ export type AgentRecord = {
   lastActivityAt?: number;
   lastTestedAt?: number;
   savedTemplateName?: string;
+  prototype?: {
+    supportDays: number[];
+    supportStart: string;
+    supportEnd: string;
+    timezone: string;
+    channelTestedAt?: number;
+    channelActiveAt?: number;
+  };
 };
 
 export type AgentRunStatus =
@@ -302,7 +310,7 @@ export type AgentEvidenceRef = {
 };
 
 export type AgentRunOutput = {
-  kind: "deliverable" | "task" | "reply" | "report" | "note" | "alert";
+  kind: "deliverable" | "task" | "reply" | "report" | "note" | "alert" | "booking";
   id?: string;
   label: string;
   detail: string;

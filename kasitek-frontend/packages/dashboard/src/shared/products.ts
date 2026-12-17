@@ -1,5 +1,6 @@
 import type * as React from "react";
 import {
+  AgentsIcon,
   AnalyticsIcon,
   CalendarDays,
   CampaignsIcon,
@@ -60,6 +61,7 @@ export const growthProduct: ProductConfig = {
         { name: "Overview", href: "/growth/workspace", icon: OverviewIcon },
         { name: "My work", href: "/growth/work", icon: MyWorkIcon },
         { name: "Tasks", href: "/growth/tasks", icon: TasksIcon },
+        { name: "Agents", href: "/growth/agents", icon: AgentsIcon },
       ],
     },
     {
@@ -108,6 +110,7 @@ export const agencyProduct: ProductConfig = {
       items: [
         { name: "Overview", href: "/agency/overview", icon: OverviewIcon },
         { name: "Clients", href: "/agency/clients", icon: ClientsIcon },
+        { name: "Agents", href: "/agency/agents", icon: AgentsIcon },
         { name: "Calendar", href: "/agency/calendar", icon: CalendarDays },
         { name: "Members", href: "/agency/members", icon: TeamIcon },
       ],

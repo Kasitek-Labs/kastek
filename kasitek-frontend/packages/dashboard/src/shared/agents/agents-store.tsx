@@ -22,6 +22,7 @@ import {
   canManageAgent,
   knowledgeForKinds,
   knowledgeVisibility,
+  limitCheck,
   normalizeGrants,
   ownerChangeError,
   scopePermissions,
@@ -40,6 +41,9 @@ import {
   cancelRun,
   expireRunApprovals,
   finalizeRun,
+  findDuplicateRun,
+  makeRunId,
+  planRunForAgent,
 } from "./run-engine";
 import type {
   AgentActionKey,
@@ -47,6 +51,7 @@ import type {
   AgentActorRole,
   AgentChatMessage,
   AgentCreationPath,
+  AgentEvidenceRef,
   AgentPermissionLevel,
   AgentRecord,
   AgentRun,
@@ -191,6 +196,7 @@ type AgentsStoreValue = {
       activateRevision?: boolean;
       invalidateApprovals?: boolean;
       activityLabel?: string;
+      bumpRevision?: boolean;
     },
   ) => CommitResult & { previous?: AgentRecord };
   activateAgent: (id: string) => CommitResult & { errors: string[]; warnings: string[] };
@@ -211,6 +217,11 @@ type AgentsStoreValue = {
   toggleTrigger: (id: string, triggerId: string) => CommitResult;
   removeTrigger: (id: string, triggerId: string) => CommitResult;
   addChatMessage: (message: AgentChatMessage) => CommitResult;
+  createRun: (
+    agentId: string,
+    input: AgentRunInput,
+    options?: { contextEvidence?: AgentEvidenceRef[] },
+  ) => { ok: boolean; run?: AgentRun; duplicate?: boolean; error?: string };
   recordRun: (
     run: AgentRun,
     options?: { activity?: Array<Omit<AgentActivityEvent, "id"> & { id?: string }>; touchAgent?: boolean },
@@ -420,6 +431,7 @@ function AgentsScopeProvider({
         activateRevision?: boolean;
         invalidateApprovals?: boolean;
         activityLabel?: string;
+        bumpRevision?: boolean;
       },
     ): CommitResult & { previous?: AgentRecord } {
       let previous: AgentRecord | undefined;
@@ -458,6 +470,7 @@ function AgentsScopeProvider({
           "triggers",
           "limits",
           "templateId",
+          "prototype",
         ];
         const touchesConfig = configKeys.some(
           (key) =>
@@ -470,7 +483,7 @@ function AgentsScopeProvider({
           initials: agentInitialsSafe((patch.name ?? agent.name) || "AI"),
           tone: agentToneSafe((patch.name ?? agent.name) || agent.id),
         });
-        if (touchesConfig) {
+        if (touchesConfig && options?.bumpRevision !== false) {
           agent.configRevision = (agent.configRevision ?? 1) + 1;
           if (options?.activateRevision) agent.activeRevision = agent.configRevision;
         }
@@ -870,6 +883,141 @@ function AgentsScopeProvider({
       return updateAgent(id, { triggers: remaining }, { activityLabel: "Removed trigger" });
     }
 
+    function createRun(
+      agentId: string,
+      input: AgentRunInput,
+      options?: { contextEvidence?: AgentEvidenceRef[] },
+    ) {
+      let created: AgentRun | undefined;
+      let duplicateRun: AgentRun | undefined;
+      let failure: string | undefined;
+      const result = commit((draft) => {
+        const agent = agentById(draft, agentId);
+        if (!agent) throw new Error("Agent no longer exists.");
+        if (scope.kind === "agency_portfolio") {
+          throw new Error("Open a client workspace to run agents.");
+        }
+        if (!scope.canRun && !scope.canManage) {
+          throw new Error("You do not have permission to run this agent.");
+        }
+        if (draft.lab?.agentsDisabled) {
+          throw new Error("Agents are unavailable in this lab condition. Continue with the manual workflow.");
+        }
+        const existing = findDuplicateRun(draft.runs, agentId, input.sourceEventId);
+        if (existing) {
+          duplicateRun = existing;
+          return;
+        }
+        if (agent.status !== "active") {
+          throw new Error(
+            agent.status === "paused"
+              ? "Agent is paused and cannot start new work. Resume it first."
+              : agent.status === "draft"
+                ? "Activate this draft before running work."
+                : "Archived agents cannot start new work.",
+          );
+        }
+        const limit = limitCheck(agent, draft.runs, now, scope.timezone, 40);
+        if (!limit.allowed) {
+          failure = limit.reason ?? "Agent is over its current limit.";
+          pushActivity(draft, {
+            id: activityId(now, `${agent.id}_limit`),
+            at: now,
+            actor: agent.name,
+            actorKind: "agent",
+            kind: "run_blocked",
+            label: "Held over limit",
+            detail: `${input.instruction.slice(0, 100)} · ${failure}`,
+            agentId: agent.id,
+            agentName: agent.name,
+            tone: "warning",
+            clientId: scope.clientId,
+          });
+          return;
+        }
+        const runId = makeRunId(new Set(draft.runs.map((run) => run.id)), now);
+        const planned = planRunForAgent(
+          agent,
+          input,
+          {
+            key: scope.key,
+            product: scope.product,
+            workspaceId: scope.workspaceId,
+            clientId: scope.clientId,
+            label: scope.label,
+            timezone: scope.timezone,
+            kind: scope.kind,
+          },
+          {
+            now,
+            timezone: scope.timezone,
+            workspaceLabel: scope.label,
+            runId,
+            requestedBy: scope.accountName,
+            contextEvidence: options?.contextEvidence,
+          },
+        );
+        const run = planned.run;
+        created = run;
+        draft.runs.unshift(run);
+        agent.lastActivityAt = now;
+        pushActivity(draft, {
+          id: activityId(now, `${run.id}_started`),
+          at: now,
+          actor: scope.accountName,
+          actorKind: "human",
+          kind: "run_started",
+          label: `${agent.name} started · ${run.title}`,
+          detail: run.instruction.slice(0, 140),
+          agentId: agent.id,
+          agentName: agent.name,
+          runId: run.id,
+          href: run.sourceRef?.href,
+          tone: "info",
+          clientId: scope.clientId,
+        });
+        if (run.status === "awaiting_approval") {
+          const pending = run.actions.filter(
+            (action) => action.status === "pending" && action.requiresApproval,
+          ).length;
+          pushActivity(draft, {
+            id: activityId(now, `${run.id}_approval_requested`),
+            at: now,
+            actor: agent.name,
+            actorKind: "agent",
+            kind: "approval_requested",
+            label: `${agent.name} requested ${pending} approval${pending === 1 ? "" : "s"}`,
+            detail: run.title,
+            agentId: agent.id,
+            agentName: agent.name,
+            runId: run.id,
+            href: run.sourceRef?.href,
+            tone: "warning",
+            clientId: scope.clientId,
+          });
+        } else if (run.status === "blocked") {
+          pushActivity(draft, {
+            id: activityId(now, `${run.id}_blocked`),
+            at: now,
+            actor: agent.name,
+            actorKind: "agent",
+            kind: "run_blocked",
+            label: `${agent.name} blocked · ${run.title}`,
+            detail: run.error ?? "Blocked",
+            agentId: agent.id,
+            agentName: agent.name,
+            runId: run.id,
+            tone: "warning",
+            clientId: scope.clientId,
+          });
+        }
+      });
+      if (duplicateRun) return { ok: true, run: duplicateRun, duplicate: true };
+      if (!result.ok) return { ok: false, error: result.error };
+      if (failure) return { ok: false, error: failure };
+      return { ok: true, run: created };
+    }
+
     function addChatMessage(message: AgentChatMessage) {
       return commit((draft) => {
         if (!draft.agents.some((agent) => agent.id === message.agentId)) {
@@ -998,6 +1146,7 @@ function AgentsScopeProvider({
       updateTrigger,
       toggleTrigger,
       removeTrigger,
+      createRun,
       addChatMessage,
       recordRun,
       replaceRun,
