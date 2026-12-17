@@ -18,7 +18,6 @@ import {
   LabPage,
   LabPageLayout,
   LabPill,
-  LabStatStrip,
 } from "@/shared/components/lab-page";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
@@ -880,28 +879,6 @@ export function AgentDetailPage() {
               </button>
             ))}
           </div>
-        }
-        summary={
-          <LabStatStrip
-            items={[
-              { label: "Pending approvals", value: pending.length, hint: "Needs human decision" },
-              {
-                label: "Runs this period",
-                value: usage.runsThisPeriod,
-                hint: `${usage.completedRuns} completed · ${usage.failedRuns} failed`,
-              },
-              {
-                label: "Simulated usage",
-                value: formatSimulatedCost(usage.costThisPeriodMinor),
-                hint: `Limits ${usage.runsToday}/${agent.limits.dailyRunLimit} daily`,
-              },
-              {
-                label: "Knowledge",
-                value: enabledKnowledge.length,
-                hint: `${enabledKnowledge.filter((item) => item.state === "connected").length} connected`,
-              },
-            ]}
-          />
         }
       >
         {store.problem ? (
