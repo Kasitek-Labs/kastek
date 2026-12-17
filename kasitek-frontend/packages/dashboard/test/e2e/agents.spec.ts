@@ -1,8 +1,14 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const LAB_DEMO = "http://127.0.0.1:3024";
+
+async function selectByOptionText(select: Locator, text: string) {
+  const value = await select.locator("option", { hasText: text }).getAttribute("value");
+  expect(value).toBeTruthy();
+  await select.selectOption(value!);
+}
 
 async function clearAgentStorage(page: Page, base: string, path = "/growth/agents") {
   await page.goto(base + path);
@@ -506,4 +512,337 @@ test("Customer-facing prototype stays inactive until tested and explicitly activ
   await expect(page.getByText(/need your approval/).first()).toBeVisible({ timeout: 15_000 });
   await page.getByRole("tab", { name: /^Approvals/ }).click();
   await expect(page.getByText("Confirm booking").first()).toBeVisible();
+
+  await page.getByRole("tab", { name: "Chat", exact: true }).click();
+  await expect(page.getByText("Guided prototype checks").first()).toBeVisible();
+  await page.getByRole("button", { name: "Missing source" }).click();
+  await expect(page.getByText(/Required sources are connected/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Out-of-hours" }).click();
+  await expect(page.getByText(/Currently (open|closed)/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Unavailable slot" }).click();
+  await expect(page.getByText(/Availability is \d+/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Booking confirmation" }).click();
+  await expect(page.getByText(/pending actions/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Competing reservation" }).click();
+  await expect(page.getByText(/No duplicate reservation/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Hand over conversation" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Hand over" }).click();
+  await expect(page.getByText("Handed over to human").first()).toBeVisible();
+  await expect(page.getByLabel("Agent request")).toBeDisabled();
+  await page.getByRole("button", { name: "Restart test conversation" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Restart conversation" }).click();
+  await expect(page.getByText("Handed over to human")).toHaveCount(0);
+  await expect(page.getByLabel("Agent request")).toBeEnabled();
+});
+
+test("Contacts and Bookings link agent runs to original records and avoid duplicate requests", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await signInSeeded(page);
+  await clearAgentStorage(page, NORMAL_DEMO);
+  await createFromTemplate(page, "Lead Qualifier", "Quest");
+  await createFromTemplate(page, "Booking Assistant", "Booker");
+
+  await page.goto(NORMAL_DEMO + "/growth/contacts?contact=contact_thandi");
+  const contactSheet = page.getByRole("dialog");
+  await expect(contactSheet).toContainText("Thandi Mokoena");
+  await contactSheet.getByRole("button", { name: "Assign agent" }).click();
+  const contactDialog = page.getByRole("dialog", { name: /Assign agent · Thandi/ });
+  await expect(contactDialog).toBeVisible();
+  await selectByOptionText(
+    contactDialog.getByLabel("Contact agent", { exact: true }),
+    "Quest",
+  );
+  await contactDialog.getByRole("button", { name: "Assign agent" }).click();
+  await expect(contactSheet.getByText("Agent activity").first()).toBeVisible();
+  await expect(contactSheet.getByText("Qualify Thandi Mokoena").first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(contactSheet.getByRole("link", { name: "Open run" }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.goto(NORMAL_DEMO + "/growth/bookings");
+  const bookingRow = page.locator("table.lab-data-table tbody tr").first();
+  await expect(bookingRow).toBeVisible();
+  await bookingRow.click();
+  const bookingSheet = page.getByRole("dialog");
+  await bookingSheet.getByRole("button", { name: "Check with agent" }).click();
+  const bookingDialog = page.getByRole("dialog", { name: /Check with agent ·/ });
+  await expect(bookingDialog).toBeVisible();
+  await selectByOptionText(
+    bookingDialog.getByLabel("Booking agent", { exact: true }),
+    "Booker",
+  );
+  await bookingDialog.getByLabel("Booking agent work").selectOption("confirm");
+  await bookingDialog.getByRole("button", { name: "Check with agent" }).click();
+  await expect(bookingSheet.getByText(/Confirm booking ·/).first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(bookingSheet.getByText("Awaiting approval").first()).toBeVisible();
+  // Repeating the same booking request reuses the existing run instead of duplicating it.
+  await bookingSheet.getByRole("button", { name: "Check with agent" }).click();
+  const duplicateDialog = page.getByRole("dialog", { name: /Check with agent ·/ });
+  await selectByOptionText(
+    duplicateDialog.getByLabel("Booking agent", { exact: true }),
+    "Booker",
+  );
+  await duplicateDialog.getByLabel("Booking agent work").selectOption("confirm");
+  await duplicateDialog.getByRole("button", { name: "Check with agent" }).click();
+  await expect(page.getByText(/already prepared/).first()).toBeVisible();
+  const bookingRunCount = await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith("kasitek-lab:agents:v1:growth:")) continue;
+      const state = JSON.parse(localStorage.getItem(key) ?? "{}");
+      return (state.runs ?? []).filter(
+        (run: { sourceRef?: { kind?: string; id?: string } }) =>
+          run.sourceRef?.kind === "booking" && run.sourceRef?.id,
+      ).length;
+    }
+    return 0;
+  });
+  expect(bookingRunCount).toBe(1);
+});
+
+test("Content and Inbox comment mentions return agent replies and event triggers dedupe replay", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signInSeeded(page);
+  await clearAgentStorage(page, LAB_DEMO);
+  await createFromTemplate(page, "Content Creator", "Maya", LAB_DEMO);
+  await createFromTemplate(page, "Lead Qualifier", "Quest", LAB_DEMO);
+
+  // Editorial feedback mention returns an agent reply in the same thread.
+  await page.goto(LAB_DEMO + "/growth/content?view=reviews");
+  await page.getByRole("button", { name: /Meta Reel · Hook C/ }).first().click();
+  await page.getByLabel("Feedback").fill("@Maya please summarise this draft");
+  await page.getByRole("button", { name: "Add comment" }).click();
+  await expect(page.getByText(/Maya · AI agent/).first()).toBeVisible({ timeout: 15_000 });
+
+  // Social comment mention returns an agent reply in the comment thread.
+  await page.goto(LAB_DEMO + "/growth/inbox");
+  await page.getByRole("button", { name: "Comments" }).click();
+  const commentsDialog = page.getByRole("dialog", { name: "Comments" });
+  const commentItem = commentsDialog.locator("li", { hasText: "Naledi Sithole" });
+  await commentItem.getByLabel("Reply to Naledi Sithole").fill("@Maya thanks for asking");
+  await commentItem.getByRole("button", { name: "Send reply" }).click();
+  await expect(commentItem.getByText(/Maya · AI agent/).first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.keyboard.press("Escape");
+
+  // Enable the Lead Qualifier's lead_created event trigger on Quest.
+  await page.goto(LAB_DEMO + "/growth/agents");
+  await page
+    .locator("article", { hasText: "Quest" })
+    .first()
+    .getByRole("button", { name: "Open", exact: true })
+    .click();
+  await page.getByRole("link", { name: "Edit configuration" }).click();
+  await page.getByRole("tab", { name: /4 · Triggers/ }).click();
+  await page.getByLabel("Enable New lead arrives").check();
+  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("button", { name: /Save revision v2/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Save revision" }).click();
+  await expect(page.locator(".lab-content h1")).toContainText("Quest");
+
+  // Record a lead; the event trigger creates one qualification run and one task.
+  await page.goto(LAB_DEMO + "/growth/campaigns/camp_alwayson_leads");
+  await page.getByRole("button", { name: /Simulation · owner/ }).click();
+  await page.getByRole("button", { name: "Record 1 qualified lead" }).click();
+  await page.keyboard.press("Escape");
+  const readEventState = () =>
+    page.evaluate(() => {
+      let runs = 0;
+      let tasks = 0;
+      for (const key of Object.keys(localStorage)) {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        if (key.startsWith("kasitek-lab:agents:v1:growth:")) {
+          const state = JSON.parse(raw);
+          runs = (state.runs ?? []).filter(
+            (run: { agentName?: string; sourceEventId?: string }) =>
+              run.agentName === "Quest" &&
+              typeof run.sourceEventId === "string" &&
+              run.sourceEventId.startsWith("event:lead_created:"),
+          ).length;
+        }
+        if (key.startsWith("kasitek-lab:work:v1:")) {
+          const state = JSON.parse(raw);
+          tasks = (state.tasks ?? []).filter(
+            (task: { requester?: string; createdBy?: string; title?: string }) =>
+              task.createdBy === "agent" &&
+              task.requester === "Quest" &&
+              typeof task.title === "string" &&
+              task.title.startsWith("Follow up with"),
+          ).length;
+        }
+      }
+      return { runs, tasks };
+    });
+  await expect
+    .poll(async () => {
+      const state = await readEventState();
+      return state.runs === 1 && state.tasks >= 1;
+    }, { timeout: 15_000 })
+    .toBe(true);
+  const firstEvent = await readEventState();
+  expect(firstEvent.runs).toBe(1);
+  expect(firstEvent.tasks).toBeGreaterThanOrEqual(1);
+
+  // Replaying the same event ID does not create another run or task.
+  await page.getByRole("button", { name: /Simulation · owner/ }).click();
+  await page.getByRole("button", { name: "Replay last lead event (same ID)" }).click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(2200);
+  const replayed = await readEventState();
+  expect(replayed.runs).toBe(firstEvent.runs);
+  expect(replayed.tasks).toBe(firstEvent.tasks);
+});
+
+test("Injected failure holds a run and retry reconciles once without duplicate drafts", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await signInSeeded(page);
+  await clearAgentStorage(page, LAB_DEMO);
+  await createFromTemplate(page, "Content Creator", "Maya", LAB_DEMO);
+  await page.getByRole("button", { name: /Simulation · owner/ }).click();
+  await page.getByLabel("Fail next agent action").check();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("tab", { name: "Chat", exact: true }).click();
+  await page
+    .getByLabel("Agent request")
+    .fill("Prepare two posts due Friday using our brand kit.");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText(/Injected lab failure/).first()).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("tab", { name: "Activity", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Retry failed action" }).first();
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page.getByText(/Created 2 editable drafts/).first()).toBeVisible({ timeout: 15_000 });
+  const drafts = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((item) =>
+      item.startsWith("kasitek-lab:marketing:growth:"),
+    );
+    if (!key) return 0;
+    const state = JSON.parse(localStorage.getItem(key) ?? "{}");
+    return (state.deliverables ?? []).filter(
+      (item: { sourceAgent?: { agentName?: string } }) => item.sourceAgent?.agentName === "Maya",
+    ).length;
+  });
+  expect(drafts).toBe(2);
+});
+
+test("Two tabs detect a stale agent draft and reload the saved version", async ({ context }) => {
+  test.setTimeout(120_000);
+  const page1 = await context.newPage();
+  const page2 = await context.newPage();
+  await signInSeeded(page1);
+  await signInSeeded(page2);
+  await clearAgentStorage(page1, NORMAL_DEMO);
+  await page1.goto(NORMAL_DEMO + "/growth/agents/new");
+  await page1.getByRole("button", { name: /Start blank/ }).click();
+  await page1.getByRole("button", { name: "Create blank draft" }).click();
+  await expect(page1).toHaveURL(/\/growth\/agents\/[^/]+\/edit/);
+  const editUrl = page1.url();
+  await page2.goto(editUrl);
+  const input1 = page1.getByLabel("Agent name");
+  const input2 = page2.getByLabel("Agent name");
+  await input1.fill("Tab One");
+  await expect(input1).toHaveValue("Tab One");
+  await page2.waitForTimeout(300);
+  await input2.fill("Tab Two");
+  await expect(page2.getByText("Another tab changed this workspace. Reload to continue.").first()).toBeVisible();
+  await page2.getByRole("button", { name: "Reload agents" }).click();
+  await expect(page2.getByLabel("Agent name")).toHaveValue("Tab One");
+});
+
+test("Mobile agency client request changes and scoped reset preserves other clients and theme", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signInSeeded(page);
+  await clearAgentStorage(page, LAB_DEMO, "/agency/clients/harbor/agents");
+  await page.goto(LAB_DEMO + "/agency/clients/harbor/agents?tab=templates");
+  await page
+    .locator("article", { hasText: "Content Creator" })
+    .first()
+    .getByRole("button", { name: "Use template" })
+    .click();
+  await page.getByLabel("Agent name").fill("Harbor Mobile");
+  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("button", { name: "Run test" }).click();
+  await page.getByRole("button", { name: "Activate agent" }).click();
+  await expect(page.locator(".lab-content h1")).toContainText("Harbor Mobile");
+
+  // Mobile approval request changes.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Chat", exact: true }).click();
+  await page
+    .getByLabel("Agent request")
+    .fill("Prepare two posts and queue the approved version for publishing.");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText(/need your approval/).first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("tab", { name: /^Approvals/ }).click();
+  const card = page.locator("article", { hasText: "Publish approved content" }).first();
+  await expect(card).toBeVisible();
+  const overflowMobile = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflowMobile).toBeLessThanOrEqual(1);
+  await card.getByRole("button", { name: "Request changes" }).click();
+  const mobilePrompt = page.getByRole("dialog");
+  await mobilePrompt.locator("textarea").fill("Revise on mobile before publishing.");
+  await mobilePrompt.getByRole("button", { name: "Request changes" }).click();
+  await expect(page.getByText("Changes requested.").first()).toBeVisible();
+
+  // Northwind gets its own isolated agent, then Harbor reset must leave it and theme intact.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(LAB_DEMO + "/agency/clients/northwind/agents?tab=templates");
+  await page
+    .locator("article", { hasText: "Content Creator" })
+    .first()
+    .getByRole("button", { name: "Use template" })
+    .click();
+  await page.getByLabel("Agent name").fill("Northwind Keep");
+  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("button", { name: "Run test" }).click();
+  await page.getByRole("button", { name: "Activate agent" }).click();
+  await expect(page.locator(".lab-content h1")).toContainText("Northwind Keep");
+  await page.getByRole("button", { name: /Use dark theme|Use light theme/ }).click();
+  const themeBefore = await page.evaluate(() => localStorage.getItem("kasitek-lab-theme"));
+  await page.goto(LAB_DEMO + "/agency/clients/harbor/agents");
+  const marketingBefore = await page.evaluate(() =>
+    localStorage.getItem("kasitek-lab:marketing:agency:harbor"),
+  );
+  await page.getByRole("button", { name: /Simulation · owner/ }).click();
+  await page.getByRole("button", { name: "Reset agents (this scope)" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reset agents" }).click();
+  const simulationDialog = page.getByRole("dialog", { name: "Simulation" });
+  await expect(simulationDialog).toBeVisible();
+  await simulationDialog.getByRole("button", { name: "Close" }).click();
+  await expect(simulationDialog).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "No agents yet" })).toBeVisible();
+  const preserved = await page.evaluate(() => {
+    const northwindKey = Object.keys(localStorage).find(
+      (key) =>
+        key.startsWith("kasitek-lab:agents:v1:agency:") &&
+        key.includes(":client:northwind"),
+    );
+    const northwind = northwindKey
+      ? JSON.parse(localStorage.getItem(northwindKey) ?? "{}")
+      : null;
+    return {
+      northwindAgents: northwind?.agents?.length ?? 0,
+      theme: localStorage.getItem("kasitek-lab-theme"),
+      marketing: localStorage.getItem("kasitek-lab:marketing:agency:harbor"),
+    };
+  });
+  expect(preserved.northwindAgents).toBe(1);
+  expect(preserved.theme).toBe(themeBefore);
+  expect(preserved.marketing).toBe(marketingBefore);
 });

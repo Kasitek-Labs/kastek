@@ -315,6 +315,7 @@ export function AgentsHubPage() {
   const [activityAgent, setActivityAgent] = React.useState("all");
   const [activityStatus, setActivityStatus] = React.useState("all");
   const [activityRange, setActivityRange] = React.useState("all");
+  const [activityRequester, setActivityRequester] = React.useState("all");
   const [activityQuery, setActivityQuery] = React.useState("");
 
   const reviewer = store.scope.isReviewer;
@@ -497,6 +498,7 @@ export function AgentsHubPage() {
       .filter((run) => {
         if (activityAgent !== "all" && run.agentId !== activityAgent) return false;
         if (activityStatus !== "all" && run.status !== activityStatus) return false;
+        if (activityRequester !== "all" && run.requester !== activityRequester) return false;
         if (activityRange !== "all" && run.createdAt < store.now - (ranges[activityRange] ?? Infinity)) {
           return false;
         }
@@ -507,7 +509,11 @@ export function AgentsHubPage() {
           .includes(needle);
       })
       .sort((left, right) => right.createdAt - left.createdAt);
-  }, [store.runs, store.now, activityAgent, activityStatus, activityRange, activityQuery]);
+  }, [store.runs, store.now, activityAgent, activityStatus, activityRequester, activityRange, activityQuery]);
+  const requesters = React.useMemo(
+    () => [...new Set(store.runs.map((run) => run.requester))].sort(),
+    [store.runs],
+  );
 
   const activityEvents = React.useMemo(() => {
     const needle = activityQuery.trim().toLowerCase();
@@ -899,6 +905,21 @@ export function AgentsHubPage() {
                     {visibleAgents.map((agent) => (
                       <option key={agent.id} value={agent.id}>
                         {agent.name || "Draft"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="agent-field">
+                  Requester
+                  <select
+                    className={fieldClass}
+                    value={activityRequester}
+                    onChange={(event) => setActivityRequester(event.target.value)}
+                  >
+                    <option value="all">All requesters</option>
+                    {requesters.map((requester) => (
+                      <option key={requester} value={requester}>
+                        {requester}
                       </option>
                     ))}
                   </select>

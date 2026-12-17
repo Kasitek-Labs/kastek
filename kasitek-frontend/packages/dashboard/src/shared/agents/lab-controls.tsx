@@ -167,6 +167,18 @@ export function AgentsLabControls() {
         <Button size="sm" variant="outline" onClick={() => void resetAgents()}>
           Reset agents (this scope)
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            const result = agents.replayEvent("lead_created:");
+            if (!result.ok) toast.error(result.error ?? "Could not replay the event.");
+            else if (result.removed === 0) toast.info("No processed lead event to replay yet.");
+            else toast.info("Replayed the last lead event with the same event ID. Dedupe keeps one run.");
+          }}
+        >
+          Replay last lead event (same ID)
+        </Button>
       </div>
     </section>
   );

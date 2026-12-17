@@ -500,6 +500,16 @@ export function AgentEditPage() {
   }, [agent?.id]);
 
   React.useEffect(() => {
+    if (!agent || agent.status !== "draft" || !working) return;
+    if (
+      JSON.stringify(cleanAgentForStore(working)) !==
+      JSON.stringify(cleanAgentForStore(agent))
+    ) {
+      setWorking(structuredClone(agent));
+    }
+  }, [agent, working]);
+
+  React.useEffect(() => {
     if (!agent || !working || agent.status === "draft") return;
     try {
       if (JSON.stringify(working) === JSON.stringify(agent)) {
@@ -884,6 +894,18 @@ export function AgentEditPage() {
           />
         }
       >
+        {store.problem ? (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs"
+          >
+            <span>{store.problem}</span>
+            <Button size="sm" variant="outline" onClick={store.reload}>
+              Reload agents
+            </Button>
+          </div>
+        ) : null}
+
         {workingError ? (
           <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />

@@ -1836,7 +1836,7 @@ export function AgentDetailPage() {
                                           : item,
                                       ),
                                     },
-                                    { activityLabel: `Disconnected ${source.label}` },
+                                    { activityLabel: `Disconnected ${source.label}`, activateRevision: true },
                                   );
                                   if (!result.ok) toast.error(result.error ?? "Could not disconnect the source.");
                                   else toast.warning(`${source.label} disconnected from this agent.`);
@@ -1856,7 +1856,7 @@ export function AgentDetailPage() {
                                         item.id === source.id ? { ...item, state: "connected" } : item,
                                       ),
                                     },
-                                    { activityLabel: `Reconnected ${source.label} snapshot` },
+                                    { activityLabel: `Reconnected ${source.label} snapshot`, activateRevision: true },
                                   );
                                   if (!result.ok) toast.error(result.error ?? "Could not reconnect the source.");
                                   else toast.success(`${source.label} snapshot reconnected. No live fetch was made.`);
@@ -1876,7 +1876,7 @@ export function AgentDetailPage() {
                                         item.id === source.id ? { ...item, state: "connected" } : item,
                                       ),
                                     },
-                                    { activityLabel: `Restored ${source.label}` },
+                                    { activityLabel: `Restored ${source.label}`, activateRevision: true },
                                   );
                                   if (!result.ok) toast.error(result.error ?? "Could not restore the source.");
                                   else toast.success(`${source.label} access restored.`);

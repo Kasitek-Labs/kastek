@@ -106,7 +106,8 @@ export function MarketingTools(){
  const {state,problem,replace}=useMarketingStore();
  const [panel,setPanel]=React.useState<"Simulation"|"Assistant"|null>(null);
  const campaignId=pathname.match(/\/campaigns\/([^/]+)/)?.[1];
- if(!/^\/(growth|agency\/clients\/[^/]+)\/(campaigns|content|templates|analytics|connections|settings|overview)(\/|$)/.test(pathname)){
+ const simulationSurface=/^\/(growth|agency\/clients\/[^/]+)\/(campaigns|content|templates|analytics|connections|settings|overview|agents|work|tasks|inbox|contacts|bookings|sales|calendar|developers)(\/|$)/.test(pathname)||/^\/agency\/(agents|overview|clients|calendar|members|settings)(\/|$)/.test(pathname);
+ if(!simulationSurface){
  const record=state.outcomes.find(o=>o.id===params.get("outcome"));
  if(!record)return null;
  const item=state.deliverables.find(i=>i.id===record.deliverableId);

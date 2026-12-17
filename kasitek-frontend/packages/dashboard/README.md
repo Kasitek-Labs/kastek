@@ -128,8 +128,47 @@ Agency:
   threshold alerts notify once per crossing.
 - The customer-facing Customer Support template is a separate prototype flow
   with explicit test-channel activation and no real connection or delivery.
+  Guided checks cover missing source, out-of-hours, unavailable slot, explicit
+  booking confirmation, competing reservation and human handover; out-of-hours
+  and missing-source messages escalate as tasks and handover blocks automated
+  replies until an explicit restart.
 - Contextual Assistant responses are deterministic local functions over
   existing records; drafts are editable and agent handoff requires confirmation.
+- Local event reconciliation reads recorded outcomes, paused campaigns,
+  approved deliverables and unanswered conversations using stable event IDs.
+  Processed event IDs are tracked per agent trigger in the scope record so
+  replaying the same event does not duplicate runs or tasks. Content Studio
+  feedback and Inbox comment mentions resolve `@AgentName` tokens, create one
+  linked run and post the result back into the comment thread.
+- Contacts and Bookings expose agent assignment/check dialogs that link runs to
+  the original contact or booking and display linked runs on the record.
+  Repeated identical requests reuse the existing run; bookings remain
+  approval-gated with capacity rechecked on execution.
+- Active configuration edits through the detail quick controls record a
+  confirmed revision and invalidate affected approvals; wizard edits of active
+  agents keep a local working copy and create the revision only on confirm.
+
+## Agents baseline audit (Phase 0)
+
+- **Reused working surfaces:** identity/workspaces/memberships and permissions,
+  marketing campaigns/content/review/publish/delivery, persistent WorkStore
+  tasks, Inbox conversations/messages, theme/shell/dialog/toast primitives and
+  the Demo Lab compile-time gate.
+- **Partially extended for agents:** WorkTask assignee/agent/progress/review
+  fields, MarketingDeliverable `sourceAgent` metadata, WorkStore notifications
+  derived from pending agent approvals/monitor alerts, Inbox draft/takeover
+  behaviour, Overview/Analytics run counts, and Lab Simulation access on agent
+  routes.
+- **Missing before this build (implemented):** Growth/Agency Agents routes and
+  navigation, shared agent records/templates/run engine/controller/persistence,
+  approvals/activity/knowledge/settings/detail screens, creation wizard with
+  reload-safe drafts, campaign monitors and assistant, agency portfolio/reviewer
+  isolation, comment mentions and event reconciliation, Contacts/Bookings
+  linkage and the separate customer-facing prototype checks.
+- **Deferred:** live product API integration, real model providers, OAuth
+  connections, external channels, production telemetry/rollout/migrations, a
+  visual workflow builder, marketplace or mandatory orchestration (Phase 8 and
+  plan exclusions).
 
 ## Agents routes
 
@@ -147,8 +186,11 @@ Growth:
 - `/growth/inbox` — Draft with agent inserts an editable suggestion and shows
   evidence/takeover controls; human reply or takeover cancels pending agent
   replies and prevents restart.
-- `/growth/campaigns/:id` — Assign agent and Ask assistant; monitor banner with
+- `/growth/campaigns/:id` — Assign agent and Ask AI; monitor banner with
   insufficient-data/above/within state, pause and revoke controls.
+- `/growth/contacts` and `/growth/bookings` — Assign agent / Check with agent
+  dialogs, linked agent runs on the selected record, duplicate request reuse
+  and approval-gated capacity-checked booking confirmations.
 - `/growth/workspace`, `/growth/analytics` — run/agent counts derive from agent
   runs and active agents; needs-attention links point to agent approvals/runs.
 
@@ -170,14 +212,16 @@ exposes agent fixture controls:
 - disable agents for manual fallback, fail next agent action;
 - record 1 or 100 simulated qualified leads for the selected campaign and clear
   campaign outcomes to exercise insufficient data → crossing → recovery;
+- replay the last lead event with the same event ID to verify event dedupe;
 - confirmed reset of agents for the current scope only (other workspaces,
   clients, marketing records and appearance stay intact).
 
 ## Where to work
 
 - `src/shared/agents` owns agent types, templates (19 + prototype), policy,
-  run engine, monitors, persistence, provider/controller, detail/hub/wizard
-  screens, approvals, campaign dialog, assistant, reconciler, Lab controls and
+  run engine, monitors, event/mention resolution, prototype gates, persistence,
+  provider/controller, detail/hub/wizard screens, approvals, campaign dialog,
+  contact/booking record dialogs, assistant, reconciler, Lab controls and
   styles.
 - `src/shared/marketing` owns campaigns, content/editorial, delivery engine,
   audience eligibility, segments, rules/journeys, commerce, timeline, metrics,
@@ -195,14 +239,17 @@ inputs, multi-destination retries, unknown receipts, retainer commitments,
 tenant-scoped connections, segments, automation rules/journeys, commerce,
 summary reconciliation, identity/workspaces, billing lifecycle, persistence,
 agent templates/validation/permissions/transitions/idempotency/limits/DST,
-monitor evaluation and contextual assistant answers. Playwright covers
+monitor evaluation, assistant answers, event collection/dedupe, comment
+mentions and prototype support/booking/handover gates. Playwright covers
 marketing journeys, Content variant/calendar identity, publishing recovery,
 agency isolation and sign-off, reload/reset, responsive overflow, time zones,
 workspace switching, Demo Lab visibility and the Agents journeys (creation
 reload/activation, Content Studio review/publish, approvals, Inbox takeover,
-campaign monitor, delegated tasks, assistant, client isolation/reviewer and
-customer-facing prototype). Browser specs assert that no request leaves
-localhost and that no `/api/` requests occur.
+campaign monitor, delegated tasks, assistant, client isolation/reviewer,
+customer-facing prototype checks/handover, Contacts/Bookings linkage, comment
+mentions, event dedupe replay, injected failure retry, stale two-tab recovery,
+mobile request changes and scoped reset preservation). Browser specs assert
+that no request leaves localhost and that no `/api/` requests occur.
 
 ## Agents release impact
 

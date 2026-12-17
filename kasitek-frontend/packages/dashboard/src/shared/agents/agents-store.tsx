@@ -241,6 +241,7 @@ type AgentsStoreValue = {
     patch: Partial<NonNullable<AgentRecord["prototype"]>>,
     options?: { handover?: boolean },
   ) => CommitResult;
+  replayEvent: (eventPrefix: string) => CommitResult & { removed: number };
   createRun: (
     agentId: string,
     input: AgentRunInput,
@@ -766,6 +767,7 @@ function AgentsScopeProvider({
         {
           silent: true,
           invalidateApprovals: true,
+          activateRevision: true,
           activityLabel: `${enabled ? "Enabled" : "Disabled"} ${
             agent.knowledge.find((source) => source.id === sourceId)?.label ?? "knowledge source"
           }`,
@@ -789,6 +791,7 @@ function AgentsScopeProvider({
         {
           silent: true,
           invalidateApprovals: true,
+          activateRevision: true,
           activityLabel: `Knowledge source state · ${sourceState}`,
         },
       );
@@ -807,7 +810,7 @@ function AgentsScopeProvider({
       return updateAgent(
         id,
         { grants: normalizeGrants(nextGrants) },
-        { activityLabel: `Changed access · ${action}` },
+        { activityLabel: `Changed access · ${action}`, activateRevision: true },
       );
     }
 
@@ -862,7 +865,7 @@ function AgentsScopeProvider({
       return updateAgent(
         id,
         { triggers: [...agent.triggers, defaultTrigger(kind)] },
-        { activityLabel: `Added trigger · ${kind}` },
+        { activityLabel: `Added trigger · ${kind}`, activateRevision: true },
       );
     }
 
@@ -889,7 +892,7 @@ function AgentsScopeProvider({
               : trigger,
           ),
         },
-        { activityLabel: "Updated trigger" },
+        { activityLabel: "Updated trigger", activateRevision: true },
       );
     }
 
@@ -908,7 +911,7 @@ function AgentsScopeProvider({
       if (!remaining.some((trigger) => trigger.enabled)) {
         return { ok: false, error: "Keep at least one trigger enabled." };
       }
-      return updateAgent(id, { triggers: remaining }, { activityLabel: "Removed trigger" });
+      return updateAgent(id, { triggers: remaining }, { activityLabel: "Removed trigger", activateRevision: true });
     }
 
     function cancelAgentWorkForSource(
@@ -1114,6 +1117,25 @@ function AgentsScopeProvider({
           }
         }
       });
+    }
+
+    function replayEvent(eventPrefix: string) {
+      let removed = 0;
+      const result = commit((draft) => {
+        if (!draft.processedEvents) return;
+        for (const key of Object.keys(draft.processedEvents)) {
+          if (key.includes(eventPrefix)) {
+            delete draft.processedEvents[key];
+            removed += 1;
+          }
+        }
+        for (const agent of draft.agents) {
+          for (const trigger of agent.triggers) {
+            if (trigger.dedupeKey?.includes(eventPrefix)) trigger.dedupeKey = undefined;
+          }
+        }
+      });
+      return { ...result, removed };
     }
 
     function createRun(
@@ -1386,6 +1408,7 @@ function AgentsScopeProvider({
       markTriggerRun,
       markTriggerEvent,
       setPrototypeRuntime,
+      replayEvent,
       addChatMessage,
       recordRun,
       replaceRun,

@@ -250,15 +250,32 @@ Key routes:
   agent. It explains blockers from recorded evidence, summarises unread
   conversations, drafts editable proposals and can explicitly hand off to a
   named active agent with confirmation. Page context clears on scope switch.
-- Campaigns expose **Assign agent** and **Ask assistant**. The campaign monitor
-  stores a condition trigger and evaluates recorded leads against the
-  campaign's simulated prorated budget; no-data periods show insufficient data,
-  alerts notify once per crossing, and alerts create tasks/notifications only.
+- Agent events and mentions reconcile locally with stable event IDs. Event
+  triggers watch recorded outcomes (`lead_created`, `purchase_recorded`,
+  `booking_confirmed`), paused campaigns, approved deliverables and unanswered
+  conversations. `@AgentName` comments in Content Studio feedback and Inbox
+  social comments create one linked run and post the outcome back into the
+  same thread. Replaying the same event ID does not duplicate runs or tasks.
+- Contacts and Bookings expose **Assign agent** / **Check with agent** actions.
+  Qualification, follow-up, availability, reminder and confirmation work links
+  to the selected contact or booking, shows linked agent runs on the record,
+  and reuses an existing run for repeated identical requests. Booking
+  confirmations remain approval-gated and recheck capacity so competing
+  reservations cannot double-book.
+- Campaigns expose **Assign agent** and **Ask AI**. The campaign monitor stores
+  a condition trigger and evaluates recorded leads against the campaign's
+  simulated prorated budget; no-data periods show insufficient data, alerts
+  notify once per crossing, and alerts create tasks/notifications only.
   Pausing the agent or revoking the monitor trigger stops further evaluation.
 - The customer-facing Customer Support prototype is separate: it collects
   responsibilities, knowledge, support days/hours/timezone, runs in a simulated
   test channel and only activates that channel after testing and explicit
-  confirmation. No real connection, publication or external message is used.
+  confirmation. Guided checks preview missing source, out-of-hours,
+  unavailable slot, explicit booking confirmation, competing reservation and
+  human handover behaviour. Out-of-hours and missing-source questions escalate
+  as tasks instead of replying; handover pauses the test conversation until an
+  explicit restart. No real connection, publication or external message is
+  used.
 
 Agent state lives under `kasitek-lab:agents:v1:growth:<workspaceId>`,
 `kasitek-lab:agents:v1:agency:<workspaceId>:client:<clientId>` and
@@ -272,9 +289,10 @@ paused or disabled.
 
 Demo Lab only: the **Simulation** sheet adds agent controls to disable agents
 for manual fallback, inject the next action failure, record simulated leads
-and clear campaign outcomes for threshold/recovery checks, and reset agents for
-the current scope only. The customer-facing prototype is a separate Agents
-product flow and is not a live channel deployment.
+and clear campaign outcomes for threshold/recovery checks, replay the last lead
+event with the same event ID to verify deduplication, and reset agents for the
+current scope only. The customer-facing prototype is a separate Agents product
+flow and is not a live channel deployment.
 
 ## Verification
 
@@ -292,12 +310,15 @@ sales/timelines, Marketing Overview reconciliation/export and signed-in
 client-reviewer permissions, and `agents.spec.ts` covers the creation wizard
 reload and activation, Content Studio review/publish queue, approvals,
 Inbox takeover, campaign monitors, delegated tasks, contextual assistant,
-Agency client isolation/reviewer visibility and the customer-facing prototype.
+Agency client isolation/reviewer visibility, the customer-facing prototype
+guided checks and handover, Contacts/Bookings linkage and deduplication,
+comment mentions, event-trigger dedupe replay, injected failure retry, stale
+two-tab recovery and mobile request changes with scoped reset preservation.
 Unit tests in `packages/dashboard/test/agents.test.ts` and
 `agents-workflows.test.ts` cover templates, prompt inference, validation,
 permissions, run transitions/expiry/idempotency, limits, trigger timing/DST,
-knowledge scope, duplicate/templates, monitor evaluation and assistant
-responses.
+knowledge scope, duplicate/templates, monitor evaluation, assistant
+responses, event collection/dedupe, comment mentions and prototype gates.
 With all three default hosts running, run `node scripts/routes.mjs`.
 For [visual checks](scripts/parity.md), run `pnpm dev:dashboard` on port 3020
 and run `node scripts/parity.mjs` here. All four targets use this checkout.
