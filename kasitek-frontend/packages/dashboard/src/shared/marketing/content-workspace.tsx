@@ -21,6 +21,8 @@ import {
   LabStatCard,
 } from "@/shared/components/lab-page";
 import { useMarketingStore } from "./marketing-store";
+import { useAgentsStore } from "../agents/agents-store";
+import { agentDetailPath } from "../agents/routes";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
 import { SharedComposer, ChannelFormatIcon } from "./shared-composer";
 import { EditorialLibrary } from "./editorial-library";
@@ -326,6 +328,7 @@ function EditorialSeriesPanel({
 export function ContentList({ campaignId, calendar = false, brandName, onQuickDone }: Props) {
   const { campaigns, deliverables, series, library, actor, media, mutate, delivery } =
     useMarketingStore();
+  const agents = useAgentsStore();
   const { params, open, create, edit, draftSeries } = useContentActions();
   const [filters, setFilters] = useState<Record<string, string>>(() => ({
     status: params.get("status") ?? "",
@@ -595,6 +598,17 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
                     <p className="mt-1 text-xs text-muted-foreground">
                       {dayLabel(i.scheduledDate)} {i.scheduledDate && i.scheduledTime} · {i.owner}
                     </p>
+                    {i.sourceAgent ? (
+                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <LabPill tone="info">AI draft · {i.sourceAgent.agentName}</LabPill>
+                        <Link
+                          to={`${agentDetailPath(agents.scope, i.sourceAgent.agentId)}?tab=activity&run=${encodeURIComponent(i.sourceAgent.runId)}`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          View agent run →
+                        </Link>
+                      </p>
+                    ) : null}
                   </div>
                   <LabPill tone={STATUS_META[i.status].tone}>{STATUS_META[i.status].label}</LabPill>
                   <div className="flex flex-wrap gap-1">

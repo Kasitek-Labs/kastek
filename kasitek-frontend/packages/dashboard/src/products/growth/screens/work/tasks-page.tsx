@@ -28,6 +28,10 @@ import {
   LabStatStrip,
 } from "@/shared/components/lab-page";
 import { useWorkStore } from "@/shared/store/work-store";
+import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import { useAgentsStore } from "@/shared/agents/agents-store";
+import { useAgentController } from "@/shared/agents/agent-controller";
+import { AiTeamPill } from "@/shared/agents/components";
 import type { TaskPriority, WorkTask } from "@/shared/data/work";
 import type { WorkCampaignGate } from "@/shared/marketing/work-bridge-gates";
 import { Check, Plus, ShieldCheck, Sparkles, Trash2 } from "@/shared/icons";
@@ -67,9 +71,13 @@ function gateStatusTone(gate: WorkCampaignGate) {
 
 export function TasksPage() {
   const navigate = useNavigate();
+  const marketing = useMarketingStore();
+  const agents = useAgentsStore();
+  const controller = useAgentController();
   const {
     tasks,
     addTask,
+    updateTask,
     toggleTask,
     deleteTask,
     campaignGates,
@@ -82,7 +90,59 @@ export function TasksPage() {
   const [title, setTitle] = React.useState("");
   const [dueKey, setDueKey] = React.useState<WorkTask["dueKey"]>("today");
   const [priority, setPriority] = React.useState<TaskPriority>("normal");
+  const [assigneeId, setAssigneeId] = React.useState("me");
   const [error, setError] = React.useState("");
+  const assignableAgents = agents.agents.filter((agent) => agent.status === "active");
+
+  function liveReview(task: WorkTask) {
+    const deliverable = task.agentRunId
+      ? marketing.deliverables.find((item) => item.sourceAgent?.runId === task.agentRunId)
+      : undefined;
+    const status = deliverable?.status ?? task.reviewStatus;
+    if (!status) return undefined;
+    const tone =
+      status === "needs_review" || status === "changes_requested"
+        ? "warning"
+        : status === "approved" || status === "published" || status === "scheduled"
+          ? "success"
+          : "neutral";
+    return { label: status.replaceAll("_", " "), tone } as const;
+  }
+
+  function reassignTask(task: WorkTask, nextId: string) {
+    if (task.agentId === nextId) return;
+    if (task.agentId) {
+      const cancelled = agents.cancelAgentWorkForSource(
+        "task",
+        task.id,
+        `Reassigned from ${task.assignee ?? "agent"} · future agent work cancelled; prior outputs retained.`,
+      );
+      if (cancelled.cancelledRuns > 0) {
+        toast.info(`${cancelled.cancelledRuns} future agent run${cancelled.cancelledRuns === 1 ? "" : "s"} cancelled; prior output retained.`);
+      }
+    }
+    const nextAgent = assignableAgents.find((agent) => agent.id === nextId);
+    updateTask(task.id, {
+      assignee: nextAgent?.name ?? agents.scope.accountName,
+      assigneeType: nextAgent ? "agent" : "human",
+      agentId: nextAgent?.id,
+      agentRunId: nextAgent ? undefined : task.agentRunId,
+      requester: task.requester ?? agents.scope.accountName,
+    });
+    if (nextAgent) {
+      const result = controller.requestRun(nextAgent.id, {
+        instruction: `Complete the assigned task: ${task.title}`,
+        trigger: "assignment",
+        sourceEventId: `task:${task.id}:assign:${nextAgent.id}:${Date.now()}`,
+        sourceRef: { kind: "task", id: task.id, label: task.title, href: "/growth/tasks" },
+        context: { taskId: task.id, workspaceName: agents.scope.label },
+      });
+      if (!result.ok) toast.warning(result.error ?? "Task reassigned, but the agent could not start.");
+      else toast.success(`Reassigned to ${nextAgent.name}.`);
+    } else {
+      toast.success("Assigned back to you. Prior output stays linked.");
+    }
+  }
 
   const needle = query.trim().toLowerCase();
   const filtered = tasks.filter((task) => {
@@ -116,11 +176,40 @@ export function TasksPage() {
       setError("Give the task a title.");
       return;
     }
-    addTask({ title: title.trim(), dueKey, priority });
+    const trimmed = title.trim();
+    const assigneeAgent = assignableAgents.find((agent) => agent.id === assigneeId);
+    const created = addTask({
+      title: trimmed,
+      dueKey,
+      priority,
+      assignee: assigneeAgent?.name ?? agents.scope.accountName,
+      assigneeType: assigneeAgent ? "agent" : "human",
+      agentId: assigneeAgent?.id,
+      requester: agents.scope.accountName,
+      createdBy: "you",
+    });
+    if (assigneeAgent) {
+      const result = controller.requestRun(assigneeAgent.id, {
+        instruction: `Complete the assigned task: ${trimmed}`,
+        trigger: "assignment",
+        sourceEventId: `task:${created.id}:assign:${assigneeAgent.id}`,
+        sourceRef: { kind: "task", id: created.id, label: trimmed, href: "/growth/tasks" },
+        context: { taskId: created.id, workspaceName: agents.scope.label },
+      });
+      if (!result.ok) {
+        toast.warning(result.error ?? "Task created, but the agent could not start.");
+      } else if (result.run?.status === "awaiting_approval") {
+        toast.success(`Task assigned to ${assigneeAgent.name}. Work is waiting for approval.`);
+      } else {
+        toast.success(`Task assigned to ${assigneeAgent.name}.`);
+      }
+    } else {
+      toast.success("Task created.");
+    }
     setTitle("");
+    setAssigneeId("me");
     setError("");
     setOpen(false);
-    toast.success("Task created.");
   }
 
   return (
@@ -199,6 +288,48 @@ export function TasksPage() {
                     {task.due}
                   </span>
                 </span>
+                {task.assigneeType === "agent" || task.agentId ? (
+                  <div className="flex min-w-[180px] flex-col items-start gap-1">
+                    <AiTeamPill>{task.assignee ?? agents.agents.find((agent) => agent.id === task.agentId)?.name ?? "AI agent"}</AiTeamPill>
+                    {typeof task.progress === "number" ? (
+                      <span className="w-full max-w-[170px]">
+                        <span className="mb-0.5 flex items-center justify-between text-[10px] text-muted-foreground">
+                          <span>Progress</span>
+                          <span>{task.progress}%</span>
+                        </span>
+                        <span className="agent-progress block">
+                          <span style={{ width: `${Math.min(100, Math.max(0, task.progress))}%` }} />
+                        </span>
+                      </span>
+                    ) : null}
+                    {liveReview(task) ? (
+                      <LabPill tone={liveReview(task)!.tone}>Review · {liveReview(task)!.label}</LabPill>
+                    ) : null}
+                    {task.deliverableHref ? (
+                      <Link to={task.deliverableHref} className="text-[11px] font-medium text-primary hover:underline">
+                        Open draft
+                      </Link>
+                    ) : null}
+                  </div>
+                ) : task.assignee ? (
+                  <span className="text-[11px] text-muted-foreground">{task.assignee}</span>
+                ) : null}
+                {task.agentId ? (
+                  <select
+                    aria-label={`Assignee for ${task.title}`}
+                    title="Reassign task"
+                    className="h-8 max-w-[140px] rounded-md border bg-background px-2 text-xs"
+                    value={task.agentId}
+                    onChange={(event) => reassignTask(task, event.target.value)}
+                  >
+                    {assignableAgents.map((agent) => (
+                      <option key={agent.id} value={agent.id}>
+                        AI · {agent.name}
+                      </option>
+                    ))}
+                    <option value="me">Assign to me</option>
+                  </select>
+                ) : null}
                 {task.createdBy === "agent" ? (
                   <LabPill tone="info">
                     <Sparkles className="size-3" /> Agent
@@ -339,6 +470,32 @@ export function TasksPage() {
                 </Select>
               </label>
             </div>
+            <label className="block text-sm">
+              <span className="mb-1 block text-xs font-medium text-muted-foreground">Assignee</span>
+              <select
+                aria-label="Assignee"
+                className="h-9 w-full rounded-md border bg-background px-2.5 text-sm"
+                value={assigneeId}
+                onChange={(event) => setAssigneeId(event.target.value)}
+              >
+                <optgroup label="People">
+                  <option value="me">{agents.scope.accountName} (you)</option>
+                </optgroup>
+                {assignableAgents.length ? (
+                  <optgroup label="AI agents">
+                    {assignableAgents.map((agent) => (
+                      <option key={agent.id} value={agent.id}>
+                        {agent.name || "Untitled agent"} · {agent.role}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+              </select>
+              <span className="mt-1 block text-[11px] text-muted-foreground">
+                Assigning an AI teammate starts one linked agent run. You can reassign later; future
+                agent work is cancelled while earlier outputs stay.
+              </span>
+            </label>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>

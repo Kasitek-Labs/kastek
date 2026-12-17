@@ -9,6 +9,9 @@ import {
   type WorkTask,
 } from "@/shared/data/work";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import { useAgentsStore } from "@/shared/agents/agents-store";
+import { agentDetailPath, agentHubPath } from "@/shared/agents/routes";
+import { pendingApprovals } from "@/shared/agents/selectors";
 import { useDemoStore } from "@/shared/store/demo-store";
 import {
   buildWorkCampaignGates,
@@ -165,6 +168,7 @@ function saveWorkState(storageKey: string, state: StoredWorkState) {
 export function WorkStoreProvider({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const marketing = useMarketingStore();
+  const agents = useAgentsStore();
   const demo = useDemoStore();
   const scopeKey = marketing.scopeKey || "kasitek-lab:marketing:growth:labs";
   const accountKey = demo.account?.id ?? "guest";
@@ -220,18 +224,59 @@ export function WorkStoreProvider({ children }: { children: React.ReactNode }) {
     [marketingState, route, workspaceTimeZone],
   );
 
+  const generatedAgentNotifications = React.useMemo<WorkNotification[]>(() => {
+    const list: WorkNotification[] = [];
+    for (const { run, action } of pendingApprovals(
+      agents.runs,
+      agents.agents,
+      agents.scope,
+    )) {
+      list.push({
+        id: `agent_approval:${action.id}`,
+        title: "Agent approval needed",
+        description: `${run.agentName} · ${action.label} · ${run.title}`,
+        time: "Needs review",
+        href: `${agentDetailPath(agents.scope, run.agentId)}?tab=approvals`,
+        tone: "warning",
+        group: "Agents",
+        read: false,
+        source: "agent",
+      });
+    }
+    const failures = [...agents.runs]
+      .filter((run) => run.status === "failed" || run.status === "blocked")
+      .sort((left, right) => right.updatedAt - left.updatedAt)
+      .slice(0, 5);
+    for (const run of failures) {
+      list.push({
+        id: `agent_run:${run.id}:${run.status}`,
+        title: run.status === "failed" ? "Agent run failed" : "Agent run blocked",
+        description: `${run.agentName} · ${run.title} · ${run.error ?? "Open the run for details."}`,
+        time: "Open run",
+        href: `${agentDetailPath(agents.scope, run.agentId)}?tab=activity&run=${encodeURIComponent(run.id)}`,
+        tone: run.status === "failed" ? "danger" : "warning",
+        group: "Agents",
+        read: false,
+        source: "agent",
+      });
+    }
+    return list;
+  }, [agents.runs, agents.agents, agents.scope]);
+
   const notifications = React.useMemo<WorkNotification[]>(() => {
     const readIds = new Set(work.readIds);
-    const generated = generatedNotifications.map((notification) => ({
-      ...notification,
-      read: readIds.has(notification.id),
-    }));
+    const generated = [...generatedAgentNotifications, ...generatedNotifications].map(
+      (notification) => ({
+        ...notification,
+        read: readIds.has(notification.id),
+      }),
+    );
     const seeds = localizedSeedNotifications.map((notification) => ({
       ...notification,
       read: notification.read || readIds.has(notification.id),
     }));
     return [...generated, ...seeds];
-  }, [generatedNotifications, localizedSeedNotifications, work.readIds]);
+  }, [generatedAgentNotifications, generatedNotifications, localizedSeedNotifications, work.readIds]);
 
   const campaignGates = React.useMemo(
     () =>

@@ -12,6 +12,11 @@ import {
 import { queueMeta, type WorkQueue } from "@/shared/data/work";
 import type { WorkCampaignGate } from "@/shared/marketing/work-bridge-gates";
 import { useWorkStore } from "@/shared/store/work-store";
+import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import { useAgentsStore } from "@/shared/agents/agents-store";
+import { AiTeamPill, RunStatusPill } from "@/shared/agents/components";
+import { agentDetailPath } from "@/shared/agents/routes";
+import { pendingApprovals } from "@/shared/agents/selectors";
 import {
   ArrowRight,
   CalendarDays,
@@ -60,6 +65,8 @@ function gateStatusTone(gate: WorkCampaignGate) {
 
 export function MyWorkPage() {
   const navigate = useNavigate();
+  const marketing = useMarketingStore();
+  const agents = useAgentsStore();
   const {
     tasks,
     workItems,
@@ -72,6 +79,8 @@ export function MyWorkPage() {
 
   const openTasks = tasks.filter((task) => !task.done && !done.includes(task.id));
   const dueToday = openTasks.filter((task) => task.dueKey === "today");
+  const delegatedTasks = tasks.filter((task) => task.agentId && task.assigneeType === "agent");
+  const agentPending = pendingApprovals(agents.runs, agents.agents, agents.scope);
   const counts = queueOrder.reduce<Record<WorkQueue, number>>(
     (acc, queue) => {
       acc[queue] = workItems.filter((item) => item.queue === queue).length;
@@ -102,7 +111,7 @@ export function MyWorkPage() {
             { label: "Needs reply", value: counts.reply, hint: "Assigned to you" },
             { label: "Callbacks due", value: counts.callback, hint: "Missed calls and voicemail" },
             { label: "Requests due", value: counts.request, hint: "With a deadline" },
-            { label: "Waiting on you", value: counts.approval + counts.handoff, hint: "Approvals and handoffs" },
+            { label: "Waiting on you", value: counts.approval + counts.handoff + agentPending.length, hint: "Approvals and handoffs" },
           ]}
         />
         }
@@ -222,6 +231,145 @@ export function MyWorkPage() {
                 <LabPill tone={gateStatusTone(gate)}>{gateStatusLabel(gate)}</LabPill>
                 <Button variant="ghost" size="sm" asChild>
                   <Link to={gate.planHref}>Open plan</Link>
+                </Button>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {delegatedTasks.length ? (
+        <section className="lab-glass-card lab-work-card" aria-label="Delegated to agents">
+          <header className="flex items-center gap-3 border-b px-4 py-3">
+            <span className="grid size-8 place-items-center rounded-lg bg-secondary text-muted-foreground">
+              <Sparkles className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold">Delegated to agents</h2>
+              <p className="text-xs text-muted-foreground">
+                Work assigned to AI teammates with deliverable and review status
+              </p>
+            </div>
+            <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+              {delegatedTasks.filter((task) => !task.done).length} open
+            </span>
+          </header>
+          <div className="divide-y">
+            {delegatedTasks.map((task) => {
+              const run = task.agentRunId
+                ? agents.runs.find((item) => item.id === task.agentRunId)
+                : agents.runs.find((item) => item.sourceRef?.id === task.id);
+              const deliverable = run
+                ? marketing.deliverables.find((item) => item.sourceAgent?.runId === run.id)
+                : task.agentRunId
+                  ? marketing.deliverables.find((item) => item.sourceAgent?.runId === task.agentRunId)
+                  : undefined;
+              const review = deliverable?.status ?? task.reviewStatus;
+              const agent = agents.agents.find((item) => item.id === task.agentId);
+              return (
+                <div key={task.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => completeTask(task.id)}
+                    aria-label={`Complete ${task.title}`}
+                    className={`grid size-5 shrink-0 place-items-center rounded border transition-colors ${
+                      task.done
+                        ? "border-[var(--brand)] bg-[var(--brand)] text-white"
+                        : "text-transparent hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                    }`}
+                  >
+                    <Check className="size-3.5" />
+                  </button>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className={`text-sm font-medium ${task.done ? "text-muted-foreground line-through" : ""}`}>
+                        {task.title}
+                      </span>
+                      <AiTeamPill>{task.assignee ?? agent?.name ?? "AI agent"}</AiTeamPill>
+                      {review ? (
+                        <LabPill
+                          tone={
+                            review === "needs_review" || review === "changes_requested"
+                              ? "warning"
+                              : review === "approved" || review === "published" || review === "scheduled"
+                                ? "success"
+                                : "neutral"
+                          }
+                        >
+                          Review · {review.replaceAll("_", " ")}
+                        </LabPill>
+                      ) : null}
+                      {run ? <RunStatusPill status={run.status} /> : null}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      Due {task.due} · requester {task.requester ?? "You"}
+                      {typeof task.progress === "number" ? ` · ${task.progress}% progress` : ""}
+                    </span>
+                    {typeof task.progress === "number" ? (
+                      <span className="agent-progress mt-1.5 block max-w-sm">
+                        <span style={{ width: `${Math.min(100, Math.max(0, task.progress))}%` }} />
+                      </span>
+                    ) : null}
+                    <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                      {task.deliverableHref ? (
+                        <Link to={task.deliverableHref} className="font-medium text-primary hover:underline">
+                          Open draft
+                        </Link>
+                      ) : null}
+                      {run ? (
+                        <Link
+                          to={`${agentDetailPath(agents.scope, run.agentId)}?tab=activity&run=${encodeURIComponent(run.id)}`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          Open run →
+                        </Link>
+                      ) : null}
+                    </span>
+                  </span>
+                  <Button variant="outline" size="sm" onClick={() => navigate(task.href ?? "/growth/tasks")}>
+                    Open task
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {agentPending.length ? (
+        <section className="lab-glass-card lab-work-card" aria-label="Agent approvals waiting">
+          <header className="flex items-center gap-3 border-b px-4 py-3">
+            <span className="grid size-8 place-items-center rounded-lg bg-secondary text-muted-foreground">
+              <ShieldCheck className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold">Agent approvals</h2>
+              <p className="text-xs text-muted-foreground">Proposed actions waiting on a human decision</p>
+            </div>
+            <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+              {agentPending.length}
+            </span>
+          </header>
+          <div className="divide-y">
+            {agentPending.slice(0, 5).map(({ run, action }) => (
+              <div key={action.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <strong className="text-sm font-medium">{action.label}</strong>
+                    <AiTeamPill>{run.agentName}</AiTeamPill>
+                    <LabPill tone="warning">Needs approval</LabPill>
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {run.title} · {action.detail}
+                  </span>
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate(`${agentDetailPath(agents.scope, run.agentId)}?tab=approvals`)}
+                >
+                  Review
+                  <ArrowRight className="size-3.5" />
                 </Button>
               </div>
             ))}

@@ -22,10 +22,9 @@ import {
 } from "@/shared/components/lab-page";
 import { formatNumber } from "@/shared/lib/format";
 import { useDemoStore } from "@/shared/store/demo-store";
-import {
-  growthAgentFeatures,
-  overviewActivitySeries,
-} from "../../data/growth-data";
+import { useAgentsStore } from "@/shared/agents/agents-store";
+import { agentDetailPath } from "@/shared/agents/routes";
+import { overviewActivitySeries } from "../../data/growth-data";
 
 const metrics = [
   { key: "messages", label: "Messages received", series: overviewActivitySeries.messages },
@@ -71,6 +70,7 @@ function AnalyticsChart({ series }: { series: number[] }) {
 
 export function AnalyticsPage() {
   const { orgCampaigns, unreadCount } = useDemoStore();
+  const agents = useAgentsStore();
   const [days, setDays] = React.useState("30");
   const [metricKey, setMetricKey] = React.useState("messages");
   const metric = metrics.find((item) => item.key === metricKey) ?? metrics[0];
@@ -81,7 +81,8 @@ export function AnalyticsPage() {
   const deliveryRate = sent ? Math.round((delivered / sent) * 100) : 0;
   const totalCampaigns = orgCampaigns.length;
   const topCampaigns = orgCampaigns.slice(0, 5);
-  const agentRuns = growthAgentFeatures.reduce((total, agent) => total + agent.runs, 0);
+  const completedAgentRuns = agents.runs.filter((run) => run.status === "completed").length;
+  const activeAgents = agents.agents.filter((agent) => agent.status === "active").length;
 
   return (
     <LabPageLayout>
@@ -112,7 +113,7 @@ export function AnalyticsPage() {
           <LabStatCard label="Messages received" value="128" hint="Latest reported period" icon={MessageCircle} />
           <LabStatCard label="Campaign deliveries" value={formatNumber(delivered)} hint={`${totalCampaigns} campaigns`} icon={Send} />
           <LabStatCard label="Delivery rate" value={`${deliveryRate}%`} hint={`${formatNumber(sent)} sent`} />
-          <LabStatCard label="Completed agent runs" value={formatNumber(agentRuns)} hint={`${growthAgentFeatures.length} agents`} />
+          <LabStatCard label="Completed agent runs" value={formatNumber(completedAgentRuns)} hint={`${activeAgents} active agents`} />
         </LabStatGrid>
 
         <section className="lab-panel mx-[18px] mb-[18px]">
@@ -219,23 +220,51 @@ export function AnalyticsPage() {
             <h2>Agent activity</h2>
           </header>
           <div className="max-h-[300px] overflow-y-auto">
-            {growthAgentFeatures.map((agent) => (
-              <div
-                key={agent.id}
-                className="flex items-center gap-3 border-b border-[var(--lab-line)] px-4 py-3 last:border-0"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{agent.name}</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">{agent.lastRun}</p>
-                </div>
-                <LabPill tone={agent.status === "Ready" ? "success" : agent.status === "Beta" ? "info" : "warning"}>
-                  {agent.status}
-                </LabPill>
-                <span className="w-20 text-right text-sm font-semibold tabular-nums">
-                  {agent.runs} runs
-                </span>
+            {agents.agents.map((agent) => {
+              const runs = agents.runs.filter((run) => run.agentId === agent.id);
+              const latest = [...runs].sort((left, right) => right.createdAt - left.createdAt)[0];
+              return (
+                <Link
+                  key={agent.id}
+                  to={agentDetailPath(agents.scope, agent.id)}
+                  className="flex items-center gap-3 border-b border-[var(--lab-line)] px-4 py-3 last:border-0 hover:bg-secondary/25"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{agent.name || "Untitled agent"}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {latest
+                        ? `${latest.outcome ?? latest.status} · ${new Date(latest.createdAt).toLocaleDateString("en-ZA")}`
+                        : "No runs yet"}
+                    </p>
+                  </div>
+                  <LabPill
+                    tone={
+                      agent.status === "active"
+                        ? "success"
+                        : agent.status === "paused"
+                          ? "warning"
+                          : agent.status === "draft"
+                            ? "info"
+                            : "neutral"
+                    }
+                  >
+                    {agent.status}
+                  </LabPill>
+                  <span className="w-20 text-right text-sm font-semibold tabular-nums">
+                    {runs.filter((run) => run.status === "completed").length} runs
+                  </span>
+                </Link>
+              );
+            })}
+            {!agents.agents.length ? (
+              <div className="px-4 py-5 text-xs text-muted-foreground">
+                No agents yet.{" "}
+                <Link to="/growth/agents" className="font-medium text-primary hover:underline">
+                  Create an agent
+                </Link>{" "}
+                to see activity here.
               </div>
-            ))}
+            ) : null}
           </div>
         </section>
       </LabPage>

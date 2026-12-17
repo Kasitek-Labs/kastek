@@ -49,7 +49,7 @@ export type WorkNotification = {
   tone: "info" | "success" | "warning" | "danger";
   group: "Conversations" | "Requests" | "Campaigns" | "Agents";
   read: boolean;
-  source?: "seed" | "marketing";
+  source?: "seed" | "marketing" | "agent";
   at?: number;
 };
 

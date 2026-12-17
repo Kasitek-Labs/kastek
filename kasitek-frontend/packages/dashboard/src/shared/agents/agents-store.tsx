@@ -217,6 +217,11 @@ type AgentsStoreValue = {
   toggleTrigger: (id: string, triggerId: string) => CommitResult;
   removeTrigger: (id: string, triggerId: string) => CommitResult;
   addChatMessage: (message: AgentChatMessage) => CommitResult;
+  cancelAgentWorkForSource: (
+    sourceKind: NonNullable<AgentRun["sourceRef"]>["kind"],
+    sourceId: string,
+    reason: string,
+  ) => CommitResult & { cancelledRuns: number; retainedOutputs: number };
   createRun: (
     agentId: string,
     input: AgentRunInput,
@@ -883,6 +888,39 @@ function AgentsScopeProvider({
       return updateAgent(id, { triggers: remaining }, { activityLabel: "Removed trigger" });
     }
 
+    function cancelAgentWorkForSource(
+      sourceKind: NonNullable<AgentRun["sourceRef"]>["kind"],
+      sourceId: string,
+      reason: string,
+    ) {
+      let cancelledRuns = 0;
+      let retainedOutputs = 0;
+      const result = commit((draft) => {
+        for (const run of draft.runs) {
+          if (run.sourceRef?.kind !== sourceKind || run.sourceRef.id !== sourceId) continue;
+          retainedOutputs += run.outputs.length;
+          if (["queued", "running", "awaiting_approval", "blocked"].includes(run.status)) {
+            Object.assign(run, cancelRun(run, scope.accountName, reason, now));
+            cancelledRuns += 1;
+          }
+        }
+        if (cancelledRuns > 0) {
+          pushActivity(draft, {
+            id: activityId(now, `${sourceKind}_${sourceId}_reassigned`),
+            at: now,
+            actor: scope.accountName,
+            actorKind: "human",
+            kind: "handoff",
+            label: `Cancelled ${cancelledRuns} future agent run${cancelledRuns === 1 ? "" : "s"}`,
+            detail: reason,
+            tone: "info",
+            clientId: scope.clientId,
+          });
+        }
+      });
+      return { ...result, cancelledRuns, retainedOutputs };
+    }
+
     function createRun(
       agentId: string,
       input: AgentRunInput,
@@ -1147,6 +1185,7 @@ function AgentsScopeProvider({
       toggleTrigger,
       removeTrigger,
       createRun,
+      cancelAgentWorkForSource,
       addChatMessage,
       recordRun,
       replaceRun,

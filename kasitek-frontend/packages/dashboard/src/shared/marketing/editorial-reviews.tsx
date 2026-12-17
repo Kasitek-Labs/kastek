@@ -364,6 +364,7 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
                     </strong>
                     <span className="block text-xs text-muted-foreground">
                       {i.channelLabel} · {i.scheduledDayLabel} · {STATUS_META[i.status].label}
+                      {i.sourceAgent ? ` · AI draft · ${i.sourceAgent.agentName}` : ""}
                     </span>
                     <span className="text-xs">
                       {i.editorial?.reviewer || library.policy}

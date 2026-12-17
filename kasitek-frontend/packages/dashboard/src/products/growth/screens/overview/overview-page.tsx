@@ -6,6 +6,7 @@ import {
   FileText,
   MessageCircle,
   Send,
+  Sparkles,
 } from "@/shared/icons";
 import { Link } from "react-router";
 
@@ -29,8 +30,9 @@ import {
 } from "@/shared/components/lab-page";
 import { formatNumber } from "@/shared/lib/format";
 import { useDemoStore } from "@/shared/store/demo-store";
+import { useAgentsStore } from "@/shared/agents/agents-store";
+import { pendingApprovals } from "@/shared/agents/selectors";
 import {
-  growthAgentFeatures,
   growthConnections,
   growthPosts,
   growthTemplates,
@@ -84,6 +86,7 @@ const activityOptions = [
 
 export function OverviewPage() {
   const { orgCampaigns, unreadCount, activeOrg } = useDemoStore();
+  const agents = useAgentsStore();
   const [days, setDays] = React.useState("30");
   const [activityKey, setActivityKey] = React.useState<string>("messages");
 
@@ -111,7 +114,12 @@ export function OverviewPage() {
   const campaignFailures = orgCampaigns.filter(
     (campaign) => campaign.failedCount > 0,
   ).length;
-  const agentRuns = growthAgentFeatures.reduce((total, agent) => total + agent.runs, 0);
+  const completedAgentRuns = agents.runs.filter((run) => run.status === "completed").length;
+  const activeAgents = agents.agents.filter((agent) => agent.status === "active").length;
+  const pendingAgentApprovals = pendingApprovals(agents.runs, agents.agents, agents.scope).length;
+  const failedAgentRuns = agents.runs.filter(
+    (run) => run.status === "failed" || run.status === "blocked",
+  ).length;
   const recentCampaigns = orgCampaigns.slice(0, 4);
 
   return (
@@ -137,7 +145,7 @@ export function OverviewPage() {
           {[
             { label: "Messages received", value: "128", delta: "+12.4% vs last period", kind: "line" as const, href: "/growth/inbox" },
             { label: "Campaign deliveries", value: formatNumber(delivered), delta: `${formatNumber(recipients)} recipients`, kind: "dots" as const, href: "/growth/campaigns" },
-            { label: "Agent runs", value: formatNumber(agentRuns), delta: `${growthAgentFeatures.length} agents available`, kind: "wave" as const, href: "/growth/work" },
+            { label: "Agent runs", value: formatNumber(completedAgentRuns), delta: `${activeAgents} agents active`, kind: "wave" as const, href: "/growth/agents?tab=activity" },
             { label: "Health checks", value: "12", delta: `${growthConnections.filter((c) => c.status === "CONNECTED").length} connected`, kind: "bars" as const, href: "/growth/connections" },
           ].map((kpi) => (
             <Link key={kpi.label} to={kpi.href} className="lab-glass-card">
@@ -181,6 +189,8 @@ export function OverviewPage() {
             <div>
               {[
                 { icon: MessageCircle, title: "Unread conversations", count: unreadCount, href: "/growth/inbox", action: "Open inbox" },
+                { icon: Sparkles, title: "Pending agent approvals", count: pendingAgentApprovals, href: "/growth/agents?tab=approvals", action: "Review" },
+                { icon: FileText, title: "Failed agent runs", count: failedAgentRuns, href: "/growth/agents?tab=activity", action: "Inspect" },
                 { icon: FileText, title: "Posts needing attention", count: postsNeedingAttention, href: "/growth/content", action: "Review" },
                 { icon: Cable, title: "Connection issues", count: connectionIssues, href: "/growth/connections", action: "Review" },
                 { icon: Send, title: "Campaigns with failures", count: campaignFailures, href: "/growth/campaigns", action: "Review" },
@@ -261,6 +271,7 @@ export function OverviewPage() {
             <div className="mt-2">
               {[
                 { label: "Active campaigns", value: activeCampaigns, href: "/growth/campaigns" },
+                { label: "Active agents", value: activeAgents, href: "/growth/agents" },
                 { label: "Approved templates", value: approvedTemplates, href: "/growth/templates" },
                 { label: "WhatsApp numbers", value: 1, href: "/growth/connections" },
                 { label: "Contacts", value: 8, href: "/growth/contacts" },
