@@ -5,6 +5,7 @@ import { useDemoStore } from "@/shared/store/demo-store";
 import type { ProductConfig } from "@/shared/products";
 import { NotificationsMenu } from "@/shared/shell/notifications-menu";
 import { AccountMenu } from "@/shared/shell/account-menu";
+import { AssistantTopbarButton } from "@/shared/agents/contextual-assistant";
 
 export function Topbar({
   product,
@@ -67,6 +68,7 @@ export function Topbar({
         >
           <Search className="size-4" />
         </button>
+        <AssistantTopbarButton />
         <NotificationsMenu />
         <button
           type="button"

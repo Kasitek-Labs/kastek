@@ -174,7 +174,7 @@ export function TemplateCard({
           className="lab-glass-btn inline-flex min-h-8 items-center rounded-md bg-[var(--brand)] px-3 text-xs font-medium text-white hover:opacity-90"
           onClick={onUse}
         >
-          Use template
+          {template.customerFacing ? "Start prototype" : "Use template"}
         </button>
         <button
           type="button"

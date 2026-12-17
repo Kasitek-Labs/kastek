@@ -135,7 +135,6 @@ export function useAgentController(): AgentController {
           ctaLabel: draft.ctaLabel,
           destinationUrl: draft.destinationUrl,
           editorial: {
-            mediaIds: [],
             placement: "Feed",
             account: draft.account || agents.scope.label,
             reviewer: draft.reviewer || "Workspace owner",

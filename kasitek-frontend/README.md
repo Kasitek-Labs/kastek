@@ -215,6 +215,67 @@ marketing clock there to process scheduled sends, delayed rules and follow-ups;
 use the deliveries and per-destination controls to test failure, replay and
 reconciliation without any external request.
 
+## Agents simulation
+
+Growth, Agency and Demo share a simulated Agents workspace backed by the same
+dashboard, work store, marketing records and client scope. New workspaces and
+clients start without agents. The UI is draft-only and client-local until a
+human explicitly activates a draft.
+
+Key routes:
+
+- `/growth/agents?tab=my-agents|templates|activity|approvals` — agent list
+  (grid/list, search, status and Needs attention), 19 working workspace
+  templates plus the separately scoped Customer Support prototype, activity
+  with filters and approvals. Detail routes are `/growth/agents/:agentId`
+  (`?tab=overview|chat|tasks|activity|approvals|knowledge|settings`),
+  `/growth/agents/new` and `/growth/agents/:agentId/edit?step=...`.
+- `/agency/clients/:clientId/agents` and the matching detail/new/edit routes —
+  the same workspace-scoped Agents surface for one client. Client reviewers see
+  only shared client-safe review items in `/agency/clients/:clientId/agents`.
+- `/agency/agents` — cross-client agency view for owners/admins. It aggregates
+  read-only client agent summaries and links into each client workspace; client
+  agents remain client-local and are stored per client.
+- Agent creation supports template, plain-language description (deterministic
+  fixture inference with missing-information notes) and blank paths. All paths
+  converge on one editable draft with Identity, Knowledge, Access, Triggers and
+  Test & activate steps. Draft edits persist to the scope store; edits to active
+  configurations use a local working copy and create a revision only on confirm.
+- Agent actions create ordinary editable `MarketingDeliverable` drafts in
+  Content Studio (`needs_review`), internal `WorkTask` records or approval-gated
+  simulated replies; publishing checks exact approval, destination health and
+  the existing publishing queue. Reject, request changes, approval expiry,
+  revoked access, human takeover and reassignment cancel or block stale work.
+- The contextual Assistant is available from the topbar without creating an
+  agent. It explains blockers from recorded evidence, summarises unread
+  conversations, drafts editable proposals and can explicitly hand off to a
+  named active agent with confirmation. Page context clears on scope switch.
+- Campaigns expose **Assign agent** and **Ask assistant**. The campaign monitor
+  stores a condition trigger and evaluates recorded leads against the
+  campaign's simulated prorated budget; no-data periods show insufficient data,
+  alerts notify once per crossing, and alerts create tasks/notifications only.
+  Pausing the agent or revoking the monitor trigger stops further evaluation.
+- The customer-facing Customer Support prototype is separate: it collects
+  responsibilities, knowledge, support days/hours/timezone, runs in a simulated
+  test channel and only activates that channel after testing and explicit
+  confirmation. No real connection, publication or external message is used.
+
+Agent state lives under `kasitek-lab:agents:v1:growth:<workspaceId>`,
+`kasitek-lab:agents:v1:agency:<workspaceId>:client:<clientId>` and
+`kasitek-lab:agents:v1:agency:<workspaceId>:portfolio`, with versioned schema
+`1`, revision checks, stale-tab protection and non-destructive recovery.
+Working copies for active-configuration edits use
+`kasitek:sim-draft:agent-config:<agentsScopeKey>:<agentId>`. Simulated usage is
+displayed in Rand minor units with no real charges. Existing manual task,
+campaign, Content Studio and Inbox flows remain available when agents are
+paused or disabled.
+
+Demo Lab only: the **Simulation** sheet adds agent controls to disable agents
+for manual fallback, inject the next action failure, record simulated leads
+and clear campaign outcomes for threshold/recovery checks, and reset agents for
+the current scope only. The customer-facing prototype is a separate Agents
+product flow and is not a live channel deployment.
+
 ## Verification
 
 Run `pnpm verify:boundaries`, `pnpm test`, `pnpm build` and `pnpm test:e2e`.
@@ -226,9 +287,17 @@ routes, `auth-lifecycle.spec.ts` covers account, recovery, invitation and
 conversion flows, `billing-lifecycle.spec.ts` covers plans, limits,
 checkout, downgrade and invoice flows, `workspace-agency.spec.ts` covers
 workspace isolation, revocations, Agency onboarding, reviewer access and Lab
-mode behaviour, and `marketing-suite.spec.ts` covers saved segments, linked
+mode behaviour, `marketing-suite.spec.ts` covers saved segments, linked
 sales/timelines, Marketing Overview reconciliation/export and signed-in
-client-reviewer permissions.
+client-reviewer permissions, and `agents.spec.ts` covers the creation wizard
+reload and activation, Content Studio review/publish queue, approvals,
+Inbox takeover, campaign monitors, delegated tasks, contextual assistant,
+Agency client isolation/reviewer visibility and the customer-facing prototype.
+Unit tests in `packages/dashboard/test/agents.test.ts` and
+`agents-workflows.test.ts` cover templates, prompt inference, validation,
+permissions, run transitions/expiry/idempotency, limits, trigger timing/DST,
+knowledge scope, duplicate/templates, monitor evaluation and assistant
+responses.
 With all three default hosts running, run `node scripts/routes.mjs`.
 For [visual checks](scripts/parity.md), run `pnpm dev:dashboard` on port 3020
 and run `node scripts/parity.mjs` here. All four targets use this checkout.
@@ -241,6 +310,27 @@ session. The baseline command replaces the previous local baseline.
 
 ## Release impact
 
-Local simulation only. Production rollout, migrations, analytics, logging,
-metrics and operational changes are not applicable. The Git commit identifies
-the local build. Stop the local hosts to return to the separate reference app.
+Local simulation only. No production API, database migration, model call,
+credential, payment or production release is added; production rollout,
+migrations, analytics events, logging pipelines, metrics and operational
+changes are not applicable. Real product integrations remain separately
+approved future work under the source architecture boundaries. Stop the local
+hosts to return to the separate reference app.
+
+Release record:
+
+```text
+Change: Simulated Agents as teammates UI and shared browser records for Growth, Agency and Demo.
+Owner: Repository owner (owner decision recorded in Linear plan 388ca9bd397d).
+Risk: standard — browser-only simulation; no live effects, sends or spend.
+Affected services and user surfaces: kasitek-frontend dashboard (Growth, Agency, Demo); topbar Assistant; Tasks/My work; Content Studio review/publish surfaces; Inbox; Campaigns; Agency portfolio/client overviews; Demo Lab Simulation sheet.
+Platform release version or release ID: not applicable to local simulation; Git commit identifies the build.
+API/schema/migration changes: browser-local versioned fixture schema (kasitek-lab:agents:v1, schema 1) only; no server API, database or production migration.
+Feature flag or rollout method: none for production; agents are draft/approval-gated by default, and Demo Lab controls are compile-gated to Lab demo builds.
+Analytics events and success metrics: not applicable to production; simulated usage and run/approval outcomes are visible in-agent.
+Logs, metrics, dashboards, and alerts: not applicable to production telemetry; activity history and simulated run cost are local fixture data.
+User, API, internal, and operational documentation: kasitek-frontend/README.md and packages/dashboard/README.md updated with routes, state keys, boundaries and verification.
+Validation evidence: pnpm verify:boundaries, pnpm typecheck, pnpm test (agents unit suites), pnpm build and agents Playwright spec; existing browser suites retained.
+Rollback or disable plan: pause or archive agents, disable agents in Demo Lab manual fallback, or use confirmed per-scope agent reset (or clear local fixture storage); manual Growth/Agency screens remain intact.
+Post-release review date: not applicable to local simulation; review separately before any real integration or production rollout.
+```

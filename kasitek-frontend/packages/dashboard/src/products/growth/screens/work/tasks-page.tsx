@@ -289,8 +289,12 @@ export function TasksPage() {
                   </span>
                 </span>
                 {task.assigneeType === "agent" || task.agentId ? (
-                  <div className="flex min-w-[180px] flex-col items-start gap-1">
-                    <AiTeamPill>{task.assignee ?? agents.agents.find((agent) => agent.id === task.agentId)?.name ?? "AI agent"}</AiTeamPill>
+                  <AiTeamPill>{task.assignee ?? agents.agents.find((agent) => agent.id === task.agentId)?.name ?? "AI agent"}</AiTeamPill>
+                ) : task.assignee ? (
+                  <span className="text-[11px] text-muted-foreground">{task.assignee}</span>
+                ) : null}
+                {typeof task.progress === "number" || liveReview(task) || task.deliverableHref ? (
+                  <div className="flex min-w-[170px] flex-col items-start gap-1">
                     {typeof task.progress === "number" ? (
                       <span className="w-full max-w-[170px]">
                         <span className="mb-0.5 flex items-center justify-between text-[10px] text-muted-foreground">
@@ -311,15 +315,13 @@ export function TasksPage() {
                       </Link>
                     ) : null}
                   </div>
-                ) : task.assignee ? (
-                  <span className="text-[11px] text-muted-foreground">{task.assignee}</span>
                 ) : null}
-                {task.agentId ? (
+                {task.agentId || task.agentRunId ? (
                   <select
                     aria-label={`Assignee for ${task.title}`}
                     title="Reassign task"
                     className="h-8 max-w-[140px] rounded-md border bg-background px-2 text-xs"
-                    value={task.agentId}
+                    value={task.agentId ?? "me"}
                     onChange={(event) => reassignTask(task, event.target.value)}
                   >
                     {assignableAgents.map((agent) => (

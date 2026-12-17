@@ -442,22 +442,27 @@ function AssistantPanel() {
   );
 }
 
-export function ContextualAssistant() {
+export function AssistantTopbarButton() {
   const assistant = useAssistant();
   const store = useAgentsStore();
   if (store.scope.actor === "client" || store.scope.isReviewer) return null;
   return (
-    <>
-      <button
-        type="button"
-        className="agent-launcher"
-        onClick={() => assistant.openAssistant()}
-        aria-label="Open assistant"
-      >
-        <Sparkles className="size-4 text-[var(--brand)]" />
-        Assistant
-      </button>
-      {assistant.open ? <AssistantPanel key={store.scope.key} /> : null}
-    </>
+    <button
+      type="button"
+      className="lab-theme-button gap-1.5 px-2.5"
+      onClick={() => assistant.openAssistant()}
+      aria-label="Assistant"
+      title="Assistant"
+    >
+      <Sparkles className="size-4 text-[var(--brand)]" />
+      <span className="hidden text-xs font-medium xl:inline">Assistant</span>
+    </button>
   );
+}
+
+export function ContextualAssistant() {
+  const assistant = useAssistant();
+  const store = useAgentsStore();
+  if (store.scope.actor === "client" || store.scope.isReviewer) return null;
+  return assistant.open ? <AssistantPanel key={store.scope.key} /> : null;
 }

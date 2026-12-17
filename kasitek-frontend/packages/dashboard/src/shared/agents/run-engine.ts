@@ -77,20 +77,52 @@ function dueDateForInstruction(instruction: string, now: number, tz: string) {
 }
 
 function topicFromInstruction(instruction: string) {
+  const stop = new Set([
+    "and",
+    "for",
+    "due",
+    "by",
+    "on",
+    "the",
+    "to",
+    "a",
+    "an",
+    "of",
+    "in",
+    "with",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "today",
+    "tomorrow",
+    "every",
+    "each",
+  ]);
   const cleaned = instruction
-    .replace(/\b(?:prepar|prepar|draft|creat|writ|mak)\w*/gi, " ")
+    .replace(/\b(?:prepare|prepares|prepared|preparing|draft|drafts|drafting|create|creates|creating|write|writes|writing|make|makes|making)\b/gi, " ")
     .replace(/\b(?:three|two|four|five|\d+)\b/gi, " ")
     .replace(/\b(?:instagram|facebook|social media|posts?|captions?|variants?)\b/gi, " ")
     .replace(
       /\b(?:every|each)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|day|weekday)\b/gi,
       " ",
     )
-    .replace(/\b(?:using|with)\s+(?:our|the)\s+(?:brand kit|brand voice|approved brief)\b/gi, " ")
+    .replace(/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow)\b/gi, " ")
+    .replace(
+      /\b(?:using|with)\s+(?:our|the)\s+(?:brand kit|brand voice|approved brief)\b/gi,
+      " ",
+    )
     .replace(/\b(?:and\s+)?send\s+(?:them\s+)?to\s+me\s+for\s+approval\b/gi, " ")
-    .replace(/\s+/g, " ")
-    .replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, "")
+    .replace(/\b(?:and\s+)?for\s+approval\b/gi, " ")
+    .replace(/[.,;:!?()[\]{}"]/g, " ")
+    .split(/\s+/)
+    .filter((word) => word && !stop.has(word.toLowerCase()))
+    .join(" ")
     .trim();
-  if (!cleaned || cleaned.length > 55) return "December promotion";
+  if (!cleaned || cleaned.length > 55 || cleaned.length < 3) return "December promotion";
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
@@ -184,31 +216,32 @@ export type RunIntent =
   | "publish"
   | "general";
 
-export function detectIntent(agent: AgentRecord, instruction: string, input: AgentRunInput): RunIntent {
-  const lower = `${instruction} ${agent.role} ${agent.responsibilities.join(" ")}`.toLowerCase();
-  if (input.context?.deliverableId && /\b(?:publish|schedule|queue)\b/.test(instruction.toLowerCase())) {
+export function detectIntent(_agent: AgentRecord, instruction: string, input: AgentRunInput): RunIntent {
+  const lower = instruction.trim().toLowerCase();
+  const has = (pattern: RegExp) => pattern.test(lower);
+  if (input.context?.deliverableId && has(/\b(?:publish|schedule|queue)\b/)) {
     return "publish";
   }
-  if (/\b(?:monitor\w*|cost per|thresholds?|pacing|alerts?)\b/.test(lower)) return "monitor";
-  if (/\b(?:qualif(?:y|ication)|leads?|prospects?|enquir(?:y|ies)|inquir(?:y|ies))\b/.test(lower)) {
+  if (has(/\b(?:monitor\w*|cost per|thresholds?|pacing|alerts?)\b/)) return "monitor";
+  if (has(/\b(?:qualif(?:y|ication)|leads?|prospects?|enquir(?:y|ies)|inquir(?:y|ies))\b/)) {
     return "lead";
   }
-  if (/\b(?:repl(?:y|ies)|respond|answer|draft a response|inbox|message back|follow[- ]?up)\b/.test(lower)) {
-    return "reply";
-  }
-  if (/\b(?:book(?:ing|ings)?|appointments?|availabilit(?:y|ies)|slots?|reserve)\b/.test(lower)) {
+  if (has(/\b(?:book(?:ing|ings)?|appointments?|availabilit(?:y|ies)|slots?|reserve)\b/)) {
     return "booking";
   }
-  if (/\b(?:reports?|summar(?:y|ise|ize|ising|izing)|performance|briefings?|analytics)\b/.test(lower)) {
+  if (has(/\b(?:repl(?:y|ies)|respond|answer|draft a response|inbox|message back|follow[- ]?up)\b/)) {
+    return "reply";
+  }
+  if (has(/\b(?:reports?|summar(?:y|ise|ize|ising|izing)|performance|briefings?|analytics)\b/)) {
     return "report";
   }
-  if (/\b(?:posts?|captions?|content|social|instagram|facebook|creative|copy|variants?|newsletters?)\b/.test(lower)) {
+  if (has(/\b(?:posts?|captions?|content|social|instagram|facebook|creative|copy|variants?|newsletters?)\b/)) {
     return "content";
   }
-  if (/\b(?:tasks?|checklists?|coordinate|deadlines?|route|assign)\b/.test(lower)) {
+  if (has(/\b(?:tasks?|checklists?|coordinate|deadlines?|route|assign)\b/)) {
     return "tasks";
   }
-  if (/\b(?:publish|schedule|queue approved)\b/.test(lower)) return "publish";
+  if (has(/\b(?:publish|schedule|queue approved)\b/)) return "publish";
   return "general";
 }
 
@@ -462,6 +495,15 @@ export function planRunForAgent(
       detail: "Editable reply referencing available slots.",
       payload: { reply: { conversationId: input.context?.conversationId, recipient: input.sourceRef?.label, text } },
     });
+    if (input.context?.conversationId || /\b(?:send|reply|respond|answer)\b/.test(lower)) {
+      desired.push({
+        kind: "send_reply",
+        label: "Send booking reply",
+        detail: `Send the exact reply to ${input.sourceRef?.label ?? "the customer"} only after human approval.`,
+        payload: { reply: { conversationId: input.context?.conversationId, recipient: input.sourceRef?.label, text } },
+        risk: "high",
+      });
+    }
   } else if (intent === "report") {
     const title = input.title || "Performance summary";
     desired.push({

@@ -105,6 +105,7 @@ const ALL_TABS: Array<{ id: DetailTab; label: string; manageOnly?: boolean }> = 
   { id: "chat", label: "Chat" },
   { id: "tasks", label: "Tasks" },
   { id: "activity", label: "Activity" },
+  { id: "approvals", label: "Approvals" },
   { id: "knowledge", label: "Knowledge" },
   { id: "settings", label: "Settings", manageOnly: true },
 ];

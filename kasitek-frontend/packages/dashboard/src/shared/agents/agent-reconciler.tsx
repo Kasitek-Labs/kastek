@@ -30,16 +30,14 @@ export function AgentsReconciler() {
           const base = trigger.lastRunAt ?? agent.activatedAt ?? agent.createdAt;
           const next = nextScheduleRun(trigger.schedule, base, scope.timezone);
           if (next !== null && next <= now) {
-            const result = controller.requestRun(agent.id, {
+            controller.requestRun(agent.id, {
               trigger: "schedule",
               title: `Scheduled run · ${trigger.label}`,
               instruction: `${trigger.label}: ${agent.responsibilities[0] ?? "Complete the scheduled agent work."}`,
               sourceEventId: `${agent.id}:${trigger.id}:${next}`,
               sourceRef: { kind: "manual", label: trigger.label },
             });
-            if (result.ok || !result.ok) {
-              agents.markTriggerRun(agent.id, trigger.id, next);
-            }
+            agents.markTriggerRun(agent.id, trigger.id, next);
             return;
           }
         }

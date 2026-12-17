@@ -110,8 +110,75 @@ Agency:
   subscription presets, clock advance, injections, one-shot session expiry and
   scoped resets. Appearance preferences survive reset.
 
+- Agent state is stored under `kasitek-lab:agents:v1:growth:<workspaceId>`,
+  `kasitek-lab:agents:v1:agency:<workspaceId>:client:<clientId>` and
+  `kasitek-lab:agents:v1:agency:<workspaceId>:portfolio`, with schema 1,
+  revision checks and non-destructive recovery. The portfolio scope only
+  aggregates per-client summaries; client agents remain in their client key.
+- Agent drafts, grants, triggers, knowledge, runs, approvals, usage and
+  activity are browser fixtures. Active-configuration working copies use
+  `kasitek:sim-draft:agent-config:<scopeKey>:<agentId>`.
+- Runs execute draft/task/reply effects through the existing marketing, work
+  and inbox stores. Approval-required external actions (publish, send reply,
+  book, reminders) wait for an eligible human; approvals expire or block on
+  config changes, revocation, pause, takeover and reassignment.
+- Campaign monitors evaluate recorded lead outcomes against prorated simulated
+  budget only when the agent is active, the trigger is enabled and campaigns
+  knowledge plus the monitor grant are granted. Missing data is explicit, and
+  threshold alerts notify once per crossing.
+- The customer-facing Customer Support template is a separate prototype flow
+  with explicit test-channel activation and no real connection or delivery.
+- Contextual Assistant responses are deterministic local functions over
+  existing records; drafts are editable and agent handoff requires confirmation.
+
+## Agents routes
+
+Growth:
+
+- `/growth/agents` — My agents, Templates (19 workspace templates + Customer
+  Support prototype), Activity and Approvals; `/growth/agents/new`,
+  `/growth/agents/:agentId` (Overview, Chat, Tasks, Activity, Approvals,
+  Knowledge, Settings) and `/growth/agents/:agentId/edit?step=...`.
+- `/growth/tasks` and `/growth/work` — grouped People/AI assignee picker,
+  delegated tasks with progress and live review status, reassignment that
+  cancels future agent work and retains prior outputs.
+- `/growth/content` — agent drafts are ordinary `needs_review` content with AI
+  origin badges and version-specific Content Studio review.
+- `/growth/inbox` — Draft with agent inserts an editable suggestion and shows
+  evidence/takeover controls; human reply or takeover cancels pending agent
+  replies and prevents restart.
+- `/growth/campaigns/:id` — Assign agent and Ask assistant; monitor banner with
+  insufficient-data/above/within state, pause and revoke controls.
+- `/growth/workspace`, `/growth/analytics` — run/agent counts derive from agent
+  runs and active agents; needs-attention links point to agent approvals/runs.
+
+Agency:
+
+- `/agency/clients/:clientId/agents` — the same hub/detail/new/edit routes,
+  scoped to one client. Client reviewers see only shared client-safe review
+  items.
+- `/agency/agents` — owner/admin cross-client summaries with links into client
+  agent workspaces.
+- Agency client overview shows client agent counts and a link to the client
+  Agents surface; client branding own nested settings remain separate.
+
+## Agents demo lab controls
+
+Only the Demo Lab Simulation sheet (`MarketingTools` + `AgentsLabControls`)
+exposes agent fixture controls:
+
+- disable agents for manual fallback, fail next agent action;
+- record 1 or 100 simulated qualified leads for the selected campaign and clear
+  campaign outcomes to exercise insufficient data → crossing → recovery;
+- confirmed reset of agents for the current scope only (other workspaces,
+  clients, marketing records and appearance stay intact).
+
 ## Where to work
 
+- `src/shared/agents` owns agent types, templates (19 + prototype), policy,
+  run engine, monitors, persistence, provider/controller, detail/hub/wizard
+  screens, approvals, campaign dialog, assistant, reconciler, Lab controls and
+  styles.
 - `src/shared/marketing` owns campaigns, content/editorial, delivery engine,
   audience eligibility, segments, rules/journeys, commerce, timeline, metrics,
   agency commitments and the marketing store.
@@ -126,8 +193,24 @@ Agency:
 Unit tests cover audience eligibility and reconciliation, time zones and DST
 inputs, multi-destination retries, unknown receipts, retainer commitments,
 tenant-scoped connections, segments, automation rules/journeys, commerce,
-summary reconciliation, identity/workspaces, billing lifecycle and persistence.
-Playwright covers marketing journeys, Content variant/calendar identity,
-publishing recovery, agency isolation and sign-off, reload/reset, responsive
-overflow, time zones, workspace switching and Demo Lab visibility. Browser specs
-assert that no request leaves localhost and that no `/api/` requests occur.
+summary reconciliation, identity/workspaces, billing lifecycle, persistence,
+agent templates/validation/permissions/transitions/idempotency/limits/DST,
+monitor evaluation and contextual assistant answers. Playwright covers
+marketing journeys, Content variant/calendar identity, publishing recovery,
+agency isolation and sign-off, reload/reset, responsive overflow, time zones,
+workspace switching, Demo Lab visibility and the Agents journeys (creation
+reload/activation, Content Studio review/publish, approvals, Inbox takeover,
+campaign monitor, delegated tasks, assistant, client isolation/reviewer and
+customer-facing prototype). Browser specs assert that no request leaves
+localhost and that no `/api/` requests occur.
+
+## Agents release impact
+
+Local browser simulation only. No production API, database migration, model
+call, credentials, payment or live channel is added. Production analytics,
+logging pipelines, metrics, deployment and rollback automation are not
+applicable; real product integration requires separate product-owned
+authorization, runtime bindings and rollout approval. The local fixture schema
+is versioned (`kasitek-lab:agents:v1`, schema 1) and can be reset per scope in
+Demo Lab or by clearing local fixture storage. Manual Growth/Agency workflows
+remain the fallback.
