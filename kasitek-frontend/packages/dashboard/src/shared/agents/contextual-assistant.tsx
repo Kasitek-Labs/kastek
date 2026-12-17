@@ -298,7 +298,7 @@ function AssistantPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" onClick={() => ask()}>
               <Sparkles className="size-3.5" />
-              Ask assistant
+              Ask AI
             </Button>
             {answer ? (
               <Button size="sm" variant="outline" onClick={() => createTaskFromProposal()}>
@@ -449,13 +449,12 @@ export function AssistantTopbarButton() {
   return (
     <button
       type="button"
-      className="lab-theme-button gap-1.5 px-2.5"
+      className="lab-icon-button"
       onClick={() => assistant.openAssistant()}
-      aria-label="Assistant"
-      title="Assistant"
+      aria-label="Ask AI"
+      title="Ask AI"
     >
       <Sparkles className="size-4 text-[var(--brand)]" />
-      <span className="hidden text-xs font-medium xl:inline">Assistant</span>
     </button>
   );
 }

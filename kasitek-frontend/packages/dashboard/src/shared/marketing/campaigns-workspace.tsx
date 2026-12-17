@@ -426,7 +426,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                   }
                 >
                   <Sparkles className="size-3.5" />
-                  Ask assistant
+                  Ask AI
                 </Button>
               </>
             )}

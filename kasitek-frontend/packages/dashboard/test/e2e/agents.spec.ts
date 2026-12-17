@@ -297,7 +297,10 @@ test("Contextual assistant explains campaign blockers, edits a draft and hands o
   await createFromDescription(page, "Maya");
 
   await page.goto(NORMAL_DEMO + "/growth/campaigns/camp_alwayson_leads");
-  await page.getByRole("button", { name: "Ask assistant" }).click();
+  await page
+    .locator(".lab-page-header")
+    .getByRole("button", { name: "Ask AI" })
+    .click();
   const panel = page.getByRole("dialog");
   await expect(panel.getByRole("heading", { name: "Assistant" })).toBeVisible();
   await expect(panel.getByText(/Campaign · Always-On Meta & Google Lead Gen/)).toBeVisible();
@@ -424,6 +427,43 @@ test("Client reviewer sees only shared client-safe agent review items and cannot
   await expect(page.locator(".lab-content h1")).toContainText("Overview");
   await page.goto(NORMAL_DEMO + "/agency/agents");
   await expect(page).not.toHaveURL(/\/agency\/agents$/);
+});
+
+test("Agents hub and template sheets fit mobile and tablet widths with keyboard close", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signInSeeded(page);
+  await clearAgentStorage(page, NORMAL_DEMO);
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 900 });
+    await page.goto(NORMAL_DEMO + "/growth/agents");
+    await expect(page.locator(".lab-content h1")).toHaveText("Agents");
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+    await page.goto(NORMAL_DEMO + "/growth/agents?tab=templates");
+    await expect(page.getByRole("heading", { name: "Customer-facing prototype" })).toBeVisible();
+    const overflowTemplates = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflowTemplates).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .locator("article", { hasText: "Content Creator" })
+    .first()
+    .getByRole("button", { name: "Details" })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(NORMAL_DEMO + "/growth/agents/new");
+  const overflowNew = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflowNew).toBeLessThanOrEqual(1);
 });
 
 test("Customer-facing prototype stays inactive until tested and explicitly activated", async ({
