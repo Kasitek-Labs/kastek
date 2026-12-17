@@ -10,6 +10,35 @@
   gap: 16px;
 }
 
+.cloud-settings-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+
+.cloud-settings-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 12px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  text-decoration: none;
+}
+
+.cloud-settings-tab:hover {
+  color: var(--ink);
+}
+
+.cloud-settings-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
 .cloud-actions-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

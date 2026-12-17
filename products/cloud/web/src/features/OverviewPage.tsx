@@ -103,7 +103,7 @@ export function OverviewPage() {
             <Rocket size={15} />
             New deployment
           </Link>
-          <Link to="/hosts/connect" className="btn btn-primary">
+          <Link to="/settings/connections/connect" className="btn btn-primary">
             <Plus size={15} />
             Connect Agent Server
           </Link>
@@ -112,7 +112,7 @@ export function OverviewPage() {
 
       <div className="stat-row-4">
         <div className="stat-card">
-          <div className="stat-label">Agent servers</div>
+          <div className="stat-label">Connections</div>
           <div className="stat-value">{data.hosts.length}</div>
           <div className="stat-sub">{connected} connected</div>
         </div>
@@ -135,7 +135,11 @@ export function OverviewPage() {
 
       {data.hosts.length === 0 && data.deployments.length === 0 ? (
         <div className="cloud-actions-grid">
-          <button type="button" className="cloud-action-card" onClick={() => navigate("/hosts/connect")}>
+          <button
+            type="button"
+            className="cloud-action-card"
+            onClick={() => navigate("/settings/connections/connect")}
+          >
             <Server size={20} />
             <h3>Connect your Agent Server</h3>
             <p>Point KasiTek Cloud at a self-hosted KasiTek Agent Server endpoint and manage it from one workspace.</p>
@@ -159,8 +163,8 @@ export function OverviewPage() {
       <div className="section-grid">
         <div className="list-panel">
           <div className="list-panel-head row-between">
-            <span>Agent servers</span>
-            <Link to="/hosts" className="btn btn-quiet btn-sm">
+            <span>Connections</span>
+            <Link to="/settings/connections" className="btn btn-quiet btn-sm">
               View all
               <ArrowRight size={13} />
             </Link>
@@ -168,17 +172,17 @@ export function OverviewPage() {
           {data.hosts.length === 0 ? (
             <EmptyState
               icon={<Server size={20} />}
-              title="No Agent servers yet"
-              description="Connect a self-hosted server or create a managed deployment."
+              title="No connections yet"
+              description="Connect a self-hosted server in Settings → Connections."
               action={
-                <Link to="/hosts/connect" className="btn btn-primary btn-sm">
+                <Link to="/settings/connections/connect" className="btn btn-primary btn-sm">
                   Connect Agent Server
                 </Link>
               }
             />
           ) : (
             data.hosts.slice(0, 5).map((host) => (
-              <Link key={host.id} to={`/hosts/${host.id}`} className="list-row cloud-list-link">
+              <Link key={host.id} to={`/settings/connections/${host.id}`} className="list-row cloud-list-link">
                 <div className="list-row-title">
                   <span>{host.name}</span>
                   <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>

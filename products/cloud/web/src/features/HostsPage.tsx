@@ -6,6 +6,7 @@ import { Badge, Button, EmptyState } from "@/components/ui";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { formatDate, hostStatusLabel, hostStatusTone } from "./common";
+import { SettingsTabs } from "./SettingsTabs";
 
 export function HostsPage() {
   const { activeWorkspace, refreshVersion } = useCloud();
@@ -41,30 +42,32 @@ export function HostsPage() {
     <div className="cloud-stack">
       <div className="page-head">
         <div className="page-title-block">
-          <h1 className="page-title">Agent servers</h1>
-          <p className="page-subtitle">Connect a self-hosted Agent Server or inspect managed deployments.</p>
+          <h1 className="page-title">Settings</h1>
+          <p className="page-subtitle">Agent Server connections for this workspace.</p>
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={load}>
             Refresh
           </Button>
-          <Link to="/hosts/connect" className="btn btn-primary">
+          <Link to="/settings/connections/connect" className="btn btn-primary">
             <Plus size={15} />
             Connect Agent Server
           </Link>
         </div>
       </div>
 
+      <SettingsTabs />
+
       {hosts === null ? (
-        <div className="cloud-empty-loading">Loading servers…</div>
+        <div className="cloud-empty-loading">Loading connections…</div>
       ) : hosts.length === 0 ? (
         <div className="card">
           <EmptyState
             icon={<Server size={22} />}
-            title="No Agent servers yet"
+            title="No connections yet"
             description="Connect a self-hosted KasiTek Agent Server endpoint to manage it from this workspace."
             action={
-              <Link to="/hosts/connect" className="btn btn-primary">
+              <Link to="/settings/connections/connect" className="btn btn-primary">
                 <Plus size={15} />
                 Connect Agent Server
               </Link>
@@ -73,13 +76,13 @@ export function HostsPage() {
         </div>
       ) : (
         <div className="list-panel">
-          <div className="list-panel-head">Servers</div>
+          <div className="list-panel-head">Connections</div>
           {hosts.map((host) => (
             <button
               key={host.id}
               type="button"
               className="list-row"
-              onClick={() => navigate(`/hosts/${host.id}`)}
+              onClick={() => navigate(`/settings/connections/${host.id}`)}
             >
               <div className="list-row-title">
                 <span>{host.name}</span>

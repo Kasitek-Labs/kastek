@@ -65,7 +65,7 @@ export function HostDetailPage() {
     setError(null);
     try {
       await cloudApi.deleteHost(activeWorkspace.id, host.id);
-      navigate("/hosts");
+      navigate("/settings/connections");
     } catch (cause) {
       setError(errorMessage(cause));
       setBusy(null);
@@ -89,7 +89,9 @@ export function HostDetailPage() {
       <div className="page-head">
         <div className="page-title-block">
           <div className="breadcrumbs">
-            <Link to="/hosts">Agent servers</Link>
+            <Link to="/settings">Settings</Link>
+            <span>/</span>
+            <Link to="/settings/connections">Connections</Link>
           </div>
           <h1 className="page-title">{host.name}</h1>
           <div className="cloud-inline-actions" style={{ marginTop: 8 }}>
@@ -98,7 +100,7 @@ export function HostDetailPage() {
           </div>
         </div>
         <div className="page-actions">
-          <Link to="/hosts" className="btn btn-ghost">
+          <Link to="/settings/connections" className="btn btn-ghost">
             <ArrowLeft size={15} />
             Back
           </Link>

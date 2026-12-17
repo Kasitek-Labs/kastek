@@ -10,7 +10,6 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Rocket,
-  Server,
   Settings,
   Sun,
 } from "lucide-react";
@@ -26,7 +25,6 @@ import { SettingsPage } from "../features/SettingsPage";
 
 const navItems = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/hosts", label: "Agent servers", icon: Server, end: false },
   { to: "/deployments", label: "Deployments", icon: Rocket, end: false },
   { to: "/usage", label: "Usage", icon: BarChart3, end: false },
 ];
@@ -55,13 +53,15 @@ export function CloudApp() {
   useEffect(() => {
     const titles: Record<string, string> = {
       "/": "Overview",
-      "/hosts": "Agent servers",
-      "/hosts/connect": "Connect Agent Server",
       "/deployments": "Deployments",
       "/usage": "Usage",
       "/settings": "Settings",
+      "/settings/connections": "Connections",
+      "/settings/connections/connect": "Connect Agent Server",
     };
-    const title = titles[location.pathname] ?? "KasiTek Cloud";
+    const title = location.pathname.startsWith("/settings/connections/")
+      ? "Connection"
+      : (titles[location.pathname] ?? "KasiTek Cloud");
     document.title = `${title} — KasiTek Cloud`;
   }, [location.pathname]);
 
@@ -230,12 +230,14 @@ export function CloudApp() {
         <main className="page">
           <Routes>
             <Route path="/" element={<OverviewPage />} />
-            <Route path="/hosts" element={<HostsPage />} />
-            <Route path="/hosts/connect" element={<ConnectHostPage />} />
-            <Route path="/hosts/:hostId" element={<HostDetailPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/connections" element={<HostsPage />} />
+            <Route path="/settings/connections/connect" element={<ConnectHostPage />} />
+            <Route path="/settings/connections/:hostId" element={<HostDetailPage />} />
             <Route path="/deployments" element={<DeploymentsPage />} />
             <Route path="/usage" element={<UsagePage />} />
-            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/hosts" element={<Navigate to="/settings/connections" replace />} />
+            <Route path="/hosts/connect" element={<Navigate to="/settings/connections/connect" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

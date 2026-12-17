@@ -29,7 +29,7 @@ export function ConnectHostPage() {
         endpointUrl: endpointUrl.trim(),
         ...(credential.trim() ? { credential: credential.trim() } : {}),
       });
-      navigate(`/hosts/${result.host.id}`);
+      navigate(`/settings/connections/${result.host.id}`);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -42,13 +42,15 @@ export function ConnectHostPage() {
       <div className="page-head">
         <div className="page-title-block">
           <div className="breadcrumbs">
-            <Link to="/hosts">Agent servers</Link>
+            <Link to="/settings">Settings</Link>
+            <span>/</span>
+            <Link to="/settings/connections">Connections</Link>
           </div>
           <h1 className="page-title">Connect Agent Server</h1>
           <p className="page-subtitle">KasiTek Cloud checks the server health endpoint and stores its credential encrypted.</p>
         </div>
         <div className="page-actions">
-          <Link to="/hosts" className="btn btn-ghost">
+          <Link to="/settings/connections" className="btn btn-ghost">
             <ArrowLeft size={15} />
             Back
           </Link>

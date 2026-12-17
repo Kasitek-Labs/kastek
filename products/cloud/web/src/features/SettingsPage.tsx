@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
 import { Button, Field } from "@/components/ui";
 import { errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
+import { SettingsTabs } from "./SettingsTabs";
 
 export function SettingsPage() {
   const { account, workspaces, activeWorkspace, createWorkspace, refresh, theme, setTheme } = useCloud();
@@ -40,6 +41,8 @@ export function SettingsPage() {
           <p className="page-subtitle">Account, workspace and appearance.</p>
         </div>
       </div>
+
+      <SettingsTabs />
 
       <div className="section-grid">
         <div className="card card-pad">
