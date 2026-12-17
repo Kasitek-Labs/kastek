@@ -53,9 +53,7 @@ async function createFromDescription(page: Page, name = "Maya") {
   await expect(page.getByRole("heading", { name: "Tools", exact: true })).toBeVisible();
   await expect(page.getByRole("switch", { name: "Content Studio" })).toBeChecked();
   await expect(page.getByRole("switch", { name: "Campaigns" })).not.toBeChecked();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Triggers" })).toBeVisible();
-  await expect(page.getByText(/Every Monday at 09:00/).first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Triggers/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Test & preview" })).toBeVisible();
   await page.getByRole("button", { name: "Run test" }).click();
@@ -73,7 +71,7 @@ async function createFromTemplate(page: Page, templateName: string, name: string
   await card.getByRole("button", { name: /Use template|Start prototype/ }).click();
   await expect(page).toHaveURL(/\/growth\/agents\/[^/]+\/edit\?step=identity/);
   await page.getByLabel("Agent name").fill(name);
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("button", { name: "Run test" }).click();
   await expect(page.getByText(/Test preview ready|Needs configuration/).first()).toBeVisible();
   await page.getByRole("button", { name: "Activate agent" }).click();
@@ -140,6 +138,7 @@ test("Wizard tools persist across navigation, reload, editing, activation and bl
 
   await page.getByRole("tab", { name: /3 · Tools/ }).click();
   await expect(page.getByRole("heading", { name: "Tools", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Triggers/ })).toHaveCount(0);
   for (const heading of ["Marketing", "Customers", "Workspace", "Sales"]) {
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   }
@@ -170,7 +169,7 @@ test("Wizard tools persist across navigation, reload, editing, activation and bl
   await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).not.toBeChecked();
   await page.getByRole("switch", { name: "Analytics", exact: true }).click();
   await expect(page.getByRole("switch", { name: "Analytics", exact: true })).toBeChecked();
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("tab", { name: /3 · Tools/ }).click();
   await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).not.toBeChecked();
   await expect(page.getByRole("switch", { name: "Analytics", exact: true })).toBeChecked();
@@ -180,7 +179,7 @@ test("Wizard tools persist across navigation, reload, editing, activation and bl
   await page.getByRole("tab", { name: /1 · Identity/ }).click();
   await expect(page.locator(".agent-autonomy")).toHaveCount(0);
 
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page).toHaveURL(/\/growth\/agents\/agent_/);
   await expect(page.locator(".lab-content h1")).toContainText("Maya Tools");
@@ -245,7 +244,7 @@ test("Wizard tools persist across navigation, reload, editing, activation and bl
   await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).toBeChecked();
   await page.getByRole("tab", { name: /1 · Identity/ }).click();
   await expect(page.locator(".agent-autonomy")).toHaveCount(0);
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("button", { name: /Save revision v2/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Save revision" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Maya Tools");
@@ -278,8 +277,7 @@ test("Shared Growth and Agency wizard is centered near 720px and fits 320/390/82
       /1 · Identity/,
       /2 · Knowledge/,
       /3 · Tools/,
-      /4 · Triggers/,
-      /5 · Test & activate/,
+      /4 · Test & activate/,
     ]) {
       await page.getByRole("tab", { name: tab }).click();
       await expect(page.locator(".agent-wizard")).toBeVisible();
@@ -528,7 +526,7 @@ test("Agency client agents stay isolated across clients and the portfolio view l
   const harborCard = page.locator("article", { hasText: "Content Creator" }).first();
   await harborCard.getByRole("button", { name: "Use template" }).click();
   await page.getByLabel("Agent name").fill("Harbor Maya");
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("button", { name: "Run test" }).click();
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Harbor Maya");
@@ -548,7 +546,7 @@ test("Agency client agents stay isolated across clients and the portfolio view l
   const northCard = page.locator("article", { hasText: "Content Creator" }).first();
   await northCard.getByRole("button", { name: "Use template" }).click();
   await page.getByLabel("Agent name").fill("Northwind Maya");
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("button", { name: "Run test" }).click();
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Northwind Maya");
@@ -601,7 +599,7 @@ test("Client reviewer sees only shared client-safe agent review items and cannot
     .getByRole("button", { name: "Use template" })
     .click();
   await page.getByLabel("Agent name").fill("Harbor Content");
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("button", { name: "Run test" }).click();
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Harbor Content");
@@ -690,7 +688,7 @@ test("Customer-facing prototype stays inactive until tested and explicitly activ
     .getByRole("button", { name: "Start prototype" })
     .click();
   await page.getByLabel("Agent name").fill("Support Bot");
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await expect(page.getByText("Inactive · not tested").first()).toBeVisible();
   const activateChannel = page.getByRole("button", { name: "Activate test channel" });
   await expect(activateChannel).toBeDisabled();
@@ -836,20 +834,16 @@ test("Content and Inbox comment mentions return agent replies and event triggers
   });
   await page.keyboard.press("Escape");
 
-  // Enable the Lead Qualifier's lead_created event trigger on Quest.
+  // Lead Qualifier reacts internally when a lead is recorded; no trigger setup is exposed.
   await page.goto(LAB_DEMO + "/growth/agents");
   await page
     .locator("article", { hasText: "Quest" })
     .first()
     .getByRole("button", { name: "Open", exact: true })
     .click();
-  await page.getByRole("link", { name: "Edit configuration" }).click();
-  await page.getByRole("tab", { name: /4 · Triggers/ }).click();
-  await page.getByLabel("Enable New lead arrives").check();
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
-  await page.getByRole("button", { name: /Save revision v2/ }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Save revision" }).click();
-  await expect(page.locator(".lab-content h1")).toContainText("Quest");
+  await page.getByRole("tab", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Triggers" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Edit triggers" })).toHaveCount(0);
 
   // Record a lead; the event trigger creates one qualification run and one task.
   await page.goto(LAB_DEMO + "/growth/campaigns/camp_alwayson_leads");
@@ -978,7 +972,7 @@ test("Mobile agency client request changes and scoped reset preserves other clie
     .getByRole("button", { name: "Use template" })
     .click();
   await page.getByLabel("Agent name").fill("Harbor Mobile");
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("button", { name: "Run test" }).click();
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Harbor Mobile");
@@ -1013,7 +1007,7 @@ test("Mobile agency client request changes and scoped reset preserves other clie
     .getByRole("button", { name: "Use template" })
     .click();
   await page.getByLabel("Agent name").fill("Northwind Keep");
-  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /4 · Test & activate/ }).click();
   await page.getByRole("button", { name: "Run test" }).click();
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Northwind Keep");

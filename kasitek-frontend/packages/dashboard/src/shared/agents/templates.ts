@@ -621,7 +621,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     },
     defaultTriggers: [
       ON_REQUEST,
-      { kind: "event", label: "New lead arrives", enabled: false, event: "lead_created" },
+      { kind: "event", label: "New lead arrives", enabled: true, event: "lead_created" },
     ],
     approvalDefaults: [
       "Contact updates require approval",

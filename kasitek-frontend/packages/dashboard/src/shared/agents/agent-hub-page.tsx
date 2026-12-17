@@ -54,7 +54,7 @@ import {
   defaultGrants,
   templatesForCategory,
 } from "./templates";
-import { describeTrigger, summarizeAccess as summarizePolicyAccess } from "./policy";
+import { summarizeAccess as summarizePolicyAccess } from "./policy";
 import { describeTriggerKind } from "./run-engine";
 import type { AgentCategory, AgentRecord, AgentRun, AgentTemplate } from "./types";
 
@@ -174,19 +174,6 @@ function TemplateDetails({
             ))}
             {access.suggestionOnly.map((item) => (
               <li key={item}>{item} · suggestion only</li>
-            ))}
-          </ul>
-        </section>
-        <section>
-          <h3 className="mb-1.5 text-sm font-semibold text-foreground">Triggers</h3>
-          <ul className="agent-mini-list">
-            {template.defaultTriggers.map((trigger, index) => (
-              <li key={`${trigger.kind}_${index}`}>
-                {describeTriggerKind(trigger.kind)} · {trigger.label}
-                {trigger.kind === "schedule" && trigger.schedule
-                  ? ` (${trigger.schedule.cadence} ${trigger.schedule.time})`
-                  : ""}
-              </li>
             ))}
           </ul>
         </section>
@@ -425,14 +412,10 @@ export function AgentsHubPage() {
         run.actions.filter((action) => action.status === "pending" && action.requiresApproval).length,
       0,
     );
-    const triggers = agent.triggers.filter((trigger) => trigger.enabled);
     const tasks = work.tasks.filter((task) => task.agentId === agent.id && !task.done).length;
     const lines = [
-      mode === "pause"
-        ? `${queued} queued run${queued === 1 ? "" : "s"} will be cancelled.`
-        : `${queued} queued run${queued === 1 ? "" : "s"} will be cancelled.`,
+      `${queued} queued run${queued === 1 ? "" : "s"} will be cancelled.`,
       `${approvals} pending approval${approvals === 1 ? "" : "s"} ${mode === "archive" ? "will expire" : "stay visible but cannot execute while paused"}.`,
-      `${triggers.length} active schedule/trigger${triggers.length === 1 ? "" : "s"} will stop firing.`,
       `${tasks} open task${tasks === 1 ? "" : "s"} remain and need manual completion.`,
       "Completed outputs and history are retained.",
     ];
@@ -457,13 +440,10 @@ export function AgentsHubPage() {
   }
 
   async function resume(agent: AgentRecord) {
-    const enabledSchedules = agent.triggers.filter(
-      (trigger) => trigger.enabled && trigger.kind === "schedule",
-    );
     const cancelled = agentRuns(store.runs, agent.id).filter((run) => run.status === "cancelled").length;
     const confirmed = await confirm({
       title: `Resume ${agent.name || "agent"}?`,
-      description: `${cancelled ? `${cancelled} stopped run${cancelled === 1 ? "" : "s"} will not be replayed automatically. ` : ""}${enabledSchedules.length ? `${enabledSchedules.length} schedule${enabledSchedules.length === 1 ? "" : "s"} restart from the next future slot: ${enabledSchedules.map((trigger) => describeTrigger(trigger, store.scope.timezone, store.now)).join(" · ")}.` : "No schedules are enabled. The agent will run on request only."}`,
+      description: `${cancelled ? `${cancelled} stopped run${cancelled === 1 ? "" : "s"} will not be replayed automatically. ` : ""}The agent resumes with its current configuration.`,
       confirmLabel: "Resume agent",
     });
     if (!confirmed) return;

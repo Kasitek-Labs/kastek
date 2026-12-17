@@ -177,12 +177,14 @@ Growth:
 - `/growth/agents` — My agents, Templates (19 workspace templates + Customer
   Support prototype), Activity and Approvals; `/growth/agents/new`,
   `/growth/agents/:agentId` (Overview, Chat, Tasks, Activity, Approvals,
-  Knowledge, Settings) and `/growth/agents/:agentId/edit?step=identity|knowledge|tools|triggers|test`
-  (legacy `step=access` resolves to Tools). The shared Growth/Agency wizard is
-  centered at 720px and fluid on mobile; Identity holds agent identity fields
-  and Tools holds grouped product switches backed by scoped grants and
-  knowledge. Consequential actions use the normal approval grants; external
-  and sensitive actions never run automatically.
+  Knowledge, Settings) and `/growth/agents/:agentId/edit?step=identity|knowledge|tools|test`
+  (legacy `step=access` and `step=triggers` resolve to Tools). The shared
+  Growth/Agency wizard is centered at 720px and fluid on mobile; Identity holds
+  agent identity fields and Tools holds grouped product switches backed by
+  scoped grants and knowledge. Consequential actions use the normal approval
+  grants; external and sensitive actions never run automatically. Request,
+  schedule, event and campaign monitor triggers run internally without user
+  trigger controls.
 - `/growth/tasks` and `/growth/work` — grouped People/AI assignee picker,
   delegated tasks with progress and live review status, reassignment that
   cancels future agent work and retains prior outputs.

@@ -22,7 +22,6 @@ import {
   CalendarDays,
   CampaignsIcon,
   Check,
-  Clock3,
   ContactsIcon,
   ContentIcon,
   CreditCard,
@@ -64,28 +63,19 @@ import {
   type AgentToolDefinition,
   type AgentToolId,
 } from "./tools";
-import {
-  AGENT_CONDITION_LABELS,
-  AGENT_EVENT_LABELS,
-  describeTriggerKind,
-  planPreviewActions,
-} from "./run-engine";
-import { describeTrigger, nextScheduleRun } from "./policy";
+import { planPreviewActions } from "./run-engine";
 import { availableTimeZones } from "../lib/timezone";
 import type {
   AgentKnowledgeKind,
   AgentRecord,
   AgentTestPreview,
-  AgentTrigger,
-  AgentTriggerKind,
 } from "./types";
 
 const STEPS = [
   { id: "identity", label: "1 · Identity" },
   { id: "knowledge", label: "2 · Knowledge" },
   { id: "tools", label: "3 · Tools" },
-  { id: "triggers", label: "4 · Triggers" },
-  { id: "test", label: "5 · Test & activate" },
+  { id: "test", label: "4 · Test & activate" },
 ] as const;
 
 type StepId = (typeof STEPS)[number]["id"];
@@ -261,7 +251,7 @@ export function AgentNewPage() {
                 Start blank
               </span>
               <span className="text-xs text-muted-foreground">
-                Configure identity, knowledge, access and triggers manually with least privilege.
+                Configure identity, knowledge and tools manually with least privilege.
               </span>
               <span className="text-xs font-medium text-primary">Start blank →</span>
             </button>
@@ -390,22 +380,17 @@ export function AgentNewPage() {
                         <li key={item}>{item}</li>
                       ))}
                     </ul>
-                    {inference.triggers
-                      .filter((trigger) => trigger.kind !== "on_request")
-                      .map((trigger, index) => (
-                        <p key={`${trigger.kind}_${index}`} className="text-xs text-muted-foreground">
-                          Proposed trigger: {trigger.label}
-                          {trigger.schedule
-                            ? ` · ${trigger.schedule.cadence} at ${trigger.schedule.time} (${trigger.schedule.timezone})`
-                            : ""}
-                        </p>
+                    <ul className="agent-mini-list">
+                      {inference.responsibilities.map((item) => (
+                        <li key={item}>{item}</li>
                       ))}
+                    </ul>
                   </>
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     Your description is kept as the agent brief. After creating the draft you can
-                    add responsibilities, knowledge, permissions and triggers manually. No inert
-                    template will be created.
+                    add responsibilities, knowledge and tools manually. No inert template will be
+                    created.
                   </p>
                 )}
                 {inference.notes.map((note) => (
@@ -476,7 +461,8 @@ export function AgentEditPage() {
     ? `kasitek:sim-draft:agent-config:${store.scope.key}:${agent.id}`
     : "";
   const stepParam = params.get("step");
-  const resolvedStepParam = stepParam === "access" ? "tools" : stepParam;
+  const resolvedStepParam =
+    stepParam === "access" || stepParam === "triggers" ? "tools" : stepParam;
   const step: StepId = STEPS.some((item) => item.id === resolvedStepParam)
     ? (resolvedStepParam as StepId)
     : "identity";
@@ -670,85 +656,6 @@ export function AgentEditPage() {
       patch.knowledge = nextKnowledge;
     }
     patchWorking(patch);
-  }
-
-  function updateTrigger(triggerId: string, patch: Partial<AgentTrigger>) {
-    if (!working) return;
-    patchWorking({
-      triggers: working.triggers.map((trigger) =>
-        trigger.id === triggerId
-          ? {
-              ...trigger,
-              ...patch,
-              schedule:
-                (patch.schedule ?? trigger.schedule) !== undefined
-                  ? {
-                      ...(patch.schedule ?? trigger.schedule)!,
-                      timezone: store.scope.timezone,
-                    }
-                  : undefined,
-            }
-          : trigger,
-      ),
-    });
-  }
-
-  function addTrigger(kind: AgentTriggerKind) {
-    if (!working) return;
-    if (kind === "on_request" && working.triggers.some((trigger) => trigger.kind === "on_request")) {
-      toast.info("On request is already enabled.");
-      return;
-    }
-    const trigger: AgentTrigger = {
-      id: `trigger_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      kind,
-      label:
-        kind === "schedule"
-          ? "Scheduled run"
-          : kind === "event"
-            ? "Event trigger"
-            : kind === "condition"
-              ? "Condition monitor"
-              : kind === "assignment"
-                ? "Assignment"
-                : kind === "mention"
-                  ? "Mention"
-                  : "On request",
-      enabled: true,
-      schedule:
-        kind === "schedule"
-          ? {
-              cadence: "weekly",
-              weekday: 1,
-              time: "09:00",
-              timezone: store.scope.timezone,
-              missedRunPolicy: "skip",
-            }
-          : undefined,
-      event: kind === "event" ? "lead_created" : undefined,
-      condition: kind === "condition" ? "campaign_cost_per_lead" : undefined,
-      conditionConfig:
-        kind === "condition"
-          ? {
-              metric: "cost_per_qualified_lead",
-              thresholdMinor: 5000,
-              period: "week",
-              frequency: "daily",
-              escalation: "Campaign owner",
-            }
-          : undefined,
-    };
-    patchWorking({ triggers: [...working.triggers, trigger] });
-  }
-
-  function removeTrigger(triggerId: string) {
-    if (!working) return;
-    const remaining = working.triggers.filter((trigger) => trigger.id !== triggerId);
-    if (!remaining.some((trigger) => trigger.enabled)) {
-      toast.error("Keep at least one trigger enabled.");
-      return;
-    }
-    patchWorking({ triggers: remaining });
   }
 
   function runTest() {
@@ -1237,304 +1144,6 @@ export function AgentEditPage() {
               ))}
             </div>
           </section>
-        ) : null}
-
-        {step === "triggers" ? (
-          <div className="lab-section-stack">
-            <div className="lab-glass-card space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">Triggers</h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Saved workspace timezone: {store.scope.timezone}. Schedule previews use this
-                    zone. Duplicate events match by stable event ID.
-                  </p>
-                </div>
-              </div>
-              <div className="space-y-3">
-                {working.triggers.map((trigger) => (
-                  <div key={trigger.id} className="agent-trigger-row">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <label className="flex items-center gap-2 text-xs font-medium text-foreground">
-                        <input
-                          type="checkbox"
-                          className="size-4"
-                          checked={trigger.enabled}
-                          onChange={(event) =>
-                            updateTrigger(trigger.id, { enabled: event.target.checked })
-                          }
-                          aria-label={`Enable ${trigger.label}`}
-                        />
-                        <span>{trigger.label}</span>
-                        <LabPill tone="neutral">{describeTriggerKind(trigger.kind)}</LabPill>
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] text-muted-foreground">
-                          {trigger.enabled
-                            ? describeTrigger(trigger, store.scope.timezone, store.now)
-                            : "Disabled"}
-                        </span>
-                        {trigger.kind !== "on_request" ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => removeTrigger(trigger.id)}
-                            aria-label={`Remove ${trigger.label}`}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                    <label className="agent-field">
-                      Label
-                      <Input
-                        value={trigger.label}
-                        onChange={(event) => updateTrigger(trigger.id, { label: event.target.value })}
-                      />
-                    </label>
-                    {trigger.kind === "schedule" && trigger.schedule ? (
-                      <div className="agent-form-grid">
-                        <label className="agent-field">
-                          Frequency
-                          <select
-                            className={fieldClass}
-                            value={trigger.schedule.cadence}
-                            onChange={(event) =>
-                              updateTrigger(trigger.id, {
-                                schedule: {
-                                  ...trigger.schedule!,
-                                  cadence: event.target.value as NonNullable<AgentTrigger["schedule"]>["cadence"],
-                                },
-                              })
-                            }
-                          >
-                            <option value="daily">Every day</option>
-                            <option value="weekdays">Weekdays</option>
-                            <option value="weekly">Weekly</option>
-                            <option value="monthly">Monthly</option>
-                          </select>
-                        </label>
-                        {trigger.schedule.cadence === "weekly" ? (
-                          <label className="agent-field">
-                            Day
-                            <select
-                              className={fieldClass}
-                              value={trigger.schedule.weekday ?? 1}
-                              onChange={(event) =>
-                                updateTrigger(trigger.id, {
-                                  schedule: { ...trigger.schedule!, weekday: Number(event.target.value) },
-                                })
-                              }
-                            >
-                              {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(
-                                (day, index) => (
-                                  <option key={day} value={index}>{day}</option>
-                                ),
-                              )}
-                            </select>
-                          </label>
-                        ) : null}
-                        {trigger.schedule.cadence === "monthly" ? (
-                          <label className="agent-field">
-                            Day of month
-                            <Input
-                              type="number"
-                              min={1}
-                              max={31}
-                              value={trigger.schedule.dayOfMonth ?? 1}
-                              onChange={(event) =>
-                                updateTrigger(trigger.id, {
-                                  schedule: {
-                                    ...trigger.schedule!,
-                                    dayOfMonth: Math.min(31, Math.max(1, Number(event.target.value) || 1)),
-                                  },
-                                })
-                              }
-                            />
-                          </label>
-                        ) : null}
-                        <label className="agent-field">
-                          Time ({store.scope.timezone})
-                          <Input
-                            type="time"
-                            value={trigger.schedule.time}
-                            onChange={(event) =>
-                              updateTrigger(trigger.id, {
-                                schedule: {
-                                  ...trigger.schedule!,
-                                  time: event.target.value,
-                                  timezone: store.scope.timezone,
-                                },
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="agent-field">
-                          End date (optional)
-                          <Input
-                            type="date"
-                            value={trigger.schedule.endDate ?? ""}
-                            onChange={(event) =>
-                              updateTrigger(trigger.id, {
-                                schedule: {
-                                  ...trigger.schedule!,
-                                  endDate: event.target.value || undefined,
-                                },
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="agent-field">
-                          Missed run policy
-                          <select
-                            className={fieldClass}
-                            value={trigger.schedule.missedRunPolicy}
-                            onChange={(event) =>
-                              updateTrigger(trigger.id, {
-                                schedule: {
-                                  ...trigger.schedule!,
-                                  missedRunPolicy: event.target.value as "skip" | "run_once",
-                                },
-                              })
-                            }
-                          >
-                            <option value="skip">Skip missed run</option>
-                            <option value="run_once">Run once on return</option>
-                          </select>
-                        </label>
-                        <div className="agent-field">
-                          Next run
-                          <div className="flex min-h-9 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs text-foreground">
-                            <Clock3 className="size-3.5 text-muted-foreground" />
-                            {(() => {
-                              const next = nextScheduleRun(
-                                trigger.schedule!,
-                                store.now,
-                                store.scope.timezone,
-                              );
-                              return next
-                                ? new Intl.DateTimeFormat("en-ZA", {
-                                    timeZone: store.scope.timezone,
-                                    dateStyle: "medium",
-                                    timeStyle: "short",
-                                  }).format(next)
-                                : "No future run";
-                            })()}
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-                    {trigger.kind === "event" ? (
-                      <label className="agent-field">
-                        Event
-                        <select
-                          className={fieldClass}
-                          value={trigger.event ?? "lead_created"}
-                          onChange={(event) =>
-                            updateTrigger(trigger.id, {
-                              event: event.target.value as AgentTrigger["event"],
-                            })
-                          }
-                        >
-                          {(Object.keys(AGENT_EVENT_LABELS) as Array<keyof typeof AGENT_EVENT_LABELS>).map(
-                            (key) => (
-                              <option key={key} value={key}>{AGENT_EVENT_LABELS[key]}</option>
-                            ),
-                          )}
-                        </select>
-                      </label>
-                    ) : null}
-                    {trigger.kind === "condition" ? (
-                      <div className="agent-form-grid">
-                        <label className="agent-field">
-                          Condition
-                          <select
-                            className={fieldClass}
-                            value={trigger.condition ?? "campaign_cost_per_lead"}
-                            onChange={(event) =>
-                              updateTrigger(trigger.id, {
-                                condition: event.target.value as AgentTrigger["condition"],
-                              })
-                            }
-                          >
-                            {(Object.keys(AGENT_CONDITION_LABELS) as Array<keyof typeof AGENT_CONDITION_LABELS>).map(
-                              (key) => (
-                                <option key={key} value={key}>{AGENT_CONDITION_LABELS[key]}</option>
-                              ),
-                            )}
-                          </select>
-                        </label>
-                        <label className="agent-field">
-                          Threshold (R)
-                          <Input
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            value={((trigger.conditionConfig?.thresholdMinor ?? 5000) / 100).toFixed(2)}
-                            onChange={(event) =>
-                              updateTrigger(trigger.id, {
-                                conditionConfig: {
-                                  ...trigger.conditionConfig,
-                                  thresholdMinor: Math.max(
-                                    0,
-                                    Math.round((Number(event.target.value) || 0) * 100),
-                                  ),
-                                },
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="agent-field">
-                          Check frequency
-                          <select
-                            className={fieldClass}
-                            value={trigger.conditionConfig?.frequency ?? "daily"}
-                            onChange={(event) =>
-                              updateTrigger(trigger.id, {
-                                conditionConfig: {
-                                  ...trigger.conditionConfig,
-                                  frequency: event.target.value as "hourly" | "daily" | "weekly",
-                                },
-                              })
-                            }
-                          >
-                            <option value="hourly">Hourly</option>
-                            <option value="daily">Daily</option>
-                            <option value="weekly">Weekly</option>
-                          </select>
-                        </label>
-                        <label className="agent-field">
-                          Escalate to
-                          <Input
-                            value={trigger.conditionConfig?.escalation ?? "Campaign owner"}
-                            onChange={(event) =>
-                              updateTrigger(trigger.id, {
-                                conditionConfig: {
-                                  ...trigger.conditionConfig,
-                                  escalation: event.target.value,
-                                },
-                              })
-                            }
-                          />
-                        </label>
-                      </div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-2 border-t pt-3">
-                {(["schedule", "event", "condition", "assignment", "mention"] as AgentTriggerKind[]).map(
-                  (kind) => (
-                    <Button key={kind} size="sm" variant="outline" onClick={() => addTrigger(kind)}>
-                      <Plus className="size-3.5" />
-                      Add {describeTriggerKind(kind).toLowerCase()}
-                    </Button>
-                  ),
-                )}
-              </div>
-            </div>
-          </div>
         ) : null}
 
         {step === "test" ? (

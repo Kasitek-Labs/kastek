@@ -71,7 +71,6 @@ import {
   templateById,
 } from "./templates";
 import {
-  describeTrigger,
   limitCheck,
   summarizeAccess,
   usageSummary,
@@ -79,7 +78,6 @@ import {
 } from "./policy";
 import {
   AGENT_CONDITION_LABELS,
-  AGENT_EVENT_LABELS,
   describeTriggerKind,
 } from "./run-engine";
 import {
@@ -442,7 +440,7 @@ export function AgentDetailPage() {
     const active = runs.filter((run) => ["queued", "running"].includes(run.status)).length;
     const confirmed = await confirm({
       title: `Pause ${current.name || "agent"}?`,
-      description: `Pausing stops new work. ${active} queued run${active === 1 ? "" : "s"} will be cancelled; ${pending.length} pending approval${pending.length === 1 ? "" : "s"} stay visible but cannot execute while paused; ${activeTriggers.length} enabled trigger${activeTriggers.length === 1 ? "" : "s"} stop firing. Completed outputs stay available.`,
+      description: `Pausing stops new work. ${active} queued run${active === 1 ? "" : "s"} will be cancelled; ${pending.length} pending approval${pending.length === 1 ? "" : "s"} stay visible but cannot execute while paused. Completed outputs stay available.`,
       confirmLabel: "Pause agent",
     });
     if (!confirmed) return;
@@ -455,12 +453,10 @@ export function AgentDetailPage() {
   }
 
   async function resumeAgent() {
-    const enabledSchedules = current.triggers.filter(
-      (trigger) => trigger.enabled && trigger.kind === "schedule",
-    );
     const confirmed = await confirm({
       title: `Resume ${current.name || "agent"}?`,
-      description: `Missed schedules are not replayed automatically. ${enabledSchedules.length ? `${enabledSchedules.length} schedule${enabledSchedules.length === 1 ? "" : "s"} resume at the next future slot: ${enabledSchedules.map((trigger) => describeTrigger(trigger, store.scope.timezone, store.now)).join(" · ")}.` : "No recurring schedule is enabled."}`,
+      description:
+        "Missed work is not replayed automatically. The agent resumes with its current configuration.",
       confirmLabel: "Resume agent",
     });
     if (!confirmed) return;
@@ -475,7 +471,8 @@ export function AgentDetailPage() {
   async function archiveAgent() {
     const confirmed = await confirm({
       title: `Archive ${current.name || "agent"}?`,
-      description: `${activeTriggers.length} enabled trigger${activeTriggers.length === 1 ? "" : "s"} stop firing. Queued runs are cancelled and pending approvals expire. Outputs and activity are retained. Active obligations should be reassigned before archiving an owner.`,
+      description:
+        "Queued runs are cancelled and pending approvals expire. Outputs and activity are retained. Active obligations should be reassigned before archiving an owner.",
       confirmLabel: "Archive agent",
       variant: "destructive",
     });
@@ -1127,16 +1124,6 @@ export function AgentDetailPage() {
                 ) : (
                   <p className="text-xs text-muted-foreground">No active jobs right now.</p>
                 )}
-                {activeTriggers.length ? (
-                  <div className="space-y-1.5 border-t pt-3">
-                    <strong className="text-xs text-foreground">Next scheduled or watched work</strong>
-                    <ul className="agent-mini-list">
-                      {activeTriggers.map((trigger) => (
-                        <li key={trigger.id}>{describeTrigger(trigger, store.scope.timezone, store.now)}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
               </section>
 
               <section className="lab-glass-card space-y-3">
@@ -1617,58 +1604,34 @@ export function AgentDetailPage() {
               )}
             </div>
 
-            <div className="agent-detail-grid">
-              <section className="lab-glass-card space-y-3">
-                <AgentSectionHeader title="Recurring triggers" detail="Schedules and event work" />
-                {activeTriggers.length ? (
-                  <ul className="space-y-2 text-xs">
-                    {activeTriggers.map((trigger) => (
-                      <li key={trigger.id} className="rounded-lg border border-[var(--lab-line)] p-2.5">
-                        <strong className="block text-foreground">{trigger.label}</strong>
-                        <span className="mt-0.5 block text-muted-foreground">
-                          {describeTrigger(trigger, store.scope.timezone, store.now)}
+            <section className="lab-glass-card space-y-3">
+              <AgentSectionHeader title="Completed work" detail={`${runs.filter((run) => run.status === "completed").length} completed runs`} />
+              {runs.filter((run) => run.status === "completed").length ? (
+                <div className="divide-y">
+                  {runs
+                    .filter((run) => run.status === "completed")
+                    .slice(0, 5)
+                    .map((run) => (
+                      <Link
+                        key={run.id}
+                        to={agentIdForRunLink(run.id)}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs hover:underline"
+                      >
+                        <span className="min-w-0">
+                          <strong className="block text-foreground">{run.title}</strong>
+                          <span className="text-muted-foreground">{run.outcome ?? run.summary}</span>
                         </span>
-                        {trigger.kind === "event" && trigger.event ? (
-                          <span className="mt-0.5 block text-muted-foreground">
-                            Event: {AGENT_EVENT_LABELS[trigger.event]}
-                          </span>
-                        ) : null}
-                      </li>
+                        <RunStatusPill status={run.status} />
+                      </Link>
                     ))}
-                  </ul>
-                ) : (
-                  <p className="text-xs text-muted-foreground">No triggers enabled.</p>
-                )}
-              </section>
-              <section className="lab-glass-card space-y-3">
-                <AgentSectionHeader title="Completed work" detail={`${runs.filter((run) => run.status === "completed").length} completed runs`} />
-                {runs.filter((run) => run.status === "completed").length ? (
-                  <div className="divide-y">
-                    {runs
-                      .filter((run) => run.status === "completed")
-                      .slice(0, 5)
-                      .map((run) => (
-                        <Link
-                          key={run.id}
-                          to={agentIdForRunLink(run.id)}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs hover:underline"
-                        >
-                          <span className="min-w-0">
-                            <strong className="block text-foreground">{run.title}</strong>
-                            <span className="text-muted-foreground">{run.outcome ?? run.summary}</span>
-                          </span>
-                          <RunStatusPill status={run.status} />
-                        </Link>
-                      ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">No completed runs yet.</p>
-                )}
-                <Link to={taskHref} className="inline-block text-xs font-medium text-primary hover:underline">
-                  Open task workspace →
-                </Link>
-              </section>
-            </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">No completed runs yet.</p>
+              )}
+              <Link to={taskHref} className="inline-block text-xs font-medium text-primary hover:underline">
+                Open task workspace →
+              </Link>
+            </section>
           </div>
         ) : null}
 
@@ -1989,11 +1952,6 @@ export function AgentDetailPage() {
                       Edit tools &amp; limits
                     </Link>
                   </Button>
-                  <Button size="sm" variant="outline" asChild>
-                    <Link to={`${agentEditPath(store.scope, agent.id)}?step=triggers`}>
-                      Edit triggers
-                    </Link>
-                  </Button>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
                   Changes to an active configuration create a revision and invalidate affected
@@ -2032,44 +1990,6 @@ export function AgentDetailPage() {
                 </div>
               </section>
             </div>
-
-            <section className="lab-glass-card space-y-3">
-              <AgentSectionHeader
-                title="Triggers"
-                detail="Enable or pause quick triggers; edit schedules in configuration."
-                action={
-                  <Button size="sm" variant="outline" asChild>
-                    <Link to={`${agentEditPath(store.scope, agent.id)}?step=triggers`}>
-                      Edit triggers
-                    </Link>
-                  </Button>
-                }
-              />
-              <div className="divide-y text-xs">
-                {agent.triggers.map((trigger) => (
-                  <div key={trigger.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                    <span className="min-w-0">
-                      <strong className="text-foreground">{trigger.label}</strong>
-                      <span className="mt-0.5 block text-muted-foreground">
-                        {describeTrigger(trigger, store.scope.timezone, store.now)}
-                      </span>
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-pressed={trigger.enabled}
-                      onClick={() => {
-                        const result = store.toggleTrigger(agent.id, trigger.id);
-                        if (!result.ok) toast.error(result.error ?? "Could not update the trigger.");
-                        else toast.success(`${trigger.label} ${trigger.enabled ? "paused" : "enabled"}.`);
-                      }}
-                    >
-                      {trigger.enabled ? "Pause" : "Enable"}
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </section>
 
             <section className="lab-glass-card space-y-3">
               <AgentSectionHeader title="Agent controls" detail="Pause, duplicate, save as template or archive." />
