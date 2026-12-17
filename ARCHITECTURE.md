@@ -14,8 +14,8 @@ membership, database access or permission to call internal operations.
 | `products/growth/web/` | Vite/React Router Growth UI, prerendered public landing, same-origin API proxy, and product-side Agents integrations |
 | `products/growth/database/` | Growth Prisma database package |
 | `products/growth/api/` | Growth API, provider callbacks and workers |
-| `products/agents/api/` | Agents API, fresh platform schema, Restate business worker and tests |
-| `products/agents/web/` | Agents customer-service client; current local management implementation |
+| `products/cloud/api/` | KasiTek Cloud control plane: accounts, workspaces, Agent Server hosts, deployments and entitlements |
+| `products/cloud/web/` | KasiTek Cloud commercial client for managed and self-hosted Agent Servers |
 | `products/agency/api/` | Tenant API, migrations and workers |
 | `products/agency/web/` | Partner and tenant portal |
 | `products/agency/api-client/` | Private React tenant API client |

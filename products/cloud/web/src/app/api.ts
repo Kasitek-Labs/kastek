@@ -1,0 +1,96 @@
+import type {
+  CloudDeployment,
+  CloudEntitlementSummary,
+  CloudHost,
+  CloudHostAgent,
+  CloudSessionResponse,
+  CloudUsageSummary,
+  CloudWorkspace,
+} from "@kasitek-labs/contracts";
+
+export class CloudApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CloudApiError";
+  }
+}
+
+const baseUrl = ((import.meta.env.VITE_CLOUD_API_BASE as string | undefined) ?? "").replace(/\/$/, "");
+const devAccountEmail = import.meta.env.VITE_CLOUD_ACCOUNT_EMAIL as string | undefined;
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && !headers.has("content-type")) headers.set("content-type", "application/json");
+  if (devAccountEmail && !headers.has("x-cloud-account-email")) headers.set("x-cloud-account-email", devAccountEmail);
+  const response = await fetch(`${baseUrl}${path}`, { ...init, headers, credentials: "include" });
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    // Non-JSON error bodies fall through to the HTTP status message.
+  }
+  if (!response.ok) {
+    const error = payload as { error?: { code?: string; message?: string } } | null;
+    throw new CloudApiError(
+      response.status,
+      error?.error?.code ?? "REQUEST_FAILED",
+      error?.error?.message ?? `Request failed (HTTP ${response.status})`,
+    );
+  }
+  return payload as T;
+}
+
+const workspacePath = (workspaceId: string) => `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`;
+
+export const cloudApi = {
+  session: () => request<CloudSessionResponse>("/api/v1/session"),
+  listWorkspaces: () => request<{ workspaces: CloudWorkspace[] }>("/api/v1/workspaces"),
+  createWorkspace: (name: string) =>
+    request<{ workspace: CloudWorkspace }>("/api/v1/workspaces", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  listHosts: (workspaceId: string) => request<{ hosts: CloudHost[] }>(`${workspacePath(workspaceId)}/hosts`),
+  getHost: (workspaceId: string, hostId: string) =>
+    request<{ host: CloudHost }>(`${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}`),
+  connectExternalHost: (
+    workspaceId: string,
+    input: { name: string; endpointUrl: string; credential?: string },
+  ) =>
+    request<{ host: CloudHost; verification: { ok: boolean; error?: string } }>(
+      `${workspacePath(workspaceId)}/hosts/external`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  checkHost: (workspaceId: string, hostId: string) =>
+    request<{ host: CloudHost; verification: { ok: boolean; error?: string } }>(
+      `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}/check`,
+      { method: "POST", body: "{}" },
+    ),
+  hostAgents: (workspaceId: string, hostId: string) =>
+    request<{ agents: CloudHostAgent[] }>(
+      `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}/agents`,
+    ),
+  deleteHost: (workspaceId: string, hostId: string) =>
+    request<{ ok: true }>(`${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}`, {
+      method: "DELETE",
+    }),
+  listDeployments: (workspaceId: string) =>
+    request<{ deployments: CloudDeployment[] }>(`${workspacePath(workspaceId)}/deployments`),
+  createDeployment: (workspaceId: string, input: { name: string; region?: string }) =>
+    request<{ deployment: CloudDeployment }>(`${workspacePath(workspaceId)}/deployments`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  usage: (workspaceId: string) => request<{ usage: CloudUsageSummary }>(`${workspacePath(workspaceId)}/usage`),
+  entitlements: (workspaceId: string) =>
+    request<{ entitlements: CloudEntitlementSummary }>(`${workspacePath(workspaceId)}/entitlements`),
+};
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return "Something went wrong";
+}

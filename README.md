@@ -10,7 +10,7 @@ The unified development branch remains `rewrite`.
 | Location | Owns |
 | --- | --- |
 | `products/growth/web/`, `api/`, `database/` | Growth UI, API and workers, and database package |
-| `products/agents/web/`, `api/` | Agents management UI and runtime services |
+| `products/cloud/web/`, `api/` | KasiTek Cloud commercial client and control-plane backend |
 | `products/agency/web/`, `api/`, `api-client/` | Agency portal, tenant API, and private React API client |
 | `apps/labs-site/`, `apps/admin-site/` | Public website and central administration |
 | `packages/contracts/`, `packages/server-support/` | Explicit shared TypeScript interfaces and implementation |
@@ -37,15 +37,16 @@ pnpm build:shared
 pnpm verify:boundaries
 ```
 
-Start one product with `pnpm dev:growth`, `pnpm dev:agents`, or `pnpm dev:agency`.
-Their APIs use `pnpm dev:growth-api`, `pnpm dev:agents-api`, or `pnpm dev:agency-api`.
-The Agents API development command runs its existing migration step, so configure an isolated
-local database first. `pnpm dev:labs` and `pnpm dev:admin` start the standalone sites.
+Start one product with `pnpm dev:growth`, `pnpm dev:cloud`, or `pnpm dev:agency`.
+Their APIs use `pnpm dev:growth-api`, `pnpm dev:cloud-api`, or `pnpm dev:agency-api`.
+The Cloud API development command defaults to an in-memory store for the scaffold; set
+`CLOUD_STORE=postgres` and an isolated `CLOUD_DATABASE_URL` for persistence. `pnpm dev:labs`
+and `pnpm dev:admin` start the standalone sites.
 Each package retains its product-specific commands and environment template. Never copy a
 production environment into a test run. Backend migrations and external dependencies remain
 product-specific; a root install does not start databases, Temporal or Ory.
 
-Build a product with `pnpm build:growth`, `pnpm build:agents`, or `pnpm build:agency`.
+Build a product with `pnpm build:growth`, `pnpm build:cloud`, or `pnpm build:agency`.
 `pnpm build:analytics` and `pnpm build:sites` cover platform applications. Shared packages build
 before consumers; internal dependencies use `workspace:*` rather than archived tarballs.
 
@@ -58,7 +59,7 @@ install. These are deliberate exceptions to the application workspace.
 
 Read [the current architecture](ARCHITECTURE.md),
 [Growth setup](products/growth/docs/internal/development/local-development.md),
-[Agents setup](products/agents/README.md), [Agency setup](products/agency/README.md), and
+[Cloud setup](products/cloud/README.md), [Agency setup](products/agency/README.md), and
 [the hosting cutover record](docs/operations/hosting-cutover.md).
 
 ## Migration and source recovery
