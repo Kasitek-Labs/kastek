@@ -43,6 +43,7 @@ import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-v
 import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
+import { MarketingOverview } from "@/shared/marketing/marketing-overview";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
 import { DemoChooserPage } from "@/shared/public/demo-chooser-page";
 import {
@@ -235,6 +236,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
             <Route element={<GrowthShell />}>
               <Route path="workspace" element={<OverviewPage />} />
               <Route path="overview" element={<Navigate to="/growth/workspace" replace />} />
+              <Route path="marketing-overview" element={<MarketingOverview />} />
               <Route path="work" element={<MyWorkPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="workspace/settings" element={<SettingsPage />} />

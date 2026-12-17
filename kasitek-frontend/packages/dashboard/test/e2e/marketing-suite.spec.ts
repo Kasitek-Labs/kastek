@@ -99,7 +99,7 @@ test("Marketing Overview drills into reconciled Results and exports the same per
   page,
 }) => {
   await signInSeeded(page);
-  await page.goto(NORMAL_DEMO + "/growth/workspace");
+  await page.goto(NORMAL_DEMO + "/growth/marketing-overview");
   await expect(page.locator(".lab-content h1")).toHaveText("Marketing overview");
   for (const heading of [
     "Active campaigns",
@@ -196,7 +196,8 @@ test("Marketing screens fit phone, tablet and desktop and keyboard dialogs retur
 }) => {
   await signInSeeded(page);
   const routes: Array<[string, string]> = [
-    [NORMAL_DEMO + "/growth/workspace", "Marketing overview"],
+    [NORMAL_DEMO + "/growth/workspace", "Overview"],
+    [NORMAL_DEMO + "/growth/marketing-overview", "Marketing overview"],
     [NORMAL_DEMO + "/growth/contacts", "Contacts"],
     [NORMAL_DEMO + "/growth/sales", "Sales"],
     [NORMAL_DEMO + "/growth/bookings", "Bookings"],
