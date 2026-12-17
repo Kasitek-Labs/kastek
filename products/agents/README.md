@@ -260,8 +260,9 @@ This section describes the current management interface. Shared Inbox and guided
 creation are implemented. Runtime research/report fixtures do not define the Agents
 client catalogue.
 
-The public root restores the landing page. Sign in and Get started use the configured
-identity provider; registration requires email verification. A signed, transaction-bound
+The public root redirects to sign-in. The public Agents landing page is owned by the
+standalone Agents repository. Sign in and Get started use the configured identity
+provider; registration requires email verification. A signed, transaction-bound
 return destination preserves internal application links through login.
 
 The workspace sidebar contains Agents, Inbox, Customers, Tasks, Knowledge, Connections,

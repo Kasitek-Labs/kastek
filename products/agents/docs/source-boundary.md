@@ -1534,7 +1534,7 @@ membership, permissions, and domain records. Embedded execution remains unavaila
 
 | User entry point | Current behavior | Verification |
 | --- | --- | --- |
-| `/` | Restored public landing with provider-backed signup and sign-in. | Public-entry browser tests and isolated actual identity signup/verification. |
+| `/` | Redirects to `/login`. The public landing page is owned by the standalone Agents repository. | Public-entry browser tests for identity entry pages. |
 | `/pricing` | Public plan cards and comparison from `GET /api/public/plans`, which returns only active customer-visible plans; paid plan calls to action route through signup to `/app/upgrade`. Canonical host is `https://agents.kasitek.co.za/pricing` and card selection supports mouse and keyboard. | Public pricing route plus plan-catalog response and browser checks. |
 | `/app/inbox` | Compatibility destination for the workspace-wide conversation queue. The primary Agents navigation now opens conversations under their agent. Searchable queue, safe previews, collapsed filters and the message workspace remain available. Authorized staff can assign, take over, reply, resolve and return conversations to automation. | `customer-inbox.test.ts`, `inbox-queue.spec.ts`, `inbox-layout.spec.ts`, `inbox-handoff-states.spec.ts`, `inbox-bookings.spec.ts`, and durable takeover/status acceptance. |
 | `/app/analytics` | Inbox handoff and response performance for the current plan period: handoffs requested, median first human response, resolved conversations, unassigned conversations, handoff trend and channel breakdown. Requires `agents.feature.analytics`; the basic overview remains free. | Analytics route checks, Free/Starter denial and Growth+ browser acceptance. |

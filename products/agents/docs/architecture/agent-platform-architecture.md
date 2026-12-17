@@ -100,7 +100,7 @@ are excluded from this block.
 
 ### Workspace and agent chat
 
-The public landing and `/pricing` page lead to registration and sign-in. The target workspace includes
+The `/pricing` page leads to registration and sign-in. The target workspace includes
 Agents, Customers, Knowledge, Connections, Tasks, Automations, and Settings. Customer conversations
 open under the agent that owns them. Every agent also opens a job-based workspace with Overview,
 Inbox, Chats, Capabilities, Knowledge, Behaviour, Chat widget, Deploy and Settings. Direct operator
