@@ -17,14 +17,9 @@ import {
   templateById,
   templatesForCategory,
 } from "./templates";
-import {
-  capGrantForAutonomy,
-  effectiveGrantLevelForAgent,
-} from "./tools";
 import type {
   AgentActionKey,
   AgentActorRole,
-  AgentAutonomy,
   AgentGrant,
   AgentKnowledgeKind,
   AgentKnowledgeSource,
@@ -586,19 +581,13 @@ export function ownerChangeError(
   return undefined;
 }
 
-export function summarizeAccess(grants: AgentGrant[], autonomy?: AgentAutonomy) {
+export function summarizeAccess(grants: AgentGrant[]) {
   const allowed: string[] = [];
   const suggestionOnly: string[] = [];
   const approvalRequired: string[] = [];
   const denied: string[] = [];
-  const levels = AGENT_ACTION_KEYS.map((action) => {
-    const stored = grantLevel(grants, action);
-    return {
-      action,
-      level: autonomy ? capGrantForAutonomy(action, stored, autonomy) : stored,
-    };
-  });
-  for (const { action, level } of levels) {
+  for (const action of AGENT_ACTION_KEYS) {
+    const level = grantLevel(grants, action);
     const meta = AGENT_ACTION_META[action];
     if (level === "denied") denied.push(meta.label);
     else if (level === "suggest") suggestionOnly.push(meta.label);
@@ -606,9 +595,9 @@ export function summarizeAccess(grants: AgentGrant[], autonomy?: AgentAutonomy) 
     else if (level === "approval") approvalRequired.push(meta.label);
     else allowed.push(`${meta.label} (automatic)`);
   }
-  const requiresApproval = levels
-    .filter((entry) => entry.level === "approval")
-    .map((entry) => AGENT_ACTION_META[entry.action].label);
+  const requiresApproval = grants
+    .filter((grant) => grant.level === "approval")
+    .map((grant) => AGENT_ACTION_META[grant.action].label);
   return {
     allowed,
     suggestionOnly,
@@ -935,8 +924,9 @@ export function buildTestPreview(
     customTemplates: options?.customTemplates,
     scopeTimezone: options?.timezone,
   });
+  const grantRecord = grantsToRecord(agent.grants);
   const actions = planned.map((item) => {
-    const permission = effectiveGrantLevelForAgent(agent, item.kind);
+    const permission = normalizeGrantLevel(item.kind, grantRecord[item.kind]);
     const meta = AGENT_ACTION_META[item.kind];
     let effect = meta.effect;
     if (permission === "denied") effect = "Blocked by access settings";

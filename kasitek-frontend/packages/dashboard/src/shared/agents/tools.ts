@@ -1,7 +1,6 @@
-import { AGENT_ACTION_KEYS, AGENT_ACTION_META, grantLevel, normalizeGrantLevel } from "./templates";
+import { AGENT_ACTION_KEYS, grantLevel } from "./templates";
 import type {
   AgentActionKey,
-  AgentAutonomy,
   AgentGrant,
   AgentKnowledgeKind,
   AgentKnowledgeSource,
@@ -39,26 +38,6 @@ export type AgentToolGroup = {
   label: string;
   tools: AgentToolDefinition[];
 };
-
-export const AGENT_AUTONOMY_OPTIONS: ReadonlyArray<{
-  id: AgentAutonomy;
-  label: string;
-  description: string;
-}> = [
-  { id: "assistant", label: "Assistant", description: "Advises and drafts only." },
-  { id: "supervised", label: "Supervised", description: "Routine internal work with approvals." },
-  { id: "autonomous", label: "Autonomous", description: "Permitted safe work only." },
-];
-
-export const DEFAULT_AGENT_AUTONOMY: AgentAutonomy = "supervised";
-
-export function isAgentAutonomy(value: unknown): value is AgentAutonomy {
-  return value === "assistant" || value === "supervised" || value === "autonomous";
-}
-
-export function autonomyFor(agent: Pick<AgentRecord, "autonomy"> | undefined): AgentAutonomy {
-  return isAgentAutonomy(agent?.autonomy) ? agent.autonomy : DEFAULT_AGENT_AUTONOMY;
-}
 
 export const AGENT_TOOL_GROUPS: readonly AgentToolGroup[] = [
   {
@@ -207,75 +186,14 @@ const SAFE_TOOL_ACTION_LEVELS: Record<AgentActionKey, AgentPermissionLevel> = {
   manage_permissions: "denied",
 };
 
-export function capGrantForAutonomy(
-  action: AgentActionKey,
-  level: AgentPermissionLevel,
-  autonomy: AgentAutonomy,
-): AgentPermissionLevel {
-  const meta = AGENT_ACTION_META[action];
-  if (level === "denied" || meta.allowedLevels.length === 1) return "denied";
-  const normalized = normalizeGrantLevel(action, level);
-  if (normalized === "denied") return "denied";
-
-  if (autonomy === "assistant") {
-    if (meta.group === "Read") return "auto";
-    if (action === "create_task" || action === "monitor_campaign") {
-      return meta.allowedLevels.includes("suggest") ? "suggest" : "denied";
-    }
-    if (
-      meta.group === "Create" ||
-      action === "qualify_lead"
-    ) {
-      if (normalized === "suggest") return "suggest";
-      return meta.allowedLevels.includes("draft") ? "draft" : "suggest";
-    }
-    return meta.allowedLevels.includes("suggest") ? "suggest" : "denied";
-  }
-
-  if (meta.group === "Sensitive") return "denied";
-  if (meta.group === "Update" || meta.group === "External") {
-    if (normalized === "auto") {
-      if (meta.allowedLevels.includes("approval")) return "approval";
-      if (meta.allowedLevels.includes("suggest")) return "suggest";
-      return "denied";
-    }
-    return normalized;
-  }
-  if (normalized === "auto" && !meta.allowedLevels.includes("auto")) {
-    if (meta.allowedLevels.includes("draft")) return "draft";
-    if (meta.allowedLevels.includes("suggest")) return "suggest";
-    return "denied";
-  }
-  return normalized;
-}
-
-export function effectiveGrantLevelForAgent(
-  agent: Pick<AgentRecord, "grants" | "autonomy">,
-  action: AgentActionKey,
-): AgentPermissionLevel {
-  return capGrantForAutonomy(action, grantLevel(agent.grants, action), autonomyFor(agent));
-}
-
-export function effectiveGrantsForAgent(
-  agent: Pick<AgentRecord, "grants" | "autonomy">,
-): AgentGrant[] {
-  return AGENT_ACTION_KEYS.map((action) => ({
-    action,
-    level: effectiveGrantLevelForAgent(agent, action),
-  }));
-}
-
 export function defaultToolActionLevel(
   action: AgentActionKey,
   template: AgentTemplate | undefined,
-  autonomy: AgentAutonomy,
 ): AgentPermissionLevel {
   const templateLevel = template?.defaultGrants[action];
-  const base =
-    templateLevel && templateLevel !== "denied"
-      ? templateLevel
-      : SAFE_TOOL_ACTION_LEVELS[action];
-  return capGrantForAutonomy(action, base, autonomy);
+  return templateLevel && templateLevel !== "denied"
+    ? templateLevel
+    : SAFE_TOOL_ACTION_LEVELS[action];
 }
 
 export function isToolEnabled(
@@ -307,7 +225,7 @@ export function grantsWithToolToggled(
   grants: AgentGrant[],
   tool: AgentToolDefinition,
   enabled: boolean,
-  options: { template?: AgentTemplate; autonomy: AgentAutonomy },
+  options: { template?: AgentTemplate },
 ): AgentGrant[] {
   if (!tool.actions.length) return grants;
   const byAction = new Map<AgentActionKey, AgentGrant>(
@@ -325,9 +243,7 @@ export function grantsWithToolToggled(
     }
     if (existing && existing.level !== "denied") continue;
     const remembered = previousToolLevel(existing?.note);
-    const level = remembered
-      ? capGrantForAutonomy(action, remembered, options.autonomy)
-      : defaultToolActionLevel(action, options.template, options.autonomy);
+    const level = remembered ?? defaultToolActionLevel(action, options.template);
     byAction.set(action, { action, level });
   }
   return AGENT_ACTION_KEYS.map((action) => byAction.get(action) ?? { action, level: "denied" });

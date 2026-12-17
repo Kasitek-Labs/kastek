@@ -122,7 +122,7 @@ test("Create Maya from plain language, reload midway, test, activate, draft capt
   await expect(page.getByText("Awaiting review")).toHaveCount(2);
 });
 
-test("Wizard tools and autonomy persist across navigation, reload, editing, activation and block disabled access", async ({
+test("Wizard tools persist across navigation, reload, editing, activation and block disabled access", async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -134,9 +134,8 @@ test("Wizard tools and autonomy persist across navigation, reload, editing, acti
     .first()
     .getByRole("button", { name: "Use template" })
     .click();
-  await expect(page.getByRole("radio", { name: "Supervised" })).toBeChecked();
-  await page.getByRole("radio", { name: "Assistant" }).check();
-  await expect(page.getByRole("radio", { name: "Assistant" })).toBeChecked();
+  await expect(page.locator(".agent-autonomy")).toHaveCount(0);
+  await expect(page.getByText("Autonomy")).toHaveCount(0);
   await page.getByLabel("Agent name").fill("Maya Tools");
 
   await page.getByRole("tab", { name: /3 · Tools/ }).click();
@@ -179,7 +178,7 @@ test("Wizard tools and autonomy persist across navigation, reload, editing, acti
   await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).not.toBeChecked();
   await expect(page.getByRole("switch", { name: "Analytics", exact: true })).toBeChecked();
   await page.getByRole("tab", { name: /1 · Identity/ }).click();
-  await expect(page.getByRole("radio", { name: "Assistant" })).toBeChecked();
+  await expect(page.locator(".agent-autonomy")).toHaveCount(0);
 
   await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
   await page.getByRole("button", { name: "Activate agent" }).click();
@@ -208,7 +207,7 @@ test("Wizard tools and autonomy persist across navigation, reload, editing, acti
       return null;
     });
   const activated = await readStoredAgent();
-  expect(activated?.autonomy).toBe("assistant");
+  expect(activated?.autonomy).toBeUndefined();
   expect(activated?.grants.draft_content).toBe("denied");
   expect(activated?.grants.publish_content).toBe("denied");
   expect(activated?.grants.prepare_report).toBe("draft");
@@ -245,16 +244,16 @@ test("Wizard tools and autonomy persist across navigation, reload, editing, acti
   await page.reload();
   await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).toBeChecked();
   await page.getByRole("tab", { name: /1 · Identity/ }).click();
-  await expect(page.getByRole("radio", { name: "Assistant" })).toBeChecked();
+  await expect(page.locator(".agent-autonomy")).toHaveCount(0);
   await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
   await page.getByRole("button", { name: /Save revision v2/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Save revision" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Maya Tools");
   const revised = await readStoredAgent();
-  expect(revised?.autonomy).toBe("assistant");
+  expect(revised?.autonomy).toBeUndefined();
   expect(revised?.grants.draft_content).toBe("draft");
-  expect(revised?.grants.publish_content).toBe("suggest");
-  expect(revised?.grants.schedule_content).toBe("suggest");
+  expect(revised?.grants.publish_content).toBe("approval");
+  expect(revised?.grants.schedule_content).toBe("approval");
   expect(revised?.grants.prepare_report).toBe("draft");
 });
 

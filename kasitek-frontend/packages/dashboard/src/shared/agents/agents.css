@@ -325,68 +325,6 @@
   padding: 0.7rem;
 }
 
-.agent-autonomy {
-  display: grid;
-  gap: 0.35rem;
-  min-width: 0;
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-
-.agent-autonomy legend {
-  margin-bottom: 0.35rem;
-  padding: 0;
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-}
-
-.agent-autonomy-options {
-  display: grid;
-  gap: 0.5rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
-}
-
-.agent-autonomy-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  min-width: 0;
-  border: 1px solid var(--lab-line);
-  border-radius: 0.6rem;
-  padding: 0.55rem 0.65rem;
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.agent-autonomy-option input {
-  flex: 0 0 auto;
-  margin-top: 0.15rem;
-  accent-color: var(--brand);
-}
-
-.agent-autonomy-option strong {
-  display: block;
-  color: var(--foreground);
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.agent-autonomy-option.is-selected {
-  border-color: color-mix(in srgb, var(--brand) 45%, var(--lab-line));
-  background: color-mix(in srgb, var(--brand) 8%, transparent);
-}
-
-.agent-autonomy-description {
-  display: block;
-  margin-top: 0.15rem;
-  color: var(--muted-foreground);
-  font-size: 0.68rem;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
 .agent-tools-card {
   display: grid;
   gap: 0.75rem;

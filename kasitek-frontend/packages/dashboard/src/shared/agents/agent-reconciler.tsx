@@ -8,7 +8,7 @@ import { collectAgentEvents } from "./events";
 import { eventTriggersFor } from "./mentions";
 import { evaluateCampaignMonitor } from "./monitors";
 import { nextScheduleRun } from "./policy";
-import { effectiveGrantLevelForAgent } from "./tools";
+import { grantLevel } from "./templates";
 
 /**
  * Reconciles recurring schedules and campaign monitor conditions on clock ticks.
@@ -50,8 +50,8 @@ export function AgentsReconciler() {
           trigger.condition === "campaign_cost_per_lead" &&
           trigger.conditionConfig?.campaignId
         ) {
-          const monitorLevel = effectiveGrantLevelForAgent(agent, "monitor_campaign");
-          if (monitorLevel === "denied" || monitorLevel === "suggest") continue;
+          const grant = grantLevel(agent.grants, "monitor_campaign");
+          if (grant === "denied") continue;
           const campaignSource = agent.knowledge.find((source) => source.kind === "campaigns");
           if (
             !campaignSource ||

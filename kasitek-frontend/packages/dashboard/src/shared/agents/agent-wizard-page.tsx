@@ -57,9 +57,7 @@ import {
   templatesForCategory,
 } from "./templates";
 import {
-  AGENT_AUTONOMY_OPTIONS,
   AGENT_TOOL_GROUPS,
-  autonomyFor,
   grantsWithToolToggled,
   isToolEnabled,
   knowledgeWithToolToggled,
@@ -75,7 +73,6 @@ import {
 import { describeTrigger, nextScheduleRun } from "./policy";
 import { availableTimeZones } from "../lib/timezone";
 import type {
-  AgentAutonomy,
   AgentKnowledgeKind,
   AgentRecord,
   AgentTestPreview,
@@ -603,7 +600,6 @@ export function AgentEditPage() {
     currentStatus: agent.status,
   });
   const ownerError = ownerChangeError(agent, working.ownerName, store.runs);
-  const autonomy = autonomyFor(working);
   const ownerOptions = Array.from(
     new Set([
       store.scope.accountName,
@@ -641,17 +637,12 @@ export function AgentEditPage() {
     patchWorking({ responsibilities: next });
   }
 
-  function updateAutonomy(next: AgentAutonomy) {
-    patchWorking({ autonomy: next });
-  }
-
   function toggleTool(tool: AgentToolDefinition, enabled: boolean) {
     if (!working) return;
     const patch: Partial<AgentRecord> = {};
     if (tool.actions.length) {
       patch.grants = grantsWithToolToggled(working.grants, tool, enabled, {
         template,
-        autonomy,
       });
     }
     if (tool.knowledgeKinds.length) {
@@ -1049,33 +1040,6 @@ export function AgentEditPage() {
                   </div>
                 </div>
               </div>
-              <fieldset className="agent-autonomy">
-                <legend>Autonomy</legend>
-                <div className="agent-autonomy-options">
-                  {AGENT_AUTONOMY_OPTIONS.map((option) => {
-                    const checked = autonomy === option.id;
-                    return (
-                      <label
-                        key={option.id}
-                        className={`agent-autonomy-option${checked ? " is-selected" : ""}`}
-                      >
-                        <input
-                          type="radio"
-                          name="agent-autonomy"
-                          value={option.id}
-                          checked={checked}
-                          onChange={() => updateAutonomy(option.id)}
-                          aria-label={option.label}
-                        />
-                        <span className="min-w-0">
-                          <strong>{option.label}</strong>
-                          <span className="agent-autonomy-description">{option.description}</span>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
               <div className="space-y-2">
                 <span className="text-xs font-medium text-foreground">Responsibilities</span>
                 <div className="space-y-2">

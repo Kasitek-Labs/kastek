@@ -14,9 +14,6 @@ import {
   AGENT_TOOL_GROUPS,
   AGENT_TOOLS,
   agentToolById,
-  autonomyFor,
-  capGrantForAutonomy,
-  effectiveGrantLevelForAgent,
   enabledToolLabels,
   grantsWithToolToggled,
   isToolEnabled,
@@ -108,7 +105,6 @@ test("role and template defaults turn on sensible tools without granting sensiti
     id: "agent_content",
     now: NOW,
   });
-  assert.equal(autonomyFor(contentCreator), "supervised");
   const contentTools = enabledToolLabels(contentCreator);
   for (const label of ["Content Studio", "Templates", "Files", "Products", "Tasks"]) {
     assert.ok(contentTools.includes(label), `content creator enables ${label}`);
@@ -129,7 +125,6 @@ test("role and template defaults turn on sensible tools without granting sensiti
   assert.equal(leadTools.includes("Campaigns"), false);
 
   const blank = blankDraft(context, { id: "agent_blank", now: NOW });
-  assert.equal(autonomyFor(blank), "supervised");
   assert.deepEqual(enabledToolLabels(blank), ["Tasks"]);
   const applied = applyTemplateConfig(blank, templateById("content-creator")!, context, { now: NOW });
   assert.equal(enabledToolLabels(applied).includes("Content Studio"), true);
@@ -160,10 +155,7 @@ test("tool toggles persist safe grants and knowledge without widening unrelated 
     }),
   });
   const contentStudio = agentToolById("content_studio");
-  const disabled = grantsWithToolToggled(agent.grants, contentStudio, false, {
-    template,
-    autonomy: "supervised",
-  });
+  const disabled = grantsWithToolToggled(agent.grants, contentStudio, false, { template });
   assert.equal(grantLevel(disabled, "draft_content"), "denied");
   assert.equal(grantLevel(disabled, "schedule_content"), "denied");
   assert.equal(grantLevel(disabled, "publish_content"), "denied");
@@ -172,49 +164,46 @@ test("tool toggles persist safe grants and knowledge without widening unrelated 
   assert.equal(isToolEnabled(contentStudio, { ...agent, grants: disabled }), false);
 
   // Re-enabling a previously restricted tool restores its old level, never a wider one.
-  const restored = grantsWithToolToggled(disabled, contentStudio, true, {
-    template,
-    autonomy: "supervised",
-  });
+  const restored = grantsWithToolToggled(disabled, contentStudio, true, { template });
   assert.equal(grantLevel(restored, "draft_content"), "suggest");
   assert.equal(grantLevel(restored, "publish_content"), "suggest");
   assert.equal(grantLevel(restored, "schedule_content"), "denied");
 
   const analytics = agentToolById("analytics");
-  const withAnalytics = grantsWithToolToggled(disabled, analytics, true, {
-    template,
-    autonomy: "supervised",
-  });
+  const withAnalytics = grantsWithToolToggled(disabled, analytics, true, { template });
   assert.equal(grantLevel(withAnalytics, "prepare_report"), "draft");
   assert.equal(grantLevel(withAnalytics, "draft_content"), "denied");
   assert.equal(grantLevel(withAnalytics, "create_task"), "draft");
   assert.equal(grantLevel(withAnalytics, "publish_content"), "denied");
 
-  // Assistant enables Inbox at advice/draft level, never approval or automatic sends.
+  // Enabling Inbox uses the normal approval grant for sending replies.
   const inbox = agentToolById("inbox");
-  const assistantInbox = grantsWithToolToggled(
+  const inboxGrants = grantsWithToolToggled(
     defaultGrants({ read_workspace: "auto" }),
     inbox,
     true,
-    { template: undefined, autonomy: "assistant" },
+    { template: undefined },
   );
-  assert.equal(grantLevel(assistantInbox, "read_conversations"), "auto");
-  assert.equal(grantLevel(assistantInbox, "draft_reply"), "draft");
-  assert.equal(grantLevel(assistantInbox, "send_reply"), "suggest");
+  assert.equal(grantLevel(inboxGrants, "read_conversations"), "auto");
+  assert.equal(grantLevel(inboxGrants, "draft_reply"), "draft");
+  assert.equal(grantLevel(inboxGrants, "send_reply"), "approval");
 
   // Enabling external/update tools stays approval-gated at most.
-  const supervisedGateway = grantsWithToolToggled(
+  const bookings = grantsWithToolToggled(
     defaultGrants({ read_workspace: "auto" }),
     agentToolById("bookings"),
     true,
-    { template: undefined, autonomy: "supervised" },
+    { template: undefined },
   );
-  assert.equal(grantLevel(supervisedGateway, "book_appointment"), "approval");
-  assert.equal(grantLevel(supervisedGateway, "send_reminder"), "approval");
+  assert.equal(grantLevel(bookings, "book_appointment"), "approval");
+  assert.equal(grantLevel(bookings, "send_reminder"), "approval");
   for (const action of agentToolById("bookings").actions) {
-    assert.notEqual(grantLevel(supervisedGateway, action), "auto");
+    assert.notEqual(grantLevel(bookings, action), "auto");
   }
-  assert.equal(grantLevel(grantsWithToolToggled(supervisedGateway, agentToolById("inbox"), true, { template, autonomy: "autonomous" }), "send_reply"), "approval");
+  assert.equal(
+    grantLevel(grantsWithToolToggled(bookings, inbox, true, { template }), "send_reply"),
+    "approval",
+  );
 
   // Old, restricted grants on unrelated actions are preserved exactly.
   const old = defaultGrants({
@@ -224,20 +213,14 @@ test("tool toggles persist safe grants and knowledge without widening unrelated 
     publish_content: "suggest",
     update_campaign: "denied",
   });
-  const toggled = grantsWithToolToggled(old, agentToolById("calendar"), true, {
-    template,
-    autonomy: "supervised",
-  });
+  const toggled = grantsWithToolToggled(old, agentToolById("calendar"), true, { template });
   assert.equal(grantLevel(toggled, "check_availability"), "auto");
   assert.equal(grantLevel(toggled, "draft_content"), "denied");
   assert.equal(grantLevel(toggled, "create_task"), "suggest");
   assert.equal(grantLevel(toggled, "publish_content"), "suggest");
   assert.equal(grantLevel(toggled, "update_campaign"), "denied");
   const before = structuredClone(old);
-  grantsWithToolToggled(old, agentToolById("campaigns"), true, {
-    template,
-    autonomy: "supervised",
-  });
+  grantsWithToolToggled(old, agentToolById("campaigns"), true, { template });
   assert.deepEqual(old, before);
 });
 
@@ -266,70 +249,36 @@ test("knowledge-backed tools toggle real scoped sources persistently", () => {
   assert.deepEqual(knowledgeWithToolToggled(draft.knowledge, agentToolById("analytics"), false), draft.knowledge);
 });
 
-test("autonomy caps effective behavior while preserving stored grants and hard restrictions", () => {
+test("normal approval grants govern planned work and keep hard restrictions", () => {
   const maya = activeAgent("content-creator");
-  const storedBefore = structuredClone(maya.grants);
-  const assistant = { ...maya, autonomy: "assistant" as const };
 
   assert.equal(grantLevel(maya.grants, "publish_content"), "approval");
-  assert.equal(grantLevel(assistant.grants, "publish_content"), "approval");
-  assert.deepEqual(assistant.grants, storedBefore);
-  assert.equal(effectiveGrantLevelForAgent(assistant, "publish_content"), "suggest");
-  assert.equal(effectiveGrantLevelForAgent(assistant, "draft_content"), "draft");
-  assert.equal(effectiveGrantLevelForAgent(assistant, "create_task"), "suggest");
-  assert.equal(effectiveGrantLevelForAgent(assistant, "change_budget"), "denied");
-  assert.equal(effectiveGrantLevelForAgent(assistant, "delete_records"), "denied");
-  assert.equal(effectiveGrantLevelForAgent(assistant, "manage_permissions"), "denied");
+  assert.equal(grantLevel(maya.grants, "draft_content"), "draft");
+  assert.equal(grantLevel(maya.grants, "create_task"), "draft");
+  assert.equal(grantLevel(maya.grants, "change_budget"), "denied");
+  assert.equal(grantLevel(maya.grants, "delete_records"), "denied");
+  assert.equal(grantLevel(maya.grants, "manage_permissions"), "denied");
 
-  const supervisedPublish = planRun(maya, {
+  const publishRun = planRun(maya, {
     instruction: "Prepare two posts and queue the approved version for publishing.",
   });
-  const supervisedPublishAction = supervisedPublish.actions.find(
+  const publishAction = publishRun.actions.find(
     (action) => action.kind === "publish_content",
   )!;
-  assert.equal(supervisedPublishAction.requiresApproval, true);
-  assert.equal(supervisedPublishAction.status, "pending");
-  assert.equal(supervisedPublish.status, "awaiting_approval");
+  assert.equal(publishAction.requiresApproval, true);
+  assert.equal(publishAction.status, "pending");
+  assert.equal(publishRun.status, "awaiting_approval");
 
-  const assistantPublish = planRun(assistant, {
-    instruction: "Prepare two posts and queue the approved version for publishing.",
-  });
-  const assistantPublishAction = assistantPublish.actions.find(
-    (action) => action.kind === "publish_content",
-  )!;
-  assert.equal(assistantPublishAction.requiresApproval, false);
-  assert.equal(assistantPublishAction.status, "suggested");
-  assert.equal(
-    assistantPublish.actions.some((action) => action.kind === "publish_content" && action.status === "pending"),
-    false,
-  );
-
-  const taskAgent = activeAgent("task-coordinator", { autonomy: "assistant" });
-  const assistantTask = planRun(taskAgent, { instruction: "Create a task for the launch checklist." });
-  const taskAction = assistantTask.actions.find((action) => action.kind === "create_task")!;
-  assert.equal(taskAction.status, "suggested");
-  assert.equal(taskAction.requiresApproval, false);
-
-  const autonomous = activeAgent("campaign-coordinator", { autonomy: "autonomous" });
-  assert.equal(effectiveGrantLevelForAgent(autonomous, "publish_content"), "approval");
-  assert.equal(effectiveGrantLevelForAgent(autonomous, "update_campaign"), "approval");
-  assert.equal(effectiveGrantLevelForAgent(autonomous, "change_budget"), "denied");
-  assert.equal(capGrantForAutonomy("publish_content", "auto", "autonomous"), "denied");
-  assert.equal(capGrantForAutonomy("send_reply", "auto", "supervised"), "denied");
-  assert.equal(capGrantForAutonomy("update_contact", "auto", "supervised"), "denied");
-  assert.equal(capGrantForAutonomy("change_budget", "approval", "autonomous"), "denied");
   const autoStored = activeAgent("content-creator", {
-    autonomy: "autonomous",
     grants: maya.grants.map((grant) =>
       grant.action === "publish_content" ? { ...grant, level: "auto" as const } : grant,
     ),
   });
-  assert.equal(effectiveGrantLevelForAgent(autoStored, "publish_content"), "denied");
   assert.equal(validateAgentConfig(autoStored).valid, false);
 
-  const summary = summarizeAccess(assistant.grants, "assistant");
-  assert.ok(summary.suggestionOnly.includes("Publish content"));
-  assert.equal(summary.requiresApproval.includes("Publish content"), false);
+  const summary = summarizeAccess(maya.grants);
+  assert.ok(summary.requiresApproval.includes("Publish content"));
+  assert.ok(summary.allowed.includes("Draft content (editable drafts only)"));
   assert.ok(summary.denied.includes("Change budget"));
 });
 
@@ -340,7 +289,7 @@ test("disabled tools block planned actions and previews without faking execution
     agent.grants,
     agentToolById("content_studio"),
     false,
-    { template, autonomy: "supervised" },
+    { template },
   );
   const disabledAgent: AgentRecord = {
     ...agent,
@@ -382,11 +331,10 @@ test("disabled tools block planned actions and previews without faking execution
   assert.equal(preview.valid, true);
 });
 
-test("autonomy travels with drafts and duplicates while duplicate grants stay reset", () => {
-  const source = activeAgent("content-creator", { autonomy: "assistant" });
+test("duplicates reset grants and do not inherit prior activity or access", () => {
+  const source = activeAgent("content-creator");
   const copy = duplicateAgentDraft(source, context, { id: "agent_copy", now: NOW + 1000 });
-  assert.equal(copy.autonomy, "assistant");
-  assert.equal(autonomyFor(copy), "assistant");
+  assert.equal("autonomy" in copy, false);
   assert.equal(grantLevel(copy.grants, "publish_content"), "denied");
   assert.equal(grantLevel(copy.grants, "read_workspace"), "auto");
   assert.equal(grantLevel(copy.grants, "create_task"), "draft");

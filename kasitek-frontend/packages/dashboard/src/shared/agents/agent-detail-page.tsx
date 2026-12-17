@@ -77,7 +77,6 @@ import {
   usageSummary,
   validateAgentConfig,
 } from "./policy";
-import { AGENT_AUTONOMY_OPTIONS, autonomyFor } from "./tools";
 import {
   AGENT_CONDITION_LABELS,
   AGENT_EVENT_LABELS,
@@ -407,7 +406,7 @@ export function AgentDetailPage() {
   const pending = pendingApprovals([...runs], store.agents, store.scope);
   const usage = usageSummary(store.runs, agent.id, store.now, store.scope.timezone);
   const limits = limitCheck(agent, store.runs, store.now, store.scope.timezone);
-  const access = summarizeAccess(agent.grants, autonomyFor(agent));
+  const access = summarizeAccess(agent.grants);
   const validation = validateAgentConfig(agent, {
     customTemplates: store.customTemplates,
     scopeTimezone: store.scope.timezone,
@@ -1957,12 +1956,6 @@ export function AgentDetailPage() {
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">Scope</dt>
                     <dd className="text-right text-foreground">{store.scope.label}</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-muted-foreground">Autonomy</dt>
-                    <dd className="text-right text-foreground">
-                      {AGENT_AUTONOMY_OPTIONS.find((option) => option.id === autonomyFor(agent))?.label}
-                    </dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">Configuration revisions</dt>

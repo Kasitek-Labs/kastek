@@ -179,12 +179,10 @@ Growth:
   `/growth/agents/:agentId` (Overview, Chat, Tasks, Activity, Approvals,
   Knowledge, Settings) and `/growth/agents/:agentId/edit?step=identity|knowledge|tools|triggers|test`
   (legacy `step=access` resolves to Tools). The shared Growth/Agency wizard is
-  centered at 720px and fluid on mobile; Identity holds one agent-level
-  Assistant/Supervised/Autonomous choice and Tools holds grouped product
-  switches backed by scoped grants and knowledge. Assistant caps work at
-  advice/draft, Supervised permits routine internal work with approvals, and
-  Autonomous stays limited to permitted safe work; external and consequential
-  actions never run automatically.
+  centered at 720px and fluid on mobile; Identity holds agent identity fields
+  and Tools holds grouped product switches backed by scoped grants and
+  knowledge. Consequential actions use the normal approval grants; external
+  and sensitive actions never run automatically.
 - `/growth/tasks` and `/growth/work` — grouped People/AI assignee picker,
   delegated tasks with progress and live review status, reassignment that
   cancels future agent work and retains prior outputs.

@@ -9,8 +9,6 @@ export type AgentStatus = "draft" | "active" | "paused" | "archived";
 
 export type AgentCreationPath = "template" | "describe" | "blank" | "duplicate";
 
-export type AgentAutonomy = "assistant" | "supervised" | "autonomous";
-
 export type AgentActorRole = "owner" | "editor" | "reviewer" | "client";
 
 export type AgentScopeKind = "personal" | "organization" | "agency_client" | "agency_portfolio";
@@ -161,7 +159,6 @@ export type AgentRecord = {
   templateId?: string;
   templateRevision?: number;
   creationPath: AgentCreationPath;
-  autonomy?: AgentAutonomy;
   promptSeed?: string;
   responsibilities: string[];
   instructions: string;
