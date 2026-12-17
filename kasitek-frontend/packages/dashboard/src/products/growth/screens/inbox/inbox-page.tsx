@@ -76,6 +76,11 @@ import {
 import { LabPage } from "@/shared/components/lab-page";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import { useAgentsStore } from "@/shared/agents/agents-store";
+import { useAgentController } from "@/shared/agents/agent-controller";
+import { AiTeamPill } from "@/shared/agents/components";
+import { agentDetailPath } from "@/shared/agents/routes";
+import { grantLevel } from "@/shared/agents/templates";
 import {
   followUpStatusLabel,
   isLinkedReplyConversationId,
@@ -289,6 +294,8 @@ function MessageAttachmentView({
 export function InboxPage() {
   const { orgConversations, state, dispatch } = useDemoStore();
   const { state: marketingState, scopeKey: marketingScopeKey } = useMarketingStore();
+  const agentsStore = useAgentsStore();
+  const agentController = useAgentController();
   const { confirm } = useConfirmationDialog();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -320,6 +327,16 @@ export function InboxPage() {
   const [hiddenLinkedIds, setHiddenLinkedIds] = React.useState<Set<string>>(
     () => new Set(),
   );
+  const [agentDraft, setAgentDraft] = React.useState<{
+    conversationId: string;
+    agentId: string;
+    agentName: string;
+    runId: string;
+    evidence: string[];
+  } | null>(null);
+  const [handedOffLocally, setHandedOffLocally] = React.useState<Set<string>>(
+    () => new Set(),
+  );
 
   const replyIndex = React.useRef(0);
   const aiIndex = React.useRef(0);
@@ -333,6 +350,55 @@ export function InboxPage() {
     setLinkedOverrides({});
     setHiddenLinkedIds(new Set());
   }, [marketingScopeKey]);
+
+  React.useEffect(() => {
+    setAgentDraft(null);
+    setHandedOffLocally(new Set());
+  }, [agentsStore.scope.key]);
+
+  function isConversationHandedOff(conversationId: string) {
+    if (handedOffLocally.has(conversationId)) return true;
+    return agentsStore.runs.some(
+      (run) =>
+        run.sourceRef?.kind === "conversation" &&
+        run.sourceRef.id === conversationId &&
+        run.status === "handed_over",
+    );
+  }
+
+  function preferredInboxAgent() {
+    const active = agentsStore.agents.filter((agent) => agent.status === "active");
+    const preferred = active.find((agent) =>
+      ["sales-assistant", "lead-qualifier", "receptionist", "product-advisor", "customer-retention", "customer-support"].includes(
+        agent.templateId ?? "",
+      ),
+    );
+    return (
+      (preferred && grantLevel(preferred.grants, "draft_reply") !== "denied" ? preferred : undefined) ??
+      active.find((agent) => grantLevel(agent.grants, "draft_reply") !== "denied")
+    );
+  }
+
+  function conversationRuns(conversationId: string) {
+    return agentsStore.runs.filter(
+      (run) => run.sourceRef?.kind === "conversation" && run.sourceRef.id === conversationId,
+    );
+  }
+
+  function stopAgentForConversation(conversationId: string, reason: string) {
+    const activeRuns = conversationRuns(conversationId).filter(
+      (run) =>
+        ["queued", "running", "awaiting_approval", "blocked"].includes(run.status) ||
+        run.actions.some((action) => action.status === "pending" || action.status === "approved"),
+    );
+    for (const run of activeRuns) {
+      agentController.handoverRunById(run.id, reason);
+    }
+    if (activeRuns.length) {
+      setHandedOffLocally((current) => new Set(current).add(conversationId));
+    }
+    return activeRuns.length;
+  }
 
   const conversations = React.useMemo(() => {
     return mergeInboxConversations(orgConversations, marketingState)
@@ -746,16 +812,85 @@ export function InboxPage() {
 
   function draftWithAgent() {
     if (!selectedConversation) return;
-    const firstName = selectedConversation.customerName.split(" ")[0];
-    const suggestions = [
-      `Hi ${firstName}, thanks for reaching out. I've checked and everything is on track — I'll send the details shortly.`,
-      `Hi ${firstName}, good to hear from you. I can help with that. Would you like me to confirm the booking now?`,
-      `Hi ${firstName}, thanks for your patience. I've attached what you need and I'm happy to jump on a call if that's easier.`,
-    ];
-    const suggestion = suggestions[aiIndex.current % suggestions.length];
-    aiIndex.current += 1;
-    setDraft(suggestion);
-    toast.info("Draft inserted — review before sending.");
+    if (isConversationHandedOff(selectedConversation.id)) {
+      toast.info("This conversation was handed over to a human. Agent drafts will not restart.");
+      return;
+    }
+    const agent = preferredInboxAgent();
+    if (!agent) {
+      const firstName = selectedConversation.customerName.split(" ")[0];
+      const suggestions = [
+        `Hi ${firstName}, thanks for reaching out. I've checked and everything is on track — I'll send the details shortly.`,
+        `Hi ${firstName}, good to hear from you. I can help with that. Would you like me to confirm the booking now?`,
+        `Hi ${firstName}, thanks for your patience. I've attached what you need and I'm happy to jump on a call if that's easier.`,
+      ];
+      const suggestion = suggestions[aiIndex.current % suggestions.length];
+      aiIndex.current += 1;
+      setDraft(suggestion);
+      toast.info("No active agent in this workspace. Inserted a local draft — review before sending.");
+      return;
+    }
+    const convoMessages = messages.filter(
+      (message) => message.conversationId === selectedConversation.id,
+    );
+    const latestMessage = convoMessages[convoMessages.length - 1];
+    const sourceEventId = `conversation:${selectedConversation.id}:draft:${latestMessage?.id ?? latestMessage?.timestamp ?? selectedConversation.lastMessageAt}`;
+    const result = agentController.requestRun(agent.id, {
+      instruction: `Draft a concise reply to ${selectedConversation.customerName} about their latest ${selectedConversation.channel} message. Suggest one clear next step.`,
+      trigger: "mention",
+      sourceEventId,
+      sourceRef: {
+        kind: "conversation",
+        id: selectedConversation.id,
+        label: selectedConversation.customerName,
+        href: "/growth/inbox",
+      },
+      context: {
+        conversationId: selectedConversation.id,
+        workspaceName: agentsStore.scope.label,
+      },
+    });
+    if (!result.ok || !result.run) {
+      toast.error(result.error ?? "Could not draft a reply with the agent.");
+      return;
+    }
+    const draftAction = result.run.actions.find((action) => action.kind === "draft_reply");
+    const suggestion =
+      draftAction?.payload?.reply?.text ??
+      result.run.outputs.find((output) => output.kind === "reply")?.detail;
+    setAgentDraft({
+      conversationId: selectedConversation.id,
+      agentId: agent.id,
+      agentName: agent.name,
+      runId: result.run.id,
+      evidence: result.run.evidence.map((item) => item.label),
+    });
+    if (suggestion) {
+      setDraft(suggestion);
+      toast.success(
+        result.duplicate
+          ? `Existing draft from ${agent.name} loaded — review before sending.`
+          : `Draft from ${agent.name} inserted — review before sending.`,
+      );
+    } else {
+      toast.info(
+        result.run.status === "awaiting_approval"
+          ? "Agent prepared work waiting for approval."
+          : "Agent run created. Open the run to inspect.",
+      );
+    }
+  }
+
+  function takeOverConversation() {
+    if (!selectedConversation || !agentDraft) return;
+    const result = agentController.handoverRunById(
+      agentDraft.runId,
+      `Human takeover in Inbox · ${selectedConversation.customerName}`,
+    );
+    setHandedOffLocally((current) => new Set(current).add(selectedConversation.id));
+    setAgentDraft(null);
+    if (!result.ok) toast.error(result.error ?? "Could not record the takeover.");
+    else toast.success("Conversation handed over. Agent follow-up was cancelled.");
   }
 
   function sendMessage() {
@@ -763,6 +898,14 @@ export function InboxPage() {
     const content = draft.trim();
     if (!content && !attachment) return;
     const conversationId = selectedConversation.id;
+    const stopped = stopAgentForConversation(
+      conversationId,
+      "Human replied in Inbox · obsolete agent reply cancelled",
+    );
+    if (stopped > 0) {
+      toast.info("Agent follow-up cancelled because a human replied.");
+    }
+    if (agentDraft?.conversationId === conversationId) setAgentDraft(null);
 
     dispatch({
       type: "addMessage",
@@ -1966,6 +2109,42 @@ export function InboxPage() {
 
                 <footer className="lab-inbox-composer-footer">
                   <div className="lab-inbox-composer">
+                    {agentDraft?.conversationId === selectedConversation.id ? (
+                      <div className="lab-composer-reply" role="status">
+                        <div className="min-w-0">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <AiTeamPill>{agentDraft.agentName}</AiTeamPill>
+                            Agent draft · pending human response
+                          </span>
+                          <p>
+                            Review and edit before sending. Evidence:{" "}
+                            {agentDraft.evidence.length ? agentDraft.evidence.join(", ") : "none"}.
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              className="rounded border border-[var(--lab-line)] px-2 py-1 text-[11px] font-medium hover:border-[var(--brand)]"
+                              onClick={takeOverConversation}
+                            >
+                              Take over conversation
+                            </button>
+                            <Link
+                              to={`${agentDetailPath(agentsStore.scope, agentDraft.agentId)}?tab=activity&run=${encodeURIComponent(agentDraft.runId)}`}
+                              className="text-[11px] font-medium text-primary hover:underline"
+                            >
+                              Open agent run →
+                            </Link>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Dismiss agent draft status"
+                          onClick={() => setAgentDraft(null)}
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    ) : null}
                     {replyDraft ? (
                       <div className="lab-composer-reply">
                         <div className="min-w-0">
@@ -2038,9 +2217,16 @@ export function InboxPage() {
                           size="sm"
                           className="h-7 px-2"
                           aria-label="Draft with agent"
-                          title="Draft with agent"
+                          title={
+                            isConversationHandedOff(selectedConversation.id)
+                              ? "Conversation handed over to a human"
+                              : "Draft with agent"
+                          }
                           onClick={draftWithAgent}
-                          disabled={Boolean(draft.trim())}
+                          disabled={
+                            Boolean(draft.trim()) ||
+                            isConversationHandedOff(selectedConversation.id)
+                          }
                         >
                           <Sparkles className="size-3.5" />
                           <span className="hidden md:inline">Draft</span>

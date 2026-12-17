@@ -22,6 +22,10 @@ import {
 } from "@/shared/components/lab-page";
 
 import { campaignSummary, dateRange, money, planFor } from "./campaign-planning";
+import { AssignAgentDialog, CampaignMonitorBanner } from "../agents/campaign-agent-dialog";
+import { useAgentsStore } from "../agents/agents-store";
+import { useAssistant } from "../agents/contextual-assistant";
+import { Bot, Sparkles } from "../icons";
 import { CampaignsPlanView } from "./campaigns-plan-view";
 import { CampaignRules } from "./campaign-rules";
 import { CampaignReviewSection } from "./campaign-review";
@@ -65,6 +69,9 @@ const ALL_STAGES: WorkspaceStage[] = [
 export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceContext }) {
   const { campaignId } = useParams();
   const [params, setParams] = useSearchParams();
+  const assistant = useAssistant();
+  const agentsStore = useAgentsStore();
+  const canUseAgents = !agentsStore.scope.isReviewer && agentsStore.scope.actor !== "client";
   const {
     campaigns,
     deliverables,
@@ -82,6 +89,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
 
   const [resumeOpen, setResumeOpen] = React.useState(false);
   const [closeOpen, setCloseOpen] = React.useState(false);
+  const [assignAgentOpen, setAssignAgentOpen] = React.useState(false);
   const [closureNote, setClosureNote] = React.useState("");
   const [missedChoices, setMissedChoices] = React.useState<
     Record<string, { action: "skip" | "reschedule"; when: string }>
@@ -397,6 +405,31 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                 <Link to={context.campaignsHref + "?duplicate=" + campaign.id}>Duplicate</Link>
               </Button>
             )}
+            {canUseAgents && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAssignAgentOpen(true)}
+                >
+                  <Bot className="size-3.5" />
+                  Assign agent
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    assistant.openAssistant({
+                      campaignId: campaign.id,
+                      prompt: `Why is campaign ${campaign.name} blocked and what evidence supports it?`,
+                    })
+                  }
+                >
+                  <Sparkles className="size-3.5" />
+                  Ask assistant
+                </Button>
+              </>
+            )}
             {next && (
               <Button size="sm" onClick={() => setStage(next)}>
                 {stage === "Overview" ? "View plan" : "Next · " + stageName(next)}
@@ -422,6 +455,10 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
 
         {stage === "Overview" && (
           <>
+            <CampaignMonitorBanner
+              campaignId={campaign.id}
+              campaignHref={`${context.campaignsHref}/${campaign.id}`}
+            />
             {campaign.status === "paused" && !campaign.cancelled && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs">
                 <div>
@@ -1052,6 +1089,12 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <AssignAgentDialog
+        open={assignAgentOpen}
+        onOpenChange={setAssignAgentOpen}
+        campaign={{ id: campaign.id, name: campaign.name }}
+        campaignHref={`${context.campaignsHref}/${campaign.id}`}
+      />
     </LabPageLayout>
   );
 }

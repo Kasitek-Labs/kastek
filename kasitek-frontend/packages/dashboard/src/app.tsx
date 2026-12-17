@@ -2,6 +2,10 @@ import { useEffect } from "react";
 import { useNavigationType, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 
 import { WorkStoreProvider } from "@/shared/store/work-store";
+import { AgentsReconciler } from "@/shared/agents/agent-reconciler";
+import {
+  AssistantProvider,
+} from "@/shared/agents/contextual-assistant";
 
 import { AgencyShell } from "@/products/agency/agency-shell";
 import {
@@ -193,6 +197,8 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
 
   return (
     <WorkStoreProvider>
+      <AssistantProvider>
+      <AgentsReconciler />
       <Routes>
         <Route
           path="/"
@@ -435,6 +441,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           element={<Navigate to={product === "demo" ? "/" : home.basePath} replace />}
         />
       </Routes>
+      </AssistantProvider>
       {labMode ? <LabPanel product={product} floating={floatingLab} /> : null}
     </WorkStoreProvider>
   );

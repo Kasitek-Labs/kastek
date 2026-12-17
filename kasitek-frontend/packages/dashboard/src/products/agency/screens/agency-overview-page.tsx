@@ -13,6 +13,7 @@ import {
   evaluateDeliveryExceptions,
 } from "@/shared/marketing/agency-commitments";
 import { readScopeSnapshot } from "@/shared/marketing/marketing-store";
+import { readAgentsScope } from "@/shared/agents/persistence";
 import { resolveTimeZone } from "@/shared/lib/timezone";
 
 import { useDemoStore } from "@/shared/store/demo-store";
@@ -22,7 +23,12 @@ type ExceptionItem = {
   id: string;
   severity: "danger" | "warning" | "info";
   clientName: string;
-  category: "Late approval" | "Publishing failure" | "Connection" | "Open approval";
+  category:
+    | "Late approval"
+    | "Publishing failure"
+    | "Connection"
+    | "Open approval"
+    | "Agent approval";
   summary: string;
   href: string;
   actionLabel: string;
@@ -40,12 +46,25 @@ export function AgencyOverviewPage() {
     const commitments = evaluateCommitments(state, zone);
     const exceptions = evaluateDeliveryExceptions(state, zone);
     const primary = commitments[0];
+    const agentsState = readAgentsScope(
+      `kasitek-lab:agents:v1:agency:${store.activeOrg.id}:client:${client.id}`,
+    );
+    const agentPending = agentsState.runs.reduce(
+      (count, run) =>
+        count +
+        run.actions.filter(
+          (action) => action.status === "pending" && action.requiresApproval,
+        ).length,
+      0,
+    );
     return {
       client,
       state,
       primary,
       commitments,
       exceptions,
+      agentsState,
+      agentPending,
     };
   });
 
@@ -69,10 +88,22 @@ export function AgencyOverviewPage() {
     (sum, s) => sum + (s.primary?.outstanding ?? 0),
     0,
   );
+  const totalAgentApprovals = summaries.reduce((sum, s) => sum + s.agentPending, 0);
 
   const exceptionQueue: ExceptionItem[] = [];
   for (const s of summaries) {
     const base = `/agency/clients/${s.client.id}`;
+    if (s.agentPending > 0) {
+      exceptionQueue.push({
+        id: `${s.client.id}:agent-pending`,
+        severity: "warning",
+        clientName: s.client.name,
+        category: "Agent approval",
+        summary: `${s.agentPending} agent action${s.agentPending === 1 ? "" : "s"} awaiting eligible approval in ${s.client.name}`,
+        href: `${base}/agents?tab=approvals`,
+        actionLabel: "Review",
+      });
+    }
     for (const attempt of s.exceptions.failedAttempts) {
       const item = s.state.deliverables.find((d) => d.id === attempt.deliverableId);
       exceptionQueue.push({
@@ -153,6 +184,11 @@ export function AgencyOverviewPage() {
             label="Expired connections"
             value={totalConnectionIssues}
             hint="Needs reconnect per client"
+          />
+          <LabStatCard
+            label="Agent approvals"
+            value={totalAgentApprovals}
+            hint="Across client agent workspaces"
           />
         </LabStatGrid>
 

@@ -45,6 +45,7 @@ import {
   makeRunId,
   planRunForAgent,
 } from "./run-engine";
+import { monitorAlertTransition, monitorRecovered, type MonitorEvaluation } from "./monitors";
 import type {
   AgentActionKey,
   AgentActivityEvent,
@@ -222,6 +223,13 @@ type AgentsStoreValue = {
     sourceId: string,
     reason: string,
   ) => CommitResult & { cancelledRuns: number; retainedOutputs: number };
+  recordMonitorEvaluation: (
+    agentId: string,
+    triggerId: string,
+    evaluation: MonitorEvaluation,
+    options?: { campaignHref?: string },
+  ) => CommitResult & { alerted: boolean; recovered: boolean };
+  markTriggerRun: (agentId: string, triggerId: string, instant: number) => CommitResult;
   createRun: (
     agentId: string,
     input: AgentRunInput,
@@ -541,14 +549,14 @@ function AgentsScopeProvider({
         row.pausedAt = undefined;
         row.updatedAt = now;
         row.lastActivityAt = now;
-        row.triggers = row.triggers.map((trigger) =>
-          trigger.kind === "schedule" && trigger.schedule
-            ? {
-                ...trigger,
-                schedule: { ...trigger.schedule, timezone: scope.timezone },
-              }
-            : trigger,
-        );
+        row.triggers = row.triggers.map((trigger) => ({
+          ...trigger,
+          lastRunAt: trigger.kind === "schedule" ? now : trigger.lastRunAt,
+          schedule:
+            trigger.kind === "schedule" && trigger.schedule
+              ? { ...trigger.schedule, timezone: scope.timezone }
+              : trigger.schedule,
+        }));
         pushActivity(draft, {
           id: activityId(now, `${row.id}_activated`),
           at: now,
@@ -623,6 +631,10 @@ function AgentsScopeProvider({
         agent.status = "active";
         agent.pausedAt = undefined;
         agent.activeRevision = agent.configRevision;
+        agent.triggers = agent.triggers.map((trigger) => ({
+          ...trigger,
+          lastRunAt: trigger.kind === "schedule" ? now : trigger.lastRunAt,
+        }));
         agent.updatedAt = now;
         agent.lastActivityAt = now;
         pushActivity(draft, {
@@ -921,6 +933,89 @@ function AgentsScopeProvider({
       return { ...result, cancelledRuns, retainedOutputs };
     }
 
+    function recordMonitorEvaluation(
+      agentId: string,
+      triggerId: string,
+      evaluation: MonitorEvaluation,
+      options?: { campaignHref?: string },
+    ) {
+      let alerted = false;
+      let recovered = false;
+      const result = commit((draft) => {
+        const agent = agentById(draft, agentId);
+        if (!agent) throw new Error("Agent no longer exists.");
+        const trigger = agent.triggers.find((item) => item.id === triggerId);
+        if (!trigger) throw new Error("Trigger no longer exists.");
+        alerted = monitorAlertTransition(trigger, evaluation);
+        recovered = monitorRecovered(trigger, evaluation);
+        trigger.lastMonitorState = evaluation.status;
+        trigger.lastMonitorAt = now;
+        trigger.lastMonitorPeriod = evaluation.periodKey;
+        if (alerted) {
+          trigger.lastAlertAt = now;
+          trigger.lastAlertPeriod = evaluation.periodKey;
+          agent.lastActivityAt = now;
+          pushActivity(draft, {
+            id: activityId(now, `${agent.id}_${trigger.id}_alert`),
+            at: now,
+            actor: agent.name,
+            actorKind: "agent",
+            kind: "monitor_alert",
+            label: `Threshold alert · ${trigger.label}`,
+            detail: evaluation.reason,
+            agentId: agent.id,
+            agentName: agent.name,
+            href: options?.campaignHref,
+            tone: "warning",
+            clientId: scope.clientId,
+            costMinor: 5,
+          });
+        } else if (recovered) {
+          agent.lastActivityAt = now;
+          pushActivity(draft, {
+            id: activityId(now, `${agent.id}_${trigger.id}_recovered`),
+            at: now,
+            actor: agent.name,
+            actorKind: "agent",
+            kind: "monitor_recovered",
+            label: `Monitor recovered · ${trigger.label}`,
+            detail: evaluation.reason,
+            agentId: agent.id,
+            agentName: agent.name,
+            href: options?.campaignHref,
+            tone: "success",
+            clientId: scope.clientId,
+          });
+        }
+      });
+      return { ...result, alerted, recovered };
+    }
+
+    function markTriggerRun(agentId: string, triggerId: string, instant: number) {
+      return commit((draft) => {
+        const agent = agentById(draft, agentId);
+        if (!agent) throw new Error("Agent no longer exists.");
+        const trigger = agent.triggers.find((item) => item.id === triggerId);
+        if (!trigger) throw new Error("Trigger no longer exists.");
+        trigger.lastRunAt = instant;
+        trigger.lastRunPeriod = new Date(instant).toISOString().slice(0, 10);
+        agent.lastActivityAt = now;
+        pushActivity(draft, {
+          id: activityId(now, `${agent.id}_${trigger.id}_scheduled`),
+          at: now,
+          actor: agent.name,
+          actorKind: "agent",
+          kind: "scheduled_run",
+          label: `Scheduled run · ${trigger.label}`,
+          detail: `${agent.name} · ${new Date(instant).toISOString()}`,
+          agentId: agent.id,
+          agentName: agent.name,
+          tone: "info",
+          clientId: scope.clientId,
+        });
+      });
+    }
+
     function createRun(
       agentId: string,
       input: AgentRunInput,
@@ -1186,6 +1281,8 @@ function AgentsScopeProvider({
       removeTrigger,
       createRun,
       cancelAgentWorkForSource,
+      recordMonitorEvaluation,
+      markTriggerRun,
       addChatMessage,
       recordRun,
       replaceRun,

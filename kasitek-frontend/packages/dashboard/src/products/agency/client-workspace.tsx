@@ -29,6 +29,10 @@ import { ContentWorkspace } from "@/shared/marketing/content-workspace";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
 import { MarketingOverview } from "@/shared/marketing/marketing-overview";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import { useAgentsStore } from "@/shared/agents/agents-store";
+import { pendingApprovals } from "@/shared/agents/selectors";
+import { agentHubPath, agentDetailPath } from "@/shared/agents/routes";
+import { AgentStatusPill, AiTeamPill } from "@/shared/agents/components";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
 import type { ProductConfig } from "@/shared/products";
 import {
@@ -392,6 +396,13 @@ export function AgencyClientOverviewPage() {
   const { client, marketingContext } = useClientWorkspace();
   const store = useDemoStore();
   const { state, campaigns, connections, mutate, actor } = useMarketingStore();
+  const agentsStore = useAgentsStore();
+  const agentPending = pendingApprovals(
+    agentsStore.runs,
+    agentsStore.agents,
+    agentsStore.scope,
+  );
+  const activeAgents = agentsStore.agents.filter((agent) => agent.status === "active");
   const assignedTeamIds = state.assignedTeam ?? teamForClient(client.id).map((member) => member.id);
   const canManageClientTeam = ["owner", "editor"].includes(actor);
   const exceptions = evaluateDeliveryExceptions(
@@ -483,6 +494,53 @@ export function AgencyClientOverviewPage() {
             </div>
           </section>
         </div>
+
+        <section className="lab-glass-card space-y-3" aria-label="Client agents">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Agents</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {activeAgents.length} active · {agentPending.length} pending approval
+                {agentPending.length === 1 ? "" : "s"} · client-local only
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" asChild>
+                <Link to={agentHubPath(agentsStore.scope)}>Open agents</Link>
+              </Button>
+              {agentsStore.scope.canCreate && !agentsStore.scope.isReviewer ? (
+                <Button size="sm" asChild>
+                  <Link to={`${agentHubPath(agentsStore.scope)}/new`}>Create agent</Link>
+                </Button>
+              ) : null}
+            </div>
+          </div>
+          {agentsStore.agents.length ? (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {agentsStore.agents.slice(0, 4).map((agent) => (
+                <Link
+                  key={agent.id}
+                  to={agentDetailPath(agentsStore.scope, agent.id)}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--lab-line)] px-2.5 py-2 text-xs hover:border-[var(--brand)]"
+                >
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <strong className="text-foreground">{agent.name}</strong>
+                      <AiTeamPill />
+                      <AgentStatusPill status={agent.status} />
+                    </span>
+                    <span className="mt-0.5 block truncate text-muted-foreground">{agent.role}</span>
+                  </span>
+                  <span className="text-primary">Open →</span>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              No agents in this client workspace yet. Work can stay fully manual.
+            </p>
+          )}
+        </section>
 
         <section className="lab-glass-card space-y-3" aria-label="Client team assignment">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -128,6 +128,11 @@ export type AgentTrigger = {
   lastRunAt?: number;
   lastRunPeriod?: string;
   dedupeKey?: string;
+  lastMonitorState?: "insufficient_data" | "below_threshold" | "above_threshold";
+  lastMonitorAt?: number;
+  lastMonitorPeriod?: string;
+  lastAlertAt?: number;
+  lastAlertPeriod?: string;
 };
 
 export type AgentLimits = {
@@ -401,7 +406,10 @@ export type AgentActivityKind =
   | "executed"
   | "handoff"
   | "usage"
-  | "reset";
+  | "reset"
+  | "monitor_alert"
+  | "monitor_recovered"
+  | "scheduled_run";
 
 export type AgentActivityEvent = {
   id: string;

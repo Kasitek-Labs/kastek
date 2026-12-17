@@ -260,6 +260,38 @@ export function WorkStoreProvider({ children }: { children: React.ReactNode }) {
         source: "agent",
       });
     }
+    for (const agent of agents.agents) {
+      if (agent.status !== "active") continue;
+      for (const trigger of agent.triggers) {
+        if (
+          !trigger.enabled ||
+          trigger.kind !== "condition" ||
+          trigger.lastMonitorState !== "above_threshold" ||
+          !trigger.lastAlertAt
+        ) {
+          continue;
+        }
+        const campaignId = trigger.conditionConfig?.campaignId;
+        const campaignHref =
+          campaignId &&
+          (agents.scope.product === "agency" && agents.scope.clientId
+            ? `/agency/clients/${agents.scope.clientId}/campaigns/${campaignId}`
+            : agents.scope.product === "growth"
+              ? `/growth/campaigns/${campaignId}`
+              : undefined);
+        list.push({
+          id: `agent_monitor:${agent.id}:${trigger.id}:${trigger.lastAlertAt}`,
+          title: "Campaign monitor alert",
+          description: `${agent.name} · ${trigger.label} · threshold crossed once`,
+          time: "Threshold crossed",
+          href: campaignHref ?? `${agentDetailPath(agents.scope, agent.id)}?tab=overview`,
+          tone: "danger",
+          group: "Agents",
+          read: false,
+          source: "agent",
+        });
+      }
+    }
     return list;
   }, [agents.runs, agents.agents, agents.scope]);
 

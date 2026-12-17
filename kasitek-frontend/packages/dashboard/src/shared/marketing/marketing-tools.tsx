@@ -14,6 +14,7 @@ import {recordOutcome} from "./outcomes";
 import {promoCodeCheck} from "./commerce";
 import {MARKETING_PRESETS,seedMarketingPreset,type MarketingPresetId} from "./fixture-presets";
 import {MarketingAssistant} from "./marketing-assistant";
+import {AgentsLabControls} from "../agents/lab-controls";
 import "./marketing-tools.css";
 
 function OutcomeForm(){
@@ -94,7 +95,8 @@ function Simulation(){
  <p className="text-xs text-muted-foreground">{MARKETING_PRESETS.find(item=>item.id===preset)?.description}</p>
  <Button size="sm" variant="outline" onClick={()=>{const label=MARKETING_PRESETS.find(item=>item.id===preset)?.label??preset;if(mutate("Loaded preset · "+label,d=>{const next=seedMarketingPreset(preset,d.now,scopeKey.split("kasitek-lab:marketing:")[1]??"growth:labs");Object.assign(d,next,{now:d.now,offset:d.offset,actor:d.actor,actorOverride:d.actorOverride});}))toast.success("Preset loaded.")}}>Load preset</Button>
  </div></section>
- <section><h3>Activity log</h3>{activity.length===0&&<p>No activity yet</p>}{activity.slice(0,50).map((a,i)=><p key={i} className="mb-3 break-words text-sm">{a.label}<small className="block text-muted-foreground">{a.actor} · {new Date(a.at).toLocaleString()}</small></p>)}</section>
+ <section><h3>Agent activity log</h3>{activity.length===0&&<p>No activity yet</p>}{activity.slice(0,50).map((a,i)=><p key={i} className="mb-3 break-words text-sm">{a.label}<small className="block text-muted-foreground">{a.actor} · {new Date(a.at).toLocaleString()}</small></p>)}</section>
+ <AgentsLabControls/>
  <section><Button variant="outline" size="sm" onClick={async()=>{if(await confirm({title:"Reset marketing data?",description:"All marketing changes in "+scopeKey.split(":").slice(-2).join(" / ")+" will be lost.",variant:"destructive",confirmLabel:"Reset"}))replace(true)}}>Reset marketing data</Button></section></div>
 }
 

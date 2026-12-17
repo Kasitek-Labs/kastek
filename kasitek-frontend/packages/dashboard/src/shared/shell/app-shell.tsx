@@ -16,6 +16,7 @@ import { useTheme } from "@/shared/theme";
 import { CommandPalette, type LabCommand } from "@/shared/shell/command-palette";
 import { SidebarContent } from "@/shared/shell/sidebar";
 import { Topbar } from "@/shared/shell/topbar";
+import { ContextualAssistant } from "@/shared/agents/contextual-assistant";
 
 export function AppShell({
   product,
@@ -252,6 +253,7 @@ export function AppShell({
         </main>
 
         <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
+        <ContextualAssistant />
       </div>
     </>
   );
