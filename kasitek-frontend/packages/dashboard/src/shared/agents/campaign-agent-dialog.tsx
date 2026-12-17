@@ -25,7 +25,7 @@ import {
   monitorStatusTone,
 } from "./monitors";
 import { agentDetailPath, agentNewPath } from "./routes";
-import { grantLevel } from "./templates";
+import { effectiveGrantLevelForAgent } from "./tools";
 
 const fieldClass =
   "h-9 min-w-0 w-full rounded-md border bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring";
@@ -368,8 +368,10 @@ export function CampaignMonitorBanner({
             store.scope.timezone,
           );
           const campaignKnowledge = agent.knowledge.find((source) => source.kind === "campaigns");
+          const monitorLevel = effectiveGrantLevelForAgent(agent, "monitor_campaign");
           const accessRevoked =
-            grantLevel(agent.grants, "monitor_campaign") === "denied" ||
+            monitorLevel === "denied" ||
+            monitorLevel === "suggest" ||
             !campaignKnowledge?.enabled ||
             campaignKnowledge?.state !== "connected";
           const statusLabel = !trigger.enabled

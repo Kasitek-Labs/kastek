@@ -46,6 +46,7 @@ import {
   planRunForAgent,
 } from "./run-engine";
 import { monitorAlertTransition, monitorRecovered, type MonitorEvaluation } from "./monitors";
+import { isAgentAutonomy } from "./tools";
 import type {
   AgentActionKey,
   AgentActivityEvent,
@@ -471,6 +472,9 @@ function AgentsScopeProvider({
           const error = ownerChangeError(agent, patch.ownerName, draft.runs);
           if (error) throw new Error(error);
         }
+        if (patch.autonomy !== undefined && !isAgentAutonomy(patch.autonomy)) {
+          throw new Error("Choose a valid autonomy level.");
+        }
         if (patch.grants) {
           const normalized = normalizeGrants(patch.grants);
           const hasAuto = normalized.some(
@@ -492,6 +496,7 @@ function AgentsScopeProvider({
           "instructions",
           "knowledge",
           "grants",
+          "autonomy",
           "triggers",
           "limits",
           "templateId",

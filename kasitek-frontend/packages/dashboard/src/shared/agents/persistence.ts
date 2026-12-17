@@ -26,6 +26,8 @@ export function isAgentRecord(value: unknown): value is AgentRecord {
     typeof agent.status === "string" &&
     ["draft", "active", "paused", "archived"].includes(String(agent.status)) &&
     typeof agent.configRevision === "number" &&
+    (agent.autonomy === undefined ||
+      ["assistant", "supervised", "autonomous"].includes(String(agent.autonomy))) &&
     Array.isArray(agent.responsibilities) &&
     Array.isArray(agent.knowledge) &&
     Array.isArray(agent.grants) &&

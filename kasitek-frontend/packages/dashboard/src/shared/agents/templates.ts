@@ -318,6 +318,20 @@ export const AGENT_KNOWLEDGE_META: Record<AgentKnowledgeKind, AgentKnowledgeMeta
     freshness: "Current workspace data",
     preview: ["Thread messages", "Owner and status", "Customer details"],
   },
+  templates: {
+    label: "Templates",
+    description: "Approved message and content templates in this workspace.",
+    detail: "Workspace templates",
+    freshness: "Current workspace templates",
+    preview: ["Message templates", "Content templates", "Approved variables"],
+  },
+  orders: {
+    label: "Orders",
+    description: "Recorded orders, totals and fulfilment status in scope.",
+    detail: "Sales orders in scope",
+    freshness: "Current workspace orders",
+    preview: ["Order totals", "Paid and refunded status", "Linked contacts"],
+  },
 };
 
 export const AGENT_KNOWLEDGE_KINDS = Object.keys(
@@ -387,7 +401,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     ],
     instructions:
       "Plan marketing work from the workspace brief. Never change budgets, publish, or send messages without explicit human approval.",
-    recommendedKnowledge: ["business_profile", "campaigns", "content", "analytics", "products"],
+    recommendedKnowledge: ["business_profile", "campaigns", "content", "templates", "analytics", "products"],
     requiredKnowledge: ["business_profile", "campaigns"],
     defaultGrants: {
       read_workspace: "auto",
@@ -421,7 +435,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     ],
     instructions:
       "Draft content in the workspace voice using only enabled knowledge sources. Leave every draft editable, send it to review, and never publish or message customers yourself.",
-    recommendedKnowledge: ["brand_kit", "approved_documents", "products", "content"],
+    recommendedKnowledge: ["brand_kit", "approved_documents", "products", "content", "templates"],
     requiredKnowledge: ["brand_kit"],
     defaultGrants: {
       read_workspace: "auto",
@@ -470,7 +484,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     ],
     instructions:
       "Plan social content using approved brand and product knowledge. Draft posts for review and require approval before publishing.",
-    recommendedKnowledge: ["brand_kit", "products", "content", "campaigns"],
+    recommendedKnowledge: ["brand_kit", "products", "content", "templates", "campaigns"],
     requiredKnowledge: ["brand_kit", "content"],
     defaultGrants: {
       read_workspace: "auto",
@@ -516,7 +530,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     ],
     instructions:
       "Explain performance from recorded campaign data only. Show the evidence, distinguish missing data from zero, and never change spend or budgets.",
-    recommendedKnowledge: ["campaigns", "analytics", "content", "products"],
+    recommendedKnowledge: ["campaigns", "analytics", "content", "products", "orders"],
     requiredKnowledge: ["campaigns", "analytics"],
     defaultGrants: {
       read_workspace: "auto",
@@ -694,7 +708,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     ],
     instructions:
       "Use only enabled contact and analytics sources. Exclude opted-out or recently contacted customers, draft check-ins for review, and never send automatically.",
-    recommendedKnowledge: ["contacts", "analytics", "products", "conversations"],
+    recommendedKnowledge: ["contacts", "analytics", "products", "orders", "conversations"],
     requiredKnowledge: ["contacts", "analytics"],
     defaultGrants: {
       read_workspace: "auto",
@@ -824,7 +838,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     ],
     instructions:
       "Use only recorded data and enabled sources. Label missing periods as insufficient data rather than zero, and separate confirmed from inferred outcomes.",
-    recommendedKnowledge: ["business_profile", "analytics", "campaigns", "contacts"],
+    recommendedKnowledge: ["business_profile", "analytics", "campaigns", "contacts", "orders"],
     requiredKnowledge: ["analytics"],
     defaultGrants: {
       read_workspace: "auto",
@@ -1002,7 +1016,7 @@ export const AGENT_TEMPLATES: readonly AgentTemplate[] = [
     ],
     instructions:
       "Coordinate only this client's approved campaign records. Keep work client-local, draft tasks and updates, and require approval before external action.",
-    recommendedKnowledge: ["campaigns", "content", "contacts", "analytics"],
+    recommendedKnowledge: ["campaigns", "content", "templates", "contacts", "analytics"],
     requiredKnowledge: ["campaigns", "content"],
     defaultGrants: {
       read_workspace: "auto",

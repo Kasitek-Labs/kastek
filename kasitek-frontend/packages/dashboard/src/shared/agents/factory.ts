@@ -13,6 +13,7 @@ import {
   type KnowledgeScopeContext,
   type InferPromptResult,
 } from "./policy";
+import { autonomyFor, DEFAULT_AGENT_AUTONOMY } from "./tools";
 import type {
   AgentCreationPath,
   AgentRecord,
@@ -122,6 +123,7 @@ export function blankDraft(
     clientId: context.clientId,
     scopeKind: context.scopeKind,
     creationPath: options.creationPath ?? "blank",
+    autonomy: DEFAULT_AGENT_AUTONOMY,
     promptSeed: options.promptSeed,
     responsibilities: options.responsibilities ?? [],
     instructions: options.instructions ?? "",
@@ -165,6 +167,7 @@ export function applyTemplateConfig(
     ...draft,
     templateId: template.id,
     templateRevision: template.revision ?? 1,
+    autonomy: DEFAULT_AGENT_AUTONOMY,
     name: draft.name.trim() || template.name,
     role: draft.role.trim() || template.role,
     initials: agentInitials(draft.name.trim() || template.name),
@@ -318,6 +321,7 @@ export function duplicateAgentDraft(
     clientId: context.clientId,
     scopeKind: context.scopeKind,
     creationPath: "duplicate",
+    autonomy: autonomyFor(source),
     status: "draft",
     configRevision: 1,
     activeRevision: undefined,

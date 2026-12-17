@@ -1,10 +1,10 @@
 import { localInstantInZone, resolveTimeZone, zonedDateKey } from "../lib/timezone";
-import { AGENT_ACTION_KEYS, AGENT_ACTION_META, grantLevel, normalizeGrantLevel } from "./templates";
+import { AGENT_ACTION_KEYS, AGENT_ACTION_META, grantLevel } from "./templates";
 import {
   effectiveKnowledgeForScope,
   nextScheduleRun,
-  normalizeGrants,
 } from "./policy";
+import { effectiveGrantLevelForAgent } from "./tools";
 import type {
   AgentActionKey,
   AgentActionPayload,
@@ -627,14 +627,9 @@ export function planRunForAgent(
 
   const runId = options.runId;
   const createdAt = now;
-  const runGrants = normalizeGrants(agent.grants);
 
   const actions: AgentRunAction[] = desired.map((item, index) => {
-    const grant = runGrants.find((entry) => entry.action === item.kind);
-    const level: AgentPermissionLevel = normalizeGrantLevel(
-      item.kind,
-      grant?.level ?? grantLevel(agent.grants, item.kind),
-    );
+    const level: AgentPermissionLevel = effectiveGrantLevelForAgent(agent, item.kind);
     const meta = AGENT_ACTION_META[item.kind];
     const requiresApproval = level === "approval";
     let status: AgentRunAction["status"] = "pending";
@@ -863,7 +858,7 @@ export function actionIsStale(
   if (action.status !== "pending" && action.status !== "approved") return undefined;
   if (action.expiresAt && action.expiresAt <= now) return "Approval expired. Ask the agent to prepare a fresh action.";
   if (agent.status !== "active") return "Agent is not active. Resume or activate it before executing this action.";
-  const level = normalizeGrantLevel(action.kind, grantLevel(agent.grants, action.kind));
+  const level = effectiveGrantLevelForAgent(agent, action.kind);
   if (level === "denied") return "Access was revoked for this action.";
   if (action.requiresApproval && level !== "approval") {
     return "The agent's approval settings changed. Review the latest configuration.";
