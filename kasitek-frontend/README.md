@@ -238,9 +238,13 @@ Key routes:
   agents remain client-local and are stored per client.
 - Agent creation supports template, plain-language description (deterministic
   fixture inference with missing-information notes) and blank paths. All paths
-  converge on one editable draft with Identity, Knowledge, Access, Triggers and
-  Test & activate steps. Draft edits persist to the scope store; edits to active
-  configurations use a local working copy and create a revision only on confirm.
+  converge on one centered, mobile-fluid editable draft with Identity (including
+  one agent-level Assistant/Supervised/Autonomous choice), Knowledge, Tools,
+  Triggers and Test & activate steps. Tools are compact grouped switches for
+  Marketing, Customers, Workspace and Sales surfaces, backed by the same scoped
+  grants and knowledge sources. Draft edits persist to the scope store; edits to
+  active configurations use a local working copy and create a revision only on
+  confirm.
 - Agent actions create ordinary editable `MarketingDeliverable` drafts in
   Content Studio (`needs_review`), internal `WorkTask` records or approval-gated
   simulated replies; publishing checks exact approval, destination health and

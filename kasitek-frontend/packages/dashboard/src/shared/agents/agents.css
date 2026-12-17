@@ -268,6 +268,13 @@
   background: color-mix(in srgb, #c2902f 6%, transparent);
 }
 
+.lab-page-surface.agent-wizard {
+  align-self: center;
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+
 .agent-wizard-steps {
   display: flex;
   flex-wrap: wrap;
@@ -316,6 +323,197 @@
   border: 1px solid var(--lab-line);
   border-radius: 0.75rem;
   padding: 0.7rem;
+}
+
+.agent-autonomy {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.agent-autonomy legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.agent-autonomy-options {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+
+.agent-autonomy-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+  border: 1px solid var(--lab-line);
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.65rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.agent-autonomy-option input {
+  flex: 0 0 auto;
+  margin-top: 0.15rem;
+  accent-color: var(--brand);
+}
+
+.agent-autonomy-option strong {
+  display: block;
+  color: var(--foreground);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.agent-autonomy-option.is-selected {
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--lab-line));
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+}
+
+.agent-autonomy-description {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted-foreground);
+  font-size: 0.68rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.agent-tools-card {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.agent-tool-groups {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.agent-tool-group {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.agent-tool-group-title {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agent-tool-rows {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--lab-line);
+  border-radius: 0.7rem;
+}
+
+.agent-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  min-height: 2.6rem;
+  padding: 0.4rem 0.7rem;
+  color: var(--foreground);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.agent-tool-row + .agent-tool-row {
+  border-top: 1px solid var(--lab-line);
+}
+
+.agent-tool-row:hover {
+  background: var(--lab-hover);
+}
+
+.agent-tool-icon {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  flex: 0 0 1.6rem;
+  border: 1px solid var(--lab-line);
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--secondary) 45%, transparent);
+  color: var(--muted-foreground);
+}
+
+.agent-tool-name {
+  min-width: 0;
+  flex: 1;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.agent-switch {
+  position: relative;
+  display: inline-flex;
+  width: 2.25rem;
+  height: 1.25rem;
+  flex: 0 0 2.25rem;
+}
+
+.agent-switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.agent-switch-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--lab-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--secondary) 70%, transparent);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.agent-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+.agent-switch input:checked + .agent-switch-track {
+  border-color: color-mix(in srgb, var(--brand) 65%, var(--lab-line));
+  background: color-mix(in srgb, var(--brand) 75%, transparent);
+}
+
+.agent-switch input:checked + .agent-switch-track::after {
+  transform: translateX(1rem);
+  background: #fff;
+}
+
+.agent-switch input:focus-visible + .agent-switch-track {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .agent-chat {

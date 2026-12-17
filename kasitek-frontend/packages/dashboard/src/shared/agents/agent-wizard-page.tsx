@@ -10,23 +10,32 @@ import {
   LabPage,
   LabPageLayout,
   LabPill,
-  LabStatStrip,
 } from "@/shared/components/lab-page";
 import { useDemoStore } from "@/shared/store/demo-store";
 import {
   AlertTriangle,
+  AnalyticsIcon,
   ArrowLeft,
   ArrowRight,
+  BookingsIcon,
   Bot,
+  CalendarDays,
+  CampaignsIcon,
   Check,
   Clock3,
-  Copy,
+  ContactsIcon,
+  ContentIcon,
+  CreditCard,
   FileText,
+  InboxIcon,
   Info,
   Play,
   Plus,
   ShieldCheck,
   Sparkles,
+  Tag,
+  TasksIcon,
+  TemplatesIcon,
   Trash2,
 } from "@/shared/icons";
 
@@ -36,25 +45,27 @@ import { AgentTestDialog, buildPreviewForAgent } from "./agent-test-dialog";
 import { agentDetailPath, agentEditPath, agentHubPath } from "./routes";
 import {
   buildTestPreview,
+  createKnowledgeCatalog,
   inferAgentFromPrompt,
   ownerChangeError,
-  summarizeAccess,
   validateAgentConfig,
 } from "./policy";
 import {
-  AGENT_ACTION_GROUPS,
-  AGENT_ACTION_KEYS,
-  AGENT_ACTION_META,
-  AGENT_KNOWLEDGE_META,
-  AGENT_TEMPLATES,
   customerFacingTemplates,
-  defaultGrants,
-  grantsToRecord,
   levelLabelFor,
   templateById,
   templatesForCategory,
-  workspaceTemplates,
 } from "./templates";
+import {
+  AGENT_AUTONOMY_OPTIONS,
+  AGENT_TOOL_GROUPS,
+  autonomyFor,
+  grantsWithToolToggled,
+  isToolEnabled,
+  knowledgeWithToolToggled,
+  type AgentToolDefinition,
+  type AgentToolId,
+} from "./tools";
 import {
   AGENT_CONDITION_LABELS,
   AGENT_EVENT_LABELS,
@@ -64,9 +75,8 @@ import {
 import { describeTrigger, nextScheduleRun } from "./policy";
 import { availableTimeZones } from "../lib/timezone";
 import type {
-  AgentActionKey,
+  AgentAutonomy,
   AgentKnowledgeKind,
-  AgentPermissionLevel,
   AgentRecord,
   AgentTestPreview,
   AgentTrigger,
@@ -76,12 +86,27 @@ import type {
 const STEPS = [
   { id: "identity", label: "1 · Identity" },
   { id: "knowledge", label: "2 · Knowledge" },
-  { id: "access", label: "3 · Access" },
+  { id: "tools", label: "3 · Tools" },
   { id: "triggers", label: "4 · Triggers" },
   { id: "test", label: "5 · Test & activate" },
 ] as const;
 
 type StepId = (typeof STEPS)[number]["id"];
+
+const TOOL_ICONS: Record<AgentToolId, React.ComponentType<{ className?: string }>> = {
+  campaigns: CampaignsIcon,
+  content_studio: ContentIcon,
+  templates: TemplatesIcon,
+  analytics: AnalyticsIcon,
+  inbox: InboxIcon,
+  contacts: ContactsIcon,
+  bookings: BookingsIcon,
+  tasks: TasksIcon,
+  calendar: CalendarDays,
+  files: FileText,
+  products: Tag,
+  orders: CreditCard,
+};
 
 const fieldClass =
   "h-9 min-w-0 w-full rounded-md border bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring disabled:opacity-50";
@@ -171,6 +196,7 @@ export function AgentNewPage() {
     return (
       <LabPageLayout>
         <LabPage
+          className="agent-wizard"
           title="Create agent"
           description="Only a workspace owner or admin can create and configure agents."
           backHref={base}
@@ -190,6 +216,7 @@ export function AgentNewPage() {
   return (
     <LabPageLayout>
       <LabPage
+        className="agent-wizard"
         title="Create agent"
         description={`${store.scope.label} · choose a starting point, then edit one shared draft.`}
         backHref={base}
@@ -452,8 +479,9 @@ export function AgentEditPage() {
     ? `kasitek:sim-draft:agent-config:${store.scope.key}:${agent.id}`
     : "";
   const stepParam = params.get("step");
-  const step: StepId = STEPS.some((item) => item.id === stepParam)
-    ? (stepParam as StepId)
+  const resolvedStepParam = stepParam === "access" ? "tools" : stepParam;
+  const step: StepId = STEPS.some((item) => item.id === resolvedStepParam)
+    ? (resolvedStepParam as StepId)
     : "identity";
   const isDraft = agent?.status === "draft";
 
@@ -515,7 +543,10 @@ export function AgentEditPage() {
       if (JSON.stringify(working) === JSON.stringify(agent)) {
         window.localStorage.removeItem(draftKey);
       } else {
-        window.localStorage.setItem(draftKey, JSON.stringify(cleanAgentForStore(working)));
+        window.localStorage.setItem(
+          draftKey,
+          JSON.stringify({ ...cleanAgentForStore(working), id: agent.id }),
+        );
       }
     } catch {
       // Local working copy stays in memory.
@@ -526,6 +557,7 @@ export function AgentEditPage() {
     return (
       <LabPageLayout>
         <LabPage
+          className="agent-wizard"
           title="Agent unavailable"
           description="This agent does not exist in the selected workspace."
           backHref={agentHubPath(store.scope)}
@@ -539,6 +571,7 @@ export function AgentEditPage() {
     return (
       <LabPageLayout>
         <LabPage
+          className="agent-wizard"
           title={`Edit ${agent.name || "agent"}`}
           description="Only a workspace owner or admin can edit agent configuration."
           backHref={agentDetailPath(store.scope, agent.id)}
@@ -570,7 +603,7 @@ export function AgentEditPage() {
     currentStatus: agent.status,
   });
   const ownerError = ownerChangeError(agent, working.ownerName, store.runs);
-  const access = summarizeAccess(working.grants);
+  const autonomy = autonomyFor(working);
   const ownerOptions = Array.from(
     new Set([
       store.scope.accountName,
@@ -608,12 +641,44 @@ export function AgentEditPage() {
     patchWorking({ responsibilities: next });
   }
 
-  function updateGrants(action: AgentActionKey, level: AgentPermissionLevel) {
+  function updateAutonomy(next: AgentAutonomy) {
+    patchWorking({ autonomy: next });
+  }
+
+  function toggleTool(tool: AgentToolDefinition, enabled: boolean) {
     if (!working) return;
-    const next = working.grants.map((grant) =>
-      grant.action === action ? { ...grant, level } : grant,
-    );
-    patchWorking({ grants: next });
+    const patch: Partial<AgentRecord> = {};
+    if (tool.actions.length) {
+      patch.grants = grantsWithToolToggled(working.grants, tool, enabled, {
+        template,
+        autonomy,
+      });
+    }
+    if (tool.knowledgeKinds.length) {
+      let nextKnowledge = knowledgeWithToolToggled(working.knowledge, tool, enabled);
+      if (enabled) {
+        const missingKinds = tool.knowledgeKinds.filter(
+          (kind) => !nextKnowledge.some((source) => source.kind === kind),
+        );
+        if (missingKinds.length) {
+          const catalog = createKnowledgeCatalog({
+            scopeKind: store.scope.kind,
+            workspaceLabel: store.scope.label,
+            workspaceId: store.scope.workspaceId,
+            clientId: store.scope.clientId,
+            timezone: store.scope.timezone,
+          });
+          nextKnowledge = [
+            ...nextKnowledge,
+            ...catalog
+              .filter((source) => missingKinds.includes(source.kind))
+              .map((source) => ({ ...source, enabled: true })),
+          ];
+        }
+      }
+      patch.knowledge = nextKnowledge;
+    }
+    patchWorking(patch);
   }
 
   function updateTrigger(triggerId: string, patch: Partial<AgentTrigger>) {
@@ -733,7 +798,10 @@ export function AgentEditPage() {
       toast.success("Draft saved.");
     } else {
       try {
-        window.localStorage.setItem(draftKey, JSON.stringify(cleanAgentForStore(working)));
+        window.localStorage.setItem(
+          draftKey,
+          JSON.stringify({ ...cleanAgentForStore(working), id: agent.id }),
+        );
         setSavedAt(Date.now());
         toast.success("Working copy saved in this browser. Activate or save the revision to publish it.");
       } catch {
@@ -839,6 +907,7 @@ export function AgentEditPage() {
   return (
     <LabPageLayout>
       <LabPage
+        className="agent-wizard"
         title={agent.status === "draft" ? `Configure ${working.name || "new agent"}` : `Edit ${working.name}`}
         description={`${store.scope.label} · ${template?.name ?? (working.templateId ? "Template" : "Custom configuration")} · ${
           agent.status === "draft"
@@ -882,16 +951,6 @@ export function AgentEditPage() {
               );
             })}
           </div>
-        }
-        summary={
-          <LabStatStrip
-            items={[
-              { label: "Knowledge", value: working.knowledge.filter((item) => item.enabled && item.state === "connected").length, hint: "Connected sources enabled" },
-              { label: "Approval required", value: access.requiresApproval.length, hint: "Actions waiting for a human" },
-              { label: "Triggers", value: working.triggers.filter((item) => item.enabled).length, hint: "Enabled" },
-              { label: "Owner", value: working.ownerName || "Not set", hint: store.scope.label },
-            ]}
-          />
         }
       >
         {store.problem ? (
@@ -984,18 +1043,41 @@ export function AgentEditPage() {
                 </label>
                 <div className="agent-field">
                   Scope
-                  <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border bg-secondary/25 px-2.5 py-1.5 text-xs text-foreground">
-                    <LockIcon /> {scopeLabel(store.scope)} · owner can reassign only when obligations are clear
+                  <div className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md border bg-secondary/25 px-2.5 py-1.5 text-xs text-foreground">
+                    <LockIcon />
+                    <span className="min-w-0 break-words">{scopeLabel(store.scope)}</span>
                   </div>
                 </div>
               </div>
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-foreground">Responsibilities</span>
-                  <span className="text-[11px] text-muted-foreground">
-                    Multiple agents can share a role and name pattern.
-                  </span>
+              <fieldset className="agent-autonomy">
+                <legend>Autonomy</legend>
+                <div className="agent-autonomy-options">
+                  {AGENT_AUTONOMY_OPTIONS.map((option) => {
+                    const checked = autonomy === option.id;
+                    return (
+                      <label
+                        key={option.id}
+                        className={`agent-autonomy-option${checked ? " is-selected" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name="agent-autonomy"
+                          value={option.id}
+                          checked={checked}
+                          onChange={() => updateAutonomy(option.id)}
+                          aria-label={option.label}
+                        />
+                        <span className="min-w-0">
+                          <strong>{option.label}</strong>
+                          <span className="agent-autonomy-description">{option.description}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
+              </fieldset>
+              <div className="space-y-2">
+                <span className="text-xs font-medium text-foreground">Responsibilities</span>
                 <div className="space-y-2">
                   {working.responsibilities.map((item, index) => (
                     <div key={`resp_${index}`} className="flex items-center gap-2">
@@ -1147,71 +1229,42 @@ export function AgentEditPage() {
           </div>
         ) : null}
 
-        {step === "access" ? (
-          <div className="lab-section-stack">
-            <div className="lab-glass-card space-y-3">
-              <div>
-                <h2 className="text-sm font-semibold text-foreground">Access &amp; approvals</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Presets are not global rights. Reads can be allowed, drafts create editable
-                  internal records, and external or update actions stay approval-gated.
-                </p>
-              </div>
-              <div className="grid gap-2 rounded-lg border border-[var(--lab-line)] bg-secondary/25 p-3 text-xs">
-                <p className="text-muted-foreground">{access.approvalSentence}</p>
-                {access.allowed.length ? (
-                  <p>
-                    <strong className="text-foreground">Allowed:</strong>{" "}
-                    {access.allowed.join(", ")}
-                  </p>
-                ) : null}
-                {access.suggestionOnly.length ? (
-                  <p>
-                    <strong className="text-foreground">Suggestion only:</strong>{" "}
-                    {access.suggestionOnly.join(", ")}
-                  </p>
-                ) : null}
-                <p>
-                  <strong className="text-foreground">Never allowed:</strong> Change budget, delete
-                  records, manage permissions.
-                </p>
-              </div>
-              {AGENT_ACTION_GROUPS.map((group) => (
-                <section key={group} className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    {group}
+        {step === "tools" ? (
+          <section className="lab-glass-card agent-tools-card" aria-label="Tools">
+            <h2 className="text-sm font-semibold text-foreground">Tools</h2>
+            <div className="agent-tool-groups">
+              {AGENT_TOOL_GROUPS.map((group) => (
+                <section
+                  key={group.id}
+                  className="agent-tool-group"
+                  aria-labelledby={`agent-tool-group-${group.id}`}
+                >
+                  <h3
+                    id={`agent-tool-group-${group.id}`}
+                    className="agent-tool-group-title"
+                  >
+                    {group.label}
                   </h3>
-                  <div className="grid gap-2 md:grid-cols-2">
-                    {AGENT_ACTION_KEYS.filter(
-                      (key) => AGENT_ACTION_META[key].group === group,
-                    ).map((key) => {
-                      const meta = AGENT_ACTION_META[key];
-                      const current = working.grants.find((grant) => grant.action === key)?.level ?? "denied";
+                  <div className="agent-tool-rows">
+                    {group.tools.map((tool) => {
+                      const ToolIcon = TOOL_ICONS[tool.id];
+                      const enabled = isToolEnabled(tool, working);
                       return (
-                        <label
-                          key={key}
-                          className="grid gap-1 rounded-lg border border-[var(--lab-line)] p-2.5 text-xs"
-                        >
-                          <span className="flex flex-wrap items-center justify-between gap-2">
-                            <strong className="text-foreground">{meta.label}</strong>
-                            {meta.risk === "high" ? <LabPill tone="warning">High impact</LabPill> : null}
+                        <label key={tool.id} className="agent-tool-row" data-tool={tool.id}>
+                          <span className="agent-tool-icon" aria-hidden="true">
+                            <ToolIcon className="size-4" />
                           </span>
-                          <span className="text-[11px] text-muted-foreground">{meta.description}</span>
-                          <select
-                            className={fieldClass}
-                            value={current}
-                            disabled={meta.allowedLevels.length === 1}
-                            onChange={(event) =>
-                              updateGrants(key, event.target.value as AgentPermissionLevel)
-                            }
-                            aria-label={`${meta.label} permission`}
-                          >
-                            {meta.allowedLevels.map((level) => (
-                              <option key={level} value={level}>
-                                {levelLabelFor(key, level)}
-                              </option>
-                            ))}
-                          </select>
+                          <span className="agent-tool-name">{tool.label}</span>
+                          <span className="agent-switch">
+                            <input
+                              type="checkbox"
+                              role="switch"
+                              checked={enabled}
+                              onChange={(event) => toggleTool(tool, event.target.checked)}
+                              aria-label={tool.label}
+                            />
+                            <span className="agent-switch-track" aria-hidden="true" />
+                          </span>
                         </label>
                       );
                     })}
@@ -1219,70 +1272,7 @@ export function AgentEditPage() {
                 </section>
               ))}
             </div>
-            <section className="lab-glass-card space-y-3">
-              <h2 className="text-sm font-semibold text-foreground">Limits &amp; stop conditions</h2>
-              <div className="agent-form-grid">
-                <label className="agent-field">
-                  Daily run limit
-                  <Input
-                    type="number"
-                    min={1}
-                    value={working.limits.dailyRunLimit}
-                    onChange={(event) =>
-                      patchWorking({
-                        limits: {
-                          ...working.limits,
-                          dailyRunLimit: Math.max(1, Math.round(Number(event.target.value) || 0)),
-                        },
-                      })
-                    }
-                    aria-label="Daily run limit"
-                  />
-                </label>
-                <label className="agent-field">
-                  Monthly usage ceiling (R, simulated)
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={(working.limits.monthlyCostCeilingMinor / 100).toFixed(2)}
-                    onChange={(event) =>
-                      patchWorking({
-                        limits: {
-                          ...working.limits,
-                          monthlyCostCeilingMinor: Math.max(
-                            0,
-                            Math.round((Number(event.target.value) || 0) * 100),
-                          ),
-                        },
-                      })
-                    }
-                    aria-label="Monthly simulated usage ceiling"
-                  />
-                </label>
-                <label className="agent-field">
-                  Stop after consecutive failures
-                  <Input
-                    type="number"
-                    min={0}
-                    value={working.limits.stopAfterFailures}
-                    onChange={(event) =>
-                      patchWorking({
-                        limits: {
-                          ...working.limits,
-                          stopAfterFailures: Math.max(0, Math.round(Number(event.target.value) || 0)),
-                        },
-                      })
-                    }
-                    aria-label="Failure stop threshold"
-                  />
-                </label>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Over-limit work is held before execution. No real charges are made.
-              </p>
-            </section>
-          </div>
+          </section>
         ) : null}
 
         {step === "triggers" ? (
@@ -1890,6 +1880,69 @@ export function AgentEditPage() {
                   <p className="text-xs text-muted-foreground">Escalation: {preview.escalation}</p>
                 </div>
               ) : null}
+            </section>
+            <section className="lab-glass-card space-y-3" aria-label="Limits and stop conditions">
+              <h2 className="text-sm font-semibold text-foreground">Limits</h2>
+              <div className="agent-form-grid">
+                <label className="agent-field">
+                  Daily run limit
+                  <Input
+                    type="number"
+                    min={1}
+                    value={working.limits.dailyRunLimit}
+                    onChange={(event) =>
+                      patchWorking({
+                        limits: {
+                          ...working.limits,
+                          dailyRunLimit: Math.max(1, Math.round(Number(event.target.value) || 0)),
+                        },
+                      })
+                    }
+                    aria-label="Daily run limit"
+                  />
+                </label>
+                <label className="agent-field">
+                  Monthly usage ceiling (R, simulated)
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={(working.limits.monthlyCostCeilingMinor / 100).toFixed(2)}
+                    onChange={(event) =>
+                      patchWorking({
+                        limits: {
+                          ...working.limits,
+                          monthlyCostCeilingMinor: Math.max(
+                            0,
+                            Math.round((Number(event.target.value) || 0) * 100),
+                          ),
+                        },
+                      })
+                    }
+                    aria-label="Monthly simulated usage ceiling"
+                  />
+                </label>
+                <label className="agent-field">
+                  Stop after consecutive failures
+                  <Input
+                    type="number"
+                    min={0}
+                    value={working.limits.stopAfterFailures}
+                    onChange={(event) =>
+                      patchWorking({
+                        limits: {
+                          ...working.limits,
+                          stopAfterFailures: Math.max(0, Math.round(Number(event.target.value) || 0)),
+                        },
+                      })
+                    }
+                    aria-label="Failure stop threshold"
+                  />
+                </label>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Over-limit work is held before execution. No real charges are made.
+              </p>
             </section>
           </div>
         ) : null}

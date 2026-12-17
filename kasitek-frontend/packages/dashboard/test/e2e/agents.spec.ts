@@ -50,8 +50,9 @@ async function createFromDescription(page: Page, name = "Maya") {
   await expect(page.getByRole("heading", { name: "Knowledge sources" })).toBeVisible();
   await expect(page.getByLabel("Enable Brand kit")).toBeChecked();
   await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Access & approvals" })).toBeVisible();
-  await expect(page.getByLabel("Publish content permission")).toHaveValue("approval");
+  await expect(page.getByRole("heading", { name: "Tools", exact: true })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Content Studio" })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Campaigns" })).not.toBeChecked();
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Triggers" })).toBeVisible();
   await expect(page.getByText(/Every Monday at 09:00/).first()).toBeVisible();
@@ -119,6 +120,195 @@ test("Create Maya from plain language, reload midway, test, activate, draft capt
   await expect(page.getByText("December promotion · Caption 1").first()).toBeVisible();
   await expect(page.getByText("Approved · v1")).toHaveCount(1);
   await expect(page.getByText("Awaiting review")).toHaveCount(2);
+});
+
+test("Wizard tools and autonomy persist across navigation, reload, editing, activation and block disabled access", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signInSeeded(page);
+  await clearAgentStorage(page, NORMAL_DEMO);
+  await page.goto(NORMAL_DEMO + "/growth/agents?tab=templates");
+  await page
+    .locator("article", { hasText: "Content Creator" })
+    .first()
+    .getByRole("button", { name: "Use template" })
+    .click();
+  await expect(page.getByRole("radio", { name: "Supervised" })).toBeChecked();
+  await page.getByRole("radio", { name: "Assistant" }).check();
+  await expect(page.getByRole("radio", { name: "Assistant" })).toBeChecked();
+  await page.getByLabel("Agent name").fill("Maya Tools");
+
+  await page.getByRole("tab", { name: /3 · Tools/ }).click();
+  await expect(page.getByRole("heading", { name: "Tools", exact: true })).toBeVisible();
+  for (const heading of ["Marketing", "Customers", "Workspace", "Sales"]) {
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+  }
+  for (const label of [
+    "Campaigns",
+    "Content Studio",
+    "Templates",
+    "Analytics",
+    "Inbox",
+    "Contacts",
+    "Bookings",
+    "Tasks",
+    "Calendar",
+    "Files",
+    "Products",
+    "Orders",
+  ]) {
+    await expect(page.getByRole("switch", { name: label, exact: true })).toBeVisible();
+  }
+  await expect(page.locator(".agent-tools-card select")).toHaveCount(0);
+  await expect(page.getByText("High impact")).toHaveCount(0);
+  await expect(page.getByText("Access & approvals")).toHaveCount(0);
+  await expect(page.locator(".lab-stat-strip")).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Campaigns", exact: true })).not.toBeChecked();
+
+  await page.getByRole("switch", { name: "Content Studio", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).not.toBeChecked();
+  await page.getByRole("switch", { name: "Analytics", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Analytics", exact: true })).toBeChecked();
+  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("tab", { name: /3 · Tools/ }).click();
+  await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: "Analytics", exact: true })).toBeChecked();
+  await page.reload();
+  await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: "Analytics", exact: true })).toBeChecked();
+  await page.getByRole("tab", { name: /1 · Identity/ }).click();
+  await expect(page.getByRole("radio", { name: "Assistant" })).toBeChecked();
+
+  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("button", { name: "Activate agent" }).click();
+  await expect(page).toHaveURL(/\/growth\/agents\/agent_/);
+  await expect(page.locator(".lab-content h1")).toContainText("Maya Tools");
+
+  const readStoredAgent = () =>
+    page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith("kasitek-lab:agents:v1:growth:")) continue;
+        const state = JSON.parse(localStorage.getItem(key) ?? "{}");
+        const agent = (state.agents ?? []).find(
+          (item: { name?: string }) => item.name === "Maya Tools",
+        );
+        if (!agent) continue;
+        return {
+          autonomy: agent.autonomy,
+          grants: Object.fromEntries(
+            (agent.grants ?? []).map((grant: { action: string; level: string }) => [
+              grant.action,
+              grant.level,
+            ]),
+          ),
+        };
+      }
+      return null;
+    });
+  const activated = await readStoredAgent();
+  expect(activated?.autonomy).toBe("assistant");
+  expect(activated?.grants.draft_content).toBe("denied");
+  expect(activated?.grants.publish_content).toBe("denied");
+  expect(activated?.grants.prepare_report).toBe("draft");
+  expect(activated?.grants.change_budget).toBe("denied");
+  expect(activated?.grants.delete_records).toBe("denied");
+  expect(activated?.grants.manage_permissions).toBe("denied");
+
+  // Disabled Content Studio blocks content work without creating drafts.
+  await page.getByRole("tab", { name: "Chat", exact: true }).click();
+  await page.getByLabel("Agent request").fill("Prepare two posts due Friday.");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText("Blocked").first()).toBeVisible({ timeout: 15_000 });
+  const deliverableCount = await page.evaluate(() => {
+    let count = 0;
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith("kasitek-lab:marketing:growth:")) continue;
+      const state = JSON.parse(localStorage.getItem(key) ?? "{}");
+      count += (state.deliverables ?? []).filter(
+        (item: { sourceAgent?: { agentName?: string } }) =>
+          item.sourceAgent?.agentName === "Maya Tools",
+      ).length;
+    }
+    return count;
+  });
+  expect(deliverableCount).toBe(0);
+
+  // Editing the active agent persists working-copy toggles through reload and revision save.
+  const detailUrl = page.url().split("?")[0];
+  await page.goto(`${detailUrl}/edit?step=tools`);
+  await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: "Analytics", exact: true })).toBeChecked();
+  await page.getByRole("switch", { name: "Content Studio", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).toBeChecked();
+  await page.reload();
+  await expect(page.getByRole("switch", { name: "Content Studio", exact: true })).toBeChecked();
+  await page.getByRole("tab", { name: /1 · Identity/ }).click();
+  await expect(page.getByRole("radio", { name: "Assistant" })).toBeChecked();
+  await page.getByRole("tab", { name: /5 · Test & activate/ }).click();
+  await page.getByRole("button", { name: /Save revision v2/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Save revision" }).click();
+  await expect(page.locator(".lab-content h1")).toContainText("Maya Tools");
+  const revised = await readStoredAgent();
+  expect(revised?.autonomy).toBe("assistant");
+  expect(revised?.grants.draft_content).toBe("draft");
+  expect(revised?.grants.publish_content).toBe("suggest");
+  expect(revised?.grants.schedule_content).toBe("suggest");
+  expect(revised?.grants.prepare_report).toBe("draft");
+});
+
+test("Shared Growth and Agency wizard is centered near 720px and fits 320/390/820/1440", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signInSeeded(page);
+  await clearAgentStorage(page, NORMAL_DEMO);
+  await page.goto(NORMAL_DEMO + "/growth/agents?tab=templates");
+  await page
+    .locator("article", { hasText: "Content Creator" })
+    .first()
+    .getByRole("button", { name: "Use template" })
+    .click();
+  await page.getByLabel("Agent name").fill("Center Check");
+  const editUrl = page.url().split("?")[0];
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${editUrl}?step=identity`);
+    for (const tab of [
+      /1 · Identity/,
+      /2 · Knowledge/,
+      /3 · Tools/,
+      /4 · Triggers/,
+      /5 · Test & activate/,
+    ]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await expect(page.locator(".agent-wizard")).toBeVisible();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(1);
+      const metrics = await page.evaluate(() => {
+        const el = document.querySelector(".agent-wizard");
+        const parent = el?.parentElement;
+        if (!el || !parent) return null;
+        const box = el.getBoundingClientRect();
+        const p = parent.getBoundingClientRect();
+        return {
+          width: box.width,
+          leftGap: box.left - p.left,
+          rightGap: p.right - box.right,
+        };
+      });
+      expect(metrics).not.toBeNull();
+      expect(metrics!.width).toBeLessThanOrEqual(width);
+      expect(metrics!.width).toBeLessThanOrEqual(722);
+      expect(Math.abs(metrics!.leftGap - metrics!.rightGap)).toBeLessThanOrEqual(2);
+      if (width >= 820) {
+        expect(Math.abs(metrics!.width - 720)).toBeLessThanOrEqual(2);
+      }
+    }
+  }
 });
 
 test("Agent approvals support request changes and pause/resume keeps outputs", async ({ page }) => {

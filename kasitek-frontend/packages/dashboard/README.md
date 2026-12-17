@@ -177,7 +177,14 @@ Growth:
 - `/growth/agents` — My agents, Templates (19 workspace templates + Customer
   Support prototype), Activity and Approvals; `/growth/agents/new`,
   `/growth/agents/:agentId` (Overview, Chat, Tasks, Activity, Approvals,
-  Knowledge, Settings) and `/growth/agents/:agentId/edit?step=...`.
+  Knowledge, Settings) and `/growth/agents/:agentId/edit?step=identity|knowledge|tools|triggers|test`
+  (legacy `step=access` resolves to Tools). The shared Growth/Agency wizard is
+  centered at 720px and fluid on mobile; Identity holds one agent-level
+  Assistant/Supervised/Autonomous choice and Tools holds grouped product
+  switches backed by scoped grants and knowledge. Assistant caps work at
+  advice/draft, Supervised permits routine internal work with approvals, and
+  Autonomous stays limited to permitted safe work; external and consequential
+  actions never run automatically.
 - `/growth/tasks` and `/growth/work` — grouped People/AI assignee picker,
   delegated tasks with progress and live review status, reassignment that
   cancels future agent work and retains prior outputs.
