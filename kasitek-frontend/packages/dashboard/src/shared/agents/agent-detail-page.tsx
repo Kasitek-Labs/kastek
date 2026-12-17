@@ -72,7 +72,6 @@ import {
 import {
   limitCheck,
   summarizeAccess,
-  usageSummary,
   validateAgentConfig,
 } from "./policy";
 import {
@@ -399,16 +398,13 @@ export function AgentDetailPage() {
   const current = agent;
   const template = templateById(current.templateId, store.customTemplates);
   const runs = agentRuns(store.runs, current.id);
-  const latest = runs[0];
   const pending = pendingApprovals([...runs], store.agents, store.scope);
-  const usage = usageSummary(store.runs, agent.id, store.now, store.scope.timezone);
   const limits = limitCheck(agent, store.runs, store.now, store.scope.timezone);
   const access = summarizeAccess(agent.grants);
   const validation = validateAgentConfig(agent, {
     customTemplates: store.customTemplates,
     scopeTimezone: store.scope.timezone,
   });
-  const enabledKnowledge = agent.knowledge.filter((source) => source.enabled);
   const activeTriggers = agent.triggers.filter((trigger) => trigger.enabled);
   const assignedTasks = work.tasks.filter((task) => task.agentId === agent.id);
   const canRun = store.scope.canRun && agent.status === "active";
@@ -980,12 +976,18 @@ export function AgentDetailPage() {
               </div>
             ) : null}
 
+            {!limits.allowed || validation.errors.length ? (
+              <div role="alert" className="lab-glass-card space-y-1 text-xs text-destructive">
+                {!limits.allowed ? <p>{limits.reason}</p> : null}
+                {validation.errors.map((error) => (
+                  <p key={error}>{error}</p>
+                ))}
+              </div>
+            ) : null}
+
             <div className="agent-detail-grid">
               <section className="lab-glass-card space-y-3">
-                <AgentSectionHeader
-                  title="Responsibilities"
-                  detail={`${agent.responsibilities.length} configured`}
-                />
+                <AgentSectionHeader title="Responsibilities" />
                 {agent.responsibilities.filter(Boolean).length ? (
                   <ul className="agent-mini-list">
                     {agent.responsibilities.filter(Boolean).map((item) => (
@@ -996,157 +998,44 @@ export function AgentDetailPage() {
                   <p className="text-xs text-muted-foreground">No responsibilities yet.</p>
                 )}
                 {agent.instructions ? (
-                  <div className="rounded-lg border border-[var(--lab-line)] p-2.5 text-xs">
+                  <div className="border-t border-[var(--lab-line)] pt-3 text-xs">
                     <strong className="block text-foreground">Instructions</strong>
                     <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{agent.instructions}</p>
                   </div>
                 ) : null}
               </section>
 
-              <section className="lab-glass-card space-y-3">
-                <AgentSectionHeader
-                  title="Limits & blockers"
-                  detail={limits.allowed ? "Within current limits" : limits.reason}
-                />
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Daily runs</span>
-                    <strong className="text-foreground">
-                      {usage.runsToday} / {agent.limits.dailyRunLimit}
-                    </strong>
-                  </div>
-                  <div className="agent-progress">
-                    <span
-                      style={{
-                        width: `${Math.min(100, (usage.runsToday / Math.max(1, agent.limits.dailyRunLimit)) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Monthly simulated ceiling</span>
-                    <strong className="text-foreground">
-                      {formatSimulatedCost(usage.costThisPeriodMinor)} /{" "}
-                      {agent.limits.monthlyCostCeilingMinor > 0
-                        ? formatSimulatedCost(agent.limits.monthlyCostCeilingMinor)
-                        : "No ceiling"}
-                    </strong>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Stop after {agent.limits.stopAfterFailures} consecutive failure
-                    {agent.limits.stopAfterFailures === 1 ? "" : "s"} · no real charges.
-                  </p>
-                </div>
-                {validation.errors.length ? (
-                  <ul className="agent-mini-list text-destructive">
-                    {validation.errors.map((error) => (
-                      <li key={error}>{error}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                {validation.warnings.length ? (
-                  <ul className="agent-mini-list text-muted-foreground">
-                    {validation.warnings.map((warning) => (
-                      <li key={warning}>{warning}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                <div className="rounded-lg border border-[var(--lab-line)] p-2.5 text-xs">
-                  <strong className="block text-foreground">Access summary</strong>
-                  <p className="mt-1 text-muted-foreground">{access.approvalSentence}</p>
-                  <p className="mt-1 text-muted-foreground">
-                    Can draft: {access.allowed.length} · approval-gated: {access.approvalRequired.length} · suggestion only:{" "}
-                    {access.suggestionOnly.length} · denied: {access.denied.length}
-                  </p>
-                </div>
-              </section>
-            </div>
-
-            <div className="agent-detail-grid">
-              <section className="lab-glass-card space-y-3">
-                <AgentSectionHeader
-                  title="Current jobs"
-                  detail="Queued, running and awaiting approval"
-                  action={
-                    runs.length ? (
+              {runs.length ? (
+                <section className="lab-glass-card space-y-3">
+                  <AgentSectionHeader
+                    title="Runs"
+                    action={
                       <Button size="sm" variant="ghost" onClick={() => setTab("activity")}>
                         All activity
                       </Button>
-                    ) : null
-                  }
-                />
-                {runs.filter((run) => ["queued", "running", "awaiting_approval", "blocked"].includes(run.status)).length ? (
-                  <div className="divide-y">
-                    {runs
-                      .filter((run) => ["queued", "running", "awaiting_approval", "blocked"].includes(run.status))
-                      .slice(0, 5)
-                      .map((run) => (
-                        <Link
-                          key={run.id}
-                          to={agentIdForRunLink(run.id)}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs hover:underline"
-                        >
-                          <span className="min-w-0">
-                            <strong className="block text-foreground">{run.title}</strong>
-                            <span className="text-muted-foreground">
-                              {run.outcome ?? run.summary ?? run.instruction}
-                            </span>
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <RunStatusPill status={run.status} />
-                            <ChevronRight className="size-3.5 text-muted-foreground" />
-                          </span>
-                        </Link>
-                      ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">No active jobs right now.</p>
-                )}
-              </section>
-
-              <section className="lab-glass-card space-y-3">
-                <AgentSectionHeader
-                  title="Recent outcomes"
-                  detail="Latest completed, failed or approved work"
-                  action={
-                    latest ? (
-                      <Button size="sm" variant="ghost" asChild>
-                        <Link to={agentIdForRunLink(latest.id)}>Open latest run</Link>
-                      </Button>
-                    ) : null
-                  }
-                />
-                {runs.length ? (
+                    }
+                  />
                   <div className="divide-y">
                     {runs.slice(0, 5).map((run) => (
-                      <div key={run.id} className="py-2.5 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <strong className="text-foreground">{run.title}</strong>
-                          <RunStatusPill status={run.status} />
-                        </div>
-                        <p className="mt-1 text-muted-foreground">{run.outcome ?? run.summary ?? run.instruction}</p>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {formatRelative(run.createdAt, store.now)} ·{" "}
-                          {run.costMinor ? `${formatSimulatedCost(run.costMinor)} simulated` : "no simulated cost"}
-                          {run.status === "awaiting_approval"
-                            ? ` · ${run.actions.filter((action) => action.status === "pending" && action.requiresApproval).length} pending`
-                            : ""}
-                        </p>
-                        <RunOutputList outputs={run.outputs.slice(0, 2)} />
-                        <Link
-                          to={agentIdForRunLink(run.id)}
-                          className="mt-1 inline-block font-medium text-primary hover:underline"
-                        >
-                          Inspect run →
-                        </Link>
-                      </div>
+                      <Link
+                        key={run.id}
+                        to={agentIdForRunLink(run.id)}
+                        className="flex items-center justify-between gap-3 py-2.5 text-xs hover:underline"
+                      >
+                        <span className="min-w-0">
+                          <strong className="block truncate font-medium text-foreground">
+                            {run.title}
+                          </strong>
+                          <span className="text-[11px] text-muted-foreground">
+                            {formatRelative(run.createdAt, store.now)}
+                          </span>
+                        </span>
+                        <RunStatusPill status={run.status} />
+                      </Link>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No runs yet. Ask the agent in Chat or assign it a task.
-                  </p>
-                )}
-              </section>
+                </section>
+              ) : null}
             </div>
 
             {activeTriggers.some((trigger) => trigger.kind === "condition") ? (
