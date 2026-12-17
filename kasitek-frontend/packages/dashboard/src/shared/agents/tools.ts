@@ -293,6 +293,16 @@ export function isToolEnabled(
   return false;
 }
 
+const TOOL_PREVIOUS_LEVEL_NOTE = "tool_previous_level:";
+
+function previousToolLevel(note: string | undefined): AgentPermissionLevel | undefined {
+  if (!note?.startsWith(TOOL_PREVIOUS_LEVEL_NOTE)) return undefined;
+  const value = note.slice(TOOL_PREVIOUS_LEVEL_NOTE.length);
+  return ["denied", "suggest", "draft", "approval", "auto"].includes(value)
+    ? (value as AgentPermissionLevel)
+    : undefined;
+}
+
 export function grantsWithToolToggled(
   grants: AgentGrant[],
   tool: AgentToolDefinition,
@@ -306,14 +316,19 @@ export function grantsWithToolToggled(
   for (const action of tool.actions) {
     const existing = byAction.get(action);
     if (!enabled) {
-      byAction.set(action, { action, level: "denied" });
+      byAction.set(action, {
+        action,
+        level: "denied",
+        note: `${TOOL_PREVIOUS_LEVEL_NOTE}${existing?.level ?? "denied"}`,
+      });
       continue;
     }
     if (existing && existing.level !== "denied") continue;
-    byAction.set(action, {
-      action,
-      level: defaultToolActionLevel(action, options.template, options.autonomy),
-    });
+    const remembered = previousToolLevel(existing?.note);
+    const level = remembered
+      ? capGrantForAutonomy(action, remembered, options.autonomy)
+      : defaultToolActionLevel(action, options.template, options.autonomy);
+    byAction.set(action, { action, level });
   }
   return AGENT_ACTION_KEYS.map((action) => byAction.get(action) ?? { action, level: "denied" });
 }

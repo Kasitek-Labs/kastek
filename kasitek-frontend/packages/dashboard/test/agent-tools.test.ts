@@ -171,6 +171,15 @@ test("tool toggles persist safe grants and knowledge without widening unrelated 
   assert.equal(grantLevel(disabled, "read_workspace"), "auto");
   assert.equal(isToolEnabled(contentStudio, { ...agent, grants: disabled }), false);
 
+  // Re-enabling a previously restricted tool restores its old level, never a wider one.
+  const restored = grantsWithToolToggled(disabled, contentStudio, true, {
+    template,
+    autonomy: "supervised",
+  });
+  assert.equal(grantLevel(restored, "draft_content"), "suggest");
+  assert.equal(grantLevel(restored, "publish_content"), "suggest");
+  assert.equal(grantLevel(restored, "schedule_content"), "denied");
+
   const analytics = agentToolById("analytics");
   const withAnalytics = grantsWithToolToggled(disabled, analytics, true, {
     template,
