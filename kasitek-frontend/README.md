@@ -1,7 +1,6 @@
 # KasiTek frontend
 
-Growth, Agency and Demo run the recovered Product Lab dashboard from commit
-`eed3478`. All three use the existing browser simulation. Each origin has
+Growth, Agency and Demo share the current dashboard in `packages/dashboard`. All three use the existing browser simulation. Each origin has
 separate local data. No production APIs, sign-in or credentials are required.
 
 ## Start
@@ -97,8 +96,7 @@ production surface.
 
 ## Simulation foundation
 
-Use the tracked `kastek/kasitek-frontend` directory for all changes. The sibling
-checkout does not follow these commits. The [baseline](scripts/baseline.md)
+Use the tracked `kastek/kasitek-frontend` directory for all changes. The [baseline](scripts/baseline.md)
 records the earlier dashboard and public design references.
 
 Public entry opens signed out; `Try demo` opens the seeded owner session.
@@ -232,9 +230,8 @@ mode behaviour, and `marketing-suite.spec.ts` covers saved segments, linked
 sales/timelines, Marketing Overview reconciliation/export and signed-in
 client-reviewer permissions.
 With all three default hosts running, run `node scripts/routes.mjs`.
-For [visual checks](scripts/parity.md), run the unchanged sibling Product Lab
-on port 3020 and run `node scripts/parity.mjs` here. Keep port 3020 reserved
-for the reference during comparisons.
+For [visual checks](scripts/parity.md), run `pnpm dev:dashboard` on port 3020
+and run `node scripts/parity.mjs` here. All four targets use this checkout.
 
 For a same-checkout comparison, run `node scripts/baseline.mjs` before edits
 and `node scripts/baseline.mjs --candidate` afterwards. Compare using

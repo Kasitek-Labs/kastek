@@ -1,6 +1,6 @@
 # Visual parity checks
 
-`scripts/parity.mjs` compares the original combined Product Lab with the split
+`scripts/parity.mjs` compares the tracked combined dashboard (`pnpm dev:dashboard`) with the split
 apps at the same `/growth/...` and `/agency/...` paths.
 
 ## Targets
