@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KasiTek Agents — Deploy and operate AI agents on your own infrastructure</title>
+    <meta
+      name="description"
+      content="Versioned agents, knowledge with citations, MCP tools and human approvals. TypeScript and PostgreSQL. Self-host free, or use KasiTek Cloud."
+    />
+    <meta name="theme-color" content="#f4f2ea" />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="theme-agents">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header" data-site-header>
+      <div class="container nav-inner">
+        <a class="brand" href="agents.html" aria-label="KasiTek Agents home">
+          <span class="brand-name">kasitek</span>
+          <span class="brand-slash">/</span>
+          <span class="brand-product">agents</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#features">Features</a>
+          <a href="#runtime">Runtime</a>
+          <a href="#operations">Operations</a>
+          <a href="#offerings">Licence</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+
+        <div class="nav-actions">
+          <a class="nav-signin" href="https://github.com/Kasitek-Labs/agents/tree/main/docs" target="_blank" rel="noreferrer">Docs</a>
+          <a class="btn btn-primary btn-small" href="/ui/">Open console</a>
+        </div>
+
+        <button
+          class="nav-toggle"
+          type="button"
+          aria-label="Open menu"
+          aria-expanded="false"
+          data-nav-toggle
+        >
+          <svg class="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+          <svg class="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="mobile-panel">
+        <div class="container mobile-panel-inner">
+          <nav class="mobile-nav-list" aria-label="Mobile">
+            <a href="#features">Features</a>
+            <a href="#runtime">Runtime</a>
+            <a href="#operations">Operations</a>
+            <a href="#offerings">Licence</a>
+            <a href="#faq">FAQ</a>
+          </nav>
+          <div class="mobile-nav-actions">
+            <a class="btn btn-secondary" href="https://github.com/Kasitek-Labs/agents/tree/main/docs" target="_blank" rel="noreferrer">Docs</a>
+            <a class="btn btn-primary" href="/ui/">Open console</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="container">
+          <div class="hero-split">
+            <div class="hero-copy">
+              <p class="eyebrow">KasiTek Agents</p>
+              <h1 id="hero-title">
+                Deploy and operate<br class="hero-break" />
+                AI agents on your own<br class="hero-break" />
+                infrastructure.
+              </h1>
+              <p class="hero-sub">
+                Versioned agents, knowledge with citations, MCP tools and human approvals.
+                TypeScript and PostgreSQL. Self-host free, or use KasiTek Cloud.
+              </p>
+              <div class="hero-actions">
+                <a
+                  class="btn btn-primary"
+                  href="https://github.com/Kasitek-Labs/agents/tree/main/docs"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Read the docs
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m13 6 6 6-6 6" />
+                  </svg>
+                </a>
+                <a
+                  class="btn btn-secondary"
+                  href="https://github.com/Kasitek-Labs/agents"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.55-3.88-1.55-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.4-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+                  </svg>
+                  View on GitHub
+                </a>
+              </div>
+              <ul class="hero-meta">
+                <li>TypeScript</li>
+                <li>PostgreSQL 16+</li>
+                <li>Docker Compose</li>
+                <li>Community licence: SUL-1.0</li>
+              </ul>
+            </div>
+
+            <div class="code-card" aria-label="Quick start commands">
+              <div class="code-head">
+                <span>Quick start / Docker Compose</span>
+                <button class="code-copy" type="button" data-copy="#quickstart-code" aria-label="Copy quick start commands">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+              <pre><code id="quickstart-code">git clone https://github.com/Kasitek-Labs/agents.git
+cd agents/deploy
+cp .env.example .env
+<span class="code-comment"># Edit secrets and provider keys</span>
+docker compose up -d</code></pre>
+              <div class="code-foot">
+                <span>Community edition</span>
+                <span>Console · localhost:3100/ui</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-visual">
+            <figure class="shot-frame">
+              <button
+                class="shot-trigger"
+                type="button"
+                data-lightbox="assets/agents-overview.jpg"
+                data-lightbox-caption="KasiTek Agents console — an agent overview showing live version, draft changes, recent activity and connected applications."
+                data-lightbox-alt="KasiTek Agents console showing the Campaign Strategist agent overview with pending draft changes and recent activity"
+              >
+                <img
+                  src="assets/agents-overview.jpg"
+                  width="1280"
+                  height="889"
+                  alt="KasiTek Agents console showing the Campaign Strategist agent overview with draft changes, recent activity and connected applications"
+                  fetchpriority="high"
+                />
+              </button>
+              <figcaption class="shot-caption">
+                <span>Console — agent state, draft changes, activity and connected applications</span>
+                <span class="shot-source">Demo console</span>
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="features-section" id="features" aria-labelledby="features-title">
+        <div class="container">
+          <div class="features-intro">
+            <div class="section-head">
+              <p class="eyebrow">Platform</p>
+              <h2 id="features-title">The control plane around agent execution.</h2>
+              <p>
+                Versioned agents, knowledge, tools and approvals in one server you can run
+                yourself.
+              </p>
+            </div>
+          </div>
+
+          <div class="feature-rows">
+            <article class="feature-row">
+              <div class="feature-copy">
+                <p class="feature-eyebrow"><span class="num">01</span> / Versions &amp; deployments</p>
+                <h3>Versions and deployments</h3>
+                <p>
+                  Draft changes without touching live traffic. Publish an immutable version, pin it
+                  to a deployment and roll back by repinning.
+                </p>
+                <ul class="feature-list">
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Immutable published versions with test evidence
+                  </li>
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Draft changes deployed separately
+                  </li>
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Roll back by changing the pinned version
+                  </li>
+                </ul>
+              </div>
+              <div class="feature-visual">
+                <figure class="shot-frame compact">
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-lightbox="assets/agents-versions.jpg"
+                    data-lightbox-caption="Versions — live and superseded builds with summaries, test counts and rollback controls."
+                    data-lightbox-alt="Agent versions table showing live and superseded versions with test counts and rollback buttons"
+                  >
+                    <img
+                      src="assets/agents-versions.jpg"
+                      width="1280"
+                      height="889"
+                      alt="Agent versions table showing live and superseded versions with test counts and rollback controls"
+                      loading="lazy"
+                    />
+                  </button>
+                  <figcaption class="shot-caption">
+                    <span>Versions — live and superseded builds with rollback controls</span>
+                    <span class="shot-source">Console</span>
+                  </figcaption>
+                </figure>
+              </div>
+            </article>
+
+            <article class="feature-row reverse">
+              <div class="feature-copy">
+                <p class="feature-eyebrow"><span class="num">02</span> / Knowledge</p>
+                <h3>Knowledge with citations</h3>
+                <p>
+                  Ingest PDF, DOCX, PPTX, Markdown, HTML, CSV and JSON. Hybrid retrieval searches
+                  approved collections, and answers keep references to the passages they used.
+                </p>
+                <ul class="feature-list">
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Collections attached per agent
+                  </li>
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Hybrid retrieval with cited passages
+                  </li>
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Optional web search through Tavily, Brave or Exa
+                  </li>
+                </ul>
+              </div>
+              <div class="feature-visual">
+                <figure class="shot-frame compact">
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-lightbox="assets/agents-configure.jpg"
+                    data-lightbox-caption="Configuration — role instructions, model, tools and knowledge collections in one draft."
+                    data-lightbox-alt="Agent configuration screen with instructions, selected tools and knowledge collection checkboxes"
+                  >
+                    <img
+                      src="assets/agents-configure.jpg"
+                      width="1280"
+                      height="889"
+                      alt="Agent configuration screen with instructions, selected tools and knowledge collections"
+                      loading="lazy"
+                    />
+                  </button>
+                  <figcaption class="shot-caption">
+                    <span>Configuration — instructions, tools and knowledge collections in one draft</span>
+                    <span class="shot-source">Console</span>
+                  </figcaption>
+                </figure>
+              </div>
+            </article>
+
+            <article class="feature-row">
+              <div class="feature-copy">
+                <p class="feature-eyebrow"><span class="num">03</span> / Tools &amp; MCP</p>
+                <h3>Tools and MCP</h3>
+                <p>
+                  Register PostgreSQL-backed tools, bind them per agent, and connect external MCP
+                  servers. Permission checks still run when a tool is called.
+                </p>
+                <ul class="feature-list">
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Bind tools per agent, not globally
+                  </li>
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Connect external MCP servers
+                  </li>
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Test drafts in a sandboxed playground before deploying
+                  </li>
+                </ul>
+              </div>
+              <div class="feature-visual">
+                <figure class="shot-frame compact">
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-lightbox="assets/agents-playground.jpg"
+                    data-lightbox-caption="Playground — a draft test run showing attached tools, the test prompt, the reply and recorded execution evidence."
+                    data-lightbox-alt="Agent playground showing a test conversation with attached tools and a recorded tool call"
+                  >
+                    <img
+                      src="assets/agents-playground.jpg"
+                      width="1280"
+                      height="889"
+                      alt="Agent playground showing a test conversation with attached tools and a recorded tool call"
+                      loading="lazy"
+                    />
+                  </button>
+                  <figcaption class="shot-caption">
+                    <span>Playground — draft test run with attached tools and recorded evidence</span>
+                    <span class="shot-source">Console</span>
+                  </figcaption>
+                </figure>
+              </div>
+            </article>
+
+            <article class="feature-row reverse">
+              <div class="feature-copy">
+                <p class="feature-eyebrow"><span class="num">04</span> / Human in the loop</p>
+                <h3>Approvals where risk lives</h3>
+                <p>
+                  Policies pause risky tool calls until a person approves or denies the action. The
+                  request is bound to the exact tool call, and the decision is recorded with the
+                  run.
+                </p>
+                <ul class="feature-list">
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Per-agent and per-tool approval rules
+                  </li>
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Review pending requests from the console or API
+                  </li>
+                  <li>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                    Approve or deny with an audit record
+                  </li>
+                </ul>
+              </div>
+              <div class="feature-visual">
+                <div class="approval-demo-wrap">
+                  <div class="approval-card" aria-label="Illustrative approval request preview">
+                    <div class="approval-head">
+                      <span>Pending approval</span>
+                      <span class="status-pill waiting">Waiting</span>
+                    </div>
+                    <div class="approval-body">
+                      <p class="approval-tool">publish_content</p>
+                      <h4>Publish 2 social posts</h4>
+                      <p>
+                        Publish the approved versions to the connected account. The run stays paused
+                        until this request is answered.
+                      </p>
+                      <dl class="approval-meta">
+                        <div>
+                          <dt>Run</dt>
+                          <dd>run_4821</dd>
+                        </div>
+                        <div>
+                          <dt>Agent</dt>
+                          <dd>Campaign Strategist</dd>
+                        </div>
+                        <div>
+                          <dt>Policy</dt>
+                          <dd>External write</dd>
+                        </div>
+                      </dl>
+                    </div>
+                    <div class="approval-actions">
+                      <span class="demo-btn">Deny</span>
+                      <span class="demo-btn primary">Approve action</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="visual-caption">
+                  Approval request preview &mdash; the exact tool call is held until a decision is
+                  recorded.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="runtime" id="runtime" aria-labelledby="runtime-title">
+        <div class="container">
+          <div class="section-head">
+            <p class="eyebrow">Execution modes</p>
+            <h2 id="runtime-title">Run it inline, in a queue, or with crash recovery.</h2>
+            <p>
+              Every mode uses the same API and console. Choose per deployment based on the
+              durability and scale you need.
+            </p>
+          </div>
+
+          <div class="mode-grid">
+            <article class="mode-card">
+              <p class="mode-name">inline</p>
+              <p class="mode-label">Single process</p>
+              <p>
+                Runs agent work inside the API process. Use it for local development, small
+                deployments and quick evaluation.
+              </p>
+              <div class="mode-cmd">EXECUTION_MODE=inline
+pnpm dev:api</div>
+            </article>
+
+            <article class="mode-card">
+              <p class="mode-name">queue</p>
+              <p class="mode-label">PostgreSQL worker</p>
+              <p>
+                Runs agent work on a separate worker process backed by PostgreSQL. Use it when API
+                and agent work should scale separately.
+              </p>
+              <div class="mode-cmd">EXECUTION_MODE=queue
+pnpm dev:worker</div>
+            </article>
+
+            <article class="mode-card">
+              <p class="mode-name">engine</p>
+              <p class="mode-label">Step-level crash recovery</p>
+              <p>
+                Runs through the KasiTek Execution engine with step-level checkpoints, so
+                interrupted work resumes from the last completed step.
+              </p>
+              <div class="mode-cmd">EXECUTION_MODE=engine
+docker compose --profile engine up -d</div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="features-section" id="operations" aria-labelledby="operations-title">
+        <div class="container">
+          <div class="section-head">
+            <p class="eyebrow">Operations</p>
+            <h2 id="operations-title">Built for multi-tenant production.</h2>
+          </div>
+
+          <div class="details-grid">
+            <div class="detail-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+              <div>
+                <strong>Tenant isolation</strong>
+                <p>Workspaces, memberships and data are scoped to each tenant.</p>
+              </div>
+            </div>
+            <div class="detail-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+              <div>
+                <strong>Scoped API keys</strong>
+                <p>Issue API keys scoped to a tenant and manage them from the console.</p>
+              </div>
+            </div>
+            <div class="detail-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+              <div>
+                <strong>Quotas and rate limits</strong>
+                <p>Keep usage bounded per tenant with configurable quotas and rate limits.</p>
+              </div>
+            </div>
+            <div class="detail-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+              <div>
+                <strong>Prometheus metrics</strong>
+                <p>Scrape runtime and API metrics for dashboards and alerts.</p>
+              </div>
+            </div>
+            <div class="detail-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+              <div>
+                <strong>Audit logs</strong>
+                <p>Review operational and security events across the deployment.</p>
+              </div>
+            </div>
+            <div class="detail-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+              <div>
+                <strong>OpenAPI + TypeScript SDK</strong>
+                <p>Use the OpenAPI schema or the Apache-2.0 TypeScript client.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="pricing-section" id="offerings" aria-labelledby="offerings-title">
+        <div class="container">
+          <div class="pricing-band">
+            <div class="pricing-copy">
+              <p class="eyebrow">Offerings</p>
+              <h2 id="offerings-title">Self-host free, or use KasiTek Cloud.</h2>
+              <p>
+                The Community edition is free for internal use under SUL-1.0. Enterprise adds
+                governance, support and a commercial licence. Cloud is managed for you.
+              </p>
+              <a
+                class="btn btn-primary"
+                href="https://github.com/Kasitek-Labs/agents/tree/main/docs"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Read the docs
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="m13 6 6 6-6 6" />
+                </svg>
+              </a>
+            </div>
+
+            <div>
+              <div class="plan-grid">
+                <article class="offering-card community">
+                  <div class="plan-name">
+                    <h3>Community</h3>
+                    <span class="plan-badge">Self-host</span>
+                  </div>
+                  <p class="offering-price">
+                    Free
+                    <span>SUL-1.0 licence</span>
+                  </p>
+                  <p>
+                    Full self-hosted server and operator UI for internal business, personal and
+                    non-commercial use.
+                  </p>
+                  <a
+                    class="offering-link"
+                    href="https://github.com/Kasitek-Labs/agents/blob/main/LICENSE"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View licence
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg>
+                  </a>
+                </article>
+
+                <article class="offering-card">
+                  <div class="plan-name">
+                    <h3>Enterprise</h3>
+                  </div>
+                  <p class="offering-price">
+                    Commercial
+                    <span>Support &amp; governance</span>
+                  </p>
+                  <p>
+                    Self-hosted deployment with enterprise governance, support and a commercial
+                    licence.
+                  </p>
+                  <a class="offering-link" href="mailto:contact@kasitek.co.za">
+                    Contact us
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg>
+                  </a>
+                </article>
+
+                <article class="offering-card">
+                  <div class="plan-name">
+                    <h3>Cloud</h3>
+                  </div>
+                  <p class="offering-price">
+                    Managed
+                    <span>KasiTek Cloud</span>
+                  </p>
+                  <p>Fully managed KasiTek Agents at kasitek.co.za.</p>
+                  <a class="offering-link" href="https://kasitek.co.za" target="_blank" rel="noreferrer">
+                    Visit KasiTek
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg>
+                  </a>
+                </article>
+              </div>
+              <p class="plan-footnote">
+                Server and console use SUL-1.0. The TypeScript SDK is Apache-2.0.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="faq-section" id="faq" aria-labelledby="faq-title">
+        <div class="container faq-layout">
+          <div class="section-head">
+            <p class="eyebrow">FAQ</p>
+            <h2 id="faq-title">Deployment and licensing, plainly.</h2>
+            <p>Short answers on licence, requirements, execution modes and approvals.</p>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>
+                What licence does the Community edition use?
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  KasiTek Agents is source-available under the Sustainable Use License v1.0.
+                  Internal business, personal and non-commercial use is free. Commercial
+                  redistribution, white-labelling or offering it as a hosted service requires a
+                  commercial licence. The TypeScript SDK is Apache-2.0.
+                </p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                What do I need to self-host it?
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  Docker Compose is the quickest path. The stack uses PostgreSQL 16 with pgvector.
+                  For source development you need Node.js 24+ and pnpm 10+.
+                </p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                Can I start with one process and scale later?
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  Yes. Start in inline mode for local work, move runs to a PostgreSQL queue worker,
+                  or enable engine mode when you need step-level crash recovery.
+                </p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                How do approvals work in the API?
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </summary>
+              <div class="faq-answer">
+                <p>
+                  Tools can be bound to approval policies. When a matching call happens, the run
+                  pauses and creates a pending approval. A person can approve or deny it through the
+                  console or API, and the decision is recorded with the run.
+                </p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="final-cta" aria-labelledby="cta-title">
+        <div class="container final-cta-inner">
+          <div>
+            <h2 id="cta-title">Run KasiTek Agents on your infrastructure.</h2>
+            <p>
+              Clone the repository, start the Compose stack and open the console. The docs cover
+              Docker, queue mode, engine mode, the API and SDK.
+            </p>
+          </div>
+          <div class="final-cta-actions">
+            <a
+              class="btn btn-light"
+              href="https://github.com/Kasitek-Labs/agents/tree/main/docs"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Read the docs
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="m13 6 6 6-6 6" />
+              </svg>
+            </a>
+            <a class="btn btn-outline-light" href="/ui/">
+              Open console
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg>
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>&copy; 2026 KasiTek</span>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/Kasitek-Labs/agents" target="_blank" rel="noreferrer">GitHub <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg></a>
+          <a href="https://github.com/Kasitek-Labs/agents/tree/main/docs" target="_blank" rel="noreferrer">Docs</a>
+          <a href="https://github.com/Kasitek-Labs/agents/blob/main/LICENSE" target="_blank" rel="noreferrer">Licence</a>
+          <a href="/ui/">Open console</a>
+          <a href="https://kasitek.co.za" target="_blank" rel="noreferrer">KasiTek Labs</a>
+        </nav>
+      </div>
+    </footer>
+
+    <dialog class="lightbox" id="lightbox" aria-label="Screenshot preview">
+      <div class="lightbox-inner">
+        <div class="lightbox-head">
+          <span data-lightbox-caption></span>
+          <button class="lightbox-close" type="button" aria-label="Close preview" data-lightbox-close>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <div class="lightbox-body">
+          <img data-lightbox-img src="assets/agents-overview.jpg" alt="" />
+        </div>
+      </div>
+    </dialog>
+
+    <script src="app.js"></script>
+  </body>
+</html>
