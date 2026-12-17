@@ -89,6 +89,14 @@ import {
   pendingApprovals,
   runDurationLabel,
 } from "./selectors";
+import {
+  PROTOTYPE_SCENARIOS,
+  missingPrototypeSources,
+  prototypeSendGate,
+  prototypeSupportState,
+  runPrototypeScenario,
+  type PrototypeScenarioResult,
+} from "./prototype";
 import type { AgentKnowledgeSource, AgentRecord, AgentRun, AgentRunAction } from "./types";
 
 type DetailTab =
@@ -144,6 +152,9 @@ function sourceHref(scope: ReturnType<typeof useAgentsStore>["scope"], kind: str
   if (kind === "conversation" && scope.product === "growth") return "/growth/inbox";
   if (kind === "content" && id) {
     return `${contentStudioPath(scope)}?edit=${encodeURIComponent(id)}`;
+  }
+  if (kind === "booking" && id && scope.product === "growth") {
+    return `/growth/bookings?booking=${encodeURIComponent(id)}`;
   }
   return undefined;
 }
@@ -339,6 +350,8 @@ export function AgentDetailPage() {
   const [assignError, setAssignError] = React.useState("");
   const [knowledgePreview, setKnowledgePreview] = React.useState<string | null>(null);
   const [testPrototypeInput, setTestPrototypeInput] = React.useState("");
+  const [prototypeScenario, setPrototypeScenario] =
+    React.useState<PrototypeScenarioResult | null>(null);
 
   const reviewer = store.scope.isReviewer;
   const rawTab = params.get("tab");
@@ -404,6 +417,14 @@ export function AgentDetailPage() {
   const canRun = store.scope.canRun && agent.status === "active";
   const agentsUnavailable = Boolean(store.state.lab?.agentsDisabled);
   const chatMessages = store.chats.filter((message) => message.agentId === agent.id);
+  const prototypeSupport = template?.customerFacing
+    ? prototypeSupportState(agent, store.now, store.scope.timezone)
+    : null;
+  const prototypeMissing = template?.customerFacing ? missingPrototypeSources(agent) : [];
+  const prototypeHandedOver = Boolean(agent.prototype?.handedOverAt);
+  const prototypeGate = template?.customerFacing
+    ? prototypeSendGate(agent, store.now, store.scope.timezone)
+    : null;
   const taskHref =
     store.scope.product === "growth" ? "/growth/tasks" : `${agentDetailPath(store.scope, agent.id)}?tab=tasks`;
 
@@ -547,6 +568,76 @@ export function AgentDetailPage() {
       );
       return;
     }
+    if (template?.customerFacing) {
+      if (!current.prototype?.channelActiveAt) {
+        toast.error("Test channel is inactive. Test and explicitly activate it in setup first.");
+        return;
+      }
+      const gate = prototypeSendGate(current, store.now, store.scope.timezone);
+      if (!gate.allowed) {
+        const messageText = chatText.trim();
+        const baseAt = store.now;
+        store.addChatMessage({
+          id: `chat_${baseAt}_${Math.random().toString(36).slice(2, 8)}`,
+          agentId: current.id,
+          role: "user",
+          text: messageText,
+          at: baseAt,
+        });
+        if (gate.kind === "out_of_hours" || gate.kind === "missing_source") {
+          const task = work.addTask({
+            title:
+              gate.kind === "out_of_hours"
+                ? `Out-of-hours enquiry · ${current.name}`
+                : `Missing source enquiry · ${current.name}`,
+            dueKey: "today",
+            priority: "high",
+            linkedTo: current.name,
+            assignee: store.scope.accountName,
+            assigneeType: "human",
+            requester: current.name,
+            agentId: current.id,
+            createdBy: "agent",
+          });
+          store.addChatMessage({
+            id: `chat_${baseAt}_${Math.random().toString(36).slice(2, 8)}`,
+            agentId: current.id,
+            role: "agent",
+            text: `${gate.reason} Escalated to ${gate.escalation} as task “${task.title}”.`,
+            at: baseAt,
+            status: "blocked",
+          });
+          toast.warning(gate.reason ?? "Escalated to a human.");
+        } else {
+          store.addChatMessage({
+            id: `chat_${baseAt}_${Math.random().toString(36).slice(2, 8)}`,
+            agentId: current.id,
+            role: "agent",
+            text: gate.reason ?? "This conversation was handed over to a human.",
+            at: baseAt,
+            status: "blocked",
+          });
+          toast.info(gate.reason ?? "Conversation handed over to a human.");
+        }
+        setChatText("");
+        setPrototypeScenario(
+          runPrototypeScenario(
+            gate.kind === "out_of_hours"
+              ? "out_of_hours"
+              : gate.kind === "missing_source"
+                ? "missing_source"
+                : "handover",
+            {
+              agent: current,
+              now: store.now,
+              capacity: marketing.state.capacity,
+              timezone: store.scope.timezone,
+            },
+          ),
+        );
+        return;
+      }
+    }
     const selected = buildContext().input;
     const result = controller.chatWithAgent(
       current.id,
@@ -563,6 +654,95 @@ export function AgentDetailPage() {
     else if (result.run?.status === "awaiting_approval") toast.info("Work prepared · waiting for approval.");
     else if (result.run?.status === "blocked") toast.warning(result.run.error ?? "Run blocked.");
     else toast.success("Agent finished.");
+  }
+
+  function showPrototypeScenario(id: (typeof PROTOTYPE_SCENARIOS)[number]["id"]) {
+    setPrototypeScenario(
+      runPrototypeScenario(id, {
+        agent: current,
+        now: store.now,
+        capacity: marketing.state.capacity,
+        timezone: store.scope.timezone,
+      }),
+    );
+  }
+
+  async function handoverPrototype() {
+    const confirmed = await confirm({
+      title: "Hand over prototype conversation?",
+      description:
+        "Pending prototype actions are cancelled and automated replies stay paused until an explicit restart. Existing history is retained.",
+      confirmLabel: "Hand over",
+    });
+    if (!confirmed) return;
+    const result = store.setPrototypeRuntime(
+      current.id,
+      { handedOverAt: store.now },
+      { handover: true },
+    );
+    if (!result.ok) {
+      toast.error(result.error ?? "Could not hand over the conversation.");
+      return;
+    }
+    const updatedAgent = {
+      ...current,
+      prototype: {
+        supportDays: current.prototype?.supportDays ?? [1, 2, 3, 4, 5],
+        supportStart: current.prototype?.supportStart ?? "09:00",
+        supportEnd: current.prototype?.supportEnd ?? "17:00",
+        timezone: current.prototype?.timezone ?? store.scope.timezone,
+        ...current.prototype,
+        handedOverAt: store.now,
+      },
+    };
+    setPrototypeScenario(
+      runPrototypeScenario("handover", {
+        agent: updatedAgent,
+        now: store.now,
+        capacity: marketing.state.capacity,
+        timezone: store.scope.timezone,
+      }),
+    );
+    toast.success("Conversation handed over. Automated replies are paused.");
+  }
+
+  async function restartPrototype() {
+    const confirmed = await confirm({
+      title: "Restart simulated test conversation?",
+      description:
+        "Clears the handover for this prototype so test questions can run again. Existing history is retained.",
+      confirmLabel: "Restart conversation",
+    });
+    if (!confirmed) return;
+    const result = store.setPrototypeRuntime(
+      current.id,
+      { handedOverAt: undefined },
+      { handover: true },
+    );
+    if (!result.ok) {
+      toast.error(result.error ?? "Could not restart the test conversation.");
+      return;
+    }
+    const updatedAgent = {
+      ...current,
+      prototype: {
+        supportDays: current.prototype?.supportDays ?? [1, 2, 3, 4, 5],
+        supportStart: current.prototype?.supportStart ?? "09:00",
+        supportEnd: current.prototype?.supportEnd ?? "17:00",
+        timezone: current.prototype?.timezone ?? store.scope.timezone,
+        ...current.prototype,
+        handedOverAt: undefined,
+      },
+    };
+    setPrototypeScenario(
+      runPrototypeScenario("out_of_hours", {
+        agent: updatedAgent,
+        now: store.now,
+        capacity: marketing.state.capacity,
+        timezone: store.scope.timezone,
+      }),
+    );
+    toast.success("Test conversation restarted.");
   }
 
   function submitAssignTask() {
@@ -797,11 +977,24 @@ export function AgentDetailPage() {
                           : "Inactive · not tested"}
                     </strong>
                     {" · "}
-                    {agent.prototype
-                      ? `${agent.prototype.supportStart}–${agent.prototype.supportEnd} ${agent.prototype.timezone}`
+                    {prototypeSupport
+                      ? `${prototypeSupport.scheduleLabel} · ${prototypeSupport.open ? "Open now" : "Closed now"}`
                       : "Hours not set"}
+                    {" · "}
+                    {prototypeHandedOver ? "Handed over to human" : "No handover"}
                     {" · No real connection or publication."}
                   </p>
+                  {prototypeMissing.length ? (
+                    <p className="mt-1 text-[11px] text-destructive">
+                      Missing required sources:{" "}
+                      {prototypeMissing
+                        .map(
+                          (kind) =>
+                            agent.knowledge.find((source) => source.kind === kind)?.label ?? kind,
+                        )
+                        .join(", ")}
+                    </p>
+                  ) : null}
                 </div>
                 {store.scope.canManage ? (
                   <Button size="sm" variant="outline" asChild>
@@ -1124,14 +1317,43 @@ export function AgentDetailPage() {
                 </div>
               )}
               {template?.customerFacing ? (
-                <div className="rounded-lg border border-[var(--lab-line)] bg-secondary/25 p-2.5 text-xs">
+                <div className="space-y-3 rounded-lg border border-[var(--lab-line)] bg-secondary/25 p-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <strong className="text-foreground">Simulated customer question</strong>
-                    <LabPill tone={agent.prototype?.channelActiveAt ? "success" : "neutral"}>
-                      {agent.prototype?.channelActiveAt ? "Test channel active" : "Test channel inactive"}
-                    </LabPill>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <LabPill tone={prototypeSupport?.open ? "success" : "warning"}>
+                        {prototypeSupport?.open ? "Open now" : "Closed now"}
+                      </LabPill>
+                      <LabPill tone={agent.prototype?.channelActiveAt ? "success" : "neutral"}>
+                        {agent.prototype?.channelActiveAt ? "Test channel active" : "Test channel inactive"}
+                      </LabPill>
+                      {prototypeHandedOver ? (
+                        <LabPill tone="info">Handed over to human</LabPill>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    Support hours:{" "}
+                    {prototypeSupport?.scheduleLabel ?? "not set"} ·{" "}
+                    {prototypeSupport?.reason ?? "Hours unavailable"} ·{" "}
+                    {prototypeHandedOver
+                      ? "automated replies paused until explicit restart."
+                      : prototypeGate?.allowed
+                        ? "ready for test questions."
+                        : prototypeGate?.reason}
+                  </p>
+                  {prototypeMissing.length ? (
+                    <p role="alert" className="text-[11px] text-destructive">
+                      Missing or disconnected required sources:{" "}
+                      {prototypeMissing
+                        .map(
+                          (kind) =>
+                            agent.knowledge.find((source) => source.kind === kind)?.label ?? kind,
+                        )
+                        .join(", ")}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
                     <Input
                       className="min-w-0 flex-1"
                       value={testPrototypeInput}
@@ -1145,7 +1367,7 @@ export function AgentDetailPage() {
                       onClick={() => {
                         const question = testPrototypeInput.trim();
                         if (!question) return;
-                        const preview = buildPreviewForAgent(agent, question, store.customTemplates);
+                        const preview = buildPreviewForAgent(current, question, store.customTemplates);
                         setTestOpen(true);
                         setTestPrototypeInput("");
                         if (preview.valid) toast.info("Test preview ready in the dialog.");
@@ -1166,7 +1388,70 @@ export function AgentDetailPage() {
                       Draft answer
                     </Button>
                   </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <div className="space-y-2 border-t pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-foreground">Guided prototype checks</strong>
+                      <span className="text-[11px] text-muted-foreground">
+                        Preview behavior; no external effects
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PROTOTYPE_SCENARIOS.map((scenario) => (
+                        <Button
+                          key={scenario.id}
+                          size="sm"
+                          variant="outline"
+                          onClick={() => showPrototypeScenario(scenario.id)}
+                        >
+                          {scenario.label}
+                        </Button>
+                      ))}
+                      {prototypeHandedOver ? (
+                        <Button size="sm" onClick={() => void restartPrototype()}>
+                          Restart test conversation
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="ghost" onClick={() => void handoverPrototype()}>
+                          Hand over conversation
+                        </Button>
+                      )}
+                    </div>
+                    {prototypeScenario ? (
+                      <div
+                        role="status"
+                        className="space-y-1.5 rounded-lg border border-[var(--lab-line)] bg-card p-2.5"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="text-foreground">{prototypeScenario.title}</strong>
+                          <LabPill
+                            tone={
+                              prototypeScenario.status === "attention"
+                                ? "warning"
+                                : prototypeScenario.status === "pass"
+                                  ? "success"
+                                  : "info"
+                            }
+                          >
+                            {prototypeScenario.status === "attention"
+                              ? "Needs attention"
+                              : prototypeScenario.status === "pass"
+                                ? "Verified"
+                                : "Info"}
+                          </LabPill>
+                        </div>
+                        <p className="text-[11px] leading-5 text-muted-foreground">
+                          {prototypeScenario.behavior}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Escalation: {prototypeScenario.escalation}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Sources: {prototypeScenario.sources.join(" · ")}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
                     Test questions never send messages. Channel activation is explicit and no real
                     connection is used.
                   </p>
@@ -1207,16 +1492,26 @@ export function AgentDetailPage() {
                     placeholder="Ask the agent to draft, explain, monitor or prepare work…"
                     className="min-h-20"
                     aria-label="Agent request"
-                    disabled={!canRun || agentsUnavailable}
+                    disabled={!canRun || agentsUnavailable || (Boolean(template?.customerFacing) && prototypeHandedOver)}
                   />
                 </label>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">
-                    {canRun
-                      ? "Requests run immediately for draft/create actions. Approval-required actions wait for an eligible human."
-                      : "This agent cannot accept new requests right now."}
+                    {template?.customerFacing && prototypeHandedOver
+                      ? "Handed over to a human. Automated replies are paused until an explicit restart."
+                      : canRun
+                        ? "Requests run immediately for draft/create actions. Approval-required actions wait for an eligible human."
+                        : "This agent cannot accept new requests right now."}
                   </span>
-                  <Button onClick={sendChat} disabled={!canRun || agentsUnavailable || !chatText.trim()}>
+                  <Button
+                    onClick={sendChat}
+                    disabled={
+                      !canRun ||
+                      agentsUnavailable ||
+                      !chatText.trim() ||
+                      (Boolean(template?.customerFacing) && prototypeHandedOver)
+                    }
+                  >
                     <Send className="size-3.5" />
                     Send request
                   </Button>

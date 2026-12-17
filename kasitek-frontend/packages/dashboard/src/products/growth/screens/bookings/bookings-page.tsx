@@ -9,6 +9,7 @@ import {
   RefreshCw,
   RotateCcw,
   SearchX,
+  Sparkles,
   X,
 } from "@/shared/icons";
 import { Link, useSearchParams } from "react-router";
@@ -57,6 +58,10 @@ import {
 } from "@/shared/components/lab-page";
 import { formatShortDateTime, formatWeekdayDateTime } from "@/shared/lib/format";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
+import {
+  BookingAgentDialog,
+  LinkedAgentRuns,
+} from "@/shared/agents/record-agent-dialogs";
 import {
   findMarketingContact,
   followUpStatusLabel,
@@ -287,6 +292,7 @@ export function BookingsPage() {
   const [query, setQuery] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [selectedOutcomeId, setSelectedOutcomeId] = React.useState<string | null>(null);
+  const [agentOpen, setAgentOpen] = React.useState(false);
   const [newOpen, setNewOpen] = React.useState(false);
   const [contactName, setContactName] = React.useState(growthContacts[0]?.name ?? "");
   const [serviceId, setServiceId] = React.useState(bookingServices[0]?.id ?? "");
@@ -554,6 +560,10 @@ export function BookingsPage() {
                 <CalendarDays className="size-4" />
                 Calendar
               </Link>
+            </Button>
+            <Button variant="outline" onClick={() => setAgentOpen(true)}>
+              <Sparkles className="size-4" />
+              Check with agent
             </Button>
             <Button variant="outline" onClick={() => toast.info("Service management is next.")}>
               Manage services
@@ -1017,6 +1027,13 @@ export function BookingsPage() {
           selected && ["SCHEDULED", "CONFIRMED"].includes(selected.status) ? (
             <div className="flex flex-wrap justify-end gap-2">
               <Button
+                variant="outline"
+                onClick={() => setAgentOpen(true)}
+              >
+                <Sparkles className="size-4" />
+                Check with agent
+              </Button>
+              <Button
                 variant="ghost"
                 className="text-destructive"
                 onClick={async () => {
@@ -1157,6 +1174,13 @@ export function BookingsPage() {
                 </div>
               </div>
             ) : null}
+
+            <div>
+              <p className="lab-calendar-source-label">Agent activity</p>
+              <div className="mt-2">
+                <LinkedAgentRuns sourceKind="booking" sourceId={selected.id} />
+              </div>
+            </div>
           </div>
         ) : null}
       </LabDetailSheet>
@@ -1181,6 +1205,25 @@ export function BookingsPage() {
           />
         ) : null}
       </LabDetailSheet>
+
+      <BookingAgentDialog
+        open={agentOpen}
+        onOpenChange={setAgentOpen}
+        context={
+          selected
+            ? {
+                bookingId: selected.id,
+                contactName: selected.customerName,
+                serviceName: selected.serviceName,
+                eventKey: selected.id,
+              }
+            : {
+                contactName: growthContacts[0]?.name,
+                serviceName: activeServices[0]?.name,
+                eventKey: "bookings-page",
+              }
+        }
+      />
     </LabPageLayout>
   );
 }

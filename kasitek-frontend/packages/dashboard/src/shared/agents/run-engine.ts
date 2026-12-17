@@ -461,6 +461,22 @@ export function planRunForAgent(
         risk: "high",
       });
     }
+    if (/\btask\b/.test(lower)) {
+      desired.push({
+        kind: "create_task",
+        label: "Create follow-up task",
+        detail: `One internal follow-up task for ${recipient}.`,
+        payload: {
+          task: {
+            title: `Follow up with ${recipient}`,
+            dueLabel: "Tomorrow",
+            priority: "normal",
+            linkedTo: recipient,
+            href: input.sourceRef?.href,
+          },
+        },
+      });
+    }
   } else if (intent === "booking") {
     desired.push({
       kind: "check_availability",
@@ -502,6 +518,37 @@ export function planRunForAgent(
         detail: `Send the exact reply to ${input.sourceRef?.label ?? "the customer"} only after human approval.`,
         payload: { reply: { conversationId: input.context?.conversationId, recipient: input.sourceRef?.label, text } },
         risk: "high",
+      });
+    }
+    if (/\bremind(?:er)?\b/.test(lower)) {
+      desired.push({
+        kind: "send_reminder",
+        label: "Send booking reminder",
+        detail: "Prepare a reminder for the customer after human approval.",
+        payload: {
+          booking: {
+            serviceName: input.sourceRef?.label || "Booking reminder",
+            slot: "Scheduled slot",
+            contactName: input.sourceRef?.label,
+          },
+        },
+        risk: "high",
+      });
+    }
+    if (/\btask\b/.test(lower)) {
+      desired.push({
+        kind: "create_task",
+        label: "Create booking follow-up task",
+        detail: `One internal follow-up task for ${input.sourceRef?.label ?? "the booking"}.`,
+        payload: {
+          task: {
+            title: `Follow up on booking${input.sourceRef?.label ? ` · ${input.sourceRef.label}` : ""}`,
+            dueLabel: "Tomorrow",
+            priority: "normal",
+            linkedTo: input.sourceRef?.label,
+            href: input.sourceRef?.href,
+          },
+        },
       });
     }
   } else if (intent === "report") {

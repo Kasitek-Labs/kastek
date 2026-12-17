@@ -25,6 +25,14 @@ import {
 import { collectAgentEvents } from "../src/shared/agents/events";
 import { draftFromTemplate, type AgentFactoryContext } from "../src/shared/agents/factory";
 import { templateById } from "../src/shared/agents/templates";
+import {
+  PROTOTYPE_SCENARIOS,
+  missingPrototypeSources,
+  prototypeSendGate,
+  prototypeSupportState,
+  runPrototypeScenario,
+} from "../src/shared/agents/prototype";
+import { planRunForAgent } from "../src/shared/agents/run-engine";
 import type { AgentRecord, AgentRun } from "../src/shared/agents/types";
 
 const NOW = Date.UTC(2026, 11, 16, 10, 0, 0); // Wed 16 Dec 2026 12:00 SAST
@@ -351,6 +359,207 @@ test("local event collection produces stable IDs for leads, purchases, pause, ap
   const reply = first.find((event) => event.event === "conversation_unanswered")!;
   assert.match(reply.instruction, /Draft a reply/);
   assert.equal(reply.context?.conversationId, "conv_unread");
+});
+
+test("customer-facing prototype gates replies by channel, support hours, missing sources and handover", () => {
+  const context: AgentFactoryContext = {
+    product: "growth",
+    workspaceId: "labs",
+    workspaceLabel: "Fieldwork Coffee",
+    timezone: "Africa/Johannesburg",
+    scopeKind: "organization",
+    ownerName: "Enoch Chirima",
+  };
+  const draft = draftFromTemplate(templateById("customer-support")!, context, {
+    id: "agent_support",
+    now: NOW,
+  });
+  const active: AgentRecord = {
+    ...draft,
+    name: "Support Bot",
+    status: "active",
+    activeRevision: 1,
+    prototype: {
+      ...(draft.prototype ?? {
+        supportDays: [1, 2, 3, 4, 5],
+        supportStart: "09:00",
+        supportEnd: "17:00",
+        timezone: "Africa/Johannesburg",
+      }),
+      channelTestedAt: NOW,
+      channelActiveAt: NOW,
+    },
+  };
+  // WED 16 Dec 2026 12:00 SAST is inside Mon-Fri 09:00-17:00.
+  const inside = prototypeSupportState(active, NOW, "Africa/Johannesburg");
+  assert.equal(inside.open, true);
+  assert.equal(inside.dayName, "Wednesday");
+  const afterHours = prototypeSupportState(
+    active,
+    Date.parse("2026-12-16T20:00:00+02:00"),
+    "Africa/Johannesburg",
+  );
+  assert.equal(afterHours.open, false);
+  assert.match(afterHours.reason, /After support hours/);
+  const sunday = prototypeSupportState(
+    active,
+    Date.parse("2026-12-20T12:00:00+02:00"),
+    "Africa/Johannesburg",
+  );
+  assert.equal(sunday.open, false);
+  assert.match(sunday.reason, /outside configured support days/);
+
+  assert.equal(prototypeSendGate(active, NOW, "Africa/Johannesburg").allowed, true);
+  assert.equal(prototypeSendGate(active, Date.parse("2026-12-16T20:00:00+02:00"), "Africa/Johannesburg").kind, "out_of_hours");
+  const handedOver: AgentRecord = {
+    ...active,
+    prototype: { ...active.prototype!, handedOverAt: NOW },
+  };
+  assert.equal(prototypeSendGate(handedOver, NOW, "Africa/Johannesburg").kind, "handover");
+  const missing: AgentRecord = {
+    ...active,
+    knowledge: active.knowledge.map((source) =>
+      source.kind === "faqs" ? { ...source, enabled: false } : source,
+    ),
+  };
+  assert.deepEqual(missingPrototypeSources(missing), ["faqs"]);
+  assert.equal(prototypeSendGate(missing, NOW, "Africa/Johannesburg").kind, "missing_source");
+
+  assert.equal(PROTOTYPE_SCENARIOS.length, 6);
+  const missingScenario = runPrototypeScenario("missing_source", {
+    agent: active,
+    now: NOW,
+    capacity: 4,
+    timezone: "Africa/Johannesburg",
+  });
+  assert.equal(missingScenario.status, "pass");
+  const missingBroken = runPrototypeScenario("missing_source", {
+    agent: missing,
+    now: NOW,
+    capacity: 4,
+    timezone: "Africa/Johannesburg",
+  });
+  assert.equal(missingBroken.status, "attention");
+  assert.match(missingBroken.behavior, /FAQs/);
+  const closed = runPrototypeScenario("out_of_hours", {
+    agent: active,
+    now: Date.parse("2026-12-16T20:00:00+02:00"),
+    capacity: 4,
+    timezone: "Africa/Johannesburg",
+  });
+  assert.equal(closed.status, "attention");
+  assert.match(closed.behavior, /Currently closed/);
+  const unavailable = runPrototypeScenario("unavailable_slot", {
+    agent: active,
+    now: NOW,
+    capacity: 0,
+    timezone: "Africa/Johannesburg",
+  });
+  assert.equal(unavailable.status, "attention");
+  assert.match(unavailable.behavior, /Availability is 0/);
+  const competing = runPrototypeScenario("competing_reservation", {
+    agent: active,
+    now: NOW,
+    capacity: 1,
+    timezone: "Africa/Johannesburg",
+  });
+  assert.equal(competing.status, "pass");
+  assert.match(competing.behavior, /No duplicate reservation/);
+  const handover = runPrototypeScenario("handover", {
+    agent: handedOver,
+    now: NOW,
+    capacity: 1,
+    timezone: "Africa/Johannesburg",
+  });
+  assert.equal(handover.status, "attention");
+  assert.match(handover.behavior, /never restart automatically/);
+  const explicit = runPrototypeScenario("explicit_confirmation", {
+    agent: active,
+    now: NOW,
+    capacity: 1,
+    timezone: "Africa/Johannesburg",
+  });
+  assert.equal(explicit.status, "pass");
+  assert.match(explicit.behavior, /pending actions/);
+});
+
+test("booking, reminder and reply requests plan linked tasks and approval-gated external actions", () => {
+  const context: AgentFactoryContext = {
+    product: "growth",
+    workspaceId: "labs",
+    workspaceLabel: "Fieldwork Coffee",
+    timezone: "Africa/Johannesburg",
+    scopeKind: "organization",
+    ownerName: "Enoch Chirima",
+  };
+  const draft = draftFromTemplate(templateById("booking-assistant")!, context, {
+    id: "agent_booking",
+    now: NOW,
+  });
+  const bookingAgent: AgentRecord = {
+    ...draft,
+    status: "active",
+    activeRevision: 1,
+    grants: draft.grants.map((grant) =>
+      grant.action === "send_reminder" || grant.action === "book_appointment"
+        ? { ...grant, level: "approval" as const }
+        : grant,
+    ),
+  };
+  const scope = {
+    key: "kasitek-lab:agents:v1:growth:labs",
+    product: "growth" as const,
+    workspaceId: "labs",
+    label: "Fieldwork Coffee",
+    timezone: "Africa/Johannesburg",
+    kind: "organization" as const,
+  };
+  const plan = (instruction: string, sourceRef?: Parameters<typeof planRunForAgent>[1]["sourceRef"]) =>
+    planRunForAgent(
+      bookingAgent,
+      { instruction, sourceRef },
+      scope,
+      {
+        now: NOW,
+        timezone: "Africa/Johannesburg",
+        workspaceLabel: "Fieldwork Coffee",
+        runId: "run_booking_test",
+      },
+    ).run;
+
+  const reminder = plan(
+    "Prepare a reminder for Thandi's workshop booking and create a task.",
+    { kind: "booking", id: "booking_1", label: "Thandi Mokoena · Workshop" },
+  );
+  assert.ok(reminder.actions.some((action) => action.kind === "check_availability"));
+  assert.ok(reminder.actions.some((action) => action.kind === "send_reminder" && action.requiresApproval));
+  assert.ok(reminder.actions.some((action) => action.kind === "create_task"));
+  assert.equal(reminder.actions.some((action) => action.kind === "book_appointment"), false);
+
+  const confirm = plan(
+    "Check availability for workshop for Thandi and confirm a slot if available.",
+    { kind: "booking", id: "booking_1", label: "Thandi Mokoena · Workshop" },
+  );
+  assert.ok(confirm.actions.some((action) => action.kind === "book_appointment" && action.requiresApproval));
+
+  const replyDraft = draftFromTemplate(templateById("sales-assistant")!, context, {
+    id: "agent_sales",
+    now: NOW,
+  });
+  const sales: AgentRecord = { ...replyDraft, status: "active", activeRevision: 1 };
+  const reply = planRunForAgent(
+    sales,
+    { instruction: "Draft a reply to Thandi and create a task." },
+    scope,
+    {
+      now: NOW,
+      timezone: "Africa/Johannesburg",
+      workspaceLabel: "Fieldwork Coffee",
+      runId: "run_reply_test",
+    },
+  ).run;
+  assert.ok(reply.actions.some((action) => action.kind === "draft_reply"));
+  assert.ok(reply.actions.some((action) => action.kind === "create_task"));
 });
 
 test("contextual assistant handles missing campaign data and agency scopes safely", () => {

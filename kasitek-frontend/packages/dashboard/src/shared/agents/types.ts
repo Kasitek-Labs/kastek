@@ -182,6 +182,7 @@ export type AgentRecord = {
     timezone: string;
     channelTestedAt?: number;
     channelActiveAt?: number;
+    handedOverAt?: number;
   };
 };
 
@@ -323,7 +324,16 @@ export type AgentRunOutput = {
 };
 
 export type AgentRunSourceRef = {
-  kind: "campaign" | "task" | "conversation" | "contact" | "content" | "template" | "manual" | "webhook";
+  kind:
+    | "campaign"
+    | "task"
+    | "conversation"
+    | "contact"
+    | "booking"
+    | "content"
+    | "template"
+    | "manual"
+    | "webhook";
   id?: string;
   label?: string;
   href?: string;

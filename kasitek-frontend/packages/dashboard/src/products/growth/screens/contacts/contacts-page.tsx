@@ -8,6 +8,7 @@ import {
   Phone,
   Plus,
   SearchX,
+  Sparkles,
   Tag,
   Trash2,
   UserCheck,
@@ -49,6 +50,10 @@ import {
 import { formatDate } from "@/shared/lib/format";
 import { type GrowthContact } from "../../data/growth-data";
 import { ContactFormDialog, type ContactFormValues } from "./contact-form";
+import {
+  ContactAgentDialog,
+  LinkedAgentRuns,
+} from "@/shared/agents/record-agent-dialogs";
 import { SegmentsPanel } from "@/shared/marketing/segments-panel";
 import { contactTimeline } from "@/shared/marketing/timeline";
 import { importRecipients } from "@/shared/marketing/delivery-audience";
@@ -89,6 +94,7 @@ export function ContactsPage() {
   const [selected, setSelected] = React.useState<GrowthContact | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<GrowthContact | null>(null);
+  const [agentOpen, setAgentOpen] = React.useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
   React.useEffect(() => {
@@ -467,7 +473,15 @@ export function ContactsPage() {
                 <Trash2 className="size-4" />
                 Delete
               </Button>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAgentOpen(true)}
+                >
+                  <Sparkles className="size-3.5" />
+                  Assign agent
+                </Button>
                 <Button variant="outline" onClick={() => openEdit(selected)}>
                   <Pencil className="size-4" />
                   Edit
@@ -594,9 +608,27 @@ export function ContactsPage() {
                 )}
               </div>
             </div>
+
+            <div>
+              <p className="text-[10px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
+                Agent activity
+              </p>
+              <div className="mt-2">
+                <LinkedAgentRuns sourceKind="contact" sourceId={selected.id} />
+              </div>
+            </div>
           </div>
         ) : null}
       </LabDetailSheet>
+
+      <ContactAgentDialog
+        open={agentOpen && Boolean(selected)}
+        onOpenChange={setAgentOpen}
+        contact={{
+          id: selected?.id ?? "",
+          name: selected?.name ?? "Contact",
+        }}
+      />
     </LabPageLayout>
   );
 }

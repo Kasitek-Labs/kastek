@@ -236,6 +236,11 @@ type AgentsStoreValue = {
     eventId: string,
     instant: number,
   ) => CommitResult;
+  setPrototypeRuntime: (
+    agentId: string,
+    patch: Partial<NonNullable<AgentRecord["prototype"]>>,
+    options?: { handover?: boolean },
+  ) => CommitResult;
   createRun: (
     agentId: string,
     input: AgentRunInput,
@@ -1051,6 +1056,66 @@ function AgentsScopeProvider({
       });
     }
 
+    function setPrototypeRuntime(
+      agentId: string,
+      patch: Partial<NonNullable<AgentRecord["prototype"]>>,
+      options?: { handover?: boolean },
+    ) {
+      return commit((draft) => {
+        const agent = agentById(draft, agentId);
+        if (!agent) throw new Error("Agent no longer exists.");
+        if (!scope.canManage || scope.isReviewer) {
+          throw new Error("Only an owner or admin can change prototype runtime.");
+        }
+        agent.prototype = {
+          supportDays: [1, 2, 3, 4, 5],
+          supportStart: "09:00",
+          supportEnd: "17:00",
+          timezone: scope.timezone,
+          ...agent.prototype,
+          ...patch,
+        };
+        agent.updatedAt = now;
+        if (options?.handover) {
+          agent.lastActivityAt = now;
+          if (patch.handedOverAt) {
+            for (const run of draft.runs) {
+              if (run.agentId === agentId && ["queued", "running", "awaiting_approval", "blocked"].includes(run.status)) {
+                Object.assign(run, cancelRun(run, scope.accountName, "Prototype handed over to a human", now));
+              }
+            }
+            pushActivity(draft, {
+              id: activityId(now, `${agent.id}_prototype_handover`),
+              at: now,
+              actor: scope.accountName,
+              actorKind: "human",
+              kind: "handoff",
+              label: "Prototype conversation handed over to a human",
+              detail: "Automated replies paused until an explicit restart.",
+              agentId: agent.id,
+              agentName: agent.name,
+              tone: "info",
+              clientId: scope.clientId,
+            });
+          } else {
+            pushActivity(draft, {
+              id: activityId(now, `${agent.id}_prototype_restart`),
+              at: now,
+              actor: scope.accountName,
+              actorKind: "human",
+              kind: "handoff",
+              label: "Prototype test conversation restarted",
+              detail: "Handover cleared; existing history retained.",
+              agentId: agent.id,
+              agentName: agent.name,
+              tone: "neutral",
+              clientId: scope.clientId,
+            });
+          }
+        }
+      });
+    }
+
     function createRun(
       agentId: string,
       input: AgentRunInput,
@@ -1320,6 +1385,7 @@ function AgentsScopeProvider({
       recordMonitorEvaluation,
       markTriggerRun,
       markTriggerEvent,
+      setPrototypeRuntime,
       addChatMessage,
       recordRun,
       replaceRun,
