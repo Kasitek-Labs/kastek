@@ -181,10 +181,11 @@ Key routes:
 - `/growth/workspace` (alias `/growth/overview`) — the existing workspace
   Overview remains the main business landing page.
 - `/growth/marketing-overview` (alias `/growth/marketing`) — Marketing
-  Overview under **Marketing → Overview**. It matches the workspace Overview
-  layout and reads shared attempts, outcomes and orders with period filters
-  and drill-through links to campaigns, publishing, approvals, replies, sales,
-  bookings and recommendations.
+  Overview under **Marketing → Overview**. It keeps a distinct marketing
+  layout with confirmed revenue, bookings, delivered and spend summary cards
+  and section panels, reading shared attempts, outcomes and orders with period
+  filters and drill-through links to campaigns, publishing, approvals, replies,
+  sales, bookings and recommendations.
 - `/growth/campaigns` and `/growth/campaigns/:id?stage=...` — portfolio,
   creation, plan, audience, content, review, launch, rules and results.
 - `/growth/content?view=...` — independent series, calendar, content,

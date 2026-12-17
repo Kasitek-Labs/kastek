@@ -111,6 +111,15 @@ test("Marketing Overview drills into reconciled Results and exports the same per
   await marketingNav.click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/marketing-overview");
   await expect(page.locator(".lab-content h1")).toHaveText("Marketing overview");
+  const overviewContent = page.locator(".lab-content");
+  const statGrid = overviewContent.locator(".lab-stats-grid");
+  await expect(statGrid).toBeVisible();
+  await expect(statGrid.locator(".lab-stat-card")).toHaveCount(4);
+  for (const stat of ["Confirmed revenue", "Bookings", "Delivered", "Spend"]) {
+    await expect(statGrid).toContainText(stat);
+  }
+  await expect(overviewContent.locator(".lab-kpi-grid")).toHaveCount(0);
+  await expect(overviewContent.locator(".lab-overview-cards")).toHaveCount(0);
   for (const heading of [
     "Active campaigns",
     "Recommendations",
