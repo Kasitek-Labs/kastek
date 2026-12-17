@@ -343,10 +343,18 @@ test("Agency client agents stay isolated across clients and the portfolio view l
   await page.getByRole("button", { name: "Run test" }).click();
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Harbor Maya");
+  // A pending Harbor approval stays scoped while switching to another client.
+  await page.getByRole("tab", { name: "Chat", exact: true }).click();
+  await page
+    .getByLabel("Agent request")
+    .fill("Prepare two posts and queue the approved version for publishing.");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText(/need your approval/).first()).toBeVisible({ timeout: 15_000 });
 
   // Northwind starts empty and can create its own agent.
   await page.goto(NORMAL_DEMO + "/agency/clients/northwind/agents");
   await expect(page.getByRole("heading", { name: "No agents yet" })).toBeVisible();
+  await expect(page.getByText("Publish approved content")).toHaveCount(0);
   await page.getByRole("button", { name: "Browse templates" }).first().click();
   const northCard = page.locator("article", { hasText: "Content Creator" }).first();
   await northCard.getByRole("button", { name: "Use template" }).click();
@@ -356,10 +364,12 @@ test("Agency client agents stay isolated across clients and the portfolio view l
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Northwind Maya");
 
-  // Harbor does not see Northwind's agent and vice versa.
+  // Harbor does not see Northwind's agent and vice versa; its approval is still pending.
   await page.goto(NORMAL_DEMO + "/agency/clients/harbor/agents");
   await expect(page.getByText("Harbor Maya").first()).toBeVisible();
   await expect(page.getByText("Northwind Maya")).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Approvals/ }).click();
+  await expect(page.getByText("Publish approved content").first()).toBeVisible();
   await page.goto(NORMAL_DEMO + "/agency/clients/northwind/agents");
   await expect(page.getByText("Northwind Maya").first()).toBeVisible();
   await expect(page.getByText("Harbor Maya")).toHaveCount(0);
@@ -441,8 +451,13 @@ test("Agents hub and template sheets fit mobile and tablet widths with keyboard 
   test.setTimeout(120_000);
   await signInSeeded(page);
   await clearAgentStorage(page, NORMAL_DEMO);
-  for (const width of [390, 820, 1440]) {
-    await page.setViewportSize({ width, height: width === 1440 ? 900 : 900 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(NORMAL_DEMO + "/growth/agents");
+  await page.getByRole("button", { name: /Use dark theme|Use light theme/ }).click();
+  const themeAfterToggle = await page.evaluate(() => localStorage.getItem("kasitek-lab-theme"));
+  expect(themeAfterToggle).toBeTruthy();
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
     await page.goto(NORMAL_DEMO + "/growth/agents");
     await expect(page.locator(".lab-content h1")).toHaveText("Agents");
     const overflow = await page.evaluate(

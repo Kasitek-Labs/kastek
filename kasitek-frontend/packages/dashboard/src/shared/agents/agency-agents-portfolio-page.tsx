@@ -55,6 +55,8 @@ export function AgencyAgentsPortfolioPage() {
   const clients = demo.sim.clients.filter(
     (client) => client.workspaceId === demo.activeOrg.id,
   );
+  const [clientFilter, setClientFilter] = React.useState("all");
+  const [runStatusFilter, setRunStatusFilter] = React.useState("all");
   const clientSummaries = React.useMemo<ClientSummary[]>(() => {
     return clients.map((client) => {
       const scopeKey = `kasitek-lab:agents:v1:agency:${demo.activeOrg.id}:client:${client.id}`;
@@ -94,7 +96,14 @@ export function AgencyAgentsPortfolioPage() {
   const allRuns = clientSummaries.flatMap((item) =>
     item.state.runs.map((run) => ({ ...run, _clientId: item.client.id, _clientName: item.client.name })),
   );
-  const recentRuns = allRuns.sort((left, right) => right.createdAt - left.createdAt).slice(0, 10);
+  const portfolioRecentRuns = allRuns
+    .filter(
+      (run) =>
+        (clientFilter === "all" || run._clientId === clientFilter) &&
+        (runStatusFilter === "all" || run.status === runStatusFilter),
+    )
+    .sort((left, right) => right.createdAt - left.createdAt)
+    .slice(0, 10);
   const allActivity = clientSummaries
     .flatMap((item) =>
       item.state.activity.map((event) => ({
@@ -105,6 +114,9 @@ export function AgencyAgentsPortfolioPage() {
     )
     .sort((left, right) => right.at - left.at)
     .slice(0, 15);
+  const portfolioActivity = allActivity
+    .filter((event) => clientFilter === "all" || event._clientId === clientFilter)
+    .slice(0, 10);
 
   if (!store.scope.canManage && !store.scope.isReviewer) {
     return (
@@ -249,10 +261,42 @@ export function AgencyAgentsPortfolioPage() {
 
           <div className="agent-detail-grid">
             <section className="lab-glass-card space-y-3">
-              <h2 className="text-sm font-semibold text-foreground">Recent client runs</h2>
-              {recentRuns.length ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-foreground">Recent client runs</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Portfolio client filter"
+                    className="h-8 rounded-md border bg-background px-2 text-xs"
+                    value={clientFilter}
+                    onChange={(event) => setClientFilter(event.target.value)}
+                  >
+                    <option value="all">All clients</option>
+                    {clients.map((client) => (
+                      <option key={client.id} value={client.id}>
+                        {client.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Portfolio run status filter"
+                    className="h-8 rounded-md border bg-background px-2 text-xs"
+                    value={runStatusFilter}
+                    onChange={(event) => setRunStatusFilter(event.target.value)}
+                  >
+                    <option value="all">All statuses</option>
+                    {["awaiting_approval", "completed", "blocked", "failed", "handed_over", "cancelled"].map(
+                      (status) => (
+                        <option key={status} value={status}>
+                          {status.replaceAll("_", " ")}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </div>
+              </div>
+              {portfolioRecentRuns.length ? (
                 <div className="divide-y text-xs">
-                  {recentRuns.map((run) => (
+                  {portfolioRecentRuns.map((run) => (
                     <div key={`${run._clientId}:${run.id}`} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -279,9 +323,9 @@ export function AgencyAgentsPortfolioPage() {
             </section>
             <section className="lab-glass-card space-y-3">
               <h2 className="text-sm font-semibold text-foreground">Recent client activity</h2>
-              {allActivity.length ? (
+              {portfolioActivity.length ? (
                 <div className="divide-y text-xs">
-                  {allActivity.map((event) => (
+                  {portfolioActivity.map((event) => (
                     <div key={`${event._clientId}:${event.id}`} className="py-2.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <strong className="text-foreground">{event.label}</strong>
