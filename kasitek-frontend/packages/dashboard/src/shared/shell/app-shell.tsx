@@ -107,11 +107,19 @@ export function AppShell({
       },
       {
         id: "overview",
-        label: "Overview",
-        description: "Workspace summary",
+        label: "Workspace overview",
+        description: "Business summary",
         group: "Go to",
         icon: OverviewIcon,
         run: () => navigate("/growth/workspace"),
+      },
+      {
+        id: "marketing-overview",
+        label: "Marketing overview",
+        description: "Campaign, content and approval summary",
+        group: "Go to",
+        icon: CampaignsIcon,
+        run: () => navigate("/growth/marketing-overview"),
       },
       {
         id: "new-campaign",
@@ -177,7 +185,12 @@ export function AppShell({
       ...growthCommands,
       ...navCommands.filter(
         (command) =>
-          !["/growth/campaigns", "/growth/inbox", "/growth/workspace"].includes(command.id),
+          ![
+            "/growth/campaigns",
+            "/growth/inbox",
+            "/growth/workspace",
+            "/growth/marketing-overview",
+          ].includes(command.id),
       ),
       ...recordCommands,
     ];

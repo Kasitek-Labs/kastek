@@ -237,6 +237,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
               <Route path="workspace" element={<OverviewPage />} />
               <Route path="overview" element={<Navigate to="/growth/workspace" replace />} />
               <Route path="marketing-overview" element={<MarketingOverview />} />
+              <Route path="marketing" element={<Navigate to="/growth/marketing-overview" replace />} />
               <Route path="work" element={<MyWorkPage />} />
               <Route path="tasks" element={<TasksPage />} />
               <Route path="workspace/settings" element={<SettingsPage />} />

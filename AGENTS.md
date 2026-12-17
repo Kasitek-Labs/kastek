@@ -182,6 +182,10 @@ Instead of:
 
 ## Frontend / UX Rules
 
+### Preserve approved interfaces
+
+Existing approved screens, layouts and navigation are the baseline. Do not replace, re-home or redesign them unless the owner explicitly approves that redesign in the current request. Add new functionality inside the existing design, or isolate an unreviewed prototype on a separate route. New pages should reuse the established visual language and layout primitives before entering primary navigation.
+
 For a Next.js app, read the version-specific documentation under that app's
 `node_modules/next/dist/docs/` before changing code. Keep any Next-managed agent guidance in
 `CLAUDE.md`; do not add a nested `AGENTS.md`.

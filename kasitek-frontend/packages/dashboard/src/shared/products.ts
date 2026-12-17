@@ -76,6 +76,7 @@ export const growthProduct: ProductConfig = {
     {
       label: "Marketing",
       items: [
+        { name: "Overview", href: "/growth/marketing-overview", icon: OverviewIcon },
         { name: "Campaigns", href: "/growth/campaigns", icon: CampaignsIcon },
         { name: "Content", href: "/growth/content", icon: ContentIcon },
         { name: "Templates", href: "/growth/templates", icon: TemplatesIcon },
@@ -134,6 +135,7 @@ export function getSectionLabel(product: ProductConfig, pathname: string) {
     return "Settings";
   }
   if (product.id === "growth") {
+    if (pathname === "/growth/marketing-overview") return "Marketing overview";
     if (pathname === "/growth/upgrade") return "Plans & pricing";
     if (pathname === "/growth/checkout") return "Review subscription";
     if (pathname.startsWith("/growth/billing/invoices/")) return "Receipt";

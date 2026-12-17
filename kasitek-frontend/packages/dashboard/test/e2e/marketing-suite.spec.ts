@@ -99,7 +99,17 @@ test("Marketing Overview drills into reconciled Results and exports the same per
   page,
 }) => {
   await signInSeeded(page);
-  await page.goto(NORMAL_DEMO + "/growth/marketing-overview");
+  await page.goto(NORMAL_DEMO + "/growth/workspace");
+  await expect(page.locator(".lab-content h1")).toHaveText("Overview");
+  for (const kpi of ["Messages received", "Campaign deliveries", "Agent runs", "Health checks"]) {
+    await expect(page.getByRole("heading", { name: kpi, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent campaigns" })).toBeVisible();
+  const marketingNav = page.locator('.lab-sidebar a[href="/growth/marketing-overview"]');
+  await expect(marketingNav).toContainText("Overview");
+  await marketingNav.click();
+  await expect(page).toHaveURL(NORMAL_DEMO + "/growth/marketing-overview");
   await expect(page.locator(".lab-content h1")).toHaveText("Marketing overview");
   for (const heading of [
     "Active campaigns",

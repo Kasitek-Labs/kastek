@@ -50,11 +50,13 @@ hosts never expose them.
 
 Growth:
 
-- `/growth/workspace` (alias `/growth/overview`) — existing workspace Overview.
-- `/growth/marketing-overview` — marketing overview prototype with active
-  campaigns, today's publishing, upcoming deadlines, approvals, failures,
-  replies, sales, bookings, recommendations and period drill-through, kept
-  separate pending an owner navigation decision.
+- `/growth/workspace` (alias `/growth/overview`) — existing workspace Overview
+  and main business landing page.
+- `/growth/marketing-overview` (alias `/growth/marketing`) — Marketing
+  Overview under **Marketing → Overview**, using the same layout language as
+  the workspace Overview with active campaigns, today's publishing, upcoming
+  deadlines, approvals, failures, replies, sales, bookings, recommendations
+  and period drill-through.
 - `/growth/campaigns` — portfolio, lifecycle tabs, duration/objective/owner/
   channel/date filters, playbooks, duplication and new campaign creation.
 - `/growth/campaigns/:id?stage=Overview|Plan|Audience|Content|Review|Launch|Rules|Results`
