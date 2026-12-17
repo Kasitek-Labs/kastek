@@ -246,6 +246,8 @@ Key routes:
   handling without a trigger editor. Draft edits persist to the scope store;
   edits to active configurations use a local working copy and create a revision
   only on confirm.
+- Agent Chat keeps separate local chat sessions per agent with a session list,
+  New chat and reload persistence; linked runs stay inspectable from replies.
 - Agent actions create ordinary editable `MarketingDeliverable` drafts in
   Content Studio (`needs_review`), internal `WorkTask` records or approval-gated
   simulated replies; publishing checks exact approval, destination health and

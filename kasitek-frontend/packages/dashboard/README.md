@@ -182,9 +182,10 @@ Growth:
   Growth/Agency wizard is centered at 720px and fluid on mobile; Identity holds
   agent identity fields and Tools holds grouped product switches backed by
   scoped grants and knowledge. Consequential actions use the normal approval
-  grants; external and sensitive actions never run automatically. Request,
-  schedule, event and campaign monitor triggers run internally without user
-  trigger controls.
+  grants; external and sensitive actions never run automatically. Agent Chat
+  uses local chat sessions with a session sidebar, New chat and reload
+  persistence. Request, schedule, event and campaign monitor triggers run
+  internally without user trigger controls.
 - `/growth/tasks` and `/growth/work` — grouped People/AI assignee picker,
   delegated tasks with progress and live review status, reassignment that
   cancels future agent work and retains prior outputs.

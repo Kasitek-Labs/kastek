@@ -443,6 +443,7 @@ export type AgentActivityEvent = {
 export type AgentChatMessage = {
   id: string;
   agentId: string;
+  sessionId?: string;
   role: "user" | "agent" | "system";
   text: string;
   at: number;

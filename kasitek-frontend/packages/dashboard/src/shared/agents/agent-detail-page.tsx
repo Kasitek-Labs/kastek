@@ -92,7 +92,13 @@ import {
   runPrototypeScenario,
   type PrototypeScenarioResult,
 } from "./prototype";
-import type { AgentKnowledgeSource, AgentRecord, AgentRun, AgentRunAction } from "./types";
+import type {
+  AgentChatMessage,
+  AgentKnowledgeSource,
+  AgentRecord,
+  AgentRun,
+  AgentRunAction,
+} from "./types";
 
 type DetailTab =
   | "chat"
@@ -120,6 +126,55 @@ function formatDateTime(at: number | undefined) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(at);
+}
+
+function formatRelative(at: number | undefined, now: number) {
+  if (!at) return "";
+  const diff = Math.max(0, now - at);
+  if (diff < 60_000) return "just now";
+  if (diff < 3_600_000) return `${Math.round(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)}h ago`;
+  return `${Math.round(diff / 86_400_000)}d ago`;
+}
+
+function chatSnippet(value: string, max = 56) {
+  const clean = value.replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
+}
+
+type AgentChatSession = {
+  id: string;
+  title: string;
+  preview: string;
+  updatedAt: number;
+  messages: AgentChatMessage[];
+};
+
+function groupChatSessions(
+  messages: AgentChatMessage[],
+  agentId: string,
+): AgentChatSession[] {
+  const grouped = new Map<string, AgentChatMessage[]>();
+  for (const message of messages) {
+    const sessionId = message.sessionId ?? `legacy_${agentId}`;
+    const list = grouped.get(sessionId);
+    if (list) list.push(message);
+    else grouped.set(sessionId, [message]);
+  }
+  return Array.from(grouped.entries())
+    .map(([id, sessionMessages]) => {
+      const ordered = [...sessionMessages].sort((left, right) => left.at - right.at);
+      const first = ordered.find((message) => message.role === "user") ?? ordered[0];
+      const last = ordered[ordered.length - 1];
+      return {
+        id,
+        title: chatSnippet(first?.text ?? "New chat", 42),
+        preview: chatSnippet(last?.text ?? "", 64),
+        updatedAt: last?.at ?? 0,
+        messages: ordered,
+      };
+    })
+    .sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
 function sourceHref(scope: ReturnType<typeof useAgentsStore>["scope"], kind: string, id?: string) {
@@ -327,6 +382,8 @@ export function AgentDetailPage() {
   const [testOpen, setTestOpen] = React.useState(false);
   const [chatText, setChatText] = React.useState("");
   const [chatContext, setChatContext] = React.useState("none");
+  const [selectedChatId, setSelectedChatId] = React.useState<string | null>(null);
+  const chatThreadRef = React.useRef<HTMLDivElement | null>(null);
   const [assignOpen, setAssignOpen] = React.useState(false);
   const [assignTitle, setAssignTitle] = React.useState("");
   const [assignDue, setAssignDue] = React.useState<"today" | "tomorrow" | "week" | "later">("today");
@@ -337,6 +394,12 @@ export function AgentDetailPage() {
   const [prototypeScenario, setPrototypeScenario] =
     React.useState<PrototypeScenarioResult | null>(null);
 
+  React.useEffect(() => {
+    setSelectedChatId(null);
+    setChatText("");
+    setChatContext("none");
+  }, [agent?.id]);
+
   const reviewer = store.scope.isReviewer;
   const rawTab = params.get("tab");
   const availableTabs = reviewer
@@ -346,6 +409,11 @@ export function AgentDetailPage() {
     ? (rawTab as DetailTab)
     : "chat";
   const focusRunId = params.get("run");
+
+  React.useEffect(() => {
+    const thread = chatThreadRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [selectedChatId, store.chats.length, tab]);
 
   function setTab(next: DetailTab) {
     const nextParams = new URLSearchParams(params);
@@ -397,6 +465,22 @@ export function AgentDetailPage() {
   const canRun = store.scope.canRun && agent.status === "active";
   const agentsUnavailable = Boolean(store.state.lab?.agentsDisabled);
   const chatMessages = store.chats.filter((message) => message.agentId === agent.id);
+  const chatSessions = groupChatSessions(chatMessages, agent.id);
+  const activeChatId =
+    selectedChatId === "new"
+      ? "new"
+      : selectedChatId && chatSessions.some((session) => session.id === selectedChatId)
+        ? selectedChatId
+        : chatSessions[0]?.id ?? "new";
+  const activeSession = chatSessions.find((session) => session.id === activeChatId);
+  const visibleChatMessages = activeSession?.messages ?? [];
+  const chatStarters = Array.from(
+    new Set(
+      [template?.sampleInput, template?.exampleTask].filter(
+        (item): item is string => Boolean(item),
+      ),
+    ),
+  );
   const prototypeSupport = template?.customerFacing
     ? prototypeSupportState(agent, store.now, store.scope.timezone)
     : null;
@@ -547,6 +631,10 @@ export function AgentDetailPage() {
       );
       return;
     }
+    const sessionId =
+      activeChatId === "new"
+        ? `chat_session_${store.now}_${Math.random().toString(36).slice(2, 8)}`
+        : activeChatId;
     if (template?.customerFacing) {
       if (!current.prototype?.channelActiveAt) {
         toast.error("Test channel is inactive. Test and explicitly activate it in setup first.");
@@ -559,6 +647,7 @@ export function AgentDetailPage() {
         store.addChatMessage({
           id: `chat_${baseAt}_${Math.random().toString(36).slice(2, 8)}`,
           agentId: current.id,
+          sessionId,
           role: "user",
           text: messageText,
           at: baseAt,
@@ -581,6 +670,7 @@ export function AgentDetailPage() {
           store.addChatMessage({
             id: `chat_${baseAt}_${Math.random().toString(36).slice(2, 8)}`,
             agentId: current.id,
+            sessionId,
             role: "agent",
             text: `${gate.reason} Escalated to ${gate.escalation} as task “${task.title}”.`,
             at: baseAt,
@@ -591,6 +681,7 @@ export function AgentDetailPage() {
           store.addChatMessage({
             id: `chat_${baseAt}_${Math.random().toString(36).slice(2, 8)}`,
             agentId: current.id,
+            sessionId,
             role: "agent",
             text: gate.reason ?? "This conversation was handed over to a human.",
             at: baseAt,
@@ -599,6 +690,7 @@ export function AgentDetailPage() {
           toast.info(gate.reason ?? "Conversation handed over to a human.");
         }
         setChatText("");
+        setSelectedChatId(sessionId);
         setPrototypeScenario(
           runPrototypeScenario(
             gate.kind === "out_of_hours"
@@ -623,11 +715,13 @@ export function AgentDetailPage() {
       chatText.trim(),
       selected.context,
       selected.sourceRef,
+      { sessionId },
     );
     if (!result.ok) {
       toast.error(result.error ?? "Could not run the agent.");
       return;
     }
+    setSelectedChatId(sessionId);
     setChatText("");
     if (result.duplicate) toast.info("That source event was already handled.");
     else if (result.run?.status === "awaiting_approval") toast.info("Work prepared · waiting for approval.");
@@ -959,274 +1053,348 @@ export function AgentDetailPage() {
               </div>
             ) : null}
 
-            <div className="lab-glass-card space-y-3">
-              <AgentSectionHeader
-                title="Chat"
-                detail={
-                  template?.customerFacing
-                    ? `Simulated test channel · ${agent.prototype?.channelActiveAt ? "active" : "inactive · test only"}. Replies and bookings need explicit confirmation.`
-                    : "Requests use selected context and enabled knowledge. Outcomes link back to records."
-                }
-              />
-              {chatMessages.length ? (
-                <div className="agent-chat">
-                  {chatMessages.map((message) => (
-                    <div
-                      key={message.id}
-                      className={`agent-chat-message ${message.role === "user" ? "is-user" : "is-agent"}`}
-                    >
-                      <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-                        <strong className="text-foreground">
-                          {message.role === "user" ? store.scope.accountName : agent.name}
-                        </strong>
-                        {message.role === "agent" ? <AiTeamPill>{agent.name}</AiTeamPill> : null}
-                        <span>{formatDateTime(message.at)}</span>
-                        {message.status === "awaiting_approval" ? (
-                          <LabPill tone="warning">Awaiting approval</LabPill>
-                        ) : null}
-                        {message.status === "blocked" ? <LabPill tone="warning">Blocked</LabPill> : null}
-                      </div>
-                      <p className="whitespace-pre-wrap">{message.text}</p>
-                      {message.evidence?.length ? (
-                        <p className="agent-assistant-sources">
-                          Sources: {message.evidence.join(", ")}
-                        </p>
-                      ) : null}
-                      {message.runId ? (
-                        <Link
-                          to={agentIdForRunLink(message.runId)}
-                          className="mt-1 inline-block text-[11px] font-medium text-primary hover:underline"
-                        >
-                          Inspect run →
-                        </Link>
-                      ) : null}
-                      <RunOutputList outputs={message.outputRefs ?? []} />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground">
-                    No messages yet. Try a starter request:
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {[template?.sampleInput, template?.exampleTask]
-                      .filter((item): item is string => Boolean(item))
-                      .map((item) => (
-                        <button
-                          key={item}
-                          type="button"
-                          className="rounded-md border border-[var(--lab-line)] px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:border-[var(--brand)] hover:text-foreground"
-                          onClick={() => setChatText(item)}
-                        >
-                          {item}
-                        </button>
-                      ))}
-                  </div>
-                </div>
-              )}
-              {template?.customerFacing ? (
-                <div className="space-y-3 rounded-lg border border-[var(--lab-line)] bg-secondary/25 p-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong className="text-foreground">Simulated customer question</strong>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <LabPill tone={prototypeSupport?.open ? "success" : "warning"}>
-                        {prototypeSupport?.open ? "Open now" : "Closed now"}
-                      </LabPill>
-                      <LabPill tone={agent.prototype?.channelActiveAt ? "success" : "neutral"}>
-                        {agent.prototype?.channelActiveAt ? "Test channel active" : "Test channel inactive"}
-                      </LabPill>
-                      {prototypeHandedOver ? (
-                        <LabPill tone="info">Handed over to human</LabPill>
-                      ) : null}
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Support hours:{" "}
-                    {prototypeSupport?.scheduleLabel ?? "not set"} ·{" "}
-                    {prototypeSupport?.reason ?? "Hours unavailable"} ·{" "}
-                    {prototypeHandedOver
-                      ? "automated replies paused until explicit restart."
-                      : prototypeGate?.allowed
-                        ? "ready for test questions."
-                        : prototypeGate?.reason}
-                  </p>
-                  {prototypeMissing.length ? (
-                    <p role="alert" className="text-[11px] text-destructive">
-                      Missing or disconnected required sources:{" "}
-                      {prototypeMissing
-                        .map(
-                          (kind) =>
-                            agent.knowledge.find((source) => source.kind === kind)?.label ?? kind,
-                        )
-                        .join(", ")}
-                    </p>
-                  ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    <Input
-                      className="min-w-0 flex-1"
-                      value={testPrototypeInput}
-                      onChange={(event) => setTestPrototypeInput(event.target.value)}
-                      placeholder="Hi, are you open on Saturdays and can I book a workshop for two?"
-                      aria-label="Simulated customer question"
-                    />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        const question = testPrototypeInput.trim();
-                        if (!question) return;
-                        const preview = buildPreviewForAgent(current, question, store.customTemplates);
-                        setTestOpen(true);
-                        setTestPrototypeInput("");
-                        if (preview.valid) toast.info("Test preview ready in the dialog.");
-                        else toast.warning(preview.errors[0] ?? "Add required knowledge first.");
-                      }}
-                    >
-                      Preview answer
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        const question = testPrototypeInput.trim();
-                        if (!question) return;
-                        setChatText(`Customer asks: ${question}\nAnswer from approved knowledge and hand over if uncertain.`);
-                        setTestPrototypeInput("");
-                      }}
-                    >
-                      Draft answer
-                    </Button>
-                  </div>
-                  <div className="space-y-2 border-t pt-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <strong className="text-foreground">Guided prototype checks</strong>
-                      <span className="text-[11px] text-muted-foreground">
-                        Preview behavior; no external effects
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {PROTOTYPE_SCENARIOS.map((scenario) => (
-                        <Button
-                          key={scenario.id}
-                          size="sm"
-                          variant="outline"
-                          onClick={() => showPrototypeScenario(scenario.id)}
-                        >
-                          {scenario.label}
-                        </Button>
-                      ))}
-                      {prototypeHandedOver ? (
-                        <Button size="sm" onClick={() => void restartPrototype()}>
-                          Restart test conversation
-                        </Button>
-                      ) : (
-                        <Button size="sm" variant="ghost" onClick={() => void handoverPrototype()}>
-                          Hand over conversation
-                        </Button>
-                      )}
-                    </div>
-                    {prototypeScenario ? (
-                      <div
-                        role="status"
-                        className="space-y-1.5 rounded-lg border border-[var(--lab-line)] bg-card p-2.5"
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <strong className="text-foreground">{prototypeScenario.title}</strong>
-                          <LabPill
-                            tone={
-                              prototypeScenario.status === "attention"
-                                ? "warning"
-                                : prototypeScenario.status === "pass"
-                                  ? "success"
-                                  : "info"
-                            }
-                          >
-                            {prototypeScenario.status === "attention"
-                              ? "Needs attention"
-                              : prototypeScenario.status === "pass"
-                                ? "Verified"
-                                : "Info"}
-                          </LabPill>
-                        </div>
-                        <p className="text-[11px] leading-5 text-muted-foreground">
-                          {prototypeScenario.behavior}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          Escalation: {prototypeScenario.escalation}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          Sources: {prototypeScenario.sources.join(" · ")}
-                        </p>
-                      </div>
-                    ) : null}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Test questions never send messages. Channel activation is explicit and no real
-                    connection is used.
-                  </p>
-                </div>
-              ) : null}
-              <div className="space-y-2 border-t pt-3">
-                <label className="agent-field">
-                  Context
-                  <select
-                    className={fieldClass}
-                    value={chatContext}
-                    onChange={(event) => setChatContext(event.target.value)}
-                    aria-label="Selected chat context"
-                  >
-                    <option value="none">No linked record · workspace context only</option>
-                    {marketing.campaigns.map((campaign) => (
-                      <option key={campaign.id} value={`campaign:${campaign.id}`}>
-                        Campaign · {campaign.name}
-                      </option>
-                    ))}
-                    {marketing.state.contacts.slice(0, 20).map((contact) => (
-                      <option key={contact.id} value={`contact:${contact.id}`}>
-                        Contact · {contact.name}
-                      </option>
-                    ))}
-                    {demo.state.conversations.slice(0, 20).map((conversation) => (
-                      <option key={conversation.id} value={`conversation:${conversation.id}`}>
-                        Conversation · {conversation.customerName}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="agent-field">
-                  Request
-                  <Textarea
-                    value={chatText}
-                    onChange={(event) => setChatText(event.target.value)}
-                    placeholder="Ask the agent to draft, explain, monitor or prepare work…"
-                    className="min-h-20"
-                    aria-label="Agent request"
-                    disabled={!canRun || agentsUnavailable || (Boolean(template?.customerFacing) && prototypeHandedOver)}
-                  />
-                </label>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-muted-foreground">
-                    {template?.customerFacing && prototypeHandedOver
-                      ? "Handed over to a human. Automated replies are paused until an explicit restart."
-                      : canRun
-                        ? "Requests run immediately for draft/create actions. Approval-required actions wait for an eligible human."
-                        : "This agent cannot accept new requests right now."}
-                  </span>
+            <div className="agent-chat-shell">
+              <aside className="agent-chat-sidebar" aria-label="Chat sessions">
+                <div className="agent-chat-sidebar-head">
+                  <span className="agent-chat-sidebar-title">Chats</span>
                   <Button
-                    onClick={sendChat}
-                    disabled={
-                      !canRun ||
-                      agentsUnavailable ||
-                      !chatText.trim() ||
-                      (Boolean(template?.customerFacing) && prototypeHandedOver)
-                    }
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="agent-chat-new"
+                    onClick={() => {
+                      setSelectedChatId("new");
+                      setChatText("");
+                    }}
                   >
-                    <Send className="size-3.5" />
-                    Send request
+                    <Plus className="size-3.5" />
+                    New chat
                   </Button>
                 </div>
-              </div>
+                <div className="agent-chat-session-list">
+                  {chatSessions.length ? (
+                    chatSessions.map((session) => (
+                      <button
+                        key={session.id}
+                        type="button"
+                        className={`agent-chat-session${session.id === activeChatId ? " is-active" : ""}`}
+                        onClick={() => setSelectedChatId(session.id)}
+                      >
+                        <span className="agent-chat-session-title">{session.title}</span>
+                        <span className="agent-chat-session-preview">{session.preview}</span>
+                        <span className="agent-chat-session-time">
+                          {formatRelative(session.updatedAt, store.now)}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <p className="agent-chat-sidebar-empty">No chats yet</p>
+                  )}
+                </div>
+              </aside>
+
+              <section className="agent-chat-main" aria-label={`Chat with ${agent.name}`}>
+                <header className="agent-chat-header">
+                  <AgentAvatar
+                    name={agent.name}
+                    initials={agent.initials}
+                    tone={agent.tone}
+                    size="sm"
+                  />
+                  <div className="agent-chat-header-copy">
+                    <h2>{agent.name || "Agent"}</h2>
+                    <p>{agent.role || "AI agent"}</p>
+                  </div>
+                </header>
+
+                <div
+                  className="agent-chat-thread"
+                  role="log"
+                  aria-label="Chat messages"
+                  ref={chatThreadRef}
+                >
+                  {visibleChatMessages.length ? (
+                    visibleChatMessages.map((message) => (
+                      <div
+                        key={message.id}
+                        className={`agent-chat-row ${message.role === "user" ? "is-user" : "is-agent"}`}
+                      >
+                        {message.role !== "user" ? (
+                          <AgentAvatar
+                            name={agent.name}
+                            initials={agent.initials}
+                            tone={agent.tone}
+                            size="sm"
+                          />
+                        ) : null}
+                        <div
+                          className={`agent-chat-message ${message.role === "user" ? "is-user" : "is-agent"}`}
+                        >
+                          <div className="agent-chat-message-meta">
+                            <strong>
+                              {message.role === "user" ? store.scope.accountName : agent.name}
+                            </strong>
+                            <span>{formatDateTime(message.at)}</span>
+                            {message.status === "awaiting_approval" ? (
+                              <LabPill tone="warning">Awaiting approval</LabPill>
+                            ) : null}
+                            {message.status === "blocked" ? (
+                              <LabPill tone="warning">Blocked</LabPill>
+                            ) : null}
+                          </div>
+                          <p className="agent-chat-message-text">{message.text}</p>
+                          {message.evidence?.length ? (
+                            <p className="agent-assistant-sources">
+                              Sources: {message.evidence.join(", ")}
+                            </p>
+                          ) : null}
+                          {message.role !== "user" && message.runId ? (
+                            <Link
+                              to={agentIdForRunLink(message.runId)}
+                              className="agent-chat-run-link"
+                            >
+                              Inspect run →
+                            </Link>
+                          ) : null}
+                          <RunOutputList outputs={message.outputRefs ?? []} />
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="agent-chat-empty">
+                      <AgentAvatar
+                        name={agent.name}
+                        initials={agent.initials}
+                        tone={agent.tone}
+                        size="lg"
+                      />
+                      <h3>Chat with {agent.name || "agent"}</h3>
+                      {chatStarters.length ? (
+                        <div className="agent-chat-starters">
+                          {chatStarters.map((item) => (
+                            <button
+                              key={item}
+                              type="button"
+                              className="agent-chat-starter"
+                              onClick={() => setChatText(item)}
+                            >
+                              {item}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+
+                <div className="agent-chat-composer">
+                  <div className="agent-chat-composer-box">
+                    <Textarea
+                      value={chatText}
+                      onChange={(event) => setChatText(event.target.value)}
+                      placeholder={`Message ${agent.name || "agent"}…`}
+                      className="agent-chat-input"
+                      aria-label="Agent request"
+                      disabled={
+                        !canRun ||
+                        agentsUnavailable ||
+                        (Boolean(template?.customerFacing) && prototypeHandedOver)
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.shiftKey) {
+                          event.preventDefault();
+                          sendChat();
+                        }
+                      }}
+                    />
+                    <div className="agent-chat-composer-bar">
+                      <label className="agent-chat-context">
+                        <span>Context</span>
+                        <select
+                          value={chatContext}
+                          onChange={(event) => setChatContext(event.target.value)}
+                          aria-label="Selected chat context"
+                        >
+                          <option value="none">Workspace</option>
+                          {marketing.campaigns.map((campaign) => (
+                            <option key={campaign.id} value={`campaign:${campaign.id}`}>
+                              Campaign · {campaign.name}
+                            </option>
+                          ))}
+                          {marketing.state.contacts.slice(0, 20).map((contact) => (
+                            <option key={contact.id} value={`contact:${contact.id}`}>
+                              Contact · {contact.name}
+                            </option>
+                          ))}
+                          {demo.state.conversations.slice(0, 20).map((conversation) => (
+                            <option key={conversation.id} value={`conversation:${conversation.id}`}>
+                              Conversation · {conversation.customerName}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <Button
+                        size="sm"
+                        onClick={sendChat}
+                        aria-label="Send request"
+                        className="agent-chat-send"
+                        disabled={
+                          !canRun ||
+                          agentsUnavailable ||
+                          !chatText.trim() ||
+                          (Boolean(template?.customerFacing) && prototypeHandedOver)
+                        }
+                      >
+                        <Send className="size-3.5" />
+                        Send
+                      </Button>
+                    </div>
+                  </div>
+                  {template?.customerFacing && prototypeHandedOver ? (
+                    <p className="agent-chat-composer-note">
+                      Handed over to a human. Restart the conversation to reply again.
+                    </p>
+                  ) : null}
+                </div>
+              </section>
             </div>
+
+            {template?.customerFacing ? (
+              <section
+                className="lab-glass-card agent-chat-prototype space-y-3 text-xs"
+                aria-label="Customer-facing prototype controls"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground">Test channel</h3>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {prototypeSupport?.scheduleLabel ?? "Hours not set"} ·{" "}
+                      {prototypeSupport?.reason ?? "Hours unavailable"}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <LabPill tone={prototypeSupport?.open ? "success" : "warning"}>
+                      {prototypeSupport?.open ? "Open now" : "Closed now"}
+                    </LabPill>
+                    <LabPill tone={agent.prototype?.channelActiveAt ? "success" : "neutral"}>
+                      {agent.prototype?.channelActiveAt ? "Test channel active" : "Test channel inactive"}
+                    </LabPill>
+                    {prototypeHandedOver ? (
+                      <LabPill tone="info">Handed over to human</LabPill>
+                    ) : null}
+                  </div>
+                </div>
+                {prototypeMissing.length ? (
+                  <p role="alert" className="text-[11px] text-destructive">
+                    Missing or disconnected required sources:{" "}
+                    {prototypeMissing
+                      .map(
+                        (kind) =>
+                          agent.knowledge.find((source) => source.kind === kind)?.label ?? kind,
+                      )
+                      .join(", ")}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    className="min-w-0 flex-1"
+                    value={testPrototypeInput}
+                    onChange={(event) => setTestPrototypeInput(event.target.value)}
+                    placeholder="Hi, are you open on Saturdays and can I book a workshop for two?"
+                    aria-label="Simulated customer question"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const question = testPrototypeInput.trim();
+                      if (!question) return;
+                      const preview = buildPreviewForAgent(current, question, store.customTemplates);
+                      setTestOpen(true);
+                      setTestPrototypeInput("");
+                      if (preview.valid) toast.info("Test preview ready in the dialog.");
+                      else toast.warning(preview.errors[0] ?? "Add required knowledge first.");
+                    }}
+                  >
+                    Preview answer
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const question = testPrototypeInput.trim();
+                      if (!question) return;
+                      setChatText(`Customer asks: ${question}\nAnswer from approved knowledge and hand over if uncertain.`);
+                      setTestPrototypeInput("");
+                    }}
+                  >
+                    Draft answer
+                  </Button>
+                </div>
+                <div className="space-y-2 border-t pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-foreground">Guided prototype checks</strong>
+                    <span className="text-[11px] text-muted-foreground">
+                      Preview behavior; no external effects
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PROTOTYPE_SCENARIOS.map((scenario) => (
+                      <Button
+                        key={scenario.id}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => showPrototypeScenario(scenario.id)}
+                      >
+                        {scenario.label}
+                      </Button>
+                    ))}
+                    {prototypeHandedOver ? (
+                      <Button size="sm" onClick={() => void restartPrototype()}>
+                        Restart test conversation
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => void handoverPrototype()}>
+                        Hand over conversation
+                      </Button>
+                    )}
+                  </div>
+                  {prototypeScenario ? (
+                    <div
+                      role="status"
+                      className="space-y-1.5 rounded-lg border border-[var(--lab-line)] bg-card p-2.5"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="text-foreground">{prototypeScenario.title}</strong>
+                        <LabPill
+                          tone={
+                            prototypeScenario.status === "attention"
+                              ? "warning"
+                              : prototypeScenario.status === "pass"
+                                ? "success"
+                                : "info"
+                          }
+                        >
+                          {prototypeScenario.status === "attention"
+                            ? "Needs attention"
+                            : prototypeScenario.status === "pass"
+                              ? "Verified"
+                              : "Info"}
+                        </LabPill>
+                      </div>
+                      <p className="text-[11px] leading-5 text-muted-foreground">
+                        {prototypeScenario.behavior}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Escalation: {prototypeScenario.escalation}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Sources: {prototypeScenario.sources.join(" · ")}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
           </div>
         ) : null}
 

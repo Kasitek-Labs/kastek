@@ -120,6 +120,46 @@ test("Create Maya from plain language, reload midway, test, activate, draft capt
   await expect(page.getByText("Awaiting review")).toHaveCount(2);
 });
 
+test("Agent chat keeps separate sessions and restores them after reload", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signInSeeded(page);
+  await clearAgentStorage(page, NORMAL_DEMO);
+  await createFromDescription(page, "Maya");
+
+  await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chat with Maya" })).toBeVisible();
+  await expect(page.locator(".agent-chat-session")).toHaveCount(0);
+
+  await page.getByLabel("Agent request").fill("First chat question about launch blockers.");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.locator(".agent-chat-thread")).toContainText(
+    "First chat question about launch blockers.",
+  );
+  await expect(page.locator(".agent-chat-session")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "New chat" }).click();
+  await expect(page.getByRole("heading", { name: "Chat with Maya" })).toBeVisible();
+  await page.getByLabel("Agent request").fill("Second chat question about next week.");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.locator(".agent-chat-thread")).toContainText(
+    "Second chat question about next week.",
+  );
+  await expect(page.locator(".agent-chat-session")).toHaveCount(2);
+
+  await page.locator(".agent-chat-session", { hasText: "First chat question" }).click();
+  await expect(page.locator(".agent-chat-thread")).toContainText(
+    "First chat question about launch blockers.",
+  );
+  await expect(page.locator(".agent-chat-thread")).not.toContainText(
+    "Second chat question about next week.",
+  );
+
+  await page.reload();
+  await expect(page.locator(".agent-chat-session")).toHaveCount(2);
+});
+
 test("Wizard tools persist across navigation, reload, editing, activation and block disabled access", async ({
   page,
 }) => {

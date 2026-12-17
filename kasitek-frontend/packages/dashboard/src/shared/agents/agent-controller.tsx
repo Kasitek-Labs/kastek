@@ -74,6 +74,7 @@ export type AgentController = {
     text: string,
     context?: AgentRunInput["context"],
     sourceRef?: AgentRunInput["sourceRef"],
+    options?: { sessionId?: string },
   ) => RunRequestResult;
   approveRunAction: (
     runId: string,
@@ -954,7 +955,8 @@ export function useAgentController(): AgentController {
   return React.useMemo(
     () => ({
       requestRun,
-      chatWithAgent: (agentId, text, context, sourceRef) => {
+      chatWithAgent: (agentId, text, context, sourceRef, options) => {
+        const sessionId = options?.sessionId ?? `session_${agentId}_default`;
         const input: AgentRunInput = {
           instruction: text.trim(),
           trigger: "on_request",
@@ -966,6 +968,7 @@ export function useAgentController(): AgentController {
         const userMessage = {
           id: `chat_${now}_${Math.random().toString(36).slice(2, 8)}`,
           agentId,
+          sessionId,
           role: "user" as const,
           text: input.instruction,
           at: now,
@@ -986,6 +989,7 @@ export function useAgentController(): AgentController {
         agents.addChatMessage({
           id: `chat_${now}_${Math.random().toString(36).slice(2, 8)}`,
           agentId,
+          sessionId,
           role: "agent",
           text: replyText,
           at: now,
