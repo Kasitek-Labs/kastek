@@ -476,6 +476,7 @@ export type AgentsState = {
   activity: AgentActivityEvent[];
   chats: AgentChatMessage[];
   customTemplates: AgentTemplate[];
+  processedEvents?: Record<string, number>;
   lab?: {
     agentsDisabled?: boolean;
     failNextRun?: boolean;

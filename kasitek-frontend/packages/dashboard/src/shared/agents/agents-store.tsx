@@ -230,6 +230,12 @@ type AgentsStoreValue = {
     options?: { campaignHref?: string },
   ) => CommitResult & { alerted: boolean; recovered: boolean };
   markTriggerRun: (agentId: string, triggerId: string, instant: number) => CommitResult;
+  markTriggerEvent: (
+    agentId: string,
+    triggerId: string,
+    eventId: string,
+    instant: number,
+  ) => CommitResult;
   createRun: (
     agentId: string,
     input: AgentRunInput,
@@ -1016,6 +1022,35 @@ function AgentsScopeProvider({
       });
     }
 
+    function markTriggerEvent(
+      agentId: string,
+      triggerId: string,
+      eventId: string,
+      instant: number,
+    ) {
+      return commit((draft) => {
+        const agent = agentById(draft, agentId);
+        if (!agent) throw new Error("Agent no longer exists.");
+        const trigger = agent.triggers.find((item) => item.id === triggerId);
+        if (!trigger) throw new Error("Trigger no longer exists.");
+        trigger.dedupeKey = eventId;
+        trigger.lastRunAt = instant;
+        draft.processedEvents ??= {};
+        draft.processedEvents[`${agentId}:${triggerId}:${eventId}`] = instant;
+        const keys = Object.keys(draft.processedEvents);
+        if (keys.length > 500) {
+          const sorted = keys.sort(
+            (left, right) =>
+              (draft.processedEvents?.[left] ?? 0) - (draft.processedEvents?.[right] ?? 0),
+          );
+          for (const key of sorted.slice(0, keys.length - 500)) {
+            delete draft.processedEvents[key];
+          }
+        }
+        agent.lastActivityAt = instant;
+      });
+    }
+
     function createRun(
       agentId: string,
       input: AgentRunInput,
@@ -1234,6 +1269,7 @@ function AgentsScopeProvider({
           activity: [],
           chats: [],
           customTemplates: [],
+          processedEvents: {},
           lab: undefined,
         });
       });
@@ -1283,6 +1319,7 @@ function AgentsScopeProvider({
       cancelAgentWorkForSource,
       recordMonitorEvaluation,
       markTriggerRun,
+      markTriggerEvent,
       addChatMessage,
       recordRun,
       replaceRun,

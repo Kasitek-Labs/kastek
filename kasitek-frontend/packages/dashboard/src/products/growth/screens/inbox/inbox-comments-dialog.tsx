@@ -1,6 +1,14 @@
 import * as React from "react";
 import { MessageCircle } from "@/shared/icons";
 import { toast } from "sonner";
+import { useAgentsStore } from "@/shared/agents/agents-store";
+import { useAgentController } from "@/shared/agents/agent-controller";
+import {
+  canAgentRespondToMention,
+  extractAgentMentions,
+  mentionInstruction,
+} from "@/shared/agents/mentions";
+import { grantLevel } from "@/shared/agents/templates";
 
 import { Button } from "@kasitek-labs/ui/button";
 import {
@@ -23,6 +31,7 @@ type SocialComment = {
   time: string;
   state: CommentState;
   reply?: string;
+  agentReplies?: Array<{ id: string; author: string; body: string }>;
 };
 
 const initialComments: SocialComment[] = [
@@ -78,6 +87,8 @@ export function InboxCommentsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const agentsStore = useAgentsStore();
+  const controller = useAgentController();
   const [comments, setComments] = React.useState(initialComments);
   const [provider, setProvider] = React.useState("all");
   const [state, setState] = React.useState("all");
@@ -91,11 +102,47 @@ export function InboxCommentsDialog({
 
   function draftWithAgent(comment: SocialComment) {
     const firstName = comment.author.split(" ")[0];
-    const suggested =
+    const fallback =
       comment.provider === "instagram"
         ? `Hi ${firstName}, thanks for reaching out. We'll check this and send you the details shortly.`
         : `Hi ${firstName}, thanks for the message. We'll confirm and get back to you today.`;
+    if (!agentsStore.scope.canRun || agentsStore.scope.isReviewer) {
+      setEditing((current) => ({ ...current, [comment.id]: fallback }));
+      return;
+    }
+    const agent = agentsStore.agents.find(
+      (item) =>
+        item.status === "active" &&
+        canAgentRespondToMention(item) &&
+        grantLevel(item.grants, "draft_reply") !== "denied",
+    );
+    if (!agent) {
+      setEditing((current) => ({ ...current, [comment.id]: fallback }));
+      toast.info("No active agent can draft replies. Inserted a local suggestion.");
+      return;
+    }
+    const result = controller.requestRun(agent.id, {
+      instruction: `Draft a public reply to ${comment.author}'s ${comment.provider} comment: ${comment.body}`,
+      trigger: "mention",
+      sourceEventId: `social_comment:${comment.id}:${agent.id}`,
+      sourceRef: {
+        kind: "manual",
+        id: comment.id,
+        label: `${comment.provider} comment · ${comment.author}`,
+      },
+      context: { workspaceName: agentsStore.scope.label },
+    });
+    const action = result.run?.actions.find((item) => item.kind === "draft_reply");
+    const suggested =
+      action?.payload?.reply?.text ??
+      result.run?.outputs.find((output) => output.kind === "reply")?.detail;
+    if (!result.ok || !suggested) {
+      setEditing((current) => ({ ...current, [comment.id]: fallback }));
+      toast.info("Inserted a local suggestion — review before sending.");
+      return;
+    }
     setEditing((current) => ({ ...current, [comment.id]: suggested }));
+    toast.success(`Draft from ${agent.name} inserted — review before sending.`);
   }
 
   function sendReply(comment: SocialComment) {
@@ -110,6 +157,48 @@ export function InboxCommentsDialog({
     );
     setEditing((current) => ({ ...current, [comment.id]: "" }));
     toast.success("Reply sent.");
+    if (agentsStore.scope.isReviewer) return;
+    const mentions = extractAgentMentions(text, agentsStore.agents).filter(
+      canAgentRespondToMention,
+    );
+    if (!mentions.length || !agentsStore.scope.canRun) return;
+    for (const agent of mentions) {
+      const result = controller.requestRun(agent.id, {
+        instruction: mentionInstruction(agent, text, `${comment.provider} reply to ${comment.author}`),
+        trigger: "mention",
+        sourceEventId: `social_comment_reply:${comment.id}:${agent.id}`,
+        sourceRef: {
+          kind: "manual",
+          id: comment.id,
+          label: `${comment.provider} comment · ${comment.author}`,
+        },
+        context: { workspaceName: agentsStore.scope.label },
+      });
+      if (!result.ok || !result.run) continue;
+      const pending = result.run.actions.filter(
+        (action) => action.status === "pending" && action.requiresApproval,
+      ).length;
+      const body =
+        result.run.status === "awaiting_approval" && pending > 0
+          ? `Prepared work awaiting approval (${pending} action${pending === 1 ? "" : "s"}).`
+          : result.run.outcome ?? result.run.summary ?? "Completed.";
+      const replyId = `social_agent_${result.run.id}`;
+      setComments((current) =>
+        current.map((item) =>
+          item.id === comment.id
+            ? {
+                ...item,
+                agentReplies: item.agentReplies?.some((reply) => reply.id === replyId)
+                  ? item.agentReplies
+                  : [
+                      ...(item.agentReplies ?? []),
+                      { id: replyId, author: `${agent.name} · AI agent`, body },
+                    ],
+              }
+            : item,
+        ),
+      );
+    }
   }
 
   return (
@@ -213,6 +302,18 @@ export function InboxCommentsDialog({
                     </div>
                   </div>
                 )}
+                {comment.agentReplies?.length ? (
+                  <div className="space-y-1.5">
+                    {comment.agentReplies.map((reply) => (
+                      <div key={reply.id} className="rounded-lg border bg-card p-2.5 text-xs">
+                        <strong className="block text-[10px] uppercase tracking-[0.04em] text-muted-foreground">
+                          {reply.author}
+                        </strong>
+                        <p className="mt-1 leading-5">{reply.body}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

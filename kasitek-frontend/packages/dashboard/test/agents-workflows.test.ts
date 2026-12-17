@@ -15,7 +15,17 @@ import {
   assistantContextLabel,
   assistantSuggestedPrompts,
 } from "../src/shared/agents/assistant-engine";
-import type { AgentRun } from "../src/shared/agents/types";
+import {
+  canAgentRespondToMention,
+  eventTriggersFor,
+  extractAgentMentions,
+  mentionInstruction,
+  normalizeMentionKey,
+} from "../src/shared/agents/mentions";
+import { collectAgentEvents } from "../src/shared/agents/events";
+import { draftFromTemplate, type AgentFactoryContext } from "../src/shared/agents/factory";
+import { templateById } from "../src/shared/agents/templates";
+import type { AgentRecord, AgentRun } from "../src/shared/agents/types";
 
 const NOW = Date.UTC(2026, 11, 16, 10, 0, 0); // Wed 16 Dec 2026 12:00 SAST
 const DAY = 86_400_000;
@@ -202,6 +212,145 @@ test("contextual assistant explains blockers, summarises unread, drafts and list
 
   assert.ok(assistantSuggestedPrompts({ pathname: `/growth/campaigns/${campaign.id}`, hasCampaign: true, isAgency: false }).some((item) => item.label === "Explain blockers"));
   assert.equal(assistantContextLabel({ pathname: `/growth/campaigns/${campaign.id}`, scopeLabel: "Fieldwork Coffee", campaignName: campaign.name }), `Campaign · ${campaign.name} · Fieldwork Coffee`);
+});
+
+test("comment mentions resolve active agents case-insensitively and respect enabled mention channels", () => {
+  const context: AgentFactoryContext = {
+    product: "growth",
+    workspaceId: "labs",
+    workspaceLabel: "Fieldwork Coffee",
+    timezone: "Africa/Johannesburg",
+    scopeKind: "organization",
+    ownerName: "Enoch Chirima",
+  };
+  const maya = draftFromTemplate(templateById("content-creator")!, context, {
+    id: "agent_maya",
+    now: NOW,
+  });
+  const contentCreator = { ...maya, name: "Content Creator", status: "active" as const };
+  const noMentions = draftFromTemplate(templateById("brand-reviewer")!, context, {
+    id: "agent_brand",
+    now: NOW,
+  });
+  // Brand reviewer only has on_request enabled too, so keep a paused agent to prove status gating.
+  const paused = {
+    ...draftFromTemplate(templateById("sales-assistant")!, context, {
+      id: "agent_paused",
+      now: NOW,
+    }),
+    name: "Sam",
+    status: "paused" as const,
+  };
+  const agents: AgentRecord[] = [contentCreator, noMentions, paused];
+  assert.equal(normalizeMentionKey("@Content Creator"), "contentcreator");
+  const mentioned = extractAgentMentions(
+    "Please review @ContentCreator and @content-creator; @Sam is paused; @nobody ignored.",
+    agents,
+  );
+  assert.deepEqual(mentioned.map((agent) => agent.id), ["agent_maya"]);
+  assert.equal(canAgentRespondToMention(contentCreator), true);
+  const mentionDisabled: AgentRecord = {
+    ...contentCreator,
+    triggers: contentCreator.triggers.map((trigger) => ({
+      ...trigger,
+      enabled: trigger.kind === "schedule",
+    })),
+  };
+  assert.equal(canAgentRespondToMention(mentionDisabled), false);
+  assert.equal(
+    mentionInstruction(contentCreator, "Please draft this", "December promotion"),
+    "Comment mention for Content Creator on December promotion: Please draft this",
+  );
+  assert.equal(eventTriggersFor(contentCreator, "lead_created").length, 0);
+  const eventAgent = {
+    ...contentCreator,
+    triggers: [
+      ...contentCreator.triggers,
+      {
+        id: "t_event",
+        kind: "event" as const,
+        label: "New lead",
+        enabled: true,
+        event: "lead_created" as const,
+      },
+    ],
+  };
+  assert.equal(eventTriggersFor(eventAgent, "lead_created")[0]?.id, "t_event");
+  assert.equal(eventTriggersFor(eventAgent, "purchase_recorded").length, 0);
+});
+
+test("local event collection produces stable IDs for leads, purchases, pause, approval and unread messages", () => {
+  const { state, campaign, deliverable } = monitorState();
+  const now = NOW;
+  state.outcomes = [
+    {
+      id: "out_lead_event",
+      kind: "lead",
+      deliverableId: deliverable.id,
+      contactId: state.delivery.contacts[0]!.id,
+      at: now - 500,
+      amountMinor: 0,
+      reference: "LEAD-EVENT",
+      note: "",
+    },
+    {
+      id: "out_purchase_event",
+      kind: "purchase",
+      deliverableId: deliverable.id,
+      contactId: state.delivery.contacts[0]!.id,
+      at: now - 600,
+      amountMinor: 10000,
+      reference: "ORD-EVENT",
+      note: "",
+    },
+  ];
+  const pausedCampaign = state.campaigns.find((item) => item.id !== campaign.id)!;
+  pausedCampaign.status = "paused";
+  pausedCampaign.emergencyPaused = true;
+  const approved = state.deliverables.find((item) => item.id !== deliverable.id)!;
+  approved.status = "approved";
+  const baseInput = {
+    marketing: {
+      now,
+      campaigns: state.campaigns,
+      deliverables: state.deliverables,
+      outcomes: state.outcomes,
+      contacts: state.contacts.map((contact) => ({ id: contact.id, name: contact.name })),
+    },
+    conversations: [
+      {
+        id: "conv_unread",
+        customerName: "Thandi Mokoena",
+        unreadCount: 2,
+        lastMessageAt: "2026-12-16T10:00:00.000Z",
+        channel: "whatsapp",
+      },
+      {
+        id: "conv_read",
+        customerName: "Lebo Mahlangu",
+        unreadCount: 0,
+        lastMessageAt: "2026-12-16T09:00:00.000Z",
+        channel: "instagram",
+      },
+    ],
+    isAgency: false,
+  };
+  const first = collectAgentEvents(baseInput);
+  const second = collectAgentEvents(baseInput);
+  assert.deepEqual(first.map((event) => event.id), second.map((event) => event.id));
+  assert.ok(first.some((event) => event.event === "lead_created" && event.id === "lead_created:out_lead_event"));
+  assert.ok(first.some((event) => event.event === "purchase_recorded" && event.id === "purchase_recorded:out_purchase_event"));
+  assert.ok(first.some((event) => event.event === "campaign_paused" && event.id.includes(pausedCampaign.id)));
+  assert.ok(first.some((event) => event.event === "content_approved" && event.id.includes(approved.id)));
+  assert.ok(first.some((event) => event.event === "conversation_unanswered" && event.id.includes("conv_unread")));
+  assert.equal(first.some((event) => event.id.includes("conv_read")), false);
+  const lead = first.find((event) => event.event === "lead_created")!;
+  assert.match(lead.instruction, /Qualify the new lead/);
+  assert.equal(lead.sourceRef?.kind, "contact");
+  assert.equal(lead.context?.contactId, state.delivery.contacts[0]!.id);
+  const reply = first.find((event) => event.event === "conversation_unanswered")!;
+  assert.match(reply.instruction, /Draft a reply/);
+  assert.equal(reply.context?.conversationId, "conv_unread");
 });
 
 test("contextual assistant handles missing campaign data and agency scopes safely", () => {

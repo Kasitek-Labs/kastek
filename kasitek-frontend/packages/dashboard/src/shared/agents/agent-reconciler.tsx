@@ -1,8 +1,11 @@
 import * as React from "react";
 
 import { useMarketingStore } from "../marketing/marketing-store";
+import { useDemoStore } from "../store/demo-store";
 import { useAgentController } from "./agent-controller";
 import { useAgentsStore } from "./agents-store";
+import { collectAgentEvents } from "./events";
+import { eventTriggersFor } from "./mentions";
 import { evaluateCampaignMonitor } from "./monitors";
 import { nextScheduleRun } from "./policy";
 import { grantLevel } from "./templates";
@@ -14,6 +17,7 @@ import { grantLevel } from "./templates";
 export function AgentsReconciler() {
   const agents = useAgentsStore();
   const marketing = useMarketingStore();
+  const demo = useDemoStore();
   const controller = useAgentController();
 
   React.useEffect(() => {
@@ -80,7 +84,55 @@ export function AgentsReconciler() {
         }
       }
     }
-  }, [agents, marketing.state, marketing.now, controller]);
+
+    // Event triggers: deterministic local candidates with stable event IDs.
+    const events = collectAgentEvents({
+      marketing: {
+        now,
+        campaigns: marketing.campaigns,
+        deliverables: marketing.deliverables,
+        outcomes: marketing.state.outcomes,
+        contacts: marketing.state.contacts.map((contact) => ({
+          id: contact.id,
+          name: contact.name,
+        })),
+      },
+      conversations: demo.state.conversations.map((conversation) => ({
+        id: conversation.id,
+        customerName: conversation.customerName,
+        unreadCount: conversation.unreadCount,
+        lastMessageAt: conversation.lastMessageAt,
+        channel: conversation.channel,
+      })),
+      isAgency: scope.product === "agency",
+    });
+    for (const event of events) {
+      for (const agent of activeAgents) {
+        const triggers = eventTriggersFor(agent, event.event);
+        if (!triggers.length) continue;
+        const hasConnectedSource = agent.knowledge.some(
+          (source) => source.enabled && source.state === "connected",
+        );
+        if (!hasConnectedSource) continue;
+        for (const trigger of triggers) {
+          const key = `${agent.id}:${trigger.id}:${event.id}`;
+          if (agents.state.processedEvents?.[key]) continue;
+          const result = controller.requestRun(agent.id, {
+            instruction: event.instruction,
+            trigger: "event",
+            title: event.label,
+            sourceEventId: `event:${event.id}:${agent.id}`,
+            sourceRef: event.sourceRef,
+            context: { ...event.context, workspaceName: scope.label },
+          });
+          if (result.ok || result.duplicate) {
+            agents.markTriggerEvent(agent.id, trigger.id, event.id, now);
+            if (!result.duplicate) return;
+          }
+        }
+      }
+    }
+  }, [agents, marketing.state, marketing.now, demo.state, controller]);
 
   return null;
 }

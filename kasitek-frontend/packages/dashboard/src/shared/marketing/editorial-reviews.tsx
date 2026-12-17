@@ -2,6 +2,13 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Button } from "@kasitek-labs/ui/button";
 import { Textarea } from "@kasitek-labs/ui/textarea";
+import { useAgentsStore } from "../agents/agents-store";
+import { useAgentController } from "../agents/agent-controller";
+import {
+  canAgentRespondToMention,
+  extractAgentMentions,
+  mentionInstruction,
+} from "../agents/mentions";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill } from "@/shared/components/lab-page";
 import { useMarketingStore } from "./marketing-store";
@@ -145,6 +152,8 @@ export function History({ item }: { item: Item }) {
 }
 function Feedback({ item }: { item: Item }) {
   const { actor, library, mutate } = useMarketingStore();
+  const agentsStore = useAgentsStore();
+  const controller = useAgentController();
   const [body, setBody] = useState("");
   const [internal, setInternal] = useState(false);
   const [parent, setParent] = useState("");
@@ -154,24 +163,76 @@ function Feedback({ item }: { item: Item }) {
   const reply = notes.find((n) => n.id === parent);
   function save() {
     if (!body.trim()) return;
+    const noteId = crypto.randomUUID();
+    const noteBody = body.trim();
+    const noteInternal = actor !== "client" && (internal || !!reply?.internal);
     if (
       mutate("Commented on " + item.title, (d) => {
         if (d.actor === "client" && (internal || reply?.internal))
           throw Error("Internal notes are unavailable.");
         d.library.notes.push({
-          id: crypto.randomUUID(),
+          id: noteId,
           itemId: item.id,
           version: item.version,
           author: d.actor,
-          body: body.trim(),
+          body: noteBody,
           at: new Date(d.now).toISOString(),
-          internal: d.actor !== "client" && (internal || !!reply?.internal),
+          internal: noteInternal,
           parent: parent || undefined,
         });
       })
     ) {
       setBody("");
       setParent("");
+      const mentioned = extractAgentMentions(noteBody, agentsStore.agents).filter(
+        canAgentRespondToMention,
+      );
+      if (mentioned.length && agentsStore.scope.canRun && !agentsStore.scope.isReviewer) {
+        for (const agent of mentioned) {
+          const result = controller.requestRun(agent.id, {
+            instruction: mentionInstruction(agent, noteBody, item.title),
+            trigger: "mention",
+            sourceEventId: `editorial_note:${noteId}:${agent.id}`,
+            sourceRef: { kind: "content", id: item.id, label: item.title },
+            context: {
+              deliverableId: item.id,
+              workspaceName: agentsStore.scope.label,
+            },
+          });
+          if (!result.ok || !result.run || result.duplicate) continue;
+          const run = result.run;
+          const pending = run.actions.filter(
+            (action) => action.status === "pending" && action.requiresApproval,
+          ).length;
+          const outcome =
+            run.status === "awaiting_approval" && pending > 0
+              ? `Prepared work awaiting approval (${pending} action${pending === 1 ? "" : "s"}).`
+              : run.outcome ?? run.summary ?? run.error ?? "Completed.";
+          const outputLabels = run.outputs
+            .slice(0, 2)
+            .map((output) => output.label)
+            .join(" · ");
+          mutate(`${agent.name} replied to a mention`, (d) => {
+            if (
+              d.library.notes.some(
+                (note) => note.id === `agent_note_${run.id}_${agent.id}`,
+              )
+            ) {
+              return;
+            }
+            d.library.notes.push({
+              id: `agent_note_${run.id}_${agent.id}`,
+              itemId: item.id,
+              version: item.version,
+              author: `${agent.name} · AI agent`,
+              body: outputLabels ? `${outcome} ${outputLabels}` : outcome,
+              at: new Date(d.now).toISOString(),
+              internal: noteInternal,
+              parent: noteId,
+            });
+          });
+        }
+      }
     }
   }
   return (

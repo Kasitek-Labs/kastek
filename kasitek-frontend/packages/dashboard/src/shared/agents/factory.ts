@@ -432,6 +432,7 @@ export function emptyAgentsState(): AgentsState {
     activity: [],
     chats: [],
     customTemplates: [],
+    processedEvents: {},
   };
 }
 
