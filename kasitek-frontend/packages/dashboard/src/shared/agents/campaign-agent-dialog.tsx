@@ -425,9 +425,7 @@ export function CampaignMonitorBanner({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button size="sm" variant="outline" asChild>
-                    <Link to={`${agentDetailPath(store.scope, agent.id)}?tab=overview`}>
-                      Open agent
-                    </Link>
+                    <Link to={agentDetailPath(store.scope, agent.id)}>Open agent</Link>
                   </Button>
                   {store.scope.canManage && agent.status === "active" ? (
                     <Button size="sm" variant="outline" onClick={() => void pauseAgent(agent.name, agent.id)}>

@@ -26,7 +26,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
-  ChevronRight,
   Clock3,
   Copy,
   FileText,
@@ -96,7 +95,6 @@ import {
 import type { AgentKnowledgeSource, AgentRecord, AgentRun, AgentRunAction } from "./types";
 
 type DetailTab =
-  | "overview"
   | "chat"
   | "tasks"
   | "activity"
@@ -105,7 +103,6 @@ type DetailTab =
   | "approvals";
 
 const ALL_TABS: Array<{ id: DetailTab; label: string; manageOnly?: boolean }> = [
-  { id: "overview", label: "Overview" },
   { id: "chat", label: "Chat" },
   { id: "tasks", label: "Tasks" },
   { id: "activity", label: "Activity" },
@@ -123,15 +120,6 @@ function formatDateTime(at: number | undefined) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(at);
-}
-
-function formatRelative(at: number | undefined, now: number) {
-  if (!at) return "No activity yet";
-  const diff = Math.max(0, now - at);
-  if (diff < 60_000) return "just now";
-  if (diff < 3_600_000) return `${Math.round(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)}h ago`;
-  return `${Math.round(diff / 86_400_000)}d ago`;
 }
 
 function sourceHref(scope: ReturnType<typeof useAgentsStore>["scope"], kind: string, id?: string) {
@@ -356,12 +344,12 @@ export function AgentDetailPage() {
     : ALL_TABS.filter((item) => !item.manageOnly || store.scope.canManage);
   const tab: DetailTab = availableTabs.some((item) => item.id === rawTab)
     ? (rawTab as DetailTab)
-    : "overview";
+    : "chat";
   const focusRunId = params.get("run");
 
   function setTab(next: DetailTab) {
     const nextParams = new URLSearchParams(params);
-    if (next === "overview") nextParams.delete("tab");
+    if (next === "chat") nextParams.delete("tab");
     else nextParams.set("tab", next);
     nextParams.delete("run");
     setParams(nextParams);
@@ -405,7 +393,6 @@ export function AgentDetailPage() {
     customTemplates: store.customTemplates,
     scopeTimezone: store.scope.timezone,
   });
-  const activeTriggers = agent.triggers.filter((trigger) => trigger.enabled);
   const assignedTasks = work.tasks.filter((task) => task.agentId === agent.id);
   const canRun = store.scope.canRun && agent.status === "active";
   const agentsUnavailable = Boolean(store.state.lab?.agentsDisabled);
@@ -902,172 +889,56 @@ export function AgentDetailPage() {
           </div>
         ) : null}
 
-        {tab === "overview" ? (
-          <div className="lab-section-stack">
-            {agent.status === "draft" ? (
-              <div className="lab-glass-card flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-muted-foreground">
-                  This agent is still a draft. Test it and activate to start accepting work.
-                </span>
-                {store.scope.canManage ? (
-                  <Button size="sm" asChild>
-                    <Link to={`${agentEditPath(store.scope, agent.id)}?step=test&new=1`}>
-                      Continue setup
-                    </Link>
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-            {agent.status === "paused" ? (
-              <div className="lab-glass-card flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-muted-foreground">
-                  Paused. New work will not start. Pending approvals stay visible but cannot
-                  execute while paused.
-                </span>
-                {store.scope.canManage ? (
-                  <Button size="sm" variant="outline" onClick={() => void resumeAgent()}>
-                    Resume
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-            {template?.customerFacing ? (
-              <div className="lab-glass-card flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div>
-                  <strong className="flex items-center gap-1.5 text-foreground">
-                    <ShieldCheck className="size-3.5" /> Customer-facing prototype
-                  </strong>
-                  <p className="mt-1 text-muted-foreground">
-                    Test channel:{" "}
-                    <strong className="text-foreground">
-                      {agent.prototype?.channelActiveAt
-                        ? "Active (simulated)"
-                        : agent.prototype?.channelTestedAt
-                          ? "Tested · inactive"
-                          : "Inactive · not tested"}
-                    </strong>
-                    {" · "}
-                    {prototypeSupport
-                      ? `${prototypeSupport.scheduleLabel} · ${prototypeSupport.open ? "Open now" : "Closed now"}`
-                      : "Hours not set"}
-                    {" · "}
-                    {prototypeHandedOver ? "Handed over to human" : "No handover"}
-                    {" · No real connection or publication."}
-                  </p>
-                  {prototypeMissing.length ? (
-                    <p className="mt-1 text-[11px] text-destructive">
-                      Missing required sources:{" "}
-                      {prototypeMissing
-                        .map(
-                          (kind) =>
-                            agent.knowledge.find((source) => source.kind === kind)?.label ?? kind,
-                        )
-                        .join(", ")}
-                    </p>
-                  ) : null}
-                </div>
-                {store.scope.canManage ? (
-                  <Button size="sm" variant="outline" asChild>
-                    <Link to={`${agentEditPath(store.scope, agent.id)}?step=test`}>
-                      Configure test channel
-                    </Link>
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-
-            {!limits.allowed || validation.errors.length ? (
-              <div role="alert" className="lab-glass-card space-y-1 text-xs text-destructive">
-                {!limits.allowed ? <p>{limits.reason}</p> : null}
-                {validation.errors.map((error) => (
-                  <p key={error}>{error}</p>
-                ))}
-              </div>
-            ) : null}
-
-            <div className="agent-detail-grid">
-              <section className="lab-glass-card space-y-3">
-                <AgentSectionHeader title="Responsibilities" />
-                {agent.responsibilities.filter(Boolean).length ? (
-                  <ul className="agent-mini-list">
-                    {agent.responsibilities.filter(Boolean).map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-xs text-muted-foreground">No responsibilities yet.</p>
-                )}
-                {agent.instructions ? (
-                  <div className="border-t border-[var(--lab-line)] pt-3 text-xs">
-                    <strong className="block text-foreground">Instructions</strong>
-                    <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{agent.instructions}</p>
-                  </div>
-                ) : null}
-              </section>
-
-              {runs.length ? (
-                <section className="lab-glass-card space-y-3">
-                  <AgentSectionHeader
-                    title="Runs"
-                    action={
-                      <Button size="sm" variant="ghost" onClick={() => setTab("activity")}>
-                        All activity
-                      </Button>
-                    }
-                  />
-                  <div className="divide-y">
-                    {runs.slice(0, 5).map((run) => (
-                      <Link
-                        key={run.id}
-                        to={agentIdForRunLink(run.id)}
-                        className="flex items-center justify-between gap-3 py-2.5 text-xs hover:underline"
-                      >
-                        <span className="min-w-0">
-                          <strong className="block truncate font-medium text-foreground">
-                            {run.title}
-                          </strong>
-                          <span className="text-[11px] text-muted-foreground">
-                            {formatRelative(run.createdAt, store.now)}
-                          </span>
-                        </span>
-                        <RunStatusPill status={run.status} />
-                      </Link>
-                    ))}
-                  </div>
-                </section>
+        {template?.customerFacing ? (
+          <div className="mb-4 lab-glass-card flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <strong className="flex items-center gap-1.5 text-foreground">
+                <ShieldCheck className="size-3.5" /> Customer-facing prototype
+              </strong>
+              <p className="mt-1 text-muted-foreground">
+                Test channel:{" "}
+                <strong className="text-foreground">
+                  {agent.prototype?.channelActiveAt
+                    ? "Active (simulated)"
+                    : agent.prototype?.channelTestedAt
+                      ? "Tested · inactive"
+                      : "Inactive · not tested"}
+                </strong>
+                {" · "}
+                {prototypeSupport
+                  ? `${prototypeSupport.scheduleLabel} · ${prototypeSupport.open ? "Open now" : "Closed now"}`
+                  : "Hours not set"}
+                {" · "}
+                {prototypeHandedOver ? "Handed over to human" : "No handover"}
+              </p>
+              {prototypeMissing.length ? (
+                <p className="mt-1 text-[11px] text-destructive">
+                  Missing required sources:{" "}
+                  {prototypeMissing
+                    .map(
+                      (kind) =>
+                        agent.knowledge.find((source) => source.kind === kind)?.label ?? kind,
+                    )
+                    .join(", ")}
+                </p>
               ) : null}
             </div>
-
-            {activeTriggers.some((trigger) => trigger.kind === "condition") ? (
-              <section className="lab-glass-card space-y-2">
-                <AgentSectionHeader
-                  title="Campaign monitors"
-                  detail="Thresholds create alerts and tasks; no budget or spend is changed."
-                />
-                <div className="divide-y text-xs">
-                  {activeTriggers
-                    .filter((trigger) => trigger.kind === "condition")
-                    .map((trigger) => (
-                      <div key={trigger.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                        <span>
-                          <strong className="text-foreground">{trigger.label}</strong>
-                          <span className="block text-muted-foreground">
-                            {trigger.condition
-                              ? AGENT_CONDITION_LABELS[trigger.condition as keyof typeof AGENT_CONDITION_LABELS]
-                              : describeTriggerKind("condition")}{" "}
-                            · threshold R
-                            {((trigger.conditionConfig?.thresholdMinor ?? 5000) / 100).toFixed(2)} ·{" "}
-                            {trigger.conditionConfig?.frequency ?? "daily"} check ·{" "}
-                            {trigger.conditionConfig?.period ?? "week"} period · escalate to{" "}
-                            {trigger.conditionConfig?.escalation ?? "Campaign owner"}
-                          </span>
-                        </span>
-                        <LabPill tone="info">Monitoring</LabPill>
-                      </div>
-                    ))}
-                </div>
-              </section>
+            {store.scope.canManage ? (
+              <Button size="sm" variant="outline" asChild>
+                <Link to={`${agentEditPath(store.scope, agent.id)}?step=test`}>
+                  Configure test channel
+                </Link>
+              </Button>
             ) : null}
+          </div>
+        ) : null}
+
+        {!limits.allowed || validation.errors.length ? (
+          <div role="alert" className="mb-4 lab-glass-card space-y-1 text-xs text-destructive">
+            {!limits.allowed ? <p>{limits.reason}</p> : null}
+            {validation.errors.map((error) => (
+              <p key={error}>{error}</p>
+            ))}
           </div>
         ) : null}
 
@@ -1079,27 +950,12 @@ export function AgentDetailPage() {
                 finish this work manually in Tasks, Content Studio and Inbox.
               </div>
             ) : agent.status !== "active" ? (
-              <div className="lab-glass-card flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>
-                  {agent.status === "draft"
-                    ? "This agent is a draft. Activate it to accept requests."
-                    : agent.status === "paused"
-                      ? "Agent is paused. Resume it to accept new requests."
-                      : "Archived agents cannot accept new work."}
-                </span>
-                {store.scope.canManage && agent.status !== "archived" ? (
-                  <Button size="sm" asChild>
-                    <Link
-                      to={
-                        agent.status === "draft"
-                          ? `${agentEditPath(store.scope, agent.id)}?step=test&new=1`
-                          : `${agentDetailPath(store.scope, agent.id)}?tab=overview`
-                      }
-                    >
-                      {agent.status === "draft" ? "Test & activate" : "Back to overview"}
-                    </Link>
-                  </Button>
-                ) : null}
+              <div className="lab-glass-card text-xs text-muted-foreground">
+                {agent.status === "draft"
+                  ? "This agent is a draft. Test and activate it to accept requests."
+                  : agent.status === "paused"
+                    ? "This agent is paused. Resume it to accept new requests."
+                    : "Archived agents cannot accept new work."}
               </div>
             ) : null}
 

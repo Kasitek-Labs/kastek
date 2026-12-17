@@ -176,7 +176,7 @@ Growth:
 
 - `/growth/agents` — My agents, Templates (19 workspace templates + Customer
   Support prototype), Activity and Approvals; `/growth/agents/new`,
-  `/growth/agents/:agentId` (Overview, Chat, Tasks, Activity, Approvals,
+  `/growth/agents/:agentId` (Chat default, Tasks, Activity, Approvals,
   Knowledge, Settings) and `/growth/agents/:agentId/edit?step=identity|knowledge|tools|test`
   (legacy `step=access` and `step=triggers` resolve to Tools). The shared
   Growth/Agency wizard is centered at 720px and fluid on mobile; Identity holds

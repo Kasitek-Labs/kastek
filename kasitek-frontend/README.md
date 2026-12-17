@@ -228,7 +228,7 @@ Key routes:
   (grid/list, search, status and Needs attention), 19 working workspace
   templates plus the separately scoped Customer Support prototype, activity
   with filters and approvals. Detail routes are `/growth/agents/:agentId`
-  (`?tab=overview|chat|tasks|activity|approvals|knowledge|settings`),
+  (Chat by default; `?tab=chat|tasks|activity|approvals|knowledge|settings`),
   `/growth/agents/new` and `/growth/agents/:agentId/edit?step=...`.
 - `/agency/clients/:clientId/agents` and the matching detail/new/edit routes —
   the same workspace-scoped Agents surface for one client. Client reviewers see

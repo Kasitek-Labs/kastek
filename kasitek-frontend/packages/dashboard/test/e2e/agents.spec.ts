@@ -332,8 +332,7 @@ test("Agent approvals support request changes and pause/resume keeps outputs", a
   await expect(page.getByText("Changes requested.").first()).toBeVisible();
   await expect(page.getByText("Recently decided").first()).toBeVisible();
 
-  // Pause and resume from settings; completed outputs stay.
-  await page.getByRole("tab", { name: "Overview", exact: true }).click();
+  // Pause and resume from the header; completed outputs stay.
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   const pauseDialog = page.getByRole("alertdialog");
   await expect(pauseDialog).toContainText(/queued run|pending approval|trigger/);
