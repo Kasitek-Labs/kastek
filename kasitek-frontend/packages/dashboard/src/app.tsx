@@ -7,6 +7,7 @@ import { AgencyShell } from "@/products/agency/agency-shell";
 import {
   AgencyAnalyticsPage,
   AgencyCampaignsPage,
+  AgencyMarketingOverviewPage,
   AgencyCampaignsPortfolioPage,
   AgencyClientOverviewPage,
   AgencyClientSettingsPage,
@@ -236,7 +237,10 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
             <Route element={<GrowthShell />}>
               <Route path="workspace" element={<OverviewPage />} />
               <Route path="overview" element={<Navigate to="/growth/workspace" replace />} />
-              <Route path="marketing-overview" element={<MarketingOverview />} />
+              <Route
+                path="marketing-overview"
+                element={<MarketingOverview context={GROWTH_MARKETING_CONTEXT} />}
+              />
               <Route path="marketing" element={<Navigate to="/growth/marketing-overview" replace />} />
               <Route path="work" element={<MyWorkPage />} />
               <Route path="tasks" element={<TasksPage />} />
@@ -357,6 +361,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
             <Route element={<AgencyClientShell />}>
               <Route index element={<Navigate to="overview" replace />} />
               <Route path="overview" element={<AgencyClientOverviewPage />} />
+              <Route path="marketing-overview" element={<AgencyMarketingOverviewPage />} />
               <Route path="campaigns" element={<AgencyCampaignsPortfolioPage />} />
               <Route path="campaigns/:campaignId" element={<AgencyCampaignsPage />} />
               <Route path="content" element={<AgencyContentPage />} />

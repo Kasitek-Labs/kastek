@@ -88,6 +88,8 @@ Agency:
 - `/agency/overview` — cross-client exceptions, approvals and retainer health.
 - `/agency/clients/:clientId/overview` — retainer commitments counted once per
   approved creative and separated delivery exceptions.
+- `/agency/clients/:clientId/marketing-overview` — shared Marketing Overview
+  under **Marketing → Overview**, scoped and linked to that client workspace.
 - `/agency/clients/:clientId/campaigns`, `/content`, `/templates`, `/analytics`,
   `/settings` — client-scoped marketing workspace. Signed-in client reviewers
   are read-only, see only their assigned client and use client-safe reporting.

@@ -273,3 +273,29 @@ test("Campaign rules preview journeys and the unified Content publish queue open
   await page.goto(LAB_DEMO + "/growth/content?view=publish");
   await expect(page.locator(".lab-content")).toContainText("Publishing queue");
 });
+
+
+test("Agency client workspace exposes the shared Marketing Overview with client-scoped links", async ({
+  page,
+}) => {
+  await signInSeeded(page);
+  await page.goto(NORMAL_DEMO + "/agency/clients/harbor/overview");
+  const marketingNav = page.locator(
+    '.lab-sidebar a[href="/agency/clients/harbor/marketing-overview"]',
+  );
+  await expect(marketingNav).toContainText("Overview");
+  await marketingNav.click();
+  await expect(page).toHaveURL(NORMAL_DEMO + "/agency/clients/harbor/marketing-overview");
+  await expect(page.locator(".lab-content h1")).toHaveText("Marketing overview");
+  await expect(page.locator(".lab-content")).toContainText("Harbor & Co");
+  await expect(page.getByRole("heading", { name: "Active campaigns" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View all" })).toHaveAttribute(
+    "href",
+    "/agency/clients/harbor/campaigns",
+  );
+  await expect(page.getByRole("link", { name: "Results", exact: true }).first()).toHaveAttribute(
+    "href",
+    /\/agency\/clients\/harbor\/analytics\?/,
+  );
+  expect(page.url()).not.toContain("/growth/");
+});

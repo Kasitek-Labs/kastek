@@ -27,6 +27,7 @@ import {
 import { AgencyCommitmentsSection, evaluateDeliveryExceptions } from "@/shared/marketing/agency-commitments";
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
+import { MarketingOverview } from "@/shared/marketing/marketing-overview";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
 import type { ProductConfig } from "@/shared/products";
@@ -80,6 +81,7 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
       {
         label: "Marketing",
         items: [
+          { name: "Overview", href: `${base}/marketing-overview`, icon: OverviewIcon },
           { name: "Campaigns", href: `${base}/campaigns`, icon: CampaignsIcon },
           { name: "Content", href: `${base}/content`, icon: ContentIcon },
           { name: "Templates", href: `${base}/templates`, icon: TemplatesIcon },
@@ -132,6 +134,11 @@ export function useClientWorkspace() {
   const value = React.useContext(ClientWorkspaceContext);
   if (!value) throw new Error("useClientWorkspace must be used inside AgencyClientShell");
   return value;
+}
+
+export function AgencyMarketingOverviewPage() {
+  const { marketingContext } = useClientWorkspace();
+  return <MarketingOverview context={marketingContext} />;
 }
 
 export function AgencyCampaignsPortfolioPage() {

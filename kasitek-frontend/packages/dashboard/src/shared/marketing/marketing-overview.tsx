@@ -30,8 +30,26 @@ import { dayAt } from "./lab-state";
 import { money } from "./campaign-planning";
 import { buildMarketingSummary, summaryQueryParams } from "./metrics";
 import { useMarketingStore } from "./marketing-store";
+import type { MarketingWorkspaceContext } from "./marketing-types";
 import { lowStockProducts } from "./commerce";
 import { useDemoStore } from "../store/demo-store";
+
+function OverviewLink({
+  href,
+  className,
+  children,
+}: {
+  href?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  if (!href) return <div className={className}>{children}</div>;
+  return (
+    <Link to={href} className={className}>
+      {children}
+    </Link>
+  );
+}
 
 function dayOffset(day: string, delta: number) {
   const parsed = Date.parse(day + "T00:00:00Z");
@@ -47,7 +65,11 @@ function formatTime(ms: number, zone: string) {
   }).format(ms);
 }
 
-export function MarketingOverview() {
+export function MarketingOverview({
+  context,
+}: {
+  context?: MarketingWorkspaceContext;
+}) {
   const { activeOrg } = useDemoStore();
   const { state, actor, workspaceTimeZone, insightsDisconnected } = useMarketingStore();
   const [days, setDays] = React.useState("30");
@@ -62,7 +84,23 @@ export function MarketingOverview() {
     until,
   });
   const periodQuery = summaryQueryParams({ since, until }).toString();
-  const resultsBase = `/growth/analytics?${periodQuery}`;
+  const workspaceName = context?.workspaceName ?? activeOrg.name;
+  const isAgency = context?.product === "agency";
+  const base = context
+    ? context.campaignsHref.replace(/\/campaigns\/?$/, "")
+    : "/growth";
+  const campaignsHref = context?.campaignsHref ?? "/growth/campaigns";
+  const contentHref = context?.contentHref ?? "/growth/content";
+  const analyticsHref = context?.analyticsHref ?? "/growth/analytics";
+  const settingsHref = context?.settingsHref ?? "/growth/connections";
+  const contactsHref = isAgency ? undefined : "/growth/contacts";
+  const salesHref = isAgency ? undefined : "/growth/sales";
+  const bookingsHref = isAgency ? undefined : "/growth/bookings";
+  const inboxHref = isAgency ? undefined : "/growth/inbox";
+  const workspaceOverviewHref = isAgency
+    ? (context?.overviewHref ?? `${base}/overview`)
+    : "/growth/workspace";
+  const resultsBase = `${analyticsHref}?${periodQuery}`;
 
   const activeCampaigns = state.campaigns.filter((campaign) =>
     ["ongoing", "scheduled", "planning", "paused"].includes(campaign.status),
@@ -90,8 +128,8 @@ export function MarketingOverview() {
         meta: `${item.channelLabel} · ${item.scheduledDate} ${item.scheduledTime}`,
         at: `${item.scheduledDate}T${item.scheduledTime || "00:00"}`,
         href: item.campaignId
-          ? `/growth/campaigns/${item.campaignId}?stage=Plan`
-          : `/growth/content?edit=${encodeURIComponent(item.id)}`,
+          ? `${campaignsHref}/${item.campaignId}?stage=Plan`
+          : `${contentHref}?edit=${encodeURIComponent(item.id)}`,
       }));
     const gates = state.gates
       .filter((gate) => !gate.done && gate.dueLabel >= today && gate.dueLabel <= horizon)
@@ -100,10 +138,10 @@ export function MarketingOverview() {
         title: gate.title,
         meta: `${gate.owner} · due ${gate.dueLabel}${gate.blocking ? " · blocking" : ""}`,
         at: `${gate.dueLabel}T23:59`,
-        href: `/growth/campaigns/${gate.campaignId}?stage=Plan`,
+        href: `${campaignsHref}/${gate.campaignId}?stage=Plan`,
       }));
     return [...items, ...gates].sort((left, right) => left.at.localeCompare(right.at)).slice(0, 6);
-  }, [state.deliverables, state.gates, today]);
+  }, [campaignsHref, contentHref, state.deliverables, state.gates, today]);
   const pendingApprovals = state.deliverables.filter((item) =>
     ["needs_review", "changes_requested"].includes(item.status),
   );
@@ -129,7 +167,7 @@ export function MarketingOverview() {
         id: "recover-failures",
         title: `Recover ${failures.length} delivery ${failures.length === 1 ? "exception" : "exceptions"}`,
         detail: "Retry or reconcile only the affected destinations or recipients.",
-        href: `/growth/content?view=publish&status=failed`,
+        href: `${contentHref}?view=publish&status=failed`,
         tone: "warning",
       });
     }
@@ -138,7 +176,7 @@ export function MarketingOverview() {
         id: "reconnect-accounts",
         title: `Reconnect ${expiredConnections.length} account${expiredConnections.length === 1 ? "" : "s"}`,
         detail: expiredConnections.map((connection) => connection.name).join(", "),
-        href: "/growth/connections",
+        href: settingsHref,
         tone: "warning",
       });
     }
@@ -147,7 +185,7 @@ export function MarketingOverview() {
         id: "review-approvals",
         title: `Review ${pendingApprovals.length} item${pendingApprovals.length === 1 ? "" : "s"} awaiting approval`,
         detail: "Exact versions are pinned to their current revision.",
-        href: `/growth/content?view=reviews`,
+        href: `${contentHref}?view=reviews`,
         tone: "info",
       });
     }
@@ -156,7 +194,7 @@ export function MarketingOverview() {
         id: "restock",
         title: `Restock ${lowStock.map((product) => product.name).join(", ")}`,
         detail: "Low stock can hold affected campaign work.",
-        href: "/growth/sales",
+        href: salesHref ?? analyticsHref,
         tone: "warning",
       });
     }
@@ -174,12 +212,26 @@ export function MarketingOverview() {
         id: "on-track",
         title: "No urgent action",
         detail: "Delivery, approvals and stock are clear for the selected period.",
-        href: "/growth/campaigns",
+        href: campaignsHref,
         tone: "success",
       });
     }
     return list;
-  }, [activeOrg.name, expiredConnections, failures.length, lowStock, pendingApprovals.length, resultsBase, summary.counts.bookings, summary.counts.purchases, summary.spendMinor]);
+  }, [
+    analyticsHref,
+    campaignsHref,
+    contentHref,
+    expiredConnections,
+    failures.length,
+    lowStock,
+    pendingApprovals.length,
+    resultsBase,
+    salesHref,
+    settingsHref,
+    summary.counts.bookings,
+    summary.counts.purchases,
+    summary.spendMinor,
+  ]);
   const visibleRecommendations = recommendations.filter(
     (item) => !recommendationDismissed.includes(item.id),
   );
@@ -188,7 +240,7 @@ export function MarketingOverview() {
     <LabPageLayout>
       <LabPage
         title="Marketing overview"
-        description={`${activeOrg.name} · ${days === "7" ? "Last 7 days" : days === "30" ? "Last 30 days" : "Last 90 days"} · ${periodQuery.includes("since") ? `${since} → ${until}` : today}`}
+        description={`${workspaceName} · ${days === "7" ? "Last 7 days" : days === "30" ? "Last 30 days" : "Last 90 days"} · ${periodQuery.includes("since") ? `${since} → ${until}` : today}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Select value={days} onValueChange={setDays}>
@@ -209,7 +261,7 @@ export function MarketingOverview() {
               </Link>
             </Button>
             <Button asChild>
-              <Link to="/growth/campaigns?new=1">
+              <Link to={`${campaignsHref}?new=1`}>
                 <Send className="size-4" />
                 New campaign
               </Link>
@@ -222,19 +274,19 @@ export function MarketingOverview() {
             label="Confirmed revenue"
             value={summary.confirmedRevenueMinor ? money(summary.confirmedRevenueMinor) : "—"}
             hint={`${summary.counts.purchases} orders · ${summary.counts.refunds} refunds`}
-            href={`/growth/analytics?${periodQuery}`}
+            href={`${analyticsHref}?${periodQuery}`}
           />
           <LabStatCard
             label="Bookings"
             value={summary.counts.bookings}
             hint={`${summary.counts.leads} qualified leads`}
-            href={`/growth/bookings`}
+            href={bookingsHref ?? analyticsHref}
           />
           <LabStatCard
             label="Delivered"
             value={`${summary.counts.delivered} / ${summary.attempts.length}`}
             hint={`${summary.counts.failed} failed · ${summary.counts.unknown} unknown · ${summary.counts.held} held`}
-            href={`/growth/analytics?${periodQuery}`}
+            href={`${analyticsHref}?${periodQuery}`}
           />
           <LabStatCard
             label="Spend"
@@ -244,7 +296,7 @@ export function MarketingOverview() {
                 ? `${summary.objective.metric}: ${summary.objective.actual} / ${summary.objective.target ?? "No target"}`
                 : summary.objective.unknownReason ?? "No target"
             }
-            href={`/growth/analytics?${periodQuery}`}
+            href={`${analyticsHref}?${periodQuery}`}
           />
         </LabStatGrid>
 
@@ -258,7 +310,7 @@ export function MarketingOverview() {
                 </p>
               </div>
               <Button variant="link" size="sm" asChild>
-                <Link to="/growth/campaigns">View all</Link>
+                <Link to={campaignsHref}>View all</Link>
               </Button>
             </header>
             {activeCampaigns.length === 0 ? (
@@ -284,7 +336,7 @@ export function MarketingOverview() {
                     >
                       <div className="min-w-0">
                         <Link
-                          to={`/growth/campaigns/${campaign.id}?stage=Overview`}
+                          to={`${campaignsHref}/${campaign.id}?stage=Overview`}
                           className="font-medium text-foreground hover:text-[var(--brand)]"
                         >
                           {campaign.name}
@@ -316,7 +368,7 @@ export function MarketingOverview() {
                         </LabPill>
                         <Link
                           className="underline"
-                          to={`/growth/analytics?${summaryQueryParams({ campaignId: campaign.id, since, until }).toString()}`}
+                          to={`${analyticsHref}?${summaryQueryParams({ campaignId: campaign.id, since, until }).toString()}`}
                         >
                           Results
                         </Link>
@@ -380,7 +432,7 @@ export function MarketingOverview() {
           <section className="lab-glass-card space-y-2" aria-label="Today's publishing">
             <header className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Today’s publishing</h2>
-              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to="/growth/content?view=publish">
+              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to={`${contentHref}?view=publish`}>
                 Queue
               </Link>
             </header>
@@ -401,8 +453,8 @@ export function MarketingOverview() {
                       key={item.id}
                       to={
                         item.campaignId
-                          ? `/growth/campaigns/${item.campaignId}?stage=Launch&item=${encodeURIComponent(item.id)}`
-                          : `/growth/content?view=publish&item=${encodeURIComponent(item.id)}`
+                          ? `${campaignsHref}/${item.campaignId}?stage=Launch&item=${encodeURIComponent(item.id)}`
+                          : `${contentHref}?view=publish&item=${encodeURIComponent(item.id)}`
                       }
                       className="flex items-center justify-between gap-2 p-2.5 text-xs hover:bg-secondary/40"
                     >
@@ -454,7 +506,7 @@ export function MarketingOverview() {
           <section className="lab-glass-card space-y-2" aria-label="Approvals">
             <header className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Approvals</h2>
-              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to="/growth/content?view=reviews">
+              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to={`${contentHref}?view=reviews`}>
                 Review queue
               </Link>
             </header>
@@ -465,7 +517,7 @@ export function MarketingOverview() {
                 {pendingApprovals.slice(0, 6).map((item) => (
                   <Link
                     key={item.id}
-                    to={`/growth/content?view=reviews&item=${encodeURIComponent(item.id)}`}
+                    to={`${contentHref}?view=reviews&item=${encodeURIComponent(item.id)}`}
                     className="flex items-center justify-between gap-2 p-2.5 text-xs hover:bg-secondary/40"
                   >
                     <span className="min-w-0">
@@ -488,7 +540,7 @@ export function MarketingOverview() {
           <section className="lab-glass-card space-y-2" aria-label="Delivery failures">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Failures & held work</h2>
-              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to="/growth/content?view=publish&status=failed">
+              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to={`${contentHref}?view=publish&status=failed`}>
                 Open queue
               </Link>
             </header>
@@ -505,8 +557,8 @@ export function MarketingOverview() {
                       key={attempt.id}
                       to={
                         item?.campaignId
-                          ? `/growth/campaigns/${item.campaignId}?stage=Launch&item=${encodeURIComponent(attempt.deliverableId)}&attempt=${encodeURIComponent(attempt.id)}`
-                          : `/growth/content?view=publish&item=${encodeURIComponent(attempt.deliverableId)}&attempt=${encodeURIComponent(attempt.id)}`
+                          ? `${campaignsHref}/${item.campaignId}?stage=Launch&item=${encodeURIComponent(attempt.deliverableId)}&attempt=${encodeURIComponent(attempt.id)}`
+                          : `${contentHref}?view=publish&item=${encodeURIComponent(attempt.deliverableId)}&attempt=${encodeURIComponent(attempt.id)}`
                       }
                       className="flex items-center justify-between gap-2 p-2.5 text-xs hover:bg-secondary/40"
                     >
@@ -529,9 +581,11 @@ export function MarketingOverview() {
           <section className="lab-glass-card space-y-2" aria-label="Replies">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Replies</h2>
-              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to="/growth/inbox">
-                Open inbox
-              </Link>
+              {inboxHref ? (
+                <Link className="text-[11px] text-muted-foreground hover:text-foreground" to={inboxHref}>
+                  Open inbox
+                </Link>
+              ) : null}
             </header>
             {replies.length === 0 ? (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -543,9 +597,9 @@ export function MarketingOverview() {
                   const contact = state.delivery.contacts.find((entry) => entry.id === reply.contactId);
                   const assignment = state.inboxAssignments.find((entry) => entry.outcomeId === reply.id);
                   return (
-                    <Link
+                    <OverviewLink
                       key={reply.id}
-                      to={`/growth/inbox?conversation=reply_${reply.id}`}
+                      href={inboxHref ? `${inboxHref}?conversation=reply_${reply.id}` : undefined}
                       className="flex items-center justify-between gap-2 p-2.5 text-xs hover:bg-secondary/40"
                     >
                       <span className="min-w-0">
@@ -560,7 +614,7 @@ export function MarketingOverview() {
                       <span className="shrink-0 text-muted-foreground">
                         {formatTime(reply.at, zone)}
                       </span>
-                    </Link>
+                    </OverviewLink>
                   );
                 })}
               </div>
@@ -572,18 +626,20 @@ export function MarketingOverview() {
           <section className="lab-glass-card space-y-2" aria-label="Sales">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Sales</h2>
-              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to={`/growth/sales`}>
-                All orders
-              </Link>
+              {salesHref ? (
+                <Link className="text-[11px] text-muted-foreground hover:text-foreground" to={salesHref}>
+                  All orders
+                </Link>
+              ) : null}
             </header>
             {latestOrders.length === 0 ? (
               <p className="text-xs text-muted-foreground">No orders yet.</p>
             ) : (
               <div className="divide-y rounded-lg border">
                 {latestOrders.map((order) => (
-                  <Link
+                  <OverviewLink
                     key={order.id}
-                    to={`/growth/sales?order=${encodeURIComponent(order.id)}`}
+                    href={salesHref ? `${salesHref}?order=${encodeURIComponent(order.id)}` : undefined}
                     className="flex items-center justify-between gap-2 p-2.5 text-xs hover:bg-secondary/40"
                   >
                     <span className="min-w-0">
@@ -604,7 +660,7 @@ export function MarketingOverview() {
                         {order.status === "refunded" ? "Refunded" : "Paid"}
                       </span>
                     </span>
-                  </Link>
+                  </OverviewLink>
                 ))}
               </div>
             )}
@@ -613,9 +669,11 @@ export function MarketingOverview() {
           <section className="lab-glass-card space-y-2" aria-label="Bookings">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Bookings</h2>
-              <Link className="text-[11px] text-muted-foreground hover:text-foreground" to="/growth/bookings">
-                All bookings
-              </Link>
+              {bookingsHref ? (
+                <Link className="text-[11px] text-muted-foreground hover:text-foreground" to={bookingsHref}>
+                  All bookings
+                </Link>
+              ) : null}
             </header>
             {bookingOutcomes.length === 0 ? (
               <p className="text-xs text-muted-foreground">No campaign bookings yet.</p>
@@ -624,9 +682,9 @@ export function MarketingOverview() {
                 {bookingOutcomes.map((booking) => {
                   const contact = state.delivery.contacts.find((entry) => entry.id === booking.contactId);
                   return (
-                    <Link
+                    <OverviewLink
                       key={booking.id}
-                      to={`/growth/bookings?outcome=${booking.id}`}
+                      href={bookingsHref ? `${bookingsHref}?outcome=${booking.id}` : undefined}
                       className="flex items-center justify-between gap-2 p-2.5 text-xs hover:bg-secondary/40"
                     >
                       <span className="min-w-0">
@@ -639,7 +697,7 @@ export function MarketingOverview() {
                         </span>
                       </span>
                       <LabPill tone="success">Confirmed</LabPill>
-                    </Link>
+                    </OverviewLink>
                   );
                 })}
               </div>
@@ -655,25 +713,25 @@ export function MarketingOverview() {
             </Link>
           </div>
           <div className="grid gap-2 text-xs sm:grid-cols-4">
-            <Link className="rounded-lg border p-3 hover:bg-secondary/40" to="/growth/campaigns">
+            <OverviewLink className="rounded-lg border p-3 hover:bg-secondary/40" href={campaignsHref}>
               <span className="block text-muted-foreground">Campaigns</span>
               <strong className="text-lg">{state.campaigns.length}</strong>
-            </Link>
-            <Link className="rounded-lg border p-3 hover:bg-secondary/40" to="/growth/contacts">
+            </OverviewLink>
+            <OverviewLink className="rounded-lg border p-3 hover:bg-secondary/40" href={contactsHref}>
               <span className="block text-muted-foreground">Contacts</span>
               <strong className="text-lg">{state.delivery.contacts.length}</strong>
-            </Link>
-            <Link className="rounded-lg border p-3 hover:bg-secondary/40" to="/growth/sales">
+            </OverviewLink>
+            <OverviewLink className="rounded-lg border p-3 hover:bg-secondary/40" href={salesHref}>
               <span className="block text-muted-foreground">Products</span>
               <strong className="text-lg">{state.products.length}</strong>
-            </Link>
-            <Link className="rounded-lg border p-3 hover:bg-secondary/40" to="/growth/connections">
+            </OverviewLink>
+            <OverviewLink className="rounded-lg border p-3 hover:bg-secondary/40" href={settingsHref}>
               <span className="block text-muted-foreground">Connections</span>
               <strong className="text-lg">
                 {state.connections.filter((connection) => connection.status === "connected").length}/
                 {state.connections.length}
               </strong>
-            </Link>
+            </OverviewLink>
           </div>
           {actor === "client" || actor === "reviewer" ? (
             <p className="text-xs text-muted-foreground">Review access only.</p>
@@ -685,7 +743,7 @@ export function MarketingOverview() {
           )}
           <p className="text-[11px] text-muted-foreground">
             Overview uses the same observations as Campaign results and export.{" "}
-            <Link className="underline" to="/growth/workspace">
+            <Link className="underline" to={workspaceOverviewHref}>
               <RefreshCw className="mr-1 inline size-3" /> Workspace links are grouped above.
             </Link>
           </p>

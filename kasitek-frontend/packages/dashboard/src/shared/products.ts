@@ -130,6 +130,9 @@ export function getActiveNavItem(product: ProductConfig, pathname: string) {
 }
 
 export function getSectionLabel(product: ProductConfig, pathname: string) {
+  if (/^\/agency\/clients\/[^/]+\/marketing-overview$/.test(pathname)) {
+    return "Marketing overview";
+  }
   if (pathname === product.catalogHref) return "Catalog";
   if (pathname === product.settingsHref || pathname.startsWith(`${product.settingsHref}/`)) {
     return "Settings";
