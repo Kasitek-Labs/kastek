@@ -9,6 +9,9 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { "@": new URL("./src", import.meta.url).pathname },
     },
+    optimizeDeps: {
+      exclude: ["@kasitek/agents-ui"],
+    },
     server: {
       host: "127.0.0.1",
       port: 3160,

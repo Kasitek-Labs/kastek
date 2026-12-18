@@ -104,6 +104,11 @@ export function HostDetailPage() {
             <ArrowLeft size={15} />
             Back
           </Link>
+          {host.endpointUrl ? (
+            <Link to={`/settings/connections/${host.id}/workspace`} className="btn btn-primary">
+              Open workspace
+            </Link>
+          ) : null}
           <Button variant="secondary" onClick={() => void check()} disabled={busy !== null}>
             <RefreshCw size={14} />
             {busy === "check" ? "Checking…" : "Check connection"}

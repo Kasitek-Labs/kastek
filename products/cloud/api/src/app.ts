@@ -6,6 +6,7 @@ import { createDevelopmentAuth } from "./accounts/session.js";
 import { registerAccountRoutes } from "./accounts/routes.js";
 import { registerWorkspaceRoutes } from "./workspaces/routes.js";
 import { registerHostRoutes } from "./hosts/routes.js";
+import { registerHostProxyRoutes } from "./hosts/proxy.js";
 import { registerDeploymentRoutes } from "./deployments/routes.js";
 import { registerEntitlementRoutes } from "./entitlements/routes.js";
 import { registerUsageRoutes } from "./usage/routes.js";
@@ -35,7 +36,12 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
 
   registerAccountRoutes(app, { store, principalFor });
   registerWorkspaceRoutes(app, { store, principalFor });
+  app.addContentTypeParser(["application/octet-stream"], { parseAs: "buffer" }, (_request, body, done) => {
+    done(null, body);
+  });
+
   registerHostRoutes(app, { config, store, principalFor, fetchImpl });
+  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl });
   registerDeploymentRoutes(app, { store, principalFor });
   registerEntitlementRoutes(app, { config, store, principalFor });
   registerUsageRoutes(app, { store, principalFor });

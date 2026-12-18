@@ -24,7 +24,8 @@ Open `http://127.0.0.1:3160`. The Vite dev server proxies `/api` and `/health` t
 - `/`: workspace overview
 - `/hosts`: connected and managed Agent Servers
 - `/hosts/connect`: connect an external Agent Server
-- `/hosts/:hostId`: connection detail, health check and agent list
+- `/settings/connections/:hostId`: connection detail, health check and agent list
+- `/settings/connections/:hostId/workspace`: shared Agent Server workspace (Agents, Activity, Approvals, Applications, Knowledge, Workflows, Evaluations, Memory, Usage, Developers, Settings)
 - `/deployments`: managed deployment records
 - `/usage`: usage and plan entitlements
 - `/settings`: account, workspace creation and theme

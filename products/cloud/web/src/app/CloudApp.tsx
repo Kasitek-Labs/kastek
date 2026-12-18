@@ -19,6 +19,7 @@ import { OverviewPage } from "../features/OverviewPage";
 import { HostsPage } from "../features/HostsPage";
 import { ConnectHostPage } from "../features/ConnectHostPage";
 import { HostDetailPage } from "../features/HostDetailPage";
+import { HostWorkspacePage } from "../features/HostWorkspacePage";
 import { DeploymentsPage } from "../features/DeploymentsPage";
 import { UsagePage } from "../features/UsagePage";
 import { SettingsPage } from "../features/SettingsPage";
@@ -59,9 +60,11 @@ export function CloudApp() {
       "/settings/connections": "Connections",
       "/settings/connections/connect": "Connect Agent Server",
     };
-    const title = location.pathname.startsWith("/settings/connections/")
-      ? "Connection"
-      : (titles[location.pathname] ?? "KasiTek Cloud");
+    const title = location.pathname.endsWith("/workspace")
+      ? "Workspace"
+      : location.pathname.startsWith("/settings/connections/")
+        ? "Connection"
+        : (titles[location.pathname] ?? "KasiTek Cloud");
     document.title = `${title} — KasiTek Cloud`;
   }, [location.pathname]);
 
@@ -234,6 +237,7 @@ export function CloudApp() {
             <Route path="/settings/connections" element={<HostsPage />} />
             <Route path="/settings/connections/connect" element={<ConnectHostPage />} />
             <Route path="/settings/connections/:hostId" element={<HostDetailPage />} />
+            <Route path="/settings/connections/:hostId/workspace" element={<HostWorkspacePage />} />
             <Route path="/deployments" element={<DeploymentsPage />} />
             <Route path="/usage" element={<UsagePage />} />
             <Route path="/hosts" element={<Navigate to="/settings/connections" replace />} />

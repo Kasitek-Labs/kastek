@@ -10,6 +10,32 @@
   gap: 16px;
 }
 
+.cloud-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cloud-workspace-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.cloud-workspace-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cloud-workspace-tabs .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .cloud-settings-tabs {
   display: flex;
   align-items: center;

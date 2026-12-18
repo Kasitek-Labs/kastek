@@ -174,6 +174,68 @@ test("cloud API connects an external Agent Server, checks health and proxies age
   }
 });
 
+test("cloud API proxies host-scoped Agent Server API and stream routes with the stored credential", async () => {
+  const proxied: Array<{ url: string; authorization: string | null; method: string }> = [];
+  const fetchImpl: FetchLike = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    proxied.push({ url, authorization: headers.get("authorization"), method: init?.method ?? "GET" });
+    if (url === "https://agents.example.com/health") return jsonResponse({ status: "ok" });
+    if (url.endsWith("/v1/workspace/agents?limit=200")) {
+      return jsonResponse({ agents: [{ id: "agent-1", name: "Support" }] });
+    }
+    if (url.endsWith("/v1/runs/run-1/events/stream")) {
+      return new Response("id: 1\nevent: text.delta\ndata: {}\n\n", {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    }
+    return jsonResponse({ error: { code: "NOT_FOUND", message: "not found" } }, 404);
+  };
+  const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore(), fetchImpl });
+  try {
+    const headers = { "x-cloud-account-email": "owner@example.com" };
+    const session = await app.inject({ method: "GET", url: "/api/v1/session", headers });
+    const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
+    const connected = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/external`,
+      headers,
+      payload: { name: "External", endpointUrl: "https://agents.example.com", credential: "agent-secret" },
+    });
+    const hostId = (connected.json() as { host: CloudHost }).host.id;
+
+    const agents = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/v1/workspace/agents?limit=200`,
+      headers,
+    });
+    assert.equal(agents.statusCode, 200);
+    assert.deepEqual(agents.json(), { agents: [{ id: "agent-1", name: "Support" }] });
+    assert.equal(proxied.at(-1)?.url, "https://agents.example.com/v1/workspace/agents?limit=200");
+    assert.equal(proxied.at(-1)?.authorization, "Bearer agent-secret");
+
+    const stream = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/ui/run-events/stream?runId=run-1`,
+      headers,
+    });
+    assert.equal(stream.statusCode, 200);
+    assert.match(stream.headers["content-type"] as string, /text\/event-stream/);
+    assert.match(stream.body, /text\.delta/);
+    assert.equal(proxied.at(-1)?.url, "https://agents.example.com/v1/runs/run-1/events/stream");
+
+    const blocked = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/v1/%2e%2e%2fsecrets`,
+      headers,
+    });
+    assert.equal(blocked.statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});
+
 test("cloud API records managed deployment requests and exposes usage and entitlement surfaces", async () => {
   const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore() });
   try {
