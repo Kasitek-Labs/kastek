@@ -69,8 +69,10 @@
   margin-top: 6px;
 }
 
-.evals-landing .brand svg {
-  width: 35px;
+.evals-landing .brand img {
+  width: auto;
+  height: 34px;
+  display: block;
 }
 
 .evals-landing nav {
@@ -177,8 +179,8 @@
     gap: 7px;
   }
 
-  .evals-landing .brand svg {
-    width: 30px;
+  .evals-landing .brand img {
+    height: 28px;
   }
 
   .evals-landing .brand small {

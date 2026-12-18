@@ -395,7 +395,7 @@ export default function SandboxesPage() {
                       className="input"
                       value={apiForm.organizationName}
                       onChange={(event) => setApiForm((current) => ({ ...current, organizationName: event.target.value }))}
-                      placeholder="Evals test org"
+                      placeholder="Spectra test org"
                       disabled={apiBusy}
                     />
                     <span className="field-hint">Optional. Defaults to the environment name.</span>

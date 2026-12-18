@@ -73,10 +73,8 @@ export default function LandingPage() {
       <div className="sheet">
         <header className="wrap">
           <div className="brand">
-            <svg viewBox="0 0 38 32" fill="currentColor" aria-hidden="true">
-              <path d="M0 0h9v9H0zm0 11.5h9v9H0zM0 23h9v9H0zM12 0h25v9H12zm0 11.5h18v9H12zM12 23h25v9H12z" />
-            </svg>
-            Evals <small>by KasiTek</small>
+            <img src="/spectra/svg/spectra-horizontal-on-light.svg" alt="Spectra" />
+            <small>by KasiTek</small>
           </div>
           <nav aria-label="Main">
             <a href="https://github.com/Kasitek-Labs/evals#readme">Docs</a>

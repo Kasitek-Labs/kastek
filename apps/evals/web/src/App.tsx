@@ -31,10 +31,12 @@ export default function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">E</div>
+          <div className="brand-mark">
+            <img src="/spectra/svg/spectra-mark-on-dark.svg" alt="" aria-hidden="true" />
+          </div>
           <div>
-            <div className="brand-name">Evals</div>
-            <div className="brand-sub">Evaluation service</div>
+            <div className="brand-name">Spectra</div>
+            <div className="brand-sub">AI Evals Platform</div>
           </div>
         </div>
         <nav className="nav">
