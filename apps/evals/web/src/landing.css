@@ -1,0 +1,261 @@
+.evals-landing {
+  box-sizing: border-box;
+  color-scheme: light;
+  background: #f3f2c8;
+}
+
+.evals-landing *,
+.evals-landing *::before,
+.evals-landing *::after {
+  box-sizing: border-box;
+}
+
+.evals-landing h1,
+.evals-landing p {
+  margin: 0;
+}
+
+.evals-landing .sheet {
+  background: #f3f2c8;
+  color: #191b12;
+  font: 15px/1.5 "Geist Evals", Arial, sans-serif;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+}
+
+.evals-landing .wrap {
+  width: 89%;
+  max-width: 1700px;
+  margin-inline: auto;
+}
+
+.evals-landing header,
+.evals-landing footer,
+.evals-landing nav,
+.evals-landing .brand,
+.evals-landing .start,
+.evals-landing .below {
+  display: flex;
+  align-items: center;
+}
+
+.evals-landing header,
+.evals-landing footer,
+.evals-landing .below {
+  justify-content: space-between;
+}
+
+.evals-landing header {
+  padding: 29px 0;
+  border-bottom: 1px solid #1c1d1680;
+}
+
+.evals-landing .brand {
+  font-size: 24px;
+  letter-spacing: -1.3px;
+  font-weight: 650;
+  gap: 10px;
+  line-height: 1;
+}
+
+.evals-landing .brand small {
+  font-weight: 450;
+  letter-spacing: -.5px;
+  font-size: 15px;
+  margin-top: 6px;
+}
+
+.evals-landing .brand svg {
+  width: 35px;
+}
+
+.evals-landing nav {
+  gap: 33px;
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: -.02em;
+}
+
+.evals-landing a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.evals-landing nav a:hover,
+.evals-landing footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+.evals-landing a:focus-visible {
+  outline: 3px solid #c34116;
+  outline-offset: 5px;
+}
+
+.evals-landing main {
+  padding-top: clamp(68px, 7.4svh, 120px);
+}
+
+.evals-landing h1 {
+  font-size: min(7.85vw, 150px);
+  font-weight: 515;
+  letter-spacing: -.079em;
+  line-height: 1.02;
+  margin-left: -.05em;
+}
+
+.evals-landing .below {
+  margin-top: clamp(27px, 2.8vw, 56px);
+  gap: 32px;
+}
+
+.evals-landing p {
+  max-width: 29em;
+  font-size: clamp(17px, 1.43vw, 26px);
+  line-height: 1.41;
+  letter-spacing: -.028em;
+  text-wrap: pretty;
+}
+
+.evals-landing .start {
+  font-size: 16px;
+  font-weight: 490;
+  letter-spacing: -.025em;
+  color: #fbf9da;
+  background: #191b12;
+  border-radius: 3px;
+  padding: 16px 23px;
+  gap: 38px;
+  white-space: nowrap;
+}
+
+.evals-landing .start:hover {
+  background: #424631;
+}
+
+.evals-landing .land {
+  flex: 1;
+  position: relative;
+  min-height: clamp(300px, 26vw, 650px);
+  margin-top: 12px;
+}
+
+.evals-landing canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.evals-landing footer {
+  padding: 21px 0 27px;
+  color: #f3f2c8;
+  letter-spacing: -.01em;
+  font-size: 13px;
+}
+
+.evals-landing .base {
+  background: #191b12;
+}
+
+.evals-landing footer nav {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+@media (max-width: 780px) {
+  .evals-landing header {
+    padding: 24px 0;
+  }
+
+  .evals-landing .brand {
+    font-size: 21px;
+    gap: 7px;
+  }
+
+  .evals-landing .brand svg {
+    width: 30px;
+  }
+
+  .evals-landing .brand small {
+    font-size: 13px;
+  }
+
+  .evals-landing nav {
+    gap: 19px;
+    font-size: 13px;
+  }
+
+  .evals-landing .start {
+    padding: 14px 17px;
+    gap: 18px;
+    font-size: 15px;
+  }
+
+  .evals-landing .below {
+    gap: 22px;
+  }
+
+  .evals-landing p {
+    max-width: 23em;
+  }
+}
+
+@media (max-width: 620px) {
+  .evals-landing main {
+    padding-top: 58px;
+  }
+
+  .evals-landing h1 {
+    font-size: 13.1vw;
+    line-height: .94;
+    max-width: 7.5em;
+    letter-spacing: -.07em;
+  }
+
+  .evals-landing .below {
+    flex-direction: column;
+    align-items: start;
+    margin-top: 25px;
+    gap: 25px;
+  }
+
+  .evals-landing .land {
+    min-height: 245px;
+  }
+
+  .evals-landing .wrap {
+    width: 88%;
+  }
+
+  .evals-landing footer {
+    font-size: 11px;
+    padding: 17px 0 22px;
+  }
+
+  .evals-landing footer nav {
+    font-size: 11px;
+    gap: 16px;
+  }
+
+  .evals-landing .brand {
+    gap: 6px;
+  }
+
+  .evals-landing header nav {
+    gap: 13px;
+  }
+
+  .evals-landing .brand small {
+    font-size: 12px;
+    margin-top: 4px;
+  }
+
+  .evals-landing p {
+    font-size: 17px;
+  }
+}

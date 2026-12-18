@@ -614,8 +614,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/contracts
       '@kasitek/agents-ui':
-        specifier: ^0.2.0
-        version: 0.2.0(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+        specifier: file:vendor/kasitek-agents-ui-0.3.0.tgz
+        version: file:products/cloud/web/vendor/kasitek-agents-ui-0.3.0.tgz(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       lucide-react:
         specifier: ^0.577.0
         version: 0.577.0(react@19.2.3)
@@ -2069,8 +2069,9 @@ packages:
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
-  '@kasitek/agents-ui@0.2.0':
-    resolution: {integrity: sha512-XdyyEv10bwGvW/lb6rsyph9uYK70O0oU7IWrZvpXrGypD2VWmmyLIVyo51d/LFuspqRGVEgyTQEiG6F8JpdR0Q==}
+  '@kasitek/agents-ui@file:products/cloud/web/vendor/kasitek-agents-ui-0.3.0.tgz':
+    resolution: {integrity: sha512-v263Gx1CPUnWCwwypVf0qcYDjVJcGrap0W5MpE9fNn00/Yb5GebvUKhqdLU1jv2stx472171lpLorXy88epqXw==, tarball: file:products/cloud/web/vendor/kasitek-agents-ui-0.3.0.tgz}
+    version: 0.3.0
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -8920,7 +8921,7 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
-  '@kasitek/agents-ui@0.2.0(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
+  '@kasitek/agents-ui@file:products/cloud/web/vendor/kasitek-agents-ui-0.3.0.tgz(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
     dependencies:
       lucide-react: 0.468.0(react@19.2.3)
       react: 19.2.3

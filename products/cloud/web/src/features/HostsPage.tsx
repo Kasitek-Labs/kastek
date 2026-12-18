@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, Plus, Server } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Plus, RefreshCw, Server } from "lucide-react";
 import type { CloudHost } from "@kasitek-labs/contracts";
 import { Badge, Button, EmptyState } from "@kasitek/agents-ui";
 import { cloudApi, errorMessage } from "@/app/api";
@@ -38,6 +38,8 @@ export function HostsPage() {
     );
   }
 
+  const connected = hosts?.filter((host) => host.status === "connected").length ?? 0;
+
   return (
     <div className="cloud-stack">
       <div className="page-head">
@@ -47,6 +49,7 @@ export function HostsPage() {
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={load}>
+            <RefreshCw size={14} />
             Refresh
           </Button>
           <Link to="/settings/connections/connect" className="btn btn-primary">
@@ -65,7 +68,7 @@ export function HostsPage() {
           <EmptyState
             icon={<Server size={22} />}
             title="No connections yet"
-            description="Connect a self-hosted KasiTek Agent Server endpoint to manage it from this workspace."
+            description="Connect a self-hosted KasiTek Agent Server endpoint."
             action={
               <Link to="/settings/connections/connect" className="btn btn-primary">
                 <Plus size={15} />
@@ -76,27 +79,39 @@ export function HostsPage() {
         </div>
       ) : (
         <div className="list-panel">
-          <div className="list-panel-head">Connections</div>
+          <div className="list-panel-head row-between">
+            <span>Connections</span>
+            <span className="cloud-panel-meta">
+              {connected} connected · {hosts.length} total
+            </span>
+          </div>
           {hosts.map((host) => (
-            <button
-              key={host.id}
-              type="button"
-              className="list-row"
-              onClick={() => navigate(`/settings/connections/${host.id}`)}
-            >
-              <div className="list-row-title">
-                <span>{host.name}</span>
-                <span className="cloud-inline-actions">
-                  <Badge tone="neutral">{host.kind === "external" ? "External" : "Managed"}</Badge>
-                  <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
+            <div key={host.id} className="list-row cloud-host-row">
+              <button
+                type="button"
+                className="cloud-row-main"
+                onClick={() => navigate(`/settings/connections/${host.id}`)}
+              >
+                <span className="list-row-title">
+                  <span className="cloud-row-name">{host.name}</span>
                 </span>
+                <span className="list-row-meta">
+                  {host.endpointUrl ?? "No endpoint assigned"}
+                  {host.version ? ` · v${host.version}` : ""}
+                </span>
+                <span className="list-row-desc">Last checked {formatDate(host.lastCheckedAt)}</span>
+              </button>
+              <div className="cloud-row-side">
+                <Badge tone="neutral">{host.kind === "external" ? "External" : "Managed"}</Badge>
+                <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
+                {host.endpointUrl ? (
+                  <Link to={`/settings/connections/${host.id}/workspace`} className="btn btn-secondary btn-sm">
+                    Open workspace
+                    <ArrowUpRight size={13} />
+                  </Link>
+                ) : null}
               </div>
-              <div className="list-row-meta">
-                {host.endpointUrl ?? "No endpoint assigned"}
-                {host.version ? ` · v${host.version}` : ""}
-              </div>
-              <div className="list-row-desc">Last checked {formatDate(host.lastCheckedAt)}</div>
-            </button>
+            </div>
           ))}
         </div>
       )}

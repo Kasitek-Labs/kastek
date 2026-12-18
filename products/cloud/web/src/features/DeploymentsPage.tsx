@@ -88,7 +88,7 @@ export function DeploymentsPage() {
           <EmptyState
             icon={<Rocket size={22} />}
             title="No deployments yet"
-            description="Create a managed deployment record. Provisioning orchestration lands next."
+            description="Managed deployments appear here."
             action={
               <Button variant="primary" onClick={() => setOpen(true)}>
                 <Plus size={15} />

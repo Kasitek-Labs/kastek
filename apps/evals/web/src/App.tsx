@@ -5,7 +5,7 @@ import type { ServiceHealth } from "../../shared/types";
 import { api } from "./api";
 
 const navigation = [
-  { to: "/", label: "Environments", icon: Boxes, end: true },
+  { to: "/environments", label: "Environments", icon: Boxes, end: true },
   { to: "/datasets", label: "Datasets", icon: Database },
   { to: "/runs", label: "Jobs", icon: FlaskConical },
   { to: "/sessions", label: "Sessions", icon: MessageSquare },

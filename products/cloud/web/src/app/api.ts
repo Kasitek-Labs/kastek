@@ -74,6 +74,13 @@ export const cloudApi = {
     request<{ agents: CloudHostAgent[] }>(
       `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}/agents`,
     ),
+  /** Fetches a JSON resource from the connected Agent Server's public /v1 API through the Cloud host proxy. */
+  hostGateway: <T = unknown>(workspaceId: string, hostId: string, path: string): Promise<T> => {
+    const suffix = path.startsWith("/") ? path : `/${path}`;
+    return request<T>(
+      `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}/server/ui/api/v1${suffix}`,
+    );
+  },
   deleteHost: (workspaceId: string, hostId: string) =>
     request<{ ok: true }>(`${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}`, {
       method: "DELETE",

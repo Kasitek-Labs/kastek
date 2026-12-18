@@ -97,7 +97,7 @@ export function UsagePage() {
           )}
           {entitlements && !entitlements.configured ? (
             <div className="callout callout-info" style={{ marginTop: 14 }}>
-              <div>Configure services/billing to enable plan checks and usage limits.</div>
+              <div>Billing not configured</div>
             </div>
           ) : null}
         </div>

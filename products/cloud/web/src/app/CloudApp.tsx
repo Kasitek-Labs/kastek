@@ -1,19 +1,33 @@
-import { useEffect, useState } from "react";
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
+  ArrowUpRight,
   BarChart3,
   LayoutDashboard,
-  Menu,
-  Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  RefreshCw,
+  Plug,
   Rocket,
+  Server,
   Settings,
-  Sun,
 } from "lucide-react";
-import { Avatar, Button, cx } from "@kasitek/agents-ui";
+import type { CloudHost } from "@kasitek-labs/contracts";
+import {
+  AppShell,
+  Button,
+  CommandPalette,
+  KasiTekMark,
+  type ShellCommandEntry,
+  type ShellIcon,
+  type ShellServerContext,
+} from "@kasitek/agents-ui";
+import { cloudApi } from "./api";
+import { CloudLanding } from "./CloudLanding";
+import {
+  buildCloudNavGroups,
+  buildCloudServerContext,
+  openHostTarget,
+  pickOverviewHost,
+} from "./nav";
 import { useCloud } from "./session";
 import { OverviewPage } from "../features/OverviewPage";
 import { HostsPage } from "../features/HostsPage";
@@ -24,11 +38,7 @@ import { DeploymentsPage } from "../features/DeploymentsPage";
 import { UsagePage } from "../features/UsagePage";
 import { SettingsPage } from "../features/SettingsPage";
 
-const navItems = [
-  { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/deployments", label: "Deployments", icon: Rocket, end: false },
-  { to: "/usage", label: "Usage", icon: BarChart3, end: false },
-];
+const WORKSPACE_PATH = /^\/settings\/connections\/([^/]+)\/workspace(?:\/.*)?$/;
 
 export function CloudApp() {
   const {
@@ -39,42 +49,99 @@ export function CloudApp() {
     activeWorkspace,
     selectWorkspace,
     refresh,
+    refreshVersion,
     theme,
     setTheme,
   } = useCloud();
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [hosts, setHosts] = useState<CloudHost[]>([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    setMobileNavOpen(false);
-  }, [location.pathname]);
+  const workspaceMatch = WORKSPACE_PATH.exec(location.pathname);
+  const inWorkspace = Boolean(workspaceMatch);
 
   useEffect(() => {
+    if (location.pathname === "/" || !activeWorkspace) return;
+    let cancelled = false;
+    cloudApi
+      .listHosts(activeWorkspace.id)
+      .then((result) => {
+        if (!cancelled) setHosts(result.hosts);
+      })
+      .catch(() => {
+        if (!cancelled) setHosts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspace, location.pathname, refreshVersion]);
+
+  useEffect(() => {
+    if (inWorkspace || location.pathname === "/") return;
     const titles: Record<string, string> = {
-      "/": "Overview",
+      "/overview": "Overview",
       "/deployments": "Deployments",
       "/usage": "Usage",
       "/settings": "Settings",
       "/settings/connections": "Connections",
       "/settings/connections/connect": "Connect Agent Server",
     };
-    const title = location.pathname.endsWith("/workspace")
-      ? "Workspace"
-      : location.pathname.startsWith("/settings/connections/")
-        ? "Connection"
-        : (titles[location.pathname] ?? "KasiTek Cloud");
+    const title =
+      titles[location.pathname] ??
+      (location.pathname.startsWith("/settings/connections/") ? "Connection" : "KasiTek Cloud");
     document.title = `${title} — KasiTek Cloud`;
-  }, [location.pathname]);
+  }, [location.pathname, inWorkspace]);
+
+  const paletteEntries = useMemo<ShellCommandEntry[]>(() => {
+    const pages: Array<{ label: string; hint: string; icon: ShellIcon; to: string }> = [
+      { label: "Overview", hint: "Cloud", icon: LayoutDashboard, to: "/overview" },
+      { label: "Deployments", hint: "Cloud", icon: Rocket, to: "/deployments" },
+      { label: "Usage", hint: "Cloud", icon: BarChart3, to: "/usage" },
+      { label: "Connections", hint: "Settings", icon: Server, to: "/settings/connections" },
+      { label: "Connect Agent Server", hint: "Settings", icon: Plug, to: "/settings/connections/connect" },
+      { label: "Settings", hint: "Cloud", icon: Settings, to: "/settings" },
+    ];
+    return [
+      ...pages.map((page) => ({
+        id: `page-${page.to}`,
+        label: page.label,
+        hint: page.hint,
+        kind: "page",
+        icon: page.icon,
+        onSelect: () => navigate(page.to),
+      })),
+      ...hosts.map((host) => ({
+        id: `host-${host.id}`,
+        label: host.name,
+        hint: host.endpointUrl ? "Open workspace" : "Connection details",
+        kind: "server",
+        icon: Server as ShellIcon,
+        onSelect: () => openHostTarget(host, navigate),
+      })),
+    ];
+  }, [hosts, navigate]);
+
+  if (location.pathname === "/") {
+    return <CloudLanding />;
+  }
 
   if (loading && !account) {
     return (
       <div className="auth-shell">
         <div className="auth-card">
+          <div className="auth-brand">
+            <span className="brand-mark" aria-hidden="true">
+              <KasiTekMark />
+            </span>
+            <span className="auth-brand-copy">
+              <strong>KasiTek</strong>
+              <span>Cloud</span>
+            </span>
+          </div>
           <div className="auth-heading">
-            <h1>KasiTek Cloud</h1>
-            <p>Loading workspace…</p>
+            <h1>Loading workspace</h1>
+            <p>Connecting to KasiTek Cloud…</p>
           </div>
         </div>
       </div>
@@ -85,6 +152,15 @@ export function CloudApp() {
     return (
       <div className="auth-shell">
         <div className="auth-card">
+          <div className="auth-brand">
+            <span className="brand-mark" aria-hidden="true">
+              <KasiTekMark />
+            </span>
+            <span className="auth-brand-copy">
+              <strong>KasiTek</strong>
+              <span>Cloud</span>
+            </span>
+          </div>
           <div className="auth-heading">
             <h1>KasiTek Cloud</h1>
             <p>{error}</p>
@@ -106,146 +182,76 @@ export function CloudApp() {
     );
   }
 
+  if (inWorkspace && workspaceMatch?.[1]) {
+    return <HostWorkspacePage hostId={decodeURIComponent(workspaceMatch[1])} hosts={hosts} />;
+  }
+
   const displayName = account?.displayName || account?.email || "Workspace owner";
 
+  const navGroups = buildCloudNavGroups(location.pathname, (to) => navigate(to));
+  const overviewHost = location.pathname === "/overview" ? pickOverviewHost(hosts) : null;
+  const server: ShellServerContext = buildCloudServerContext({
+    workspace: activeWorkspace,
+    workspaces,
+    hosts,
+    activeHost: overviewHost,
+    cloudScope: !overviewHost,
+    onSelectWorkspace: selectWorkspace,
+    onSelectCloud: () => navigate("/overview"),
+    onSelectHost: (host) => openHostTarget(host, navigate),
+    onConnect: () => navigate("/settings/connections/connect"),
+  });
+  const headerActions =
+    location.pathname === "/overview" && overviewHost ? (
+      <Link
+        to={`/settings/connections/${overviewHost.id}/workspace/overview`}
+        className="btn btn-primary btn-sm"
+        aria-label="Open workspace" title="Open workspace"
+      >
+        <span className="cloud-open-label">Open workspace</span>
+        <ArrowUpRight size={14} />
+      </Link>
+    ) : undefined;
   return (
-    <div className={cx("console-shell", sidebarCollapsed && "sidebar-collapsed")}>
-      {mobileNavOpen ? (
-        <div className="sidebar-backdrop" role="presentation" onClick={() => setMobileNavOpen(false)} />
-      ) : null}
-      <aside className={cx("sidebar", mobileNavOpen && "mobile-open")} aria-label="Cloud navigation">
-        <div className="sidebar-head">
-          <div className="brand-row">
-            <div className="brand">
-              <span className="brand-mark" aria-hidden="true">
-                K
-              </span>
-              <span className="brand-text">KasiTek Cloud</span>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setSidebarCollapsed((current) => !current)}
-              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              {sidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
-            </button>
-          </div>
-          <div className="workspace-switcher">
-            <span className="workspace-avatar" aria-hidden="true">
-              KC
-            </span>
-            <span className="ws-copy" style={{ minWidth: 0, flex: 1 }}>
-              <select
-                className="cloud-workspace-select"
-                aria-label="Workspace"
-                value={activeWorkspace?.id ?? ""}
-                onChange={(event) => selectWorkspace(event.target.value)}
-              >
-                {workspaces.map((workspace) => (
-                  <option key={workspace.id} value={workspace.id}>
-                    {workspace.name}
-                  </option>
-                ))}
-              </select>
-              <span className="ws-sub">
-                {activeWorkspace ? `${activeWorkspace.role} · ${activeWorkspace.slug}` : "No workspace"}
-              </span>
-            </span>
-          </div>
-        </div>
-        <nav className="sidebar-scroll" aria-label="Primary">
-          <div className="nav-section">
-            <span className="nav-label">Workspace</span>
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  className={({ isActive }) => cx("nav-item", isActive && "active")}
-                >
-                  <Icon size={16} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </NavLink>
-              );
-            })}
-          </div>
-          <div className="nav-section">
-            <span className="nav-label">Account</span>
-            <NavLink to="/settings" className={({ isActive }) => cx("nav-item", isActive && "active")}>
-              <Settings size={16} aria-hidden="true" />
-              <span>Settings</span>
-            </NavLink>
-          </div>
-        </nav>
-        <div className="sidebar-footer">
-          <button
-            type="button"
-            className="account-chip"
-            style={{ border: 0, background: "transparent", width: "100%", textAlign: "left" }}
-            title={account?.email}
-            onClick={() => navigate("/settings")}
-          >
-            <Avatar name={displayName} />
-            <span className="account-copy" style={{ minWidth: 0 }}>
-              <span className="account-name">{displayName}</span>
-              <span className="account-role">{account?.email}</span>
-            </span>
-          </button>
-        </div>
-      </aside>
-
-      <div className="main-area">
-        <header className="topbar">
-          <button
-            type="button"
-            className="icon-btn mobile-menu-btn"
-            onClick={() => setMobileNavOpen(true)}
-            aria-label="Open navigation"
-          >
-            <Menu size={19} />
-          </button>
-          <div className="topbar-spacer" />
-          <div className="topbar-actions">
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => void refresh()}
-              aria-label="Refresh workspace data"
-              title="Refresh workspace data"
-            >
-              <RefreshCw size={16} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              title={theme === "dark" ? "Light theme" : "Dark theme"}
-            >
-              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-            </button>
-          </div>
-        </header>
-        <main className="page">
-          <Routes>
-            <Route path="/" element={<OverviewPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/settings/connections" element={<HostsPage />} />
-            <Route path="/settings/connections/connect" element={<ConnectHostPage />} />
-            <Route path="/settings/connections/:hostId" element={<HostDetailPage />} />
-            <Route path="/settings/connections/:hostId/workspace" element={<HostWorkspacePage />} />
-            <Route path="/deployments" element={<DeploymentsPage />} />
-            <Route path="/usage" element={<UsagePage />} />
-            <Route path="/hosts" element={<Navigate to="/settings/connections" replace />} />
-            <Route path="/hosts/connect" element={<Navigate to="/settings/connections/connect" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
-      </div>
-    </div>
+    <AppShell
+      brand={{ name: "KasiTek", product: "Cloud", onSelect: () => navigate("/overview") }}
+      navGroups={navGroups}
+      server={server}
+      account={{
+        name: displayName,
+        detail: account?.email,
+        title: account?.email,
+        onSelect: () => navigate("/settings"),
+      }}
+      theme={theme}
+      onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+      headerActions={headerActions}
+      onSearch={() => setPaletteOpen(true)}
+      searchLabel="Search Cloud…"
+      navLabel="Cloud navigation"
+      overlay={
+        paletteOpen ? (
+          <CommandPalette
+            entries={paletteEntries}
+            onClose={() => setPaletteOpen(false)}
+            placeholder="Jump to a page or server…"
+          />
+        ) : null
+      }
+    >
+      <Routes>
+        <Route path="/overview" element={<OverviewPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/settings/connections" element={<HostsPage />} />
+        <Route path="/settings/connections/connect" element={<ConnectHostPage />} />
+        <Route path="/settings/connections/:hostId" element={<HostDetailPage />} />
+        <Route path="/settings/connections/:hostId/workspace/*" element={<HostWorkspacePage hosts={hosts} />} />
+        <Route path="/deployments" element={<DeploymentsPage />} />
+        <Route path="/usage" element={<UsagePage />} />
+        <Route path="/hosts" element={<Navigate to="/settings/connections" replace />} />
+        <Route path="/hosts/connect" element={<Navigate to="/settings/connections/connect" replace />} />
+        <Route path="*" element={<Navigate to="/overview" replace />} />
+      </Routes>
+    </AppShell>
   );
 }
