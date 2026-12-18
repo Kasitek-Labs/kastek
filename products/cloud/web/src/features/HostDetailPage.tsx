@@ -214,7 +214,7 @@ export function HostDetailPage() {
       <Modal
         open={confirmDelete}
         title={`Delete ${host.name}?`}
-        description="Removes this connection from KasiTek Cloud. It does not stop the Agent Server itself."
+        description="Removes this connection from Nexus. It does not stop the Agent Server itself."
         onClose={() => setConfirmDelete(false)}
         size="sm"
         footer={

@@ -5,7 +5,6 @@ import {
   BarChart3,
   Bell,
   Bot,
-  Cloud,
   House,
   Plus,
   Rocket,
@@ -31,7 +30,7 @@ import { useAgentsUi } from "@kasitek/agents-ui/context";
 import { AgentsRouteView } from "@kasitek/agents-ui/routes";
 import { AgentsUiRuntimeProvider } from "@kasitek/agents-ui/store";
 import { cloudApi, errorMessage } from "@/app/api";
-import { hostDescription, openHostTarget } from "@/app/nav";
+import { NexusMark, hostDescription, openHostTarget } from "@/app/nav";
 import { useCloud } from "@/app/session";
 import { hostStatusTone } from "./common";
 
@@ -197,7 +196,7 @@ function WorkspaceFallback({
 
   return (
     <AppShell
-      brand={{ name: "KasiTek", product: "Cloud", onSelect: () => navigate("/overview") }}
+      brand={{ name: "Nexus", product: "AI Agents Platform", mark: <NexusMark size={20} />, onSelect: () => navigate("/overview") }}
       navGroups={navGroups}
       server={server}
       account={{
@@ -250,15 +249,15 @@ function buildHostNavGroups({
     ...workspaceGroups,
     {
       id: "cloud",
-      label: "Cloud",
+      label: "Nexus",
       collapsible: false,
       items: [
         {
           id: "cloud-overview",
-          label: "Cloud overview",
+          label: "Nexus overview",
           icon: House,
           active: false,
-          title: `${hostLabel} · Cloud overview`,
+          title: `${hostLabel} · Nexus overview`,
           onSelect: () => navigateCloud("/overview"),
         },
         {
@@ -266,23 +265,23 @@ function buildHostNavGroups({
           label: "Deployments",
           icon: Rocket,
           active: false,
-          title: "Cloud deployments",
+          title: "Nexus deployments",
           onSelect: () => navigateCloud("/deployments"),
         },
         {
           id: "cloud-usage",
-          label: "Cloud usage",
+          label: "Nexus usage",
           icon: BarChart3,
           active: false,
-          title: "Cloud usage",
+          title: "Nexus usage",
           onSelect: () => navigateCloud("/usage"),
         },
         {
           id: "cloud-settings",
-          label: "Cloud settings",
+          label: "Nexus settings",
           icon: Settings,
           active: false,
-          title: "Cloud settings",
+          title: "Nexus settings",
           onSelect: () => navigateCloud("/settings"),
         },
       ],
@@ -310,9 +309,9 @@ function buildHostServerContext({
   const options = [
     {
       id: "cloud",
-      label: "Cloud overview",
+      label: "Nexus overview",
       description: "Workspace summary",
-      icon: <Cloud size={14} />,
+      icon: <NexusMark size={14} />,
       active: false,
       onSelect: () => onNavigate("/overview"),
     },
@@ -434,7 +433,7 @@ function HostWorkspaceBody({
   const basePath = basePathFor(host.id);
 
   useEffect(() => {
-    document.title = `${workspaceRouteTitle(route)} · ${host.name} — KasiTek Cloud`;
+    document.title = `${workspaceRouteTitle(route)} · ${host.name} — Nexus`;
   }, [host.name, route]);
 
   const pendingApprovals = approvals.filter((approval) => approval.status === "pending").length;
@@ -499,7 +498,7 @@ function HostWorkspaceBody({
 
   return (
     <AppShell
-      brand={{ name: "KasiTek", product: "Cloud", onSelect: () => reactNavigate("/overview") }}
+      brand={{ name: "Nexus", product: "AI Agents Platform", mark: <NexusMark size={20} />, onSelect: () => reactNavigate("/overview") }}
       navGroups={navGroups}
       server={server}
       account={{

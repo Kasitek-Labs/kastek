@@ -493,7 +493,7 @@ function CompactCloudOverview({
               <span className="ov-scope-sep" aria-hidden="true">
                 ·
               </span>
-              <span>Cloud management</span>
+              <span>Nexus management</span>
             </span>
           </div>
           <h1 className="ov-title">Overview</h1>

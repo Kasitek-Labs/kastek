@@ -1,6 +1,5 @@
 import {
   BarChart3,
-  Cloud,
   House,
   Rocket,
   Server,
@@ -8,12 +7,20 @@ import {
 } from "lucide-react";
 import type { CloudHost, CloudWorkspace } from "@kasitek-labs/contracts";
 import {
-  KasiTekMark,
   ShellOptionRow,
   type ShellNavGroup,
   type ShellServerContext,
 } from "@kasitek/agents-ui";
 import { hostStatusLabel, hostStatusTone } from "../features/common";
+
+export function NexusMark({ size = 24 }: { size?: number }) {
+  return (
+    <span className="nexus-mark" style={{ width: size, height: size }}>
+      <img src="/nexus/svg/nexus-mark-on-light.svg" alt="" className="nexus-mark-light" />
+      <img src="/nexus/svg/nexus-mark-on-dark.svg" alt="" className="nexus-mark-dark" />
+    </span>
+  );
+}
 
 export function buildCloudNavGroups(
   pathname: string,
@@ -70,7 +77,7 @@ export interface CloudServerContextOptions {
   workspaces: CloudWorkspace[];
   hosts: CloudHost[];
   activeHost?: CloudHost | null;
-  /** When true, the selector shows the Cloud workspace scope (not an Agent Server). */
+  /** When true, the selector shows the Nexus workspace scope (not an Agent Server). */
   cloudScope?: boolean;
   onSelectWorkspace: (workspaceId: string) => void;
   onSelectCloud: () => void;
@@ -92,9 +99,9 @@ export function buildCloudServerContext({
   const options = [
     {
       id: "cloud",
-      label: "Cloud overview",
+      label: "Nexus overview",
       description: workspace?.name ?? "Workspace summary",
-      icon: <Cloud size={14} />,
+      icon: <NexusMark size={14} />,
       active: !activeHost || cloudScope,
       onSelect: onSelectCloud,
     },
@@ -111,8 +118,8 @@ export function buildCloudServerContext({
   ];
 
   return {
-    icon: activeHost && !cloudScope ? <Server size={13} /> : <KasiTekMark size={13} />,
-    label: activeHost && !cloudScope ? activeHost.name : (workspace?.name ?? "KasiTek Cloud"),
+    icon: activeHost && !cloudScope ? <Server size={13} /> : <NexusMark size={13} />,
+    label: activeHost && !cloudScope ? activeHost.name : (workspace?.name ?? "Nexus"),
     tone: activeHost && !cloudScope ? hostStatusTone(activeHost.status) : undefined,
     optionsLabel: "Agent Servers",
     options,
@@ -160,7 +167,7 @@ export function openHostTarget(host: CloudHost, navigate: (to: string) => void) 
   }
 }
 
-/** The first healthy Agent Server that can back the Cloud overview dashboard. */
+/** The first healthy Agent Server that can back the Nexus overview dashboard. */
 export function pickOverviewHost(hosts: CloudHost[]): CloudHost | null {
   return hosts.find((host) => host.status === "connected" && Boolean(host.endpointUrl)) ?? null;
 }

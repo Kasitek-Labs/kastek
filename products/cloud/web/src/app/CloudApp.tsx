@@ -15,7 +15,6 @@ import {
   AppShell,
   Button,
   CommandPalette,
-  KasiTekMark,
   type ShellCommandEntry,
   type ShellIcon,
   type ShellServerContext,
@@ -23,6 +22,7 @@ import {
 import { cloudApi } from "./api";
 import { CloudLanding } from "./CloudLanding";
 import {
+  NexusMark,
   buildCloudNavGroups,
   buildCloudServerContext,
   openHostTarget,
@@ -89,18 +89,18 @@ export function CloudApp() {
     };
     const title =
       titles[location.pathname] ??
-      (location.pathname.startsWith("/settings/connections/") ? "Connection" : "KasiTek Cloud");
-    document.title = `${title} — KasiTek Cloud`;
+      (location.pathname.startsWith("/settings/connections/") ? "Connection" : "Nexus");
+    document.title = `${title} — Nexus`;
   }, [location.pathname, inWorkspace]);
 
   const paletteEntries = useMemo<ShellCommandEntry[]>(() => {
     const pages: Array<{ label: string; hint: string; icon: ShellIcon; to: string }> = [
-      { label: "Overview", hint: "Cloud", icon: LayoutDashboard, to: "/overview" },
-      { label: "Deployments", hint: "Cloud", icon: Rocket, to: "/deployments" },
-      { label: "Usage", hint: "Cloud", icon: BarChart3, to: "/usage" },
+      { label: "Overview", hint: "Nexus", icon: LayoutDashboard, to: "/overview" },
+      { label: "Deployments", hint: "Nexus", icon: Rocket, to: "/deployments" },
+      { label: "Usage", hint: "Nexus", icon: BarChart3, to: "/usage" },
       { label: "Connections", hint: "Settings", icon: Server, to: "/settings/connections" },
       { label: "Connect Agent Server", hint: "Settings", icon: Plug, to: "/settings/connections/connect" },
-      { label: "Settings", hint: "Cloud", icon: Settings, to: "/settings" },
+      { label: "Settings", hint: "Nexus", icon: Settings, to: "/settings" },
     ];
     return [
       ...pages.map((page) => ({
@@ -132,16 +132,16 @@ export function CloudApp() {
         <div className="auth-card">
           <div className="auth-brand">
             <span className="brand-mark" aria-hidden="true">
-              <KasiTekMark />
+              <NexusMark />
             </span>
             <span className="auth-brand-copy">
-              <strong>KasiTek</strong>
-              <span>Cloud</span>
+              <strong>Nexus</strong>
+              <span>AI Agents Platform</span>
             </span>
           </div>
           <div className="auth-heading">
             <h1>Loading workspace</h1>
-            <p>Connecting to KasiTek Cloud…</p>
+            <p>Connecting to Nexus…</p>
           </div>
         </div>
       </div>
@@ -154,21 +154,21 @@ export function CloudApp() {
         <div className="auth-card">
           <div className="auth-brand">
             <span className="brand-mark" aria-hidden="true">
-              <KasiTekMark />
+              <NexusMark />
             </span>
             <span className="auth-brand-copy">
-              <strong>KasiTek</strong>
-              <span>Cloud</span>
+              <strong>Nexus</strong>
+              <span>AI Agents Platform</span>
             </span>
           </div>
           <div className="auth-heading">
-            <h1>KasiTek Cloud</h1>
+            <h1>Nexus</h1>
             <p>{error}</p>
           </div>
           <div className="callout callout-warning" style={{ marginTop: 16 }}>
             <AlertTriangle size={16} />
             <div>
-              <strong>Cloud API unavailable</strong>
+              <strong>Nexus API unavailable</strong>
               <div className="muted">Start the control plane with `pnpm dev:cloud-api` and retry.</div>
             </div>
           </div>
@@ -214,7 +214,7 @@ export function CloudApp() {
     ) : undefined;
   return (
     <AppShell
-      brand={{ name: "KasiTek", product: "Cloud", onSelect: () => navigate("/overview") }}
+      brand={{ name: "Nexus", product: "AI Agents Platform", mark: <NexusMark size={20} />, onSelect: () => navigate("/overview") }}
       navGroups={navGroups}
       server={server}
       account={{
@@ -227,8 +227,8 @@ export function CloudApp() {
       onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
       headerActions={headerActions}
       onSearch={() => setPaletteOpen(true)}
-      searchLabel="Search Cloud…"
-      navLabel="Cloud navigation"
+      searchLabel="Search Nexus…"
+      navLabel="Nexus navigation"
       overlay={
         paletteOpen ? (
           <CommandPalette

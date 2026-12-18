@@ -47,7 +47,7 @@ export function ConnectHostPage() {
             <Link to="/settings/connections">Connections</Link>
           </div>
           <h1 className="page-title">Connect Agent Server</h1>
-          <p className="page-subtitle">KasiTek Cloud checks the server health endpoint and stores its credential encrypted.</p>
+          <p className="page-subtitle">Nexus checks the server health endpoint and stores its credential encrypted.</p>
         </div>
         <div className="page-actions">
           <Link to="/settings/connections" className="btn btn-ghost">

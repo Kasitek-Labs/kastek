@@ -4,6 +4,8 @@ Commercial KasiTek Cloud client for connecting self-hosted Agent Servers and man
 
 Shared primitives, styles, feature screens, API/stream helpers and view types come from the published `@kasitek/agents-ui` package (Apache-2.0). Cloud-specific layout and styling live in `src/styles/cloud.css`.
 
+The Nexus landing page uses a standalone dashboard preview with simulated activity. It makes no Agent Server requests.
+
 ## Run
 
 ```sh

@@ -1,3 +1,4 @@
+import { NexusPreview } from "./NexusPreview";
 import { useEffect, useRef } from "react";
 import "../styles/cloud-landing-fonts.css";
 import "../styles/cloud-landing.css";
@@ -7,7 +8,7 @@ export function CloudLanding() {
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = "KasiTek Cloud — Run AI agents in production";
+    document.title = "Nexus by KasiTek — Build and operate AI agents";
     return () => {
       document.title = previousTitle;
     };
@@ -93,24 +94,22 @@ export function CloudLanding() {
       <main>
         <section className="hero">
           <nav aria-label="Main">
-            <a className="brand" href="#" aria-label="KasiTek Cloud home">
-              <svg viewBox="0 0 24 24" fill="currentColor">
-                <path d="M2 3h5v18H2zm7 8 7-8h6l-8 9 8 9h-6l-7-8z" />
-              </svg>
-              KasiTek <span>Cloud</span>
+            <a className="brand" href="#" aria-label="Nexus home">
+              <img src="/nexus/svg/nexus-horizontal-on-light.svg" alt="Nexus" />
+              <small>by KasiTek</small>
             </a>
             <div className="links">
               <a href="#product">Overview</a>
               <a href="https://github.com/Kasitek-Labs/agents/tree/main/docs">Docs</a>
               <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
-              <a className="action" href="mailto:contact@kasitek.co.za?subject=KasiTek%20Cloud%20demo">Book a demo</a>
+              <a className="action" href="mailto:contact@kasitek.co.za?subject=Nexus%20demo">Book a demo</a>
             </div>
           </nav>
           <div className="intro">
-            <h1>Run your agents in production.</h1>
-            <p>Deploy AI agents, see what they do and decide which actions need your approval.</p>
+            <h1>Build and operate AI agents.</h1>
+            <p>A platform for creating, deploying and managing AI agents across your applications and business systems.</p>
             <div className="buttons">
-              <a className="action" href="mailto:contact@kasitek.co.za?subject=KasiTek%20Cloud%20access">
+              <a className="action" href="mailto:contact@kasitek.co.za?subject=Nexus%20access">
                 Request access
                 <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
                   <path d="M2 10h15m-6-6 6 6-6 6" />
@@ -124,22 +123,16 @@ export function CloudLanding() {
         </section>
         <section id="product">
           <div className="summary">
-            <h2>Follow every run.</h2>
-            <p>See which agents are active, trace a failed run back to the tool call, or review a pending action before it goes ahead.</p>
+            <h2>Your agent workspace</h2>
+            <p>Everything you need to configure, deploy and monitor your agents.</p>
           </div>
-          <figure>
-            <img
-              alt="KasiTek dashboard showing example agent activity, success rates and recent runs"
-              src="/cloud-dashboard.jpeg"
-              width={1440}
-              height={980}
-            />
-          </figure>
+          <NexusPreview />
         </section>
       </main>
       <footer>
-        <a className="brand" href="#">
-          KasiTek <span>Cloud</span>
+        <a className="brand" href="#" aria-label="Nexus home">
+          <img src="/nexus/svg/nexus-horizontal-on-light.svg" alt="Nexus" />
+          <small>by KasiTek</small>
         </a>
         <div className="links">
           <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
