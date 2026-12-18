@@ -78,5 +78,5 @@ test("switcher trigger names the current app for assistive technology", () => {
   const html = renderToStaticMarkup(
     createElement(AppSwitcher, { current: "agency", apps: links }),
   );
-  assert.match(html, /aria-label="Switch apps, current app Agency"/);
+  assert.match(html, /aria-label="Switch apps, current app Vessel"/);
 });
