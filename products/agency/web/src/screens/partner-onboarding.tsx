@@ -128,7 +128,7 @@ export default function PartnerOnboardingScreen() {
             href="/"
             className="text-sm text-muted-foreground hover:text-foreground"
           >
-            KasiTek Agency
+            Vessel
           </Link>
           <div className="mt-9 grid gap-9 lg:grid-cols-[.8fr_1.2fr]">
             <div>
@@ -139,7 +139,7 @@ export default function PartnerOnboardingScreen() {
                 Name your business.
               </h1>
               <p className="mt-5 leading-7 text-muted-foreground">
-                This creates your private Agency workspace. You’ll be its
+                This creates your private Vessel workspace. You’ll be its
                 primary partner and can customize its look next.
               </p>
             </div>

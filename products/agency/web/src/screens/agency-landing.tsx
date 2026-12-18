@@ -83,7 +83,7 @@ export default function AgencyLandingScreen() {
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = "Agencies by KasiTek — Client workspaces";
+    document.title = "Vessel by KasiTek — Client workspaces";
     return () => {
       document.title = previousTitle;
     };
@@ -129,7 +129,7 @@ export default function AgencyLandingScreen() {
         }
       : modal === "about"
         ? {
-            brand: "Agencies by KasiTek",
+            brand: "Vessel by KasiTek",
             color: "#201f19",
             ink: "#fff",
             title: "How it works",
@@ -152,14 +152,12 @@ export default function AgencyLandingScreen() {
       <div className="paper">
         <header>
           <div className="word">
-            <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true">
-              <path d="M1 33V7h7v26zm10 0V7h7v26zm10 0V7h7v26zm10 0V7h7v26z" transform="translate(5 -4) rotate(15 20 20) translate(-5 4)" />
-            </svg>
-            Agencies <small>by KasiTek</small>
+            <img src="/vessel/svg/vessel-horizontal-on-light.svg" alt="Vessel" />
+            <small>by KasiTek</small>
           </div>
           <div className="right">
             <button type="button" onClick={() => setModal("about")}>How it works</button>
-            <a href="mailto:contact@kasitek.co.za?subject=Agency%20enquiry">
+            <a href="mailto:contact@kasitek.co.za?subject=Vessel%20enquiry">
               Contact
               <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
                 <path d="M4 16 16 4M5 4h11v11" />
@@ -171,7 +169,7 @@ export default function AgencyLandingScreen() {
           <div className="copy">
             <h1>Give clients<br />a place of<br />their own.</h1>
             <p>Bring leads, conversations and reports together in a private client portal that carries your agency’s brand.</p>
-            <a className="cta" href="mailto:contact@kasitek.co.za?subject=KasiTek%20Agencies%20demo">
+            <a className="cta" href="mailto:contact@kasitek.co.za?subject=Vessel%20demo">
               Book a demo
               <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.5">
                 <path d="M2 10h15m-6-6 6 6-6 6" />

@@ -157,7 +157,7 @@ export function AgencyShell({
       import.meta.env.VITE_AGENTS_APP_URL ??
       (import.meta.env.DEV ? "http://localhost:3100/app/overview" : undefined),
   });
-  const brand = partner ? "KasiTek Agency" : brandName;
+  const brand = partner ? "Vessel" : brandName;
   function toggleCollapsed() {
     const next = !collapsed;
     setCollapsed(next);
@@ -191,9 +191,19 @@ export function AgencyShell({
         )}
         aria-label={`${brand} home`}
       >
-        <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary text-primary-foreground">
+        <span
+          className={cn(
+            "grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg",
+            !partner && "bg-primary text-primary-foreground",
+          )}
+        >
           {!partner && logoUrl ? (
             <img src={logoUrl} alt="" className="size-full object-contain" />
+          ) : partner ? (
+            <>
+              <img src="/vessel/svg/vessel-mark-on-light.svg" alt="" aria-hidden="true" className="vessel-mark-light size-8 object-contain" />
+              <img src="/vessel/svg/vessel-mark-on-dark.svg" alt="" aria-hidden="true" className="vessel-mark-dark size-8 object-contain" />
+            </>
           ) : (
             <Building2 className="size-4" />
           )}

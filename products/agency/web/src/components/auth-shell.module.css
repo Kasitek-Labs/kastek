@@ -12,8 +12,8 @@
 }
 .shell { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 28px 0; }
-.brand { display: inline-flex; align-items: baseline; gap: 6px; color: var(--auth-ink); font-size: 23px; font-weight: 650; letter-spacing: -0.05em; }
-.brand span { font-size: 14px; font-weight: 400; letter-spacing: -0.01em; color: var(--auth-muted); }
+.brand { display: inline-flex; align-items: center; color: var(--auth-ink); }
+.brand img { display: block; width: auto; height: 32px; }
 .home { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--auth-muted); }
 .home:hover { color: var(--auth-ink); }
 .main { display: flex; align-items: center; justify-content: center; min-height: calc(100dvh - 92px); padding: 36px 0; }
@@ -37,8 +37,7 @@
 @media (max-width: 640px) {
   .shell { width: calc(100% - 32px); }
   .topbar { padding: 20px 0; }
-  .brand { font-size: 21px; }
-  .brand span { font-size: 13px; }
+  .brand img { height: 28px; }
   .home { font-size: 12px; }
   .main { min-height: calc(100dvh - 78px); padding: 24px 0; }
   .card { padding: 24px 20px; border-radius: 12px; }

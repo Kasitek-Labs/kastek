@@ -47,7 +47,7 @@ export default function PortalEntryPage({ slug }: { slug: string }) {
           <h1 className="text-2xl font-semibold">Portal unavailable</h1>
           <p className="mt-3 text-muted-foreground">{error}</p>
           <Link href="/" className="mt-6 inline-block text-primary">
-            Return to KasiTek Agency
+            Return to Vessel
           </Link>
         </div>
       </main>

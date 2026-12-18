@@ -493,7 +493,7 @@ export default function SettingsScreen() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" />Portal address</CardTitle>
-                <CardDescription>Your hosted Agency portal is ready to use. Custom-domain activation will be available after domain ownership verification is supported.</CardDescription>
+                <CardDescription>Your hosted Vessel portal is ready to use. Custom-domain activation will be available after domain ownership verification is supported.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
                 <p className="font-mono text-sm text-foreground">{loading ? "Loading..." : `/portal/${workspaceSlug || "your-business"}`}</p>
