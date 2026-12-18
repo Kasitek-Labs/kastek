@@ -2,7 +2,7 @@ import { redirect, useLoaderData, type ClientLoaderFunctionArgs } from "react-ro
 import { getCoreSession } from "@/lib/core-auth";
 import { OAuthConsent, type OAuthConsentData } from "@/components/dashboard/developers/oauth-consent";
 
-export function meta() { return [{title:"Connect agent | KasiTek"},{name:"robots",content:"noindex, nofollow"}]; }
+export function meta() { return [{title:"Connect agent | Ripple"},{name:"robots",content:"noindex, nofollow"}]; }
 export async function clientLoader({request}: ClientLoaderFunctionArgs) {
   const url = new URL(request.url);
   const session = await getCoreSession(request);

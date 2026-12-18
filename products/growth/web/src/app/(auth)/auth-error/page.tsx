@@ -2,7 +2,7 @@ import { useLoaderData, type ClientLoaderFunctionArgs } from "react-router";
 import { Link } from "react-router";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 
-export function meta() { return [{ title: "Sign-in error | KasiTek Growth" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Sign-in error | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 const MESSAGES: Record<string, string> = {
   access_denied: "Sign-in was cancelled. Please try again.",

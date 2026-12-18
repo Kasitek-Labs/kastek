@@ -5,10 +5,10 @@ import { getCoreSession } from "@/lib/core-auth";
 
 export const meta = () => [
   { name: "robots", content: "index, follow" },
-  { title: "Growth by KasiTek — Marketing and customer management" },
+  { title: "Ripple by KasiTek — Marketing and customer management" },
   { name: "description", content: "Manage your marketing, customer conversations and bookings in one place, with AI teammates to help along the way." },
   { tagName: "link", rel: "canonical", href: "https://app.kasitek.co.za/" },
-  { property: "og:title", content: "Growth by KasiTek — Marketing and customer management" },
+  { property: "og:title", content: "Ripple by KasiTek — Marketing and customer management" },
   { property: "og:description", content: "Manage your marketing, customer conversations and bookings in one place, with AI teammates to help along the way." },
   { property: "og:url", content: "https://app.kasitek.co.za/" },
   { property: "og:type", content: "website" },
@@ -29,10 +29,8 @@ export default function GrowthLandingPage() {
         <section className={styles.hero}>
           <header className={`${styles.wrap} ${styles.header}`}>
             <div className={styles.brand}>
-              <svg width="32" height="32" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
-                <path d="M17 34C6 34 1 27 1 16c11 0 16 7 16 18M19 34C30 34 35 27 35 16c-11 0-16 7-16 18M18 22Q5 11 18 0q13 11 0 22" />
-              </svg>
-              Growth <small>by KasiTek</small>
+              <img src="/ripple/svg/ripple-horizontal-on-light.svg" alt="Ripple" />
+              <small>by KasiTek</small>
             </div>
             <nav className={styles.nav}>
               <Link to="/pricing">Pricing</Link>

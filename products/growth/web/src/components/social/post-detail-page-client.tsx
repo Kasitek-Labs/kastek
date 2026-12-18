@@ -655,7 +655,7 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
                   <DialogTitle>Delete post?</DialogTitle>
                 </div>
                 <DialogDescription>
-                  Choose whether this removes only the KasiTek record or also attempts to remove published copies from their platforms.
+                  Choose whether this removes only the Ripple record or also attempts to remove published copies from their platforms.
                 </DialogDescription>
               </DialogHeader>
             </div>
@@ -664,7 +664,7 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
               <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition-colors ${deleteScope === "local" ? "border-primary bg-primary/5" : "border-border hover:bg-secondary/30"}`}>
                 <RadioGroupItem value="local" className="mt-1" />
                 <span>
-                  <span className="block text-sm font-medium text-foreground">Remove from KasiTek only</span>
+                  <span className="block text-sm font-medium text-foreground">Remove from Ripple only</span>
                   <span className="mt-1 block text-xs leading-5 text-muted-foreground">The published copies on social platforms will remain online.</span>
                 </span>
               </label>
@@ -672,10 +672,10 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
               <label className={`flex gap-3 rounded-xl border p-4 transition-colors ${publishedProviderJobs.length ? "cursor-pointer" : "cursor-not-allowed opacity-60"} ${deleteScope === "platforms" ? "border-destructive bg-destructive/5" : "border-border"}`}>
                 <RadioGroupItem value="platforms" disabled={!publishedProviderJobs.length} className="mt-1 text-destructive" />
                 <span>
-                  <span className="block text-sm font-medium text-foreground">Remove from KasiTek and platforms</span>
+                  <span className="block text-sm font-medium text-foreground">Remove from Ripple and platforms</span>
                   <span className="mt-1 block text-xs leading-5 text-muted-foreground">
                     {publishedProviderJobs.length
-                      ? `Attempts deletion on ${publishedProviderJobs.map((job) => getPlatformLabel(job.platform)).join(", ")}. If one fails, the KasiTek record stays here so you can retry.`
+                      ? `Attempts deletion on ${publishedProviderJobs.map((job) => getPlatformLabel(job.platform)).join(", ")}. If one fails, the Ripple record stays here so you can retry.`
                       : "There are no published platform copies recorded for this post."}
                   </span>
                 </span>

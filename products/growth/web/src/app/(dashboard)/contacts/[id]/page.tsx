@@ -81,7 +81,7 @@ function dateTime(value: string | null) {
   return value ? new Date(value).toLocaleString("en-ZA") : "Never";
 }
 
-export function meta() { return [{ title: "Customer | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Customer | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 export async function clientLoader(route: ClientLoaderFunctionArgs) {
   const params = (route.params as { id: string });

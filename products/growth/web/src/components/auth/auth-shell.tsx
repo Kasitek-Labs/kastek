@@ -9,8 +9,8 @@ export function AuthShell() {
         <main className={styles.main}>
           <div className={styles.card}>
             <img
-              src="/logo.png"
-              alt="KasiTek"
+              src="/ripple/svg/ripple-mark-on-light.svg"
+              alt="Ripple"
               width={36}
               height={36}
               className={styles.logo}

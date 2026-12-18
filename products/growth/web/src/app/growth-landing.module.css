@@ -78,6 +78,12 @@
   line-height: 1;
 }
 
+.brand img {
+  width: auto;
+  height: 36px;
+  display: block;
+}
+
 .brand small {
   font-size: 14px;
   font-weight: 480;
@@ -235,13 +241,19 @@
     gap: 5px;
   }
 
-  .brand small {
+  .brand img {
+  width: auto;
+  height: 36px;
+  display: block;
+}
+
+.brand small {
     font-size: 12px;
     margin-top: 5px;
   }
 
-  .brand svg {
-    width: 25px;
+  .brand img {
+    height: 29px;
   }
 
   .header {

@@ -4,7 +4,7 @@ import { fetchCoreJson } from "@/lib/core-server-api";
 import { redirect } from "react-router";
 import { WorkspaceAnalyticsOverview } from "@/components/dashboard/workspace-analytics-overview";
 
-export function meta() { return [{ title: "Overview | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Overview | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 type WorkspaceSummary = {
   socialPostCount: number;

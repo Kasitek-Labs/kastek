@@ -5,7 +5,7 @@ const root = new URL('../build/client/', import.meta.url);
 const html = await readFile(new URL('index.html', root), 'utf8');
 
 test('landing has meaningful prerendered HTML, canonical metadata and public indexing', () => {
-  assert.match(html, /<title>Growth by KasiTek — Marketing and customer management<\/title>/);
+  assert.match(html, /<title>Ripple by KasiTek — Marketing and customer management<\/title>/);
   assert.match(html, /<h1[^>]*>Grow your<br\s*\/?>business\.<\/h1>/);
   assert.match(html, /rel="canonical" href="https:\/\/app.kasitek.co.za\/"/);
   assert.match(html, /name="robots" content="index, follow"/);

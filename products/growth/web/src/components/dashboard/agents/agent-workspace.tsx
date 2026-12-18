@@ -23,7 +23,7 @@ export function TaskStatus({ task }: { task: GrowthAgentTask }) {
   return <span data-task-state={task.state} className={cn("growth-agents-task-status inline-flex shrink-0 items-center gap-1.5 text-xs", task.state === "waiting_review" ? "text-status-attention" : ["failed", "uncertain", "refused"].includes(task.state) ? "text-destructive" : "text-muted-foreground")}>{task.state === "completed" ? <CheckCircle2 className="size-3.5" /> : isActiveTask(task) ? <Clock3 className="size-3.5" /> : null}{taskStateLabel[task.state]}</span>;
 }
 function featureLabel(id: string) {
-  return id === "assistant" ? "Growth assistant" : id.charAt(0).toUpperCase() + id.slice(1);
+  return id === "assistant" ? "Ripple assistant" : id.charAt(0).toUpperCase() + id.slice(1);
 }
 function FeatureIcon({ id, className }: { id: string; className?: string }) {
   const Icon = id === "research" ? Search : id === "content" ? FileText : id === "campaigns" ? Grid2x2 : MessageSquare;

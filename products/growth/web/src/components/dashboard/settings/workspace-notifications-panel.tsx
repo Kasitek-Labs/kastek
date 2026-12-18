@@ -194,8 +194,8 @@ export function WorkspaceNotificationsPanel() {
           <PushNotificationSettings embedded />
           <div className="rounded-lg border border-border bg-secondary/20 p-4">
             <h3 className="text-sm font-semibold text-foreground">Inbox alerts</h3>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">Desktop popups and sound while KasiTek is open.</p>
-            <div className="mt-3"><InboxAlertControls title="KasiTek Inbox Alerts" showStatus compact /></div>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">Desktop popups and sound while Ripple is open.</p>
+            <div className="mt-3"><InboxAlertControls title="Ripple Inbox Alerts" showStatus compact /></div>
           </div>
         </div>
       </section>

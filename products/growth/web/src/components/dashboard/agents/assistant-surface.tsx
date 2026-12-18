@@ -76,11 +76,11 @@ function SettingsView({ feature, scopeKey, canConfigure, onBack, onOpenChannels,
   return <AssistantSettingsView
     title="Assistant settings"
     onBack={onBack}
-    identity={{ name: "Growth assistant", subtitle: `Growth AI · ${ready ? "Ready" : feature?.reasons[0]?.message || "Needs setup"}`, icon: <Sparkles className="size-4" /> }}
+    identity={{ name: "Ripple assistant", subtitle: `Ripple AI · ${ready ? "Ready" : feature?.reasons[0]?.message || "Needs setup"}`, icon: <Sparkles className="size-4" /> }}
     sections={[
       { id: "model", title: "Model", content: <GrowthAgentModelPicker key={`${scopeKey}:${featureId}`} featureId={featureId} label={feature?.model?.label || "Default"} scopeKey={scopeKey} canConfigure={canConfigure} onSaved={() => onSaved()} /> },
       { id: "memory", title: "Memory", content: <><p className="text-sm text-muted-foreground">{feature?.memory?.enabled ? "Memory is on. Saved memories are reviewed before use." : "Memory is off. The agent does not retain memories."}</p><Link className="text-sm underline underline-offset-4" to={`/agents/${encodeURIComponent(featureId)}?tab=settings#memory`} onClick={onClose}>Manage memory</Link></> },
-      { id: "channels", title: "Channels", description: "Connect messaging accounts to the Growth assistant.", content: <Button type="button" variant="outline" size="sm" onClick={onOpenChannels}>Manage channels</Button> },
+      { id: "channels", title: "Channels", description: "Connect messaging accounts to the Ripple assistant.", content: <Button type="button" variant="outline" size="sm" onClick={onOpenChannels}>Manage channels</Button> },
       { id: "more", title: "More setup", description: "Profile, knowledge, skills and capabilities live in the agent editor.", content: <Button asChild type="button" size="sm" variant="outline"><Link to={`/agents/${encodeURIComponent(featureId)}?tab=settings`} onClick={onClose}>Configure in editor</Link></Button> },
     ]}
   />;
@@ -116,22 +116,22 @@ export function GrowthAssistantSurface({ launcherHidden = false, panelHidden = f
   ];
 
   return <>
-    <AssistantLauncher open={agents.panelOpen} onOpenChange={open => { if (open) void agents.openGeneral(); }} label="Open Growth assistant" storageKey={LAUNCHER_KEY} hidden={launcherHidden} bottomInset={bottomInset} triggerRef={launcherRef}
+    <AssistantLauncher open={agents.panelOpen} onOpenChange={open => { if (open) void agents.openGeneral(); }} label="Open Ripple assistant" storageKey={LAUNCHER_KEY} hidden={launcherHidden} bottomInset={bottomInset} triggerRef={launcherRef}
       dataAttributes={{ "data-growth-assistant-launcher": "" }} icon={<Sparkles className="size-6" />} />
     <AssistantPanel
       open={agents.panelOpen}
       onClose={agents.closePanel}
       hidden={panelHidden}
-      ariaLabel="Growth assistant"
+      ariaLabel="Ripple assistant"
       closeLabel="Close assistant"
       widthKey={`${WIDTH_KEY_PREFIX}.${agents.scopeKey}`}
       defaultWidth={720}
       returnFocusRef={launcherRef}
       className="dashboard-theme"
       view={view}
-      identity={{ name: "Growth assistant", subtitle: feature?.name || agents.businessName, icon: <Sparkles className="size-4" /> }}
+      identity={{ name: "Ripple assistant", subtitle: feature?.name || agents.businessName, icon: <Sparkles className="size-4" /> }}
       navigation={{
-        title: "Growth assistant",
+        title: "Ripple assistant",
         items: navigationItems,
         recents,
         selectedConversationId: agents.conversation?.id ?? null,
