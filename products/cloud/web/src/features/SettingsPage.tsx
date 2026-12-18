@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
-import { Button, Field } from "@/components/ui";
+import { Button, Field } from "@kasitek/agents-ui";
 import { errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { SettingsTabs } from "./SettingsTabs";

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Plus, Rocket } from "lucide-react";
 import type { CloudDeployment } from "@kasitek-labs/contracts";
-import { Badge, Button, EmptyState, Field, Modal } from "@/components/ui";
+import { Badge, Button, EmptyState, Field, Modal } from "@kasitek/agents-ui";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { deploymentStatusTone, formatDate } from "./common";

@@ -2,7 +2,7 @@
 
 Commercial KasiTek Cloud client for connecting self-hosted Agent Servers and managing KasiTek-hosted deployments.
 
-The visual foundation (`src/styles/app.css`, `src/components/ui.tsx`) was seeded from the open-source KasiTek Agents console UI, with a new cloud-specific information architecture and API layer.
+Shared primitives, styles, feature screens, API/stream helpers and view types come from the published `@kasitek/agents-ui` package (Apache-2.0). Cloud-specific layout and styling live in `src/styles/cloud.css`.
 
 ## Run
 

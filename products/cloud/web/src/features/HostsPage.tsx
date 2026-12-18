@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, Plus, Server } from "lucide-react";
 import type { CloudHost } from "@kasitek-labs/contracts";
-import { Badge, Button, EmptyState } from "@/components/ui";
+import { Badge, Button, EmptyState } from "@kasitek/agents-ui";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { formatDate, hostStatusLabel, hostStatusTone } from "./common";

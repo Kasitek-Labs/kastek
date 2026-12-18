@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, Plug } from "lucide-react";
-import { Button, Field } from "@/components/ui";
+import { Button, Field } from "@kasitek/agents-ui";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 

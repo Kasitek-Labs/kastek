@@ -13,7 +13,7 @@ import {
   Settings,
   Sun,
 } from "lucide-react";
-import { Avatar, Button, cx } from "../components/ui";
+import { Avatar, Button, cx } from "@kasitek/agents-ui";
 import { useCloud } from "./session";
 import { OverviewPage } from "../features/OverviewPage";
 import { HostsPage } from "../features/HostsPage";
