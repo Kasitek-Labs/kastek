@@ -25,7 +25,7 @@ import {
   type Cadence,
 } from "@/shared/simulation/pricing";
 import { useDemoStore } from "@/shared/store/demo-store";
-import { PUBLIC_SITE_URL } from "./public-routes";
+import { DOCS_URL, PUBLIC_SITE_URL } from "./public-routes";
 import styles from "./public-pricing-page.module.css";
 
 const COPY: Record<
@@ -327,6 +327,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
         <nav aria-label="Footer navigation">
           <Link to={copy.home}>{copy.homeLabel}</Link>
           <Link to={`/${product}/pricing`}>Pricing</Link>
+          <a href={`${DOCS_URL}/${product === "growth" ? "ripple" : "vessel"}/`}>Docs</a>
           {session.status === "signed-in" ? (
             <Link to={dashboardHref}>Open dashboard</Link>
           ) : (
@@ -334,6 +335,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
           )}
           <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy</a>
           <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a>
+          <a href="mailto:contact@kasitek.co.za">Contact</a>
         </nav>
       </footer>
 

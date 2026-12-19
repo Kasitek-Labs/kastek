@@ -2,6 +2,7 @@ import { ArrowRight, ArrowUpRight, Building2, Palette, Users } from "lucide-reac
 import { Link, Navigate, useNavigate } from "react-router";
 
 import { usePageTitle } from "@/shared/lib/use-page-title";
+import { DOCS_URL, PUBLIC_SITE_URL } from "@/shared/public/public-routes";
 import { useDemoStore } from "@/shared/store/demo-store";
 import styles from "./agency-landing-page.module.css";
 
@@ -113,10 +114,18 @@ function AgencyLandingPage() {
       </main>
       <footer className={styles.footer}>
         <span>© {new Date().getFullYear()} KasiTek</span>
-        <Link to="/agency/login">
-          Open your workspace
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </Link>
+        <nav aria-label="Public site links">
+          <a href={PUBLIC_SITE_URL}>
+            KasiTek Labs
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
+          <a href={`${PUBLIC_SITE_URL}/about`}>About</a>
+          <a href={`${DOCS_URL}/vessel/`}>Docs</a>
+          <Link to="/agency/pricing">Pricing</Link>
+          <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy</a>
+          <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a>
+          <a href="mailto:contact@kasitek.co.za">Contact</a>
+        </nav>
       </footer>
     </div>
   );

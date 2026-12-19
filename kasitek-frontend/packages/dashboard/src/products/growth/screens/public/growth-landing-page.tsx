@@ -2,7 +2,7 @@ import { ArrowRight, ArrowUpRight, Bot, Megaphone, MessageSquare } from "lucide-
 import { Link, Navigate, useNavigate } from "react-router";
 
 import { usePageTitle } from "@/shared/lib/use-page-title";
-import { PUBLIC_SITE_URL } from "@/shared/public/public-routes";
+import { DOCS_URL, PUBLIC_SITE_URL } from "@/shared/public/public-routes";
 import { useDemoStore } from "@/shared/store/demo-store";
 import styles from "./growth-landing-page.module.css";
 
@@ -132,10 +132,12 @@ function GrowthLandingPage() {
             <ArrowUpRight size={14} aria-hidden="true" />
           </a>
           <a href={`${PUBLIC_SITE_URL}/about`}>About</a>
+          <a href={`${DOCS_URL}/ripple/`}>Docs</a>
           <Link to="/growth/pricing">Pricing</Link>
           <a href={`${PUBLIC_SITE_URL}/demo`}>Book a demo</a>
           <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy</a>
           <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a>
+          <a href="mailto:contact@kasitek.co.za">Contact</a>
         </nav>
       </footer>
     </div>
