@@ -1,3 +1,4 @@
+import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
 import { ChevronRight, Menu, Moon, Search, Sun } from "@/shared/icons";
 
 import { useTheme } from "@/shared/theme";
@@ -20,7 +21,7 @@ export function Topbar({
   onOpenCommand: () => void;
   onOpenMobileNav: () => void;
 }) {
-  const { state } = useDemoStore();
+  const { state, account } = useDemoStore();
   const { theme, toggleTheme } = useTheme();
 
   return (
@@ -80,7 +81,14 @@ export function Topbar({
         </button>
         <AccountMenu>
           <button type="button" aria-label="Account" className="lab-avatar-button">
-            {state.user.initials}
+            <Avatar className="size-full">
+              {account?.image ? (
+                <AvatarImage src={account.image} alt="" referrerPolicy="no-referrer" />
+              ) : null}
+              <AvatarFallback className="bg-transparent text-[11px] font-medium text-ink-2">
+                {state.user.initials}
+              </AvatarFallback>
+            </Avatar>
           </button>
         </AccountMenu>
       </div>
