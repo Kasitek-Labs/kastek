@@ -31,7 +31,7 @@ import type {
   WorkspaceRole,
   WorkflowRecord,
 } from "../types.js";
-import type { CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
+import type { CoreMembershipInput, CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
 
 const nowIso = () => new Date().toISOString();
 
@@ -237,6 +237,46 @@ export class MemorySpectraStore implements SpectraStore {
 
   async removeMember(workspaceId: string, accountId: string): Promise<boolean> {
     return this.members.delete(this.memberKey(workspaceId, accountId));
+  }
+
+  private readonly coreOrgs = new Map<string, { workspaceId: string }>();
+  private readonly coreMemberOrgs = new Map<string, Map<string, string>>();
+
+  async syncCoreMemberships(accountId: string, memberships: CoreMembershipInput[]): Promise<void> {
+    const previous = this.coreMemberOrgs.get(accountId) ?? new Map<string, string>();
+    const desired = new Map<string, string>();
+    for (const membership of memberships) {
+      let mapping = this.coreOrgs.get(membership.orgId);
+      if (!mapping) {
+        const id = randomUUID();
+        const workspace = {
+          id,
+          name: membership.name,
+          slug: slugify(`core-${membership.name}`),
+          kind: "team" as const,
+          personalAccountId: null,
+          limits: { ...defaultLimits(), ...(membership.limits ?? {}) },
+          createdAt: nowIso(),
+        };
+        this.workspaces.set(id, workspace);
+        this.seedSampleWorkspace(id, accountId);
+        mapping = { workspaceId: id };
+        this.coreOrgs.set(membership.orgId, mapping);
+      }
+      const workspace = this.workspaces.get(mapping.workspaceId);
+      if (workspace) {
+        workspace.name = membership.name.slice(0, 80);
+        workspace.limits = { ...defaultLimits(), ...(membership.limits ?? {}) };
+      }
+      await this.addMember(mapping.workspaceId, accountId, membership.role);
+      desired.set(membership.orgId, mapping.workspaceId);
+    }
+    for (const [orgId, workspaceId] of previous) {
+      if (desired.get(orgId) === workspaceId) continue;
+      await this.removeMember(workspaceId, accountId);
+      await this.cancelRunsByCreator(workspaceId, accountId);
+    }
+    this.coreMemberOrgs.set(accountId, desired);
   }
 
   async countOwners(workspaceId: string): Promise<number> {

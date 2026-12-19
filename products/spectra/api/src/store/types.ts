@@ -37,6 +37,13 @@ export interface CreateInvitationInput {
   expiresAt: string;
 }
 
+export interface CoreMembershipInput {
+  orgId: string;
+  name: string;
+  role: WorkspaceRole;
+  limits?: Partial<WorkspaceLimits>;
+}
+
 export interface CreateArtifactInput {
   workspaceId: string;
   runId: string | null;
@@ -60,6 +67,7 @@ export interface SpectraStore {
   addMember(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void>;
   updateMemberRole(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<boolean>;
   removeMember(workspaceId: string, accountId: string): Promise<boolean>;
+  syncCoreMemberships(accountId: string, memberships: CoreMembershipInput[]): Promise<void>;
   countOwners(workspaceId: string): Promise<number>;
   createInvitation(input: CreateInvitationInput): Promise<InvitationRecord>;
   listInvitations(workspaceId: string): Promise<InvitationRecord[]>;

@@ -33,7 +33,7 @@ import type {
   WorkspaceRole,
   WorkflowRecord,
 } from "../types.js";
-import type { CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
+import type { CoreMembershipInput, CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
 
 type Row = Record<string, any>;
 
@@ -457,6 +457,53 @@ export class PostgresSpectraStore implements SpectraStore {
       [workspaceId, accountId],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async syncCoreMemberships(accountId: string, memberships: CoreMembershipInput[]): Promise<void> {
+    const previousRows = await this.pool.query<Row>(
+      "SELECT org_id, workspace_id FROM spectra.core_org_memberships WHERE account_id = $1",
+      [accountId],
+    );
+    const previous = new Map<string, string>(previousRows.rows.map((row) => [String(row.org_id), String(row.workspace_id)]));
+    const desired = new Map<string, string>();
+    const defaults: WorkspaceLimits = { maxCasesPerRun: 100, maxConcurrentRuns: 4, maxCostUsd: 25, maxRunsPerDay: 200 };
+    for (const membership of memberships) {
+      let orgRow = (await this.pool.query<Row>("SELECT workspace_id FROM spectra.core_organisations WHERE org_id = $1", [membership.orgId])).rows[0];
+      let workspaceId: string;
+      if (!orgRow) {
+        workspaceId = randomUUID();
+        await transaction(this.pool, async (client) => {
+          await client.query("INSERT INTO spectra.workspaces (id, name, slug, kind) VALUES ($1, $2, $3, 'team')", [workspaceId, membership.name.slice(0, 80), slugify(`core-${membership.name}`)]);
+          await client.query("INSERT INTO spectra.core_organisations (org_id, workspace_id, name) VALUES ($1, $2, $3)", [membership.orgId, workspaceId, membership.name.slice(0, 80)]);
+        });
+      } else {
+        workspaceId = String(orgRow.workspace_id);
+      }
+      const limits = { ...defaults, ...(membership.limits ?? {}) };
+      await this.pool.query(
+        `UPDATE spectra.workspaces SET name = $2,
+           max_cases_per_run = $3, max_concurrent_runs = $4, max_cost_usd = $5, max_runs_per_day = $6
+         WHERE id = $1`,
+        [workspaceId, membership.name.slice(0, 80), limits.maxCasesPerRun, limits.maxConcurrentRuns, limits.maxCostUsd, limits.maxRunsPerDay],
+      );
+      await this.pool.query(
+        `INSERT INTO spectra.workspace_members (workspace_id, account_id, role) VALUES ($1, $2, $3)
+         ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = EXCLUDED.role`,
+        [workspaceId, accountId, membership.role],
+      );
+      await this.pool.query(
+        `INSERT INTO spectra.core_org_memberships (org_id, account_id, workspace_id) VALUES ($1, $2, $3)
+         ON CONFLICT (org_id, account_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id`,
+        [membership.orgId, accountId, workspaceId],
+      );
+      desired.set(membership.orgId, workspaceId);
+    }
+    for (const [orgId, workspaceId] of previous) {
+      if (desired.get(orgId) === workspaceId) continue;
+      await this.pool.query("DELETE FROM spectra.workspace_members WHERE workspace_id = $1 AND account_id = $2", [workspaceId, accountId]);
+      await this.pool.query("DELETE FROM spectra.core_org_memberships WHERE org_id = $1 AND account_id = $2", [orgId, accountId]);
+      await this.cancelRunsByCreator(workspaceId, accountId);
+    }
   }
 
   async countOwners(workspaceId: string): Promise<number> {

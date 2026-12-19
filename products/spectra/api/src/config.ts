@@ -15,6 +15,8 @@ const configurationSchema = z.object({
   SPECTRA_ORY_CLIENT_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_ORY_CLIENT_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_ORY_REDIRECT_URI: z.preprocess(emptyToUndefined, z.url().optional()),
+  SPECTRA_CORE_API_URL: z.preprocess(emptyToUndefined, z.url().optional()),
+  SPECTRA_CORE_SERVICE_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_SECRET_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
   SPECTRA_ARTIFACT_DIR: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_ALLOW_HTTP_TARGETS: z.enum(["true", "false"]).optional(),
@@ -29,6 +31,11 @@ export interface SpectraOryConfig {
   scopes: string;
 }
 
+export interface SpectraCoreConfig {
+  apiUrl: string;
+  serviceToken: string | null;
+}
+
 export interface SpectraConfig {
   nodeEnv: "development" | "test" | "production";
   host: string;
@@ -39,6 +46,7 @@ export interface SpectraConfig {
   frontendUrl: string | null;
   sessionSecret: string | null;
   ory: SpectraOryConfig | null;
+  core: SpectraCoreConfig | null;
   secretKey: string | null;
   artifactDir: string;
   allowHttpTargets: boolean;
@@ -84,6 +92,12 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env):
       scopes: "openid profile email",
     };
   }
+  const core = parsed.SPECTRA_CORE_API_URL
+    ? { apiUrl: parsed.SPECTRA_CORE_API_URL.replace(/\/+$/, ""), serviceToken: parsed.SPECTRA_CORE_SERVICE_TOKEN ?? null }
+    : null;
+  if (core && parsed.SPECTRA_AUTH_MODE !== "ory") {
+    throw new Error("SPECTRA_CORE_API_URL requires SPECTRA_AUTH_MODE=ory");
+  }
   if (parsed.NODE_ENV === "production" && !parsed.SPECTRA_FRONTEND_URL) {
     throw new Error("SPECTRA_FRONTEND_URL is required in production");
   }
@@ -108,6 +122,7 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env):
     frontendUrl: parsed.SPECTRA_FRONTEND_URL ? parsed.SPECTRA_FRONTEND_URL.replace(/\/+$/, "") : null,
     sessionSecret,
     ory,
+    core,
     secretKey: parsed.SPECTRA_SECRET_KEY ?? null,
     artifactDir: parsed.SPECTRA_ARTIFACT_DIR ?? ".runtime/spectra/artifacts",
     allowHttpTargets: parsed.SPECTRA_ALLOW_HTTP_TARGETS === "true",
