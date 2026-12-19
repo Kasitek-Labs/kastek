@@ -159,6 +159,7 @@ export default defineConfig({
       components: {
         Header: './src/components/Header.astro',
         SiteTitle: './src/components/SiteTitle.astro',
+        Footer: './src/components/Footer.astro',
       },
       routeMiddleware: './src/route-data.ts',
       sidebar,

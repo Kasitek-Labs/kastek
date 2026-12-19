@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { Link, useNavigate } from "react-router-dom";
 import { readDevAccount, saveDevAccount } from "./api";
 import { useCloud } from "./session";
@@ -36,7 +37,10 @@ function NexusAuthShell({ children }: { children: ReactNode }) {
       <footer>
         <span>© KasiTek Labs</span>
         <div>
+          <a href={docsHelpUrl("nexus", "overview")}>Docs</a>
           <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
+          <a href="https://kasitek.co.za/terms">Terms</a>
+          <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
           <a href="mailto:contact@kasitek.co.za">Contact</a>
         </div>
       </footer>

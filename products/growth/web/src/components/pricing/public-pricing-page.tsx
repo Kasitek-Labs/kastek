@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { ArrowRight, ArrowUpRight, Check, Minus, Sparkles } from "lucide-react";
 
 import landing from "@/app/landing.module.css";
@@ -239,6 +240,7 @@ export function PublicPricingPage({
         <nav aria-label="Footer navigation">
           <Link to="/">Ripple</Link>
           <Link to="/pricing">Pricing</Link>
+          <a href={docsHelpUrl("ripple", "overview")}>Docs</a>
           <Link to="/login">Sign in</Link>
           <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
           <a href="https://kasitek.co.za/terms">Terms</a>

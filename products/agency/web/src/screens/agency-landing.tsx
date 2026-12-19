@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import Link from "@/lib/link";
 import "@/styles/agency-landing-fonts.css";
 import "@/styles/agency-landing.css";
@@ -231,7 +232,10 @@ export default function AgencyLandingScreen() {
           <span>© KasiTek Labs</span>
           <div className="footnav">
             <button type="button" onClick={() => setModal("about")}>How it works</button>
-            <a href="mailto:contact@kasitek.co.za">Email us</a>
+            <a href={docsHelpUrl("vessel", "overview")}>Docs</a>
+            <a href="https://kasitek.co.za/terms">Terms</a>
+            <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
+            <a href="mailto:contact@kasitek.co.za">Contact</a>
           </div>
         </footer>
       </div>

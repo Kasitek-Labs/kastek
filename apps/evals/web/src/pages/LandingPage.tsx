@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { Link } from "react-router-dom";
 import "../landing-fonts.css";
 import "../landing.css";
@@ -78,7 +79,7 @@ export default function LandingPage() {
             <small>by KasiTek</small>
           </div>
           <nav aria-label="Main">
-            <a href="https://github.com/Kasitek-Labs/evals#readme">Docs</a>
+            <a href={docsHelpUrl("spectra", "overview")}>Docs</a>
             <a href="https://github.com/Kasitek-Labs/evals">GitHub ↗</a>
             <Link to="/login">Sign in</Link>
           </nav>
@@ -102,7 +103,11 @@ export default function LandingPage() {
           <footer className="wrap">
             <span>© KasiTek Labs</span>
             <nav aria-label="Footer">
+              <a href={docsHelpUrl("spectra", "overview")}>Docs</a>
+              <a href="https://github.com/Kasitek-Labs/evals">GitHub</a>
               <a href="https://github.com/Kasitek-Labs/evals/blob/main/LICENSE">Apache 2.0</a>
+              <a href="https://kasitek.co.za/terms">Terms</a>
+              <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
               <a href="mailto:contact@kasitek.co.za">Contact</a>
             </nav>
           </footer>

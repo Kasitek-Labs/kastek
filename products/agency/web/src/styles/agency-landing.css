@@ -346,10 +346,14 @@
   padding: 22px 0 26px;
   color: #5a594f;
   font-size: 13px;
+  flex-wrap: wrap;
+  gap: 12px 24px;
 }
 
 .agencies-landing .footnav {
-  gap: 25px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px 25px;
 }
 
 .agencies-landing dialog {
@@ -508,7 +512,7 @@
   }
 
   .agencies-landing .footnav {
-    gap: 12px;
+    gap: 8px 14px;
   }
 
   .agencies-landing .folder .tab {
