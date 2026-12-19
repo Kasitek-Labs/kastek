@@ -29,12 +29,8 @@ test("baseline defect: changing Channel leaves the previous publication destinat
   await page.getByRole("button", { name: "Create content" }).first().click();
   await page.getByRole("button", { name: /Social post/ }).click();
 
-  const destinations = page
-    .locator("div")
-    .filter({ has: page.getByText("Publication destinations", { exact: true }) })
-    .last();
-  const instagram = destinations.locator("label", { hasText: "Instagram" }).locator("input");
-  const facebook = destinations.locator("label", { hasText: "Facebook" }).locator("input");
+  const instagram = page.getByRole("checkbox", { name: /Instagram/ });
+  const facebook = page.getByRole("checkbox", { name: /Facebook/ });
 
   await expect(instagram).toBeChecked();
   await expect(facebook).toBeChecked();
@@ -45,7 +41,7 @@ test("baseline defect: changing Channel leaves the previous publication destinat
   // publication destination and the preview still includes the Facebook card.
   await expect(instagram).toBeChecked();
   await expect(facebook).toBeChecked();
-  await expect(page.locator(".editorial-columns")).toContainText("Facebook Page link card");
+  await expect(page.locator(".editorial-columns")).toContainText("Facebook Page · Fieldwork Coffee");
 });
 
 test("baseline defect: a name-only Quick push offers Review without content", async ({ page }) => {
