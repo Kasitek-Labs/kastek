@@ -253,36 +253,18 @@ async function completeRunnerResult(
   const latencyMs = typeof body.latencyMs === "number" && Number.isFinite(body.latencyMs) ? Math.max(0, Math.min(body.latencyMs, 600_000)) : 0;
   const costUsd = typeof body.costUsd === "number" && Number.isFinite(body.costUsd) ? Math.max(0, Math.min(body.costUsd, 1000)) : 0;
   const failed = body.status === "error" || typeof body.error === "string";
-  if (failed) {
-    const error = typeof body.error === "string" && body.error.trim() ? body.error.trim().slice(0, 400) : "Runner execution error";
-    const completed = await deps.store.completeTrial({
-      trialId,
-      workerId,
-      status: "error",
-      actual: null,
-      grades: [],
-      passed: false,
-      latencyMs,
-      costUsd,
-      error,
-      completedAt: nowIso(),
-    });
-    if (deps.evidenceStore && ["completed", "failed"].includes(completed.run.status)) {
-      await createRunEvidence(deps.store, deps.evidenceStore, record.workspaceId, run.id).catch(() => undefined);
-    }
-    return { trial: completed.trial, run: completed.run };
-  }
-  const actual = body.actual;
-  if (typeof actual !== "string") throw badRequest("actual output must be a string");
+  const failureMessage = typeof body.error === "string" && body.error.trim() ? body.error.trim().slice(0, 400) : "Runner execution error";
+  const actual = typeof body.actual === "string" ? body.actual : null;
+  if (!failed && actual === null) throw badRequest("actual output must be a string");
   // Recompute canonical grading/fingerprint on the hosted side from the
-  // runner's output. This keeps evidence identical to managed/CLI runs and
-  // prevents a runner from forging passes or verdicts.
+  // runner's output (or failure) so private provenance matches managed/CLI
+  // runs and a runner cannot forge passes, verdicts or fingerprints.
   const suite = { id: run.suiteSnapshot.id, name: run.suiteSnapshot.name, version: run.suiteSnapshot.version, cases: run.suiteSnapshot.cases };
   const replayTarget = {
     id: run.targetSnapshot.id,
     name: run.targetSnapshot.name,
     kind: "fixture" as const,
-    config: { variant: "good" as const, responses: { [trial.input]: actual } },
+    config: { variant: "good" as const, ...(failed ? {} : { responses: { [trial.input]: actual } }) },
   };
   const compiled = compileHostedPlan({ suite, target: replayTarget, planId: `run:${run.id}:${trial.caseId}:1`, now: run.startedAt ?? run.createdAt });
   if (!compiled.ok || !compiled.plan) throw conflict("WORKER_ERROR", "Could not compile canonical replay plan for runner result");
@@ -291,6 +273,30 @@ async function completeRunnerResult(
     network: { policy: { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 }, fetch: fetch, lookup: async () => [] },
     credentials: { async resolve() { return null; } },
   };
+  // A failed runner result is replayed as a canonical failed execution using
+  // only the bounded error text; the runner never supplies grades or verdicts.
+  const failedExecution = failed ? {
+    createTargetAdapter(target: { id: string }) {
+      return {
+        id: target.id,
+        capabilities: { transcript: true, toolCalls: true, multiTurn: true, mcpEndpoint: true, approvals: true, cost: true, outcomeState: true },
+        async healthCheck() {
+          return { ok: false, message: failureMessage };
+        },
+        async runTrial(task: { turns: unknown[] }) {
+          return {
+            status: "failed" as const,
+            finalOutput: "",
+            transcript: [],
+            toolCalls: [],
+            approvals: [],
+            metrics: { latencyMs: 0, turns: task.turns.length, modelCalls: 1, toolCalls: 0, costUsd: 0 },
+            error: failureMessage,
+          };
+        },
+      };
+    },
+  } : undefined;
   const canonical = await executeHostedTrial(runtime as never, {
     plan: compiled.plan,
     runId: run.id,
@@ -299,6 +305,7 @@ async function completeRunnerResult(
     taskId: trial.caseId,
     trial: 1,
     now: () => new Date().toISOString(),
+    ...(failedExecution ? { execution: failedExecution as never } : {}),
   });
   const outcome = hostedTrialOutcome(canonical);
   const fingerprint = canonicalTrialFingerprint(canonical);
@@ -309,7 +316,7 @@ async function completeRunnerResult(
     trialId,
     workerId,
     status: outcome.status,
-    actual,
+    actual: failed ? null : actual,
     grades: outcome.grades,
     passed: outcome.passed,
     latencyMs,
