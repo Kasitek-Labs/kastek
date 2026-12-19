@@ -53,6 +53,7 @@ import { isDemoLabMode } from "@/shared/lab-mode";
 import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-view";
 import { CampaignsWorkspace } from "@/shared/marketing/campaigns-workspace";
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
+import { ContentStudioPrototypePage } from "@/shared/marketing/prototype/page";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
 import { MarketingOverview } from "@/shared/marketing/marketing-overview";
 import type { MarketingWorkspaceContext } from "@/shared/marketing/marketing-types";
@@ -245,6 +246,14 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
         {product === "growth" ? (
           <Route path="/connections" element={<PageAlias product="growth" page="connections" />} />
         ) : null}
+
+        {labMode ? (
+          <Route element={<RequireSession host="demo" />}>
+            <Route path="/lab/content-studio" element={<ContentStudioPrototypePage />} />
+          </Route>
+        ) : (
+          <Route path="/lab/content-studio" element={<Navigate to="/" replace />} />
+        )}
 
         <Route path="/growth">
           <Route index element={<GrowthEntryPage />} />
