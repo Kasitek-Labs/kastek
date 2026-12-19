@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { signInSeeded } from "./helpers";
+import { mockStandaloneAuth, signInSeeded } from "./helpers";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const GROWTH = "http://127.0.0.1:3022";
@@ -33,6 +33,7 @@ async function expectNoLabControlsOrCatalogNavigation(page: Page) {
 }
 
 test("Standalone Growth ignores Lab mode and hides Lab and Catalog", async ({ page }) => {
+  await mockStandaloneAuth(page, { growth: "signed-in" });
   await page.goto(GROWTH + "/");
   await expect(page).toHaveURL(GROWTH + "/growth/campaigns");
   await expect(page.locator(".lab-content h1")).toContainText("Campaigns");
@@ -56,6 +57,7 @@ test("Standalone Growth ignores Lab mode and hides Lab and Catalog", async ({ pa
 });
 
 test("Standalone Agency hides Lab, Catalog and direct catalog URLs", async ({ page }) => {
+  await mockStandaloneAuth(page, { agency: "signed-in" });
   await page.goto(AGENCY + "/");
   await expect(page).toHaveURL(AGENCY + "/agency/overview");
   await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");

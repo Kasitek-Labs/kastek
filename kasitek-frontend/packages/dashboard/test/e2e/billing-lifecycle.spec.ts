@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
-import { SESSION_KEY, signInSeeded } from "./helpers";
+import { SESSION_KEY, mockStandaloneAuth, signInSeeded } from "./helpers";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const GROWTH = "http://127.0.0.1:3022";
@@ -149,6 +149,7 @@ async function removeMember(page: Page, email: string, name: string) {
 test("A08: public Growth pricing compares monthly and annual totals, savings, currency and limits", async ({
   page,
 }) => {
+  await mockStandaloneAuth(page);
   await page.goto(GROWTH + "/growth/pricing");
   await expect(page).toHaveTitle("Pricing | KasiTek Growth");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Plans for every stage.");
@@ -308,8 +309,9 @@ test("A08: signed-in Growth Plans & pricing mirrors totals, savings and limits",
 test("A08: Agency pricing and Plans & pricing keep their own catalog and limits", async ({
   page,
 }) => {
+  await mockStandaloneAuth(page);
   await page.goto(AGENCY + "/agency/pricing");
-  await expect(page).toHaveTitle("Pricing | KasiTek Agency");
+  await expect(page).toHaveTitle("E2E Workspace");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Plans for your agency.");
 
   const cadence = page.getByRole("group", { name: "Billing cadence" });
@@ -375,10 +377,8 @@ test("A08: Agency pricing and Plans & pricing keep their own catalog and limits"
   await expect(compareRow("Team seats").locator("td")).toHaveText(["3", "8"]);
 
   // Signed-in Agency owner sees the same separate catalog on the Plans & pricing screen.
-  await page.evaluate(({ key }) => window.localStorage.setItem(key, "user_enoch"), {
-    key: SESSION_KEY,
-  });
-  await page.goto(AGENCY + "/agency/upgrade");
+  await signInSeeded(page);
+  await page.goto(NORMAL_DEMO + "/agency/upgrade");
   await expect(page.locator(".lab-content h1")).toHaveText("Plans & pricing");
   await expect(page.locator(".lab-content")).toContainText("KasiTek Agency · Studio workspace");
   await expect(

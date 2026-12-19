@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { SESSION_KEY, signInSeeded } from "./helpers";
+import { SESSION_KEY, mockStandaloneAuth, signInSeeded } from "./helpers";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const GROWTH = "http://127.0.0.1:3022";
@@ -553,6 +553,7 @@ test("A07: signed-in client reviewer lands on Harbor and is redirected away from
 test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and stay local", async ({
   page,
 }) => {
+  await mockStandaloneAuth(page);
   const requests = watchRequests(page);
 
   await page.goto(NORMAL_DEMO + "/");
@@ -584,28 +585,38 @@ test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and 
   await page.goto(GROWTH + "/");
   await expect(page).toHaveURL(GROWTH + "/growth");
   await expect(page.locator(".lab-panel-trigger")).toHaveCount(0);
-  await page.getByRole("button", { name: "Try demo" }).click();
-  await page.waitForURL(GROWTH + "/growth/campaigns");
+  const growthTryDemo = page.getByRole("link", { name: "Try demo" });
+  await expect(growthTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
+  await growthTryDemo.click();
+  await expect(page).toHaveURL(NORMAL_DEMO + "/");
+  await page.getByRole("link", { name: "Resume Growth" }).click();
+  await page.waitForURL(NORMAL_DEMO + "/growth/campaigns");
   await expectNoLabControls(page);
   await page.goto(GROWTH + "/growth/catalog");
-  await expect(page).toHaveURL(GROWTH + "/growth/campaigns");
+  await expect(page).toHaveURL(GROWTH + "/growth");
   await page.goto(GROWTH + "/catalog");
-  await expect(page).toHaveURL(GROWTH + "/growth/campaigns");
+  await expect(page).toHaveURL(GROWTH + "/growth");
 
   await page.goto(AGENCY + "/");
   await expect(page).toHaveURL(AGENCY + "/agency");
   await expect(page.locator(".lab-panel-trigger")).toHaveCount(0);
-  await page.getByRole("button", { name: "Try demo" }).click();
-  await page.waitForURL(AGENCY + "/agency/overview");
+  const agencyTryDemo = page.getByRole("link", { name: "Try demo" });
+  await expect(agencyTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
+  await agencyTryDemo.click();
+  await expect(page).toHaveURL(NORMAL_DEMO + "/");
+  await page.getByRole("link", { name: "Resume Agency" }).click();
+  await page.waitForURL(NORMAL_DEMO + "/agency/overview");
   await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");
   await expectNoLabControls(page);
   await page.goto(AGENCY + "/agency/catalog");
-  await expect(page).toHaveURL(AGENCY + "/agency/overview");
+  await expect(page).toHaveURL(AGENCY + "/agency");
   await page.goto(AGENCY + "/growth/catalog");
-  await expect(page).toHaveURL(AGENCY + "/agency/overview");
+  await expect(page).toHaveURL(AGENCY + "/agency");
 
   expect(requests.external).toEqual([]);
-  expect(requests.api).toEqual([]);
+  expect(
+    requests.api.every((url) => url.startsWith(GROWTH) || url.startsWith(AGENCY)),
+  ).toBe(true);
 });
 
 test("A14: Demo Lab exposes scenarios, clock, injections and reset that preserves theme and restores fixtures", async ({
@@ -867,7 +878,7 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
 
 test("Growth onboarding presents two direct choices without internal step labels", async ({ page }) => {
   await signInSeeded(page);
-  await page.goto(GROWTH + "/growth/onboarding?new=1");
+  await page.goto(NORMAL_DEMO + "/growth/onboarding?new=1");
   const personal = page.getByRole("button", { name: "For myself", exact: true });
   const organization = page.getByRole("button", { name: "For an organization" });
   for (const width of [1440, 820, 390, 320]) {

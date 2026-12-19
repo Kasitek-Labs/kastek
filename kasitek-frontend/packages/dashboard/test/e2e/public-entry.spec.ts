@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { SESSION_KEY } from "./helpers";
+import { SESSION_KEY, mockStandaloneAuth } from "./helpers";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const GROWTH = "http://127.0.0.1:3022";
@@ -21,6 +21,7 @@ function watchRequests(page: Page) {
 test("Growth public entry, aliases, pricing and guarded deep links stay local", async ({
   page,
 }) => {
+  await mockStandaloneAuth(page);
   const requests = watchRequests(page);
 
   await page.goto(GROWTH + "/");
@@ -92,47 +93,68 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   await growth.locator("a").click();
   await expect(page).toHaveURL(GROWTH + "/growth/signup?plan=growth&cadence=annual");
   await expect(page).toHaveTitle("Create account | KasiTek Growth");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account.");
   await expect(page.getByText("Selected offer: Growth · Annual")).toBeVisible();
 
-  // Reference aliases resolve inside the product prefix; Demo aliases return to the chooser.
+  // Reference aliases resolve inside the product prefix and show real auth screens.
   await page.goto(GROWTH + "/login");
   await expect(page).toHaveURL(GROWTH + "/growth/login");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome back.");
+  await expect(page.getByRole("link", { name: "Continue to sign in" })).toHaveAttribute(
+    "href",
+    "/api/auth/login?returnTo=%2Fgrowth%2Fcampaigns",
+  );
   await page.goto(GROWTH + "/register");
   await expect(page).toHaveURL(GROWTH + "/growth/signup");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account.");
 
-  // Try demo opens the seeded dashboard and keeps public pricing reachable when signed in.
+  // Try demo hands off to the Demo host instead of entering simulation in the real app.
   await page.goto(GROWTH + "/growth");
-  await page.getByRole("button", { name: "Try demo" }).click();
-  await expect(page).toHaveURL(GROWTH + "/growth/campaigns");
+  const growthTryDemo = page.getByRole("link", { name: "Try demo" });
+  await expect(growthTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
+  await growthTryDemo.click();
+  await expect(page).toHaveURL(NORMAL_DEMO + "/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose a workspace.");
+  await page.getByRole("button", { name: "Try Growth demo" }).click();
+  await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
   await expect(page.locator(".lab-content h1")).toContainText("Campaigns");
   await expect(page.locator(".lab-shell")).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)).toBe(
     "user_enoch",
   );
 
-  await page.goto(GROWTH + "/growth");
-  await expect(page).toHaveURL(GROWTH + "/growth/campaigns");
+  await page.goto(NORMAL_DEMO + "/growth");
+  await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
 
-  await page.goto(GROWTH + "/growth/pricing");
-  await expect(page).toHaveURL(GROWTH + "/growth/pricing");
+  await page.goto(NORMAL_DEMO + "/growth/pricing");
+  await expect(page).toHaveURL(NORMAL_DEMO + "/growth/pricing");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Plans for every stage.");
   await expect(page.getByRole("link", { name: /Open dashboard/ }).first()).toHaveAttribute(
     "href",
     "/growth/campaigns",
   );
 
+  // The real standalone app stays signed out and never writes a simulation session.
+  await page.goto(GROWTH + "/growth/pricing");
+  await expect(page).toHaveURL(GROWTH + "/growth/pricing");
+  await expect(page.getByRole("link", { name: /Open dashboard/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Sign in" }).first()).toHaveAttribute(
+    "href",
+    "/growth/login",
+  );
+  expect(await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)).toBeNull();
+
   expect(requests.external).toEqual([]);
-  expect(requests.api).toEqual([]);
+  expect(requests.api.every((url) => url.startsWith(GROWTH))).toBe(true);
 });
 
 test("Agency public entry, separate pricing and aliases", async ({ page }) => {
+  await mockStandaloneAuth(page);
   const requests = watchRequests(page);
 
   await page.goto(AGENCY + "/");
   await expect(page).toHaveURL(AGENCY + "/agency");
-  await expect(page).toHaveTitle("Agency | KasiTek");
+  await expect(page).toHaveTitle("E2E Workspace");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("A workspace for");
   await expect(page.locator(".lab-shell")).toHaveCount(0);
   await expect(
@@ -148,7 +170,7 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
     "href",
     "/agency/signup",
   );
-  await expect(page.getByRole("link", { name: "Open your workspace" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
     "href",
     "/agency/login",
   );
@@ -167,7 +189,7 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
 
   await page.goto(AGENCY + "/pricing");
   await expect(page).toHaveURL(AGENCY + "/agency/pricing");
-  await expect(page).toHaveTitle("Pricing | KasiTek Agency");
+  await expect(page).toHaveTitle("E2E Workspace");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Plans for your agency.");
 
   const studio = page.locator('[data-plan="studio"]');
@@ -189,18 +211,23 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
 
   await page.goto(AGENCY + "/login");
   await expect(page).toHaveURL(AGENCY + "/agency/login");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in to E2E Workspace.");
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
   await page.goto(AGENCY + "/register");
   await expect(page).toHaveURL(AGENCY + "/agency/signup");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Make it your business.");
 
   await page.goto(AGENCY + "/agency");
-  await page.getByRole("button", { name: "Try demo" }).click();
-  await expect(page).toHaveURL(AGENCY + "/agency/overview");
+  const agencyTryDemo = page.getByRole("link", { name: "Try demo" });
+  await expect(agencyTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
+  await agencyTryDemo.click();
+  await expect(page).toHaveURL(NORMAL_DEMO + "/");
+  await page.getByRole("button", { name: "Try Agency demo" }).click();
+  await expect(page).toHaveURL(NORMAL_DEMO + "/agency/overview");
   await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");
 
   expect(requests.external).toEqual([]);
-  expect(requests.api).toEqual([]);
+  expect(requests.api.every((url) => url.startsWith(AGENCY))).toBe(true);
 });
 
 test("Demo chooser offers both products and seeded entry preserves an existing workspace", async ({
