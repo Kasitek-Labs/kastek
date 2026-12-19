@@ -3,6 +3,8 @@ packages:
   - products/growth/web
   - products/growth/database
   - products/growth/api
+  - products/agents/api
+  - products/agents/web
   - products/cloud/api
   - products/cloud/web
   - products/agency/web
