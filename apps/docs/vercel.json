@@ -1,0 +1,142 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": false
+  },
+  "framework": "astro",
+  "installCommand": "cd ../.. && corepack pnpm install --frozen-lockfile",
+  "buildCommand": "cd ../.. && corepack pnpm --filter @kasitek/docs build",
+  "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/intro",
+      "destination": "/ripple/",
+      "permanent": false
+    },
+    {
+      "source": "/getting-started/overview",
+      "destination": "/ripple/getting-started/overview/",
+      "permanent": false
+    },
+    {
+      "source": "/getting-started/accessing-your-workspace",
+      "destination": "/ripple/getting-started/accessing-your-workspace/",
+      "permanent": false
+    },
+    {
+      "source": "/getting-started/roles-and-permissions",
+      "destination": "/ripple/getting-started/roles-and-permissions/",
+      "permanent": false
+    },
+    {
+      "source": "/workspace/domains-and-branding",
+      "destination": "/ripple/workspace/domains-and-branding/",
+      "permanent": false
+    },
+    {
+      "source": "/workspace/email-sending",
+      "destination": "/vessel/settings-and-email/",
+      "permanent": false
+    },
+    {
+      "source": "/workspace/settings",
+      "destination": "/ripple/workspace/settings/",
+      "permanent": false
+    },
+    {
+      "source": "/operations/dashboard",
+      "destination": "/ripple/operations/dashboard/",
+      "permanent": false
+    },
+    {
+      "source": "/operations/clients",
+      "destination": "/ripple/operations/contacts/",
+      "permanent": false
+    },
+    {
+      "source": "/operations/leads",
+      "destination": "/ripple/operations/contacts/",
+      "permanent": false
+    },
+    {
+      "source": "/operations/conversations",
+      "destination": "/ripple/operations/conversations/",
+      "permanent": false
+    },
+    {
+      "source": "/operations/audio-input",
+      "destination": "/ripple/operations/audio-input/",
+      "permanent": false
+    },
+    {
+      "source": "/operations/social-connections",
+      "destination": "/ripple/operations/social-connections/",
+      "permanent": false
+    },
+    {
+      "source": "/operations/content-reuse",
+      "destination": "/ripple/operations/content-reuse/",
+      "permanent": false
+    },
+    {
+      "source": "/client-portal/client-experience",
+      "destination": "/vessel/client-experience/",
+      "permanent": false
+    },
+    {
+      "source": "/api/public-v1",
+      "destination": "/ripple/api/public-v1/",
+      "permanent": false
+    },
+    {
+      "source": "/api/agent-connection-guide",
+      "destination": "/ripple/api/agent-connection-guide/",
+      "permanent": false
+    },
+    {
+      "source": "/api/agent-spec",
+      "destination": "/ripple/api/agent-spec/",
+      "permanent": false
+    },
+    {
+      "source": "/api/agent-composition",
+      "destination": "/ripple/api/agent-composition/",
+      "permanent": false
+    },
+    {
+      "source": "/api/agent-rest",
+      "destination": "/ripple/api/agent-rest/",
+      "permanent": false
+    },
+    {
+      "source": "/api/mcp-integration",
+      "destination": "/ripple/api/mcp-integration/",
+      "permanent": false
+    },
+    {
+      "source": "/reference/implemented-features",
+      "destination": "/ripple/reference/implemented-features/",
+      "permanent": false
+    },
+    {
+      "source": "/reference/url-structure",
+      "destination": "/ripple/reference/url-structure/",
+      "permanent": false
+    },
+    {
+      "source": "/ripple/operations/clients",
+      "destination": "/ripple/operations/contacts/",
+      "permanent": false
+    },
+    {
+      "source": "/ripple/operations/leads",
+      "destination": "/ripple/operations/contacts/",
+      "permanent": false
+    },
+    {
+      "source": "/ripple/workspace/email-sending",
+      "destination": "/vessel/settings-and-email/",
+      "permanent": false
+    }
+  ]
+}

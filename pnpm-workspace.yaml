@@ -10,9 +10,11 @@ packages:
   - products/agency/api
   - apps/admin-site
   - apps/evals
+  - apps/docs
   - apps/labs-site
   - packages/ui
   - packages/contracts
+  - packages/docs-help
   - packages/server-support
   - services/analytics
   - services/billing

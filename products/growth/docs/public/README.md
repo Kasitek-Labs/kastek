@@ -1,6 +1,10 @@
-# KasiTek Public Docs
+# Legacy Growth Public Docs (Docusaurus)
 
-Public documentation site for the KasiTek platform.
+This Docusaurus site is the legacy Growth public documentation build. It is retained during
+migration so existing routes and redirects can be verified. New public product documentation lives
+in [`apps/docs/`](../../../../apps/docs) (Astro Starlight) and builds the `docs.kasitek.co.za` site
+with product paths and legacy redirects. Use `node scripts/verify-docs.mjs` from the repository root
+to verify the new site and help map.
 
 ## Intended deployment
 

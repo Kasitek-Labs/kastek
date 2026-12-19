@@ -1,0 +1,174 @@
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+import { legacyGrowthRedirects } from './src/lib/redirects.mjs';
+
+const sidebar = [
+  {
+    label: 'Get started',
+    items: [
+      { label: 'Overview', link: '/nexus/' },
+      { label: 'Quickstart', link: '/nexus/quickstart/' },
+    ],
+  },
+  {
+    label: 'Guides',
+    items: [
+      { label: 'Connect an Agent Server', link: '/nexus/connect-server/' },
+      { label: 'Agents and runs', link: '/nexus/agents-and-runs/' },
+      { label: 'Approvals and reviews', link: '/nexus/approvals/' },
+      { label: 'Usage and entitlements', link: '/nexus/usage/' },
+      { label: 'Workspaces and settings', link: '/nexus/workspaces/' },
+    ],
+  },
+  {
+    label: 'Reference',
+    items: [
+      { label: 'Concepts', link: '/nexus/concepts/' },
+      { label: 'Troubleshooting', link: '/nexus/troubleshooting/' },
+    ],
+  },
+  {
+    label: 'Get started',
+    items: [
+      { label: 'Overview', link: '/spectra/' },
+      { label: 'Quickstart', link: '/spectra/quickstart/' },
+    ],
+  },
+  {
+    label: 'Guides',
+    items: [
+      { label: 'Environments', link: '/spectra/environments/' },
+      { label: 'Datasets and cases', link: '/spectra/datasets/' },
+      { label: 'Run a job', link: '/spectra/jobs/' },
+      { label: 'Results and comparisons', link: '/spectra/results/' },
+      { label: 'Sessions and outcomes', link: '/spectra/sessions-and-outcomes/' },
+    ],
+  },
+  {
+    label: 'Reference',
+    items: [
+      { label: 'Concepts', link: '/spectra/concepts/' },
+      { label: 'Troubleshooting', link: '/spectra/troubleshooting/' },
+    ],
+  },
+  {
+    label: 'Get started',
+    items: [
+      { label: 'Overview', link: '/ripple/' },
+      { label: 'Quickstart', link: '/ripple/quickstart/' },
+      { label: 'Getting started overview', link: '/ripple/getting-started/overview/' },
+      { label: 'Accessing your workspace', link: '/ripple/getting-started/accessing-your-workspace/' },
+      { label: 'Roles and permissions', link: '/ripple/getting-started/roles-and-permissions/' },
+    ],
+  },
+  {
+    label: 'Workspace',
+    items: [
+      { label: 'Organization and branding', link: '/ripple/workspace/domains-and-branding/' },
+      { label: 'Team and invitations', link: '/ripple/workspace/team/' },
+      { label: 'Workspace settings', link: '/ripple/workspace/settings/' },
+      { label: 'Notifications', link: '/ripple/workspace/notifications/' },
+    ],
+  },
+  {
+    label: 'Operations',
+    items: [
+      { label: 'Overview dashboard', link: '/ripple/operations/dashboard/' },
+      { label: 'Contacts', link: '/ripple/operations/contacts/' },
+      { label: 'Inbox and conversations', link: '/ripple/operations/conversations/' },
+      { label: 'Calls', link: '/ripple/operations/calls/' },
+      { label: 'Bookings', link: '/ripple/operations/bookings/' },
+      { label: 'Social connections', link: '/ripple/operations/social-connections/' },
+      { label: 'Posts, media and templates', link: '/ripple/operations/content-reuse/' },
+      { label: 'Campaigns', link: '/ripple/operations/campaigns/' },
+      { label: 'Content analytics', link: '/ripple/operations/analytics/' },
+      { label: 'Audio input', link: '/ripple/operations/audio-input/' },
+    ],
+  },
+  {
+    label: 'API',
+    items: [
+      { label: 'Public API v1', link: '/ripple/api/public-v1/' },
+      { label: 'Agent connection guide', link: '/ripple/api/agent-connection-guide/' },
+      { label: 'Agent specification', link: '/ripple/api/agent-spec/' },
+      { label: 'Agent composition', link: '/ripple/api/agent-composition/' },
+      { label: 'Agent REST', link: '/ripple/api/agent-rest/' },
+      { label: 'MCP integration', link: '/ripple/api/mcp-integration/' },
+    ],
+  },
+  {
+    label: 'Reference',
+    items: [
+      { label: 'Implemented features', link: '/ripple/reference/implemented-features/' },
+      { label: 'URL structure', link: '/ripple/reference/url-structure/' },
+      { label: 'Troubleshooting', link: '/ripple/troubleshooting/' },
+    ],
+  },
+  {
+    label: 'Get started',
+    items: [
+      { label: 'Overview', link: '/vessel/' },
+      { label: 'Quickstart', link: '/vessel/quickstart/' },
+    ],
+  },
+  {
+    label: 'Agency staff guides',
+    items: [
+      { label: 'Business setup and branding', link: '/vessel/business-setup/' },
+      { label: 'Clients and invitations', link: '/vessel/clients-and-invitations/' },
+      { label: 'Roles and access', link: '/vessel/roles-and-access/' },
+      { label: 'Settings and email sending', link: '/vessel/settings-and-email/' },
+    ],
+  },
+  {
+    label: 'Client audience',
+    items: [
+      { label: 'Client experience', link: '/vessel/client-experience/' },
+      { label: 'Client help', link: '/vessel/client-help/' },
+    ],
+  },
+  {
+    label: 'Reference',
+    items: [
+      { label: 'Troubleshooting', link: '/vessel/troubleshooting/' },
+      { label: 'URL structure', link: '/vessel/url-structure/' },
+    ],
+  },
+  {
+    label: 'Platform',
+    items: [
+      { label: 'Overview', link: '/platform/' },
+      { label: 'Accounts and sign-in', link: '/platform/accounts/' },
+      { label: 'Workspaces and access', link: '/platform/workspaces/' },
+      { label: 'Credentials and API keys', link: '/platform/credentials/' },
+      { label: 'Billing and plans', link: '/platform/billing/' },
+      { label: 'Support', link: '/platform/support/' },
+    ],
+  },
+];
+
+export default defineConfig({
+  site: 'https://docs.kasitek.co.za',
+  redirects: legacyGrowthRedirects,
+  integrations: [
+    starlight({
+      title: 'KasiTek Docs',
+      description: 'Product and platform documentation for KasiTek.',
+      favicon: '/favicon.svg',
+      customCss: ['./src/styles/custom.css'],
+      components: {
+        Header: './src/components/Header.astro',
+        SiteTitle: './src/components/SiteTitle.astro',
+      },
+      routeMiddleware: './src/route-data.ts',
+      sidebar,
+      credits: false,
+      expressiveCode: {
+        themes: ['github-light', 'github-dark'],
+      },
+      head: [
+        { tag: 'meta', attrs: { name: 'theme-color', content: '#182b25' } },
+      ],
+    }),
+  ],
+});

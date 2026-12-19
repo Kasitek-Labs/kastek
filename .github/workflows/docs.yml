@@ -4,6 +4,15 @@ on:
   pull_request:
     paths:
       - "products/growth/docs/**"
+      - "apps/docs/**"
+      - "packages/docs-help/**"
+      - "scripts/verify-docs.mjs"
+      - "products/cloud/web/src/**"
+      - "products/growth/web/src/**"
+      - "products/agency/web/src/**"
+      - "apps/evals/web/src/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - "AGENTS.md"
       - ".gitignore"
       - ".github/workflows/docs.yml"
@@ -11,6 +20,15 @@ on:
     branches: [main]
     paths:
       - "products/growth/docs/**"
+      - "apps/docs/**"
+      - "packages/docs-help/**"
+      - "scripts/verify-docs.mjs"
+      - "products/cloud/web/src/**"
+      - "products/growth/web/src/**"
+      - "products/agency/web/src/**"
+      - "apps/evals/web/src/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - "AGENTS.md"
       - ".gitignore"
       - ".github/workflows/docs.yml"
@@ -80,3 +98,32 @@ jobs:
 
       - name: Build site
         run: pnpm --ignore-workspace build
+
+  public_site:
+    name: Build public docs site
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.1
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build public docs site
+        run: pnpm --filter @kasitek/docs build
+
+      - name: Verify docs, legacy redirects, search index and help map
+        run: node scripts/verify-docs.mjs --skip-build

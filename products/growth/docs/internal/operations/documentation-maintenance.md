@@ -3,7 +3,7 @@ id: documentation-maintenance
 title: Documentation Maintenance
 sidebar_position: 6
 owner: engineering
-last_reviewed: 2026-09-28
+last_reviewed: 2026-12-19
 ---
 
 # Documentation Maintenance
@@ -22,7 +22,8 @@ the record; generated site output is disposable build output and must not be com
 | `docs/internal/development/` | Engineering owner of the development workflow | Toolchain, repository layout, local setup, or verification command changes |
 | `CONTEXT.md` | Product/domain owner | The owner settles a domain term or changes its meaning; do not add guessed vocabulary |
 | `docs/adr/` | Decision owner | A hard-to-reverse architectural decision needs its context and trade-off recorded |
-| `docs/public/` | Engineering owner of the supported user or API surface | User behavior, public configuration, or public contract changes |
+| `apps/docs/src/content/docs/` | Platform team for navigation/build/redirects; product owners for their guides | User behavior, public configuration, or public contract changes |
+| `packages/docs-help/` | Platform team | In-app help topic, public docs URL, or Vessel client support destination changes |
 | `docs/internal/operations/` | Release or platform owner | Environment, release, versioning, observability, or deployment changes |
 | `docs/internal/runbooks/` | Service owner or on-call owner | Incident procedure, dependency, credential, migration, or recovery changes |
 | `docs/internal/contracts/` | Owning service team | API, event, webhook, MCP, or integration contract changes |
@@ -66,7 +67,8 @@ Do not silently rewrite approved requirements to fit an implementation.
 
 ## Canonical-source rules
 
-- Current technical behavior belongs in `docs/internal/` or `docs/public/docs/`.
+- Current technical behavior belongs in `docs/internal/` or `apps/docs/src/content/docs/`.
+  The legacy `docs/public/` Docusaurus site is retained only for migration until cutover.
 - Current user-facing paths and verification starting points belong in the single feature map at
   `docs/features/README.md`.
 - Requirements and blockers belong in the GitHub Issue. Approval, assignee, and work status
@@ -78,7 +80,9 @@ Do not silently rewrite approved requirements to fit an implementation.
   `docs/archive/legacy/` unless it is deliberately re-approved as a current technical reference.
 - Do not link live documentation to an archived plan as if it were a current source of truth.
 
-The documentation build workflow attempts to build both Docusaurus sites when documentation or
-documentation policy changes. It does not check whether prose matches product behavior. The
-release process defines the change rule, but no repository PR template or records-freshness CI
-check currently enforces it. The owning service still supplies the technical content and evidence.
+The documentation workflow builds the public Astro Starlight site in `apps/docs/`, verifies its
+routes, legacy redirects, OpenAPI downloads, search labels and help map with
+`node scripts/verify-docs.mjs`, and keeps the legacy Docusaurus builds intact during migration.
+It does not check whether prose matches product behavior. The release process defines the change
+rule, but no repository PR template or records-freshness CI check currently enforces it. The
+owning service still supplies the technical content and evidence.
