@@ -31,6 +31,7 @@ import type {
   WorkspaceLimits,
   WorkspaceMember,
   WorkspaceRole,
+  WorkflowRecord,
 } from "../types.js";
 import type { CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
 
@@ -155,6 +156,17 @@ function mapTrial(row: Row): TrialRecord {
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
     ...(row.engine ? { canonical: row.engine } : {}),
+  };
+}
+
+function mapWorkflow(row: Row): WorkflowRecord {
+  return {
+    workspaceId: row.workspace_id,
+    collection: row.collection,
+    id: row.id,
+    data: row.data ?? {},
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
   };
 }
 
@@ -1033,6 +1045,20 @@ export class PostgresSpectraStore implements SpectraStore {
       if (!run) throw notFound("Run");
       if (run.status !== "completed") throw conflict("RUN_INCOMPLETE", "Only a completed run can be promoted to baseline");
       if (run.suite_id !== input.suiteId) throw badRequest("Run does not belong to this suite");
+      if (input.expectedActiveBaselineId !== undefined) {
+        const current = (
+          await client.query<Row>(
+            "SELECT id FROM spectra.baselines WHERE workspace_id = $1 AND suite_id = $2 AND active FOR UPDATE",
+            [input.workspaceId, input.suiteId],
+          )
+        ).rows[0];
+        if ((current?.id ?? null) !== input.expectedActiveBaselineId) {
+          throw conflict(
+            "BASELINE_CONFLICT",
+            `Active baseline changed while saving (current: ${current?.id ?? "none"}). Reload baselines before retrying.`,
+          );
+        }
+      }
       await client.query(
         "UPDATE spectra.baselines SET active = false WHERE workspace_id = $1 AND suite_id = $2 AND active",
         [input.workspaceId, input.suiteId],
@@ -1045,6 +1071,23 @@ export class PostgresSpectraStore implements SpectraStore {
         )
       ).rows[0]!;
       return mapBaseline(row);
+    });
+  }
+
+  async rollbackBaseline(workspaceId: string, suiteId: string, baselineId: string): Promise<BaselineRecord | null> {
+    return transaction(this.pool, async (client) => {
+      const target = (
+        await client.query<Row>(
+          "SELECT * FROM spectra.baselines WHERE workspace_id = $1 AND suite_id = $2 AND id = $3 FOR UPDATE",
+          [workspaceId, suiteId, baselineId],
+        )
+      ).rows[0];
+      if (!target) return null;
+      await client.query("UPDATE spectra.baselines SET active = false WHERE workspace_id = $1 AND suite_id = $2 AND active", [workspaceId, suiteId]);
+      const updated = (
+        await client.query<Row>("UPDATE spectra.baselines SET active = true WHERE id = $1 RETURNING *", [baselineId])
+      ).rows[0]!;
+      return mapBaseline(updated);
     });
   }
 
@@ -1150,6 +1193,46 @@ export class PostgresSpectraStore implements SpectraStore {
       ? await this.pool.query<Row>("SELECT * FROM spectra.artifacts WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at DESC", [workspaceId, runId])
       : await this.pool.query<Row>("SELECT * FROM spectra.artifacts WHERE workspace_id = $1 ORDER BY created_at DESC", [workspaceId]);
     return result.rows.map(mapArtifact);
+  }
+
+  async listWorkflow(workspaceId: string, collection: string): Promise<WorkflowRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.workflow_records WHERE workspace_id = $1 AND collection = $2 ORDER BY created_at ASC, id ASC",
+      [workspaceId, collection],
+    );
+    return result.rows.map(mapWorkflow);
+  }
+
+  async getWorkflow(workspaceId: string, collection: string, id: string): Promise<WorkflowRecord | null> {
+    const row = (
+      await this.pool.query<Row>(
+        "SELECT * FROM spectra.workflow_records WHERE workspace_id = $1 AND collection = $2 AND id = $3",
+        [workspaceId, collection, id],
+      )
+    ).rows[0];
+    return row ? mapWorkflow(row) : null;
+  }
+
+  async putWorkflow(workspaceId: string, collection: string, id: string, data: Record<string, unknown>): Promise<WorkflowRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.workflow_records (workspace_id, collection, id, data, created_at, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, now(), now())
+         ON CONFLICT (workspace_id, collection, id)
+         DO UPDATE SET data = EXCLUDED.data, updated_at = now()
+         RETURNING *`,
+        [workspaceId, collection, id, JSON.stringify(data)],
+      )
+    ).rows[0]!;
+    return mapWorkflow(row);
+  }
+
+  async deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean> {
+    const result = await this.pool.query(
+      "DELETE FROM spectra.workflow_records WHERE workspace_id = $1 AND collection = $2 AND id = $3",
+      [workspaceId, collection, id],
+    );
+    return (result.rowCount ?? 0) > 0;
   }
 
   async close(): Promise<void> {

@@ -349,6 +349,18 @@ export interface PromoteBaselineInput {
   runId: string;
   label: string;
   createdBy: string;
+  /** When defined, the promotion fails with BASELINE_CONFLICT unless the current active baseline matches. */
+  expectedActiveBaselineId?: string | null;
+}
+
+/** Generic versioned catalog/workflow record persisted per workspace and collection. */
+export interface WorkflowRecord {
+  workspaceId: string;
+  collection: string;
+  id: string;
+  data: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AuditInput {

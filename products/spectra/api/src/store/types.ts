@@ -25,6 +25,7 @@ import type {
   WorkspaceLimits,
   WorkspaceMember,
   WorkspaceRole,
+  WorkflowRecord,
 } from "../types.js";
 
 export interface CreateInvitationInput {
@@ -101,6 +102,7 @@ export interface SpectraStore {
   listEvents(runId: string, afterSeq: number): Promise<RunEventRecord[]>;
 
   promoteBaseline(input: PromoteBaselineInput): Promise<BaselineRecord>;
+  rollbackBaseline(workspaceId: string, suiteId: string, baselineId: string): Promise<BaselineRecord | null>;
   getActiveBaseline(workspaceId: string, suiteId: string): Promise<BaselineRecord | null>;
   getBaseline(workspaceId: string, baselineId: string): Promise<BaselineRecord | null>;
   listBaselines(workspaceId: string, suiteId: string): Promise<BaselineRecord[]>;
@@ -112,6 +114,11 @@ export interface SpectraStore {
   createArtifact(input: CreateArtifactInput): Promise<ArtifactRecord>;
   getArtifact(workspaceId: string, artifactId: string): Promise<ArtifactRecord | null>;
   listArtifacts(workspaceId: string, runId?: string | null): Promise<ArtifactRecord[]>;
+
+  listWorkflow(workspaceId: string, collection: string): Promise<WorkflowRecord[]>;
+  getWorkflow(workspaceId: string, collection: string, id: string): Promise<WorkflowRecord | null>;
+  putWorkflow(workspaceId: string, collection: string, id: string, data: Record<string, unknown>): Promise<WorkflowRecord>;
+  deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean>;
 
   close(): Promise<void>;
 }

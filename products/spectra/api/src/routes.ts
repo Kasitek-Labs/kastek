@@ -24,6 +24,12 @@ import type { SpectraStore } from "./store/types.js";
 import type { HttpTargetConfig, RunRecord, TargetKind, WorkspaceLimits, WorkspaceRole } from "./types.js";
 import { headerValue, requireWorkspace, type PrincipalResolver, type WorkspaceContext } from "./accounts/session.js";
 import { createRunEvidence } from "./worker.js";
+import { registerProfileRoutes } from "./workflows/profiles.js";
+import { registerPlanRoutes } from "./workflows/plans.js";
+import { registerLibraryRoutes } from "./workflows/library.js";
+import { registerQualityRoutes } from "./workflows/quality.js";
+import { registerConnectionRoutes } from "./workflows/connections.js";
+import type { WorkflowDeps } from "./workflows/util.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES = z.enum(["owner", "editor", "runner", "viewer"]);
@@ -633,13 +639,20 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const workspaceId = idParam(params.workspaceId, "Workspace");
     const suiteId = idParam(params.suiteId, "Suite");
     const ctx = await canEdit(request, workspaceId);
-    const body = z.object({ runId: z.uuid(), label: z.string().trim().max(200).optional() }).parse(request.body ?? {});
+    const body = z
+      .object({
+        runId: z.uuid(),
+        label: z.string().trim().max(200).optional(),
+        expectedActiveId: z.uuid().nullable().optional(),
+      })
+      .parse(request.body ?? {});
     const baseline = await store.promoteBaseline({
       workspaceId,
       suiteId,
       runId: body.runId,
       label: body.label ?? "",
       createdBy: ctx.account.id,
+      ...(body.expectedActiveId !== undefined ? { expectedActiveBaselineId: body.expectedActiveId } : {}),
     });
     await audit(ctx, "baseline.promoted", "baseline", baseline.id, { suiteId, runId: body.runId, label: baseline.label });
     return reply.code(201).send({ baseline });
@@ -652,13 +665,16 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const ctx = await canEdit(request, workspaceId);
     const run = await store.getRun(workspaceId, runId);
     if (!run) throw notFound("Run");
-    const body = z.object({ label: z.string().trim().max(200).optional() }).parse(request.body ?? {});
+    const body = z
+      .object({ label: z.string().trim().max(200).optional(), expectedActiveId: z.uuid().nullable().optional() })
+      .parse(request.body ?? {});
     const baseline = await store.promoteBaseline({
       workspaceId,
       suiteId: run.suiteId,
       runId,
       label: body.label ?? "",
       createdBy: ctx.account.id,
+      ...(body.expectedActiveId !== undefined ? { expectedActiveBaselineId: body.expectedActiveId } : {}),
     });
     await audit(ctx, "baseline.promoted", "baseline", baseline.id, { suiteId: run.suiteId, runId, label: baseline.label });
     return reply.code(201).send({ baseline });
@@ -752,6 +768,26 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const query = request.query as Record<string, unknown>;
     return { events: await store.listAudit(workspaceId, parseLimit(query.limit, 50, 200)) };
   });
+
+  const workflowDeps: WorkflowDeps = {
+    config,
+    store,
+    evidenceStore,
+    secretKey,
+    policy,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+    audit,
+    canRead,
+    canRun,
+    canEdit,
+    isOwner,
+  };
+  registerProfileRoutes(app, workflowDeps);
+  registerPlanRoutes(app, workflowDeps);
+  registerLibraryRoutes(app, workflowDeps);
+  registerQualityRoutes(app, workflowDeps);
+  registerConnectionRoutes(app, workflowDeps);
 }
 
 export { ZodError, SpectraError, badRequest, forbidden };

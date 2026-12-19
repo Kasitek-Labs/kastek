@@ -29,6 +29,7 @@ import type {
   WorkspaceLimits,
   WorkspaceMember,
   WorkspaceRole,
+  WorkflowRecord,
 } from "../types.js";
 import type { CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
 
@@ -67,6 +68,7 @@ export class MemorySpectraStore implements SpectraStore {
   private usageId = 0;
   private readonly artifacts = new Map<string, ArtifactRecord>();
   private audit: Array<AuditRecord & { workspaceId: string }> = [];
+  private workflows = new Map<string, WorkflowRecord>();
   private auditId = 0;
 
   async ensureAccount(input: EnsureAccountInput): Promise<SpectraAccount> {
@@ -757,6 +759,15 @@ export class MemorySpectraStore implements SpectraStore {
     if (!run) throw notFound("Run");
     if (run.status !== "completed") throw conflict("RUN_INCOMPLETE", "Only a completed run can be promoted to baseline");
     if (run.suiteId !== input.suiteId) throw badRequest("Run does not belong to this suite");
+    if (input.expectedActiveBaselineId !== undefined) {
+      const current = await this.getActiveBaseline(input.workspaceId, input.suiteId);
+      if ((current?.id ?? null) !== input.expectedActiveBaselineId) {
+        throw conflict(
+          "BASELINE_CONFLICT",
+          `Active baseline changed while saving (current: ${current?.id ?? "none"}). Reload baselines before retrying.`,
+        );
+      }
+    }
     for (const baseline of this.baselines.values()) {
       if (baseline.workspaceId === input.workspaceId && baseline.suiteId === input.suiteId && baseline.active) baseline.active = false;
     }
@@ -776,9 +787,18 @@ export class MemorySpectraStore implements SpectraStore {
 
   async getActiveBaseline(workspaceId: string, suiteId: string): Promise<BaselineRecord | null> {
     for (const baseline of this.baselines.values()) {
-      if (baseline.workspaceId === workspaceId && baseline.suiteId === suiteId && baseline.active) return baseline;
+      if (baseline.workspaceId === workspaceId && baseline.suiteId === suiteId && baseline.active) return clone(baseline);
     }
     return null;
+  }
+
+  async rollbackBaseline(workspaceId: string, suiteId: string, baselineId: string): Promise<BaselineRecord | null> {
+    const target = this.baselines.get(baselineId);
+    if (!target || target.workspaceId !== workspaceId || target.suiteId !== suiteId) return null;
+    for (const baseline of this.baselines.values()) {
+      if (baseline.workspaceId === workspaceId && baseline.suiteId === suiteId) baseline.active = baseline.id === baselineId;
+    }
+    return clone(target);
   }
 
   async getBaseline(workspaceId: string, baselineId: string): Promise<BaselineRecord | null> {
@@ -871,6 +891,42 @@ export class MemorySpectraStore implements SpectraStore {
 
   async listArtifacts(workspaceId: string, runId?: string | null): Promise<ArtifactRecord[]> {
     return [...this.artifacts.values()].filter((artifact) => artifact.workspaceId === workspaceId && (runId === undefined || runId === null || artifact.runId === runId));
+  }
+
+  private workflowKey(workspaceId: string, collection: string, id: string): string {
+    return `${workspaceId}:${collection}:${id}`;
+  }
+
+  async listWorkflow(workspaceId: string, collection: string): Promise<WorkflowRecord[]> {
+    return [...this.workflows.values()]
+      .filter((record) => record.workspaceId === workspaceId && record.collection === collection)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map((record) => clone(record));
+  }
+
+  async getWorkflow(workspaceId: string, collection: string, id: string): Promise<WorkflowRecord | null> {
+    const record = this.workflows.get(this.workflowKey(workspaceId, collection, id));
+    return record ? clone(record) : null;
+  }
+
+  async putWorkflow(workspaceId: string, collection: string, id: string, data: Record<string, unknown>): Promise<WorkflowRecord> {
+    const key = this.workflowKey(workspaceId, collection, id);
+    const existing = this.workflows.get(key);
+    const timestamp = nowIso();
+    const record: WorkflowRecord = {
+      workspaceId,
+      collection,
+      id,
+      data: clone(data),
+      createdAt: existing?.createdAt ?? timestamp,
+      updatedAt: timestamp,
+    };
+    this.workflows.set(key, record);
+    return clone(record);
+  }
+
+  async deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean> {
+    return this.workflows.delete(this.workflowKey(workspaceId, collection, id));
   }
 
   async close(): Promise<void> {
