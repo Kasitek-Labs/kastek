@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, CircleHelp, X } from "lucide-react";
-import type { ClientHostVerification, CloudHostCheckCategory, CloudHostRoutingMode } from "@kasitek-labs/contracts";
+import type { ClientHostVerification, CloudHostCheckCategory } from "@kasitek-labs/contracts";
 import { Button, Field } from "@/nexus-ui";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
 import { getDeviceId, setDirectCredential } from "@/app/nexusTransport";
 import {
-  isLoopbackHost,
-  isPrivateHost,
   normalizeEndpointInput,
   testHostConnection,
   validateEndpointForRouting,
@@ -40,7 +38,6 @@ export function ConnectHostPage() {
   const [name, setName] = useState("");
   const [endpointUrl, setEndpointUrl] = useState("");
   const [credential, setCredential] = useState("");
-  const [routingMode, setRoutingMode] = useState<CloudHostRoutingMode>("direct");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ClientHostVerification | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -49,23 +46,10 @@ export function ConnectHostPage() {
   useEffect(() => {
     setTestResult(null);
     setError(null);
-  }, [endpointUrl, credential, routingMode]);
-
-  const localOrPrivate = useMemo(() => {
-    try {
-      const parsed = new URL(endpointUrl.trim());
-      return isLoopbackHost(parsed.hostname) || isPrivateHost(parsed.hostname);
-    } catch {
-      return false;
-    }
-  }, [endpointUrl]);
-
-  useEffect(() => {
-    if (localOrPrivate && routingMode === "proxy") setRoutingMode("direct");
-  }, [localOrPrivate, routingMode]);
+  }, [endpointUrl, credential]);
 
   const testConnection = async () => {
-    if (!activeWorkspace) return;
+    if (!credential.trim() || !activeWorkspace) return;
     if (!endpointUrl.trim()) {
       setError("Enter the Agent Server URL first.");
       return;
@@ -75,11 +59,11 @@ export function ConnectHostPage() {
     setTestResult(null);
     try {
       const normalized = normalizeEndpointInput(endpointUrl);
-      validateEndpointForRouting(normalized, routingMode);
+      validateEndpointForRouting(normalized, "direct");
       const result = await testHostConnection(activeWorkspace.id, {
         endpointUrl: normalized,
-        routingMode,
-        credential: credential.trim() || null,
+        routingMode: "direct",
+        credential: credential.trim(),
       });
       setTestResult(result);
     } catch (cause) {
@@ -109,18 +93,15 @@ export function ConnectHostPage() {
     setError(null);
     try {
       const normalized = normalizeEndpointInput(endpointUrl);
-      validateEndpointForRouting(normalized, routingMode);
+      validateEndpointForRouting(normalized, "direct");
       const result = await cloudApi.connectExternalHost(activeWorkspace.id, {
         name: name.trim(),
         endpointUrl: normalized,
-        routingMode,
+        routingMode: "direct",
         deviceId: getDeviceId(),
-        ...(routingMode === "proxy" && credential.trim() ? { credential: credential.trim() } : {}),
-        ...(routingMode === "direct" ? { clientVerification: testResult } : {}),
+        clientVerification: testResult,
       });
-      if (routingMode === "direct" && credential.trim()) {
-        setDirectCredential(activeWorkspace.id, result.host.id, credential);
-      }
+      setDirectCredential(activeWorkspace.id, result.host.id, credential.trim());
       navigate(`/settings/connections/${result.host.id}/workspace/overview`);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -170,28 +151,10 @@ export function ConnectHostPage() {
               inputMode="url"
             />
           </Field>
-          <Field label="Routing">
-            <select
-              value={routingMode}
-              onChange={(event) => setRoutingMode(event.target.value as CloudHostRoutingMode)}
-            >
-              <option value="direct">Browser-direct</option>
-              <option value="proxy" disabled={localOrPrivate}>
-                Cloud proxy (public HTTPS only)
-              </option>
-            </select>
-          </Field>
-          <Field
-            label="Server API credential"
-            optional
-            hint={
-              routingMode === "direct"
-                ? "Only kept in this tab until reload."
-                : "Encrypted and saved by Nexus."
-            }
-          >
+          <Field label="API key" hint="Only kept in this tab until reload.">
             <input
               type="password"
+              required
               value={credential}
               onChange={(event) => setCredential(event.target.value)}
               placeholder="Bearer API key or login token"
@@ -242,10 +205,10 @@ export function ConnectHostPage() {
             </div>
           ) : null}
           <div className="connect-actions">
-            <Button type="button" variant="secondary" onClick={() => void testConnection()} disabled={testing || submitting}>
+            <Button type="button" variant="secondary" onClick={() => void testConnection()} disabled={testing || submitting || !credential.trim()}>
               {testing ? "Testing…" : "Test connection"}
             </Button>
-            <Button variant="primary" type="submit" disabled={submitting || testing || !testResult?.ok}>
+            <Button variant="primary" type="submit" disabled={submitting || testing || !credential.trim() || !testResult?.ok}>
               {submitting ? "Connecting…" : "Connect"}
             </Button>
           </div>
