@@ -1139,7 +1139,7 @@ importers:
         version: 1.62.1
       '@react-router/dev':
         specifier: 7.18.5
-        version: 7.18.5(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(react-router@7.18.5(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(terser@5.49.2)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.7(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))(yaml@2.9.1)
+        version: 7.18.5(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(react-router@7.18.5(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(terser@5.49.2)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))(yaml@2.9.1)
       '@tailwindcss/postcss':
         specifier: ^4
         version: 4.1.18
@@ -1168,11 +1168,11 @@ importers:
         specifier: 8.63.0
         version: 8.63.0(eslint@9.39.2(jiti@2.7.0))(typescript@5.9.3)
       vite:
-        specifier: 7.3.7
-        version: 7.3.7(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)
       vite-tsconfig-paths:
         specifier: 6.1.1
-        version: 6.1.1(typescript@5.9.3)(vite@7.3.7(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
+        version: 6.1.1(typescript@5.9.3)(vite@7.3.8(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
 
   services/analytics:
     dependencies:
@@ -13680,7 +13680,7 @@ snapshots:
 
   '@radix-ui/rect@1.1.1': {}
 
-  '@react-router/dev@7.18.5(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(react-router@7.18.5(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(terser@5.49.2)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.7(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))(yaml@2.9.1)':
+  '@react-router/dev@7.18.5(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(react-router@7.18.5(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(terser@5.49.2)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))(yaml@2.9.1)':
     dependencies:
       '@babel/core': 7.29.7
       '@babel/generator': 7.29.8
@@ -13710,7 +13710,7 @@ snapshots:
       semver: 7.7.2
       tinyglobby: 0.2.17
       valibot: 1.2.0(typescript@5.9.3)
-      vite: 7.3.7(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 7.3.8(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)
       vite-node: 3.2.4(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)
     optionalDependencies:
       typescript: 5.9.3
@@ -20511,12 +20511,12 @@ snapshots:
       - tsx
       - yaml
 
-  vite-tsconfig-paths@6.1.1(typescript@5.9.3)(vite@7.3.7(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)):
+  vite-tsconfig-paths@6.1.1(typescript@5.9.3)(vite@7.3.8(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)):
     dependencies:
       debug: 4.4.3
       globrex: 0.1.2
       tsconfck: 3.1.6(typescript@5.9.3)
-      vite: 7.3.7(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 7.3.8(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)
     transitivePeerDependencies:
       - supports-color
       - typescript
@@ -20553,23 +20553,6 @@ snapshots:
       lightningcss: 1.33.0
       terser: 5.49.2
       tsx: 4.23.12
-      yaml: 2.9.1
-
-  vite@7.3.7(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1):
-    dependencies:
-      esbuild: 0.28.2
-      fdir: 6.5.0(picomatch@4.0.7)
-      picomatch: 4.0.7
-      postcss: 8.5.31
-      rollup: 4.62.4
-      tinyglobby: 0.2.17
-    optionalDependencies:
-      '@types/node': 20.19.33
-      fsevents: 2.3.3
-      jiti: 2.7.0
-      lightningcss: 1.33.0
-      terser: 5.49.2
-      tsx: 4.23.15
       yaml: 2.9.1
 
   vite@7.3.7(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1):
@@ -20621,6 +20604,40 @@ snapshots:
       lightningcss: 1.33.0
       terser: 5.49.2
       tsx: 4.21.0
+      yaml: 2.9.1
+
+  vite@7.3.8(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.12)(yaml@2.9.1):
+    dependencies:
+      esbuild: 0.28.2
+      fdir: 6.5.0(picomatch@4.0.7)
+      picomatch: 4.0.7
+      postcss: 8.5.35
+      rollup: 4.62.4
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 24.13.3
+      fsevents: 2.3.3
+      jiti: 2.7.0
+      lightningcss: 1.33.0
+      terser: 5.49.2
+      tsx: 4.23.12
+      yaml: 2.9.1
+
+  vite@7.3.8(@types/node@20.19.33)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1):
+    dependencies:
+      esbuild: 0.28.2
+      fdir: 6.5.0(picomatch@4.0.7)
+      picomatch: 4.0.7
+      postcss: 8.5.35
+      rollup: 4.62.4
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 20.19.33
+      fsevents: 2.3.3
+      jiti: 2.7.0
+      lightningcss: 1.33.0
+      terser: 5.49.2
+      tsx: 4.23.15
       yaml: 2.9.1
 
   vite@7.3.8(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.12)(yaml@2.9.1):
