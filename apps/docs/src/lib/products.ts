@@ -15,7 +15,7 @@ export interface ProductDefinition {
 export const PRODUCTS: Record<ProductKey, ProductDefinition> = {
   hub: {
     key: 'hub',
-    name: 'KasiTek Docs',
+    name: 'KasiTek Labs',
     shortName: 'Docs',
     tagline: 'Product and platform documentation',
     description: 'Choose a product or search for the task you want to finish.',

@@ -6,7 +6,7 @@ const product = productForId(id);
 const href = product.key === 'hub' ? '/' : product.href;
 ---
 
-<a href={href} class="site-title sl-flex" aria-label={product.key === 'hub' ? 'KasiTek Docs home' : `${product.name} documentation home`}>
+<a href={href} class="site-title sl-flex" aria-label={product.key === 'hub' ? 'KasiTek Labs documentation home' : `${product.name} documentation home`}>
   {product.logo && product.mark ? (
     <>
       <img class="logo-mark logo-light" src={product.mark.light} alt="" aria-hidden="true" />
@@ -17,13 +17,14 @@ const href = product.key === 'hub' ? '/' : product.href;
     </>
   ) : product.key === 'platform' ? (
     <>
-      <span class="docs-mark" aria-hidden="true">P</span>
-      <span class="docs-wordmark">Platform <span>Docs</span></span>
+      <img class="brand-logo" src="/logo.png" alt="" aria-hidden="true" />
+      <span class="docs-wordmark">KasiTek <span>Labs</span></span>
+      <span class="product-tagline">Platform</span>
     </>
   ) : (
     <>
-      <span class="docs-mark" aria-hidden="true">K</span>
-      <span class="docs-wordmark">KasiTek <span>Docs</span></span>
+      <img class="brand-logo" src="/logo.png" alt="" aria-hidden="true" />
+      <span class="docs-wordmark">KasiTek <span>Labs</span></span>
     </>
   )}
 </a>
@@ -58,17 +59,22 @@ const href = product.key === 'hub' ? '/' : product.href;
       display: block;
       height: 1.65rem;
     }
-    .logo-dark {
+    .logo-mark.logo-dark,
+    .logo-wide.logo-dark {
       display: none;
     }
-    :global(:root[data-theme='dark']) .logo-light {
-      display: none;
-    }
-    :global(:root[data-theme='dark']) .logo-wide.logo-dark {
+    :global(:root[data-theme='dark']) .logo-mark.logo-light,
+    :global(:root[data-theme='dark']) .logo-wide.logo-light {
       display: none;
     }
     :global(:root[data-theme='dark']) .logo-mark.logo-dark {
       display: block;
+    }
+    .brand-logo {
+      width: 1.85rem;
+      height: 1.85rem;
+      flex: none;
+      object-fit: contain;
     }
     .product-tagline {
       display: none;
@@ -82,18 +88,6 @@ const href = product.key === 'hub' ? '/' : product.href;
       white-space: normal;
       max-width: 7rem;
     }
-    .docs-mark {
-      display: grid;
-      place-items: center;
-      width: 1.8rem;
-      height: 1.8rem;
-      border-radius: 0.5rem;
-      background: var(--sl-color-text-accent);
-      color: var(--sl-color-text-invert);
-      font-size: 0.9rem;
-      font-weight: 700;
-      letter-spacing: -0.04em;
-    }
     .docs-wordmark {
       font-size: 1.05rem;
       letter-spacing: -0.02em;
@@ -105,11 +99,14 @@ const href = product.key === 'hub' ? '/' : product.href;
       font-weight: 500;
     }
     @media (min-width: 50rem) {
-      .logo-mark {
+      .logo-mark.logo-light {
         display: none;
       }
       .logo-wide.logo-light {
         display: block;
+      }
+      :global(:root[data-theme='dark']) .logo-mark.logo-dark {
+        display: none;
       }
       :global(:root[data-theme='dark']) .logo-wide.logo-dark {
         display: block;

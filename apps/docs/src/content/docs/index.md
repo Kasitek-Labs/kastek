@@ -1,9 +1,9 @@
 ---
-title: KasiTek Docs
+title: KasiTek Labs
 description: Product and platform documentation for Nexus, Spectra, Ripple, Vessel and shared KasiTek services.
 template: splash
 hero:
-  title: KasiTek Docs
+  title: KasiTek Labs
   tagline: Find the guide for the product you are using, or search for the task you want to finish.
   actions:
     - text: Nexus quickstart

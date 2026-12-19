@@ -152,8 +152,8 @@ export default defineConfig({
   redirects: legacyGrowthRedirects,
   integrations: [
     starlight({
-      title: 'KasiTek Docs',
-      description: 'Product and platform documentation for KasiTek.',
+      title: 'KasiTek Labs',
+      description: 'Product and platform documentation for KasiTek Labs.',
       favicon: '/favicon.svg',
       customCss: ['./src/styles/custom.css'],
       components: {
