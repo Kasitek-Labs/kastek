@@ -151,6 +151,19 @@ export interface RunRecord {
   baselineRunId: string | null;
 }
 
+/** Canonical engine output retained per trial for provenance and parity. */
+export interface CanonicalTrialEvidence {
+  engineVersion: string;
+  planId: string;
+  planDigest: string;
+  suiteHash: string;
+  trialFingerprint: string;
+  score: number;
+  passAtK: number | null;
+  verdict: "passed" | "failed" | "error";
+  trial: unknown;
+}
+
 export interface TrialRecord {
   id: string;
   workspaceId: string;
@@ -176,6 +189,7 @@ export interface TrialRecord {
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  canonical?: CanonicalTrialEvidence | null;
 }
 
 export interface RunEventRecord {
@@ -264,6 +278,14 @@ export interface RunComparison {
     removed: number;
   };
   cases: CaseComparison[];
+  canonical?: {
+    engineVersion: string;
+    fingerprint: string;
+    baselineSummary: unknown;
+    candidateSummary: unknown;
+    controlled: boolean;
+    blockers: string[];
+  };
 }
 
 export interface EnsureAccountInput {
@@ -318,6 +340,7 @@ export interface CompleteTrialInput {
   costUsd: number;
   error: string | null;
   completedAt: string;
+  canonical?: CanonicalTrialEvidence;
 }
 
 export interface PromoteBaselineInput {

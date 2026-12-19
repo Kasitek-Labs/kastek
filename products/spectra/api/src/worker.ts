@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import {
+  HostTargetExecutionError,
+  canonicalTrialFingerprint,
+  compileHostedPlan,
+  createSpectraEvidenceV1,
+  executeHostedTrial,
+  hostedTrialOutcome,
+  sha256Json,
+  type HostRuntimeOptions,
+} from "@kasitek/evals-host";
 import { sha256Hex } from "./crypto.js";
 import {
   TargetExecutionError,
   compareRunToBaseline,
-  executeTarget,
-  gradeTrial,
   validateTargetConfig,
   type FetchLike,
   type LookupLike,
@@ -12,7 +21,7 @@ import {
 } from "./engine.js";
 import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
-import type { ArtifactRecord, HttpTargetConfig, RunRecord, SafeTargetSnapshot } from "./types.js";
+import type { ArtifactRecord, HttpTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
 
 export interface WorkerOptions {
   store: SpectraStore;
@@ -42,6 +51,23 @@ export function targetSnapshotForRun(target: SafeTargetSnapshot): SafeTargetSnap
   return { id, name, kind, config: validateTargetConfig("fixture", config) };
 }
 
+function evidenceDocumentFor(
+  run: RunRecord,
+  trials: TrialRecord[],
+  events: unknown[],
+  baselineRun: RunRecord | null,
+  baselineTrials: TrialRecord[],
+) {
+  const comparison = baselineRun ? compareRunToBaseline(run, trials, baselineRun, baselineTrials) : null;
+  return createSpectraEvidenceV1({
+    exportedAt: new Date().toISOString(),
+    run,
+    trials,
+    events,
+    comparison,
+  });
+}
+
 export async function createRunEvidence(
   store: SpectraStore,
   evidenceStore: EvidenceStore,
@@ -55,20 +81,13 @@ export async function createRunEvidence(
   if (existing) return existing;
   const trials = await store.getTrials(runId);
   const events = await store.listEvents(runId, 0);
-  let comparison = null;
-  const baselineRunId = run.baselineRunId;
-  if (baselineRunId) {
-    const baselineRun = await store.getRun(workspaceId, baselineRunId);
-    if (baselineRun) comparison = compareRunToBaseline(run, trials, baselineRun, await store.getTrials(baselineRun.id));
+  let baselineRun: RunRecord | null = null;
+  let baselineTrials: TrialRecord[] = [];
+  if (run.baselineRunId) {
+    baselineRun = await store.getRun(workspaceId, run.baselineRunId);
+    if (baselineRun) baselineTrials = await store.getTrials(baselineRun.id);
   }
-  const document = {
-    schemaVersion: "spectra.evidence.v1",
-    exportedAt: new Date().toISOString(),
-    run,
-    trials,
-    events,
-    comparison,
-  };
+  const document = evidenceDocumentFor(run, trials, events, baselineRun, baselineTrials);
   const body = JSON.stringify(document, null, 2);
   const written = await evidenceStore.write(workspaceId, body, "application/json");
   return store.createArtifact({
@@ -94,10 +113,20 @@ async function resolveTargetSecret(run: RunRecord, options: WorkerOptions): Prom
   return value;
 }
 
+function hostedSuiteForRun(run: RunRecord) {
+  return {
+    id: run.suiteSnapshot.id,
+    name: run.suiteSnapshot.name,
+    version: run.suiteSnapshot.version,
+    cases: run.suiteSnapshot.cases,
+  };
+}
+
 /**
- * Claim and execute at most one trial. Returns true when a trial was claimed.
- * External HTTP targets mark the dispatch before the outbound request so a
- * lease expiry after an uncertain write fails closed instead of replaying it.
+ * Claim and execute at most one trial through the canonical engine. Returns
+ * true when a trial was claimed. External HTTP targets mark the dispatch
+ * before the outbound request so a lease expiry after an uncertain write fails
+ * closed instead of replaying it.
  */
 export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
   const { store, policy } = options;
@@ -122,7 +151,6 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     }).catch(() => undefined);
     return true;
   }
-  const completedAt = () => new Date().toISOString();
   try {
     if (run.targetSnapshot.kind === "http-json") {
       // Mark before dispatch: an expired lease from here on becomes a manual
@@ -130,29 +158,74 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       await store.markDispatchAttempted(trial.id, workerId);
     }
     const secret = await resolveTargetSecret(run, options);
-    const result = await executeTarget(run.targetSnapshot, trial.input, {
-      policy,
-      ...(secret !== undefined ? { secret } : {}),
-      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-      ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+    const suite = hostedSuiteForRun(run);
+    const compiled = compileHostedPlan({
+      suite,
+      target: run.targetSnapshot,
+      planId: `run:${run.id}:${trial.caseId}:1`,
+      now: run.startedAt ?? run.createdAt,
     });
-    const graded = gradeTrial(trial.grader, result.actual, trial.expected);
+    if (!compiled.ok || !compiled.plan) {
+      throw new TargetExecutionError(
+        "worker_error",
+        `Plan compilation failed: ${compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ")}`,
+      );
+    }
+    const secretRef = run.targetSnapshot.kind === "http-json"
+      ? (run.targetSnapshot.config as HttpTargetConfig).secretRef
+      : undefined;
+    const runtime: HostRuntimeOptions = {
+      storage: { recordTrial() {} },
+      network: {
+        policy,
+        fetch: options.fetchImpl ?? fetch,
+        lookup: options.lookupImpl ?? (async (hostname) => lookup(hostname, { all: true, verbatim: true })),
+      },
+      credentials: {
+        async resolve(reference) {
+          if (secretRef && reference === secretRef && secret !== undefined) return secret;
+          return null;
+        },
+      },
+    };
+    const canonical = await executeHostedTrial(runtime, {
+      plan: compiled.plan,
+      runId: run.id,
+      suite,
+      target: run.targetSnapshot,
+      taskId: trial.caseId,
+      trial: 1,
+      now: () => new Date().toISOString(),
+    });
+    const outcome = hostedTrialOutcome(canonical);
+    const trialFingerprint = canonicalTrialFingerprint(canonical);
     const completed = await store.completeTrial({
       trialId: trial.id,
       workerId,
-      status: graded.passed ? "passed" : "failed",
-      actual: result.actual,
-      grades: graded.grades,
-      passed: graded.passed,
-      latencyMs: result.latencyMs,
-      costUsd: result.costUsd,
-      error: null,
-      completedAt: completedAt(),
+      status: outcome.status,
+      actual: outcome.actual,
+      grades: outcome.grades,
+      passed: outcome.passed,
+      latencyMs: outcome.latencyMs,
+      costUsd: outcome.costUsd,
+      error: outcome.error,
+      completedAt: new Date().toISOString(),
+      canonical: {
+        engineVersion: "0.2.0",
+        planId: compiled.plan.planId,
+        planDigest: compiled.plan.digest ?? sha256Json(compiled.plan as never),
+        suiteHash: compiled.plan.suiteHash,
+        trialFingerprint,
+        score: outcome.score,
+        passAtK: null,
+        verdict: outcome.status,
+        trial: canonical,
+      },
     });
     await persistEvidenceIfTerminal(completed.run, options);
   } catch (error) {
-    const code = error instanceof TargetExecutionError ? error.code : "worker_error";
-    const message = error instanceof TargetExecutionError ? error.message : "Trial execution failed";
+    const code = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError ? error.code : "worker_error";
+    const message = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError ? error.message : "Trial execution failed";
     try {
       const completed = await store.completeTrial({
         trialId: trial.id,
@@ -162,9 +235,9 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
         grades: [],
         passed: false,
         latencyMs: 0,
-        costUsd: run.targetSnapshot.kind === "http-json" ? 0 : 0,
+        costUsd: 0,
         error: `${code}: ${message}`.slice(0, 400),
-        completedAt: completedAt(),
+        completedAt: new Date().toISOString(),
       });
       await persistEvidenceIfTerminal(completed.run, options);
     } catch {

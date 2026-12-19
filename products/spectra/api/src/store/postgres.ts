@@ -154,6 +154,7 @@ function mapTrial(row: Row): TrialRecord {
     completedAt: isoOrNull(row.completed_at),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
+    ...(row.engine ? { canonical: row.engine } : {}),
   };
 }
 
@@ -894,7 +895,8 @@ export class PostgresSpectraStore implements SpectraStore {
         await client.query<Row>(
           `UPDATE spectra.trials SET
              status = $2, actual = $3, grades = $4::jsonb, passed = $5, latency_ms = $6, cost_usd = $7,
-             error = $8, completed_at = $9, updated_at = $9, lease_expires_at = NULL
+             error = $8, completed_at = $9, updated_at = $9, lease_expires_at = NULL,
+             engine = COALESCE($10::jsonb, engine)
            WHERE id = $1 RETURNING *`,
           [
             input.trialId,
@@ -906,6 +908,7 @@ export class PostgresSpectraStore implements SpectraStore {
             input.costUsd,
             input.error,
             input.completedAt,
+            input.canonical ? JSON.stringify(input.canonical) : null,
           ],
         )
       ).rows[0]!;

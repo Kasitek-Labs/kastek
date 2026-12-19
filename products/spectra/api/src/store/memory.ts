@@ -597,8 +597,15 @@ export class MemorySpectraStore implements SpectraStore {
     trial.completedAt = input.completedAt;
     trial.updatedAt = input.completedAt;
     trial.leaseExpiresAt = null;
+    if (input.canonical) trial.canonical = clone(input.canonical);
     this.recordTrialUsage(run, trial);
-    await this.appendEvent(run.id, "trial.completed", { trialId: trial.id, caseId: trial.caseId, status: trial.status, passed: trial.passed });
+    await this.appendEvent(run.id, "trial.completed", {
+      trialId: trial.id,
+      caseId: trial.caseId,
+      status: trial.status,
+      passed: trial.passed,
+      ...(input.canonical ? { engineVersion: input.canonical.engineVersion, trialFingerprint: input.canonical.trialFingerprint } : {}),
+    });
     await this.recomputeRun(run);
     return { trial: clone(trial), run: clone(run) };
   }

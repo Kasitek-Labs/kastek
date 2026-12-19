@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z, ZodError } from "zod";
+import {
+  createSpectraEvidenceV1,
+  evidenceChecksum,
+  migrateSpectraEvidenceV1ToV2,
+} from "@kasitek/evals-host";
 import type { SpectraConfig } from "./config.js";
 import { decryptSecret, encryptSecret, hashToken, randomToken } from "./crypto.js";
 import {
@@ -694,12 +699,30 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       const baselineRun = await store.getRun(workspaceId, run.baselineRunId);
       if (baselineRun) comparison = compareRunToBaseline(run, trials, baselineRun, await store.getTrials(baselineRun.id));
     }
-    const document = { schemaVersion: "spectra.evidence.v1", exportedAt: new Date().toISOString(), run, trials, events, comparison };
-    const body = JSON.stringify(document, null, 2);
+    const document = createSpectraEvidenceV1({
+      exportedAt: new Date().toISOString(),
+      run,
+      trials,
+      events,
+      comparison,
+    });
+    const raw = JSON.stringify(document, null, 2);
+    const query = request.query as Record<string, unknown>;
+    const wantV2 = query.format === "v2" || query.version === "2";
+    if (!wantV2) {
+      return reply
+        .header("content-type", "application/json; charset=utf-8")
+        .header("content-disposition", `attachment; filename="run-${runId}-evidence.json"`)
+        .send(raw);
+    }
+    const migrated = migrateSpectraEvidenceV1ToV2(raw, {
+      sourceChecksum: evidenceChecksum(raw),
+      migratedAt: new Date().toISOString(),
+    });
     return reply
       .header("content-type", "application/json; charset=utf-8")
-      .header("content-disposition", `attachment; filename="run-${runId}-evidence.json"`)
-      .send(body);
+      .header("content-disposition", `attachment; filename="run-${runId}-evidence-v2.json"`)
+      .send(JSON.stringify(migrated, null, 2));
   });
 
   app.get("/api/workspaces/:workspaceId/artifacts/:artifactId/download", async (request, reply) => {
