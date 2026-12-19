@@ -11,132 +11,132 @@
     {
       "source": "/intro",
       "destination": "/ripple/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/getting-started/overview",
       "destination": "/ripple/getting-started/overview/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/getting-started/accessing-your-workspace",
       "destination": "/ripple/getting-started/accessing-your-workspace/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/getting-started/roles-and-permissions",
       "destination": "/ripple/getting-started/roles-and-permissions/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/workspace/domains-and-branding",
       "destination": "/ripple/workspace/domains-and-branding/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/workspace/email-sending",
       "destination": "/vessel/settings-and-email/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/workspace/settings",
       "destination": "/ripple/workspace/settings/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/operations/dashboard",
       "destination": "/ripple/operations/dashboard/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/operations/clients",
       "destination": "/ripple/operations/contacts/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/operations/leads",
       "destination": "/ripple/operations/contacts/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/operations/conversations",
       "destination": "/ripple/operations/conversations/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/operations/audio-input",
       "destination": "/ripple/operations/audio-input/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/operations/social-connections",
       "destination": "/ripple/operations/social-connections/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/operations/content-reuse",
       "destination": "/ripple/operations/content-reuse/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/client-portal/client-experience",
       "destination": "/vessel/client-experience/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/api/public-v1",
       "destination": "/ripple/api/public-v1/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/api/agent-connection-guide",
       "destination": "/ripple/api/agent-connection-guide/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/api/agent-spec",
       "destination": "/ripple/api/agent-spec/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/api/agent-composition",
       "destination": "/ripple/api/agent-composition/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/api/agent-rest",
       "destination": "/ripple/api/agent-rest/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/api/mcp-integration",
       "destination": "/ripple/api/mcp-integration/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/reference/implemented-features",
       "destination": "/ripple/reference/implemented-features/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/reference/url-structure",
       "destination": "/ripple/reference/url-structure/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/ripple/operations/clients",
       "destination": "/ripple/operations/contacts/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/ripple/operations/leads",
       "destination": "/ripple/operations/contacts/",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/ripple/workspace/email-sending",
       "destination": "/vessel/settings-and-email/",
-      "permanent": false
+      "permanent": true
     }
   ]
 }
