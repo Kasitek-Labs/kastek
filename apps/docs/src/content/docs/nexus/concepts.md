@@ -43,4 +43,3 @@ Usage is a metered total reported to Nexus for a period. An entitlement describe
 
 - [Nexus overview](/nexus/)
 - [Agents and runs](/nexus/agents-and-runs/)
-- [Spectra concepts](/spectra/concepts/)

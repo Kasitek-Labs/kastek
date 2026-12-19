@@ -276,7 +276,6 @@ Owner: product/assistant, product/reporting. Private assistant and admin views a
 | Website visitors and widget | `/api/website/:deploymentId/*` | `products/agents/web/test/website-followup.spec.ts`, widget routes in `composition/app.ts` |
 | Channel providers | `/internal/agents/channel-events` | `products/growth/api/src/agents/channel-events.ts`, channel adapters |
 | Operations and analytics services | `/internal/operations/signals` | `services/operations/src/worker.ts`, `services/analytics/src/operations-source.ts` |
-| Evaluation service and UI | `/api/organizations/...` (agent setup, conversations, models) | `services/evals/src/product-agents.ts`, `product-chat.ts`, `product-models.ts`; `apps/evals` |
 | Admin site | `/api/admin/*` | `apps/admin-site/src/app/(dashboard)/operations/page.tsx` |
 | Evaluation harness | `POST /deliveries` | acceptance receiver, separate process |
 
@@ -286,7 +285,6 @@ Owner: product/assistant, product/reporting. Private assistant and admin views a
 | --- | --- | --- |
 | Agents workspace member | `web/src/platform/schedules.tsx` and `schedule-form.tsx` call `/api/organizations/:organizationId/schedules`; `product/schedules/schedule-routes.ts` calls `ScheduleService` | `schedule-runtime.ts` dispatches due timer records to `AgentsScheduleV1`; the workflow runs the typed task and records occurrences. The UI reads occurrence, preview and notification status. |
 | Agent schedule tool | `capabilities/schedule-tools.ts` calls `ScheduleService` and `ScheduleRuntime` | The tool is self-scoped to the acting member. Workspace writes require an owner or admin at creation and at every occurrence. |
-| Evaluation service and UI | `services/evals/src/product-agents.ts`, `product-models.ts` and `product-chat.ts` use the Agents organization API; `services/evals/src/harness/interactive.ts` sends and reads tasks | The ordinary task admission and worker routes execute the run; the evaluation service reads status, output and evidence for `apps/evals`. Growth evaluation paths also use Growth's own API. |
 | Knowledge ingestion | Knowledge API admits a job and writes an ingestion outbox entry | `composition/worker.ts` registers the knowledge import workflow and its dispatcher; the standalone knowledge UI reads job and source status. |
 
 This inventory records the current Schedules path. Event-driven schedules are not implemented; the

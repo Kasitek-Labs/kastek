@@ -1,8 +1,8 @@
 const namespacePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /**
- * Restate service names are global to a Restate instance. Evaluation sandboxes
- * share one local Restate server, so each sandbox prefixes its registered
+ * Restate service names are global to a Restate instance. When multiple
+ * workers share one Restate server, each worker prefixes its registered
  * services with a stable namespace. Product records keep the logical workflow
  * names; only registration and dispatch use the physical name.
  */

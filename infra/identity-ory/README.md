@@ -91,7 +91,15 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 | `growth` | authorization code + refresh | browser |
 | `agents` | authorization code + refresh | browser |
 | `labs-admin` | authorization code + refresh | browser |
+| `agency-partner` | authorization code + refresh | browser |
+| `spectra` | authorization code + refresh | browser |
 | `agents-execution` | client credentials | service |
+
+`spectra` uses `SPECTRA_ORY_CLIENT_ID=spectra` and a dedicated
+`SPECTRA_ORY_CLIENT_SECRET` (`HYDRA_CLIENT_SECRET_SPECTRA` when registering).
+Its local redirect URIs are `http://localhost:3180/api/auth/callback` and
+`http://localhost:4180/api/auth/callback`; production uses
+`https://spectra.kasitek.co.za/api/auth/callback`.
 
 ```sh
 HYDRA_ADMIN_URL=http://127.0.0.1:4445 node register-clients.mjs

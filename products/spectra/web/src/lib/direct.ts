@@ -1,0 +1,357 @@
+import type {
+  DirectBaseline,
+  DirectCapabilities,
+  DirectCompareOutput,
+  DirectConnection,
+  DirectResultDetail,
+  DirectResultEntry,
+  DirectSuiteDetail,
+  DirectSuiteEntry,
+  DirectTargetEntry,
+} from "./types";
+
+export const DIRECT_CONNECTIONS_KEY = "spectra.directConnections.v1";
+export const ACTIVE_DIRECT_KEY = "spectra.activeDirect.v1";
+export const SUPPORTED_DIRECT_API_VERSION = "1.0";
+export const REQUIRED_DIRECT_CAPABILITIES = ["workspace", "suites", "targets", "runs", "results", "baselines", "compare"] as const;
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export class DirectError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "DirectError";
+    this.code = code;
+  }
+}
+
+export function browserStorage(): StorageLike | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Normalize a self-hosted server base URL. Only plain HTTP(S) origins and
+ * optional base paths are accepted: no credentials, query strings or
+ * fragments, so the URL can be stored as non-secret connection metadata.
+ */
+export function normalizeServerUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new DirectError("invalid_url", "Enter the URL of your self-hosted evals server");
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new DirectError("invalid_url", "Server URL is not a valid URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new DirectError("invalid_url", "Server URL must start with http:// or https://");
+  }
+  if (url.username || url.password) {
+    throw new DirectError("invalid_url", "Put credentials in the token field, not in the server URL");
+  }
+  if (url.search || url.hash) {
+    throw new DirectError("invalid_url", "Server URL must not contain a query string or fragment");
+  }
+  if (url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    throw new DirectError("insecure_url", "Use HTTPS for a remote self-hosted server");
+  }
+  const path = url.pathname.replace(/\/+$/, "");
+  return `${url.origin}${path}`;
+}
+
+export function directServerLabel(baseUrl: string): string {
+  try {
+    const url = new URL(baseUrl);
+    return url.host;
+  } catch {
+    return baseUrl;
+  }
+}
+
+export function loadDirectConnections(storage: StorageLike | null = browserStorage()): DirectConnection[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(DIRECT_CONNECTIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const result: DirectConnection[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      if (
+        typeof record.id !== "string" ||
+        typeof record.name !== "string" ||
+        typeof record.baseUrl !== "string" ||
+        typeof record.apiVersion !== "string" ||
+        typeof record.capabilities !== "object" ||
+        !Array.isArray(record.capabilities)
+      ) {
+        continue;
+      }
+      // Never restore token-like fields from storage.
+      result.push({
+        id: record.id,
+        name: record.name,
+        baseUrl: record.baseUrl,
+        apiVersion: record.apiVersion,
+        serverVersion: typeof record.serverVersion === "string" ? record.serverVersion : "",
+        workspaceName: typeof record.workspaceName === "string" ? record.workspaceName : "Local workspace",
+        capabilities: (record.capabilities as unknown[]).filter((value): value is string => typeof value === "string"),
+        lastConnectedAt: typeof record.lastConnectedAt === "string" ? record.lastConnectedAt : "",
+      });
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+export function saveDirectConnections(connections: DirectConnection[], storage: StorageLike | null = browserStorage()): void {
+  if (!storage) return;
+  try {
+    storage.setItem(DIRECT_CONNECTIONS_KEY, JSON.stringify(connections));
+  } catch {
+    // Storage unavailable; the connection still works in this tab.
+  }
+}
+
+export function upsertDirectConnection(connection: DirectConnection, storage: StorageLike | null = browserStorage()): DirectConnection[] {
+  const existing = loadDirectConnections(storage).filter((item) => item.id !== connection.id);
+  const next = [connection, ...existing].sort((a, b) => (b.lastConnectedAt || "").localeCompare(a.lastConnectedAt || ""));
+  saveDirectConnections(next, storage);
+  return next;
+}
+
+export function removeDirectConnection(id: string, storage: StorageLike | null = browserStorage()): DirectConnection[] {
+  const next = loadDirectConnections(storage).filter((item) => item.id !== id);
+  saveDirectConnections(next, storage);
+  return next;
+}
+
+export function getActiveDirectId(storage: StorageLike | null = browserStorage()): string | null {
+  if (!storage) return null;
+  try {
+    return storage.getItem(ACTIVE_DIRECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveDirectId(id: string | null, storage: StorageLike | null = browserStorage()): void {
+  if (!storage) return;
+  try {
+    if (id) storage.setItem(ACTIVE_DIRECT_KEY, id);
+    else storage.removeItem(ACTIVE_DIRECT_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/**
+ * Direct-server bearer tokens are held in module memory only. They are never
+ * written to localStorage, sessionStorage, cookies or URL state, so a reload
+ * requires an explicit reconnect and disconnect drops the token immediately.
+ */
+const directTokens = new Map<string, string>();
+
+export function setDirectToken(connectionId: string, token: string): void {
+  if (token) directTokens.set(connectionId, token);
+  else directTokens.delete(connectionId);
+}
+
+export function getDirectToken(connectionId: string): string | null {
+  return directTokens.get(connectionId) ?? null;
+}
+
+export function clearDirectToken(connectionId: string): void {
+  directTokens.delete(connectionId);
+}
+
+export function clearAllDirectTokens(): void {
+  directTokens.clear();
+}
+
+export interface DirectRequestOptions {
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+  method?: string;
+  body?: unknown;
+}
+
+function sanitizeToken(token: string): string {
+  const trimmed = token.trim();
+  if (/[\r\n]/.test(trimmed)) throw new DirectError("invalid_token", "API token must be a single line");
+  return trimmed;
+}
+
+export async function directRequest<T>(
+  connection: Pick<DirectConnection, "baseUrl">,
+  token: string | null,
+  path: string,
+  options: DirectRequestOptions = {},
+): Promise<T> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (options.body !== undefined) headers["content-type"] = "application/json";
+  const cleanToken = token ? sanitizeToken(token) : "";
+  if (cleanToken) headers.authorization = `Bearer ${cleanToken}`;
+  let response: Response;
+  try {
+    response = await fetchImpl(`${connection.baseUrl}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: options.signal,
+      // Never send hosted cookies to a user-controlled server.
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new DirectError(
+      "network",
+      "Could not reach the self-hosted server. Check the URL, that it is running, and its EVALS_CORS_ORIGINS setting.",
+    );
+  }
+  if (!response.ok) {
+    let code = `HTTP_${response.status}`;
+    let message = `Self-hosted server returned ${response.status}`;
+    try {
+      const body = (await response.json()) as { error?: string | { message?: string; code?: string } };
+      if (typeof body.error === "string") message = body.error;
+      else if (body.error?.message) message = body.error.message;
+      if (body.error && typeof body.error === "object" && body.error.code) code = body.error.code;
+    } catch {
+      // Keep generic message.
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new DirectError("unauthorized", "The self-hosted server rejected these credentials. Reconnect with a valid API token.");
+    }
+    throw new DirectError(code, message);
+  }
+  return (await response.json()) as T;
+}
+
+export interface DirectTestResult {
+  connection: DirectConnection;
+  token: string;
+  capabilities: DirectCapabilities;
+  workspaceName: string;
+}
+
+export async function testDirectConnection(
+  input: { name?: string; baseUrl: string; token: string },
+  options: { fetchImpl?: typeof fetch; now?: () => Date } = {},
+): Promise<DirectTestResult> {
+  const baseUrl = normalizeServerUrl(input.baseUrl);
+  const token = sanitizeToken(input.token ?? "");
+  const probe = { baseUrl };
+  const capabilities = await directRequest<DirectCapabilities>(probe, token || null, "/api/capabilities", { fetchImpl: options.fetchImpl });
+  if (!capabilities || typeof capabilities !== "object") {
+    throw new DirectError("invalid_server", "Server did not return evals capabilities");
+  }
+  if (capabilities.apiVersion !== SUPPORTED_DIRECT_API_VERSION) {
+    throw new DirectError(
+      "unsupported_version",
+      `Unsupported evals API version ${String(capabilities.apiVersion ?? "unknown")}. This client supports API version ${SUPPORTED_DIRECT_API_VERSION}.`,
+    );
+  }
+  if (capabilities.directBrowserAccess === false) {
+    throw new DirectError("unsupported_capability", "This server disables direct browser access");
+  }
+  const granted = new Set(Array.isArray(capabilities.capabilities) ? capabilities.capabilities : []);
+  const missing = REQUIRED_DIRECT_CAPABILITIES.filter((capability) => !granted.has(capability));
+  if (missing.length > 0) {
+    throw new DirectError("unsupported_capability", `Server is missing required capabilities: ${missing.join(", ")}`);
+  }
+  const workspace = await directRequest<{ workspace?: { name?: string } }>(probe, token || null, "/api/workspace", { fetchImpl: options.fetchImpl });
+  const workspaceName = typeof workspace?.workspace?.name === "string" ? workspace.workspace.name : "Local workspace";
+  const host = directServerLabel(baseUrl);
+  const name = input.name?.trim() ? input.name.trim().slice(0, 80) : host;
+  const connection: DirectConnection = {
+    id: baseUrl,
+    name,
+    baseUrl,
+    apiVersion: capabilities.apiVersion,
+    serverVersion: typeof capabilities.serverVersion === "string" ? capabilities.serverVersion : "",
+    workspaceName,
+    capabilities: [...granted].sort(),
+    lastConnectedAt: (options.now ? options.now() : new Date()).toISOString(),
+  };
+  return { connection, token, capabilities, workspaceName };
+}
+
+export const directApi = {
+  capabilities: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<DirectCapabilities>(connection, token, "/api/capabilities", options),
+  suites: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<{ suites: DirectSuiteEntry[] }>(connection, token, "/api/suites?enriched=1", options),
+  suite: (connection: DirectConnection, token: string, suiteId: string, options?: DirectRequestOptions) =>
+    directRequest<DirectSuiteDetail>(connection, token, `/api/suites/${encodeURIComponent(suiteId)}`, options),
+  targets: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<{ targets: DirectTargetEntry[] }>(connection, token, "/api/targets?enriched=1", options),
+  results: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<{ results: DirectResultEntry[] }>(connection, token, "/api/results?enriched=1", options),
+  result: (connection: DirectConnection, token: string, bundle: string, options?: DirectRequestOptions) =>
+    directRequest<DirectResultDetail>(connection, token, `/api/results/${encodeURIComponent(bundle)}`, options),
+  startRun: (connection: DirectConnection, token: string, input: { suite: string; target: string; trials?: number }, options?: DirectRequestOptions) =>
+    directRequest<{ id: string }>(connection, token, "/api/runs", { ...options, method: "POST", body: { ...input, trials: input.trials ?? 1 } }),
+  runStatus: (connection: DirectConnection, token: string, runId: string, options?: DirectRequestOptions) =>
+    directRequest<{
+      id: string;
+      status: string;
+      summary?: Record<string, unknown> | null;
+      bundle?: string | null;
+      log?: string[];
+    }>(connection, token, `/api/runs/${encodeURIComponent(runId)}/status`, options),
+  stopRun: (connection: DirectConnection, token: string, runId: string) =>
+    directRequest<{ id: string; status: string }>(connection, token, `/api/runs/${encodeURIComponent(runId)}/stop`, { method: "POST", body: {} }),
+  baselines: (connection: DirectConnection, token: string, suiteId: string, options?: DirectRequestOptions) =>
+    directRequest<{ baselines: DirectBaseline[]; active: DirectBaseline | null }>(
+      connection,
+      token,
+      `/api/baselines?suite=${encodeURIComponent(suiteId)}`,
+      options,
+    ),
+  promoteBaseline: (connection: DirectConnection, token: string, input: { suiteId: string; runId: string; label?: string }) =>
+    directRequest<{ baseline: DirectBaseline }>(connection, token, "/api/baselines", { method: "POST", body: input }),
+  compare: (connection: DirectConnection, token: string, bundles: [string, string], options?: DirectRequestOptions) =>
+    directRequest<DirectCompareOutput>(connection, token, "/api/compare", { ...options, method: "POST", body: { bundles } }),
+};
+
+export async function downloadDirectFile(connection: DirectConnection, token: string, bundle: string, path: string): Promise<Blob> {
+  const fetchImpl = fetch;
+  const cleanToken = sanitizeToken(token);
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${connection.baseUrl}/api/results/${encodeURIComponent(bundle)}/file?path=${encodeURIComponent(path)}`,
+      {
+        headers: cleanToken ? { authorization: `Bearer ${cleanToken}` } : undefined,
+        credentials: "omit",
+        redirect: "error",
+        cache: "no-store",
+      },
+    );
+  } catch {
+    throw new DirectError("network", "Could not download from the self-hosted server");
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new DirectError("unauthorized", "The self-hosted server rejected these credentials. Reconnect with a valid API token.");
+    }
+    throw new DirectError(`HTTP_${response.status}`, `Self-hosted server returned ${response.status}`);
+  }
+  return await response.blob();
+}

@@ -58,7 +58,6 @@ export const sidebar = [
       { label: 'Observability', link: '/operations/observability/' },
       { label: 'Documentation Maintenance', link: '/operations/documentation-maintenance/' },
       { label: 'Service deployment ownership', link: '/operations/deployment-topology/' },
-      { label: 'Evaluation sandbox bootstrap', link: '/operations/sandbox-bootstrap/' },
       { label: 'Growth agent access operations', link: '/operations/growth-agent-access/' },
     ],
   },

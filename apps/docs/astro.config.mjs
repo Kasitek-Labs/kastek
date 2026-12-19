@@ -30,30 +30,6 @@ const sidebar = [
   {
     label: 'Get started',
     items: [
-      { label: 'Overview', link: '/spectra/' },
-      { label: 'Quickstart', link: '/spectra/quickstart/' },
-    ],
-  },
-  {
-    label: 'Guides',
-    items: [
-      { label: 'Environments', link: '/spectra/environments/' },
-      { label: 'Datasets and cases', link: '/spectra/datasets/' },
-      { label: 'Run a job', link: '/spectra/jobs/' },
-      { label: 'Results and comparisons', link: '/spectra/results/' },
-      { label: 'Sessions and outcomes', link: '/spectra/sessions-and-outcomes/' },
-    ],
-  },
-  {
-    label: 'Reference',
-    items: [
-      { label: 'Concepts', link: '/spectra/concepts/' },
-      { label: 'Troubleshooting', link: '/spectra/troubleshooting/' },
-    ],
-  },
-  {
-    label: 'Get started',
-    items: [
       { label: 'Overview', link: '/ripple/' },
       { label: 'Quickstart', link: '/ripple/quickstart/' },
       { label: 'Getting started overview', link: '/ripple/getting-started/overview/' },

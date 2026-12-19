@@ -11,7 +11,7 @@ Open the product you want to use and select **Sign in** or **Get started**. Wher
 
 - **Ripple** — sign in at the Ripple login page. New workspaces start from **Get started**.
 - **Vessel** — partners sign in from **Sign in** or create an account from **Get started**; invited client users open their activation link.
-- **Nexus** and **Spectra** — customer sign-in is still being rolled out. If you do not have access, contact [contact@kasitek.co.za](mailto:contact@kasitek.co.za).
+- **Nexus** — customer sign-in is still being rolled out. If you do not have access, contact [contact@kasitek.co.za](mailto:contact@kasitek.co.za).
 
 ## Accept an invitation
 

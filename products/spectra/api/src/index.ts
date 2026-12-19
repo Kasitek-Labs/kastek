@@ -1,0 +1,33 @@
+export { buildSpectraApp } from "./app.js";
+export { loadSpectraConfig, decodeSecretKey } from "./config.js";
+export type { SpectraConfig, SpectraOryConfig } from "./config.js";
+export { createSpectraStore, MemorySpectraStore, PostgresSpectraStore, schemaDirectory } from "./store/index.js";
+export type { SpectraStore, CreateInvitationInput, CreateArtifactInput } from "./store/types.js";
+export { FileEvidenceStore } from "./evidence.js";
+export type { EvidenceStore } from "./evidence.js";
+export {
+  createRunEvidence,
+  runWorkerOnce,
+  startWorkerLoop,
+  compareRunToBaseline,
+} from "./worker.js";
+export type { WorkerOptions, WorkerLoopOptions, WorkerLoop } from "./worker.js";
+export {
+  executeTarget,
+  gradeTrial,
+  validateSuiteCases,
+  validateTargetConfig,
+  validateTargetUrl,
+  assertNetworkAllowed,
+  isPrivateAddress,
+  HTTP_TRIAL_COST_USD,
+  FIXTURE_TRIAL_COST_USD,
+  estimateTrialCostUsd,
+  TargetExecutionError,
+  compareRunToBaseline as compareRuns,
+} from "./engine.js";
+export type { TargetPolicy, TargetExecutionContext, TargetExecutionResult, FetchLike, LookupLike } from "./engine.js";
+export { SpectraError } from "./errors.js";
+export { decryptSecret, encryptSecret, sha256Hex, hashToken, randomToken } from "./crypto.js";
+export * from "./types.js";
+export { SAMPLE_CASES, SAMPLE_TARGETS, SAMPLE_SUITE_NAME } from "./seed.js";

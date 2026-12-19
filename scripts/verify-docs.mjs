@@ -67,7 +67,7 @@ for (const file of contentFiles) {
   check(Boolean(pageFileForPath(route)), `Missing built page for ${rel} at ${route}`);
 }
 check(expectedRoutes.includes('/'), 'Hub page is missing.');
-for (const product of ['nexus', 'spectra', 'ripple', 'vessel', 'platform']) {
+for (const product of ['nexus', 'ripple', 'vessel', 'platform']) {
   check(expectedRoutes.includes(`/${product}/`), `Product landing /${product}/ is missing.`);
 }
 
@@ -138,7 +138,6 @@ notes.push(`Internal links/assets checked: ${checkedLinks}`);
 // 5. Product metadata and visible labels are present on each product page.
 const productNames = {
   nexus: 'Nexus',
-  spectra: 'Spectra',
   ripple: 'Ripple',
   vessel: 'Vessel',
   platform: 'Platform',
@@ -156,7 +155,7 @@ for (const file of htmlFiles) {
   );
 }
 
-// 6. Pagefind search index includes old product names (Growth / Evals).
+// 6. Pagefind search index includes the old product name (Growth).
 const fragments = walk(join(distRoot, 'pagefind'), (file) => file.endsWith('.pf_fragment'));
 check(fragments.length > 0, 'Pagefind fragments are missing; search index was not built.');
 let fragmentText = '';
@@ -168,12 +167,10 @@ for (const file of fragments) {
   }
 }
 check(/growth/i.test(fragmentText), 'Search index does not contain the old name "Growth".');
-check(/evals/i.test(fragmentText), 'Search index does not contain the old name "Evals".');
 check(fragments.length >= 30, `Search index has unexpectedly few fragments (${fragments.length}).`);
 
 // 7. Public content contains no private content or development credentials.
 const forbidden = [
-  { pattern: /EVALS_OPERATOR_TOKEN/, label: 'Spectra operator token' },
   { pattern: /KASITEK_DEV_AUTH|x-kasitek-dev|x-kasitek-user|dev-auth/i, label: 'development auth header' },
   { pattern: /localStorage/, label: 'localStorage reference' },
   { pattern: /internal-docs\.kasitek\.co\.za/, label: 'internal docs hostname' },
@@ -233,7 +230,6 @@ check(
 // 9. Apps integrate the shared help map (no local docs URLs).
 const appSources = [
   ['products/cloud/web/src/app/nav.tsx', 'nexus'],
-  ['apps/evals/web/src/App.tsx', 'spectra'],
   ['products/growth/web/src/components/dashboard/layout-shell.tsx', 'ripple'],
   ['products/agency/web/src/components/agency-shell.tsx', 'vessel'],
 ];

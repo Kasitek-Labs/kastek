@@ -43,6 +43,5 @@ You need:
 
 ## Related products
 
-- [Spectra](/spectra/) evaluates agents and records evidence from test runs.
 - [Ripple](/ripple/) is the business growth workspace for content, channels, leads and conversations.
 - [Platform](/platform/) covers shared account, workspace, credential and billing questions.

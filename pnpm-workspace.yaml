@@ -7,12 +7,14 @@ packages:
   - products/agents/web
   - products/cloud/api
   - products/cloud/web
+  - products/spectra/api
+  - products/spectra/web
+  - products/spectra/worker
   - products/agency/web
   - products/agency/api-client
   - products/agency/api
   - apps/admin-site
   - apps/console
-  - apps/evals
   - apps/docs
   - products/growth/docs/internal-site
   - apps/labs-site
@@ -24,7 +26,6 @@ packages:
   - services/analytics
   - services/billing
   - services/channels
-  - services/evals
   - services/operations
 
 onlyBuiltDependencies:

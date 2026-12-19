@@ -384,7 +384,7 @@ route's input budget. Knowledge-only agents on knowledge and catalogue routes do
 discovery tools.
 
 Conversation answers are projected through `publicAnswerText` at every task read, so evidence
-handles never reach Evals, the website or a connected channel. The stored task output retains the
+handles never reach the website or a connected channel. The stored task output retains the
 handles for evidence mapping. The evidence endpoint returns cited passages when the answer carries
 handles; otherwise it returns the retained evidence supplied to that task. Reports keep their
 citation contract.

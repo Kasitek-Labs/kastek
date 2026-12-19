@@ -28,12 +28,7 @@ The visitor task uses a stable request key. Replaying the same message in the sa
 
 ## Evidence
 
-The evaluation control plane records the enquiry through `POST /v1/sandboxes/:id/outcomes` with:
-
-- sandbox, workspace and agent reference
-- kind `enquiry`, status `submitted`
-- product enquiry id and customer-record id
-- task id
-- product request digest and read-back response digest
-
-The outcome reference is independent of the task transcript and survives app/worker restart.
+The visitor task, approved enquiry and projected customer record are the product evidence. The
+task output, submitted enquiry, request digest and customer-record source enquiry id are readable
+through the normal visitor, staff enquiry and customer-record routes. Replaying the same request
+key returns the same task and enquiry without duplication.

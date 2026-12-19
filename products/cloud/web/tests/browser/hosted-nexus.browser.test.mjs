@@ -279,7 +279,7 @@ if (!baseUrl) {
       const productPanel = page.getByRole("dialog", { name: "KasiTek products" });
       await productPanel.waitFor({ timeout: 5_000 });
       const productText = await productPanel.innerText();
-      for (const product of ["Nexus", "Ripple", "Vessel", "Spectra", "KasiTek Console"]) {
+      for (const product of ["Nexus", "Ripple", "Vessel", "KasiTek Console"]) {
         assert.match(productText, new RegExp(product));
       }
       await page.keyboard.press("Escape");

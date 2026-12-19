@@ -8,7 +8,7 @@ last_reviewed: 2026-12-19
 
 `apps/console` is the customer access console and the first implementation of the approved
 dark Geist console design. It manages an organisation and its product access without embedding
-Nexus, Spectra, Ripple or Vessel dashboards.
+Nexus, Ripple or Vessel dashboards.
 
 ## Modes and data boundaries
 
@@ -33,7 +33,7 @@ The desktop sidebar and mobile drawer group General, Members, Products & access,
 servers, API keys, Subscriptions, Usage, Invoices, Sessions and Audit log, with My account
 reachable from the organisation and profile controls.
 
-- Products & access shows the four product cards with official marks, generated SVG wave art,
+- Products & access shows the three product cards with official marks, generated SVG wave art,
   member counts and configurable outbound destinations.
 - Manage access edits a product's members with the owner locked to every product.
 - By member shows the membership matrix; owner checkboxes are locked and changes update the
@@ -51,7 +51,6 @@ Vite exposes only `VITE_*` values to the browser. See `apps/console/.env.example
 | Variable | Purpose |
 | --- | --- |
 | `VITE_CONSOLE_NEXUS_URL` | Nexus destination; defaults to `https://nexus.kasitek.co.za` |
-| `VITE_CONSOLE_SPECTRA_URL` | Spectra destination; defaults to `https://spectra.kasitek.co.za` |
 | `VITE_CONSOLE_RIPPLE_URL` | Ripple destination; defaults to `https://ripple.kasitek.co.za` |
 | `VITE_CONSOLE_VESSEL_URL` | Vessel destination; defaults to `https://vessel.kasitek.co.za` |
 | `VITE_OIDC_AUTHORITY` | Ory issuer, local `http://localhost:4444` or production `https://auth.kasitek.co.za` |

@@ -1,4 +1,4 @@
-export type ProductKey = 'hub' | 'nexus' | 'spectra' | 'ripple' | 'vessel' | 'platform';
+export type ProductKey = 'hub' | 'nexus' | 'ripple' | 'vessel' | 'platform';
 
 export interface ProductDefinition {
   key: ProductKey;
@@ -34,17 +34,6 @@ export const PRODUCTS: Record<ProductKey, ProductDefinition> = {
     logo: { light: '/nexus/svg/nexus-horizontal-on-light.svg', dark: '/nexus/svg/nexus-horizontal-on-dark.svg' },
     mark: { light: '/nexus/svg/nexus-mark-on-light.svg', dark: '/nexus/svg/nexus-mark-on-dark.svg' },
     aliases: ['KasiTek Cloud', 'Cloud', 'Agents'],
-  },
-  spectra: {
-    key: 'spectra',
-    name: 'Spectra',
-    shortName: 'Spectra',
-    tagline: 'AI Evals Platform',
-    description: 'Set up evaluation environments, run datasets against agents, and interpret evidence.',
-    href: '/spectra/',
-    logo: { light: '/spectra/svg/spectra-horizontal-on-light.svg', dark: '/spectra/svg/spectra-horizontal-on-dark.svg' },
-    mark: { light: '/spectra/svg/spectra-mark-on-light.svg', dark: '/spectra/svg/spectra-mark-on-dark.svg' },
-    aliases: ['KasiTek Evals', 'Evals'],
   },
   ripple: {
     key: 'ripple',
@@ -83,7 +72,6 @@ export const PRODUCTS: Record<ProductKey, ProductDefinition> = {
 
 export const PRODUCT_LIST: ProductDefinition[] = [
   PRODUCTS.nexus,
-  PRODUCTS.spectra,
   PRODUCTS.ripple,
   PRODUCTS.vessel,
   PRODUCTS.platform,
@@ -91,7 +79,7 @@ export const PRODUCT_LIST: ProductDefinition[] = [
 
 export function productForId(id: string): ProductDefinition {
   const first = id.split('/')[0];
-  if (first === 'nexus' || first === 'spectra' || first === 'ripple' || first === 'vessel' || first === 'platform') {
+  if (first === 'nexus' || first === 'ripple' || first === 'vessel' || first === 'platform') {
     return PRODUCTS[first];
   }
   return PRODUCTS.hub;
@@ -99,7 +87,7 @@ export function productForId(id: string): ProductDefinition {
 
 export function productForPath(pathname: string): ProductDefinition {
   const first = pathname.split('/').filter(Boolean)[0];
-  if (first === 'nexus' || first === 'spectra' || first === 'ripple' || first === 'vessel' || first === 'platform') {
+  if (first === 'nexus' || first === 'ripple' || first === 'vessel' || first === 'platform') {
     return PRODUCTS[first];
   }
   return PRODUCTS.hub;

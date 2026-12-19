@@ -12,7 +12,6 @@ Each KasiTek product keeps its own workspace boundary:
 - **Ripple** uses organizations (workspaces) with Owners, Admins and Members.
 - **Vessel** uses partner accounts that own one or more businesses; each business has agency staff roles and separate client users.
 - **Nexus** groups server connections, deployments, usage and entitlements under a workspace.
-- **Spectra** organises work under environments, datasets and jobs rather than a shared account workspace.
 
 A person can belong to workspaces in more than one product. Access in one product does not grant access in another.
 
