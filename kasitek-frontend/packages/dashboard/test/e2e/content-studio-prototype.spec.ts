@@ -604,4 +604,105 @@ test.describe("Vessel client review and mobile composer", () => {
     );
     expect(previewOverflow).toBeLessThanOrEqual(2);
   });
+
+  test("QA01 cold brew walkthrough links the draft and opens it from Content, Calendar and Campaigns", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await freshFixture(page, "ripple-coffee");
+    await page.getByRole("button", { name: "New content" }).click();
+
+    // Start with a photo and caption without accounts, campaign or schedule.
+    await page.getByRole("button", { name: "Add Morning ritual · pour-over" }).click();
+    await page.getByLabel("Shared caption").fill("Cold brew, slow mornings.");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page).toHaveURL(/edit=/);
+
+    // Reload preserves the draft.
+    await page.reload();
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await expect(composer).toBeVisible();
+    await expect(page.getByLabel("Shared caption")).toHaveValue("Cold brew, slow mornings.");
+
+    // Link the draft to a launch and date for the calendar entry.
+    await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
+    await page.getByLabel("Internal title").fill("Cold brew walkthrough");
+    await page.getByLabel("Campaign").selectOption({ label: "Christmas Collection Launch" });
+    await page.getByLabel("Target date").fill("2026-12-22");
+
+    // Add two Instagram accounts and a Facebook Page deliberately.
+    const igCoffee = page.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" });
+    const igRoastery = page.getByRole("checkbox", { name: "Instagram @fieldwork.roastery" });
+    const fbPage = page.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" });
+    await igCoffee.check();
+    await igRoastery.check();
+    await fbPage.check();
+    await expect(page.locator(".cs-preview-tab")).toHaveCount(3);
+    await expect(page.locator(".cs-summary-row")).toHaveCount(3);
+
+    // Customize different crops and verify every destination preview.
+    await targetCard(page, "@fieldwork.coffee").getByLabel("Crop for @fieldwork.coffee").selectOption("1:1");
+    await targetCard(page, "@fieldwork.roastery").getByLabel("Crop for @fieldwork.roastery").selectOption("4:5");
+    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
+    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
+    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
+
+    await page.getByRole("tab", { name: "Preview", exact: true }).click();
+    await page.getByRole("tab", { name: /@fieldwork.coffee/ }).click();
+    const coffeePreview = page.locator('.cs-preview-card[data-account="@fieldwork.coffee"]');
+    await expect(coffeePreview).toHaveAttribute("data-crop", "1:1");
+    await expect(coffeePreview).toHaveAttribute("data-format", "Feed");
+    await expect(coffeePreview).toContainText("Cold brew, slow mornings.");
+
+    await page.getByRole("tab", { name: /@fieldwork.roastery/ }).click();
+    const roasteryPreview = page.locator('.cs-preview-card[data-account="@fieldwork.roastery"]');
+    await expect(roasteryPreview).toHaveAttribute("data-crop", "4:5");
+    await expect(roasteryPreview).toHaveAttribute("data-format", "Feed");
+
+    await page.getByRole("tab", { name: /Fieldwork Coffee Page/ }).click();
+    const fbPreview = page.locator('.cs-preview-card[data-account="Fieldwork Coffee Page"]');
+    await expect(fbPreview).toHaveAttribute("data-format", "Link card");
+    await expect(fbPreview).toHaveAttribute("data-crop", "1.91:1");
+    await expect(fbPreview.locator(".cs-fb-card")).toBeVisible();
+    await expect(fbPreview).toContainText("fieldwork.coffee");
+
+    // Remove Facebook from preview and schedule, then re-add deliberately.
+    await page.getByRole("tab", { name: "Edit", exact: true }).click();
+    await targetCard(page, "Fieldwork Coffee Page").getByRole("button", { name: /Remove Fieldwork Coffee Page/ }).click();
+    await expect(page.locator(".cs-preview-tab")).toHaveCount(2);
+    await expect(page.locator(".cs-summary-row")).toHaveCount(2);
+    await expect(page.locator(".cs-preview-panel")).not.toContainText("Fieldwork Coffee Page");
+    await fbPage.check();
+    await expect(page.locator(".cs-preview-tab")).toHaveCount(3);
+    await expect(targetCard(page, "Fieldwork Coffee Page")).toContainText("Page post");
+    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
+    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
+    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
+    await expect(page.locator(".cs-summary-row")).toHaveCount(3);
+
+    // Save, then open the same draft from Content, Calendar and Campaigns.
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
+    await page.getByRole("button", { name: "← Back" }).click();
+
+    await openComposerItem(page, "Cold brew walkthrough");
+    await expect(page.getByLabel("Shared caption")).toHaveValue("Cold brew, slow mornings.");
+    await page.getByRole("button", { name: "← Back" }).click();
+
+    await page.getByRole("tab", { name: "Calendar" }).click();
+    await page.getByRole("button", { name: "Cold brew walkthrough", exact: true }).click();
+    await expect(composer).toBeVisible();
+    await page.getByRole("button", { name: "← Back" }).click();
+
+    await page.getByRole("tab", { name: "Campaigns" }).click();
+    const campaignCard = page.locator(".cs-series-card").filter({ hasText: "Christmas Collection Launch" });
+    await campaignCard.getByRole("button", { name: "Cold brew walkthrough", exact: true }).click();
+    await expect(composer).toBeVisible();
+    await expect(page.locator(".cs-context-row")).toContainText("Campaign · Christmas Collection Launch");
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(2);
+  });
 });
