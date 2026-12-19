@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import Link from "@/lib/link";
 import "@/styles/agency-landing-fonts.css";
 import "@/styles/agency-landing.css";
 
@@ -157,24 +158,24 @@ export default function AgencyLandingScreen() {
           </div>
           <div className="right">
             <button type="button" onClick={() => setModal("about")}>How it works</button>
-            <a href="mailto:contact@kasitek.co.za?subject=Vessel%20enquiry">
-              Contact
+            <Link href="/login?audience=partner">
+              Sign in
               <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
                 <path d="M4 16 16 4M5 4h11v11" />
               </svg>
-            </a>
+            </Link>
           </div>
         </header>
         <main>
           <div className="copy">
             <h1>Give clients<br />a place of<br />their own.</h1>
             <p>Bring leads, conversations and reports together in a private client portal that carries your agency’s brand.</p>
-            <a className="cta" href="mailto:contact@kasitek.co.za?subject=Vessel%20demo">
-              Book a demo
+            <Link className="cta" href="/register">
+              Get started
               <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.5">
                 <path d="M2 10h15m-6-6 6 6-6 6" />
               </svg>
-            </a>
+            </Link>
           </div>
           <div className="showcase" aria-label="Explore example client portals">
             <div className="stage" id="stack">

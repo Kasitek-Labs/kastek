@@ -1,8 +1,8 @@
-# KasiTek Cloud control plane
+# Nexus control plane
 
 Owner: Platform engineering. Status: scaffolded.
 
-KasiTek Cloud is the commercial control plane for Agent Servers. It supports servers KasiTek hosts and servers customers run themselves behind one workspace model.
+Nexus (formerly KasiTek Cloud) is the commercial control plane for Agent Servers. It supports servers KasiTek hosts and servers customers run themselves behind one workspace model.
 
 ## Ownership
 

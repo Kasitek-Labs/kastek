@@ -24,6 +24,7 @@ import {
   type OverviewRunView,
   type OverviewUsageView,
 } from "@kasitek/agents-ui";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
 import { hostDescription, pickOverviewHost } from "@/app/nav";
 import { useCloud } from "@/app/session";
@@ -394,6 +395,17 @@ export function OverviewPage() {
         <Link to={`/settings/connections/${host.id}`} className="ov-scope-link">
           Connection
         </Link>
+        <span className="ov-scope-sep" aria-hidden="true">
+          ·
+        </span>
+        <a
+          href={docsHelpUrl("nexus", "failed-run")}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="ov-scope-link"
+        >
+          Run help
+        </a>
       </span>
     );
     return (

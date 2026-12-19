@@ -1,6 +1,8 @@
-# KasiTek Cloud
+# Nexus
 
-Commercial client and control plane for KasiTek Agents.
+Commercial client and control plane for Nexus, the KasiTek AI Agents Platform (formerly KasiTek
+Cloud). Public guides are at `https://docs.kasitek.co.za/nexus/` and source in
+`apps/docs/src/content/docs/nexus/`.
 
 - `web/`: React 19 + Vite commercial client (`@kasitek/cloud-web`). Its shell and component seed started from the open-source Agents console UI in `Kasitek-Labs/agents/apps/console`, then diverged for the cloud control-plane experience.
 - `api/`: control-plane backend (`@kasitek/cloud-api`) for accounts, workspaces, Agent Server connections, managed deployments, usage and billing entitlements.

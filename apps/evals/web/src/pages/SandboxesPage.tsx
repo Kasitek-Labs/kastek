@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Boxes, ClipboardCheck, MessageSquare, Plug, Plus, Trash2, X } from "lucide-react";
 import type { SandboxDetail, SandboxSummary } from "../../../shared/types";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { api, errorMessage, formatDate, shortId } from "../api";
 import { ConfirmDialog, EmptyState, ErrorBox, Loading, PageHeader, StatCard, StatusBadge } from "../components";
 
@@ -180,6 +181,9 @@ export default function SandboxesPage() {
             <button className="button ghost" onClick={() => { setApiOpen(true); setApiError(null); }}>
               <Plug size={15} /> Connect API
             </button>
+            <a className="button ghost" href={docsHelpUrl("spectra", "create-sandbox")} target="_blank" rel="noreferrer noopener">
+              Setup help
+            </a>
             <button className="button" onClick={() => { setOpen(true); setFormError(null); }}><Plus size={15} /> Create sandbox</button>
           </>
         }

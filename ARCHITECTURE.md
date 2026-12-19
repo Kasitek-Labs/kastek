@@ -14,16 +14,18 @@ membership, database access or permission to call internal operations.
 | `products/growth/web/` | Vite/React Router Growth UI, prerendered public landing, same-origin API proxy, and product-side Agents integrations |
 | `products/growth/database/` | Growth Prisma database package |
 | `products/growth/api/` | Growth API, provider callbacks and workers |
-| `products/cloud/api/` | KasiTek Cloud control plane: accounts, workspaces, Agent Server hosts, deployments and entitlements |
-| `products/cloud/web/` | KasiTek Cloud commercial client for managed and self-hosted Agent Servers |
+| `products/cloud/api/` | Nexus control plane: accounts, workspaces, Agent Server hosts, deployments and entitlements |
+| `products/cloud/web/` | Nexus commercial client for managed and self-hosted Agent Servers |
 | `products/agency/api/` | Tenant API, migrations and workers |
-| `products/agency/web/` | Partner and tenant portal |
+| `products/agency/web/` | Vessel partner, tenant and client portal |
 | `products/agency/api-client/` | Private React tenant API client |
-| `apps/evals/` | Evaluation client for the control plane: sandboxes, provisioning, sessions and outcomes |
+| `apps/evals/` | Spectra evaluation client for the control plane: sandboxes, provisioning, sessions and outcomes |
+| `apps/docs/` | Public product documentation site (Astro Starlight) served at `docs.kasitek.co.za` |
 | `apps/admin-site/` | Privileged UI using Growth, Agents, and Agency reporting APIs over HTTP |
 | `apps/labs-site/` | Public Labs website |
 | `packages/contracts/` | Shared transport and event contracts |
 | `packages/server-support/` | Shared server implementation behind explicit exports |
+| `packages/docs-help/` | Shared in-app help topic map, public docs URL resolver and Vessel client support destination |
 | `packages/ui/` | Shared workspace theme, appearance definitions, generic React controls and the shared assistant launcher, panel, navigation, chat, settings, channels and conversation-library surfaces |
 | `services/analytics/` | Analytics ingestion, publishing, registry and query service |
 | `services/billing/` | Billing accounts, plan catalog, Paystack, subscriptions, invoices, credits, usage and entitlement snapshots |
@@ -195,8 +197,9 @@ production deployment is changed by this source reset.
 ## Build and release rules
 
 Runtime apps use the root Node 24/pnpm workspace and lockfile. Shared exports build first, then
-consumer packages. Prisma generation belongs to Growth. The documentation sites and Railway IaC
-remain isolated tooling installs, as recorded in the root README.
+consumer packages. Prisma generation belongs to Growth. The public docs site in `apps/docs/` is a
+workspace package; the legacy Growth Docusaurus sites and Railway IaC remain isolated tooling
+installs, as recorded in the root README.
 
 CI selects changed products and transitive shared-package consumers. Required aggregate checks
 remain present even when unrelated jobs skip. Deployments remain per-service with explicit source

@@ -1,10 +1,12 @@
 import {
   BarChart3,
+  HelpCircle,
   House,
   Rocket,
   Server,
   Settings,
 } from "lucide-react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import type { CloudHost, CloudWorkspace } from "@kasitek-labs/contracts";
 import {
   ShellOptionRow,
@@ -66,6 +68,13 @@ export function buildCloudNavGroups(
           icon: Settings,
           active: pathname === "/settings" || pathname.startsWith("/settings/"),
           onSelect: () => navigate("/settings"),
+        },
+        {
+          id: "help",
+          label: "Help",
+          icon: HelpCircle,
+          title: "Open Nexus documentation",
+          onSelect: () => window.open(docsHelpUrl("nexus", "overview"), "_blank", "noopener,noreferrer"),
         },
       ],
     },

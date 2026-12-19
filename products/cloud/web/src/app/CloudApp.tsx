@@ -21,6 +21,7 @@ import {
 } from "@kasitek/agents-ui";
 import { cloudApi } from "./api";
 import { CloudLanding } from "./CloudLanding";
+import { NexusGetStarted, NexusLogin } from "./NexusAuth";
 import {
   NexusMark,
   buildCloudNavGroups,
@@ -39,6 +40,7 @@ import { UsagePage } from "../features/UsagePage";
 import { SettingsPage } from "../features/SettingsPage";
 
 const WORKSPACE_PATH = /^\/settings\/connections\/([^/]+)\/workspace(?:\/.*)?$/;
+const AUTH_PATHS = new Set(["/", "/get-started", "/login"]);
 
 export function CloudApp() {
   const {
@@ -62,7 +64,7 @@ export function CloudApp() {
   const inWorkspace = Boolean(workspaceMatch);
 
   useEffect(() => {
-    if (location.pathname === "/" || !activeWorkspace) return;
+    if (AUTH_PATHS.has(location.pathname) || !activeWorkspace) return;
     let cancelled = false;
     cloudApi
       .listHosts(activeWorkspace.id)
@@ -78,7 +80,7 @@ export function CloudApp() {
   }, [activeWorkspace, location.pathname, refreshVersion]);
 
   useEffect(() => {
-    if (inWorkspace || location.pathname === "/") return;
+    if (inWorkspace || AUTH_PATHS.has(location.pathname)) return;
     const titles: Record<string, string> = {
       "/overview": "Overview",
       "/deployments": "Deployments",
@@ -121,6 +123,14 @@ export function CloudApp() {
       })),
     ];
   }, [hosts, navigate]);
+
+  if (location.pathname === "/get-started") {
+    return <NexusGetStarted />;
+  }
+
+  if (location.pathname === "/login") {
+    return <NexusLogin />;
+  }
 
   if (location.pathname === "/") {
     return <CloudLanding />;

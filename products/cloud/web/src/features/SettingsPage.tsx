@@ -1,12 +1,14 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
 import { Button, Field } from "@kasitek/agents-ui";
-import { errorMessage } from "@/app/api";
+import { clearDevAccount, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { SettingsTabs } from "./SettingsTabs";
 
 export function SettingsPage() {
   const { account, workspaces, activeWorkspace, createWorkspace, refresh, theme, setTheme } = useCloud();
+  const navigate = useNavigate();
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +69,21 @@ export function SettingsPage() {
               <span className="kv-val">
                 <Button variant="secondary" size="sm" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
                   {theme === "dark" ? "Dark" : "Light"}
+                </Button>
+              </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">Session</span>
+              <span className="kv-val">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    clearDevAccount();
+                    navigate("/login");
+                  }}
+                >
+                  Sign out
                 </Button>
               </span>
             </div>

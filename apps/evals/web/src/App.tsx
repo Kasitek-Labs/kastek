@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { Boxes, ClipboardCheck, Database, FlaskConical, MessageSquare } from "lucide-react";
+import { Boxes, ClipboardCheck, Database, FlaskConical, HelpCircle, MessageSquare } from "lucide-react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import type { ServiceHealth } from "../../shared/types";
 import { api } from "./api";
 
@@ -47,6 +48,15 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
+        <a
+          className="nav-link"
+          href={docsHelpUrl("spectra", "overview")}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          <HelpCircle size={17} strokeWidth={1.8} />
+          <span>Help</span>
+        </a>
         <div className="sidebar-foot">
           <span className={`dot${ready ? "" : " offline"}`} />
           {label}

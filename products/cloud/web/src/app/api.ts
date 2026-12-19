@@ -21,11 +21,41 @@ export class CloudApiError extends Error {
 
 const baseUrl = ((import.meta.env.VITE_CLOUD_API_BASE as string | undefined) ?? "").replace(/\/$/, "");
 const devAccountEmail = import.meta.env.VITE_CLOUD_ACCOUNT_EMAIL as string | undefined;
+const DEV_ACCOUNT_KEY = "kasitek-cloud:dev-account";
+
+export interface DevAccountIdentity {
+  name: string;
+  email: string;
+}
+
+export function readDevAccount(): DevAccountIdentity | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(DEV_ACCOUNT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DevAccountIdentity>;
+    if (typeof parsed.email !== "string" || typeof parsed.name !== "string") return null;
+    return { name: parsed.name, email: parsed.email };
+  } catch {
+    return null;
+  }
+}
+
+export function saveDevAccount(identity: DevAccountIdentity): void {
+  window.localStorage.setItem(DEV_ACCOUNT_KEY, JSON.stringify(identity));
+}
+
+export function clearDevAccount(): void {
+  window.localStorage.removeItem(DEV_ACCOUNT_KEY);
+}
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has("content-type")) headers.set("content-type", "application/json");
-  if (devAccountEmail && !headers.has("x-cloud-account-email")) headers.set("x-cloud-account-email", devAccountEmail);
+  const storedAccount = readDevAccount();
+  const accountEmail = storedAccount?.email ?? devAccountEmail;
+  if (accountEmail && !headers.has("x-cloud-account-email")) headers.set("x-cloud-account-email", accountEmail);
+  if (storedAccount?.name && !headers.has("x-cloud-account-name")) headers.set("x-cloud-account-name", storedAccount.name);
   const response = await fetch(`${baseUrl}${path}`, { ...init, headers, credentials: "include" });
   let payload: unknown = null;
   try {

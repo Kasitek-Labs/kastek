@@ -37,6 +37,7 @@ import {
   Users,
 } from "@/components/ui/interface-icons";
 
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { AccountMenuItems } from "@/components/auth/account-menu-items";
 import { Link } from "react-router";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
@@ -503,6 +504,7 @@ function SidebarContent({
 
       <div className="growth-sidebar-footer shrink-0 border-t border-border p-2">
         <Link to="/workspace/settings" onClick={onNavigate} className={cn("flex min-h-10 items-center gap-3 rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground", collapsed && "justify-center px-0")} aria-label="Settings"><Settings className="size-4" />{!collapsed ? "Settings" : null}</Link>
+        <a href={docsHelpUrl("ripple", "overview")} target="_blank" rel="noreferrer noopener" onClick={onNavigate} className={cn("flex min-h-10 items-center gap-3 rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground", collapsed && "justify-center px-0")} aria-label="Help"><HelpCircle className="size-4" />{!collapsed ? "Help" : null}</a>
         <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Workspace account" className={cn("flex min-h-12 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-secondary",collapsed && "justify-center px-0")}><Avatar className="size-8 shrink-0">{user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}<AvatarFallback className="text-xs">{accountInitials}</AvatarFallback></Avatar>{!collapsed ? <><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium">{accountName}</span><span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{user?.email}</span></span><ChevronDown className="size-3.5 text-muted-foreground" /></> : null}</button></DropdownMenuTrigger><DropdownMenuContent side="top" align="start" className="w-56"><DropdownMenuItem asChild><Link to="/workspace/settings?section=profile">Profile</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/workspace/team">Team</Link></DropdownMenuItem><DropdownMenuSeparator /><AccountMenuItems /></DropdownMenuContent></DropdownMenu>
       </div>
       {setCollapsed ? (

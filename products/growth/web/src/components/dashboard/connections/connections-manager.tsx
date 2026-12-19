@@ -1,3 +1,4 @@
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -534,7 +535,7 @@ export function ConnectionsManager({
 
       <PageHeader>
         <PageHeaderContent><PageHeaderTitle>Connections</PageHeaderTitle></PageHeaderContent>
-        <PageHeaderActions><label className="connections-search"><Search className="size-4 text-muted-foreground" /><Input aria-label="Search connections" placeholder="Search connections…" value={search} onChange={event => setSearch(event.target.value)} /></label><Button onClick={() => setAddOpen(true)}><Plus className="size-4" />Add connection</Button></PageHeaderActions>
+        <PageHeaderActions><label className="connections-search"><Search className="size-4 text-muted-foreground" /><Input aria-label="Search connections" placeholder="Search connections…" value={search} onChange={event => setSearch(event.target.value)} /></label><Button variant="ghost" size="sm" asChild><a href={docsHelpUrl("ripple", "connections")} target="_blank" rel="noreferrer noopener">Connection help</a></Button><Button onClick={() => setAddOpen(true)}><Plus className="size-4" />Add connection</Button></PageHeaderActions>
       </PageHeader>
       <div className="connections-status-tabs" role="group" aria-label="Connection status">
         {([{ id: "all", label: "All", count: counts.all }, { id: "connected", label: "Connected", count: counts.connected }, { id: "attention", label: "Needs attention", count: counts.attention }]).map(tab => <button key={tab.id} type="button" aria-pressed={statusFilter === tab.id} onClick={() => setStatusFilter(tab.id)}>{tab.label}<span>{tab.count}</span></button>)}

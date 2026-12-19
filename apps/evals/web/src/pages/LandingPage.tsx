@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 import "../landing-fonts.css";
 import "../landing.css";
 
@@ -79,18 +80,19 @@ export default function LandingPage() {
           <nav aria-label="Main">
             <a href="https://github.com/Kasitek-Labs/evals#readme">Docs</a>
             <a href="https://github.com/Kasitek-Labs/evals">GitHub ↗</a>
+            <Link to="/login">Sign in</Link>
           </nav>
         </header>
         <main className="wrap">
           <h1>Build more reliable agents.</h1>
           <div className="below">
             <p>Tools for running reproducible evaluations across agents, models and environments.</p>
-            <a className="start" href="https://github.com/Kasitek-Labs/evals#getting-started">
+            <Link className="start" to="/get-started">
               Get started
               <svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.5" fill="none">
                 <path d="M2 10h16m-7-7 7 7-7 7" />
               </svg>
-            </a>
+            </Link>
           </div>
         </main>
         <div className="land" aria-hidden="true">

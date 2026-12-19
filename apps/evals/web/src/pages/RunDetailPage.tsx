@@ -14,6 +14,7 @@ import type {
 } from "../../../shared/types";
 import { ActivityPanel } from "../ActivityPanel";
 import { Markdown } from "../Markdown";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { api, errorMessage, formatDate, shortId } from "../api";
 import { ConfirmDialog, EmptyState, ErrorBox, Loading, PageHeader, StatusBadge } from "../components";
 
@@ -404,6 +405,9 @@ export default function RunDetailPage() {
         actions={
           <>
             <Link className="button ghost" to="/runs"><ArrowLeft size={15} /> Jobs</Link>
+            <a className="button ghost" href={docsHelpUrl("spectra", "results-explained")} target="_blank" rel="noreferrer noopener">
+              Results help
+            </a>
             {(run.status === "pending" || run.status === "running") && (
               <button className="button ghost destructive" onClick={() => setCancelOpen(true)} disabled={cancelBusy}>
                 Cancel run

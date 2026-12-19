@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, Plug } from "lucide-react";
 import { Button, Field } from "@kasitek/agents-ui";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 
@@ -50,6 +51,14 @@ export function ConnectHostPage() {
           <p className="page-subtitle">Nexus checks the server health endpoint and stores its credential encrypted.</p>
         </div>
         <div className="page-actions">
+          <a
+            href={docsHelpUrl("nexus", "connect-server")}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="btn btn-ghost"
+          >
+            Connection guide
+          </a>
           <Link to="/settings/connections" className="btn btn-ghost">
             <ArrowLeft size={15} />
             Back

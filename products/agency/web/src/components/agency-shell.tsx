@@ -21,7 +21,9 @@ import {
   Megaphone,
   MessageSquare,
   CreditCard,
+  HelpCircle,
 } from "lucide-react";
+import { docsHelpUrl, vesselClientHelpDestination } from "@kasitek-labs/docs-help";
 import {
   Dialog,
   DialogContent,
@@ -158,6 +160,10 @@ export function AgencyShell({
       (import.meta.env.DEV ? "http://localhost:3100/app/overview" : undefined),
   });
   const brand = partner ? "Vessel" : brandName;
+  const helpHref = client
+    ? vesselClientHelpDestination(context, "client-help")
+    : docsHelpUrl("vessel", partner ? "business-setup" : "overview");
+  const helpOpensNewTab = helpHref.startsWith("http");
   function toggleCollapsed() {
     const next = !collapsed;
     setCollapsed(next);
@@ -247,6 +253,27 @@ export function AgencyShell({
               </NavLink>
             ))}
           </div>
+        </section>
+        <section>
+          {!compact && (
+            <h2 className="px-2.5 pb-2 text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">
+              Support
+            </h2>
+          )}
+          <a
+            href={helpHref}
+            target={helpOpensNewTab ? "_blank" : undefined}
+            rel={helpOpensNewTab ? "noreferrer noopener" : undefined}
+            onClick={() => setMobileOpen(false)}
+            title={compact ? "Help" : undefined}
+            className={cn(
+              "relative flex h-10 items-center gap-3 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
+              compact && "justify-center px-0",
+            )}
+          >
+            <HelpCircle className="size-[18px] shrink-0" />
+            {!compact && (client ? "Client help" : "Help")}
+          </a>
         </section>
       </nav>
       <div className="border-t border-border p-3">

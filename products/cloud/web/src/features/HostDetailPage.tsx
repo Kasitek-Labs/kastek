@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, CheckCircle2, RefreshCw, Server, Trash2 } from "lucide-react";
 import type { CloudHost, CloudHostAgent } from "@kasitek-labs/contracts";
 import { Badge, Button, EmptyState, Modal } from "@kasitek/agents-ui";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { formatDate, hostStatusLabel, hostStatusTone } from "./common";
@@ -113,6 +114,14 @@ export function HostDetailPage() {
             <RefreshCw size={14} />
             {busy === "check" ? "Checking…" : "Check connection"}
           </Button>
+          <a
+            href={docsHelpUrl("nexus", "connection-health")}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="btn btn-ghost"
+          >
+            Connection help
+          </a>
           <Button variant="danger" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
             <Trash2 size={14} />
             Delete

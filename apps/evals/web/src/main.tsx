@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import App from "./App";
 import LandingPage from "./pages/LandingPage";
+import { SpectraGetStarted, SpectraLogin } from "./pages/SpectraAuthPages";
 import SandboxesPage from "./pages/SandboxesPage";
 import SandboxDetailPage from "./pages/SandboxDetailPage";
 import DatasetsPage from "./pages/DatasetsPage";
@@ -21,6 +22,8 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/get-started" element={<SpectraGetStarted />} />
+        <Route path="/login" element={<SpectraLogin />} />
         <Route element={<App />}>
           <Route path="environments" element={<SandboxesPage />} />
           <Route path="datasets" element={<DatasetsPage />} />

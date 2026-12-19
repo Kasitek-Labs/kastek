@@ -3,6 +3,7 @@
 import { AgencyShell } from "@/components/agency-shell";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "@/lib/link";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { useRouter } from "@/lib/navigation";
 import {
   notifyAgencyBusinessesChanged,
@@ -204,6 +205,14 @@ export default function PartnerBusinessSettingsScreen({
               >
                 Preview portal
               </button>
+              <a
+                href={docsHelpUrl("vessel", "branding")}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="rounded-md border border-input px-5 py-3 text-sm font-medium hover:bg-secondary"
+              >
+                Branding help
+              </a>
             </div>
           </div>
           <section

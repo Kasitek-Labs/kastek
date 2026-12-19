@@ -14,6 +14,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@/lib/zod-resolver";
 import { ArrowLeft, Building2, Copy, MailPlus, Users } from "lucide-react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { ProtectedRoute, useAuth } from "@/lib/auth";
 import { Layout } from "@/components/layout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -287,7 +288,17 @@ export default function ClientDetailScreen({
                         Accounts invited into {selectedClient.name}.
                       </CardDescription>
                     </div>
-                    <Dialog open={isInviteDialogOpen} onOpenChange={setIsInviteDialogOpen}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="outline" asChild>
+                        <a
+                          href={docsHelpUrl("vessel", "invitations")}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                        >
+                          Invitation help
+                        </a>
+                      </Button>
+                      <Dialog open={isInviteDialogOpen} onOpenChange={setIsInviteDialogOpen}>
                       <DialogTrigger asChild>
                         <Button>
                           <MailPlus className="mr-2 h-4 w-4" />
@@ -362,6 +373,7 @@ export default function ClientDetailScreen({
                         </Form>
                       </DialogContent>
                     </Dialog>
+                    </div>
                   </CardHeader>
                   <CardContent>
                     {isLoadingUsers ? (

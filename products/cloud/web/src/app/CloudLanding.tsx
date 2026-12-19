@@ -1,5 +1,6 @@
 import { NexusPreview } from "./NexusPreview";
 import { useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 import "../styles/cloud-landing-fonts.css";
 import "../styles/cloud-landing.css";
 
@@ -102,19 +103,19 @@ export function CloudLanding() {
               <a href="#product">Overview</a>
               <a href="https://github.com/Kasitek-Labs/agents/tree/main/docs">Docs</a>
               <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
-              <a className="action" href="mailto:contact@kasitek.co.za?subject=Nexus%20demo">Book a demo</a>
+              <Link className="action" to="/login">Sign in</Link>
             </div>
           </nav>
           <div className="intro">
             <h1>Build and operate AI agents.</h1>
             <p>A platform for creating, deploying and managing AI agents across your applications and business systems.</p>
             <div className="buttons">
-              <a className="action" href="mailto:contact@kasitek.co.za?subject=Nexus%20access">
-                Request access
+              <Link className="action" to="/get-started">
+                Get started
                 <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
                   <path d="M2 10h15m-6-6 6 6-6 6" />
                 </svg>
-              </a>
+              </Link>
               <a className="secondary" href="#product">See the console <span aria-hidden="true">↓</span></a>
             </div>
           </div>
