@@ -68,7 +68,14 @@
     "test:billing": "pnpm --filter @kasitek/billing test",
     "eval:release-gate": "node services/evals/scripts/eval-release-gate.mjs",
     "check:secrets": "node scripts/check-staged-secrets.mjs",
-    "hooks:install": "node scripts/check-staged-secrets.mjs --install"
+    "hooks:install": "node scripts/check-staged-secrets.mjs --install",
+    "dev:channels": "pnpm --filter @kasitek/channels dev",
+    "dev:channels-worker": "pnpm --filter @kasitek/channels dev:worker",
+    "build:channels": "pnpm --filter @kasitek/channels... build",
+    "start:channels": "pnpm --filter @kasitek/channels start",
+    "start:channels-worker": "pnpm --filter @kasitek/channels start:worker",
+    "migrate:channels": "pnpm --filter @kasitek/channels migrate",
+    "test:channels": "pnpm --filter @kasitek/channels test"
   },
   "devDependencies": {
     "typescript": "5.9.3",
