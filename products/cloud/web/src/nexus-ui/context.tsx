@@ -50,6 +50,7 @@ export interface AgentsUiPermissions {
 export interface SaveDraftInput {
   instructions: string;
   model: string;
+  connectionId?: string | null;
   tools: string[];
   knowledge: string[];
   memoryBindingId?: string | null;
@@ -88,6 +89,12 @@ export interface PlaygroundRunResult {
   status: string;
   runId?: string;
   testRunId?: string;
+  provider?: {
+    model?: string;
+    connectionId?: string | null;
+    presetId?: string;
+    credentialVersion?: number | null;
+  };
 }
 
 export interface KnowledgeBaseView {
@@ -167,7 +174,13 @@ export interface AgentsUiStore {
   discardDraft: (id: string) => Promise<ActionResult>;
   deleteAgent: (id: string) => Promise<ActionResult>;
   moveAgent: (id: string, projectId: string | null) => Promise<ActionResult>;
-  createAgent: (input: { name: string; project: string | null; instructions: string; model: string }) => Promise<AgentFixture>;
+  createAgent: (input: {
+    name: string;
+    project: string | null;
+    instructions: string;
+    model: string;
+    connectionId?: string | null;
+  }) => Promise<AgentFixture>;
   runDraftTest: (agentId: string, draftId: string | null, content: string) => Promise<PlaygroundRunResult>;
   decideApproval: (id: string, decision: "approved" | "rejected", response?: Record<string, unknown>) => Promise<ActionResult>;
   reconnectApplication: (id: string) => Promise<ActionResult>;

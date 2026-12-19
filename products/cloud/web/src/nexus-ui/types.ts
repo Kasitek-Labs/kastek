@@ -7,6 +7,8 @@ export interface AgentVersionFixture {
   createdBy: string;
   summary: string;
   evidence: string;
+  model?: string | null;
+  connectionId?: string | null;
 }
 
 export interface AgentFixture {
@@ -20,6 +22,11 @@ export interface AgentFixture {
   draftChanges: string[];
   updatedAt: string;
   model: string;
+  /** Provider connection bound by the current draft (live mode). */
+  connectionId?: string | null;
+  /** Model and connection recorded on the currently deployed version. */
+  liveModel?: string | null;
+  liveConnectionId?: string | null;
   instructions: string;
   tools: string[];
   knowledge: string[];
@@ -139,6 +146,11 @@ export interface RunFixture {
   title: string;
   summary: string;
   steps: RunStepFixture[];
+  /** Resolved provider metadata from the run's provider.resolved event when observed. */
+  model?: string | null;
+  connectionId?: string | null;
+  credentialVersion?: number | null;
+  failureCategory?: string | null;
 }
 
 export interface MemberFixture {

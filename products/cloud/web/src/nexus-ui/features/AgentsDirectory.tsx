@@ -11,6 +11,7 @@ import { useAgentsUi } from "../context";
 import { errorMessage } from "../api";
 import type { AgentFixture, AgentStatus } from "../types";
 import { Badge, Button, EmptyState, Field, Modal } from "../primitives";
+import { ModelBindingPicker } from "./ModelBindingPicker";
 
 export function agentStatusMeta(agent: AgentFixture, role: string) {
   switch (agent.status) {
@@ -69,7 +70,8 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
   const [name, setName] = useState("");
   const [project, setProject] = useState<string>("");
   const [instructions, setInstructions] = useState("");
-  const [model, setModel] = useState("openai/gpt-4.1-mini");
+  const [model, setModel] = useState(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
+  const [connectionId, setConnectionId] = useState("");
   const [formError, setFormError] = useState("");
 
   const projectNames = useMemo(() => {
@@ -103,7 +105,8 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
     setName("");
     setProject("");
     setInstructions("");
-    setModel("openai/gpt-4.1-mini");
+    setModel(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
+    setConnectionId("");
     setFormError("");
     setDialogOpen(true);
   };
@@ -113,7 +116,8 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
     setName("");
     setProject("");
     setInstructions("");
-    setModel("openai/gpt-4.1-mini");
+    setModel(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
+    setConnectionId("");
     setFormError("");
     setDialogOpen(true);
   }, [autoOpenCreate]);
@@ -129,6 +133,10 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
       setFormError("Give the agent a name.");
       return;
     }
+    if (runtimeMode === "live" && !model.trim()) {
+      setFormError("Select a model connection and model, or ask an admin to connect a provider first.");
+      return;
+    }
     setCreating(true);
     try {
       const agent = await createAgent({
@@ -138,6 +146,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
           instructions.trim() ||
           "You are a helpful assistant. Ground answers in approved tools and ask before taking external actions.",
         model,
+        connectionId: connectionId || null,
       });
       setDialogOpen(false);
       pushToast(`${agent.name} created as a draft. Test it before deploying.`);
@@ -183,10 +192,10 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
             <div className="onboarding-step">
               <div className="step-num">1</div>
               <h4>Connect a model provider</h4>
-              <p>Add an OpenAI, OpenRouter or compatible key in Settings → Providers.</p>
+              <p>Connect one or more provider accounts or local endpoints in Settings → Model providers.</p>
               <div style={{ marginTop: 10 }}>
                 <Button size="sm" variant="secondary" onClick={() => navigate("/settings/providers")}>
-                  Open providers
+                  Open model providers
                 </Button>
               </div>
             </div>
@@ -219,6 +228,10 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
           setInstructions={setInstructions}
           model={model}
           setModel={setModel}
+          connectionId={connectionId}
+          setConnectionId={setConnectionId}
+          runtimeMode={runtimeMode}
+          onNavigate={navigate}
           formError={formError}
           onSubmit={() => void submitNewAgent()}
           submitting={creating}
@@ -411,6 +424,10 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
         setInstructions={setInstructions}
         model={model}
         setModel={setModel}
+        connectionId={connectionId}
+        setConnectionId={setConnectionId}
+        runtimeMode={runtimeMode}
+        onNavigate={navigate}
         formError={formError}
         onSubmit={() => void submitNewAgent()}
         submitting={creating}
@@ -431,6 +448,10 @@ function NewAgentDialog({
   setInstructions,
   model,
   setModel,
+  connectionId,
+  setConnectionId,
+  runtimeMode,
+  onNavigate,
   formError,
   onSubmit,
   submitting = false,
@@ -446,6 +467,10 @@ function NewAgentDialog({
   setInstructions: (value: string) => void;
   model: string;
   setModel: (value: string) => void;
+  connectionId: string;
+  setConnectionId: (value: string) => void;
+  runtimeMode: "fixture" | "live";
+  onNavigate: (path: string) => void;
   formError: string;
   onSubmit: () => void;
   submitting?: boolean;
@@ -491,14 +516,17 @@ function NewAgentDialog({
           rows={4}
         />
       </Field>
-      <Field label="Model" hint="The provider must be connected in Settings → Providers before a live test.">
-        <input
-          className="text-input"
-          value={model}
-          onChange={(event) => setModel(event.target.value)}
-          placeholder="openai/gpt-4.1-mini"
-        />
-      </Field>
+      <ModelBindingPicker
+        value={{ connectionId: connectionId || null, model }}
+        onChange={(next) => {
+          setConnectionId(next.connectionId ?? "");
+          setModel(next.model);
+        }}
+        runtimeMode={runtimeMode}
+        disabled={submitting}
+        allowUnbound={false}
+        onNavigate={onNavigate}
+      />
     </Modal>
   );
 }

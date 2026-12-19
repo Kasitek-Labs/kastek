@@ -23,6 +23,8 @@ import { ApiError, apiV1, errorMessage, notifyUnauthorized, subscribeNexusTransp
 import { openConsoleStream, type ConsoleStreamHandle } from "../stream";
 import type { AgentFixture } from "../types";
 import { Badge, Button, Field, Modal } from "../primitives";
+import { useProviderConnectionNames } from "../providerConnections";
+import { ModelBindingPicker, ModelBindingSummary } from "./ModelBindingPicker";
 import { agentStatusMeta, statusTone } from "./AgentsDirectory";
 
 type AgentTab = "playground" | "configure" | "activity" | "versions";
@@ -82,10 +84,35 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
   const [configDraft, setConfigDraft] = useState<{
     instructions: string;
     model: string;
+    connectionId: string;
     tools: string[];
     knowledge: string[];
     memoryBindingId: string;
   } | null>(null);
+  const configDraftRef = useRef<typeof configDraft>(null);
+  configDraftRef.current = configDraft;
+  const pendingSaveRef = useRef(false);
+  const runSaveRef = useRef<
+    | ((
+        merged: NonNullable<typeof configDraft>,
+        options?: { revision?: number; expectedConfigHash?: string | null; config?: Record<string, unknown> },
+      ) => Promise<void>)
+    | null
+  >(null);
+  useEffect(
+    () => () => {
+      if (saveTimer.current) {
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      const pendingDraft = configDraftRef.current;
+      if (pendingSaveRef.current && pendingDraft && runSaveRef.current) {
+        pendingSaveRef.current = false;
+        void runSaveRef.current(pendingDraft);
+      }
+    },
+    [],
+  );
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<{
@@ -107,6 +134,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         setConfigDraft({
           instructions: mapped.instructions,
           model: mapped.model,
+          connectionId: mapped.connectionId ?? "",
           tools: [...mapped.tools],
           knowledge: [...mapped.knowledge],
           memoryBindingId: mapped.memoryBindingId ?? "",
@@ -133,6 +161,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     setConfigDraft({
       instructions: agent.instructions,
       model: agent.model,
+      connectionId: agent.connectionId ?? "",
       tools: [...agent.tools],
       knowledge: [...agent.knowledge],
       memoryBindingId: agent.memoryBindingId ?? "",
@@ -216,17 +245,21 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     setSaveState("saving");
     try {
       const result = await saveAgentDraft(agent.id, merged, options);
+      pendingSaveRef.current = false;
       applySaveResult(result);
     } catch (error) {
+      pendingSaveRef.current = false;
       setSaveState("error");
       setSaveError(errorMessage(error));
     }
   };
+  runSaveRef.current = runSave;
 
   const updateConfig = (next: Partial<NonNullable<typeof configDraft>>) => {
     if (!configDraft || !canEdit) return;
     const merged = { ...configDraft, ...next };
     setConfigDraft(merged);
+    pendingSaveRef.current = true;
     setSaveState("saving");
     setSaveError(null);
     setConflict(null);
@@ -253,6 +286,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
       setConfigDraft({
         instructions: mapped.instructions,
         model: mapped.model,
+        connectionId: mapped.connectionId ?? "",
         tools: [...mapped.tools],
         knowledge: [...mapped.knowledge],
         memoryBindingId: mapped.memoryBindingId ?? "",
@@ -460,6 +494,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
             knowledgeOptions={knowledgeOptions}
             onChange={updateConfig}
             onToggleTool={toggleTool}
+            onNavigate={navigate}
             onDiscard={() => {
               setDestructiveError(null);
               setDestructiveAction("discard");
@@ -640,6 +675,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
                     setConfigDraft({
                       instructions: mapped.instructions,
                       model: mapped.model,
+                      connectionId: mapped.connectionId ?? "",
                       tools: [...mapped.tools],
                       knowledge: [...mapped.knowledge],
                       memoryBindingId: mapped.memoryBindingId ?? "",
@@ -695,9 +731,23 @@ function AgentPlayground({
     status: string;
     runId?: string;
     testRunId?: string;
+    provider?: {
+      model?: string;
+      connectionId?: string | null;
+      presetId?: string;
+      credentialVersion?: number | null;
+    };
   }>;
 }) {
   const { pushToast } = useAgentsUi();
+  const connectionInfo = useProviderConnectionNames(runtimeMode);
+  const connectionNames = connectionInfo.names;
+  const [actualProvider, setActualProvider] = useState<{
+    model?: string;
+    connectionId?: string | null;
+    presetId?: string;
+    credentialVersion?: number | null;
+  } | null>(null);
   const cacheKey = `${agent.id}:${runtimeMode === "fixture" ? "fixture" : "live"}`;
   const defaultMessages: ChatMessage[] =
     runtimeMode === "fixture"
@@ -854,6 +904,31 @@ function AgentPlayground({
                   : message,
               ),
             );
+          } else if (type === "provider.resolved") {
+            const provider = {
+              ...(typeof frameData.model === "string" ? { model: frameData.model } : {}),
+              connectionId:
+                typeof frameData.connectionId === "string" || frameData.connectionId === null
+                  ? (frameData.connectionId as string | null)
+                  : null,
+              ...(typeof frameData.presetId === "string" ? { presetId: frameData.presetId } : {}),
+              ...(typeof frameData.credentialVersion === "number"
+                ? { credentialVersion: frameData.credentialVersion }
+                : {}),
+            };
+            setActualProvider(provider);
+            if (provider.model) {
+              setMessages((current) =>
+                current.map((message) =>
+                  message.id === assistantId
+                    ? {
+                        ...message,
+                        trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · ${provider.model}`,
+                      }
+                    : message,
+                ),
+              );
+            }
           } else if (type === "run.completed") {
             setRunning(false);
             activeRunRef.current = null;
@@ -924,13 +999,14 @@ function AgentPlayground({
         ]);
       } else {
         const result = await runDraftTest(agent.id, agent.draftId ?? null, text);
+        if (result.provider) setActualProvider(result.provider);
         setMessages((current) => [
           ...current,
           {
             id: `a${Date.now()}`,
             role: "assistant",
             content: result.output,
-            trace: `Fixture sandbox · Draft v${agent.draftVersion}${result.runId ? ` · run ${result.runId.slice(0, 8)}` : ""} · ${result.status}`,
+            trace: `Draft test · Draft v${agent.draftVersion}${result.provider?.model ? ` · ${result.provider.model}` : ""}${result.runId ? ` · run ${result.runId.slice(0, 8)}` : ""} · ${result.status}`,
           },
         ]);
       }
@@ -1064,7 +1140,48 @@ function AgentPlayground({
               </div>
             ) : null}
             <div className="kv-list" style={{ marginTop: 12 }}>
-              <div className="kv-row"><span className="kv-key">Model</span><span className="kv-val mono">{agent.model}</span></div>
+              <div className="kv-row">
+                <span className="kv-key">Draft model</span>
+                <span className="kv-val">
+                  <ModelBindingSummary
+                    model={agent.model}
+                    connectionId={agent.connectionId}
+                    names={connectionNames}
+                    fallback="—"
+                  />
+                </span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-key">Live model</span>
+                <span className="kv-val">
+                  {agent.liveVersion ? (
+                    <ModelBindingSummary
+                      model={agent.liveModel}
+                      connectionId={agent.liveConnectionId}
+                      names={connectionNames}
+                      fallback="Not recorded"
+                    />
+                  ) : (
+                    <span className="muted">Not deployed</span>
+                  )}
+                </span>
+              </div>
+              {actualProvider?.model ? (
+                <div className="kv-row">
+                  <span className="kv-key">Actual model</span>
+                  <span className="kv-val">
+                    <ModelBindingSummary
+                      model={actualProvider.model}
+                      connectionId={actualProvider.connectionId}
+                      names={connectionNames}
+                      fallback="—"
+                    />
+                    {typeof actualProvider.credentialVersion === "number" ? (
+                      <span className="cell-sub"> · credential v{actualProvider.credentialVersion}</span>
+                    ) : null}
+                  </span>
+                </div>
+              ) : null}
               <div className="kv-row"><span className="kv-key">Tools</span><span className="kv-val">{agent.tools.length} attached</span></div>
               <div className="kv-row"><span className="kv-key">Knowledge</span><span className="kv-val">{agent.knowledge.length} collections</span></div>
               <div className="kv-row"><span className="kv-key">Side effects</span><span className="kv-val">Simulated · approval required</span></div>
@@ -1236,6 +1353,7 @@ function AgentConfigure({
   runtimeMode,
   knowledgeOptions,
   onChange,
+  onNavigate,
   onToggleTool,
   onDiscard,
   onDelete,
@@ -1244,14 +1362,15 @@ function AgentConfigure({
   onMoveProject,
 }: {
   agent: AgentFixture;
-  draft: { instructions: string; model: string; tools: string[]; knowledge: string[]; memoryBindingId: string };
+  draft: { instructions: string; model: string; connectionId: string; tools: string[]; knowledge: string[]; memoryBindingId: string };
   saveState: "idle" | "saving" | "saved" | "error";
   canEdit: boolean;
   runtimeMode: "fixture" | "live";
   knowledgeOptions: Array<{ id: string; label: string }>;
   onChange: (
-    next: Partial<{ instructions: string; model: string; tools: string[]; knowledge: string[]; memoryBindingId: string }>,
+    next: Partial<{ instructions: string; model: string; connectionId: string; tools: string[]; knowledge: string[]; memoryBindingId: string }>,
   ) => void;
+  onNavigate: (path: string) => void;
   onToggleTool: (tool: string) => void;
   onDiscard: () => void;
   onDelete: () => void;
@@ -1326,13 +1445,6 @@ function AgentConfigure({
     runtimeMode === "fixture"
       ? fixtureTools
       : Array.from(new Set([...agent.tools, ...draft.tools]));
-  const modelOptions = Array.from(
-    new Set(
-      [draft.model, agent.model, "openai/gpt-4.1-mini", "openai/gpt-4.1", "anthropic/claude-sonnet", "deterministic"].filter(
-        Boolean,
-      ),
-    ),
-  );
   return (
     <div className="stack">
       <div className="row-between">
@@ -1385,19 +1497,17 @@ function AgentConfigure({
               rows={7}
             />
           </Field>
-          <Field label="Model" hint="Provider models available in this workspace.">
-            <select
-              className="select-input"
-              value={draft.model}
-              onChange={(event) => onChange({ model: event.target.value })}
-              disabled={!canEdit}
-              style={{ width: "100%" }}
-            >
-              {modelOptions.map((model) => (
-                <option key={model} value={model}>{model}</option>
-              ))}
-            </select>
-          </Field>
+          <ModelBindingPicker
+            value={{ connectionId: draft.connectionId || null, model: draft.model }}
+            onChange={(next) => onChange({ connectionId: next.connectionId ?? "", model: next.model })}
+            disabled={!canEdit}
+            runtimeMode={runtimeMode}
+            allowUnbound={
+              runtimeMode === "live" &&
+              (agent.model === "deterministic" || agent.model === "scripted" || !agent.connectionId)
+            }
+            onNavigate={onNavigate}
+          />
           <Field
             label="Project group"
             optional
@@ -1879,6 +1989,7 @@ function DeployDialog({
 function mapRawConfigFields(config: Record<string, unknown>): {
   instructions: string;
   model: string;
+  connectionId: string;
   tools: string[];
   knowledge: string[];
   memoryBindingId: string;
@@ -1890,6 +2001,12 @@ function mapRawConfigFields(config: Record<string, unknown>): {
       : modelValue && typeof modelValue === "object" && typeof (modelValue as Record<string, unknown>).model === "string"
         ? String((modelValue as Record<string, unknown>).model)
         : "";
+  const connectionId =
+    modelValue &&
+    typeof modelValue === "object" &&
+    typeof (modelValue as Record<string, unknown>).connectionId === "string"
+      ? String((modelValue as Record<string, unknown>).connectionId)
+      : "";
   const toolsRaw = Array.isArray(config.toolIds) ? config.toolIds : Array.isArray(config.tools) ? config.tools : [];
   const tools = toolsRaw
     .map((entry) => {
@@ -1907,6 +2024,7 @@ function mapRawConfigFields(config: Record<string, unknown>): {
   return {
     instructions: typeof config.instructions === "string" ? config.instructions : "",
     model,
+    connectionId,
     tools,
     knowledge,
     memoryBindingId: typeof config.memoryBindingId === "string" ? config.memoryBindingId : "",
