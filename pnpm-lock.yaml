@@ -889,11 +889,11 @@ importers:
         specifier: ^2.3.1
         version: 2.3.1
       ajv:
-        specifier: 8.17.1
-        version: 8.17.1
+        specifier: 8.18.0
+        version: 8.18.0
       ajv-formats:
         specifier: 3.0.1
-        version: 3.0.1(ajv@8.17.1)
+        version: 3.0.1(ajv@8.18.0)
       bcryptjs:
         specifier: ^3.0.2
         version: 3.0.3
