@@ -7,7 +7,7 @@
     "registry": "https://npm.pkg.github.com"
   },
   "dependencies": {
-    "zod": "^4.0.0"
+    "zod": "^4.6.6"
   },
   "engines": {
     "node": ">=24 <25"
