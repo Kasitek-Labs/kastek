@@ -103,10 +103,11 @@ async function verifyDemo(baseUrl) {
 
   assert.equal(await page.getByTestId('demo-badge').isVisible(), true)
   assert.match(await page.getByTestId('demo-badge').innerText(), /Local demo/)
-  assert.equal(await page.locator('[data-testid="product-cards"] section').count(), 3)
+  assert.equal(await page.locator('[data-testid="product-cards"] section').count(), 4)
 
   const cards = {
     nexus: { url: 'https://nexus.demo.example/console', members: '4 members' },
+    spectra: { url: 'https://spectra.kasitek.co.za', members: '3 members' },
     ripple: { url: 'https://ripple.kasitek.co.za', members: '6 members' },
     vessel: { url: 'https://vessel.kasitek.co.za', members: '2 members' },
   }
@@ -173,9 +174,9 @@ async function verifyDemo(baseUrl) {
 
   await page.getByRole('tab', { name: /By product/ }).click()
   const search = page.getByRole('searchbox', { name: 'Search products' })
-  await search.fill('rip')
+  await search.fill('spec')
   assert.equal(await page.locator('section[data-product]').count(), 1)
-  assert.equal(await page.locator('section[data-product="ripple"]').count(), 1)
+  assert.equal(await page.locator('section[data-product="spectra"]').count(), 1)
   await search.fill('zzz')
   await page.getByText('No matching products').waitFor()
   await search.fill('')
@@ -243,7 +244,7 @@ async function verifyDemo(baseUrl) {
     ['Members', /Lerato Mokoena[\s\S]*Tendai Moyo/],
     ['Connected servers', /Local server[\s\S]*Production/],
     ['API keys', /Ripple integration/],
-    ['Subscriptions', /Nexus[\s\S]*Ripple[\s\S]*Vessel/],
+    ['Subscriptions', /Nexus[\s\S]*Spectra[\s\S]*Ripple[\s\S]*Vessel/],
     ['Usage', /1,284 runs/],
     ['Invoices', /December 2026/],
     ['Sessions', /Chrome on Linux/],

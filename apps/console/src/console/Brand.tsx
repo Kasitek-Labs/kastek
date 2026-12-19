@@ -4,11 +4,13 @@ import { PRODUCT_DEFAULTS, type ProductId } from '../lib/config'
 import type { DemoPerson } from '../lib/model'
 import kasitekLogo from '../marks/kasitek.png'
 import nexusMark from '../marks/nexus.svg'
+import spectraMark from '../marks/spectra.svg'
 import rippleMark from '../marks/ripple.svg'
 import vesselMark from '../marks/vessel.svg'
 
 export const PRODUCT_MARKS: Record<ProductId, string> = {
   nexus: nexusMark,
+  spectra: spectraMark,
   ripple: rippleMark,
   vessel: vesselMark,
 }

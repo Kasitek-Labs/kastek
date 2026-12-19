@@ -11,12 +11,13 @@ import {
   resolveProducts,
 } from '../src/lib/config.ts'
 
-test('products default to the three independent official domains', () => {
+test('products default to the four independent official domains', () => {
   const products = resolveProducts({})
   assert.deepEqual(
     products.map((product) => [product.id, product.url]),
     [
       ['nexus', 'https://nexus.kasitek.co.za'],
+      ['spectra', 'https://spectra.kasitek.co.za'],
       ['ripple', 'https://ripple.kasitek.co.za'],
       ['vessel', 'https://vessel.kasitek.co.za'],
     ],
@@ -35,6 +36,7 @@ test('product domains are configurable with trailing slash normalization', () =>
   const byId = Object.fromEntries(products.map((product) => [product.id, product.url]))
   assert.equal(byId.nexus, 'https://nexus.example.test/console')
   assert.equal(byId.ripple, 'http://127.0.0.1:4310')
+  assert.equal(byId.spectra, 'https://spectra.kasitek.co.za')
   assert.equal(byId.vessel, 'https://vessel.kasitek.co.za')
 })
 
