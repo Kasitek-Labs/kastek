@@ -809,6 +809,35 @@ export class MemorySpectraStore implements SpectraStore {
     if (run) run.baselineRunId = baselineRunId;
   }
 
+  async deleteRun(workspaceId: string, runId: string): Promise<{ deleted: boolean; storageKeys: string[] }> {
+    const run = this.runs.get(runId);
+    if (!run || run.workspaceId !== workspaceId) return { deleted: false, storageKeys: [] };
+    if (run.status === "queued" || run.status === "running") {
+      throw conflict("RUN_ACTIVE", "Active runs cannot be deleted; cancel the run first");
+    }
+    for (const baseline of this.baselines.values()) {
+      if (baseline.workspaceId === workspaceId && baseline.runId === runId) {
+        throw conflict("RUN_BASELINE_REFERENCE", "Runs referenced by baseline history cannot be deleted");
+      }
+    }
+    const storageKeys: string[] = [];
+    for (const [artifactId, artifact] of [...this.artifacts.entries()]) {
+      if (artifact.workspaceId === workspaceId && artifact.runId === runId) {
+        storageKeys.push(artifact.storageKey);
+        this.artifacts.delete(artifactId);
+      }
+    }
+    for (const [trialId, trial] of [...this.trials.entries()]) {
+      if (trial.runId === runId) this.trials.delete(trialId);
+    }
+    this.events.delete(runId);
+    for (const other of this.runs.values()) {
+      if (other.workspaceId === workspaceId && other.baselineRunId === runId) other.baselineRunId = null;
+    }
+    this.runs.delete(runId);
+    return { deleted: true, storageKeys };
+  }
+
   async appendEvent(runId: string, type: string, payload: Record<string, unknown> = {}): Promise<RunEventRecord> {
     const run = this.runs.get(runId);
     if (!run) throw notFound("Run");

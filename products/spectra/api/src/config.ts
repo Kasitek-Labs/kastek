@@ -21,6 +21,12 @@ const configurationSchema = z.object({
   SPECTRA_ARTIFACT_DIR: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_ALLOW_HTTP_TARGETS: z.enum(["true", "false"]).optional(),
   SPECTRA_ALLOW_PRIVATE_TARGETS: z.enum(["true", "false"]).optional(),
+  SPECTRA_MAINTENANCE_MODE: z.enum(["off", "drain", "read_only"]).default("off"),
+  SPECTRA_S3_ENDPOINT: z.preprocess(emptyToUndefined, z.url().optional()),
+  SPECTRA_S3_REGION: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  SPECTRA_S3_BUCKET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  SPECTRA_S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  SPECTRA_S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
 });
 
 export interface SpectraOryConfig {
@@ -35,6 +41,16 @@ export interface SpectraCoreConfig {
   apiUrl: string;
   serviceToken: string | null;
 }
+
+export interface SpectraObjectStorageConfig {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+export type SpectraMaintenanceMode = "off" | "drain" | "read_only";
 
 export interface SpectraConfig {
   nodeEnv: "development" | "test" | "production";
@@ -51,6 +67,8 @@ export interface SpectraConfig {
   artifactDir: string;
   allowHttpTargets: boolean;
   allowPrivateTargets: boolean;
+  maintenanceMode: SpectraMaintenanceMode;
+  objectStorage: SpectraObjectStorageConfig | null;
 }
 
 export function decodeSecretKey(value: string): Buffer {
@@ -111,6 +129,37 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env):
   if (parsed.NODE_ENV === "production" && parsed.SPECTRA_ALLOW_PRIVATE_TARGETS === "true") {
     throw new Error("SPECTRA_ALLOW_PRIVATE_TARGETS cannot be enabled in production");
   }
+  const s3Keys = ["SPECTRA_S3_ENDPOINT", "SPECTRA_S3_REGION", "SPECTRA_S3_BUCKET", "SPECTRA_S3_ACCESS_KEY_ID", "SPECTRA_S3_SECRET_ACCESS_KEY"] as const;
+  const s3Provided = s3Keys.filter((key) => parsed[key]);
+  if (s3Provided.length > 0 && s3Provided.length !== s3Keys.length) {
+    throw new Error("Spectra private object storage configuration is incomplete; set all SPECTRA_S3_* variables or none");
+  }
+  let objectStorage: SpectraObjectStorageConfig | null = null;
+  if (s3Provided.length === s3Keys.length) {
+    const endpoint = new URL(parsed.SPECTRA_S3_ENDPOINT!);
+    if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash || endpoint.pathname !== "/") {
+      throw new Error("SPECTRA_S3_ENDPOINT must be an origin without credentials, path, query or fragment");
+    }
+    if (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname))) {
+      throw new Error("SPECTRA_S3_ENDPOINT requires HTTPS (HTTP is allowed only for loopback development)");
+    }
+    if (parsed.NODE_ENV === "production" && endpoint.protocol !== "https:") {
+      throw new Error("SPECTRA_S3_ENDPOINT requires HTTPS in production");
+    }
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(parsed.SPECTRA_S3_BUCKET!)) {
+      throw new Error("SPECTRA_S3_BUCKET is not a valid bucket name");
+    }
+    if (!/^[a-z0-9-]{1,32}$/.test(parsed.SPECTRA_S3_REGION!)) {
+      throw new Error("SPECTRA_S3_REGION is not a valid region");
+    }
+    objectStorage = {
+      endpoint: endpoint.origin,
+      region: parsed.SPECTRA_S3_REGION!,
+      bucket: parsed.SPECTRA_S3_BUCKET!,
+      accessKeyId: parsed.SPECTRA_S3_ACCESS_KEY_ID!,
+      secretAccessKey: parsed.SPECTRA_S3_SECRET_ACCESS_KEY!,
+    };
+  }
   const isProduction = parsed.NODE_ENV === "production";
   return {
     nodeEnv: parsed.NODE_ENV,
@@ -127,5 +176,7 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env):
     artifactDir: parsed.SPECTRA_ARTIFACT_DIR ?? ".runtime/spectra/artifacts",
     allowHttpTargets: parsed.SPECTRA_ALLOW_HTTP_TARGETS === "true",
     allowPrivateTargets: parsed.SPECTRA_ALLOW_PRIVATE_TARGETS === "true",
+    maintenanceMode: parsed.SPECTRA_MAINTENANCE_MODE,
+    objectStorage,
   };
 }

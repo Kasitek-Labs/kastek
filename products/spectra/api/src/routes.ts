@@ -24,6 +24,8 @@ import type { SpectraStore } from "./store/types.js";
 import type { HttpTargetConfig, RunRecord, TargetKind, WorkspaceLimits, WorkspaceRole } from "./types.js";
 import { headerValue, requireWorkspace, type PrincipalResolver, type WorkspaceContext } from "./accounts/session.js";
 import { createRunEvidence } from "./worker.js";
+import { computeWorkspaceMetrics } from "./metrics.js";
+import { pruneExpiredRuns } from "./retention.js";
 import { registerProfileRoutes } from "./workflows/profiles.js";
 import { registerPlanRoutes } from "./workflows/plans.js";
 import { registerLibraryRoutes } from "./workflows/library.js";
@@ -544,6 +546,26 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     return { run, trials: await store.getTrials(runId) };
   });
 
+  app.delete("/api/workspaces/:workspaceId/runs/:runId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    const ctx = await canEdit(request, workspaceId);
+    const result = await store.deleteRun(workspaceId, runId);
+    if (!result.deleted) throw notFound("Run");
+    let artifactCleanupFailures = 0;
+    for (const storageKey of result.storageKeys) {
+      try {
+        await evidenceStore.remove(storageKey);
+      } catch {
+        artifactCleanupFailures += 1;
+      }
+    }
+    const artifactsDeleted = result.storageKeys.length - artifactCleanupFailures;
+    await audit(ctx, "run.deleted", "run", runId, { artifactsDeleted, artifactCleanupFailures });
+    return { ok: true, deleted: true, runId, artifactsDeleted, artifactCleanupFailures };
+  });
+
   app.get("/api/workspaces/:workspaceId/runs/:runId/events", async (request) => {
     const params = request.params as Record<string, unknown>;
     const workspaceId = idParam(params.workspaceId, "Workspace");
@@ -772,6 +794,41 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
     await canRead(request, workspaceId);
     return { usage: await store.getUsage(workspaceId) };
+  });
+
+  app.get("/api/workspaces/:workspaceId/metrics", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    return { metrics: await computeWorkspaceMetrics(store, workspaceId) };
+  });
+
+  app.post("/api/workspaces/:workspaceId/retention/prune", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await isOwner(request, workspaceId);
+    const body = z
+      .object({
+        olderThanDays: z.number().int().min(0).max(3650),
+        dryRun: z.boolean().optional(),
+      })
+      .parse(request.body ?? {});
+    const result = await pruneExpiredRuns({
+      store,
+      evidenceStore,
+      workspaceId,
+      olderThanDays: body.olderThanDays,
+      dryRun: body.dryRun ?? false,
+    });
+    if (!result.dryRun) {
+      await audit(ctx, "retention.pruned", "retention", workspaceId, {
+        cutoff: result.cutoff,
+        deletedRunIds: result.deletedRunIds,
+        deletedTrialCount: result.deletedTrialCount,
+        artifactsDeleted: result.artifactsDeleted,
+        artifactCleanupFailures: result.artifactCleanupFailures,
+        skippedRunIds: result.skippedRunIds,
+      });
+    }
+    return result;
   });
 
   app.get("/api/workspaces/:workspaceId/audit", async (request) => {

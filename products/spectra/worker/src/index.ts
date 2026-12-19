@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   decodeSecretKey,
   decryptSecret,
-  FileEvidenceStore,
+  createEvidenceStore,
   loadSpectraConfig,
   startWorkerLoop,
   createSpectraStore,
@@ -13,12 +13,13 @@ async function main(): Promise<void> {
   const config = loadSpectraConfig();
   const store = await createSpectraStore(config);
   const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
-  const evidenceStore = new FileEvidenceStore(config.artifactDir, secretKey);
+  const evidenceStore = createEvidenceStore(config, secretKey);
   const workerId = process.env.SPECTRA_WORKER_ID ?? `spectra-worker-${process.pid}-${randomUUID().slice(0, 6)}`;
   const worker: WorkerLoop = startWorkerLoop({
     store,
     workerId,
     evidenceStore,
+    isClaimingEnabled: () => config.maintenanceMode === "off",
     pollIntervalMs: Number(process.env.SPECTRA_WORKER_POLL_MS ?? 250),
     maxAttempts: Number(process.env.SPECTRA_WORKER_MAX_ATTEMPTS ?? 3),
     policy: {

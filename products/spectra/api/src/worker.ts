@@ -38,6 +38,8 @@ export interface WorkerOptions {
 export interface WorkerLoopOptions extends WorkerOptions {
   pollIntervalMs?: number;
   leaseSweepIntervalMs?: number;
+  /** Return false while draining so workers finish in-flight work and claim nothing new. */
+  isClaimingEnabled?: () => boolean;
 }
 
 export function targetSnapshotForRun(target: SafeTargetSnapshot): SafeTargetSnapshot {
@@ -273,6 +275,7 @@ export function startWorkerLoop(options: WorkerLoopOptions): WorkerLoop {
 
   const tick = async () => {
     if (stopped) return;
+    if (options.isClaimingEnabled && !options.isClaimingEnabled()) return;
     const now = Date.now();
     if (now - lastSweep >= leaseSweepIntervalMs) {
       lastSweep = now;

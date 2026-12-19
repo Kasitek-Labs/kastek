@@ -264,7 +264,7 @@ async function completeRunnerResult(
     id: run.targetSnapshot.id,
     name: run.targetSnapshot.name,
     kind: "fixture" as const,
-    config: { variant: "good" as const, ...(failed ? {} : { responses: { [trial.input]: actual } }) },
+    config: { variant: "good" as const, ...(failed ? {} : { responses: { [trial.input]: actual ?? "" } }) },
   };
   const compiled = compileHostedPlan({ suite, target: replayTarget, planId: `run:${run.id}:${trial.caseId}:1`, now: run.startedAt ?? run.createdAt });
   if (!compiled.ok || !compiled.plan) throw conflict("WORKER_ERROR", "Could not compile canonical replay plan for runner result");

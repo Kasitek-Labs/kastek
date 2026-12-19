@@ -1142,6 +1142,22 @@ export class PostgresSpectraStore implements SpectraStore {
     return cancelled;
   }
 
+  async deleteRun(workspaceId: string, runId: string): Promise<{ deleted: boolean; storageKeys: string[] }> {
+    return transaction(this.pool, async (client) => {
+      const run = (await client.query<Row>("SELECT id, status FROM spectra.runs WHERE workspace_id = $1 AND id = $2 FOR UPDATE", [workspaceId, runId])).rows[0];
+      if (!run) return { deleted: false, storageKeys: [] };
+      if (run.status === "queued" || run.status === "running") {
+        throw conflict("RUN_ACTIVE", "Active runs cannot be deleted; cancel the run first");
+      }
+      const baseline = (await client.query<Row>("SELECT 1 FROM spectra.baselines WHERE workspace_id = $1 AND run_id = $2 LIMIT 1", [workspaceId, runId])).rows[0];
+      if (baseline) throw conflict("RUN_BASELINE_REFERENCE", "Runs referenced by baseline history cannot be deleted");
+      const artifacts = await client.query<Row>("DELETE FROM spectra.artifacts WHERE workspace_id = $1 AND run_id = $2 RETURNING storage_key", [workspaceId, runId]);
+      await client.query("UPDATE spectra.runs SET baseline_run_id = NULL WHERE workspace_id = $1 AND baseline_run_id = $2", [workspaceId, runId]);
+      await client.query("DELETE FROM spectra.runs WHERE workspace_id = $1 AND id = $2", [workspaceId, runId]);
+      return { deleted: true, storageKeys: artifacts.rows.map((row) => String(row.storage_key)) };
+    });
+  }
+
   async setRunBaselineRef(runId: string, baselineRunId: string): Promise<void> {
     await this.pool.query("UPDATE spectra.runs SET baseline_run_id = $2 WHERE id = $1", [runId, baselineRunId]);
   }

@@ -107,6 +107,8 @@ export interface SpectraStore {
   cancelRun(workspaceId: string, runId: string): Promise<RunRecord | null>;
   cancelRunsByCreator(workspaceId: string, accountId: string): Promise<number>;
   setRunBaselineRef(runId: string, baselineRunId: string): Promise<void>;
+  /** Delete a terminal run that is not referenced by a baseline; returns its artifact storage keys for cleanup. */
+  deleteRun(workspaceId: string, runId: string): Promise<{ deleted: boolean; storageKeys: string[] }>;
 
   appendEvent(runId: string, type: string, payload?: Record<string, unknown>): Promise<RunEventRecord>;
   listEvents(runId: string, afterSeq: number): Promise<RunEventRecord[]>;

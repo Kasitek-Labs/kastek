@@ -1,7 +1,7 @@
 import { decodeSecretKey, loadSpectraConfig } from "../config.js";
 import { buildSpectraApp } from "../app.js";
 import { createSpectraStore } from "../store/index.js";
-import { FileEvidenceStore } from "../evidence.js";
+import { createEvidenceStore } from "../evidence.js";
 import { startWorkerLoop, type WorkerLoop } from "../worker.js";
 import { decryptSecret } from "../crypto.js";
 
@@ -9,7 +9,7 @@ async function main(): Promise<void> {
   const config = loadSpectraConfig();
   const store = await createSpectraStore(config);
   const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
-  const evidenceStore = new FileEvidenceStore(config.artifactDir, secretKey);
+  const evidenceStore = createEvidenceStore(config, secretKey);
   const app = await buildSpectraApp({ config, store, evidenceStore });
 
   let worker: WorkerLoop | null = null;
@@ -17,6 +17,7 @@ async function main(): Promise<void> {
     worker = startWorkerLoop({
       store,
       evidenceStore,
+      isClaimingEnabled: () => config.maintenanceMode === "off",
       policy: {
         allowHttpTargets: config.allowHttpTargets,
         allowPrivateTargets: config.allowPrivateTargets,
