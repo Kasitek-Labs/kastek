@@ -11,6 +11,7 @@ packages:
   - products/agency/api-client
   - products/agency/api
   - apps/admin-site
+  - apps/console
   - apps/evals
   - apps/docs
   - products/growth/docs/internal-site

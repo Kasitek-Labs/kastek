@@ -22,6 +22,7 @@ membership, database access or permission to call internal operations.
 | `apps/evals/` | Spectra evaluation client for the control plane: sandboxes, provisioning, sessions and outcomes |
 | `apps/docs/` | Public product documentation site (Astro Starlight) served at `docs.kasitek.co.za` |
 | `apps/admin-site/` | Privileged UI using Growth, Agents, and Agency reporting APIs over HTTP |
+| [`apps/console/`](apps/console/README.md) | Customer access console with configurable product destinations, local sample-data demo and fail-closed OIDC gate; no product dashboards or console API yet |
 | `apps/labs-site/` | Public Labs website |
 | `packages/contracts/` | Shared transport and event contracts |
 | `packages/server-support/` | Shared server implementation behind explicit exports |
