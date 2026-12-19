@@ -19,7 +19,7 @@ import {createConfiguredProductRuntime} from '../src/execution/products/configur
 import {createBusinessWorkflow} from '../src/execution/business/business';
 import {createSupportStatusWorkflow,SUPPORT_STATUS_WORKFLOW} from '../src/execution/business/support-status-business';
 import {EvidenceStore} from '../src/execution/context/evidence';
-import {KnowledgeRuntime} from '../src/capabilities/knowledge/knowledge-runtime';
+import {KnowledgeRuntime} from '../src/platform/knowledge/knowledge-runtime';
 import {composeInbox} from '../src/composition/inbox';
 import {SupportWaitingService} from '../src/product/inbox/support-waiting';
 import {createSupportWaitingWorkflow,dispatchSupportWaitingOnce} from '../src/product/inbox/support-waiting-runtime';
@@ -51,12 +51,12 @@ const wait=async(check:()=>Promise<boolean>)=>{const end=Date.now()+45000;while(
 async function main(){
  await mkdir(out,{recursive:true,mode:0o700});await unlink(resolve(out,'stop')).catch(()=>{});await setupPlatformSchema(pool);
  Object.assign(process.env,{NODE_ENV:'development',OTEL_SDK_DISABLED:'true',AGENTS_DEFAULT_MODEL_ENABLED:'false',AGENTS_CONNECTION_ACTIVE_KEY:process.env.AGENTS_CONNECTION_ACTIVE_KEY||'local-support',AGENTS_CONNECTION_KEYS:process.env.AGENTS_CONNECTION_KEYS!});
- const config=loadPlatformConfig({NODE_ENV:'development',AGENTS_DATABASE_URL:process.env.AGENTS_DATABASE_URL,AGENTS_PUBLIC_URL:origin,AGENTS_OIDC_ISSUER_URL:'https://local-support.fixture.test',AGENTS_OIDC_CLIENT_SECRET:randomBytes(32).toString('base64url')});
  const store=new PlatformStore(pool);
  const saved=profileSchema.parse(JSON.parse(await readFile(process.env.KASITEK_LOCAL_PROFILE||resolve(out,'profile.json'),'utf8')));
  const organization={id:saved.organizationId};
- const owner=(await pool.query(`SELECT m.account_id AS id FROM agents_platform.memberships m JOIN agents_platform.accounts a ON a.id=m.account_id WHERE m.organization_id=$1 AND m.role='owner' AND m.revoked_at IS NULL LIMIT 1`,[organization.id])).rows[0];
+ const owner=(await pool.query(`SELECT m.account_id AS id, a.issuer FROM agents_platform.memberships m JOIN agents_platform.accounts a ON a.id=m.account_id WHERE m.organization_id=$1 AND m.role='owner' AND m.revoked_at IS NULL LIMIT 1`,[organization.id])).rows[0];
  if(!owner)throw Error('Existing owner is unavailable');
+ const config=loadPlatformConfig({NODE_ENV:'development',AGENTS_DATABASE_URL:process.env.AGENTS_DATABASE_URL,AGENTS_PUBLIC_URL:origin,AGENTS_OIDC_ISSUER_URL:owner.issuer,AGENTS_OIDC_CLIENT_SECRET:randomBytes(32).toString('base64url')});
  const scope={accountId:owner.id,organizationId:organization.id};
  const created={agent:await store.getAgent(owner.id,organization.id,saved.agentId)},deployment={id:saved.deploymentId};
  const allowed=await pool.query(`UPDATE agents_platform.website_deployments SET allowed_origins=CASE WHEN allowed_origins ? $4 THEN allowed_origins ELSE allowed_origins || jsonb_build_array($4::text) END WHERE id=$1 AND organization_id=$2 AND agent_id=$3 AND revoked_at IS NULL RETURNING id`,[deployment.id,organization.id,created.agent.id,website]);
