@@ -1,0 +1,262 @@
+.nexus-auth {
+  color-scheme: light;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: #f8f7f2;
+  color: #182522;
+  font: 15px/1.5 "Geist Cloud", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.nexus-auth *,
+.nexus-auth *::before,
+.nexus-auth *::after {
+  box-sizing: border-box;
+}
+
+.nexus-auth a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.nexus-auth a:focus-visible,
+.nexus-auth button:focus-visible,
+.nexus-auth input:focus-visible {
+  outline: 3px solid #d75e33;
+  outline-offset: 4px;
+}
+
+.nexus-auth header,
+.nexus-auth footer {
+  width: min(91%, 1480px);
+  margin: auto;
+  padding: 25px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  font-size: 14px;
+  font-weight: 480;
+}
+
+.nexus-auth header {
+  margin-block: 0;
+}
+
+.nexus-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 21px;
+  letter-spacing: -1px;
+  font-weight: 620;
+  line-height: 1;
+}
+
+.nexus-auth-brand img {
+  width: auto;
+  height: 28px;
+  display: block;
+}
+
+.nexus-auth-back:hover,
+.nexus-auth footer a:hover {
+  opacity: .68;
+}
+
+.nexus-auth-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 48px 20px 64px;
+}
+
+.nexus-auth-card {
+  width: min(100%, 450px);
+  padding: 36px 34px 32px;
+  border: 1px solid #e2e0d5;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.nexus-auth-eyebrow {
+  margin: 0 0 12px;
+  color: #096c59;
+  font-size: 11px;
+  font-weight: 620;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+
+.nexus-auth-card h1 {
+  margin: 0;
+  font-size: clamp(32px, 5vw, 42px);
+  font-weight: 490;
+  letter-spacing: -.055em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.nexus-auth-description {
+  margin: 14px 0 0;
+  color: #505b56;
+  font-size: 15.5px;
+  line-height: 1.55;
+  letter-spacing: -.015em;
+}
+
+.nexus-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  margin-top: 26px;
+}
+
+.nexus-auth-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.nexus-auth-form label > span {
+  font-size: 12.5px;
+  font-weight: 560;
+  letter-spacing: -.01em;
+}
+
+.nexus-auth-form input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1px solid #d8d6ca;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  outline: none;
+  transition: border-color .16s, box-shadow .16s;
+}
+
+.nexus-auth-form input::placeholder {
+  color: #8b938e;
+}
+
+.nexus-auth-form input:focus {
+  border-color: #096c59;
+  box-shadow: 0 0 0 3px #096c5918;
+}
+
+.nexus-auth-error {
+  margin: 0;
+  color: #a53d2f;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.nexus-auth .nexus-auth-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 30px;
+  background: #162923;
+  color: #fff;
+  font: inherit;
+  font-weight: 500;
+  letter-spacing: -.2px;
+  cursor: pointer;
+  transition: background .2s;
+}
+
+.nexus-auth .nexus-auth-card > .nexus-auth-primary {
+  margin-top: 26px;
+}
+
+.nexus-auth .nexus-auth-primary:hover:not(:disabled) {
+  background: #096c59;
+}
+
+.nexus-auth .nexus-auth-primary:disabled {
+  opacity: .65;
+  cursor: default;
+}
+
+.nexus-auth .nexus-auth-primary svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.nexus-auth-hint {
+  margin: 16px 0 0;
+  color: #6a7570;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.nexus-auth-legal {
+  margin: 0;
+  max-width: 450px;
+  color: #6a7570;
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.nexus-auth-legal a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nexus-auth footer {
+  color: #505b56;
+}
+
+.nexus-auth footer > div {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+@media (max-width: 570px) {
+  .nexus-auth header,
+  .nexus-auth footer {
+    width: 92%;
+    padding: 18px 0;
+    font-size: 13px;
+  }
+
+  .nexus-auth-brand {
+    font-size: 18px;
+    gap: 6px;
+  }
+
+  .nexus-auth-brand img {
+    height: 24px;
+  }
+
+  .nexus-auth-main {
+    padding: 28px 16px 44px;
+  }
+
+  .nexus-auth-card {
+    padding: 28px 22px 26px;
+    border-radius: 14px;
+  }
+
+  .nexus-auth-card h1 {
+    font-size: 32px;
+  }
+
+  .nexus-auth footer {
+    flex-wrap: wrap;
+  }
+}

@@ -14,9 +14,9 @@ type TourStep = {
 function goalStep(goal: string | null): TourStep {
   const steps: Record<string, TourStep> = {
     messages: { target: "inbox", eyebrow: "Customer conversations", title: "Your customer inbox", description: "This is where your team can manage customer messages from connected channels." },
-    content: { target: "content", eyebrow: "Growth", title: "Content", description: "Plan, schedule and publish multi-platform content from this workspace." },
-    bookings: { target: "bookings", eyebrow: "Growth", title: "Bookings", description: "Set up services and give customers a simple way to schedule with you." },
-    campaigns: { target: "campaigns", eyebrow: "Growth", title: "Campaigns", description: "Send approved WhatsApp campaigns to contacts who have opted in." },
+    content: { target: "content", eyebrow: "Ripple", title: "Content", description: "Plan, schedule and publish multi-platform content from this workspace." },
+    bookings: { target: "bookings", eyebrow: "Ripple", title: "Bookings", description: "Set up services and give customers a simple way to schedule with you." },
+    campaigns: { target: "campaigns", eyebrow: "Ripple", title: "Campaigns", description: "Send approved WhatsApp campaigns to contacts who have opted in." },
   };
   return steps[goal ?? ""] ?? { target: "overview", eyebrow: "Home", title: "Your workspace overview", description: "Return here for a clear view of the workspace and what needs attention." };
 }
@@ -142,7 +142,7 @@ export function ProductTour({ status }: { status: ProductTourStatus | null }) {
   return (
     <div className="pointer-events-none fixed inset-0 z-[var(--z-tour)]" aria-live="polite">
       {!compact && targetRect ? <div className="fixed rounded-lg border-2 border-primary/80 bg-transparent transition-[top,left,width,height] duration-[var(--v-motion-shell)] ease-out" style={{ top: targetRect.top - 6, left: targetRect.left - 6, width: targetRect.width + 12, height: targetRect.height + 12, boxShadow: "0 0 0 9999px rgba(5, 7, 10, 0.64)" }} /> : <div className="fixed inset-0 bg-foreground/65" />}
-      <section ref={dialogRef} tabIndex={-1} className={`pointer-events-auto fixed max-h-[calc(100dvh-2rem)] w-[min(360px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-card p-5 text-foreground shadow-2xl transition-all duration-[var(--v-motion-shell)] ease-out ${compact || !targetRect ? "bottom-4 left-1/2 -translate-x-1/2" : ""}`} style={compact || !targetRect ? undefined : { top: popoverTop, left: popoverLeft }} role="dialog" aria-modal="true" aria-label="KasiTek product tour">
+      <section ref={dialogRef} tabIndex={-1} className={`pointer-events-auto fixed max-h-[calc(100dvh-2rem)] w-[min(360px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-card p-5 text-foreground shadow-2xl transition-all duration-[var(--v-motion-shell)] ease-out ${compact || !targetRect ? "bottom-4 left-1/2 -translate-x-1/2" : ""}`} style={compact || !targetRect ? undefined : { top: popoverTop, left: popoverLeft }} role="dialog" aria-modal="true" aria-label="Ripple product tour">
         {!compact && targetRect ? <span className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rotate-45 border-b border-l border-border bg-card" /> : null}
         <div className="relative flex items-start justify-between gap-4">
           <div>

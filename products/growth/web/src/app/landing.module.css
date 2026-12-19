@@ -19,8 +19,8 @@
   border-bottom: 1px solid #182b251c;
 }
 
-.brand { font-size: 24px; font-weight: 650; letter-spacing: -1px; }
-.brand span { margin-left: 8px; font-size: 16px; font-weight: 400; color: #65726c; white-space: nowrap; }
+.brand { display: inline-flex; align-items: center; }
+.brand img { display: block; width: auto; height: 32px; }
 .nav nav { display: flex; align-items: center; gap: 20px; }
 .nav nav a { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 
@@ -53,7 +53,7 @@
 
 @media (max-width: 640px) {
   .nav { padding: 22px; }
-  .brand { font-size: 21px; }
+  .brand img { height: 28px; }
   .hero { padding: 60px 24px; }
   .hero h1 { font-size: clamp(44px, 12vw, 72px); }
   .possibilities { padding: 48px 24px; }

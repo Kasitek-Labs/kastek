@@ -6,7 +6,7 @@ import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle }
 import { fetchBillingSummary, planAllowsAnalytics } from "@/lib/billing";
 import { getWorkspaceSession } from "@/lib/core-auth";
 
-export function meta() { return [{ title: "Analytics | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Analytics | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 export async function clientLoader({ request }: { request: Request }) {
   const session = await getWorkspaceSession(request);

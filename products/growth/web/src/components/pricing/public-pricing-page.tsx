@@ -162,8 +162,8 @@ export function PublicPricingPage({
   return (
     <div className={landing.landing}>
       <header className={landing.nav}>
-        <Link to="/" className={landing.brand} aria-label="KasiTek Growth home">
-          kasitek<span>/ growth</span>
+        <Link to="/" className={landing.brand} aria-label="Ripple home">
+          <img src="/ripple/svg/ripple-horizontal-on-light.svg" alt="Ripple" />
         </Link>
         <nav aria-label="Public navigation">
           <Link to="/pricing">Pricing</Link>
@@ -173,7 +173,7 @@ export function PublicPricingPage({
 
       <main>
         <section className={styles.hero}>
-          <p className={landing.kicker}>KasiTek Growth</p>
+          <p className={landing.kicker}>Ripple</p>
           <h1 className={styles.heading}>Plans for every stage.</h1>
           <p className={landing.intro}>
             Start with the inbox. Add campaigns, content and workspace agents when you need them.
@@ -185,7 +185,7 @@ export function PublicPricingPage({
           </div>
         </section>
 
-        <section className={styles.plansSection} aria-label="Growth plans">
+        <section className={styles.plansSection} aria-label="Plans">
           {plans.length ? (
             <div className={styles.planGrid}>
               {plans.map((plan) => (
@@ -237,7 +237,7 @@ export function PublicPricingPage({
       <footer className={landing.footer}>
         <span>© {new Date().getFullYear()} KasiTek</span>
         <nav aria-label="Footer navigation">
-          <Link to="/">Growth</Link>
+          <Link to="/">Ripple</Link>
           <Link to="/pricing">Pricing</Link>
           <Link to="/login">Sign in</Link>
           <a href="https://kasitek.co.za/privacy-policy">Privacy</a>

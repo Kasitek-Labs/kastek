@@ -1,3 +1,7 @@
+---
+title: Workspace access and billing
+---
+
 # Workspace access and billing
 
 Growth access is derived from a signed entitlement snapshot issued by the central billing

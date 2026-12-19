@@ -26,6 +26,9 @@ out/
 docs/**/.docusaurus/
 docs/**/build/
 
+# Astro generated output and caches
+**/.astro/
+
 # misc
 .DS_Store
 *.pem

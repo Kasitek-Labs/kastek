@@ -77,7 +77,7 @@ test("install caches only existing public assets and waits for explicit update a
   const service = worker();
   await service.emit("install");
   assert.equal(service.skipped, 0);
-  const store = service.stores.get("kasitek-pwa-v2-static");
+  const store = service.stores.get("kasitek-pwa-v3-static");
   assert.ok(store.has("/offline.html"));
   for (const path of store.keys()) {
     assert.notEqual(path, "/");
@@ -90,9 +90,9 @@ test("install caches only existing public assets and waits for explicit update a
 
 test("activation removes prior Growth cache versions without touching unrelated caches", async () => {
   const service = worker();
-  for (const name of ["kasitek-pwa-v1-pages", "kasitek-pwa-v1-static", "kasitek-pwa-v2-static", "other-product-cache", "kasitek-user-assets"]) service.stores.set(name, new Map());
+  for (const name of ["kasitek-pwa-v1-pages", "kasitek-pwa-v1-static", "kasitek-pwa-v2-static", "kasitek-pwa-v3-static", "other-product-cache", "kasitek-user-assets"]) service.stores.set(name, new Map());
   await service.emit("activate");
-  assert.deepEqual(service.deleted.sort(), ["kasitek-pwa-v1-pages", "kasitek-pwa-v1-static"]);
+  assert.deepEqual(service.deleted.sort(), ["kasitek-pwa-v1-pages", "kasitek-pwa-v1-static", "kasitek-pwa-v2-static"]);
   assert.equal(service.claimed, 1);
   assert.ok(service.stores.has("other-product-cache"));
 });
@@ -100,14 +100,14 @@ test("activation removes prior Growth cache versions without touching unrelated 
 test("private, public and token navigations always use network without caching their HTML", async () => {
   const service = worker();
   await service.emit("install");
-  const initialAssets = [...service.stores.get("kasitek-pwa-v2-static").keys()];
+  const initialAssets = [...service.stores.get("kasitek-pwa-v3-static").keys()];
   for (const path of ["/", "/agents", "/calls", "/developers/api-keys", "/upgrade/pro", "/invite/secret", "/onboarding", "/login?returnTo=/inbox"]) {
     const response = await service.emit("fetch", { request: service.request(path) });
     assert.equal(await response.text(), "network response");
   }
   assert.equal(service.network.length, 8);
   assert.equal(service.stores.size, 1);
-  assert.deepEqual([...service.stores.get("kasitek-pwa-v2-static").keys()], initialAssets);
+  assert.deepEqual([...service.stores.get("kasitek-pwa-v3-static").keys()], initialAssets);
 });
 
 test("offline navigation shows a session-independent document instead of an old authenticated page", async () => {
@@ -145,7 +145,7 @@ test("static manifest retains installed application identity and points at icons
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
-  assert.equal(manifest.name, "KasiTek app");
+  assert.equal(manifest.name, "Ripple");
   for (const icon of manifest.icons) {
     const png = await readFile(new URL(`.${icon.src}`, publicDirectory));
     assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.sizes);

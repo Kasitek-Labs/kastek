@@ -78,7 +78,7 @@ export default function AssistantChannelsCard() {
       );
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Failed to link channel");
-      setNotice(`${providerLabel[channel.provider]} linked to the Growth assistant.`);
+      setNotice(`${providerLabel[channel.provider]} linked to the Ripple assistant.`);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Failed to link channel");
@@ -103,7 +103,7 @@ export default function AssistantChannelsCard() {
       );
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Failed to unlink channel");
-      setNotice(`${providerLabel[channel.provider]} unlinked from the Growth assistant.`);
+      setNotice(`${providerLabel[channel.provider]} unlinked from the Ripple assistant.`);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Failed to unlink channel");
@@ -166,7 +166,7 @@ export default function AssistantChannelsCard() {
                     ? "Working..."
                     : channel.linked
                       ? "Unlink"
-                      : "Link to Growth assistant"}
+                      : "Link to Ripple assistant"}
                 </Button>
               ) : null}
             </div>
@@ -176,17 +176,17 @@ export default function AssistantChannelsCard() {
 
       {!targetAgentId ? (
         <p className="text-xs text-muted-foreground">
-          The Growth assistant is not provisioned for this workspace.
+          The Ripple assistant is not provisioned for this workspace.
         </p>
       ) : null}
 
       <Dialog open={pendingLink !== null} onOpenChange={(open) => { if (!open) setPendingLink(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Route messages to the Growth assistant?</DialogTitle>
+            <DialogTitle>Route messages to the Ripple assistant?</DialogTitle>
             <DialogDescription>
               Inbound {pendingLink ? providerLabel[pendingLink.provider] : ""} messages stop
-              appearing in the Growth Inbox. The Growth assistant will receive and answer them.
+              appearing in the Ripple Inbox. The Ripple assistant will receive and answer them.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

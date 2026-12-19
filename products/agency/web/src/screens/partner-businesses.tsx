@@ -91,7 +91,7 @@ export default function PartnerBusinessesScreen() {
                 href="/"
                 className="text-sm text-muted-foreground hover:text-foreground"
               >
-                KasiTek Agency
+                Vessel
               </Link>
               <h1 className="mt-4 text-3xl font-semibold tracking-tight">
                 Your businesses
@@ -199,7 +199,7 @@ export default function PartnerBusinessesScreen() {
               onClick={() => void signOut(true)}
               className="text-sm text-muted-foreground hover:text-muted-foreground"
             >
-              Sign out on all Agency sessions
+              Sign out on all Vessel sessions
             </button>
           </div>
         </div>

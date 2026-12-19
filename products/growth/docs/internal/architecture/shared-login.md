@@ -1,3 +1,7 @@
+---
+title: Growth shared login
+---
+
 # Growth shared login
 
 Growth and Agents use Ory, with a separate application client and fresh Agents membership

@@ -1,7 +1,8 @@
-# KasiTek Growth
+# Ripple
 
-This directory contains the KasiTek Growth product inside the KasiTek monorepo. Growth owns
-`web/`, `api/`, `database/`, product scripts and documentation. See the
+This directory contains Ripple, formerly KasiTek Growth, inside the KasiTek monorepo. Growth owns
+`web/`, `api/`, `database/`, product scripts and documentation. Public guides are at
+`https://docs.kasitek.co.za/ripple/` and source in `apps/docs/src/content/docs/ripple/`. See the
 [repository architecture](../../ARCHITECTURE.md) for the other product and platform owners.
 
 ## Start here

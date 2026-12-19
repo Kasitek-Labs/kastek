@@ -1,4 +1,5 @@
 ---
+title: Shared agent conversation UI
 owner: engineering
 last_reviewed: 2026-11-02
 ---

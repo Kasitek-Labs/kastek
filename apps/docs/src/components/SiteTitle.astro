@@ -1,0 +1,119 @@
+---
+import { productForId } from '../lib/products';
+
+const { siteTitle, siteTitleHref, id } = Astro.locals.starlightRoute;
+const product = productForId(id);
+const href = product.key === 'hub' ? '/' : product.href;
+---
+
+<a href={href} class="site-title sl-flex" aria-label={product.key === 'hub' ? 'KasiTek Labs documentation home' : `${product.name} documentation home`}>
+  {product.logo && product.mark ? (
+    <>
+      <img class="logo-mark logo-light" src={product.mark.light} alt="" aria-hidden="true" />
+      <img class="logo-mark logo-dark" src={product.mark.dark} alt="" aria-hidden="true" />
+      <img class="logo-wide logo-light" src={product.logo.light} alt={product.name} />
+      <img class="logo-wide logo-dark" src={product.logo.dark} alt={product.name} />
+      <span class="product-tagline">{product.tagline}</span>
+    </>
+  ) : product.key === 'platform' ? (
+    <>
+      <img class="brand-logo" src="/logo.png" alt="" aria-hidden="true" />
+      <span class="docs-wordmark">KasiTek <span>Labs</span></span>
+      <span class="product-tagline">Platform</span>
+    </>
+  ) : (
+    <>
+      <img class="brand-logo" src="/logo.png" alt="" aria-hidden="true" />
+      <span class="docs-wordmark">KasiTek <span>Labs</span></span>
+    </>
+  )}
+</a>
+
+<style>
+  @layer starlight.core {
+    .site-title {
+      align-items: center;
+      gap: 0.65rem;
+      font-size: var(--sl-text-h4);
+      font-weight: 600;
+      color: var(--sl-color-text);
+      text-decoration: none;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .site-title:hover {
+      color: var(--sl-color-text-accent);
+    }
+    .logo-wide,
+    .logo-mark {
+      width: auto;
+      object-fit: contain;
+      object-position: 0 50%;
+    }
+    .logo-wide {
+      display: none;
+      height: calc(var(--sl-nav-height) - 2.25rem);
+      max-width: 10rem;
+    }
+    .logo-mark {
+      display: block;
+      height: 1.65rem;
+    }
+    .logo-mark.logo-dark,
+    .logo-wide.logo-dark {
+      display: none;
+    }
+    :global(:root[data-theme='dark']) .logo-mark.logo-light,
+    :global(:root[data-theme='dark']) .logo-wide.logo-light {
+      display: none;
+    }
+    :global(:root[data-theme='dark']) .logo-mark.logo-dark {
+      display: block;
+    }
+    .brand-logo {
+      width: 1.85rem;
+      height: 1.85rem;
+      flex: none;
+      object-fit: contain;
+    }
+    .product-tagline {
+      display: none;
+      padding-left: 0.65rem;
+      border-left: 1px solid var(--sl-color-hairline-light);
+      color: var(--sl-color-gray-3);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      line-height: 1.2;
+      white-space: normal;
+      max-width: 7rem;
+    }
+    .docs-wordmark {
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .docs-wordmark span {
+      color: var(--sl-color-gray-3);
+      font-weight: 500;
+    }
+    @media (min-width: 50rem) {
+      .logo-mark.logo-light {
+        display: none;
+      }
+      .logo-wide.logo-light {
+        display: block;
+      }
+      :global(:root[data-theme='dark']) .logo-mark.logo-dark {
+        display: none;
+      }
+      :global(:root[data-theme='dark']) .logo-wide.logo-dark {
+        display: block;
+      }
+      .product-tagline {
+        display: block;
+      }
+    }
+  }
+</style>

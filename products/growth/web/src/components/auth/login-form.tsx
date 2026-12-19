@@ -14,7 +14,7 @@ export default function LoginForm({ signup = false }: { signup?: boolean }) {
         <ArrowRight size={17} aria-hidden="true" />
       </a>
       <p className="auth-secondary">
-        {signup ? "Already have an account? " : "New to KasiTek? "}
+        {signup ? "Already have an account? " : "New to Ripple? "}
         <Link to={`${signup ? "/login" : "/signup"}?returnTo=${encodeURIComponent(returnTo ?? "/workspace")}`}>
           {signup ? "Sign in" : "Create an account"}
         </Link>

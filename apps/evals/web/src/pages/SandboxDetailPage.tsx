@@ -143,7 +143,7 @@ export default function SandboxDetailPage() {
     setDeleteError(null);
     try {
       await api(`/api/sandboxes/${encodeURIComponent(detail!.sandbox.id)}`, { method: "DELETE" });
-      navigate("/");
+      navigate("/environments");
     } catch (value) {
       setDeleteError(errorMessage(value));
     } finally {
@@ -183,7 +183,7 @@ export default function SandboxDetailPage() {
         description={`${isApi ? "API environment" : detail.sandbox.product} · ${detail.sandbox.status}`}
         actions={
           <>
-            <Link className="button ghost" to="/"><ArrowLeft size={15} /> Environments</Link>
+            <Link className="button ghost" to="/environments"><ArrowLeft size={15} /> Environments</Link>
             {isApi ? null : isMounted ? (
               <button
                 className="button ghost"

@@ -4,7 +4,7 @@ import { fetchBillingPlans, fetchBillingSummary, fetchBillingTrial } from "@/lib
 import { getWorkspaceSession } from "@/lib/core-auth";
 import { redirect } from "react-router";
 
-export function meta() { return [{ title: "Choose a Plan | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Choose a Plan | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 export async function clientLoader({ request }: { request: Request }) {
   const session = await getWorkspaceSession(request);

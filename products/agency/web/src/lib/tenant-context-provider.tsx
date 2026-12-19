@@ -85,7 +85,7 @@ export function TenantContextProvider({
 
   useEffect(() => {
     const partnerPage = location.pathname.startsWith('/app/') || location.pathname === '/onboarding' || location.pathname === '/register' || (location.pathname === '/login' && new URLSearchParams(location.search).get('audience') === 'partner');
-    document.title = partnerPage || (!context.workspace && !context.branding) ? 'KasiTek Agency' : getTenantDisplayName(context);
+    document.title = partnerPage || (!context.workspace && !context.branding) ? 'Vessel' : getTenantDisplayName(context);
   }, [context, location.pathname, location.search]);
 
   const value = useMemo<TenantContextValue>(() => {

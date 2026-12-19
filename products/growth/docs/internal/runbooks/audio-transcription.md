@@ -1,3 +1,7 @@
+---
+title: Audio input checks
+---
+
 # Audio input checks
 
 Growth agent chat uses text. The removed installation audio/transcription endpoints cannot be

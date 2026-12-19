@@ -21,7 +21,7 @@ there is no product-level verification boolean. Standalone registration uses the
 provider's registration intent, so a standalone Agents account cannot skip email
 verification.
 
-The public `/` landing, `/login` and `/signup` pages do not require a product
+The `/login` and `/signup` pages do not require a product
 session. `/api/auth/signup` starts the same authorization-code transaction as
 login with `prompt=create`, the provider's registration intent. Registration,
 email verification, password recovery and credentials stay with Ory.

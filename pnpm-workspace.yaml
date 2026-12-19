@@ -5,14 +5,19 @@ packages:
   - products/growth/api
   - products/agents/api
   - products/agents/web
+  - products/cloud/api
+  - products/cloud/web
   - products/agency/web
   - products/agency/api-client
   - products/agency/api
   - apps/admin-site
   - apps/evals
+  - apps/docs
+  - products/growth/docs/internal-site
   - apps/labs-site
   - packages/ui
   - packages/contracts
+  - packages/docs-help
   - packages/server-support
   - services/analytics
   - services/billing

@@ -1,0 +1,480 @@
+.nexus-demo {
+  --nx-bg: #141416;
+  --nx-panel: #1c1c1f;
+  --nx-card: #212124;
+  --nx-text: #f2f2f4;
+  --nx-sub: #a4a4ae;
+  --nx-line: #35353a;
+  --nx-green: #47d5b2;
+  --nx-purple: #ac9bff;
+  --nx-blue: #79b3fc;
+  --nx-gold: #edb865;
+  --nx-red: #f99085;
+  color-scheme: dark;
+  display: grid;
+  grid-template-columns: 186px minmax(0, 1fr);
+  padding: 9px;
+  margin: auto;
+  max-width: 1190px;
+  border: 1px solid var(--nx-line);
+  border-radius: 18px;
+  background: var(--nx-bg);
+  color: var(--nx-text);
+  box-shadow: 0 24px 60px -26px #19221e45;
+  font:
+    13px/1.45 "Geist Cloud",
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.nexus-demo[data-light="true"] {
+  color-scheme: light;
+  --nx-bg: #f4f5f6;
+  --nx-panel: white;
+  --nx-card: white;
+  --nx-text: #202228;
+  --nx-sub: #60656c;
+  --nx-line: #e1e3e6;
+  --nx-green: #007e67;
+  --nx-purple: #7256d1;
+  --nx-blue: #336dc7;
+  --nx-gold: #99600c;
+  --nx-red: #ae382c;
+}
+.nexus-demo svg {
+  flex: none;
+  stroke-width: 1.7;
+}
+.nx-side {
+  padding: 12px 12px 12px 1px;
+  color: var(--nx-sub);
+}
+.nx-side img {
+  width: auto;
+  height: 26px;
+  margin: 0 10px;
+}
+.nx-group {
+  padding: 20px 10px 7px;
+  font-weight: 530;
+  font-size: 11px;
+}
+.nx-item,
+.nx-label,
+.nx-agent,
+.nx-top,
+.nx-row > span,
+.nx-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.nx-item {
+  padding: 7px 10px;
+  border-radius: 6px;
+}
+.nx-side > div:first-of-type .nx-item:nth-child(2) {
+  color: var(--nx-green);
+  background: color-mix(in srgb, var(--nx-green) 10%, transparent);
+}
+.nx-item span {
+  margin-left: auto;
+  color: var(--nx-gold);
+}
+.nx-main {
+  background: var(--nx-panel);
+  border: 1px solid var(--nx-line);
+  border-radius: 11px;
+  min-width: 0;
+}
+.nx-top {
+  height: 54px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--nx-line);
+  font-size: 12px;
+  color: var(--nx-sub);
+}
+.nx-top strong {
+  font-weight: 500;
+  color: var(--nx-text);
+}
+.nx-dot {
+  display: inline-block;
+  background: currentColor;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.nx-top .nx-dot,
+.nx-heading .nx-dot {
+  color: var(--nx-green);
+}
+.nx-top button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 8px;
+  color: inherit;
+}
+.nx-top button:first-of-type {
+  margin-left: auto;
+}
+.nx-top button:hover,
+.nx-table summary:hover,
+.nx-table details[open] {
+  background: var(--nx-line);
+}
+.nx-top button svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-body,
+.nx-kpis,
+.nx-middle {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.nx-body {
+  padding: 22px;
+  gap: 18px;
+}
+.nx-heading {
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: -0.018em;
+}
+.nx-heading strong {
+  font-size: 22px;
+  font-weight: 580;
+  letter-spacing: -0.04em;
+}
+.nx-heading select {
+  border: 1px solid var(--nx-line);
+  padding: 7px 10px;
+  background: var(--nx-card);
+  color: inherit;
+  border-radius: 7px;
+  font:
+    450 12px "Geist Cloud",
+    Arial,
+    sans-serif;
+  cursor: pointer;
+}
+.nx-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.nx-box {
+  position: relative;
+  background: var(--nx-card);
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  padding: 16px;
+  min-width: 0;
+}
+.nx-label {
+  font-size: 12px;
+  color: var(--nx-sub);
+}
+.nx-value {
+  font-size: 26px;
+  font-weight: 520;
+  letter-spacing: -0.04em;
+  margin: 8px 0 2px;
+}
+.nx-box small {
+  font-size: 11px;
+  color: var(--nx-sub);
+  font-weight: 400;
+}
+.nx-kpis .nx-box:nth-child(2) small,
+.nx-kpis .nx-box:nth-child(3) small {
+  color: var(--nx-green);
+}
+.nx-spark {
+  position: absolute;
+  right: 12px;
+  bottom: 21px;
+  width: 34%;
+  height: 36px;
+}
+.nx-spark svg,
+.nx-graph svg {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: visible;
+}
+.nx-middle {
+  grid-template-columns: minmax(0, 1.85fr) minmax(265px, 1fr);
+}
+.nx-graph {
+  height: 182px;
+  position: relative;
+  margin: 14px 6px 24px 30px;
+  color: var(--nx-green);
+}
+.nx-gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--nx-line);
+}
+.nx-gridline span,
+.nx-axis {
+  font-size: 11px;
+  color: var(--nx-sub);
+  position: absolute;
+}
+.nx-gridline span {
+  right: calc(100% + 9px);
+  transform: translateY(-55%);
+}
+.nx-axis {
+  top: calc(100% + 6px);
+  display: flex;
+  justify-content: space-between;
+  inset-inline: 0;
+}
+.nx-tip {
+  position: absolute;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nx-tip {
+    animation: nx-beacon 2.4s ease-out infinite;
+  }
+  .nx-graph path,
+  .nx-spark path {
+    transition: d 0.55s ease;
+  }
+  .nx-track div {
+    transition: width 0.5s;
+  }
+}
+@keyframes nx-beacon {
+  from {
+    box-shadow: 0 0 0 0 #47d5b283;
+  }
+  70%,
+  to {
+    box-shadow: 0 0 0 8px #47d5b200;
+  }
+}
+.nx-agent {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--nx-line);
+}
+.nx-agent:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+.nx-symbol {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  flex: none;
+}
+.nx-agent > div {
+  flex: 1;
+}
+.nx-agent .nx-heading {
+  font-size: 12px;
+  font-weight: 450;
+}
+.nx-agent .nx-heading span {
+  color: var(--nx-sub);
+}
+.nx-track {
+  margin-top: 6px;
+  height: 4px;
+  border-radius: 5px;
+  background: var(--nx-line);
+  overflow: hidden;
+}
+.nx-track div {
+  height: 100%;
+}
+.nx-table {
+  padding: 0;
+  overflow: hidden;
+}
+.nx-table > .nx-heading {
+  padding: 15px 16px;
+}
+.nx-row {
+  display: grid;
+  grid-template-columns: 1.5fr 1.3fr 1.1fr 0.7fr 0.7fr;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 16px;
+  border-top: 1px solid var(--nx-line);
+  color: var(--nx-sub);
+  font-size: 12px;
+  list-style: none;
+}
+.nx-row::-webkit-details-marker {
+  display: none;
+}
+.nx-row span:last-child {
+  justify-content: end;
+}
+.nx-head {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: var(--nx-panel);
+}
+summary.nx-row {
+  cursor: pointer;
+}
+summary.nx-row span:first-child {
+  color: var(--nx-text);
+}
+.nx-trace {
+  padding: 3px 16px 16px;
+  line-height: 1.7;
+  font-size: 12px;
+}
+.nx-trace span {
+  display: block;
+  color: var(--nx-sub);
+}
+.nx-trace code {
+  color: var(--nx-green);
+  margin-right: 6px;
+}
+.nexus-demo :focus-visible {
+  outline: 2px solid var(--nx-green);
+  outline-offset: -2px;
+}
+@media (max-width: 1170px) {
+  .nexus-demo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nx-side {
+    display: none;
+  }
+  .nx-body {
+    padding: 16px;
+    gap: 14px;
+  }
+}
+@media (max-width: 915px) {
+  .nx-kpis,
+  .nx-middle {
+    gap: 9px;
+  }
+  .nx-box:not(.nx-table) {
+    padding: 12px;
+  }
+  .nx-spark {
+    width: 29%;
+    bottom: 33px;
+    height: 25px;
+  }
+  .nx-row {
+    grid-template-columns: 1.4fr 1.2fr 1fr 0.7fr 0.7fr;
+    font-size: 11px;
+  }
+}
+@media (max-width: 760px) {
+  .nx-middle {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nx-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nx-row {
+    grid-template-columns: 1.5fr 1fr 0.7fr;
+  }
+  .nx-row > span:nth-child(3),
+  .nx-row > span:nth-child(4) {
+    display: none;
+  }
+  .nexus-demo {
+    padding: 0;
+    border-radius: 13px;
+  }
+  .nx-main {
+    border: 0;
+  }
+  .nx-top {
+    padding: 0 12px;
+    gap: 7px;
+  }
+  .nx-body {
+    padding: 12px;
+    gap: 10px;
+  }
+  .nx-heading strong {
+    font-size: 19px;
+  }
+  .nx-value {
+    font-size: 22px;
+  }
+  .nx-graph {
+    height: 145px;
+  }
+}
+@media (max-width: 540px) {
+  .cloud-landing #product {
+    padding-inline: 3vw;
+  }
+  .cloud-landing .summary {
+    padding-inline: 2vw;
+    margin-bottom: 28px;
+  }
+  .nx-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 11px 10px;
+    gap: 4px;
+  }
+  .nx-row > span:last-child,
+  .nx-spark {
+    display: none;
+  }
+  .nx-row > span {
+    gap: 5px;
+  }
+  .nx-row .nx-symbol {
+    width: 22px;
+    height: 22px;
+  }
+  .nx-top button {
+    padding: 6px;
+  }
+  .nx-table details summary {
+    min-height: 46px;
+  }
+}
+@media (max-width: 370px) {
+  .nx-row .nx-symbol,
+  .nx-top > svg {
+    display: none;
+  }
+  .nx-body {
+    padding: 9px;
+  }
+  .nx-label {
+    gap: 5px;
+  }
+  .nx-row {
+    font-size: 10.5px;
+  }
+  .nx-box small {
+    font-size: 10px;
+  }
+}

@@ -73,7 +73,7 @@ Automatic model-aware context; explicit older limits remain binding. Optional
 delegation, isolated analysis, approved Python package scripts, reviewed report delivery, durable schedules, approved knowledge revisions and connected read tools are opt-in. These documents describe the maintained
 implementation and boundaries:
 
-- [Platform interface](../README.md#platform-interface): landing, chat, history, task review and management navigation.
+- [Platform interface](../README.md#platform-interface): chat, history, task review and management navigation.
 
 - [Platform architecture](architecture/agent-platform-architecture.md): target contracts and execution categories.
 - [Platform inventory](architecture/platform-inventory.md): current HTTP, runtime and persisted surface with owners, callers and change targets.

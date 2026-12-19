@@ -8,8 +8,8 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
     <div className={styles.page}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
-          <Link href="/" className={styles.brand} aria-label="KasiTek Agency home">
-            kasitek<span>/ agency</span>
+          <Link href="/" className={styles.brand} aria-label="Vessel home">
+            <img src="/vessel/svg/vessel-horizontal-on-light.svg" alt="Vessel" />
           </Link>
           <Link href="/" className={styles.home}>
             Back to home <ArrowUpRight size={14} aria-hidden="true" />

@@ -2721,7 +2721,7 @@ export default function InboxPageClient({
               <PageHeaderTitle>Inbox</PageHeaderTitle>
             </PageHeaderContent>
             <PageHeaderActions>
-            <Button variant="ghost" size="icon" aria-label="Open Growth assistant" onClick={() => void assistant.openGeneral()}><Sparkles className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" aria-label="Open Ripple assistant" onClick={() => void assistant.openGeneral()}><Sparkles className="h-4 w-4" /></Button>
             <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setCommentsOpen(true)}>
               <MessageCircle className="h-4 w-4" />
               Comments

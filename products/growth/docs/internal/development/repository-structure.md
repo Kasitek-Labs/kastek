@@ -3,7 +3,7 @@ id: repository-structure
 title: Repository Structure
 sidebar_position: 3
 owner: engineering
-last_reviewed: 2026-10-16
+last_reviewed: 2026-12-19
 ---
 
 # Repository Structure
@@ -17,9 +17,9 @@ relative to that product directory. Install applications from the root Node 24/p
 | `database/` | Growth Prisma database package |
 | `api/` | TypeScript Core API, workers, callbacks and Core-owned data |
 | `scripts/` | Growth local development and maintenance tools |
-| `docs/public/` | User-facing Growth documentation site |
+| `docs/public/` | Legacy Growth public documentation site (retained until cutover; current public docs live in root `apps/docs/`) |
 | `docs/internal/` | Current private technical documentation |
-| `docs/internal-site/` | Internal documentation site tooling |
+| `docs/internal-site/` | Internal documentation site (Astro Starlight) loading content from `docs/internal/` |
 | `docs/plans/`, `docs/archive/` | Historical or parked implementation material |
 
 Other owners are `products/agents/`, `products/agency/`, root `apps/`, `services/analytics/`,

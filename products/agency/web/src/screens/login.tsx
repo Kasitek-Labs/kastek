@@ -182,7 +182,7 @@ export default function Login() {
       : stage === "password"
         ? "This email already has access. Enter the password to continue."
         : stage === "partner_login"
-          ? "This business is connected to your KasiTek partner account."
+          ? "This business is connected to your Vessel partner account."
           : stage === "choose_audience"
             ? "This email has more than one account in this business."
             : "We have sent a secure setup link to finish creating your access.";
@@ -318,9 +318,9 @@ export default function Login() {
                 {choosingAudience
                   ? "Checking account..."
                   : available === "partner"
-                    ? "Agency partner account"
+                    ? "Vessel partner account"
                     : available === "tenant"
-                      ? "Agency team account"
+                      ? "Vessel team account"
                       : "Client account"}
               </button>
             ))}
@@ -337,7 +337,7 @@ export default function Login() {
 
       <p className="auth-security">
         <ShieldCheck size={15} aria-hidden="true" />
-        Your access is scoped to this portal. Agency staff sign in through
+        Your access is scoped to this portal. Vessel staff sign in through
         KasiTek Identity.
       </p>
     </AuthShell>

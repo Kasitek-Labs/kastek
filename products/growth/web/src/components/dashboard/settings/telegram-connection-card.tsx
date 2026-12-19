@@ -168,7 +168,7 @@ export default function TelegramConnectionCard() {
         <div>
           <h2 className="text-lg font-semibold text-foreground">Telegram</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Connect a Telegram bot to Growth.
+            Connect a Telegram bot to Ripple.
           </p>
         </div>
         {canManage ? (
@@ -193,7 +193,7 @@ export default function TelegramConnectionCard() {
         <div className="mt-4 grid gap-4 rounded-lg border border-border p-4 md:grid-cols-2">
           <label className="space-y-2 text-sm">
             <span className="text-muted-foreground">Bot name</span>
-            <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Growth assistant bot" />
+            <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ripple assistant bot" />
           </label>
           <label className="space-y-2 text-sm">
             <span className="text-muted-foreground">Bot token</span>

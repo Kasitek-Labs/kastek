@@ -1,137 +1,272 @@
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Building2,
-  Palette,
-  Users,
-} from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "@/lib/link";
-import "@/styles/marketing.css";
+import "@/styles/agency-landing-fonts.css";
+import "@/styles/agency-landing.css";
+
+type Row = [string, string];
+
+interface Client {
+  name: string;
+  paper: string;
+  ink: string;
+  category: string;
+  rows: Row[];
+}
+
+const clients: Client[] = [
+  {
+    name: "Forma Studio",
+    paper: "#3242cc",
+    ink: "#fff6dc",
+    category: "Interior design",
+    rows: [
+      ["Kitchen renovation enquiry", "New lead"],
+      ["Consultation with Thandi", "Booked"],
+      ["November lead report", "Available"],
+    ],
+  },
+  {
+    name: "Northline",
+    paper: "#f7afc4",
+    ink: "#3c1824",
+    category: "Travel",
+    rows: [
+      ["Garden Route itinerary", "New enquiry"],
+      ["Weekend hiking tour", "Confirmed"],
+      ["November bookings", "Available"],
+    ],
+  },
+  {
+    name: "Arc & Co.",
+    paper: "#e9eb76",
+    ink: "#222511",
+    category: "Architecture",
+    rows: [
+      ["Office fit-out brief", "New lead"],
+      ["Site visit in Rosebank", "Scheduled"],
+      ["November enquiries", "Available"],
+    ],
+  },
+];
+
+type ModalKind = "preview" | "about";
+
+function artwork(index: number): ReactNode {
+  if (index === 0) {
+    return Array.from({ length: 28 }, (_, k) => (
+      <ellipse key={k} rx="127" ry="48" transform={`rotate(${k * 6.42857})`} />
+    ));
+  }
+  if (index === 1) {
+    return Array.from({ length: 23 }, (_, k) => (
+      <path
+        key={k}
+        d={`M-124 ${k * 6 - 60} Q-60 ${k * 6 - 185} 0 ${k * 6 - 60} T124 ${k * 6 - 60}`}
+      />
+    ));
+  }
+  return Array.from({ length: 20 }, (_, k) => (
+    <rect
+      key={k}
+      x="-87"
+      y="-87"
+      width="174"
+      height="174"
+      transform={`rotate(${k * 4.5}) scale(${1 - k * .036})`}
+    />
+  ));
+}
+
 export default function AgencyLandingScreen() {
+  const [current, setCurrent] = useState(0);
+  const [modal, setModal] = useState<ModalKind | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = "Vessel by KasiTek — Client workspaces";
+    return () => {
+      document.title = previousTitle;
+    };
+  }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (modal && !dialog.open) dialog.showModal();
+    if (!modal && dialog.open) dialog.close();
+  }, [modal]);
+
+  const move = (delta: number) => {
+    setCurrent((value) => (value + delta + 3) % 3);
+  };
+
+  const openPreview = (index = current) => {
+    setCurrent(index);
+    setModal("preview");
+  };
+
+  const closeModal = () => {
+    dialogRef.current?.close();
+    setModal(null);
+  };
+
+  const client = clients[current];
+  const modalContent =
+    modal === "preview"
+      ? {
+          brand: "Fieldwork Agency",
+          color: client.paper,
+          ink: client.ink,
+          title: client.name,
+          description: "Your latest updates from Fieldwork.",
+          rows: client.rows,
+          action: (
+            <div className="toolbar">
+              <span>Sample client portal</span>
+              <button type="button" onClick={() => move(1)}>Next client →</button>
+            </div>
+          ),
+        }
+      : modal === "about"
+        ? {
+            brand: "Vessel by KasiTek",
+            color: "#201f19",
+            ink: "#fff",
+            title: "How it works",
+            description: "Your team manages every account. Clients only see their own workspace.",
+            rows: [
+              ["Set your agency name, colours and logo.", "01"],
+              ["Create a workspace for each client.", "02"],
+              ["Invite clients to follow leads and read reports.", "03"],
+            ] as Row[],
+            action: (
+              <div className="toolbar">
+                <button type="button" onClick={() => setModal("preview")}>Explore a sample portal →</button>
+              </div>
+            ),
+          }
+        : null;
+
   return (
-    <div className="marketing">
-      <nav className="marketing-nav">
-        <Link href="/" className="marketing-brand">
-          kasitek<span>/ agency</span>
-        </Link>
-        <div>
-          <a href="#possibilities">Explore</a>
-          <Link href="/login?audience=partner">
-            Sign in
-            <ArrowUpRight size={14} />
-          </Link>
-        </div>
-      </nav>
-      <main>
-        <section className="marketing-hero">
-          <p className="marketing-kicker">Your business. Your brand.</p>
-          <h1>
-            Make room for
-            <br />
-            your next <em>chapter.</em>
-          </h1>
-          <p className="marketing-intro">
-            Create a white-label workspace for your agency. Bring your brand,
-            your team and your clients together.
-          </p>
-          <div className="marketing-actions">
-            <Link href="/register" className="marketing-cta">
-              Create your business
-              <ArrowRight size={18} />
+    <div className="agencies-landing">
+      <div className="paper">
+        <header>
+          <div className="word">
+            <img src="/vessel/svg/vessel-horizontal-on-light.svg" alt="Vessel" />
+            <small>by KasiTek</small>
+          </div>
+          <div className="right">
+            <button type="button" onClick={() => setModal("about")}>How it works</button>
+            <Link href="/login?audience=partner">
+              Sign in
+              <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
+                <path d="M4 16 16 4M5 4h11v11" />
+              </svg>
             </Link>
-            <a href="#possibilities" className="marketing-secondary">
-              See how it works
-            </a>
           </div>
-          <p className="marketing-footnote">
-            Start with a workspace. Set up your branding and invite the people
-            you work with.
-          </p>
-        </section>
-        <section id="possibilities" className="marketing-possibilities">
-          <div className="marketing-section-head">
-            <p className="marketing-kicker">A workspace that belongs to you</p>
-            <h2>
-              From your first business
-              <br />
-              to the team behind it.
-            </h2>
+        </header>
+        <main>
+          <div className="copy">
+            <h1>Give clients<br />a place of<br />their own.</h1>
+            <p>Bring leads, conversations and reports together in a private client portal that carries your agency’s brand.</p>
+            <Link className="cta" href="/register">
+              Get started
+              <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.5">
+                <path d="M2 10h15m-6-6 6 6-6 6" />
+              </svg>
+            </Link>
           </div>
-          <div className="marketing-cards">
-            <article>
-              <Building2 />
-              <h3>Your businesses</h3>
-              <p>
-                Create and manage separate businesses from one partner account.
-                Keep each business's workspace and data separate.
-              </p>
-            </article>
-            <article>
-              <Palette />
-              <h3>Your identity</h3>
-              <p>
-                Choose your business name, logo and colours. Give clients a
-                portal that reflects your brand.
-              </p>
-            </article>
-            <article>
-              <Users />
-              <h3>Your people</h3>
-              <p>
-                Invite teammates with the right access. Add clients and give
-                them their own workspace.
-              </p>
-            </article>
+          <div className="showcase" aria-label="Explore example client portals">
+            <div className="stage" id="stack">
+              {clients.map((item, i) => {
+                const pos = (i - current + 3) % 3;
+                return (
+                  <button
+                    key={item.name}
+                    type="button"
+                    className="folder"
+                    data-pos={pos}
+                    style={{ "--color": item.paper, color: item.ink } as CSSProperties}
+                    aria-label={`Preview ${item.name}`}
+                    onClick={() => (current === i ? openPreview(i) : move(i - current))}
+                  >
+                    <span className="tab">
+                      <span>Client file</span>
+                      0{i + 1}
+                    </span>
+                    <span className="front">
+                      <span className="folder-title">{item.name}</span>
+                      <span className="plate">↗</span>
+                      <svg className="art" aria-hidden="true" viewBox="-136 -136 272 272" stroke="currentColor" fill="none" strokeWidth="1.45">
+                        {artwork(i)}
+                      </svg>
+                      <span className="fine">
+                        {item.category}
+                        <span className="barcode" />
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="index">
+              <button type="button" className="arrow" onClick={() => move(-1)} aria-label="Previous client">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <path d="M18 10H3m6-6-6 6 6 6" />
+                </svg>
+              </button>
+              <button type="button" id="open" onClick={() => openPreview()} aria-live="polite">
+                Open {client.name} ↗
+              </button>
+              <button type="button" className="arrow" onClick={() => move(1)} aria-label="Next client">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <path d="M2 10h15m-6-6 6 6-6 6" />
+                </svg>
+              </button>
+            </div>
           </div>
-        </section>
-        <section
-          className="marketing-product"
-          aria-labelledby="product-preview-title"
-        >
-          <p className="marketing-kicker">Inside your workspace</p>
-          <h2 id="product-preview-title">
-            Set it up.
-            <br />
-            Make it yours.
-          </h2>
-          <p className="marketing-product-intro">
-            Create your business, shape its branding and manage your team and
-            clients. You can return to each business whenever you need.
-          </p>
-          <figure className="marketing-preview">
-            <img
-              src="/images/product/agency-preview.png"
-              width={1280}
-              height={800}
-              loading="lazy"
-              decoding="async"
-              alt="Agency business settings showing the business setup checklist and branding controls."
-            />
-            <figcaption>
-              Local development screenshot of Agency business setup and
-              branding.
-            </figcaption>
-          </figure>
-        </section>
-        <section className="marketing-closing">
-          <h2>
-            Your next chapter
-            <br />
-            starts here.
-          </h2>
-          <Link href="/register" className="marketing-cta">
-            Create your account
-            <ArrowRight size={18} />
-          </Link>
-        </section>
-      </main>
-      <footer>
-        <span>© {new Date().getFullYear()} KasiTek</span>
-        <Link href="/login?audience=partner">
-          Open your workspace
-          <ArrowUpRight size={14} />
-        </Link>
-      </footer>
+        </main>
+        <footer>
+          <span>© KasiTek Labs</span>
+          <div className="footnav">
+            <button type="button" onClick={() => setModal("about")}>How it works</button>
+            <a href="mailto:contact@kasitek.co.za">Email us</a>
+          </div>
+        </footer>
+      </div>
+      <dialog
+        id="portal"
+        ref={dialogRef}
+        aria-labelledby="title"
+        onClose={() => setModal(null)}
+        onClick={(event) => {
+          if (event.target === dialogRef.current) closeModal();
+        }}
+      >
+        {modalContent ? (
+          <>
+            <div
+              className="preview-top"
+              style={{ background: modalContent.color, color: modalContent.ink }}
+            >
+              <span id="brand">{modalContent.brand}</span>
+              <button type="button" autoFocus onClick={closeModal} aria-label="Close">×</button>
+            </div>
+            <div id="inside">
+              <h2 id="title">{modalContent.title}</h2>
+              <p>{modalContent.description}</p>
+              {modalContent.rows.map(([label, value]) => (
+                <div className="entry" key={label}>
+                  <span>{label}</span>
+                  <small>{value}</small>
+                </div>
+              ))}
+              {modalContent.action}
+            </div>
+          </>
+        ) : null}
+      </dialog>
     </div>
   );
 }
