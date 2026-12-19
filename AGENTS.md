@@ -29,7 +29,8 @@ For feature, API, data, integration, observability, deployment, or user-workflow
   and include its release-record decisions in the plan or release record.
 - Update current technical documentation in `products/growth/docs/internal/` or supported user/API documentation
   in `apps/docs/src/content/docs/` in the same change when behavior or contracts change. Run
-  `node scripts/verify-docs.mjs` when public docs, legacy redirects or in-app help topics change.
+  `node scripts/verify-internal-docs.mjs` when internal docs change and `node scripts/verify-docs.mjs`
+  when public docs, legacy redirects or in-app help topics change.
 - Do not create routine task plans in `products/growth/docs/plans/active/`. Former plans are preserved in
   [`products/growth/docs/plans/parked/`](products/growth/docs/plans/parked/README.md) and are not an active work queue.
 - Do not add roadmaps, go-to-market material, strategy, or historical execution notes to live

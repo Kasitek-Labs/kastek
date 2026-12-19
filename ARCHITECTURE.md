@@ -197,9 +197,10 @@ production deployment is changed by this source reset.
 ## Build and release rules
 
 Runtime apps use the root Node 24/pnpm workspace and lockfile. Shared exports build first, then
-consumer packages. Prisma generation belongs to Growth. The public docs site in `apps/docs/` is a
-workspace package; the legacy Growth Docusaurus sites and Railway IaC remain isolated tooling
-installs, as recorded in the root README.
+consumer packages. Prisma generation belongs to Growth. The public docs site in `apps/docs/` and
+the internal docs site in `products/growth/docs/internal-site/` are workspace packages; the legacy
+Growth public Docusaurus site and Railway IaC remain isolated tooling installs, as recorded in the
+root README.
 
 CI selects changed products and transitive shared-package consumers. Required aggregate checks
 remain present even when unrelated jobs skip. Deployments remain per-service with explicit source

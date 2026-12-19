@@ -58,13 +58,17 @@ Public product documentation lives in `apps/docs/` as a workspace package. Build
 `pnpm --filter @kasitek/docs build` and verify routes, legacy redirects, search and in-app help with
 `node scripts/verify-docs.mjs`. In-app Help entries use `@kasitek-labs/docs-help`.
 
-The legacy Growth Docusaurus sites remain isolated Node 22 installs under
-`products/growth/docs/internal-site/` and `products/growth/docs/public/` until public migration and
-cutover are approved. Their own frozen lockfiles and build commands still apply. Use
-`pnpm --ignore-workspace install --frozen-lockfile` and `pnpm --ignore-workspace build` from each
-documentation site so pnpm does not select the application workspace. Railway IaC under
-`.railway/` retains its npm lockfile and separate install. These are deliberate exceptions to the
-application workspace.
+Internal technical documentation lives in `products/growth/docs/internal/` and is published by the
+Astro Starlight site in `products/growth/docs/internal-site/`, also a root workspace package. Build
+it with `pnpm --filter @kasitek/internal-docs build` and verify routes, links, fragments, search and
+branding with `node scripts/verify-internal-docs.mjs`.
+
+The legacy Growth public Docusaurus site remains an isolated Node 22 install under
+`products/growth/docs/public/` until migration is retired. Its own frozen lockfile and build
+commands still apply. Use `pnpm --ignore-workspace install --frozen-lockfile` and
+`pnpm --ignore-workspace build` from that documentation site so pnpm does not select the
+application workspace. Railway IaC under `.railway/` retains its npm lockfile and separate install.
+These are deliberate exceptions to the application workspace.
 
 Read [the current architecture](ARCHITECTURE.md),
 [Growth setup](products/growth/docs/internal/development/local-development.md),

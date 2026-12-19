@@ -12,7 +12,8 @@ to verify the new site and help map.
 - domain: `docs.kasitek.co.za`
 - hosting: Vercel
 
-Internal technical documentation is a separate standalone site under `docs/internal-site`.
+Internal technical documentation is published by the separate Astro Starlight site under
+`docs/internal-site` from the canonical Markdown in `docs/internal`.
 
 ## Runtime expectation
 

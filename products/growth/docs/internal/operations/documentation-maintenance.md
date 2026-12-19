@@ -82,7 +82,10 @@ Do not silently rewrite approved requirements to fit an implementation.
 
 The documentation workflow builds the public Astro Starlight site in `apps/docs/`, verifies its
 routes, legacy redirects, OpenAPI downloads, search labels and help map with
-`node scripts/verify-docs.mjs`, and keeps the legacy Docusaurus builds intact during migration.
+`node scripts/verify-docs.mjs`, builds the internal Astro Starlight site in `docs/internal-site/`
+from this directory and verifies its routes, links, fragments, search and branding with
+`node scripts/verify-internal-docs.mjs`. The legacy public Docusaurus build remains intact during
+migration.
 It does not check whether prose matches product behavior. The release process defines the change
 rule, but no repository PR template or records-freshness CI check currently enforces it. The
 owning service still supplies the technical content and evidence.

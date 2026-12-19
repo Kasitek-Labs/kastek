@@ -1,3 +1,7 @@
+---
+title: Admin access
+---
+
 # Admin access
 
 The Labs Admin browser authenticates through Growth. The `kasitek_admin_session` cookie contains a random 256-bit token. Growth stores only its SHA-256 hash in `AdminSession`, with an eight-hour expiry and optional revocation time. Raw AdminUser identifiers are rejected. Logout revokes the server session before the browser clears its cookie. Password changes and password resets revoke all of that administrator's sessions.

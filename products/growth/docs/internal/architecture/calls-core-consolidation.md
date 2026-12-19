@@ -1,3 +1,7 @@
+---
+title: Calls consolidation into Core
+---
+
 # Calls consolidation into Core
 
 ## Decision

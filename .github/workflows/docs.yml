@@ -7,6 +7,7 @@ on:
       - "apps/docs/**"
       - "packages/docs-help/**"
       - "scripts/verify-docs.mjs"
+      - "scripts/verify-internal-docs.mjs"
       - "products/cloud/web/src/**"
       - "products/growth/web/src/**"
       - "products/agency/web/src/**"
@@ -23,6 +24,7 @@ on:
       - "apps/docs/**"
       - "packages/docs-help/**"
       - "scripts/verify-docs.mjs"
+      - "scripts/verify-internal-docs.mjs"
       - "products/cloud/web/src/**"
       - "products/growth/web/src/**"
       - "products/agency/web/src/**"
@@ -46,9 +48,6 @@ jobs:
     name: Build internal documentation
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: products/growth/docs/internal-site
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -61,15 +60,18 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v4
         with:
-          node-version-file: products/growth/docs/internal-site/.nvmrc
+          node-version: 24
           cache: pnpm
-          cache-dependency-path: products/growth/docs/internal-site/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm --ignore-workspace install --frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
-      - name: Build site
-        run: pnpm --ignore-workspace build
+      - name: Build internal docs site
+        run: pnpm --filter @kasitek/internal-docs build
+
+      - name: Verify internal docs site
+        run: node scripts/verify-internal-docs.mjs --skip-build
 
   public:
     name: Build public documentation

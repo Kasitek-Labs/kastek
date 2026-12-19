@@ -19,7 +19,7 @@ relative to that product directory. Install applications from the root Node 24/p
 | `scripts/` | Growth local development and maintenance tools |
 | `docs/public/` | Legacy Growth public documentation site (retained until cutover; current public docs live in root `apps/docs/`) |
 | `docs/internal/` | Current private technical documentation |
-| `docs/internal-site/` | Internal documentation site tooling |
+| `docs/internal-site/` | Internal documentation site (Astro Starlight) loading content from `docs/internal/` |
 | `docs/plans/`, `docs/archive/` | Historical or parked implementation material |
 
 Other owners are `products/agents/`, `products/agency/`, root `apps/`, `services/analytics/`,

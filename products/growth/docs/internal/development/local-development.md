@@ -3,7 +3,7 @@ id: local-development
 title: Local Development
 sidebar_position: 2
 owner: engineering
-last_reviewed: 2026-10-24
+last_reviewed: 2026-12-19
 ---
 
 # Local Development
@@ -145,6 +145,10 @@ publishers and consumer integrations.
 ./scripts/run_local_stack.sh internal-docs  # Internal docs at http://localhost:3006
 ./scripts/run_local_stack.sh --help
 ```
+
+The internal docs launcher uses the root Node 24/pnpm workspace and runs the Astro Starlight site
+in `docs/internal-site/`; from the repository root you can also run
+`pnpm --filter @kasitek/internal-docs dev`.
 
 This launcher does not start the tenant API or portal. Their source and local commands are in the
 `products/agency/README.md`.

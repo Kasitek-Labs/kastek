@@ -11,6 +11,7 @@ packages:
   - apps/admin-site
   - apps/evals
   - apps/docs
+  - products/growth/docs/internal-site
   - apps/labs-site
   - packages/ui
   - packages/contracts
