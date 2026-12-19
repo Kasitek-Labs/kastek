@@ -2,6 +2,7 @@ import {
   BarChart3,
   HelpCircle,
   House,
+  Plus,
   Rocket,
   Server,
   Settings,
@@ -12,7 +13,7 @@ import {
   ShellOptionRow,
   type ShellNavGroup,
   type ShellServerContext,
-} from "@kasitek/agents-ui";
+} from "@/nexus-ui";
 import { hostStatusLabel, hostStatusTone } from "../features/common";
 
 export function NexusMark({ size = 24 }: { size?: number }) {
@@ -92,6 +93,7 @@ export interface CloudServerContextOptions {
   onSelectCloud: () => void;
   onSelectHost: (host: CloudHost) => void;
   onConnect?: () => void;
+  onManageConnections?: () => void;
 }
 
 export function buildCloudServerContext({
@@ -104,6 +106,7 @@ export function buildCloudServerContext({
   onSelectCloud,
   onSelectHost,
   onConnect,
+  onManageConnections,
 }: CloudServerContextOptions): ShellServerContext {
   const options = [
     {
@@ -117,13 +120,36 @@ export function buildCloudServerContext({
     ...hosts.map((host) => ({
       id: host.id,
       label: host.name,
-      description:
-        host.endpointUrl ?? (host.kind === "external" ? "External Agent Server" : "Managed deployment"),
+      description: `${hostDescription(host)}${host.endpointUrl ? ` · ${host.endpointUrl}` : ""}`,
       icon: <Server size={14} />,
       tone: hostStatusTone(host.status),
       active: !cloudScope && activeHost?.id === host.id,
       onSelect: () => onSelectHost(host),
     })),
+    ...(onConnect
+      ? [
+          {
+            id: "connect-server",
+            label: "Connect server",
+            description: "Add a local or remote Nexus server",
+            icon: <Plus size={14} />,
+            active: false,
+            onSelect: onConnect,
+          },
+        ]
+      : []),
+    ...(onManageConnections
+      ? [
+          {
+            id: "manage-connections",
+            label: "Manage connections",
+            description: "Test, reauthorise or remove saved links",
+            icon: <Settings size={14} />,
+            active: false,
+            onSelect: onManageConnections,
+          },
+        ]
+      : []),
   ];
 
   return {
@@ -177,11 +203,17 @@ export function openHostTarget(host: CloudHost, navigate: (to: string) => void) 
 }
 
 /** The first healthy Agent Server that can back the Nexus overview dashboard. */
-export function pickOverviewHost(hosts: CloudHost[]): CloudHost | null {
-  return hosts.find((host) => host.status === "connected" && Boolean(host.endpointUrl)) ?? null;
+export function pickOverviewHost(hosts: CloudHost[], selectedHostId?: string | null): CloudHost | null {
+  const usable = (host: CloudHost) => host.status === "connected" && Boolean(host.endpointUrl);
+  const selected = selectedHostId ? hosts.find((host) => host.id === selectedHostId && usable(host)) : undefined;
+  return selected ?? hosts.find(usable) ?? null;
+}
+
+export function routingLabel(mode: CloudHost["routingMode"]): string {
+  return mode === "direct" ? "Browser-direct" : "Cloud proxy";
 }
 
 export function hostDescription(host: CloudHost): string {
   const kind = host.kind === "external" ? "External Agent Server" : "Managed deployment";
-  return `${kind} · ${hostStatusLabel(host.status)}`;
+  return `${kind} · ${routingLabel(host.routingMode)} · ${hostStatusLabel(host.status)}`;
 }

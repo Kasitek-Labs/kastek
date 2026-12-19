@@ -1,5 +1,5 @@
 import type { CloudDeploymentStatus, CloudHostStatus } from "@kasitek-labs/contracts";
-import type { Tone } from "@kasitek/agents-ui";
+import type { Tone } from "@/nexus-ui";
 
 export function hostStatusTone(status: CloudHostStatus): Tone {
   switch (status) {

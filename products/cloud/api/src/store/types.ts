@@ -3,7 +3,10 @@ import type {
   CloudDeployment,
   CloudEntitlementSummary,
   CloudHost,
+  CloudHostCheckResult,
   CloudHostKind,
+  CloudHostRoutingMode,
+  CloudHostServerIdentity,
   CloudHostStatus,
   CloudUsageSummary,
   CloudWorkspace,
@@ -19,11 +22,17 @@ export interface EnsureAccountInput {
 }
 
 export interface HostPatch {
+  name?: string;
   status?: CloudHostStatus;
   version?: string | null;
   capabilities?: string[];
   lastCheckedAt?: string | null;
+  lastCheck?: CloudHostCheckResult | null;
+  serverIdentity?: CloudHostServerIdentity | null;
   credentialCiphertext?: string | null;
+  deviceId?: string | null;
+  ownerAccountId?: string | null;
+  routingMode?: CloudHostRoutingMode;
 }
 
 export interface CreateHostInput {
@@ -31,10 +40,15 @@ export interface CreateHostInput {
   name: string;
   kind: CloudHostKind;
   endpointUrl: string | null;
+  routingMode: CloudHostRoutingMode;
+  deviceId: string | null;
+  ownerAccountId: string | null;
   credentialCiphertext: string | null;
   status: CloudHostStatus;
   version: string | null;
   capabilities: string[];
+  serverIdentity: CloudHostServerIdentity | null;
+  lastCheck: CloudHostCheckResult | null;
   lastCheckedAt: string | null;
 }
 
@@ -57,6 +71,7 @@ export interface AuditEventInput {
 
 export interface HostRecord extends CloudHost {
   credentialCiphertext: string | null;
+  ownerAccountId: string | null;
 }
 
 export interface CloudStore {
@@ -67,9 +82,12 @@ export interface CloudStore {
   createWorkspace(accountId: string, name: string, role?: CloudWorkspaceRole): Promise<CloudWorkspace>;
   listHosts(workspaceId: string): Promise<HostRecord[]>;
   getHost(workspaceId: string, hostId: string): Promise<HostRecord | null>;
+  findHostByEndpoint(workspaceId: string, ownerAccountId: string, endpointUrl: string): Promise<HostRecord | null>;
   createHost(input: CreateHostInput): Promise<HostRecord>;
   updateHost(workspaceId: string, hostId: string, patch: HostPatch): Promise<HostRecord | null>;
   deleteHost(workspaceId: string, hostId: string): Promise<boolean>;
+  getHostSelection(accountId: string, workspaceId: string, deviceId: string): Promise<string | null>;
+  setHostSelection(accountId: string, workspaceId: string, deviceId: string, hostId: string | null): Promise<void>;
   listDeployments(workspaceId: string): Promise<CloudDeployment[]>;
   createDeployment(input: CreateDeploymentInput): Promise<CloudDeployment>;
   usageSummary(workspaceId: string): Promise<CloudUsageSummary>;

@@ -23,9 +23,10 @@ import {
   type OverviewAgentView,
   type OverviewRunView,
   type OverviewUsageView,
-} from "@kasitek/agents-ui";
+} from "@/nexus-ui";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
+import { fetchHostJson } from "@/app/hostVerification";
 import { hostDescription, pickOverviewHost } from "@/app/nav";
 import { useCloud } from "@/app/session";
 import {
@@ -249,11 +250,12 @@ function parseGatewayUsage(payload: unknown): OverviewUsageView | null {
 }
 
 async function fetchHostOverview(workspaceId: string, host: CloudHost): Promise<HostOverview> {
+  void workspaceId;
   const [agentsResult, activityResult, approvalsResult, usageResult] = await Promise.allSettled([
-    cloudApi.hostGateway(workspaceId, host.id, "/workspace/agents"),
-    cloudApi.hostGateway(workspaceId, host.id, "/activity"),
-    cloudApi.hostGateway(workspaceId, host.id, "/workflow-approvals"),
-    cloudApi.hostGateway(workspaceId, host.id, "/usage"),
+    fetchHostJson(host, "/v1/workspace/agents"),
+    fetchHostJson(host, "/v1/activity"),
+    fetchHostJson(host, "/v1/workflow-approvals"),
+    fetchHostJson(host, "/v1/usage"),
   ]);
   const agents = agentsResult.status === "fulfilled" ? parseAgents(agentsResult.value) : [];
   const runs =
@@ -282,7 +284,7 @@ function updatedLabelFor(date: Date | null): string {
   return `Updated ${clock}`;
 }
 
-export function OverviewPage() {
+export function OverviewPage({ selectedHostId }: { selectedHostId?: string | null } = {}) {
   const { activeWorkspace, refreshVersion } = useCloud();
   const navigate = useNavigate();
   const workspaceId = activeWorkspace?.id;
@@ -305,7 +307,7 @@ export function OverviewPage() {
           cloudApi.usage(workspaceId),
           cloudApi.entitlements(workspaceId),
         ]);
-        const overviewHost = pickOverviewHost(hostsResult.hosts);
+        const overviewHost = pickOverviewHost(hostsResult.hosts, selectedHostId);
         const hostOverview = overviewHost
           ? await fetchHostOverview(workspaceId, overviewHost)
           : null;
@@ -327,7 +329,7 @@ export function OverviewPage() {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, refreshVersion, reloadKey]);
+  }, [workspaceId, refreshVersion, reloadKey, selectedHostId]);
 
   const refreshOverview = () => setReloadKey((value) => value + 1);
   const updatedLabel = updatedLabelFor(updatedAt);

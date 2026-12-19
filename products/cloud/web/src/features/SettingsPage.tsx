@@ -1,14 +1,13 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
-import { Button, Field } from "@kasitek/agents-ui";
-import { clearDevAccount, errorMessage } from "@/app/api";
+import { Button, Field } from "@/nexus-ui";
+import { errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { SettingsTabs } from "./SettingsTabs";
 
 export function SettingsPage() {
-  const { account, workspaces, activeWorkspace, createWorkspace, refresh, theme, setTheme } = useCloud();
-  const navigate = useNavigate();
+  const { account, workspaces, activeWorkspace, createWorkspace, refresh, theme, setTheme, authConfig, logout } =
+    useCloud();
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,21 +74,18 @@ export function SettingsPage() {
             <div className="kv-row">
               <span className="kv-key">Session</span>
               <span className="kv-val">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    clearDevAccount();
-                    navigate("/login");
-                  }}
-                >
+                <Button variant="secondary" size="sm" onClick={() => void logout()}>
                   Sign out
                 </Button>
               </span>
             </div>
           </div>
           <div className="callout callout-info" style={{ marginTop: 14 }}>
-            <div>Development auth is active. Wire Ory sessions before production.</div>
+            <div>
+              {authConfig?.mode === "ory"
+                ? "Signed in with your shared KasiTek identity (Ory). Each Agent Server keeps its own permissions and credentials."
+                : "Development sign-in is active for this local environment."}
+            </div>
           </div>
         </div>
 

@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowUpRight, Plus, RefreshCw, Server } from "lucide-react";
 import type { CloudHost } from "@kasitek-labs/contracts";
-import { Badge, Button, EmptyState } from "@kasitek/agents-ui";
+import { Badge, Button, EmptyState } from "@/nexus-ui";
 import { cloudApi, errorMessage } from "@/app/api";
+import { routingLabel } from "@/app/nav";
 import { useCloud } from "@/app/session";
 import { formatDate, hostStatusLabel, hostStatusTone } from "./common";
 import { SettingsTabs } from "./SettingsTabs";
@@ -12,6 +13,7 @@ export function HostsPage() {
   const { activeWorkspace, refreshVersion } = useCloud();
   const navigate = useNavigate();
   const [hosts, setHosts] = useState<CloudHost[] | null>(null);
+  const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
@@ -21,6 +23,10 @@ export function HostsPage() {
       .listHosts(activeWorkspace.id)
       .then((result) => setHosts(result.hosts))
       .catch((cause) => setError(errorMessage(cause)));
+    cloudApi
+      .getSelection(activeWorkspace.id)
+      .then((result) => setSelectedHostId(result.hostId))
+      .catch(() => setSelectedHostId(null));
   };
 
   useEffect(() => {
@@ -94,15 +100,20 @@ export function HostsPage() {
               >
                 <span className="list-row-title">
                   <span className="cloud-row-name">{host.name}</span>
+                  {selectedHostId === host.id ? <Badge tone="info">Last used on this device</Badge> : null}
                 </span>
                 <span className="list-row-meta">
                   {host.endpointUrl ?? "No endpoint assigned"}
                   {host.version ? ` · v${host.version}` : ""}
                 </span>
-                <span className="list-row-desc">Last checked {formatDate(host.lastCheckedAt)}</span>
+                <span className="list-row-desc">
+                  Last checked {formatDate(host.lastCheckedAt)}
+                  {host.lastCheck ? ` · ${host.lastCheck.ok ? "OK" : host.lastCheck.category}` : ""}
+                </span>
               </button>
               <div className="cloud-row-side">
                 <Badge tone="neutral">{host.kind === "external" ? "External" : "Managed"}</Badge>
+                <Badge tone="neutral">{routingLabel(host.routingMode)}</Badge>
                 <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
                 {host.endpointUrl ? (
                   <Link to={`/settings/connections/${host.id}/workspace`} className="btn btn-secondary btn-sm">
