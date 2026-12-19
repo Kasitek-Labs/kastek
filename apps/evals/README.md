@@ -1,6 +1,9 @@
-# Evals client
+# Spectra client
 
-Client for the evaluation control plane in `services/evals/`. It shows sandboxes,
+Client for the evaluation control plane in `services/evals/`, branded Spectra (formerly KasiTek
+Evals). Public guides are at `https://docs.kasitek.co.za/spectra/` and source in
+`apps/docs/src/content/docs/spectra/`. The web client has `/` (landing), `/get-started`, `/login`
+and the application routes below; the sidebar Help entry resolves through `@kasitek-labs/docs-help`. It shows sandboxes,
 workspaces, agent references, interactive sessions and saved outcomes, and can
 provision a local sandbox. The browser never receives the operator token; the
 client server proxies the control-plane API.

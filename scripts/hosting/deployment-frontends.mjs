@@ -48,6 +48,17 @@ export const frontendApps = {
     directory: "apps/labs-site",
     watchPaths: ["/apps/labs-site/**", "/packages/**"],
   },
+  docs: {
+    projectName: "kasitek-docs",
+    projectEnv: "VERCEL_PROJECT_ID_DOCS",
+    directory: "apps/docs",
+    watchPaths: [
+      "/apps/docs/**",
+      "/packages/docs-help/**",
+      "/scripts/verify-docs.mjs",
+      "/scripts/hosting/vercel-output.mjs",
+    ],
+  },
 };
 
 export const sharedFrontendPaths = [

@@ -1,3 +1,7 @@
+---
+title: Early-Access Self-Service Release Notes
+---
+
 # Early-Access Self-Service Release Notes
 
 Status: unreleased

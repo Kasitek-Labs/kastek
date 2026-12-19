@@ -4,7 +4,7 @@ import { queryClient, requestScope } from "@/lib/query-client";
 import { getWorkspaceSession } from "@/lib/core-auth";
 import { ApiError, fetchCoreJson } from "@/lib/core-server-api";
 
-export function meta() { return [{ title: "Templates | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Templates | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 export async function clientLoader(route: ClientLoaderFunctionArgs) {
   const search = new URL(route.request.url).searchParams;

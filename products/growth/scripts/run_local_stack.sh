@@ -31,19 +31,8 @@ make_launcher() {
   cat > "$script" <<SCRIPT
 #!/usr/bin/env bash
 cd '$dir'
-if [[ '$name' == 'internal-docs' ]]; then
-  if [[ -s "\${NVM_DIR:-\$HOME/.nvm}/nvm.sh" ]]; then
-    source "\${NVM_DIR:-\$HOME/.nvm}/nvm.sh"
-    nvm use --silent 22 >/dev/null || exit 1
-  fi
-  if [[ "\$(node -p 'process.versions.node.split(".")[0]')" != 22 ]]; then
-    echo 'Node.js 22 is required for the documentation site.' >&2
-    exit 1
-  fi
-else
-  source '$ROOT_DIR/scripts/node24.sh'
-  kasitek_use_node24 || exit 1
-fi
+source '$ROOT_DIR/scripts/node24.sh'
+kasitek_use_node24 || exit 1
 $cmd
 echo
 echo "[$name] process exited. Press Enter to close."
@@ -64,7 +53,7 @@ services["core"]="$ROOT_DIR/api|KASITEK_AGENTS_INTERNAL_TOKEN=$quoted_core_token
 services["core-analytics-publisher"]="$ROOT_DIR/api|KASITEK_PROCESS=analytics-publisher pnpm dev"
 services["core-analytics-backfill"]="$ROOT_DIR/api|KASITEK_PROCESS=analytics-backfill-worker pnpm dev"
 services["client"]="$ROOT_DIR/web|pnpm run dev"
-services["internal-docs"]="$ROOT_DIR/docs/internal-site|pnpm --ignore-workspace dev"
+services["internal-docs"]="$ROOT_DIR/docs/internal-site|pnpm dev"
 
 service_port() {
   case "$1" in

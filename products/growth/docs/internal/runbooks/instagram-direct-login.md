@@ -1,3 +1,7 @@
+---
+title: Instagram Direct Login
+---
+
 # Instagram Direct Login
 
 KasiTek supports two Instagram connection paths:

@@ -294,7 +294,7 @@ export function AgentProfilesPanel({
           {row("Model", configFieldSummary("Model"), <span className="field-hint">Workspace default; resolved when the profile is applied.</span>)}
           {form.targetType === "business_agent" && row("Advanced configuration", "Raw AgentConfiguration overrides for tools, memory, context, program, skills, capabilities, retrieval and product bindings. Channels are excluded.", <textarea className="textarea mono json-editor" value={form.configurationJson} onChange={(event) => setForm((current) => ({ ...current, configurationJson: event.target.value }))} disabled={creating} spellCheck={false} />)}
           {form.targetType === "business_agent" && form.offering === "customer-service" && row("Customer-service setup", "Business, booking, intake, support hours and behaviour overrides. Channels are forced empty.", <textarea className="textarea mono json-editor" value={form.setupJson} onChange={(event) => setForm((current) => ({ ...current, setupJson: event.target.value }))} disabled={creating} spellCheck={false} />)}
-          {row("Channels", "Channels are deferred in Evals. They are not configured in a sandbox profile.", <span className="field-hint">Deferred</span>)}
+          {row("Channels", "Channels are deferred in Spectra. They are not configured in a sandbox profile.", <span className="field-hint">Deferred</span>)}
         </tbody>
       </table>
     );

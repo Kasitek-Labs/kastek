@@ -5,8 +5,8 @@ import type { AvailablePlan } from "@/lib/billing";
 
 export function meta() {
   return [
-    { title: "Pricing | KasiTek Growth" },
-    { name: "description", content: "Monthly plans for KasiTek Growth. Start free, then add campaigns, content and workspace agents." },
+    { title: "Pricing | Ripple" },
+    { name: "description", content: "Monthly plans for Ripple. Start free, then add campaigns, content and workspace agents." },
     { name: "robots", content: "index, follow" },
     { tagName: "link", rel: "canonical", href: "https://app.kasitek.co.za/pricing" },
   ];

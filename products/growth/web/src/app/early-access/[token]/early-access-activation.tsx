@@ -89,7 +89,7 @@ export function EarlyAccessActivation({ token, invitation, isLoggedIn }: Props) 
       navigateTo("/workspace", { replace: true });
       revalidator.revalidate();
     } catch {
-      setError("We could not reach KasiTek. Check your connection and try again.");
+      setError("We could not reach Ripple. Check your connection and try again.");
     } finally {
       setBusy(false);
     }

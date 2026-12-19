@@ -581,7 +581,7 @@ export const agentConfigFields: AgentConfigField[] = [
   {
     group: "Channels",
     field: "Channels",
-    summary: "Where the agent can be deployed. Deferred in Evals; no credentials are copied.",
+    summary: "Where the agent can be deployed. Deferred in Spectra; no credentials are copied.",
     input: "Website · WhatsApp · Facebook · Instagram · Telegram",
     required: "Optional",
     example: "Website",
@@ -624,7 +624,7 @@ export const agentConfigStatusLabel: Record<AgentConfigStatus, string> = {
   required: "Required / default",
   optional: "Optional / empty",
   na: "Not applicable",
-  deferred: "Deferred in Evals",
+  deferred: "Deferred in Spectra",
 };
 
 export function configFieldSummary(field: string): string {

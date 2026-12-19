@@ -5,7 +5,7 @@ import { ApiError, fetchCoreJson } from "@/lib/core-server-api";
 import { PostDetailPageClient } from "@/components/social/post-detail-page-client";
 import type { SocialPost } from "@/components/social/social-shared";
 
-export function meta() { return [{ title: "Post details | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Post details | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 export async function clientLoader(route: ClientLoaderFunctionArgs) {
   const params = (route.params as { id: string });

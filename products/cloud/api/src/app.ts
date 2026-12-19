@@ -1,0 +1,73 @@
+import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
+import { ZodError } from "zod";
+import type { CloudConfig } from "./config.js";
+import type { CloudStore } from "./store/types.js";
+import { createDevelopmentAuth } from "./accounts/session.js";
+import { registerAccountRoutes } from "./accounts/routes.js";
+import { registerWorkspaceRoutes } from "./workspaces/routes.js";
+import { registerHostRoutes } from "./hosts/routes.js";
+import { registerHostProxyRoutes } from "./hosts/proxy.js";
+import { registerDeploymentRoutes } from "./deployments/routes.js";
+import { registerEntitlementRoutes } from "./entitlements/routes.js";
+import { registerUsageRoutes } from "./usage/routes.js";
+import { CloudHttpError } from "./http/errors.js";
+import { DuplicateResourceError, NotFoundError } from "./store/errors.js";
+import type { FetchLike } from "./hosts/verify.js";
+
+export interface BuildCloudAppOptions {
+  config: CloudConfig;
+  store: CloudStore;
+  fetchImpl?: FetchLike;
+}
+
+export async function buildCloudApp(options: BuildCloudAppOptions): Promise<FastifyInstance> {
+  const { config, store } = options;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const app = Fastify({
+    logger: config.nodeEnv === "test" ? false : { level: config.nodeEnv === "production" ? "info" : "debug" },
+  });
+
+  if (config.authMode !== "development") {
+    throw new Error(`Unsupported cloud auth mode: ${String(config.authMode)}`);
+  }
+  const principalFor = createDevelopmentAuth(store);
+
+  app.get("/health", async () => ({ status: "ok" }));
+
+  registerAccountRoutes(app, { store, principalFor });
+  registerWorkspaceRoutes(app, { store, principalFor });
+  app.addContentTypeParser(["application/octet-stream"], { parseAs: "buffer" }, (_request, body, done) => {
+    done(null, body);
+  });
+
+  registerHostRoutes(app, { config, store, principalFor, fetchImpl });
+  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl });
+  registerDeploymentRoutes(app, { store, principalFor });
+  registerEntitlementRoutes(app, { config, store, principalFor });
+  registerUsageRoutes(app, { store, principalFor });
+
+  app.setErrorHandler((error: FastifyError | Error, request, reply) => {
+    if (error instanceof ZodError) {
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_INPUT",
+          message: "Request validation failed",
+          issues: error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+        },
+      });
+    }
+    if (error instanceof CloudHttpError) {
+      return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
+    }
+    if (error instanceof DuplicateResourceError) {
+      return reply.code(409).send({ error: { code: "DUPLICATE_RESOURCE", message: error.message } });
+    }
+    if (error instanceof NotFoundError) {
+      return reply.code(404).send({ error: { code: "NOT_FOUND", message: error.message } });
+    }
+    request.log.error({ err: error }, "Unhandled cloud API error");
+    return reply.code(500).send({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } });
+  });
+
+  return app;
+}

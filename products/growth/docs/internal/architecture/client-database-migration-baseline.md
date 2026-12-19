@@ -1,3 +1,7 @@
+---
+title: Client database migration baseline
+---
+
 # Client database migration baseline
 
 The repository now carries the historical client-schema baseline that predates the

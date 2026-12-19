@@ -187,7 +187,7 @@ export default function CommentsDialog({ open, onOpenChange }: { open: boolean; 
             ) : null}
           </li>)}
         </ul> : null}
-        {payload && !agentHref ? <p className="text-xs text-muted-foreground">The Growth assistant is not provisioned for this workspace.</p> : null}
+        {payload && !agentHref ? <p className="text-xs text-muted-foreground">The Ripple assistant is not provisioned for this workspace.</p> : null}
       </DialogContent>
     </Dialog>
   );

@@ -7,7 +7,7 @@ import { MotionReveal } from "@/components/ui/motion-reveal";
 
 export function meta() {
   return [
-    { title: "Create Campaign | KasiTek" },
+    { title: "Create Campaign | Ripple" },
     { name: "robots", content: "noindex, nofollow" },
   ];
 }

@@ -1,8 +1,8 @@
-# KasiTek Growth Core
+# Ripple Core
 
 _Owner: engineering · Last reviewed: 2026-10-23_
 
-Native Node.js 24 and TypeScript backend for KasiTek Growth.
+Native Node.js 24 and TypeScript backend for Ripple.
 
 TypeScript owns the current Growth route contract and ten worker modes. The former installation,
 KasiAI, HMAC bridge and Growth-owned widget transports are removed. Route-census fixtures describe

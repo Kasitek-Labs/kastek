@@ -1,0 +1,145 @@
+import { NexusPreview } from "./NexusPreview";
+import { useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
+import "../styles/cloud-landing-fonts.css";
+import "../styles/cloud-landing.css";
+
+export function CloudLanding() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = "Nexus by KasiTek — Build and operate AI agents";
+    return () => {
+      document.title = previousTitle;
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const paint = () => {
+      if (!canvas.clientWidth || !canvas.clientHeight) return;
+      const ratio = Math.min(devicePixelRatio, 2, 2600 / canvas.clientWidth);
+      const w = (canvas.width = Math.floor(canvas.clientWidth * ratio));
+      const h = (canvas.height = Math.floor(canvas.clientHeight * ratio));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      let seed = 6491;
+      const rand = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
+      const noise = Array.from({ length: 8192 }, () => rand() - .5);
+      function sample(x: number) {
+        let i = Math.floor(x);
+        let t = x - i;
+        t = t * t * (3 - 2 * t);
+        return noise[i % 8192] * (1 - t) + noise[(i + 1) % 8192] * t;
+      }
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#f8f7f2");
+      sky.addColorStop(.24, "#f5f2e9");
+      sky.addColorStop(.62, "#f4dfbe");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+      const sun = Math.min(w * .056, h * .155);
+      ctx.fillStyle = "#eb7950";
+      ctx.beginPath();
+      ctx.arc(w * .63, h * (w / h < 1.7 ? .355 : .39), sun, 0, Math.PI * 2);
+      ctx.fill();
+      const hills: Array<[string, number[]]> = [
+        ["#d7d5bd", [.29, .35, .24, .36, .38, .44, .37, .45, .32, .27, .30]],
+        ["#b3c6b4", [.16, .29, .37, .35, .45, .43, .49, .42, .40, .27, .13]],
+        ["#8cafa3", [.34, .38, .44, .51, .48, .57, .54, .49, .36, .36, .25]],
+        ["#658f86", [.23, .40, .50, .54, .62, .65, .58, .56, .49, .39, .37]],
+        ["#437b73", [.47, .44, .51, .58, .67, .69, .75, .60, .55, .51, .39]],
+        ["#28635b", [.38, .53, .60, .69, .73, .80, .73, .70, .63, .53, .50]],
+        ["#174c45", [.68, .61, .68, .74, .84, .88, .84, .75, .72, .61, .56]],
+        ["#0c3833", [.65, .74, .80, .84, .89, .95, .90, .84, .79, .76, .66]],
+      ];
+      hills.forEach(([color, points], j) => {
+        const fill = ctx.createLinearGradient(0, h * .28, 0, h);
+        fill.addColorStop(0, color);
+        fill.addColorStop(1, j < 6 ? color + "99" : color);
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        for (let x = 0; x <= w; x++) {
+          const u = x / w * 10;
+          const i = Math.min(9, Math.floor(u));
+          const t = u - i;
+          let y = points[i] * (1 - t) + points[i + 1] * t;
+          for (let f = 1; f <= 256; f *= 2) y += sample(x / h * f * 3 + j * 501 + 11) * .066 / Math.pow(f, .67);
+          ctx.lineTo(x, y * h);
+        }
+        ctx.lineTo(w, h);
+        ctx.fill();
+      });
+      const pixels = ctx.getImageData(0, 0, w, h);
+      const d = pixels.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const depth = i / d.length;
+        const grain = (rand() + rand() - 1) * Math.min(30, depth * 46);
+        for (let k = 0; k < 3; k++) d[i + k] += grain;
+      }
+      ctx.putImageData(pixels, 0, 0);
+    };
+
+    paint();
+    const observer = new ResizeObserver(paint);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div className="cloud-landing">
+      <main>
+        <section className="hero">
+          <nav aria-label="Main">
+            <a className="brand" href="#" aria-label="Nexus home">
+              <img src="/nexus/svg/nexus-horizontal-on-light.svg" alt="Nexus" />
+              <small>by KasiTek</small>
+            </a>
+            <div className="links">
+              <a href="#product">Overview</a>
+              <a href="https://github.com/Kasitek-Labs/agents/tree/main/docs">Docs</a>
+              <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
+              <Link className="action" to="/login">Sign in</Link>
+            </div>
+          </nav>
+          <div className="intro">
+            <h1>Build and operate AI agents.</h1>
+            <p>A platform for creating, deploying and managing AI agents across your applications and business systems.</p>
+            <div className="buttons">
+              <Link className="action" to="/get-started">
+                Get started
+                <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
+                  <path d="M2 10h15m-6-6 6 6-6 6" />
+                </svg>
+              </Link>
+              <a className="secondary" href="#product">See the console <span aria-hidden="true">↓</span></a>
+            </div>
+          </div>
+          <div className="land" />
+          <canvas ref={canvasRef} aria-hidden="true" />
+        </section>
+        <section id="product">
+          <div className="summary">
+            <h2>Your agent workspace</h2>
+            <p>Everything you need to configure, deploy and monitor your agents.</p>
+          </div>
+          <NexusPreview />
+        </section>
+      </main>
+      <footer>
+        <a className="brand" href="#" aria-label="Nexus home">
+          <img src="/nexus/svg/nexus-horizontal-on-light.svg" alt="Nexus" />
+          <small>by KasiTek</small>
+        </a>
+        <div className="links">
+          <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
+          <a href="mailto:contact@kasitek.co.za">Contact</a>
+        </div>
+      </footer>
+    </div>
+  );
+}

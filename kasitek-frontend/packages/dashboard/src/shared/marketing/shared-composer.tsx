@@ -1,0 +1,1177 @@
+import * as React from "react";
+import {
+  ArrowLeft,
+  FileText,
+  Globe,
+  Image as ImageIcon,
+  Mail,
+  Megaphone,
+  MessageCircle,
+  Send,
+} from "@/shared/icons";
+import { toast } from "sonner";
+
+import { Button } from "@kasitek-labs/ui/button";
+
+import { LabPill } from "@/shared/components/lab-page";
+import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
+import { connectionToDestinationHealth } from "./lab-state";
+import { useMarketingStore } from "./marketing-store";
+import type {
+  CampaignPhaseKey,
+  ChannelFormat,
+  MarketingCampaign,
+  MarketingDeliverable,
+} from "./marketing-types";
+
+const CHANNEL_TONE: Record<ChannelFormat, string> = {
+  social: "bg-rose-600 text-white",
+  ad: "bg-indigo-600 text-white",
+  email: "bg-sky-600 text-white",
+  whatsapp: "bg-emerald-600 text-white",
+  blog: "bg-amber-600 text-white",
+  landing_page: "bg-teal-600 text-white",
+};
+
+export function channelToneClass(format: ChannelFormat) {
+  return CHANNEL_TONE[format];
+}
+
+export function ChannelFormatIcon({
+  format,
+  className = "size-4",
+}: {
+  format: ChannelFormat;
+  className?: string;
+}) {
+  switch (format) {
+    case "social":
+      return <ImageIcon className={className} />;
+    case "ad":
+      return <Megaphone className={className} />;
+    case "email":
+      return <Mail className={className} />;
+    case "whatsapp":
+      return <MessageCircle className={className} />;
+    case "blog":
+      return <FileText className={className} />;
+    case "landing_page":
+      return <Globe className={className} />;
+  }
+}
+
+const ALL_FORMATS: ChannelFormat[] = ["social", "ad", "email", "whatsapp", "blog", "landing_page"];
+
+import { Input } from "@kasitek-labs/ui/input";
+import { Textarea } from "@kasitek-labs/ui/textarea";
+import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import {
+  assetUrl,
+  canEdit,
+  dayLabel,
+  editPatch,
+  reviewKey,
+  submissionError,
+  whatsappTemplates,
+  type EditorialFields,
+} from "./editorial";
+import { mediaAltText } from "./editorial-library";
+import { ideaKey, VariantComparison, variantsForIdea } from "./content-variants";
+import { applyScheduleDates } from "./campaign-planning";
+import { zoneFor } from "./delivery-engine";
+import { resolveTimeZone } from "../lib/timezone";
+import "./editorial.css";
+
+type Item = MarketingDeliverable;
+type Props = {
+  brandName: string;
+  campaign?: MarketingCampaign | null;
+  initialFormat?: ChannelFormat | null;
+  initialPhaseKey?: CampaignPhaseKey;
+  editingDeliverable?: Item | null;
+  onDone: (saved?: Item) => void;
+  onCancel?: () => void;
+  variant?: Item;
+  templateId?: string;
+  initialDate?: string;
+  initialSeriesId?: string;
+};
+function textPreview(text: string) {
+  return text.split("\n").map((line, i) =>
+    line.startsWith("## ") ? (
+      <h3 key={i} className="font-semibold text-lg">
+        {line.slice(3)}
+      </h3>
+    ) : (
+      <p key={i}>
+        {line.split("**").map((t, j) => (j % 2 ? <strong key={j}>{t}</strong> : t))}
+        {!line && <br />}
+      </p>
+    ),
+  );
+}
+export function Preview({ item, brandName }: { item: Item; brandName: string }) {
+  const { media, library, campaigns, series, workspaceTimeZone, state } = useMarketingStore();
+  const [slide, setSlide] = React.useState(0);
+  const [emailView, setEmailView] = React.useState<"mobile" | "desktop">("mobile");
+  const attachments = item.editorial?.mediaIds ?? [];
+  const index = slide < attachments.length ? slide : 0;
+  const current = media.find((a) => a.id === attachments[index]);
+  const url = current ? assetUrl(current, library) : item.thumbnail;
+  const alt = current
+    ? mediaAltText(library, current.id) || current.name
+    : item.headline || item.title || "Cover";
+  const campaign = campaigns.find((c) => c.id === item.campaignId);
+  const itemSeries = series.find((s) => s.id === item.seriesId);
+  const zone = itemSeries
+    ? resolveTimeZone(itemSeries.timezone, workspaceTimeZone)
+    : campaign
+      ? zoneFor(campaign)
+      : workspaceTimeZone;
+  const channel = item.channelLabel.toLowerCase();
+  const isInstagram =
+    item.format === "social" &&
+    (channel.includes("instagram") ||
+      item.destinations?.some(
+        (d) => d.provider === "instagram" || d.label.toLowerCase().includes("instagram"),
+      ));
+  const isFacebook =
+    item.format === "social" &&
+    (channel.includes("facebook") ||
+      item.destinations?.some(
+        (d) => d.provider === "facebook" || d.label.toLowerCase().includes("facebook"),
+      ));
+  const isLinkedIn =
+    ["social", "blog"].includes(item.format) &&
+    (channel.includes("linkedin") ||
+      item.destinations?.some(
+        (d) => d.provider === "linkedin" || d.label.toLowerCase().includes("linkedin"),
+      ));
+  const placement = item.editorial?.placement ?? "Feed";
+  const instagramFrame =
+    placement === "Reel" || placement === "Story"
+      ? "mx-auto aspect-[9/16] w-full max-w-[220px]"
+      : placement === "Carousel"
+        ? "aspect-[4/5]"
+        : "aspect-square";
+  const whatsappConfig = state.delivery.config[item.id];
+  const whatsappLanguage = whatsappConfig?.language ?? "English (ZA)";
+  const whatsappSender = whatsappConfig?.sender ?? "Business +27 00 000 0000";
+  const sampleValues: Record<string, string> = {
+    name: "Sam",
+    phone: "+27 82 000 0000",
+    email: "sam@example.test",
+    city: "Cape Town",
+  };
+  const whatsappBody =
+    item.format === "whatsapp"
+      ? item.body.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
+          const rule = whatsappConfig?.fields?.[key];
+          if (rule?.field === "literal") return rule.fallback || `{{${key}}}`;
+          if (rule?.fallback) return rule.fallback;
+          if (rule?.field && sampleValues[rule.field]) return sampleValues[rule.field];
+          return sampleValues[key] ?? `{{${key}}}`;
+        })
+      : item.body;
+  const unresolvedWhatsapp =
+    item.format === "whatsapp"
+      ? [
+          ...new Set(
+            Array.from(whatsappBody.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g), (match) => match[1]),
+          ),
+        ]
+      : [];
+  const adAttempts = state.delivery.attempts.filter(
+    (a) =>
+      a.deliverableId === item.id &&
+      ["exported", "completed", "published"].includes(a.status),
+  );
+  const adReceipt = adAttempts.find((a) => a.providerRef)?.providerRef;
+  const landingChecks = [
+    {
+      label: "Destination URL",
+      ok: !!item.destinationUrl && /^https?:\/\/[^\s/]+/i.test(item.destinationUrl),
+    },
+    { label: "Headline", ok: !!item.headline?.trim() },
+    { label: "Body copy", ok: !!item.body.trim() },
+    { label: "Call to action", ok: !!item.ctaLabel?.trim() },
+    { label: "Media", ok: attachments.length > 0 || !!item.thumbnail },
+  ];
+  return (
+    <div className="lab-glass-card min-w-0 space-y-3 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
+        <span className="flex items-center gap-2">
+          <ChannelFormatIcon format={item.format} />
+          {item.channelLabel}
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isInstagram && <LabPill tone="info">Instagram · {placement}</LabPill>}
+          {isFacebook && <LabPill tone="info">Facebook Page</LabPill>}
+          {isLinkedIn && <LabPill tone="info">LinkedIn</LabPill>}
+          {item.format === "email" && (
+            <LabPill tone="info">Email · {emailView === "mobile" ? "Mobile" : "Desktop"}</LabPill>
+          )}
+        </div>
+      </div>
+      {item.format === "email" && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Email preview width">
+          <Button
+            size="sm"
+            variant={emailView === "mobile" ? "default" : "outline"}
+            aria-pressed={emailView === "mobile"}
+            onClick={() => setEmailView("mobile")}
+          >
+            Mobile
+          </Button>
+          <Button
+            size="sm"
+            variant={emailView === "desktop" ? "default" : "outline"}
+            aria-pressed={emailView === "desktop"}
+            onClick={() => setEmailView("desktop")}
+          >
+            Desktop
+          </Button>
+        </div>
+      )}
+      <div
+        className={
+          item.format === "email"
+            ? "mx-auto w-full " + (emailView === "mobile" ? "max-w-[375px]" : "max-w-[640px]")
+            : ""
+        }
+      >
+        <div className="space-y-3 rounded-xl border bg-background/60 p-4 text-sm">
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+              {brandName.slice(0, 2).toUpperCase()}
+            </span>
+            {item.format === "whatsapp"
+              ? whatsappSender
+              : item.format === "email"
+                ? `${item.editorial?.sender || brandName} · ${item.editorial?.replyTo || "Reply to"}`
+                : `${item.editorial?.account || item.editorial?.author || brandName} · ${
+                    item.editorial?.placement || CHANNEL_META[item.format].shortLabel
+                  }`}
+          </div>
+          {isFacebook && (
+            <p className="text-xs text-muted-foreground">
+              Facebook Page · {item.editorial?.account || brandName}
+            </p>
+          )}
+          {item.format === "whatsapp" && (
+            <div className="space-y-1 rounded-lg bg-emerald-500/10 p-2 text-xs">
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                <span>Template · {item.templateName || "Not selected"}</span>
+                <span>Language · {whatsappLanguage}</span>
+              </div>
+              {unresolvedWhatsapp.length > 0 && (
+                <p role="alert" className="text-amber-700 dark:text-amber-300">
+                  Missing fallback for{" "}
+                  {unresolvedWhatsapp.map((key) => `{{${key}}}`).join(", ")}
+                </p>
+              )}
+              {whatsappConfig && Object.keys(whatsappConfig.fields).length > 0 && (
+                <p className="text-muted-foreground">
+                  Fallbacks ·{" "}
+                  {Object.entries(whatsappConfig.fields)
+                    .map(([key, value]) => `${key}: ${value.fallback || "not set"}`)
+                    .join(" · ")}
+                </p>
+              )}
+            </div>
+          )}
+          {item.format === "blog" && (
+            <div className="space-y-1 rounded-lg border bg-background/60 p-3 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Search preview
+              </span>
+              <strong className="block text-sm text-foreground">
+                {item.headline || item.title}
+              </strong>
+              <span className="block break-all text-emerald-700 dark:text-emerald-300">
+                {brandName.toLowerCase().replace(/[^a-z0-9]+/g, "")}.example/
+                {item.editorial?.slug || "slug"}
+              </span>
+              <p className="text-muted-foreground">
+                {item.editorial?.metadata || "No meta description"}
+              </p>
+              <p>
+                By {item.editorial?.author || item.owner}
+                {item.scheduledDate ? ` · ${dayLabel(item.scheduledDate)}` : ""}
+              </p>
+            </div>
+          )}
+          {item.headline && item.format !== "blog" && (
+            <h3 className="font-semibold">{item.headline}</h3>
+          )}
+          {item.format === "email" && <small>{item.editorial?.preheader}</small>}
+          {item.format === "blog" && item.headline && <h3 className="font-semibold">{item.headline}</h3>}
+          {url && (
+            <div
+              className={
+                isInstagram
+                  ? instagramFrame + " overflow-hidden rounded-lg border bg-muted"
+                  : ""
+              }
+            >
+              {url.startsWith("data:video") ? (
+                <video
+                  controls
+                  className={
+                    isInstagram ? "h-full w-full object-cover" : "max-h-64 w-full"
+                  }
+                  src={url}
+                />
+              ) : (
+                <img
+                  src={url}
+                  alt={alt}
+                  className={
+                    isInstagram
+                      ? "h-full w-full object-cover"
+                      : "max-h-64 w-full rounded-lg object-cover"
+                  }
+                />
+              )}
+            </div>
+          )}
+          {isInstagram && (
+            <p className="text-[11px] text-muted-foreground">
+              {placement === "Carousel"
+                ? `Carousel order · Cover first · ${attachments.length || 1} slide${attachments.length === 1 ? "" : "s"} · 4:5 crop`
+                : placement === "Reel"
+                  ? "Reel · 9:16 cover"
+                  : placement === "Story"
+                    ? "Story · 9:16 safe zone"
+                    : "Feed · 4:5 or 1:1 crop"}
+            </p>
+          )}
+          {isLinkedIn && attachments.length > 1 && (
+            <p className="text-[11px] text-muted-foreground">
+              LinkedIn document · {attachments.length} pages · formatting preserved
+            </p>
+          )}
+          {attachments.length > 1 && (
+            <div className="flex flex-wrap gap-1">
+              {attachments.map((id, i) => (
+                <Button
+                  key={id}
+                  variant={i === index ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setSlide(i)}
+                >
+                  {i === 0 ? "Cover" : `Slide ${i + 1}`}
+                </Button>
+              ))}
+            </div>
+          )}
+          <div
+            className={
+              item.format === "whatsapp"
+                ? "rounded-lg bg-emerald-500/10 p-3 whitespace-pre-wrap"
+                : "whitespace-pre-wrap"
+            }
+          >
+            {item.format === "blog"
+              ? textPreview(item.body)
+              : item.format === "whatsapp"
+                ? whatsappBody || "—"
+                : item.body || "—"}
+          </div>
+          {item.format === "whatsapp" && (
+            <div className="space-y-1 border-t pt-2 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Template buttons
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <span className="rounded-md border px-2 py-1">
+                  {item.ctaLabel || "View details"}
+                </span>
+                <span className="rounded-md border px-2 py-1">Reply</span>
+              </div>
+            </div>
+          )}
+          {item.ctaLabel && item.format !== "whatsapp" && (
+            <span className="block font-semibold text-primary">{item.ctaLabel}</span>
+          )}
+          {isFacebook && (item.headline || item.destinationUrl) && (
+            <div className="space-y-1 rounded-lg border bg-background/70 p-3 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Facebook Page link card
+              </span>
+              <strong className="block text-sm text-foreground">
+                {item.headline || item.title}
+              </strong>
+              <span className="block break-all text-muted-foreground">
+                {item.destinationUrl || "No destination URL"}
+              </span>
+              {item.ctaLabel && <span className="text-primary">{item.ctaLabel}</span>}
+            </div>
+          )}
+          {isLinkedIn && (
+            <p className="rounded-lg border bg-background/60 p-2 text-xs text-muted-foreground">
+              Formatting preserves line breaks · posting as{" "}
+              {item.editorial?.account || brandName}
+            </p>
+          )}
+          {item.format === "email" && (
+            <p className="border-t pt-2 text-xs text-muted-foreground">
+              Reply to {item.editorial?.replyTo} · <u>Unsubscribe</u>
+            </p>
+          )}
+          {item.format === "ad" && (
+            <div className="space-y-1 rounded-lg border bg-background/60 p-2 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Ad preview · {item.editorial?.placement || "Placement"}
+              </span>
+              <p>Sponsored · {item.editorial?.targeting || "No targeting set"}</p>
+              {attachments.length > 1 && (
+                <p>
+                  Creative variations · {attachments.length} assets ·{" "}
+                  {attachments.length > 1 ? "A/B ready" : "Single creative"}
+                </p>
+              )}
+              {adReceipt ? (
+                <p className="font-mono text-foreground">Paused export receipt · {adReceipt}</p>
+              ) : (
+                <p className="text-muted-foreground">Paused export only · No live spend</p>
+              )}
+            </div>
+          )}
+          {item.format === "landing_page" && (
+            <div className="space-y-1 rounded-lg border bg-background/60 p-2 text-xs">
+              <span className="block text-[11px] uppercase tracking-[0.03em] text-muted-foreground">
+                Landing readiness
+              </span>
+              <ul className="space-y-1">
+                {landingChecks.map((check) => (
+                  <li key={check.label} className="flex items-center gap-1.5">
+                    <span aria-hidden="true">{check.ok ? "✓" : "•"}</span>
+                    <span className={check.ok ? "" : "text-muted-foreground"}>
+                      {check.label} {check.ok ? "ready" : "missing"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-muted-foreground">Manual completion after verification</p>
+            </div>
+          )}
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {dayLabel(item.scheduledDate)} {item.scheduledDate && item.scheduledTime}{" "}
+        {item.scheduledDate && zone} · v{item.version}
+      </p>
+      {[item.templateName, item.recipientSegment, item.destinationUrl, item.utmTag]
+        .filter(Boolean)
+        .map((s, i) => (
+          <p key={i} className="text-xs">
+            {s}
+          </p>
+        ))}
+      {campaign && (
+        <div className="space-y-1 border-t pt-3 text-xs">
+          <strong>{campaign.name}</strong>
+          <p>
+            {campaign.brief.offerSummary} · {campaign.brief.windowLabel}
+          </p>
+          <p>{campaign.brief.exclusions}</p>
+          {campaign.brief.promoCode && (
+            <p>
+              Code {campaign.brief.promoCode} ·{" "}
+              {item.body.includes(campaign.brief.promoCode)
+                ? "Present in copy"
+                : "Missing from copy"}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+export function SharedComposer(props: Props) {
+  const { actor, library, mutate } = useMarketingStore();
+  const { editingDeliverable: original, campaign, variant, templateId } = props;
+  const key = JSON.stringify([
+    actor,
+    original?.id,
+    variant?.id,
+    campaign?.id,
+    templateId,
+    props.initialDate,
+    props.initialPhaseKey,
+    props.initialFormat,
+  ]);
+  const recovered = library.autosaves?.[key];
+  const template = library.templates.find((t) => t.id === templateId);
+  const [format, setFormat] = React.useState(
+    original?.format ?? recovered?.format ?? template?.format ?? props.initialFormat,
+  );
+  if (original && !["owner", "editor"].includes(actor))
+    return (
+      <div className="lab-section-stack">
+        <Preview item={original} brandName={props.brandName} />
+        <Button variant="outline" onClick={props.onCancel}>
+          Back
+        </Button>
+      </div>
+    );
+  if (!["owner", "editor"].includes(actor))
+    return <div className="lab-glass-card">Editing requires an editor or owner.</div>;
+  if (original && !canEdit(original))
+    return (
+      <div className="lab-section-stack">
+        <Preview item={original} brandName={props.brandName} />
+        <Button variant="outline" onClick={props.onCancel}>
+          Back
+        </Button>
+      </div>
+    );
+  if (recovered && original && original.version !== recovered.version)
+    return (
+      <div className="lab-glass-card space-y-2">
+        <p>Newer version available</p>
+        <pre className="whitespace-pre-wrap">{recovered.body}</pre>
+        <Button
+          onClick={() =>
+            mutate("Discard stale recovery", (draft) => {
+              delete draft.library.autosaves?.[key];
+            })
+          }
+        >
+          Load latest
+        </Button>
+      </div>
+    );
+  if (!format)
+    return (
+      <div className="lab-glass-card space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">{variant ? "Create variant" : "Choose a format"}</h2>
+          {props.onCancel && (
+            <Button variant="ghost" onClick={props.onCancel}>
+              Cancel
+            </Button>
+          )}
+        </div>
+        {variant && (
+          <p className="text-sm text-muted-foreground">
+            Copy and links carry over. Choose a new account, schedule, targeting and review. Media
+            is omitted for WhatsApp.
+          </p>
+        )}
+        <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))]">
+          {ALL_FORMATS.map((f) => (
+            <button
+              key={f}
+              className="space-y-3 rounded-xl border bg-background/40 p-4 text-left hover:border-primary"
+              onClick={() => setFormat(f)}
+            >
+              <span className={"grid size-9 place-items-center rounded-xl " + CHANNEL_TONE[f]}>
+                <ChannelFormatIcon format={f} />
+              </span>
+              <strong className="block text-sm">{CHANNEL_META[f].label}</strong>
+              <span className="block text-xs text-muted-foreground">
+                {CHANNEL_META[f].description}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  return (
+    <Editor
+      key={key}
+      {...props}
+      storageKey={key}
+      format={format}
+      onCancel={props.onCancel ?? (() => setFormat(null))}
+    />
+  );
+}
+
+function Editor({
+  brandName,
+  editingDeliverable: original,
+  campaign,
+  variant,
+  templateId,
+  initialDate,
+  initialSeriesId,
+  initialPhaseKey,
+  format,
+  storageKey,
+  onDone,
+  onCancel,
+}: Props & { storageKey: string; format: ChannelFormat }) {
+  const { actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone, deliverables } = useMarketingStore();
+  const { confirm } = useConfirmationDialog();
+  const [compareOpen, setCompareOpen] = React.useState(false);
+  const recovered = library.autosaves?.[storageKey];
+  const [item, setItem] = React.useState<Item>(() => {
+    if (recovered) return recovered;
+    const template = library.templates.find((t) => t.id === templateId);
+    const linkedSeries = series.find((s) => s.id === initialSeriesId);
+    const active =
+      campaign ??
+      campaigns.find((c) => c.id === (variant?.campaignId ?? linkedSeries?.campaignId));
+    const seedDate = initialDate ?? linkedSeries?.nextDate ?? "";
+    const socialConns = connections.filter((c) => c.kind === "Social");
+    const defaultSocialDests =
+      format === "social"
+        ? socialConns
+            .filter((c) => c.status !== "disconnected")
+            .slice(0, 2)
+            .map((c) => ({
+              id: "dest:" + c.provider,
+              provider: c.provider,
+              label: c.name,
+              account: c.selectedAccount,
+              accountId: c.id,
+              health: connectionToDestinationHealth(c.status),
+            }))
+        : undefined;
+    return {
+      id: crypto.randomUUID(),
+      campaignId: active?.id ?? null,
+      seriesId: initialSeriesId ?? variant?.seriesId,
+      phaseKey: initialPhaseKey ?? variant?.phaseKey ?? active?.phases[0]?.key,
+      format,
+      channelLabel:
+        linkedSeries?.channelLabel ??
+        (defaultSocialDests?.length
+          ? defaultSocialDests.map((d) => d.label).join(" · ")
+          : CHANNEL_META[format].defaultChannel),
+      destinations: defaultSocialDests,
+      status: "draft",
+      version: 1,
+      owner: linkedSeries?.owner ?? actor,
+      comments: [],
+      title: variant
+        ? variant.title + " · " + CHANNEL_META[format].shortLabel
+        : linkedSeries
+          ? `${linkedSeries.name} · ${dayLabel(seedDate)}`
+          : (template?.name ?? ""),
+      body: variant?.body ?? template?.body ?? "",
+      headline: variant?.headline ?? template?.headline,
+      ctaLabel: variant?.ctaLabel,
+      destinationUrl: variant?.destinationUrl ?? active?.brief.landingUrl,
+      scheduledDate: seedDate,
+      scheduledDayLabel: dayLabel(seedDate),
+      scheduledTime: linkedSeries?.scheduledTime ?? "09:00",
+      ...original,
+      editorial: {
+        ideaId: variant?.editorial?.ideaId ?? variant?.id,
+        mediaIds:
+          format === "whatsapp" ? [] : (variant?.editorial?.mediaIds ?? template?.mediaIds ?? []),
+        placement: format === "social" ? "Feed" : undefined,
+        sender: format === "email" ? brandName : undefined,
+        replyTo: format === "email" ? "hello@example.test" : undefined,
+        ...original?.editorial,
+      },
+    };
+  });
+  const [error, setError] = React.useState("");
+  const [saved, setSaved] = React.useState(recovered ? "Recovered draft" : "");
+  const [tested, setTested] = React.useState(false);
+  const e = item.editorial!;
+  const active = campaigns.find((c) => c.id === item.campaignId);
+  const itemSeries = series.find((s) => s.id === item.seriesId);
+  const scheduleZone = itemSeries
+    ? resolveTimeZone(itemSeries.timezone, workspaceTimeZone)
+    : active
+      ? zoneFor(active)
+      : workspaceTimeZone;
+  const files = e.mediaIds ?? [];
+  function patch(changes: Partial<Item>) {
+    const next = { ...item, ...changes };
+    setItem(next);
+    setError("");
+    setTested(false);
+    const ok = mutate("", (draft) => {
+      (draft.library.autosaves ??= {})[storageKey] = next;
+    });
+    setSaved(ok ? "Autosaved" : "Unsaved changes");
+  }
+  function fields(changes: Partial<EditorialFields>) {
+    patch({ editorial: { ...e, ...changes } });
+  }
+  function save(status: "draft" | "needs_review" | "approved") {
+    const problem = submissionError(item, templates);
+    if (status !== "draft" && problem) {
+      setError(problem);
+      return;
+    }
+    if (item.campaignId && (!active || !active.phases.some((p) => p.key === item.phaseKey))) {
+      setError("Select an available campaign phase.");
+      return;
+    }
+    const changes = original ? editPatch(original) : undefined;
+    const updated: Item = {
+      ...item,
+      title: item.title.trim() || "Untitled draft",
+      status,
+      scheduledDayLabel: dayLabel(item.scheduledDate),
+      version: changes?.version ?? 1,
+      editorial: { ...e, history: changes?.editorial.history, reviewKey: undefined },
+    };
+    if (status !== "draft") updated.editorial!.reviewKey = undefined;
+    if (status === "approved")
+      updated.editorial!.decisions = [
+        ...(e.decisions ?? []),
+        {
+          actor,
+          at: new Date(now).toISOString(),
+          version: updated.version,
+          result: "Approved",
+          reason: "Solo review",
+        },
+      ];
+    const ok = mutate(updated.title + " · " + STATUS_META[status].label, (draft) => {
+      if (!["owner", "editor"].includes(draft.actor)) throw Error("Editing unavailable");
+      if (status === "approved" && (draft.actor !== "owner" || draft.library.policy !== "solo"))
+        throw Error("Review required");
+      const campaign = active ? draft.campaigns.find((c) => c.id === active.id) : undefined;
+      if (campaign && updated.scheduledDate) {
+        applyScheduleDates(campaign, updated.scheduledDate, updated.phaseKey);
+        campaign.brief.windowLabel = campaign.dateRange;
+      }
+      if (status !== "draft") updated.editorial!.reviewKey = reviewKey(updated, campaign);
+      if (original) {
+        const current = draft.deliverables.find((i) => i.id === original.id);
+        if (!current || current.version !== item.version || !canEdit(current))
+          throw Error("Content changed. Reload before saving.");
+        Object.assign(current, updated, { comments: current.comments });
+      } else draft.deliverables.unshift(updated);
+      delete draft.library.autosaves?.[storageKey];
+    });
+    if (ok) {
+      toast.success(STATUS_META[status].label);
+      onDone(updated);
+    } else setError("Save failed. Your changes are still here.");
+  }
+  function field(
+    label: string,
+    value: string | undefined,
+    change: (v: string) => void,
+    type = "text",
+  ) {
+    return (
+      <label>
+        {label}
+        <Input type={type} value={value ?? ""} onChange={(ev) => change(ev.target.value)} />
+      </label>
+    );
+  }
+  const direct = format === "whatsapp" || format === "email";
+  const compareGroup = variantsForIdea(item, deliverables);
+  const canCompare =
+    compareGroup.length > 1 || compareGroup.some((deliverable) => deliverable.id !== item.id);
+  const compareIdeaId = ideaKey(item);
+  return (
+    <div className="editorial-columns">
+      <div className="lab-glass-card space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button variant="ghost" size="sm" onClick={onCancel}>
+            <ArrowLeft />
+            Back
+          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-semibold">{CHANNEL_META[format].label}</h2>
+            {canCompare && (
+              <Button variant="outline" size="sm" onClick={() => setCompareOpen(true)}>
+                Compare variants
+              </Button>
+            )}
+          </div>
+          <span role="status" className="text-xs text-muted-foreground">
+            {saved}
+          </span>
+        </div>
+        <div className="editorial-fields">
+          {field("Internal title", item.title, (title) => patch({ title }))}
+          <label>
+            Channel
+            <select
+              value={item.channelLabel}
+              onChange={(ev) => patch({ channelLabel: ev.target.value })}
+            >
+              {Array.from(new Set([item.channelLabel, ...CHANNEL_META[format].channels])).map(
+                (o) => (
+                  <option key={o}>{o}</option>
+                ),
+              )}
+            </select>
+          </label>
+          <label>
+            Campaign
+            <select
+              value={item.campaignId ?? ""}
+              onChange={(ev) => {
+                const c = campaigns.find((c) => c.id === ev.target.value);
+                patch({ campaignId: c?.id ?? null, phaseKey: c?.phases[0]?.key });
+              }}
+            >
+              <option value="">Standalone</option>
+              {campaigns
+                .filter((c) => c.id === item.campaignId || c.status !== "completed")
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Editorial series
+            <select
+              aria-label="Editorial series"
+              value={item.seriesId ?? ""}
+              onChange={(ev) => patch({ seriesId: ev.target.value || undefined })}
+            >
+              <option value="">None (standalone or campaign only)</option>
+              {series.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                  {!s.active ? " (Paused)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {active && (
+            <label>
+              Campaign phase
+              <select
+                value={item.phaseKey ?? ""}
+                onChange={(ev) => patch({ phaseKey: ev.target.value as CampaignPhaseKey })}
+              >
+                {active.phases.map((p) => (
+                  <option key={p.id} value={p.key}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {field(
+            "Target day",
+            item.scheduledDate,
+            (scheduledDate) => patch({ scheduledDate }),
+            "date",
+          )}
+          {field(
+            "Time · " + scheduleZone,
+            item.scheduledTime,
+            (scheduledTime) => patch({ scheduledTime }),
+            "time",
+          )}
+          {field("Account", e.account ?? brandName, (account) => fields({ account }))}
+          {format === "social" && (
+            <label>
+              Format
+              <select value={e.placement} onChange={(ev) => fields({ placement: ev.target.value })}>
+                {["Feed", "Carousel", "Story", "Reel"].map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {format === "social" && (
+            <div className="col-span-full space-y-2 rounded-lg border bg-secondary/15 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <strong className="font-medium text-foreground">Publication destinations</strong>
+                <span className="text-muted-foreground">
+                  One creative · independent publishing per account
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {connections
+                  .filter((c) => c.kind === "Social")
+                  .map((conn) => {
+                    const currentDests = item.destinations ?? [];
+                    const checked = currentDests.some((d) => d.provider === conn.provider);
+                    const toggleDest = () => {
+                      const nextDests = checked
+                        ? currentDests.filter((d) => d.provider !== conn.provider)
+                        : [
+                            ...currentDests,
+                            {
+                              id: item.id + ":" + conn.provider,
+                              provider: conn.provider,
+                              label: conn.name,
+                              account: conn.selectedAccount,
+                              accountId: conn.id,
+                              health: connectionToDestinationHealth(conn.status),
+                            },
+                          ];
+                      patch({
+                        destinations: nextDests,
+                        channelLabel: nextDests.length
+                          ? nextDests.map((d) => d.label).join(" · ")
+                          : item.channelLabel,
+                      });
+                    };
+                    return (
+                      <label
+                        key={conn.id}
+                        className="flex items-start gap-2 rounded-md border bg-background/70 p-2 text-xs font-normal"
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={checked}
+                          onChange={toggleDest}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium text-foreground">{conn.name}</span>
+                          <span className="block truncate text-[11px] text-muted-foreground">
+                            {conn.status === "disconnected"
+                              ? "Not connected"
+                              : conn.selectedAccount}
+                            {conn.status === "expired" ? " · Expired access" : ""}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+          {format === "whatsapp" && (
+            <label>
+              Approved WhatsApp template
+              <select
+                value={item.templateName ?? ""}
+                onChange={(ev) => {
+                  const template = templates.find(
+                    (t) => t.name === ev.target.value && t.status === "APPROVED",
+                  );
+                  patch({ templateName: ev.target.value, body: template?.body ?? item.body });
+                }}
+              >
+                <option value="">Choose template</option>
+                {templates
+                  .filter((t) => t.status === "APPROVED")
+                  .map((t) => (
+                    <option key={t.id} value={t.name}>
+                      {t.name} · {t.language}
+                    </option>
+                  ))}
+                {whatsappTemplates
+                  .filter((name) => !templates.some((t) => t.name === name))
+                  .map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {direct &&
+            field("Audience label", item.recipientSegment, (recipientSegment) =>
+              patch({ recipientSegment }),
+            )}
+          {format !== "whatsapp" &&
+            field(format === "email" ? "Subject" : "Headline", item.headline, (headline) =>
+              patch({ headline }),
+            )}
+          {format === "email" && (
+            <>
+              {field("Sender", e.sender, (sender) => fields({ sender }))}
+              {field("Reply to", e.replyTo, (replyTo) => fields({ replyTo }), "email")}
+              {field("Preheader", e.preheader, (preheader) => fields({ preheader }))}
+            </>
+          )}
+          {format === "ad" && (
+            <>
+              {field("Placement", e.placement, (placement) => fields({ placement }))}
+              {field("Targeting", e.targeting, (targeting) => fields({ targeting }))}
+            </>
+          )}
+          {format === "blog" && (
+            <>
+              {field("Author", e.author, (author) => fields({ author }))}
+              {field("Slug", e.slug, (slug) => fields({ slug }))}
+              {field("Meta description", e.metadata, (metadata) => fields({ metadata }))}
+            </>
+          )}
+        </div>
+        {active && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              patch({
+                body: [
+                  item.body,
+                  active.brief.offerSummary,
+                  active.brief.promoCode,
+                  active.brief.windowLabel,
+                ]
+                  .filter(Boolean)
+                  .join("\n"),
+                destinationUrl: active.brief.landingUrl,
+                utmTag: "utm_campaign=" + active.brief.utmCampaign,
+              })
+            }
+          >
+            Insert offer
+          </Button>
+        )}
+        {format === "blog" && (
+          <div className="flex gap-2">
+            {["## Heading", "**Bold**"].map((t) => (
+              <Button
+                variant="outline"
+                size="sm"
+                key={t}
+                onClick={() => patch({ body: item.body + "\n" + t })}
+              >
+                {t.replaceAll(/[*#]/g, "")}
+              </Button>
+            ))}
+          </div>
+        )}
+        <label className="grid gap-2 text-sm">
+          {format === "social" ? "Caption" : "Body"}
+          <Textarea
+            rows={6}
+            className="min-h-32"
+            value={item.body}
+            onChange={(ev) => patch({ body: ev.target.value })}
+          />
+        </label>
+        {format !== "whatsapp" && (
+          <div className="space-y-2">
+            <label className="editorial-select">
+              Media
+              <select value="" onChange={(ev) => fields({ mediaIds: [...files, ev.target.value] })}>
+                <option value="" disabled>
+                  Attach from library
+                </option>
+                {media
+                  .filter((m) => !library.archived.includes(m.id) && !files.includes(m.id))
+                  .map((m) => (
+                    <option value={m.id} key={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {files.map((id, i) => (
+              <div key={id} className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="flex-1">
+                  {i === 0 ? "Cover · " : ""}
+                  {media.find((m) => m.id === id)?.name}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!i}
+                  onClick={() => {
+                    const ids = [...files];
+                    [ids[i - 1], ids[i]] = [id, ids[i - 1]];
+                    fields({ mediaIds: ids });
+                  }}
+                >
+                  Move earlier
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => fields({ mediaIds: files.filter((v) => v !== id) })}
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="editorial-fields">
+          {field("Call to action", item.ctaLabel, (ctaLabel) => patch({ ctaLabel }))}
+          {field(
+            "Destination URL",
+            item.destinationUrl,
+            (destinationUrl) => patch({ destinationUrl }),
+            "url",
+          )}
+          {field("Tracking", item.utmTag, (utmTag) => patch({ utmTag }))}
+          {field("Reviewer", e.reviewer, (reviewer) => fields({ reviewer }))}
+          {field("Review due", e.due, (due) => fields({ due }), "date")}
+        </div>
+        {direct && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const message = submissionError(item, templates);
+                setError(message ?? "");
+                setTested(!message);
+              }}
+            >
+              Send test
+            </Button>
+            {tested && <small>Test sent · {item.body.replaceAll("{{name}}", "Sam")}</small>}
+          </div>
+        )}
+        {error && (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+          <Button
+            variant="ghost"
+            onClick={async () => {
+              if (
+                (await confirm({
+                  title: "Discard changes?",
+                  confirmLabel: "Discard",
+                  variant: "destructive",
+                })) &&
+                mutate("Discard changes", (d) => {
+                  delete d.library.autosaves?.[storageKey];
+                })
+              )
+                onCancel?.();
+            }}
+          >
+            Discard
+          </Button>
+          <Button variant="outline" onClick={() => save("draft")}>
+            Save draft
+          </Button>
+          <Button onClick={() => save("needs_review")}>
+            <Send />
+            Submit for review
+          </Button>
+          {actor === "owner" && library.policy === "solo" && (
+            <Button onClick={() => save("approved")}>Approve now</Button>
+          )}
+        </div>
+      </div>
+      <Preview item={item} brandName={brandName} />
+      <Dialog open={compareOpen} onOpenChange={setCompareOpen}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>Compare variants</DialogTitle>
+            <DialogDescription>
+              Compare destinations, copy and delivery, then apply linked or independent edits.
+            </DialogDescription>
+          </DialogHeader>
+          <VariantComparison
+            ideaId={compareIdeaId}
+            activeId={original?.id}
+            onBack={() => setCompareOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

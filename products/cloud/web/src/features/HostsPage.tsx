@@ -1,0 +1,120 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { AlertTriangle, ArrowUpRight, Plus, RefreshCw, Server } from "lucide-react";
+import type { CloudHost } from "@kasitek-labs/contracts";
+import { Badge, Button, EmptyState } from "@kasitek/agents-ui";
+import { cloudApi, errorMessage } from "@/app/api";
+import { useCloud } from "@/app/session";
+import { formatDate, hostStatusLabel, hostStatusTone } from "./common";
+import { SettingsTabs } from "./SettingsTabs";
+
+export function HostsPage() {
+  const { activeWorkspace, refreshVersion } = useCloud();
+  const navigate = useNavigate();
+  const [hosts, setHosts] = useState<CloudHost[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () => {
+    if (!activeWorkspace) return;
+    setError(null);
+    cloudApi
+      .listHosts(activeWorkspace.id)
+      .then((result) => setHosts(result.hosts))
+      .catch((cause) => setError(errorMessage(cause)));
+  };
+
+  useEffect(() => {
+    setHosts(null);
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspace?.id, refreshVersion]);
+
+  if (error) {
+    return (
+      <div className="callout callout-danger">
+        <AlertTriangle size={16} />
+        <div>{error}</div>
+      </div>
+    );
+  }
+
+  const connected = hosts?.filter((host) => host.status === "connected").length ?? 0;
+
+  return (
+    <div className="cloud-stack">
+      <div className="page-head">
+        <div className="page-title-block">
+          <h1 className="page-title">Settings</h1>
+          <p className="page-subtitle">Agent Server connections for this workspace.</p>
+        </div>
+        <div className="page-actions">
+          <Button variant="secondary" onClick={load}>
+            <RefreshCw size={14} />
+            Refresh
+          </Button>
+          <Link to="/settings/connections/connect" className="btn btn-primary">
+            <Plus size={15} />
+            Connect Agent Server
+          </Link>
+        </div>
+      </div>
+
+      <SettingsTabs />
+
+      {hosts === null ? (
+        <div className="cloud-empty-loading">Loading connections…</div>
+      ) : hosts.length === 0 ? (
+        <div className="card">
+          <EmptyState
+            icon={<Server size={22} />}
+            title="No connections yet"
+            description="Connect a self-hosted KasiTek Agent Server endpoint."
+            action={
+              <Link to="/settings/connections/connect" className="btn btn-primary">
+                <Plus size={15} />
+                Connect Agent Server
+              </Link>
+            }
+          />
+        </div>
+      ) : (
+        <div className="list-panel">
+          <div className="list-panel-head row-between">
+            <span>Connections</span>
+            <span className="cloud-panel-meta">
+              {connected} connected · {hosts.length} total
+            </span>
+          </div>
+          {hosts.map((host) => (
+            <div key={host.id} className="list-row cloud-host-row">
+              <button
+                type="button"
+                className="cloud-row-main"
+                onClick={() => navigate(`/settings/connections/${host.id}`)}
+              >
+                <span className="list-row-title">
+                  <span className="cloud-row-name">{host.name}</span>
+                </span>
+                <span className="list-row-meta">
+                  {host.endpointUrl ?? "No endpoint assigned"}
+                  {host.version ? ` · v${host.version}` : ""}
+                </span>
+                <span className="list-row-desc">Last checked {formatDate(host.lastCheckedAt)}</span>
+              </button>
+              <div className="cloud-row-side">
+                <Badge tone="neutral">{host.kind === "external" ? "External" : "Managed"}</Badge>
+                <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
+                {host.endpointUrl ? (
+                  <Link to={`/settings/connections/${host.id}/workspace`} className="btn btn-secondary btn-sm">
+                    Open workspace
+                    <ArrowUpRight size={13} />
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

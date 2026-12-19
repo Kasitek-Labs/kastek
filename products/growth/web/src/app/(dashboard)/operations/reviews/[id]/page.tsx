@@ -15,7 +15,7 @@ type ReviewPreview = {
   removedMedia?:Array<{assetId:string;fileName?:string;mimeType?:string}>;
 };
 type Review = {preview?:ReviewPreview;requestId?:string;id:string;operation:string;state:string;payloadDigest:string;input:unknown;result:unknown;reviewUrl:string;expiresAt:string;errorCode?:string|null};
-export function meta() { return [{title:"Review action | KasiTek"},{name:"robots",content:"noindex, nofollow"}]; }
+export function meta() { return [{title:"Review action | Ripple"},{name:"robots",content:"noindex, nofollow"}]; }
 export async function clientLoader({request,params}:ClientLoaderFunctionArgs) {
   const url=new URL(request.url),session=await getWorkspaceSession(request);
   if(!session?.user?.id)throw redirect(`/login?returnTo=${encodeURIComponent(url.pathname+url.search)}`);

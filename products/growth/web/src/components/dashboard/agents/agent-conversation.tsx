@@ -86,7 +86,7 @@ export function AgentConversation({ expanded = false, onClose }: { expanded?: bo
   return <section className="growth-agent-chat flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Agent conversation">
     <header className="growth-agent-chat-header flex shrink-0 items-center gap-2 border-b border-border px-4">
       <span className="grid size-8 shrink-0 place-items-center text-foreground"><Bot className="size-4" /></span>
-      <div className="min-w-0 flex-1"><h2 className="truncate text-sm font-semibold">{expanded ? agents.conversation?.title || feature?.name || "Growth assistant" : feature?.name || "Growth assistant"}</h2></div>
+      <div className="min-w-0 flex-1"><h2 className="truncate text-sm font-semibold">{expanded ? agents.conversation?.title || feature?.name || "Ripple assistant" : feature?.name || "Ripple assistant"}</h2></div>
       <Button type="button" variant="ghost" size="icon" aria-label="New conversation" disabled={agents.loading || agents.sending} onClick={() => { if (expanded) navigate("/agents"); void agents.start(agents.conversation?.featureId || "assistant").then((id) => { if (expanded && id) { agents.closePanel(); navigate(`/agents/conversations/${encodeURIComponent(id)}`); } }); }}><Plus className="size-4" /></Button>
       {!expanded && agents.conversation ? <Button asChild variant="ghost" size="icon"><Link to={`/agents/conversations/${encodeURIComponent(agents.conversation.id)}`} onClick={agents.closePanel} aria-label="Expand conversation"><ArrowUpRight className="size-4" /></Link></Button> : null}
       {onClose ? <Button type="button" variant="ghost" size="icon" aria-label="Close assistant" onClick={onClose}><X className="size-4" /></Button> : null}

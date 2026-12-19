@@ -23,9 +23,9 @@ export type KasitekAppLink = {
 }
 
 const APP_META: Record<KasitekAppId, { name: string; tagline: string }> = {
-  growth: { name: "Growth", tagline: "Marketing and customer workspace" },
+  growth: { name: "Ripple", tagline: "Business growth workspace" },
   agents: { name: "Agents", tagline: "AI support workspace" },
-  agency: { name: "Agency", tagline: "Partner and client workspaces" },
+  agency: { name: "Vessel", tagline: "White-label agency workspace" },
 }
 
 const APP_ORDER: KasitekAppId[] = ["growth", "agents", "agency"]

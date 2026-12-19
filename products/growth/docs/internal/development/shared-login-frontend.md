@@ -1,3 +1,7 @@
+---
+title: Growth shared-login frontend
+---
+
 # Growth shared-login frontend
 
 Growth sends all credential entry to Labs Ory. Its login gateway offers email/password,

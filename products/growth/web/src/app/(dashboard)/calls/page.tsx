@@ -11,7 +11,7 @@ import { fetchCoreJson, ApiError } from "@/lib/core-server-api";
 
 export function meta() {
   return [
-    { title: "Calls | KasiTek" },
+    { title: "Calls | Ripple" },
     { name: "robots", content: "noindex, nofollow" },
   ];
 }

@@ -1,6 +1,8 @@
-# Kasitek Agency
+# Vessel
 
-Agency owns the tenant API, its database schema and migrations, and the tenant portal.
+Agency owns the tenant API, its database schema and migrations, and the tenant and client portal
+that make up Vessel (formerly KasiTek Agency). Public guides are at
+`https://docs.kasitek.co.za/vessel/` and source in `apps/docs/src/content/docs/vessel/`.
 
 ## Source layout
 
