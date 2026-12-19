@@ -21,10 +21,12 @@ import {
 } from "@kasitek-labs/ui/dropdown-menu";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { useDemoStore } from "@/shared/store/demo-store";
 
 export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" }) {
   const { state, signOut } = useDemoStore();
+  const realAuth = useRealAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { confirm } = useConfirmationDialog();
@@ -84,11 +86,22 @@ export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" 
         onSelect={async () => {
           const confirmed = await confirm({
             title: "Sign out?",
-            description: "You will return to the public entry.",
+            description:
+              realAuth.mode === "real"
+                ? "You will return to the sign-in page."
+                : "You will return to the public entry.",
             confirmLabel: "Sign out",
             variant: "destructive",
           });
           if (!confirmed) return;
+          if (realAuth.mode === "real") {
+            try {
+              await signOut();
+            } catch {
+              toast.error("Could not sign out. Please try again.");
+            }
+            return;
+          }
           signOut();
           navigate("/");
           toast.success("Signed out.");

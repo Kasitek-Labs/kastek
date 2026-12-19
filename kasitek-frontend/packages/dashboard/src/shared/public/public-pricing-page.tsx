@@ -11,9 +11,13 @@ import {
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import type { ProductId } from "@/shared/data/types";
 import { usePageTitle } from "@/shared/lib/use-page-title";
-import { accessibleWorkspacesForAccount } from "@/shared/simulation/actions";
+import {
+  accessibleWorkspacesForAccount,
+  postAuthDestination,
+} from "@/shared/simulation/actions";
 import { plansFor, type Plan } from "@/shared/simulation/catalog";
 import {
   annualSavingMinor,
@@ -25,7 +29,7 @@ import {
   type Cadence,
 } from "@/shared/simulation/pricing";
 import { useDemoStore } from "@/shared/store/demo-store";
-import { DOCS_URL, PUBLIC_SITE_URL } from "./public-routes";
+import { DOCS_URL, PUBLIC_SITE_URL, demoAppUrl } from "./public-routes";
 import styles from "./public-pricing-page.module.css";
 
 const COPY: Record<
@@ -206,20 +210,28 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
   const plans = plansFor(product);
   const [cadence, setCadence] = React.useState<Cadence>("monthly");
   const store = useDemoStore();
+  const realAuth = useRealAuth();
   const { session, enterDemo, account, sim } = store;
   const navigate = useNavigate();
   const [payerTarget, setPayerTarget] = React.useState<{
     plan: Plan;
     cadence: Cadence;
   } | null>(null);
-  const signedIn = session.status === "signed-in" && Boolean(account);
+  const realMode = realAuth.mode === "real";
+  const signedIn = realMode
+    ? Boolean(realAuth.user)
+    : session.status === "signed-in" && Boolean(account);
   const eligibleWorkspaces =
     signedIn && account ? accessibleWorkspacesForAccount(sim, account.id, product) : [];
-  const dashboardHref = signedIn
-    ? eligibleWorkspaces.length > 0
-      ? copy.dashboard
-      : `/${product}/onboarding`
-    : copy.dashboard;
+  const dashboardHref = realMode
+    ? signedIn && account
+      ? postAuthDestination(sim, account.id, product)
+      : copy.dashboard
+    : signedIn
+      ? eligibleWorkspaces.length > 0
+        ? copy.dashboard
+        : `/${product}/onboarding`
+      : copy.dashboard;
 
   usePageTitle(product === "growth" ? "Pricing | KasiTek Growth" : "Pricing | KasiTek Agency");
 
@@ -258,16 +270,22 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
               Get started
               <ArrowRight size={18} aria-hidden="true" />
             </Link>
-            <button
-              type="button"
-              className={styles.tryDemo}
-              onClick={() => {
-                enterDemo();
-                navigate(copy.dashboard);
-              }}
-            >
-              Try demo
-            </button>
+            {realMode ? (
+              <a className={styles.tryDemo} href={demoAppUrl("/")}>
+                Try demo
+              </a>
+            ) : (
+              <button
+                type="button"
+                className={styles.tryDemo}
+                onClick={() => {
+                  enterDemo();
+                  navigate(copy.dashboard);
+                }}
+              >
+                Try demo
+              </button>
+            )}
           </div>
         </section>
 

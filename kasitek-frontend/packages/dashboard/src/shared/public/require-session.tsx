@@ -1,18 +1,50 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { accessibleWorkspacesForAccount } from "@/shared/simulation/actions";
 import { useDemoStore } from "@/shared/store/demo-store";
 
 export function RequireSession({ host }: { host: "growth" | "agency" | "demo" }) {
   const { session, account, sim } = useDemoStore();
+  const realAuth = useRealAuth();
   const location = useLocation();
   const routeProduct = location.pathname.startsWith("/agency") ? "agency" : "growth";
+
+  if (realAuth.mode === "real" && realAuth.loading) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          background: "#f4f2ea",
+          color: "#617168",
+          fontSize: 13,
+        }}
+      >
+        Loading…
+      </div>
+    );
+  }
 
   if (session.status === "expired") {
     const returnTo = `${location.pathname}${location.search}`;
     return (
       <Navigate
         to={`/${routeProduct}/login?returnTo=${encodeURIComponent(returnTo)}&expired=1`}
+        replace
+      />
+    );
+  }
+
+  if (session.status === "unverified") {
+    return (
+      <Navigate
+        to={`/${routeProduct}/login?returnTo=${encodeURIComponent(
+          `${location.pathname}${location.search}`,
+        )}&verify=1`}
         replace
       />
     );

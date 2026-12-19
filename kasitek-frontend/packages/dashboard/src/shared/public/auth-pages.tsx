@@ -6,8 +6,13 @@ import {
   CheckCircle2,
   Loader2,
 } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 
+import {
+  useRealAuth,
+  TenantApiError,
+  type AgencyContinueResponse,
+} from "@/shared/auth/real-auth";
 import type { ProductId } from "@/shared/data/types";
 import { DEMO_PASSWORD } from "@/shared/simulation/identity";
 import { isValidEmail, maskEmail, normalizeEmail, passwordProblem } from "@/shared/simulation/auth";
@@ -133,7 +138,633 @@ function TextField({
   );
 }
 
+function GrowthRealSignIn({
+  product,
+  returnTo,
+  resetNotice,
+  expiredNotice,
+  verifyNotice,
+}: {
+  product: ProductId;
+  returnTo: string | null;
+  resetNotice: boolean;
+  expiredNotice: boolean;
+  verifyNotice: boolean;
+}) {
+  const realAuth = useRealAuth();
+  const store = useDemoStore();
+  const navigate = useNavigate();
+
+  React.useEffect(() => {
+    if (realAuth.loading || !store.account || store.session.status !== "signed-in") return;
+    navigate(postAuthDestination(store.sim, store.account.id, product, returnTo), {
+      replace: true,
+    });
+  }, [navigate, product, realAuth.loading, returnTo, store.account, store.session.status, store.sim]);
+
+  const loginHref = realAuth.growthLoginUrl({ returnTo });
+  const signupQuery = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
+
+  if (realAuth.loading) {
+    return (
+      <AuthShell product={product} title="Sign in">
+        <h1 className={styles.heading}>Checking your session.</h1>
+        <div className={styles.loadingRow} role="status">
+          <Loader2 className={styles.spinner} size={18} aria-hidden="true" />
+          Loading…
+        </div>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell product={product} title="Sign in">
+      <h1 className={styles.heading}>Welcome back.</h1>
+      <p className={styles.description}>Sign in to your workspace.</p>
+      {resetNotice ? (
+        <p className={`${styles.alert} ${styles.alertSuccess}`} role="status" style={{ marginTop: 18 }}>
+          Password updated. Sign in with your new password.
+        </p>
+      ) : null}
+      {expiredNotice ? (
+        <p className={`${styles.alert} ${styles.alertNotice}`} role="status" style={{ marginTop: 18 }}>
+          Your session expired. Sign in again to continue.
+        </p>
+      ) : null}
+      {verifyNotice || realAuth.unverified ? (
+        <p className={`${styles.alert} ${styles.alertNotice}`} role="alert" style={{ marginTop: 18 }}>
+          Verify your email before continuing.
+        </p>
+      ) : null}
+      {realAuth.error ? (
+        <p className={`${styles.alert} ${styles.alertError}`} role="alert" style={{ marginTop: 18 }}>
+          {realAuth.error}
+        </p>
+      ) : null}
+      <div className={styles.form}>
+        <a className={styles.primary} href={loginHref}>
+          Continue to sign in
+          <ArrowRight size={17} aria-hidden="true" />
+        </a>
+      </div>
+      <p className={styles.linkRow}>
+        New to Growth?{" "}
+        <Link className={styles.link} to={`/growth/signup${signupQuery}`}>
+          Create an account
+        </Link>
+      </p>
+    </AuthShell>
+  );
+}
+
+function GrowthRealSignUp({
+  product,
+  selectedPlanName,
+  cadence,
+  returnTo,
+}: {
+  product: ProductId;
+  selectedPlanName?: string;
+  cadence?: "monthly" | "annual";
+  returnTo: string | null;
+}) {
+  const realAuth = useRealAuth();
+  const safeReturn =
+    returnTo && returnTo.startsWith(`/${product}/`) && !returnTo.includes("/login") &&
+    !returnTo.includes("/signup")
+      ? returnTo
+      : selectedPlanName
+        ? `/${product}/onboarding`
+        : null;
+  const signupHref = realAuth.growthLoginUrl({ signup: true, returnTo: safeReturn });
+  const loginQuery = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
+
+  return (
+    <AuthShell product={product} title="Create account">
+      <h1 className={styles.heading}>Create your account.</h1>
+      <p className={styles.description}>Email, Google and passkeys are supported.</p>
+      {selectedPlanName ? (
+        <p className={styles.offer}>
+          Selected offer: <strong>{selectedPlanName}</strong>
+          {cadence ? ` · ${cadence === "annual" ? "Annual" : "Monthly"}` : ""}
+        </p>
+      ) : null}
+      <div className={styles.form}>
+        <a className={styles.primary} href={signupHref}>
+          Continue to create account
+          <ArrowRight size={17} aria-hidden="true" />
+        </a>
+      </div>
+      <p className={styles.linkRow}>
+        Already have an account?{" "}
+        <Link className={styles.link} to={`/${product}/login${loginQuery}`}>
+          Sign in
+        </Link>
+      </p>
+    </AuthShell>
+  );
+}
+
+function AgencyRealPartnerSignIn({
+  intent,
+  error,
+}: {
+  intent: "login" | "register";
+  error?: string | null;
+}) {
+  const realAuth = useRealAuth();
+  const register = intent === "register";
+
+  function start(google = false) {
+    window.location.assign(
+      realAuth.agencyPartnerStartUrl({
+        intent: register ? "register" : "login",
+        provider: google ? "google" : undefined,
+      }),
+    );
+  }
+
+  return (
+    <AuthShell product="agency" title={register ? "Create account" : "Sign in"}>
+      <h1 className={styles.heading}>
+        {register ? "Make it your business." : "Welcome back."}
+      </h1>
+      <p className={styles.description}>
+        {register
+          ? "Create your partner account, then set up your first white-label business."
+          : "Sign in to manage your businesses, your team and your client portals."}
+      </p>
+      {error ? (
+        <p className={`${styles.alert} ${styles.alertError}`} role="alert" style={{ marginTop: 18 }}>
+          {error}
+        </p>
+      ) : null}
+      <div className={styles.form}>
+        <button type="button" className={styles.primary} onClick={() => start()}>
+          {register ? "Continue to create account" : "Continue with email or passkey"}
+          <ArrowRight size={17} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={styles.secondary}
+          style={{ marginTop: 0 }}
+          onClick={() => start(true)}
+        >
+          Continue with Google
+        </button>
+      </div>
+      <p className={styles.linkRow}>
+        {register ? "Already have an account? " : "New here? "}
+        <Link
+          className={styles.link}
+          to={register ? "/agency/login?audience=partner" : "/agency/signup"}
+        >
+          {register ? "Sign in" : "Create an account"}
+        </Link>
+      </p>
+      {register ? (
+        <p className={styles.hint} style={{ marginTop: 12 }}>
+          Email registration requires verification.
+        </p>
+      ) : null}
+      <p className={styles.hint} style={{ marginTop: 14 }}>
+        Partner access uses KasiTek Identity. Your password and passkeys are never stored in this
+        workspace.
+      </p>
+    </AuthShell>
+  );
+}
+
+function AgencyRealSignIn({
+  returnTo,
+  resetNotice,
+  expiredNotice,
+}: {
+  returnTo: string | null;
+  resetNotice: boolean;
+  expiredNotice: boolean;
+}) {
+  const realAuth = useRealAuth();
+  const store = useDemoStore();
+  const [stage, setStage] = React.useState<
+    "email" | "password" | "setup_link_sent" | "partner_login" | "choose_audience"
+  >("email");
+  const [email, setEmail] = React.useState("");
+  const [audience, setAudience] = React.useState<"tenant" | "client" | "partner" | null>(null);
+  const [availableAudiences, setAvailableAudiences] = React.useState<
+    Array<"tenant" | "client" | "partner">
+  >([]);
+  const [password, setPassword] = React.useState("");
+  const [emailError, setEmailError] = React.useState("");
+  const [passwordError, setPasswordError] = React.useState("");
+  const [rootError, setRootError] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
+  const [choosingAudience, setChoosingAudience] = React.useState(false);
+
+  const portalMissing =
+    !realAuth.loading &&
+    !realAuth.tenantLoading &&
+    !realAuth.tenantContext.workspace &&
+    !realAuth.tenantContext.branding;
+
+  if (!realAuth.loading && store.session.status === "signed-in" && store.account) {
+    return (
+      <Navigate
+        to={postAuthDestination(store.sim, store.account.id, "agency", returnTo)}
+        replace
+      />
+    );
+  }
+
+  function resetToEmail() {
+    setStage("email");
+    setAudience(null);
+    setAvailableAudiences([]);
+    setPassword("");
+    setPasswordError("");
+    setRootError("");
+  }
+
+  function applyContinueResponse(payload: AgencyContinueResponse) {
+    setAudience(payload.audience ?? null);
+    setRootError("");
+    if (payload.nextStep === "password") {
+      setStage("password");
+      setPassword("");
+      setPasswordError("");
+      return;
+    }
+    if (payload.nextStep === "setup_link_sent") {
+      setStage("setup_link_sent");
+      return;
+    }
+    if (payload.nextStep === "partner_login") {
+      setStage("partner_login");
+      return;
+    }
+    if (payload.nextStep === "choose_audience") {
+      setAvailableAudiences(payload.availableAudiences ?? []);
+      setStage("choose_audience");
+      return;
+    }
+    setStage("email");
+    setRootError("No access was found for that email in this portal.");
+  }
+
+  async function onContinue(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRootError("");
+    const normalized = normalizeEmail(email);
+    if (!isValidEmail(normalized)) {
+      setEmailError("Enter a valid email address.");
+      return;
+    }
+    setEmailError("");
+    setSubmitting(true);
+    try {
+      const payload = await realAuth.agencyContinue({ email: normalized });
+      setEmail(normalized);
+      applyContinueResponse(payload);
+    } catch (error) {
+      setRootError(
+        error instanceof Error ? error.message : "Unable to continue with that email.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function continueAsAudience(selectedAudience: "tenant" | "client" | "partner") {
+    if (selectedAudience === "partner") {
+      setAudience("partner");
+      setStage("partner_login");
+      return;
+    }
+    setChoosingAudience(true);
+    setRootError("");
+    try {
+      const payload = await realAuth.agencyContinue({
+        email: normalizeEmail(email),
+        audience: selectedAudience,
+      });
+      applyContinueResponse(payload);
+    } catch (error) {
+      setRootError(
+        error instanceof Error ? error.message : "Unable to continue with that account.",
+      );
+      setStage("email");
+    } finally {
+      setChoosingAudience(false);
+    }
+  }
+
+  async function onPasswordSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRootError("");
+    setPasswordError("");
+    if (!password) {
+      setPasswordError("Enter your password.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await realAuth.agencyLogin(normalizeEmail(email), password);
+    } catch (error) {
+      if (error instanceof TenantApiError && error.status === 401) {
+        setRootError("Email or password is incorrect.");
+      } else {
+        setRootError(
+          error instanceof Error ? error.message : "Unable to sign in with those credentials.",
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (realAuth.loading || realAuth.tenantLoading) {
+    return (
+      <AuthShell product="agency" title="Sign in">
+        <h1 className={styles.heading}>Preparing your workspace.</h1>
+        <p className={styles.description}>Checking this portal and your access.</p>
+        <div className={styles.loadingRow} role="status">
+          <Loader2 className={styles.spinner} size={18} aria-hidden="true" />
+          Loading…
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (portalMissing) {
+    return (
+      <AuthShell product="agency" title="Sign in">
+        <h1 className={styles.heading}>This portal is not available.</h1>
+        <p className={styles.description}>
+          Check the link and try again, or contact support if you need a new portal setup.
+        </p>
+        <a className={styles.primary} href="mailto:support@kasitek.co.za" style={{ marginTop: 22 }}>
+          Contact support
+          <ArrowRight size={17} aria-hidden="true" />
+        </a>
+      </AuthShell>
+    );
+  }
+
+  const brandName = realAuth.brandName;
+  const title =
+    stage === "email"
+      ? brandName === "Portal"
+        ? "Sign in to your portal."
+        : `Sign in to ${brandName}.`
+      : stage === "password"
+        ? "Enter your password."
+        : stage === "partner_login"
+          ? "Partner sign in."
+          : stage === "choose_audience"
+            ? "Choose your account."
+            : "Check your inbox.";
+  const description =
+    stage === "email"
+      ? "Use the email connected to this workspace."
+      : stage === "password"
+        ? "This email already has access. Enter the password to continue."
+        : stage === "partner_login"
+          ? "This business is connected to your Vessel partner account."
+          : stage === "choose_audience"
+            ? "This email has more than one account in this business."
+            : "We have sent a secure setup link to finish creating your access.";
+
+  return (
+    <AuthShell product="agency" title="Sign in">
+      <h1 className={styles.heading}>{title}</h1>
+      <p className={styles.description}>{description}</p>
+      {resetNotice ? (
+        <p className={`${styles.alert} ${styles.alertSuccess}`} role="status" style={{ marginTop: 18 }}>
+          Password updated. Sign in with your new password.
+        </p>
+      ) : null}
+      {expiredNotice ? (
+        <p className={`${styles.alert} ${styles.alertNotice}`} role="status" style={{ marginTop: 18 }}>
+          Your session expired. Sign in again to continue.
+        </p>
+      ) : null}
+
+      {stage === "email" ? (
+        <form className={styles.form} onSubmit={(event) => void onContinue(event)} noValidate>
+          <TextField
+            id="agency-login-email"
+            label="Email"
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(value) => {
+              setEmail(value);
+              setEmailError("");
+              setRootError("");
+            }}
+            error={emailError}
+          />
+          {rootError ? (
+            <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+              {rootError}
+            </p>
+          ) : null}
+          <button type="submit" className={styles.primary} disabled={submitting}>
+            {submitting ? "Checking access..." : "Continue"}
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
+        </form>
+      ) : null}
+
+      {stage === "password" ? (
+        <form className={styles.form} onSubmit={(event) => void onPasswordSubmit(event)} noValidate>
+          <div className={styles.box} style={{ marginTop: 0 }}>
+            <p className={styles.boxText} style={{ fontWeight: 500, color: "#182b25" }}>
+              {email}
+            </p>
+            <p className={styles.boxText}>
+              {audience === "client" ? "Client portal access" : "Tenant admin access"}
+            </p>
+          </div>
+          <PasswordField
+            id="agency-login-password"
+            label="Password"
+            value={password}
+            onChange={(value) => {
+              setPassword(value);
+              setPasswordError("");
+              setRootError("");
+            }}
+            autoComplete="current-password"
+            error={passwordError}
+          />
+          {rootError ? (
+            <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+              {rootError}
+            </p>
+          ) : null}
+          <div style={{ display: "flex", gap: 10 }}>
+            <button
+              type="button"
+              className={styles.secondary}
+              style={{ marginTop: 0, flex: 1 }}
+              onClick={resetToEmail}
+            >
+              Back
+            </button>
+            <button
+              type="submit"
+              className={styles.primary}
+              style={{ marginTop: 0, flex: 1 }}
+              disabled={submitting}
+            >
+              {submitting ? "Signing in..." : "Sign in"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {stage === "setup_link_sent" ? (
+        <div className={styles.form}>
+          <div className={styles.box} style={{ marginTop: 0 }}>
+            <p className={styles.boxText}>
+              We have sent a secure setup link to{" "}
+              <strong style={{ color: "#182b25" }}>{email}</strong>.
+            </p>
+          </div>
+          <button type="button" className={styles.secondary} style={{ marginTop: 0 }} onClick={resetToEmail}>
+            Use a different email
+          </button>
+        </div>
+      ) : null}
+
+      {stage === "partner_login" ? (
+        <div className={styles.form}>
+          <div className={styles.box} style={{ marginTop: 0 }}>
+            <p className={styles.boxText}>
+              <strong style={{ color: "#182b25" }}>{email}</strong> signs in through KasiTek Login,
+              not a separate portal password.
+            </p>
+          </div>
+          <a
+            className={styles.primary}
+            href={realAuth.agencyPartnerStartUrl({
+              returnTo: realAuth.tenantContext.workspace?.slug
+                ? `/portal/${realAuth.tenantContext.workspace.slug}`
+                : "/app/businesses",
+            })}
+          >
+            Continue with KasiTek Login
+            <ArrowRight size={17} aria-hidden="true" />
+          </a>
+          <button type="button" className={styles.secondary} style={{ marginTop: 0 }} onClick={resetToEmail}>
+            Use a different email
+          </button>
+        </div>
+      ) : null}
+
+      {stage === "choose_audience" ? (
+        <div className={styles.form}>
+          {rootError ? (
+            <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+              {rootError}
+            </p>
+          ) : null}
+          {availableAudiences.map((available) => (
+            <button
+              key={available}
+              type="button"
+              className={available === "partner" ? styles.primary : styles.secondary}
+              style={available === "partner" ? undefined : { marginTop: 0 }}
+              disabled={choosingAudience}
+              onClick={() => void continueAsAudience(available)}
+            >
+              {choosingAudience
+                ? "Checking account..."
+                : available === "partner"
+                  ? "Vessel partner account"
+                  : available === "tenant"
+                    ? "Vessel team account"
+                    : "Client account"}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={styles.secondary}
+            style={{ marginTop: 0 }}
+            onClick={resetToEmail}
+          >
+            Use a different email
+          </button>
+        </div>
+      ) : null}
+
+      <p className={styles.hint} style={{ marginTop: 16 }}>
+        Your access is scoped to this portal. Vessel staff sign in through KasiTek Identity.
+      </p>
+    </AuthShell>
+  );
+}
+
 export function SignInPage({ product }: { product: ProductId }) {
+  const realAuth = useRealAuth();
+  const [searchParams] = useSearchParams();
+  if (realAuth.mode === "real") {
+    const returnTo = searchParams.get("returnTo") ?? searchParams.get("callbackUrl");
+    const resetNotice = searchParams.get("reset") === "1";
+    const expiredNotice = searchParams.get("expired") === "1";
+    const verifyNotice = searchParams.get("verify") === "1";
+    if (product === "agency") {
+      if (searchParams.get("audience") === "partner") {
+        return <AgencyRealPartnerSignIn intent="login" />;
+      }
+      return (
+        <AgencyRealSignIn
+          returnTo={returnTo}
+          resetNotice={resetNotice}
+          expiredNotice={expiredNotice}
+        />
+      );
+    }
+    return (
+      <GrowthRealSignIn
+        product={product}
+        returnTo={returnTo}
+        resetNotice={resetNotice}
+        expiredNotice={expiredNotice}
+        verifyNotice={verifyNotice}
+      />
+    );
+  }
+  return <SimulationSignInPage product={product} />;
+}
+
+export function SignUpPage({ product }: { product: ProductId }) {
+  const realAuth = useRealAuth();
+  const [searchParams] = useSearchParams();
+  const store = useDemoStore();
+  if (realAuth.mode === "real") {
+    if (product === "agency") {
+      return <AgencyRealPartnerSignIn intent="register" error={searchParams.get("error")} />;
+    }
+    const planId = searchParams.get("plan");
+    const cadenceParam = searchParams.get("cadence");
+    const selectedPlan = planId ? store.planFor(planId, product) : undefined;
+    const cadence =
+      cadenceParam === "annual" || cadenceParam === "monthly" ? cadenceParam : undefined;
+    return (
+      <GrowthRealSignUp
+        product={product}
+        selectedPlanName={selectedPlan?.name}
+        cadence={cadence}
+        returnTo={searchParams.get("returnTo")}
+      />
+    );
+  }
+  return <SimulationSignUpPage product={product} />;
+}
+
+function SimulationSignInPage({ product }: { product: ProductId }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const store = useDemoStore();
@@ -285,7 +916,7 @@ export function SignInPage({ product }: { product: ProductId }) {
   );
 }
 
-export function SignUpPage({ product }: { product: ProductId }) {
+function SimulationSignUpPage({ product }: { product: ProductId }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const store = useDemoStore();
@@ -433,7 +1064,7 @@ export function SignUpPage({ product }: { product: ProductId }) {
   );
 }
 
-export function VerifyPage({ product }: { product: ProductId }) {
+function SimulationVerifyPage({ product }: { product: ProductId }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const store = useDemoStore();
@@ -687,7 +1318,7 @@ export function VerifyPage({ product }: { product: ProductId }) {
   );
 }
 
-export function ForgotPasswordPage({ product }: { product: ProductId }) {
+function SimulationForgotPasswordPage({ product }: { product: ProductId }) {
   const [searchParams] = useSearchParams();
   const store = useDemoStore();
   const returnTo = searchParams.get("returnTo");
@@ -778,7 +1409,7 @@ export function ForgotPasswordPage({ product }: { product: ProductId }) {
   );
 }
 
-export function ResetPasswordPage({ product }: { product: ProductId }) {
+function SimulationResetPasswordPage({ product }: { product: ProductId }) {
   const [searchParams] = useSearchParams();
   const store = useDemoStore();
   const token = searchParams.get("token") ?? "";
@@ -917,11 +1548,38 @@ export function ResetPasswordPage({ product }: { product: ProductId }) {
   );
 }
 
+export function VerifyPage({ product }: { product: ProductId }) {
+  const realAuth = useRealAuth();
+  if (realAuth.mode === "real") {
+    return <Navigate to={`/${product}/login`} replace />;
+  }
+  return <SimulationVerifyPage product={product} />;
+}
+
+export function ForgotPasswordPage({ product }: { product: ProductId }) {
+  const realAuth = useRealAuth();
+  if (realAuth.mode === "real") {
+    return <Navigate to={`/${product}/login`} replace />;
+  }
+  return <SimulationForgotPasswordPage product={product} />;
+}
+
+export function ResetPasswordPage({ product }: { product: ProductId }) {
+  const realAuth = useRealAuth();
+  if (realAuth.mode === "real") {
+    return <Navigate to={`/${product}/login`} replace />;
+  }
+  return <SimulationResetPasswordPage product={product} />;
+}
+
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
   access_denied: "Sign-in was cancelled. Please try again.",
   identity_unavailable: "Sign-in is temporarily unavailable. Please try again shortly.",
   email_unverified: "Verify your email before continuing.",
   invalid_state: "Your sign-in request expired. Please try again.",
+  LOGIN_CANCELLED: "Sign-in was cancelled. Please try again.",
+  LOGIN_FAILED: "We could not sign you in. Please try again.",
+  IDENTITY_UNAVAILABLE: "Sign-in is temporarily unavailable. Please try again shortly.",
 };
 
 export function AuthErrorPage({ product }: { product: ProductId }) {

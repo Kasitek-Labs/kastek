@@ -1,13 +1,15 @@
 import { ArrowRight, ArrowUpRight, Building2, Palette, Users } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { usePageTitle } from "@/shared/lib/use-page-title";
-import { DOCS_URL, PUBLIC_SITE_URL } from "@/shared/public/public-routes";
+import { DOCS_URL, PUBLIC_SITE_URL, demoAppUrl } from "@/shared/public/public-routes";
 import { useDemoStore } from "@/shared/store/demo-store";
 import styles from "./agency-landing-page.module.css";
 
 function AgencyLandingPage() {
   const { enterDemo } = useDemoStore();
+  const realAuth = useRealAuth();
   const navigate = useNavigate();
   usePageTitle("Agency | KasiTek");
 
@@ -44,16 +46,22 @@ function AgencyLandingPage() {
             <a href="#possibilities" className={styles.secondary}>
               See how it works
             </a>
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              onClick={() => {
-                enterDemo();
-                navigate("/agency/overview");
-              }}
-            >
-              Try demo
-            </button>
+            {realAuth.mode === "real" ? (
+              <a className={styles.secondaryButton} href={demoAppUrl("/")}>
+                Try demo
+              </a>
+            ) : (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  enterDemo();
+                  navigate("/agency/overview");
+                }}
+              >
+                Try demo
+              </button>
+            )}
           </div>
         </section>
         <section id="possibilities" className={styles.possibilities}>
@@ -133,6 +141,8 @@ function AgencyLandingPage() {
 
 export function AgencyEntryPage() {
   const { session } = useDemoStore();
+  const realAuth = useRealAuth();
+  if (realAuth.mode === "real" && realAuth.loading) return null;
   if (session.status === "signed-in") return <Navigate to="/agency/overview" replace />;
   return <AgencyLandingPage />;
 }

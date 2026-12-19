@@ -1,8 +1,9 @@
 import { ArrowRight, ArrowUpRight, Bot, Megaphone, MessageSquare } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { usePageTitle } from "@/shared/lib/use-page-title";
-import { DOCS_URL, PUBLIC_SITE_URL } from "@/shared/public/public-routes";
+import { DOCS_URL, PUBLIC_SITE_URL, demoAppUrl } from "@/shared/public/public-routes";
 import { useDemoStore } from "@/shared/store/demo-store";
 import styles from "./growth-landing-page.module.css";
 
@@ -31,6 +32,7 @@ const PREVIEWS = [
 
 function GrowthLandingPage() {
   const { enterDemo } = useDemoStore();
+  const realAuth = useRealAuth();
   const navigate = useNavigate();
   usePageTitle("Growth | KasiTek");
 
@@ -64,16 +66,22 @@ function GrowthLandingPage() {
               Get started
               <ArrowRight size={18} aria-hidden="true" />
             </Link>
-            <button
-              type="button"
-              className={styles.tryDemo}
-              onClick={() => {
-                enterDemo();
-                navigate("/growth/campaigns");
-              }}
-            >
-              Try demo
-            </button>
+            {realAuth.mode === "real" ? (
+              <a className={styles.tryDemo} href={demoAppUrl("/")}>
+                Try demo
+              </a>
+            ) : (
+              <button
+                type="button"
+                className={styles.tryDemo}
+                onClick={() => {
+                  enterDemo();
+                  navigate("/growth/campaigns");
+                }}
+              >
+                Try demo
+              </button>
+            )}
           </div>
         </section>
 
@@ -146,6 +154,8 @@ function GrowthLandingPage() {
 
 export function GrowthEntryPage() {
   const { session } = useDemoStore();
+  const realAuth = useRealAuth();
+  if (realAuth.mode === "real" && realAuth.loading) return null;
   if (session.status === "signed-in") return <Navigate to="/growth/campaigns" replace />;
   return <GrowthLandingPage />;
 }
