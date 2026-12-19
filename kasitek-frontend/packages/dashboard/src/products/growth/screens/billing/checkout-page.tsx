@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   CreditCard as CreditCardIcon,
   Loader2,
@@ -298,7 +297,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
       return;
     }
     if (!result.quote) {
-      setConfirmError("Could not refresh the quote for that cadence.");
+      setConfirmError("Could not refresh this plan change.");
       return;
     }
     setQuoteId(result.quote.id);
@@ -332,7 +331,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
       return;
     }
     if (!result.quote) {
-      setConfirmError("Could not refresh the quote. Return to plans and try again.");
+      setConfirmError("Could not refresh. Return to plans and try again.");
       return;
     }
     setQuoteId(result.quote.id);
@@ -409,7 +408,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
     }
     if (result.error === "quote_stale" || result.error === "quote_expired") {
       setStale(true);
-      setConfirmError("This quote changed. Refresh the review before confirming again.");
+      setConfirmError("This review changed. Refresh before confirming again.");
       return;
     }
     if (result.error === "payment_method_required") {
@@ -463,9 +462,6 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
         <LabPage title="Review subscription" backHref={upgradeHref} backLabel="Plans & pricing">
           <div className={styles.card}>
             <h2 className={styles.checkoutHeading}>Choose a plan first.</h2>
-            <p className={styles.checkoutCopy}>
-              Pick a plan from Plans & pricing to review a subscription change.
-            </p>
             <div className={styles.actions}>
               <Button onClick={() => navigate(upgradeHref)}>Open Plans & pricing</Button>
             </div>
@@ -598,7 +594,9 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
                   <Link to={`/${product}/billing/invoices/${invoice.id}`}>View invoice</Link>
                 </Button>
               ) : null}
-              <Button onClick={finishReturn}>Return to task</Button>
+              <Button onClick={finishReturn}>
+                {returnTo ? "Return to task" : "Back to billing"}
+              </Button>
               {returnTo ? (
                 <Button variant="outline" onClick={() => navigate(billingHref)}>
                   Back to billing
@@ -627,9 +625,6 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
               <div className={styles.sectionHead}>
                 <div>
                   <h2 className={styles.checkoutHeading}>Plan change</h2>
-                  <p className={styles.checkoutCopy}>
-                    {activeOrg.name} · {fromPlan?.name ?? "Current"} → {toPlan?.name ?? "New plan"}
-                  </p>
                 </div>
                 <LabPill tone={isScheduled ? "info" : "success"}>
                   {isScheduled ? "Scheduled at period end" : "Immediate"}
@@ -663,9 +658,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
                 <div className={styles.sectionHead}>
                   <div>
                     <h2 className={styles.sectionLabel}>Payment method</h2>
-                    <p className={styles.sectionCopy}>
-                      Synthetic demo cards only. No real payment details.
-                    </p>
+                    <p className={styles.sectionCopy}>Demo cards only. No real payment details.</p>
                   </div>
                   <Button variant="outline" size="sm" onClick={openPayment}>
                     Change
@@ -677,13 +670,13 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
                     <p className="font-medium">
                       {selectedMethod ? selectedMethod.label : "No payment method saved"}
                     </p>
-                    <p className="text-xs text-muted-foreground">
-                      {selectedMethod
-                        ? `Expires ${selectedMethod.expiry}`
-                        : quote.dueNowMinor > 0
-                          ? "Add a demo method to confirm this paid change."
-                          : "No charge is due today."}
-                    </p>
+                    {selectedMethod ? (
+                      <p className="text-xs text-muted-foreground">
+                        Expires {selectedMethod.expiry}
+                      </p>
+                    ) : quote.dueNowMinor > 0 ? null : (
+                      <p className="text-xs text-muted-foreground">No charge is due today.</p>
+                    )}
                   </div>
                 </div>
               </section>
@@ -693,7 +686,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
               <div className={styles.sectionHead}>
                 <div>
                   <h2 className={styles.sectionLabel}>Billing details</h2>
-                  <p className={styles.sectionCopy}>Used on the demo invoice for this payer.</p>
+                  <p className={styles.sectionCopy}>Used on demo invoices.</p>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => setBillingOpen(true)}>
                   Edit
@@ -717,12 +710,6 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
               </div>
             </section>
 
-            <div className={styles.backRow}>
-              <Button variant="outline" onClick={() => navigate(upgradeHref)}>
-                <ArrowLeft className="size-4" aria-hidden="true" />
-                Back
-              </Button>
-            </div>
           </div>
 
           <aside className={`${styles.card} ${styles.summary}`} aria-label="Order summary">
@@ -746,7 +733,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
                 {confirmError}
                 {stale ? (
                   <Button variant="link" size="sm" className="ml-1 h-auto p-0" onClick={refreshQuote}>
-                    Refresh quote
+                    Refresh review
                   </Button>
                 ) : null}
               </p>
@@ -779,8 +766,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
             </div>
             {quote.kind === "downgrade" || quote.kind === "cadence_change" ? (
               <p className={`${styles.sectionCopy} mt-3`}>
-                Due today {formatZar(quote.dueNowMinor)}. Free capacity is rechecked when the change
-                takes effect.
+                Free capacity is rechecked when the change takes effect.
               </p>
             ) : null}
           </aside>
@@ -791,7 +777,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Payment method</DialogTitle>
-            <DialogDescription>Synthetic demo cards only. This updates the review quote.</DialogDescription>
+            <DialogDescription>Demo cards only. No real charges.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             {paymentMethods.map((method) => (
@@ -839,7 +825,7 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Billing details</DialogTitle>
-            <DialogDescription>Used on the demo invoice for {activeOrg.name}.</DialogDescription>
+            <DialogDescription>Used on demo invoices for {activeOrg.name}.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5">
@@ -994,7 +980,6 @@ export function InvoiceReceiptPage({ product = "growth" }: { product?: ProductId
                 <p className={styles.sectionLabel}>KasiTek {product === "growth" ? "Growth" : "Agency"}</p>
                 <p className={styles.sectionCopy}>{store.activeOrg.name}</p>
               </div>
-              <LabPill tone="info">Demo receipt</LabPill>
             </div>
             <div className={styles.divider}>
               <div className={styles.row}>
@@ -1056,7 +1041,7 @@ export function InvoiceReceiptPage({ product = "growth" }: { product?: ProductId
               </div>
             </div>
             <p className={styles.sectionCopy}>
-              Local demo receipt. No real payment was processed and no tax invoice is issued.
+              Demo receipt. No real payment was processed and no tax invoice is issued.
             </p>
             <div className={styles.actions}>
               <Button variant="outline" onClick={() => navigate(billingHref)}>

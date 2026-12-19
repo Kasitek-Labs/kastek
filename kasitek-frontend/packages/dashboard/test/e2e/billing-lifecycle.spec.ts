@@ -623,7 +623,7 @@ test("A10: member requests upgrade, owner approves from billing, and stale quote
   await expect(page.locator(".lab-content h1")).toHaveText("Plans & pricing");
   await expect(
     page.getByText(
-      "You can request an upgrade, but only the workspace billing owner can confirm payment changes.",
+      "Upgrades require approval from the workspace billing owner.",
     ),
   ).toBeVisible();
 
@@ -735,10 +735,10 @@ test("A10: member requests upgrade, owner approves from billing, and stale quote
 
   await confirmButton.click();
   await expect(page.getByRole("alert")).toContainText(
-    "This quote changed. Refresh the review before confirming again.",
+    "This review changed. Refresh before confirming again.",
   );
   await expect(confirmButton).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Refresh quote" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh review" })).toBeVisible();
   state = await readSimState(page);
   expect(state.subscriptions.find((item) => item.workspaceId === "labs")?.planId).toBe("growth");
   expect(state.invoices.filter((invoice) => invoice.workspaceId === "labs")).toHaveLength(3);
@@ -749,9 +749,9 @@ test("A10: member requests upgrade, owner approves from billing, and stale quote
   ).toHaveLength(0);
 
   // Refresh creates a new quote that must be reviewed and confirmed again.
-  await page.getByRole("button", { name: "Refresh quote" }).click();
+  await page.getByRole("button", { name: "Refresh review" }).click();
   await expect(
-    page.getByText("This quote changed. Refresh the review before confirming again."),
+    page.getByText("This review changed. Refresh before confirming again."),
   ).toHaveCount(0);
   const refreshedConfirm = page.getByRole("button", { name: "Confirm change · R400" });
   await expect(refreshedConfirm).toBeEnabled();
@@ -792,7 +792,7 @@ test("A11: over-limit downgrade blocks, resolves usage, undoes, reschedules and 
   await expect(blocked).toContainText("Downgrade blocked");
   await expect(blocked).toContainText("Team members: 5 used, 2 included on Starter.");
   await expect(blocked).toContainText(
-    "Free capacity before scheduling. Current usage: 5 members, 8 contacts.",
+    "Free capacity before scheduling.",
   );
   await expect(page).toHaveURL(LAB_DEMO + "/growth/upgrade");
   await blocked.getByRole("button", { name: "Manage team" }).click();

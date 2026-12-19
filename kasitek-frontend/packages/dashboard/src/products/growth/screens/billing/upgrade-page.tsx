@@ -132,7 +132,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
   const store = useDemoStore();
   const navigate = useNavigate();
   const plans = plansFor(product);
-  const { activeOrg, activeSubscription, activePlan, activeUsage, activePermissions, now } = store;
+  const { activeOrg, activeSubscription, activePlan, activePermissions, now } = store;
   const isGrowth = product === "growth";
   const billingHref = isGrowth
     ? "/growth/workspace/settings?section=billing"
@@ -244,12 +244,6 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
     navigate(`/${product}/checkout?${params.toString()}`);
   }
 
-  const requestCounts = {
-    contacts: activeUsage.contacts.value,
-    seats: activeUsage.seats.value,
-    clients: activeUsage.clients.value,
-  };
-
   return (
     <LabPageLayout>
       <LabPage
@@ -257,19 +251,11 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
         description={`${activeOrg.name} · ${activePlan?.name ?? "Starter"} workspace`}
         backHref={billingHref}
         backLabel="Billing"
-        actions={
-          <Button variant="outline" onClick={() => navigate(billingHref)}>
-            Back to billing
-          </Button>
-        }
       >
         <div className="mx-auto max-w-[1120px] space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                Payer
-              </p>
-              <p className="mt-0.5 text-sm font-semibold">{activeOrg.name}</p>
+              <p className="text-sm font-semibold">{activeOrg.name}</p>
               <p className="text-xs text-muted-foreground">
                 {activePlan?.name ?? "Starter"}
                 {activeSubscription?.cadence ? ` · ${activeSubscription.cadence}` : ""}
@@ -319,8 +305,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
           ) : null}
           {!manageBilling && activePermissions.requestUpgrade ? (
             <p className="text-xs text-muted-foreground" role="status">
-              You can request an upgrade, but only the workspace billing owner can confirm payment
-              changes.
+              Upgrades require approval from the workspace billing owner.
             </p>
           ) : null}
           {requestMessage ? (
@@ -421,14 +406,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                           </li>
                         ))}
                       </ul>
-                      <p>
-                        Free capacity before scheduling. Current usage:{" "}
-                        {requestCounts.seats} members
-                        {product === "growth"
-                          ? `, ${requestCounts.contacts} contacts`
-                          : `, ${requestCounts.clients} clients`}
-                        .
-                      </p>
+                      <p>Free capacity before scheduling.</p>
                       <Button
                         size="sm"
                         variant="outline"
@@ -513,8 +491,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
           ) : null}
 
           <p className="text-[11px] text-muted-foreground">
-            Example pricing and limits for this local demo. Yearly totals use exact minor-unit
-            amounts; equivalent monthly display is rounded to the nearest cent.
+            Demo prices only. No charges apply.
           </p>
         </div>
       </LabPage>
@@ -553,7 +530,6 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                   id="upgrade-request-reason"
                   value={requestReason}
                   onChange={(event) => setRequestReason(event.target.value)}
-                  placeholder="We need more seats for the team."
                 />
               </div>
               {requestError ? (
