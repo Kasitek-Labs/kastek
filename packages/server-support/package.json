@@ -93,6 +93,16 @@
       "types": "./dist/billing-client.d.ts",
       "import": "./dist/billing-client.js",
       "require": "./dist/billing-client.js"
+    },
+    "./channels-authority": {
+      "types": "./dist/channels-authority.d.ts",
+      "import": "./dist/channels-authority.js",
+      "require": "./dist/channels-authority.js"
+    },
+    "./channels-client": {
+      "types": "./dist/channels-client.d.ts",
+      "import": "./dist/channels-client.js",
+      "require": "./dist/channels-client.js"
     }
   },
   "scripts": {
@@ -149,6 +159,12 @@
       ],
       "billing-client": [
         "dist/billing-client.d.ts"
+      ],
+      "channels-authority": [
+        "dist/channels-authority.d.ts"
+      ],
+      "channels-client": [
+        "dist/channels-client.d.ts"
       ]
     }
   }

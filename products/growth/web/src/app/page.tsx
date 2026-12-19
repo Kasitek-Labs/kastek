@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "react-router";
 import { useEffect } from "react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import styles from "./growth-landing.module.css";
 import { getCoreSession } from "@/lib/core-auth";
 
@@ -122,7 +123,11 @@ export default function GrowthLandingPage() {
       </main>
       <footer className={`${styles.wrap} ${styles.footer}`}>
         <span>© KasiTek Labs</span>
-        <nav>
+        <nav aria-label="Footer">
+          <a href={docsHelpUrl("ripple", "overview")}>Docs</a>
+          <Link to="/pricing">Pricing</Link>
+          <a href="https://kasitek.co.za/terms">Terms</a>
+          <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
           <a href="mailto:contact@kasitek.co.za">Contact</a>
         </nav>
       </footer>

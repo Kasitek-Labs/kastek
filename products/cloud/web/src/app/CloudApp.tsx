@@ -18,8 +18,9 @@ import {
   type ShellCommandEntry,
   type ShellIcon,
   type ShellServerContext,
-} from "@kasitek/agents-ui";
+} from "@/nexus-ui";
 import { cloudApi } from "./api";
+import { ProductSwitcher } from "./ProductSwitcher";
 import { CloudLanding } from "./CloudLanding";
 import { NexusGetStarted, NexusLogin } from "./NexusAuth";
 import {
@@ -46,6 +47,7 @@ export function CloudApp() {
   const {
     loading,
     error,
+    unauthenticated,
     account,
     workspaces,
     activeWorkspace,
@@ -54,8 +56,10 @@ export function CloudApp() {
     refreshVersion,
     theme,
     setTheme,
+    logout,
   } = useCloud();
   const [hosts, setHosts] = useState<CloudHost[]>([]);
+  const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -73,6 +77,14 @@ export function CloudApp() {
       })
       .catch(() => {
         if (!cancelled) setHosts([]);
+      });
+    cloudApi
+      .getSelection(activeWorkspace.id)
+      .then((result) => {
+        if (!cancelled) setSelectedHostId(result.hostId);
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedHostId(null);
       });
     return () => {
       cancelled = true;
@@ -192,6 +204,11 @@ export function CloudApp() {
     );
   }
 
+  if (unauthenticated && !account) {
+    const returnTo = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?returnTo=${encodeURIComponent(returnTo)}`} replace />;
+  }
+
   if (inWorkspace && workspaceMatch?.[1]) {
     return <HostWorkspacePage hostId={decodeURIComponent(workspaceMatch[1])} hosts={hosts} />;
   }
@@ -199,7 +216,8 @@ export function CloudApp() {
   const displayName = account?.displayName || account?.email || "Workspace owner";
 
   const navGroups = buildCloudNavGroups(location.pathname, (to) => navigate(to));
-  const overviewHost = location.pathname === "/overview" ? pickOverviewHost(hosts) : null;
+  const overviewHost =
+    location.pathname === "/overview" ? pickOverviewHost(hosts, selectedHostId) : null;
   const server: ShellServerContext = buildCloudServerContext({
     workspace: activeWorkspace,
     workspaces,
@@ -210,6 +228,7 @@ export function CloudApp() {
     onSelectCloud: () => navigate("/overview"),
     onSelectHost: (host) => openHostTarget(host, navigate),
     onConnect: () => navigate("/settings/connections/connect"),
+    onManageConnections: () => navigate("/settings/connections"),
   });
   const headerActions =
     location.pathname === "/overview" && overviewHost ? (
@@ -235,6 +254,8 @@ export function CloudApp() {
       }}
       theme={theme}
       onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+      onSignOut={() => void logout()}
+      productSwitcher={<ProductSwitcher />}
       headerActions={headerActions}
       onSearch={() => setPaletteOpen(true)}
       searchLabel="Search Nexus…"
@@ -250,7 +271,7 @@ export function CloudApp() {
       }
     >
       <Routes>
-        <Route path="/overview" element={<OverviewPage />} />
+        <Route path="/overview" element={<OverviewPage selectedHostId={selectedHostId} />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/settings/connections" element={<HostsPage />} />
         <Route path="/settings/connections/connect" element={<ConnectHostPage />} />

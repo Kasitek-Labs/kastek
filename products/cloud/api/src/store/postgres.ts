@@ -40,10 +40,15 @@ interface HostRow {
   name: string;
   kind: HostRecord["kind"];
   endpoint_url: string | null;
+  routing_mode: HostRecord["routingMode"];
+  device_id: string | null;
+  owner_account_id: string | null;
   credential_ciphertext: string | null;
   status: HostRecord["status"];
   version: string | null;
   capabilities: unknown;
+  server_identity: unknown;
+  last_check: unknown;
   last_checked_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -92,16 +97,29 @@ function mapHost(row: HostRow): HostRecord {
   const capabilities = Array.isArray(row.capabilities)
     ? row.capabilities.filter((item): item is string => typeof item === "string")
     : [];
+  const serverIdentity =
+    row.server_identity && typeof row.server_identity === "object" && !Array.isArray(row.server_identity)
+      ? (row.server_identity as HostRecord["serverIdentity"])
+      : null;
+  const lastCheck =
+    row.last_check && typeof row.last_check === "object" && !Array.isArray(row.last_check)
+      ? (row.last_check as HostRecord["lastCheck"])
+      : null;
   return {
     id: row.id,
     workspaceId: row.workspace_id,
     name: row.name,
     kind: row.kind,
     endpointUrl: row.endpoint_url,
+    routingMode: row.routing_mode,
+    deviceId: row.device_id,
+    ownerAccountId: row.owner_account_id,
     credentialCiphertext: row.credential_ciphertext,
     status: row.status,
     version: row.version,
     capabilities,
+    serverIdentity,
+    lastCheck,
     lastCheckedAt: timestamp(row.last_checked_at),
     hasCredential: Boolean(row.credential_ciphertext),
     createdAt: requiredTimestamp(row.created_at),
@@ -221,8 +239,9 @@ export class PostgresCloudStore implements CloudStore {
 
   async listHosts(workspaceId: string): Promise<HostRecord[]> {
     const rows = await this.query<HostRow>(
-      `SELECT id, workspace_id, name, kind, endpoint_url, credential_ciphertext, status, version,
-              capabilities, last_checked_at, created_at, updated_at
+      `SELECT id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
+              credential_ciphertext, status, version, capabilities, server_identity, last_check,
+              last_checked_at, created_at, updated_at
        FROM cloud_control.hosts
        WHERE workspace_id = $1
        ORDER BY created_at ASC`,
@@ -233,11 +252,26 @@ export class PostgresCloudStore implements CloudStore {
 
   async getHost(workspaceId: string, hostId: string): Promise<HostRecord | null> {
     const rows = await this.query<HostRow>(
-      `SELECT id, workspace_id, name, kind, endpoint_url, credential_ciphertext, status, version,
-              capabilities, last_checked_at, created_at, updated_at
+      `SELECT id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
+              credential_ciphertext, status, version, capabilities, server_identity, last_check,
+              last_checked_at, created_at, updated_at
        FROM cloud_control.hosts
        WHERE workspace_id = $1 AND id = $2`,
       [workspaceId, hostId],
+    );
+    const row = rows[0];
+    return row ? mapHost(row) : null;
+  }
+
+  async findHostByEndpoint(workspaceId: string, ownerAccountId: string, endpointUrl: string): Promise<HostRecord | null> {
+    const rows = await this.query<HostRow>(
+      `SELECT id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
+              credential_ciphertext, status, version, capabilities, server_identity, last_check,
+              last_checked_at, created_at, updated_at
+       FROM cloud_control.hosts
+       WHERE workspace_id = $1 AND owner_account_id = $2 AND endpoint_url = $3
+       LIMIT 1`,
+      [workspaceId, ownerAccountId, endpointUrl],
     );
     const row = rows[0];
     return row ? mapHost(row) : null;
@@ -247,21 +281,28 @@ export class PostgresCloudStore implements CloudStore {
     try {
       const rows = await this.query<HostRow>(
         `INSERT INTO cloud_control.hosts
-           (id, workspace_id, name, kind, endpoint_url, credential_ciphertext, status, version,
-            capabilities, last_checked_at, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $11)
-         RETURNING id, workspace_id, name, kind, endpoint_url, credential_ciphertext, status, version,
-                   capabilities, last_checked_at, created_at, updated_at`,
+           (id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
+            credential_ciphertext, status, version, capabilities, server_identity, last_check,
+            last_checked_at, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15, $16, $16)
+         RETURNING id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
+                   credential_ciphertext, status, version, capabilities, server_identity, last_check,
+                   last_checked_at, created_at, updated_at`,
         [
           randomUUID(),
           input.workspaceId,
           input.name,
           input.kind,
           input.endpointUrl,
+          input.routingMode,
+          input.deviceId,
+          input.ownerAccountId,
           input.credentialCiphertext,
           input.status,
           input.version,
           JSON.stringify(input.capabilities),
+          JSON.stringify(input.serverIdentity),
+          JSON.stringify(input.lastCheck),
           input.lastCheckedAt,
           new Date().toISOString(),
         ],
@@ -276,20 +317,29 @@ export class PostgresCloudStore implements CloudStore {
   }
 
   async updateHost(workspaceId: string, hostId: string, patch: HostPatch): Promise<HostRecord | null> {
-    const rows = await this.query<HostRow>(
+    try {
+      const rows = await this.query<HostRow>(
       `UPDATE cloud_control.hosts
-       SET status = COALESCE($3, status),
-           version = CASE WHEN $4::boolean THEN $5 ELSE version END,
-           capabilities = CASE WHEN $6::boolean THEN $7::jsonb ELSE capabilities END,
-           last_checked_at = CASE WHEN $8::boolean THEN $9::timestamptz ELSE last_checked_at END,
-           credential_ciphertext = CASE WHEN $10::boolean THEN $11 ELSE credential_ciphertext END,
+       SET name = COALESCE($3, name),
+           status = COALESCE($4, status),
+           version = CASE WHEN $5::boolean THEN $6 ELSE version END,
+           capabilities = CASE WHEN $7::boolean THEN $8::jsonb ELSE capabilities END,
+           last_checked_at = CASE WHEN $9::boolean THEN $10::timestamptz ELSE last_checked_at END,
+           credential_ciphertext = CASE WHEN $11::boolean THEN $12 ELSE credential_ciphertext END,
+           last_check = CASE WHEN $13::boolean THEN $14::jsonb ELSE last_check END,
+           server_identity = CASE WHEN $15::boolean THEN $16::jsonb ELSE server_identity END,
+           device_id = CASE WHEN $17::boolean THEN $18 ELSE device_id END,
+           owner_account_id = CASE WHEN $19::boolean THEN $20 ELSE owner_account_id END,
+           routing_mode = COALESCE($21, routing_mode),
            updated_at = now()
        WHERE workspace_id = $1 AND id = $2
-       RETURNING id, workspace_id, name, kind, endpoint_url, credential_ciphertext, status, version,
-                 capabilities, last_checked_at, created_at, updated_at`,
+       RETURNING id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
+                 credential_ciphertext, status, version, capabilities, server_identity, last_check,
+                 last_checked_at, created_at, updated_at`,
       [
         workspaceId,
         hostId,
+        patch.name ?? null,
         patch.status ?? null,
         "version" in patch,
         patch.version ?? null,
@@ -299,18 +349,61 @@ export class PostgresCloudStore implements CloudStore {
         patch.lastCheckedAt ?? null,
         "credentialCiphertext" in patch,
         patch.credentialCiphertext ?? null,
+        "lastCheck" in patch,
+        JSON.stringify(patch.lastCheck ?? null),
+        "serverIdentity" in patch,
+        JSON.stringify(patch.serverIdentity ?? null),
+        "deviceId" in patch,
+        patch.deviceId ?? null,
+        "ownerAccountId" in patch,
+        patch.ownerAccountId ?? null,
+        patch.routingMode ?? null,
       ],
     );
-    const row = rows[0];
-    return row ? mapHost(row) : null;
+      const row = rows[0];
+      return row ? mapHost(row) : null;
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new DuplicateResourceError(`Host "${patch.name ?? ""}" already exists`);
+      throw error;
+    }
   }
 
   async deleteHost(workspaceId: string, hostId: string): Promise<boolean> {
+    await this.pool.query(
+      "DELETE FROM cloud_control.connection_selections WHERE workspace_id = $1 AND host_id = $2",
+      [workspaceId, hostId],
+    );
     const result = await this.pool.query(
       "DELETE FROM cloud_control.hosts WHERE workspace_id = $1 AND id = $2",
       [workspaceId, hostId],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async getHostSelection(accountId: string, workspaceId: string, deviceId: string): Promise<string | null> {
+    const rows = await this.query<{ host_id: string | null }>(
+      `SELECT host_id FROM cloud_control.connection_selections
+       WHERE account_id = $1 AND workspace_id = $2 AND device_id = $3`,
+      [accountId, workspaceId, deviceId],
+    );
+    return rows[0]?.host_id ?? null;
+  }
+
+  async setHostSelection(accountId: string, workspaceId: string, deviceId: string, hostId: string | null): Promise<void> {
+    if (hostId === null) {
+      await this.pool.query(
+        "DELETE FROM cloud_control.connection_selections WHERE account_id = $1 AND workspace_id = $2 AND device_id = $3",
+        [accountId, workspaceId, deviceId],
+      );
+      return;
+    }
+    await this.pool.query(
+      `INSERT INTO cloud_control.connection_selections (account_id, workspace_id, device_id, host_id, updated_at)
+       VALUES ($1, $2, $3, $4, now())
+       ON CONFLICT (account_id, workspace_id, device_id)
+       DO UPDATE SET host_id = EXCLUDED.host_id, updated_at = now()`,
+      [accountId, workspaceId, deviceId, hostId],
+    );
   }
 
   async listDeployments(workspaceId: string): Promise<CloudDeployment[]> {

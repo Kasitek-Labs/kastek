@@ -1,0 +1,68 @@
+---
+import EditLink from 'virtual:starlight/components/EditLink';
+import LastUpdated from 'virtual:starlight/components/LastUpdated';
+import Pagination from 'virtual:starlight/components/Pagination';
+---
+
+<footer class="sl-flex">
+  <div class="meta sl-flex">
+    <EditLink />
+    <LastUpdated />
+  </div>
+  <Pagination />
+  <div class="site-links">
+    <span>© {new Date().getFullYear()} KasiTek Labs</span>
+    <nav aria-label="KasiTek">
+      <a href="https://kasitek.co.za">KasiTek Labs</a>
+      <a href="https://kasitek.co.za/terms">Terms</a>
+      <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
+      <a href="mailto:contact@kasitek.co.za">Contact</a>
+    </nav>
+  </div>
+</footer>
+
+<style>
+  @layer starlight.core {
+    footer {
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .meta {
+      gap: 0.75rem 3rem;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      margin-top: 3rem;
+      font-size: var(--sl-text-sm);
+      color: var(--sl-color-gray-3);
+    }
+    .meta > :global(p:only-child) {
+      margin-inline-start: auto;
+    }
+    .site-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+      margin-top: 0.5rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--sl-color-hairline-light);
+      font-size: var(--sl-text-xs);
+      color: var(--sl-color-gray-3);
+    }
+    .site-links nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+    }
+    .site-links a {
+      color: inherit;
+      text-decoration: none;
+    }
+    .site-links a:hover {
+      color: var(--sl-color-white);
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+  }
+</style>

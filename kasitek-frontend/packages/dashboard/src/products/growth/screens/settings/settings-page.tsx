@@ -34,6 +34,7 @@ import { Switch } from "@kasitek-labs/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 
 import type { ProductId } from "@/shared/data/types";
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { SectionAppearance } from "@/shared/components/section-appearance";
 import { AccentPicker } from "@/shared/components/accent-picker";
 import { LabPill } from "@/shared/components/lab-page";
@@ -95,6 +96,7 @@ function StatusBanner({
 
 export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
   const store = useDemoStore();
+  const realAuth = useRealAuth();
   const {
     activeOrg,
     account,
@@ -286,11 +288,22 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
   async function signOutCurrent() {
     const ok = await confirm({
       title: "Sign out?",
-      description: "Your demo workspace records remain available when you sign in again.",
+      description:
+        realAuth.mode === "real"
+          ? "You will return to the sign-in page."
+          : "Your demo workspace records remain available when you sign in again.",
       confirmLabel: "Sign out",
       variant: "destructive",
     });
     if (!ok) return;
+    if (realAuth.mode === "real") {
+      try {
+        await store.signOut();
+      } catch {
+        toast.error("Could not sign out. Please try again.");
+      }
+      return;
+    }
     store.signOut();
     navigate("/");
     toast.success("Signed out.");

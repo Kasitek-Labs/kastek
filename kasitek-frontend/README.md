@@ -1,7 +1,8 @@
 # KasiTek frontend
 
-Growth, Agency and Demo share the current dashboard in `packages/dashboard`. All three use the existing browser simulation. Each origin has
-separate local data. No production APIs, sign-in or credentials are required.
+Growth, Agency and Demo share the current dashboard in `packages/dashboard`. Growth and Agency
+authenticate against their real local APIs and overlay the signed-in identity and workspaces onto
+the dashboard. Demo keeps the browser simulation. Each origin has separate local data.
 
 ## Start
 
@@ -26,13 +27,16 @@ Fresh origins open signed out:
 - Growth `/growth` and Agency `/agency` show the product landing pages. `/`
   redirects to the host product landing when signed out.
 - Growth `/growth/pricing` and Agency `/agency/pricing` show the shared
-  simulation catalog with a Monthly / Annual selector. The chosen plan and
-  cadence are carried in the signup link.
+  catalog with a Monthly / Annual selector. The chosen plan and cadence are
+  carried in the signup link.
 - Demo `/` shows the product chooser with Growth and Agency previews.
-- `Try demo` opens the seeded owner session stored under
-  `kasitek:sim-session:v1`. Dashboard routes are guarded and signed-out deep
-  links return to the public entry. Entering the demo never clears existing
-  workspace selections or marketing records.
+- On standalone Growth and Agency, `Try demo` links to the Demo host
+  (`VITE_DEMO_APP_URL`, defaulting to the current host on port 3032) instead
+  of starting a simulated session in the real app. On Demo, `Try demo` opens
+  the seeded owner session stored under `kasitek:sim-session:v1`. Dashboard
+  routes are guarded and signed-out deep links return to the public entry.
+  Entering the demo never clears existing workspace selections or marketing
+  records.
 - When a demo session exists, the chooser offers `Resume <product>`.
   Demo Lab mode also exposes a `Fresh visitor` control that ends only the
   session and returns to the chooser.
@@ -40,14 +44,19 @@ Fresh origins open signed out:
   the host product routes; `/growth/register` and `/agency/register` alias
   signup. Verification, recovery, invite and onboarding aliases also resolve
   on standalone hosts.
-- `/growth/login`, `/growth/signup`, `/agency/login` and `/agency/signup` are
-  the simulated account entry screens. `/growth/verify`,
+- `/growth/login`, `/growth/signup`, `/agency/login` and `/agency/signup` show
+  the real auth entry screens on standalone hosts and the simulated account
+  screens on Demo. `/growth/verify`,
   `/growth/forgot-password`, `/growth/reset-password`, `/growth/auth-error`
-  and the Agency prefixed equivalents complete the local account lifecycle.
-  Verification and reset links are local, expiring, single-use demo tokens.
+  and the Agency prefixed equivalents keep the local account lifecycle on
+  Demo.
 - `/growth/invite` and `/growth/invite/:id` (and Agency equivalents) show
   invitation context before authentication, then accept, decline or explain
-  expired, revoked, already accepted and wrong-account states.
+  expired, revoked, already accepted and wrong-account states. On real
+  Agency hosts, `/setup?token=...` (alias `/agency/setup`) accepts an admin
+  invite and `/activate?token=...` (alias `/agency/activate`) accepts a client
+  invite. Growth invite links use `/growth/invite/:token` (alias
+  `/invite/:token`).
 - After verification, `/growth/onboarding` offers **For myself** and
   **For an organization**. Existing personal workspace owners can reopen
   their workspace. Invited users can follow the invitation link instead.
@@ -57,6 +66,49 @@ Fresh origins open signed out:
 - `/growth/upgrade`, `/agency/upgrade`, `/growth/checkout`, `/agency/checkout`
   and `/:product/billing/invoices/:id` cover plan comparison, synthetic
   checkout and demo receipts. Billing lives in each workspace's Settings.
+
+## Authentication
+
+Standalone Growth and Agency use real auth. Demo (`apps/demo`, `product="demo"`)
+keeps the simulation for both `/growth` and `/agency` and never accepts or writes
+real sessions. Real apps never accept the simulation session or credentials, and
+never write `kasitek:sim-session:v1`. They seed the dashboard state in memory and
+overlay the signed-in identity and memberships so existing screens render.
+
+Growth (`apps/growth`, port 3030):
+
+- Vite proxies `/api`, `/v1`, `/mcp`, `/.well-known/oauth-*` and `/oauth/(authorize|register|token|revoke)`
+  to `CORE_API_BASE_URL` (default `http://127.0.0.1:4000`).
+- `/growth/login` starts OIDC through `/api/auth/login?returnTo=...`; signup
+  adds `screen=signup`. The callback sets the HttpOnly session cookie and the
+  app bootstraps `/api/auth/me` and `/api/orgs`, posts activity to
+  `/api/auth/activity`, and logs out through `/api/auth/logout` or
+  `/api/auth/logout-all` (`{ redirectUrl }`).
+- Use `http://localhost:3030` for the OIDC flow. The local Ory client and
+  `OIDC_REDIRECT_URI=http://localhost:3030/api/auth/callback` are registered on
+  `localhost`; Vite listens on `127.0.0.1` and accepts both hostnames.
+
+Agency (`apps/agency`, port 3031):
+
+- Vite proxies `/api/tenant` to `TENANT_BACKEND_URL` (default `http://127.0.0.1:8090`),
+  strips the `/api/tenant` prefix, and sets `x-kasitek-tenant-host`,
+  `x-forwarded-host` and `x-forwarded-proto`.
+- `/agency/login` uses the tenant email-first flow: `/api/auth/session/continue`
+  returns `password`, `setup_link_sent`, `partner_login`, `choose_audience` or
+  `not_found`; `/api/auth/session/login` signs in; `/api/auth/session` bootstraps;
+  `/api/auth/session/logout` logs out. Partner accounts use
+  `/api/tenant/api/partner/auth/start` and `/api/tenant/api/partner/auth/logout`.
+- `/api/public/tenant-context` resolves the workspace and branding. The
+  provider applies theme CSS variables and uses the workspace/brand name for
+  the page title. Workspace resolution uses the host, the selected workspace
+  slug or `TENANT_DEFAULT_WORKSPACE_SLUG`.
+- `/agency/setup` (alias `/setup`) accepts an admin invite via
+  `/api/auth/admin-invite` and `/api/auth/accept-admin-invite`.
+  `/agency/activate` (alias `/activate`) accepts a client invite via
+  `/api/client-auth/invite` and `/api/client-auth/accept-invite`.
+
+Demo (`apps/demo`, ports 3032 and 3033) makes no auth API requests and keeps all
+simulation behavior below.
 
 ## Demo Lab mode
 
@@ -192,7 +244,8 @@ Key routes:
   marketing timeline. `/growth/sales` holds fictional products, promo codes,
   orders, refunds and stock. `/growth/bookings` links campaign bookings,
   contacts and reminder suppression. `/growth/inbox` receives simulated
-  replies with source, thread and ownership.
+  replies with source, thread and ownership in Demo and Agency; standalone
+  Growth loads the active workspace's real conversations and threads instead.
 - `/growth/analytics` — objective definitions, current and prior period
   comparisons, confirmed/inferred/unattributed outcomes, client-safe reports
   and reconciled JSON exports.
@@ -214,6 +267,18 @@ The demo clock and simulation controls live only in Demo Lab mode. Advance the
 marketing clock there to process scheduled sends, delayed rules and follow-ups;
 use the deliveries and per-destination controls to test failure, replay and
 reconciliation without any external request.
+
+Standalone Growth Inbox uses the real Growth API: `GET /api/inbox/conversations`,
+`GET /api/inbox/:id/messages`, `POST /api/inbox/:id/messages`,
+`POST /api/inbox/:id/messages/:message_id/retry`, `POST /api/inbox/:id/read` and
+attachment downloads. WhatsApp conversations also use the WhatsApp inbox routes
+for star/delete, message delete, reactions and multipart media sends. Real mode
+does not merge marketing simulation conversations, does not read or write
+simulation session state and does not schedule simulated customer replies.
+Attachments and reactions are available for WhatsApp conversations only, and
+marking a conversation unread or closing/reopening it remains local UI state
+because the Growth API does not persist those fields. Demo and Agency continue
+to use the browser simulation path.
 
 ## Agents simulation
 
@@ -306,9 +371,13 @@ flow and is not a live channel deployment.
 Run `pnpm verify:boundaries`, `pnpm test`, `pnpm build` and `pnpm test:e2e`.
 The browser suite starts local hosts on ports 3021-3024 for normal demo,
 standalone Growth (including an ignored `--mode lab`), standalone Agency and
-demo Lab mode. Dashboard browser suites sign in through
-`test/e2e/helpers.ts`; `public-entry.spec.ts` covers signed-out public
-routes, `auth-lifecycle.spec.ts` covers account, recovery, invitation and
+demo Lab mode. Standalone Growth and Agency servers get
+`VITE_DEMO_APP_URL=http://127.0.0.1:3021` so `Try demo` crosses to the running
+Demo server. `test/e2e/helpers.ts` stubs the standalone session bootstrap
+endpoints (`mockStandaloneAuth`) so browser tests do not depend on local
+backend processes; simulation flows seed the session through `signInSeeded` on
+the Demo hosts. `public-entry.spec.ts` covers signed-out public
+routes, `auth-lifecycle.spec.ts` covers Demo account, recovery, invitation and
 conversion flows, `billing-lifecycle.spec.ts` covers plans, limits,
 checkout, downgrade and invoice flows, `workspace-agency.spec.ts` covers
 workspace isolation, revocations, Agency onboarding, reviewer access and Lab
@@ -321,11 +390,14 @@ Agency client isolation/reviewer visibility, the customer-facing prototype
 guided checks and handover, Contacts/Bookings linkage and deduplication,
 comment mentions, event-trigger dedupe replay, injected failure retry, stale
 two-tab recovery and mobile request changes with scoped reset preservation.
-Unit tests in `packages/dashboard/test/agents.test.ts` and
-`agents-workflows.test.ts` cover templates, prompt inference, validation,
-permissions, run transitions/expiry/idempotency, limits, trigger timing/DST,
-knowledge scope, duplicate/templates, monitor evaluation, assistant
-responses, event collection/dedupe, comment mentions and prototype gates.
+`real-inbox.spec.ts` covers standalone Growth Inbox loading real conversations,
+marking read, sending a reply and avoiding simulated replies. Unit tests in
+`packages/dashboard/test/agents.test.ts` and `agents-workflows.test.ts` cover
+templates, prompt inference, validation, permissions, run
+transitions/expiry/idempotency, limits, trigger timing/DST, knowledge scope,
+duplicate/templates, monitor evaluation, assistant responses, event
+collection/dedupe, comment mentions and prototype gates; `real-inbox.test.ts`
+covers server conversation, message, reaction and attachment mapping.
 With all three default hosts running, run `node scripts/routes.mjs`.
 For [visual checks](scripts/parity.md), run `pnpm dev:dashboard` on port 3020
 and run `node scripts/parity.mjs` here. All four targets use this checkout.
@@ -338,14 +410,50 @@ session. The baseline command replaces the previous local baseline.
 
 ## Release impact
 
-Local simulation only. No production API, database migration, model call,
-credential, payment or production release is added; production rollout,
-migrations, analytics events, logging pipelines, metrics and operational
-changes are not applicable. Real product integrations remain separately
-approved future work under the source architecture boundaries. Stop the local
-hosts to return to the separate reference app.
+Standalone Growth and Agency now call their local product APIs for auth and
+identity, and standalone Growth Inbox calls the real Growth inbox APIs. Demo
+remains browser simulation only. No production deployment, database migration
+or external provider configuration is changed by this workspace alone;
+production rollout and credentials remain separately approved work. Stop the
+local hosts to return to the separate reference app.
 
-Release record:
+Release record (Growth Inbox wiring):
+
+```text
+Change: Wire standalone Growth Inbox to real Growth inbox and WhatsApp inbox APIs while preserving the existing Inbox layout and Demo/Agency simulation paths.
+Owner: Repository owner (implementation request in current chat; not a production release approval).
+Risk: standard — real inbox reads, replies, reactions and deletes now depend on the local Growth API and connected channel providers.
+Affected services and user surfaces: kasitek-frontend packages/dashboard Growth Inbox page, shared conversation/message types, Growth API consumers.
+Platform release version or release ID: not applicable locally; Git commit identifies the build.
+API/schema/migration changes: no API or schema changes; frontend consumes existing `/api/inbox/*` and `/api/whatsapp/inbox/*` endpoints.
+Feature flag or rollout method: none; real inbox mode derives from the standalone Growth host, with Demo and Agency keeping simulation.
+Analytics events and success metrics: not applicable; no new production analytics.
+Logs, metrics, dashboards, and alerts: existing API logs only; no new production telemetry.
+User, API, internal, and operational documentation: kasitek-frontend/README.md updated for real Inbox endpoints, capabilities, local-only fields and verification.
+Validation evidence: pnpm typecheck, pnpm verify:boundaries, pnpm --filter @kasitek/product-lab test (including real-inbox.test.ts), Playwright real-inbox.spec.ts, Demo Inbox regression specs, and manual local Growth Inbox verification against LABS ORG (180 conversations, 28 unread, real thread messages).
+Rollback or disable plan: revert the Growth Inbox wiring commit; Demo and Agency simulation paths are unchanged and standalone Growth falls back to the prior simulation-backed Inbox only through revert.
+Post-release review date: not applicable locally; review separately before production rollout.
+```
+
+Release record (auth wiring):
+
+```text
+Change: Wire standalone Growth and Agency login, session bootstrap, logout, tenant context and invite acceptance to the real local APIs; keep Demo simulation separate.
+Owner: Repository owner (implementation request in current chat; not a production release approval).
+Risk: standard — real auth paths now depend on local Growth/Agency APIs and Ory.
+Affected services and user surfaces: kasitek-frontend apps/growth, apps/agency, shared real-auth provider and dashboard store; infra/identity-ory/hydra/clients.json (agency-partner client).
+Platform release version or release ID: not applicable locally; Git commit identifies the build.
+API/schema/migration changes: no API or schema changes; frontend consumes existing Growth `/api/auth/*`, `/api/orgs`, `/api/invitations/*` and Agency `/api/tenant/api/*` endpoints.
+Feature flag or rollout method: none; auth mode derives from the host product, with Demo keeping simulation.
+Analytics events and success metrics: Growth activity posts to `/api/auth/activity` as before; no new production analytics.
+Logs, metrics, dashboards, and alerts: existing API logs only; no new production telemetry.
+User, API, internal, and operational documentation: kasitek-frontend/README.md updated for auth flows, proxies, invite routes and verification.
+Validation evidence: pnpm typecheck; Playwright public-entry, lab-mode, billing A08 and workspace-agency A14/onboarding specs; manual local OIDC/tenant/invite flows recorded in session.
+Rollback or disable plan: revert the auth wiring commit; Demo simulation paths are unchanged and standalone apps can fall back to their prior behavior only through revert.
+Post-release review date: not applicable locally; review separately before production rollout.
+```
+
+Prior release record:
 
 ```text
 Change: Simulated Agents as teammates UI and shared browser records for Growth, Agency and Demo.

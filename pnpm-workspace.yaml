@@ -11,16 +11,19 @@ packages:
   - products/agency/api-client
   - products/agency/api
   - apps/admin-site
+  - apps/console
   - apps/evals
   - apps/docs
   - products/growth/docs/internal-site
   - apps/labs-site
   - packages/ui
   - packages/contracts
+  - packages/channel-providers
   - packages/docs-help
   - packages/server-support
   - services/analytics
   - services/billing
+  - services/channels
   - services/evals
   - services/operations
 

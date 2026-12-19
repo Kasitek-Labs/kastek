@@ -79,7 +79,8 @@
 }
 
 .cloud-landing .links {
-  gap: 32px;
+  flex-wrap: wrap;
+  gap: 10px 32px;
 }
 
 .cloud-landing .links > a:hover,
@@ -213,8 +214,14 @@
 }
 
 .cloud-landing footer {
+  flex-wrap: wrap;
+  gap: 12px 24px;
   padding: 30px 0;
   font-size: 13px;
+}
+
+.cloud-landing footer .links {
+  justify-content: flex-end;
 }
 
 .cloud-landing footer .brand {

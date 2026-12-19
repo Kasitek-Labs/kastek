@@ -12,7 +12,10 @@ import type {
   User,
 } from "@/shared/data/types";
 
+import { useRealAuth, type RealAuthContextValue } from "@/shared/auth/real-auth";
+
 import * as actions from "../simulation/actions";
+import { initialsFor } from "../simulation/auth";
 import { currentTime, usageFor } from "../simulation/billing";
 import { getPlan, type Plan } from "../simulation/catalog";
 import { createInitialSimState } from "../simulation/fixtures";
@@ -301,6 +304,123 @@ function accessibleWorkspacesFor(sim: SimState, accountId: string, product: Prod
   });
 }
 
+function applyRealOverlay(state: SimState, auth: RealAuthContextValue): SimState {
+  if (auth.mode !== "real") return state;
+  const base: SimState = {
+    ...state,
+    accounts: [],
+    workspaces: [],
+    memberships: [],
+    invitations: [],
+    clients: [],
+    subscriptions: [],
+    paymentMethods: [],
+    invoices: [],
+    quotes: [],
+    operations: [],
+    upgradeRequests: [],
+    ownershipTransfers: [],
+    challenges: [],
+    pendingSignup: null,
+  };
+  if (!auth.user) return base;
+  const user = auth.user;
+  const now = currentTime(state);
+  const account: Account = {
+    id: user.id,
+    name: user.name,
+    initials: initialsFor(user.name, user.email),
+    email: user.email,
+    image: user.image,
+    emailVerified: true,
+    passwordHash: null,
+    createdAt: user.createdAt ? Date.parse(user.createdAt) || now : now,
+    lastActiveAt: null,
+    isFixture: false,
+  };
+  const product: ProductId = auth.product === "agency" ? "agency" : "growth";
+  const realWorkspaces: Workspace[] = auth.workspaces.map((workspace) => ({
+    id: workspace.id,
+    name: workspace.name,
+    logo: workspace.logo,
+    initials: initialsFor(workspace.name, "workspace@localhost"),
+    product,
+    kind: "organization",
+    ownerId: workspace.ownerId ?? undefined,
+    timezone: workspace.timezone || "Africa/Johannesburg",
+    currency: "ZAR",
+    createdAt: workspace.createdAt ? Date.parse(workspace.createdAt) || now : now,
+    contactsCount: 0,
+    sendsCount: 0,
+  }));
+  const realMemberships: Membership[] = auth.workspaces.map((workspace) => ({
+    id: `mem_${user.id}_${workspace.id}${workspace.clientId ? `_${workspace.clientId}` : ""}`,
+    userId: user.id,
+    workspaceId: workspace.id,
+    role: workspace.role,
+    ...(workspace.clientId ? { clientId: workspace.clientId } : {}),
+    joinedAt: now,
+  }));
+  const realClients: AgencyClientRecord[] = auth.workspaces.flatMap((workspace) =>
+    product === "agency" && workspace.clientId
+      ? [
+          {
+            id: workspace.clientId,
+            workspaceId: workspace.id,
+            product: "agency" as const,
+            name: user.tenantClientName || workspace.name,
+            initials: initialsFor(user.tenantClientName || workspace.name, user.email),
+            website: "",
+            contactName: user.name,
+            contactEmail: user.email,
+            status: "active" as const,
+            lastActivity: "Today",
+            createdAt: now,
+            timezone: workspace.timezone,
+          },
+        ]
+      : [],
+  );
+  const subscriptions: Subscription[] = realWorkspaces.map((workspace) => ({
+    id: `sub_${workspace.id}`,
+    workspaceId: workspace.id,
+    product: workspace.product,
+    planId: workspace.product === "agency" ? "studio" : "starter",
+    cadence: null,
+    status: "active",
+    cycleStart: now - 15 * DAY,
+    cycleEnd: now + 15 * DAY,
+    pendingChange: null,
+    paymentMethodId: null,
+    billingProfile: null,
+    trialEndsAt: null,
+    version: 1,
+    createdAt: now,
+  }));
+  return {
+    ...base,
+    accounts: [account],
+    workspaces: realWorkspaces,
+    memberships: realMemberships,
+    clients: realClients,
+    subscriptions,
+  };
+}
+
+function placeholderWorkspace(product: ProductId): Workspace {
+  return {
+    id: `real-${product}-none`,
+    name: "Workspace",
+    logo: null,
+    initials: "W",
+    product,
+    kind: "organization",
+    timezone: "Africa/Johannesburg",
+    currency: "ZAR",
+    createdAt: 0,
+  };
+}
+
 export type DemoStoreValue = {
   state: DemoState;
   dispatch: React.Dispatch<DemoAction>;
@@ -309,7 +429,7 @@ export type DemoStoreValue = {
   session: Session;
   enterDemo: () => void;
   enterDemoAs: (userId: string | null) => void;
-  signOut: () => void;
+  signOut: () => void | Promise<void>;
   subscription: ReturnType<typeof subscriptionFor>;
   orgCampaigns: Campaign[];
   orgConversations: Conversation[];
@@ -476,14 +596,36 @@ const DemoStoreContext = React.createContext<DemoStoreValue | null>(null);
 
 export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
+  const realAuth = useRealAuth();
+  const isReal = realAuth.mode === "real";
   const isAgencyPath = pathname === "/agency" || pathname.startsWith("/agency/");
-  const activeProduct: ProductId = isAgencyPath ? "agency" : "growth";
+  const activeProduct: ProductId = isReal
+    ? realAuth.product === "agency"
+      ? "agency"
+      : "growth"
+    : isAgencyPath
+      ? "agency"
+      : "growth";
+  const realUser = realAuth.user;
+  const realUserId = realUser?.id ?? null;
 
   const loadedRef = React.useRef<ReturnType<typeof loadSimState> | null>(null);
-  if (!loadedRef.current) loadedRef.current = loadSimState();
-  const [sim, setSim] = React.useState<SimState>(loadedRef.current.state);
+  if (!loadedRef.current) {
+    loadedRef.current = isReal
+      ? { state: createInitialSimState(), problem: null }
+      : loadSimState();
+  }
+  const [simState, setSim] = React.useState<SimState>(loadedRef.current.state);
+  const sim = React.useMemo(
+    () => (isReal ? applyRealOverlay(simState, realAuth) : simState),
+    [isReal, realAuth, simState],
+  );
   const simRef = React.useRef(sim);
+  React.useEffect(() => {
+    simRef.current = sim;
+  }, [sim]);
   const [storageProblem, setStorageProblem] = React.useState<string | null>(() => {
+    if (isReal) return null;
     if (loadedRef.current?.problem === "corrupt") {
       return "Saved demo data couldn’t be read. Reset it to continue.";
     }
@@ -496,7 +638,9 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     return null;
   });
   const [sessionRecord, setSessionRecord] = React.useState<SessionRecord>(() =>
-    readInitialSessionRecord(loadedRef.current!.state),
+    isReal
+      ? { userId: null, expiresAt: null, expired: false }
+      : readInitialSessionRecord(loadedRef.current!.state),
   );
   const sessionRecordRef = React.useRef(sessionRecord);
   const [records, recordDispatch] = React.useReducer(recordsReducer, {
@@ -507,46 +651,59 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const recordsRef = React.useRef(records);
   recordsRef.current = records;
   const [selectionByKey, setSelectionByKey] = React.useState<Record<string, string>>({});
+  const [realSelection, setRealSelection] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setRealSelection(null);
+  }, [realUserId, activeProduct]);
 
-  const commit = React.useCallback(<T extends { state: SimState }>(result: T): T => {
-    if (result.state !== simRef.current) {
-      simRef.current = result.state;
-      setSim(result.state);
-      const saved = saveSimState(result.state);
-      if (!saved) {
-        setStorageProblem(
-          "Local demo storage is unavailable. Changes stay in this session until storage returns.",
-        );
-      } else {
-        setStorageProblem((current) =>
-          current?.startsWith("Local demo storage") || current?.startsWith("Saving demo")
-            ? null
-            : current,
-        );
+  const commit = React.useCallback(
+    <T extends { state: SimState }>(result: T): T => {
+      if (result.state !== simRef.current) {
+        simRef.current = result.state;
+        setSim(result.state);
+        if (isReal) return result;
+        const saved = saveSimState(result.state);
+        if (!saved) {
+          setStorageProblem(
+            "Local demo storage is unavailable. Changes stay in this session until storage returns.",
+          );
+        } else {
+          setStorageProblem((current) =>
+            current?.startsWith("Local demo storage") || current?.startsWith("Saving demo")
+              ? null
+              : current,
+          );
+        }
+        const currentSession = sessionRecordRef.current;
+        if (
+          currentSession.userId &&
+          currentSession.expiresAt !== null &&
+          currentSession.expiresAt <= currentTime(result.state)
+        ) {
+          clearStoredSession();
+          const expired: SessionRecord = { userId: null, expiresAt: null, expired: true };
+          sessionRecordRef.current = expired;
+          setSessionRecord(expired);
+        }
       }
-      const currentSession = sessionRecordRef.current;
-      if (
-        currentSession.userId &&
-        currentSession.expiresAt !== null &&
-        currentSession.expiresAt <= currentTime(result.state)
-      ) {
-        clearStoredSession();
-        const expired: SessionRecord = { userId: null, expiresAt: null, expired: true };
-        sessionRecordRef.current = expired;
-        setSessionRecord(expired);
-      }
-    }
-    return result;
-  }, []);
+      return result;
+    },
+    [isReal],
+  );
 
-  const establishSession = React.useCallback((userId: string, expiresAt: number | null) => {
-    writeStoredSession(userId, expiresAt);
-    const next: SessionRecord = { userId, expiresAt, expired: false };
-    sessionRecordRef.current = next;
-    setSessionRecord(next);
-  }, []);
+  const establishSession = React.useCallback(
+    (userId: string, expiresAt: number | null) => {
+      if (isReal) return;
+      writeStoredSession(userId, expiresAt);
+      const next: SessionRecord = { userId, expiresAt, expired: false };
+      sessionRecordRef.current = next;
+      setSessionRecord(next);
+    },
+    [isReal],
+  );
 
   React.useEffect(() => {
+    if (isReal) return;
     const onStorage = (event: StorageEvent) => {
       if (event.key === SIM_STATE_KEY || event.key === null) {
         const loaded = loadSimState();
@@ -569,20 +726,22 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [isReal]);
 
   // Persist the initial fixture snapshot so other tabs and reloads share one state record.
   React.useEffect(() => {
+    if (isReal) return;
     if (loadedRef.current?.problem) return;
     try {
       if (!window.localStorage.getItem(SIM_STATE_KEY)) saveSimState(simRef.current);
     } catch {
       // Storage may be blocked; the in-memory fixture still works.
     }
-  }, []);
+  }, [isReal]);
 
   // Resolve due subscription events whenever the app restores or the clock advances.
   React.useEffect(() => {
+    if (isReal) return;
     if (simRef.current.injections.expireSessionOnNextLoad) {
       clearStoredSession();
       const expired: SessionRecord = { userId: null, expiresAt: null, expired: true };
@@ -601,38 +760,57 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const account = sessionRecord.userId
-    ? sim.accounts.find((item) => item.id === sessionRecord.userId) ?? null
-    : null;
-  const session: Session = sessionRecord.expired
-    ? { status: "expired" }
-    : account
-      ? { status: "signed-in", user: account }
-      : sessionRecord.userId
-        ? { status: "unverified" }
-        : { status: "signed-out" };
+  const realAccount =
+    isReal && realUserId
+      ? sim.accounts.find((item) => item.id === realUserId) ?? null
+      : null;
+  const account = isReal
+    ? realAccount
+    : sessionRecord.userId
+      ? sim.accounts.find((item) => item.id === sessionRecord.userId) ?? null
+      : null;
+  const session: Session = isReal
+    ? realAuth.unverified
+      ? { status: "unverified" }
+      : account
+        ? { status: "signed-in", user: account }
+        : { status: "signed-out" }
+    : sessionRecord.expired
+      ? { status: "expired" }
+      : account
+        ? { status: "signed-in", user: account }
+        : sessionRecord.userId
+          ? { status: "unverified" }
+          : { status: "signed-out" };
 
   const activeWorkspaces = account
     ? accessibleWorkspacesFor(sim, account.id, activeProduct)
     : [];
   const selectionKey =
-    account && session.status === "signed-in"
+    !isReal && account && session.status === "signed-in"
       ? `kasitek:selection:v1:${activeProduct}:${account.id}`
       : null;
-  const savedSelection = selectionKey
-    ? (selectionByKey[selectionKey] ?? readSelection(selectionKey))
-    : null;
-  const activeOrg =
-    activeWorkspaces.find((workspace) => workspace.id === savedSelection) ??
-    activeWorkspaces[0] ??
-    sim.workspaces.find((workspace) => workspace.product === activeProduct) ??
-    sim.workspaces[0]!;
+  const savedSelection = isReal
+    ? (realSelection ?? realAuth.activeWorkspaceId)
+    : selectionKey
+      ? (selectionByKey[selectionKey] ?? readSelection(selectionKey))
+      : null;
+  const activeOrg = isReal
+    ? activeWorkspaces.find((workspace) => workspace.id === savedSelection) ??
+      activeWorkspaces.find((workspace) => workspace.id === realAuth.activeWorkspaceId) ??
+      sim.workspaces.find((workspace) => workspace.id === realAuth.activeWorkspaceId) ??
+      activeWorkspaces[0] ??
+      placeholderWorkspace(activeProduct)
+    : activeWorkspaces.find((workspace) => workspace.id === savedSelection) ??
+      activeWorkspaces[0] ??
+      sim.workspaces.find((workspace) => workspace.product === activeProduct) ??
+      sim.workspaces[0]!;
   const activeOrgId = activeOrg?.id ?? "labs";
 
   const selectWorkspace = React.useCallback(
     (workspaceId: string) => {
       const currentSim = simRef.current;
-      const currentAccountId = sessionRecordRef.current.userId;
+      const currentAccountId = isReal ? realUserId : sessionRecordRef.current.userId;
       if (!currentAccountId) return false;
       const workspace = currentSim.workspaces.find((item) => item.id === workspaceId);
       if (!workspace) return false;
@@ -640,16 +818,26 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       if (!membership) return false;
       if (membership.role === "reviewer") return false;
       if (workspace.kind === "personal" && membership.role !== "owner") return false;
+      if (isReal) {
+        setRealSelection(workspaceId);
+        if (realAuth.product === "growth") {
+          void realAuth.growthSetActiveWorkspace(workspaceId).then((ok) => {
+            if (!ok) setRealSelection(null);
+          });
+        }
+        return true;
+      }
       const key = `kasitek:selection:v1:${workspace.product}:${currentAccountId}`;
       writeSelection(key, workspaceId);
       setSelectionByKey((current) => ({ ...current, [key]: workspaceId }));
       return true;
     },
-    [],
+    [isReal, realAuth, realUserId],
   );
 
   const enterDemoAs = React.useCallback(
     (userId: string | null) => {
+      if (isReal) return;
       if (!userId) {
         clearStoredSession();
         const next: SessionRecord = { userId: null, expiresAt: null, expired: false };
@@ -664,14 +852,19 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       sessionRecordRef.current = next;
       setSessionRecord(next);
     },
-    [],
+    [isReal],
   );
 
   const enterDemo = React.useCallback(() => {
+    if (isReal) return;
     enterDemoAs(seedUser.id);
-  }, [enterDemoAs]);
+  }, [enterDemoAs, isReal]);
 
-  const signOut = React.useCallback(() => {
+  const signOut = React.useCallback((): void | Promise<void> => {
+    if (isReal) {
+      setRealSelection(null);
+      return realAuth.logout();
+    }
     clearStoredSession();
     clearSelectionKeys();
     setSelectionByKey({});
@@ -693,7 +886,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       setSim(cleared);
       saveSimState(cleared);
     }
-  }, []);
+  }, [isReal, realAuth]);
 
   const reset = React.useCallback(() => {
     recordDispatch({ type: "reset", orgId: activeOrgId });
@@ -706,13 +899,13 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (action.type === "renameOrg") {
-        const actorId = sessionRecordRef.current.userId;
+        const actorId = isReal ? realUserId : sessionRecordRef.current.userId;
         if (!actorId) return;
         commit(actions.updateWorkspace(simRef.current, actorId, action.id, { name: action.name }));
         return;
       }
       if (action.type === "updateUser") {
-        const actorId = sessionRecordRef.current.userId;
+        const actorId = isReal ? realUserId : sessionRecordRef.current.userId;
         if (!actorId) return;
         const patch = action.patch as Partial<User> & { image?: string | null };
         commit(
@@ -731,7 +924,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       }
       recordDispatch(action);
     },
-    [commit, selectWorkspace],
+    [commit, isReal, realUserId, selectWorkspace],
   );
 
   const run = React.useCallback(
@@ -743,7 +936,10 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     [commit],
   );
 
-  const requireActor = () => sessionRecordRef.current.userId;
+  const requireActor = React.useCallback(
+    () => (isReal ? realUserId : sessionRecordRef.current.userId),
+    [isReal, realUserId],
+  );
 
   const value = React.useMemo<DemoStoreValue>(() => {
     const now = currentTime(sim);
@@ -813,12 +1009,14 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       activeMembers,
       activeRequests,
       activeClients,
-      pendingSignup: sim.pendingSignup,
+      pendingSignup: isReal ? null : sim.pendingSignup,
       clearPendingSignup: () => {
+        if (isReal) return;
         run((state) => ({ state: actions.clearPendingSignup(state) }));
       },
       storageProblem,
       recoverStorage: () => {
+        if (isReal) return;
         const next = resetSimState(undefined, Date.parse("2026-12-07T10:45:00+02:00"));
         simRef.current = next;
         setSim(next);
@@ -1095,14 +1293,17 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         const next = createInitialSimState();
         simRef.current = next;
         setSim(next);
+        setSelectionByKey({});
+        setRealSelection(null);
+        if (isReal) return;
         saveSimState(next);
         setStorageProblem(null);
         const resolved = resolveSessionRecord(sessionRecordRef.current, next);
         sessionRecordRef.current = resolved;
         setSessionRecord(resolved);
-        setSelectionByKey({});
       },
       applyScenario: (scenarioId: string) => {
+        if (isReal) return undefined;
         const result = scenarioState(scenarioId, currentTime(simRef.current));
         simRef.current = result.state;
         setSim(result.state);
@@ -1155,7 +1356,10 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     enterDemo,
     enterDemoAs,
     establishSession,
+    isReal,
+    realUserId,
     records,
+    requireActor,
     reset,
     run,
     selectWorkspace,

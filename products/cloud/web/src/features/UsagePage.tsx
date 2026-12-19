@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, BarChart3 } from "lucide-react";
 import type { CloudEntitlementSummary, CloudUsageSummary } from "@kasitek-labs/contracts";
-import { Badge, EmptyState } from "@kasitek/agents-ui";
+import { Badge, EmptyState } from "@/nexus-ui";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { formatDate } from "./common";

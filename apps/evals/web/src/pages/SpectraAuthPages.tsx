@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { Link } from "react-router-dom";
 import "../landing-fonts.css";
 import "../spectra-auth.css";
@@ -30,7 +31,10 @@ function SpectraAuthShell({ children }: { children: ReactNode }) {
         <footer className="spectra-auth-wrap">
           <span>© KasiTek Labs</span>
           <nav aria-label="Footer">
+            <a href={docsHelpUrl("spectra", "overview")}>Docs</a>
             <a href="https://github.com/Kasitek-Labs/evals/blob/main/LICENSE">Apache 2.0</a>
+            <a href="https://kasitek.co.za/terms">Terms</a>
+            <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
             <a href="mailto:contact@kasitek.co.za">Contact</a>
           </nav>
         </footer>

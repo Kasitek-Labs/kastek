@@ -2,6 +2,7 @@ import * as React from "react";
 import { ArrowLeft, ArrowRight, Building2, UserRound } from "lucide-react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import type { ProductId } from "@/shared/data/types";
 import { isValidEmail, normalizeEmail } from "@/shared/simulation/auth";
 import { hasBillingCadence } from "@/shared/simulation/pricing";
@@ -114,7 +115,146 @@ function Field({
   );
 }
 
+function RealGrowthOnboarding() {
+  const realAuth = useRealAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isNew = searchParams.get("new") === "1";
+  const [organizationName, setOrganizationName] = React.useState("");
+  const [logo, setLogo] = React.useState("");
+  const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const [notice, setNotice] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
+  usePageTitle("Set up Growth | KasiTek Growth");
+
+  if (realAuth.loading) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.shell}>
+          <main className={styles.main}>
+            <section className={styles.card}>
+              <h1 className={styles.heading}>Loading your workspace.</h1>
+            </section>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  if (!realAuth.user) {
+    return (
+      <Navigate
+        to={`/growth/login?returnTo=${encodeURIComponent("/growth/onboarding")}`}
+        replace
+      />
+    );
+  }
+
+  if (realAuth.workspaces.length > 0 && !isNew) {
+    return <Navigate to="/growth/campaigns" replace />;
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    const name = organizationName.trim();
+    if (!name) {
+      setErrors({ organizationName: "Enter an organization name." });
+      return;
+    }
+    setErrors({});
+    setNotice("");
+    setSubmitting(true);
+    try {
+      await realAuth.growthCreateOrg({ name, logo: logo.trim() || null });
+      navigate("/growth/campaigns", { replace: true });
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not create the organization. Try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.shell}>
+        <header className={styles.topbar}>
+          <Link to="/growth" className={styles.brand} aria-label="KasiTek Growth home">
+            kasitek<span>/ growth</span>
+          </Link>
+          <Link to="/growth" className={styles.topLink}>
+            Back to Growth
+          </Link>
+        </header>
+        <main className={styles.main}>
+          <section className={styles.card}>
+            <h1 className={styles.heading}>Set up your organization.</h1>
+            <form className={styles.form} onSubmit={submit} noValidate>
+              <Field
+                id="org-name"
+                label="Organization name"
+                value={organizationName}
+                error={errors.organizationName}
+                onChange={(value) => {
+                  setOrganizationName(value);
+                  setErrors({});
+                  setNotice("");
+                }}
+              />
+              <Field
+                id="org-logo"
+                label="Logo URL (optional)"
+                value={logo}
+                placeholder="https://…"
+                onChange={(value) => setLogo(value)}
+              />
+              {notice ? (
+                <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+                  {notice}
+                </p>
+              ) : null}
+              <div className={styles.actions}>
+                <Link className={styles.secondary} to="/growth">
+                  Cancel
+                </Link>
+                <button type="submit" className={styles.primary} disabled={submitting}>
+                  {submitting ? "Creating organization..." : "Create organization"}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </form>
+            <p className={styles.linkRow}>
+              <Link className={styles.link} to="/growth/invite">
+                Have an invitation?
+              </Link>
+            </p>
+          </section>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function AgencyRealOnboarding() {
+  const realAuth = useRealAuth();
+  if (realAuth.loading) return null;
+  if (!realAuth.user) {
+    return <Navigate to="/agency/login" replace />;
+  }
+  return <Navigate to="/agency/overview" replace />;
+}
+
 export function OnboardingPage({ product }: { product: ProductId }) {
+  const realAuth = useRealAuth();
+  if (realAuth.mode === "real") {
+    return product === "growth" ? <RealGrowthOnboarding /> : <AgencyRealOnboarding />;
+  }
+  return <SimulationOnboardingPage product={product} />;
+}
+
+function SimulationOnboardingPage({ product }: { product: ProductId }) {
   const store = useDemoStore();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();

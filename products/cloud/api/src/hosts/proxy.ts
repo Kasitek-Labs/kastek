@@ -8,7 +8,8 @@ import { requireWorkspace } from "../accounts/session.js";
 import { CloudHttpError } from "../http/errors.js";
 import { NotFoundError } from "../store/errors.js";
 import { decryptCredential } from "./credentials.js";
-import type { FetchLike } from "./verify.js";
+import { hostVisibleTo, requestDeviceId } from "./routes.js";
+import { validateEndpointForRouting, type FetchLike } from "./verify.js";
 
 const FORWARD_REQUEST_HEADERS = [
   "content-type",
@@ -98,8 +99,22 @@ export function registerHostProxyRoutes(
     const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
     await requireWorkspace(store, account.id, workspaceId);
     const host = await store.getHost(workspaceId, hostId);
-    if (!host) throw new NotFoundError(`Host ${hostId} was not found`);
+    if (!host || !hostVisibleTo(host, account.id, requestDeviceId(request))) {
+      throw new NotFoundError(`Host ${hostId} was not found`);
+    }
     if (!host.endpointUrl) throw new CloudHttpError(409, "HOST_NOT_CONNECTABLE", "Host has no endpoint URL");
+    if (host.routingMode !== "proxy") {
+      throw new CloudHttpError(409, "HOST_DIRECT_ONLY", "This connection uses browser-direct transport and cannot be proxied");
+    }
+    try {
+      validateEndpointForRouting(host.endpointUrl, "proxy");
+    } catch (error) {
+      throw new CloudHttpError(
+        409,
+        "INVALID_HOST_CONFIG",
+        error instanceof Error ? error.message : "Invalid routing configuration",
+      );
+    }
 
     const rawUrl = request.raw.url ?? request.url;
     const prefix = `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/`;

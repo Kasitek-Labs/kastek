@@ -19,6 +19,8 @@ This is the canonical home for private Kasitek documentation.
 - [Customer Analytics Display Semantics](./architecture/customer-analytics.md)
 - [Access Control](./access-control.md)
 - [Local Development](./development/local-development.md)
+- [KasiTek Console](./development/console.md)
+- [KasiTek Console release record](./operations/console-release.md)
 - [Release Process](./operations/release-process.md)
 - [Platform Versioning](./operations/platform-versioning.md)
 - [Environments](./operations/environments.md)

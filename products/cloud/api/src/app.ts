@@ -2,7 +2,8 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import type { CloudConfig } from "./config.js";
 import type { CloudStore } from "./store/types.js";
-import { createDevelopmentAuth } from "./accounts/session.js";
+import { createDevelopmentAuth, type PrincipalResolver } from "./accounts/session.js";
+import { createOryAuth, sanitizeReturnTo } from "./accounts/ory.js";
 import { registerAccountRoutes } from "./accounts/routes.js";
 import { registerWorkspaceRoutes } from "./workspaces/routes.js";
 import { registerHostRoutes } from "./hosts/routes.js";
@@ -27,12 +28,53 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
     logger: config.nodeEnv === "test" ? false : { level: config.nodeEnv === "production" ? "info" : "debug" },
   });
 
-  if (config.authMode !== "development") {
-    throw new Error(`Unsupported cloud auth mode: ${String(config.authMode)}`);
-  }
-  const principalFor = createDevelopmentAuth(store);
+  const oryAuth =
+    config.authMode === "ory" ? createOryAuth({ config, store, fetchImpl }) : null;
+  const principalFor: PrincipalResolver = oryAuth
+    ? oryAuth.principalFor
+    : createDevelopmentAuth(store);
+
+  app.addHook("onRequest", async (request, reply) => {
+    if (config.authMode !== "development") {
+      const impersonationHeader = Object.keys(request.headers).some((name) =>
+        name.toLowerCase().startsWith("x-cloud-account-"),
+      );
+      if (impersonationHeader) {
+        return reply.code(403).send({
+          error: { code: "IMPERSONATION_NOT_ALLOWED", message: "Development identity headers are not accepted" },
+        });
+      }
+    }
+    if (config.authMode === "ory" && !["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+      const pathname = (request.url.split("?")[0] ?? "");
+      if (pathname.startsWith("/api/v1/")) {
+        const expected = config.frontendUrl ? new URL(config.frontendUrl).origin : null;
+        const origin = request.headers.origin;
+        if (expected && origin !== expected) {
+          return reply.code(403).send({ error: { code: "FORBIDDEN", message: "Invalid request origin" } });
+        }
+      }
+    }
+  });
 
   app.get("/health", async () => ({ status: "ok" }));
+
+  if (oryAuth) {
+    oryAuth.registerRoutes(app);
+  } else {
+    app.get("/api/auth/config", async () => ({
+      mode: config.authMode,
+      loginUrl: "/api/auth/login",
+      logoutUrl: "/api/auth/logout",
+    }));
+    app.get("/api/auth/login", async (request, reply) => {
+      const query = request.query as { returnTo?: string };
+      const returnTo = sanitizeReturnTo(query.returnTo);
+      if (config.frontendUrl) return reply.redirect(`${config.frontendUrl}${returnTo}`);
+      return reply.redirect(returnTo);
+    });
+    app.post("/api/auth/logout", async () => ({ ok: true }));
+  }
 
   registerAccountRoutes(app, { store, principalFor });
   registerWorkspaceRoutes(app, { store, principalFor });

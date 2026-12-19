@@ -1,12 +1,15 @@
 import { ArrowRight, ArrowUpRight, Building2, Palette, Users } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { usePageTitle } from "@/shared/lib/use-page-title";
+import { DOCS_URL, PUBLIC_SITE_URL, demoAppUrl } from "@/shared/public/public-routes";
 import { useDemoStore } from "@/shared/store/demo-store";
 import styles from "./agency-landing-page.module.css";
 
 function AgencyLandingPage() {
   const { enterDemo } = useDemoStore();
+  const realAuth = useRealAuth();
   const navigate = useNavigate();
   usePageTitle("Agency | KasiTek");
 
@@ -43,16 +46,22 @@ function AgencyLandingPage() {
             <a href="#possibilities" className={styles.secondary}>
               See how it works
             </a>
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              onClick={() => {
-                enterDemo();
-                navigate("/agency/overview");
-              }}
-            >
-              Try demo
-            </button>
+            {realAuth.mode === "real" ? (
+              <a className={styles.secondaryButton} href={demoAppUrl("/")}>
+                Try demo
+              </a>
+            ) : (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  enterDemo();
+                  navigate("/agency/overview");
+                }}
+              >
+                Try demo
+              </button>
+            )}
           </div>
         </section>
         <section id="possibilities" className={styles.possibilities}>
@@ -113,10 +122,18 @@ function AgencyLandingPage() {
       </main>
       <footer className={styles.footer}>
         <span>© {new Date().getFullYear()} KasiTek</span>
-        <Link to="/agency/login">
-          Open your workspace
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </Link>
+        <nav aria-label="Public site links">
+          <a href={PUBLIC_SITE_URL}>
+            KasiTek Labs
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
+          <a href={`${PUBLIC_SITE_URL}/about`}>About</a>
+          <a href={`${DOCS_URL}/vessel/`}>Docs</a>
+          <Link to="/agency/pricing">Pricing</Link>
+          <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy</a>
+          <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a>
+          <a href="mailto:contact@kasitek.co.za">Contact</a>
+        </nav>
       </footer>
     </div>
   );
@@ -124,6 +141,8 @@ function AgencyLandingPage() {
 
 export function AgencyEntryPage() {
   const { session } = useDemoStore();
+  const realAuth = useRealAuth();
+  if (realAuth.mode === "real" && realAuth.loading) return null;
   if (session.status === "signed-in") return <Navigate to="/agency/overview" replace />;
   return <AgencyLandingPage />;
 }

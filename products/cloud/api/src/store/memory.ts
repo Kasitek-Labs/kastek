@@ -43,6 +43,7 @@ export class MemoryCloudStore implements CloudStore {
   private readonly workspaceRows = new Map<string, WorkspaceRow>();
   private readonly memberships = new Map<string, CloudWorkspaceRole>();
   private readonly hosts = new Map<string, HostRecord>();
+  private readonly selections = new Map<string, string | null>();
   private readonly deployments = new Map<string, CloudDeployment>();
   private readonly auditEvents: AuditEventInput[] = [];
 
@@ -138,9 +139,22 @@ export class MemoryCloudStore implements CloudStore {
     return host && host.workspaceId === workspaceId ? host : null;
   }
 
+  async findHostByEndpoint(workspaceId: string, ownerAccountId: string, endpointUrl: string): Promise<HostRecord | null> {
+    return (
+      [...this.hosts.values()].find(
+        (host) =>
+          host.workspaceId === workspaceId &&
+          host.ownerAccountId === ownerAccountId &&
+          host.endpointUrl === endpointUrl,
+      ) ?? null
+    );
+  }
+
   async createHost(input: CreateHostInput): Promise<HostRecord> {
     const duplicate = [...this.hosts.values()].some(
-      (host) => host.workspaceId === input.workspaceId && host.name.toLowerCase() === input.name.toLowerCase(),
+      (host) =>
+        host.workspaceId === input.workspaceId &&
+        host.name.toLowerCase() === input.name.toLowerCase(),
     );
     if (duplicate) throw new DuplicateResourceError(`Host "${input.name}" already exists`);
     const timestamp = now();
@@ -150,10 +164,15 @@ export class MemoryCloudStore implements CloudStore {
       name: input.name,
       kind: input.kind,
       endpointUrl: input.endpointUrl,
+      routingMode: input.routingMode,
+      deviceId: input.deviceId,
+      ownerAccountId: input.ownerAccountId,
       credentialCiphertext: input.credentialCiphertext,
       status: input.status,
       version: input.version,
       capabilities: input.capabilities,
+      serverIdentity: input.serverIdentity,
+      lastCheck: input.lastCheck,
       lastCheckedAt: input.lastCheckedAt,
       hasCredential: Boolean(input.credentialCiphertext),
       createdAt: timestamp,
@@ -166,11 +185,17 @@ export class MemoryCloudStore implements CloudStore {
   async updateHost(workspaceId: string, hostId: string, patch: HostPatch): Promise<HostRecord | null> {
     const host = await this.getHost(workspaceId, hostId);
     if (!host) return null;
+    if (patch.name !== undefined) host.name = patch.name;
     if (patch.status !== undefined) host.status = patch.status;
     if (patch.version !== undefined) host.version = patch.version;
     if (patch.capabilities !== undefined) host.capabilities = patch.capabilities;
     if (patch.lastCheckedAt !== undefined) host.lastCheckedAt = patch.lastCheckedAt;
+    if (patch.lastCheck !== undefined) host.lastCheck = patch.lastCheck;
+    if (patch.serverIdentity !== undefined) host.serverIdentity = patch.serverIdentity;
     if (patch.credentialCiphertext !== undefined) host.credentialCiphertext = patch.credentialCiphertext;
+    if (patch.deviceId !== undefined) host.deviceId = patch.deviceId;
+    if (patch.ownerAccountId !== undefined) host.ownerAccountId = patch.ownerAccountId;
+    if (patch.routingMode !== undefined) host.routingMode = patch.routingMode;
     host.hasCredential = Boolean(host.credentialCiphertext);
     host.updatedAt = now();
     return host;
@@ -180,7 +205,22 @@ export class MemoryCloudStore implements CloudStore {
     const host = await this.getHost(workspaceId, hostId);
     if (!host) return false;
     this.hosts.delete(hostId);
+    for (const [key, selected] of this.selections.entries()) {
+      if (selected === hostId) this.selections.delete(key);
+    }
     return true;
+  }
+
+  private selectionKey(accountId: string, workspaceId: string, deviceId: string): string {
+    return `${accountId}\u0000${workspaceId}\u0000${deviceId}`;
+  }
+
+  async getHostSelection(accountId: string, workspaceId: string, deviceId: string): Promise<string | null> {
+    return this.selections.get(this.selectionKey(accountId, workspaceId, deviceId)) ?? null;
+  }
+
+  async setHostSelection(accountId: string, workspaceId: string, deviceId: string, hostId: string | null): Promise<void> {
+    this.selections.set(this.selectionKey(accountId, workspaceId, deviceId), hostId);
   }
 
   async listDeployments(workspaceId: string): Promise<CloudDeployment[]> {

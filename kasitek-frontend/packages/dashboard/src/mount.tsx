@@ -10,6 +10,7 @@ import { Toaster } from "@kasitek-labs/ui/sonner";
 import { TooltipProvider } from "@kasitek-labs/ui/tooltip";
 
 import { App, type DashboardProduct } from "@/app";
+import { RealAuthProvider } from "@/shared/auth/real-auth";
 import { AgentsStoreProvider } from "@/shared/agents/agents-store";
 import { CalendarStoreProvider } from "@/shared/calendar/calendar-store";
 import { MarketingStoreProvider } from "@/shared/marketing/marketing-store";
@@ -26,20 +27,22 @@ export function DashboardRoot({ product }: { product?: DashboardProduct }) {
     <React.StrictMode>
       <BrowserRouter>
         <ThemeProvider>
-          <DemoStoreProvider>
-            <MarketingStoreProvider>
-              <AgentsStoreProvider>
-                <CalendarStoreProvider>
-                  <TooltipProvider>
-                    <ConfirmationProvider>
-                      <App product={product} />
-                      <Toaster position="bottom-center" />
-                    </ConfirmationProvider>
-                  </TooltipProvider>
-                </CalendarStoreProvider>
-              </AgentsStoreProvider>
-            </MarketingStoreProvider>
-          </DemoStoreProvider>
+          <RealAuthProvider product={product ?? "demo"}>
+            <DemoStoreProvider>
+              <MarketingStoreProvider>
+                <AgentsStoreProvider>
+                  <CalendarStoreProvider>
+                    <TooltipProvider>
+                      <ConfirmationProvider>
+                        <App product={product} />
+                        <Toaster position="bottom-center" />
+                      </ConfirmationProvider>
+                    </TooltipProvider>
+                  </CalendarStoreProvider>
+                </AgentsStoreProvider>
+              </MarketingStoreProvider>
+            </DemoStoreProvider>
+          </RealAuthProvider>
         </ThemeProvider>
       </BrowserRouter>
     </React.StrictMode>

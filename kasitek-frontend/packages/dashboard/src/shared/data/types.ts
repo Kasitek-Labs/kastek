@@ -55,6 +55,8 @@ export type Conversation = {
   tags: string[];
   avatarTone: string;
   online: boolean;
+  /** Last-message preview from the server when thread messages are not loaded. */
+  lastMessage?: string;
 };
 
 export type MessageSender = "customer" | "agent";
@@ -67,6 +69,7 @@ export type MessageAttachment = {
   fileName: string;
   sizeLabel: string;
   tone?: string;
+  mediaUrl?: string;
 };
 
 export type MessageReaction = {

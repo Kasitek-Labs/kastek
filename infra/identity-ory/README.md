@@ -19,6 +19,19 @@ docker compose up -d
 node register-clients.mjs
 ```
 
+`dev/generate-certs.sh` creates a local CA (`dev/certs/ca.pem`) and a
+`localhost` leaf certificate (`dev/certs/cert.pem`) signed by it. Firefox
+rejects a self-signed server certificate marked `CA:TRUE`, so trust the CA in
+each browser that uses the local auth UI, for example:
+
+```sh
+certutil -A -n "KasiTek Local Dev CA" -t "C,," \
+  -i dev/certs/ca.pem \
+  -d "sql:$HOME/snap/firefox/common/.mozilla/firefox/<profile>"
+```
+
+Restart the browser after importing the CA.
+
 Open `https://localhost:4456`. Kratos health:
 `curl -k https://localhost:4433/health/alive`; Hydra admin health:
 `curl http://127.0.0.1:4445/health/ready`; bridge health:

@@ -4,7 +4,7 @@ Commercial client and control plane for Nexus, the KasiTek AI Agents Platform (f
 Cloud). Public guides are at `https://docs.kasitek.co.za/nexus/` and source in
 `apps/docs/src/content/docs/nexus/`.
 
-- `web/`: React 19 + Vite commercial client (`@kasitek/cloud-web`). Its shell and component seed started from the open-source Agents console UI in `Kasitek-Labs/agents/apps/console`, then diverged for the cloud control-plane experience.
+- `web/`: React 19 + Vite hosted Nexus client (`@kasitek/cloud-web`). The Nexus screens live in `web/src/nexus-ui/`, migrated from the retired `@kasitek/agents-ui` package; the Agents repository now ships only the headless server/API/SDK.
 - `api/`: control-plane backend (`@kasitek/cloud-api`) for accounts, workspaces, Agent Server connections, managed deployments, usage and billing entitlements.
 
 ## Local development
@@ -16,7 +16,7 @@ pnpm dev:cloud-api
 pnpm dev:cloud
 ```
 
-Development auth accepts optional `x-cloud-account-email` and `x-cloud-account-name` headers and otherwise uses `owner@kasitek.local`. Development auth is rejected when `NODE_ENV=production`; wire Ory before production.
+Set `CLOUD_AUTH_MODE=ory` with the Ory issuer/client/session settings for shared KasiTek sign-in. Development auth accepts optional `x-cloud-account-email` and `x-cloud-account-name` headers and otherwise uses `owner@kasitek.local`; it is rejected when `NODE_ENV=production`. The web client never sends development identity headers outside development mode.
 
 ## Backend commands
 

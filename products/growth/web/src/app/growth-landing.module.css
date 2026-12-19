@@ -70,6 +70,20 @@
   padding: 29px 0;
 }
 
+.footer {
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 22px 0;
+  font-size: 13px;
+}
+
+.footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+}
+
 .brand {
   font-size: 27px;
   letter-spacing: -1.6px;
@@ -279,8 +293,12 @@
     gap: 19px;
   }
 
+  .footer {
+    padding: 18px 0;
+  }
+
   .footer nav {
-    gap: 12px;
+    gap: 14px;
   }
 
   .wrap {

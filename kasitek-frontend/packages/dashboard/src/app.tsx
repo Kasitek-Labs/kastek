@@ -65,7 +65,12 @@ import {
   SignUpPage,
   VerifyPage,
 } from "@/shared/public/auth-pages";
-import { InviteAcceptPage, InviteLookupPage } from "@/shared/public/invite-pages";
+import {
+  AgencyAdminSetupPage,
+  AgencyClientActivatePage,
+  InviteAcceptPage,
+  InviteLookupPage,
+} from "@/shared/public/invite-pages";
 import { OnboardingPage } from "@/shared/public/onboarding-page";
 import { PublicPricingPage } from "@/shared/public/public-pricing-page";
 import { RequireSession } from "@/shared/public/require-session";
@@ -94,6 +99,8 @@ const PUBLIC_PAGES = [
   "auth-error",
   "invite",
   "onboarding",
+  "setup",
+  "activate",
 ] as const;
 const PUBLIC_ALIASES = new Set([
   "/pricing",
@@ -106,6 +113,8 @@ const PUBLIC_ALIASES = new Set([
   "/auth-error",
   "/invite",
   "/onboarding",
+  "/setup",
+  "/activate",
 ]);
 
 function isAliasPathname(pathname: string) {
@@ -191,8 +200,6 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
     return <Navigate to={home.basePath} replace />;
   }
 
-  const aliasTarget = (page: "pricing" | "login" | "signup" | "onboarding") =>
-    product === "demo" ? "/" : `${home.basePath}/${page}`;
   const floatingLab = labMode && isPublicPathname(pathname);
 
   return (
@@ -210,10 +217,10 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
             )
           }
         />
-        <Route path="/pricing" element={<Navigate to={aliasTarget("pricing")} replace />} />
-        <Route path="/login" element={<Navigate to={aliasTarget("login")} replace />} />
-        <Route path="/signup" element={<Navigate to={aliasTarget("signup")} replace />} />
-        <Route path="/register" element={<Navigate to={aliasTarget("signup")} replace />} />
+        <Route path="/pricing" element={<PageAlias product={product} page="pricing" />} />
+        <Route path="/login" element={<PageAlias product={product} page="login" />} />
+        <Route path="/signup" element={<PageAlias product={product} page="signup" />} />
+        <Route path="/register" element={<PageAlias product={product} page="signup" />} />
         <Route path="/verify" element={<PageAlias product={product} page="verify" />} />
         <Route
           path="/forgot-password"
@@ -227,6 +234,8 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
         <Route path="/invite" element={<PageAlias product={product} page="invite" />} />
         <Route path="/invite/:id" element={<InviteAlias product={product} />} />
         <Route path="/onboarding" element={<PageAlias product={product} page="onboarding" />} />
+        <Route path="/setup" element={<PageAlias product={product} page="setup" />} />
+        <Route path="/activate" element={<PageAlias product={product} page="activate" />} />
         <Route
           path="/catalog"
           element={<Navigate to={labMode ? "/growth/catalog" : "/growth/campaigns"} replace />}
@@ -404,6 +413,8 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           <Route path="auth-error" element={<AuthErrorPage product="agency" />} />
           <Route path="invite" element={<InviteLookupPage product="agency" />} />
           <Route path="invite/:id" element={<InviteAcceptPage product="agency" />} />
+          <Route path="setup" element={<AgencyAdminSetupPage />} />
+          <Route path="activate" element={<AgencyClientActivatePage />} />
           <Route path="onboarding" element={<OnboardingPage product="agency" />} />
           <Route path="register" element={<Navigate to="/agency/signup" replace />} />
           <Route element={<RequireSession host={product} />}>

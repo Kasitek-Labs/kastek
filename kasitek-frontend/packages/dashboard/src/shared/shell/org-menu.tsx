@@ -107,9 +107,14 @@ export function OrgMenu({
         {account ? (
           <>
             <DropdownMenuLabel className="flex items-center gap-2 pb-1">
-              <span className="grid size-6 place-items-center rounded-full bg-secondary text-[10px] font-medium">
-                {account.initials}
-              </span>
+              <Avatar className="size-6 shrink-0">
+                {account.image ? (
+                  <AvatarImage src={account.image} alt="" referrerPolicy="no-referrer" />
+                ) : null}
+                <AvatarFallback className="bg-secondary text-[10px] font-medium">
+                  {account.initials}
+                </AvatarFallback>
+              </Avatar>
               <span className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">
                   {account.name}

@@ -222,8 +222,10 @@
 
 .nexus-auth footer > div {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 24px;
+  justify-content: flex-end;
+  gap: 10px 24px;
 }
 
 @media (max-width: 570px) {
@@ -258,5 +260,9 @@
 
   .nexus-auth footer {
     flex-wrap: wrap;
+  }
+
+  .nexus-auth footer > div {
+    gap: 8px 14px;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -17,6 +17,7 @@ import {
   Button,
   CommandPalette,
   EmptyState,
+  Field,
   ShellOptionRow,
   buildWorkspaceNavGroups,
   workspaceRouteTitle,
@@ -24,25 +25,36 @@ import {
   type ShellIcon,
   type ShellNavGroup,
   type ShellServerContext,
-} from "@kasitek/agents-ui";
-import { configureAgentsUiApi } from "@kasitek/agents-ui/api";
-import { useAgentsUi } from "@kasitek/agents-ui/context";
-import { AgentsRouteView } from "@kasitek/agents-ui/routes";
-import { AgentsUiRuntimeProvider } from "@kasitek/agents-ui/store";
+} from "@/nexus-ui";
+import { setNexusTransport } from "@/nexus-ui/api";
+import { useAgentsUi } from "@/nexus-ui/context";
+import { AgentsRouteView } from "@/nexus-ui/routes";
+import { AgentsUiRuntimeProvider } from "@/nexus-ui/store";
 import { cloudApi, errorMessage } from "@/app/api";
 import { NexusMark, hostDescription, openHostTarget } from "@/app/nav";
+import {
+  clearDirectCredential,
+  createNexusTransport,
+  getDirectCredential,
+  setDirectCredential,
+} from "@/app/nexusTransport";
+import { verifyDirectHost } from "@/app/hostVerification";
+import { ProductSwitcher } from "@/app/ProductSwitcher";
 import { useCloud } from "@/app/session";
 import { hostStatusTone } from "./common";
 
 const basePathFor = (hostId: string) => `/settings/connections/${hostId}/workspace`;
 
 export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?: string; hosts?: CloudHost[] }) {
-  const { activeWorkspace, account } = useCloud();
+  const { activeWorkspace } = useCloud();
   const params = useParams<{ hostId?: string }>();
   const hostId = hostIdProp ?? params.hostId;
   const [host, setHost] = useState<CloudHost | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [credentialInput, setCredentialInput] = useState("");
+  const [credentialBusy, setCredentialBusy] = useState(false);
+  const [credentialError, setCredentialError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!activeWorkspace || !hostId) return;
@@ -59,7 +71,64 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
     return () => {
       cancelled = true;
     };
-  }, [activeWorkspace, hostId, attempt]);
+  }, [activeWorkspace?.id, hostId, attempt]);
+
+  // Persist the selected connection for this account and device so a reload
+  // resumes the last server instead of guessing from list order.
+  useEffect(() => {
+    if (!activeWorkspace || !host) return;
+    cloudApi.setSelection(activeWorkspace.id, host.id).catch(() => undefined);
+  }, [activeWorkspace?.id, host?.id]);
+
+  const directCredential =
+    activeWorkspace && host && host.routingMode === "direct"
+      ? getDirectCredential(activeWorkspace.id, host.id)
+      : null;
+
+  const transport = useMemo(() => {
+    if (!activeWorkspace || !host || !host.endpointUrl) return null;
+    if (host.routingMode === "direct" && !directCredential) return null;
+    return createNexusTransport({
+      workspaceId: activeWorkspace.id,
+      hostId: host.id,
+      endpointUrl: host.endpointUrl,
+      routingMode: host.routingMode,
+      credential: host.routingMode === "direct" ? directCredential : null,
+    });
+  }, [activeWorkspace, directCredential, host]);
+
+  useLayoutEffect(() => {
+    if (transport) setNexusTransport(transport);
+    return () => {
+      if (transport) setNexusTransport(null);
+    };
+  }, [transport]);
+
+  const submitDirectCredential = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!activeWorkspace || !host || !host.endpointUrl) return;
+    const credential = credentialInput.trim();
+    if (!credential) {
+      setCredentialError("Enter the server API credential to reconnect.");
+      return;
+    }
+    setCredentialBusy(true);
+    setCredentialError(null);
+    try {
+      const verification = await verifyDirectHost(host.endpointUrl, credential);
+      if (!verification.ok) {
+        setCredentialError(verification.message ?? "Server rejected the credential.");
+        return;
+      }
+      setDirectCredential(activeWorkspace.id, host.id, credential);
+      setCredentialInput("");
+      setAttempt((value) => value + 1);
+    } catch (cause) {
+      setCredentialError(errorMessage(cause));
+    } finally {
+      setCredentialBusy(false);
+    }
+  };
 
   if (error) {
     return (
@@ -99,18 +168,66 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
     );
   }
 
-  const apiBase = `/api/v1/workspaces/${encodeURIComponent(activeWorkspace.id)}/hosts/${encodeURIComponent(host.id)}/server`;
-  configureAgentsUiApi({
-    apiBase,
-    uiBase: `${apiBase}/ui`,
-    credentials: "same-origin",
-    fetchImpl: (input, init) => {
-      const headers = new Headers(init?.headers);
-      if (account?.email) headers.set("x-cloud-account-email", account.email);
-      if (account?.displayName) headers.set("x-cloud-account-name", account.displayName);
-      return fetch(input, { ...init, headers, credentials: "include" });
-    },
-  });
+  if (host.routingMode === "direct" && !directCredential) {
+    return (
+      <WorkspaceFallback host={host} hostId={host.id} hosts={hosts}>
+        <div className="card card-pad cloud-credential-prompt">
+          <h1 className="page-title">Reconnect to {host.name}</h1>
+          <p className="page-subtitle">
+            Browser-direct connections keep the server API credential in this tab only. Enter it again to
+            reconnect to <span className="mono">{host.endpointUrl}</span>.
+          </p>
+          <form className="cloud-form" onSubmit={submitDirectCredential}>
+            <Field
+              label="Server API credential"
+              hint="Held in memory for this tab. Never sent to hosted Nexus or stored in browser storage."
+            >
+              <input
+                type="password"
+                value={credentialInput}
+                onChange={(event) => setCredentialInput(event.target.value)}
+                placeholder="Bearer API key or login token"
+                autoComplete="off"
+                autoFocus
+              />
+            </Field>
+            {credentialError ? (
+              <div className="callout callout-danger" role="alert">
+                <AlertTriangle size={16} />
+                <div>{credentialError}</div>
+              </div>
+            ) : null}
+            <div className="row-between">
+              <span className="faint" style={{ fontSize: 12 }}>
+                Routing: Browser-direct
+              </span>
+              <div className="row">
+                <Button
+                  variant="secondary"
+                  type="button"
+                  onClick={() => clearDirectCredential(activeWorkspace.id, host.id)}
+                  disabled={credentialBusy}
+                >
+                  Clear
+                </Button>
+                <Button variant="primary" type="submit" disabled={credentialBusy || !credentialInput.trim()}>
+                  {credentialBusy ? "Connecting…" : "Reconnect"}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </WorkspaceFallback>
+    );
+  }
+
+  if (!transport) {
+    return (
+      <WorkspaceFallback host={host} hostId={host.id} hosts={hosts}>
+        <WorkspaceSkeleton title="Connecting to Agent Server" />
+      </WorkspaceFallback>
+    );
+  }
 
   return (
     <AgentsUiRuntimeProvider
@@ -122,7 +239,21 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
       initialRoute="/overview"
       themeKey="kasitek-cloud:theme"
     >
-      <HostWorkspaceBody host={host} hosts={hosts} onRetry={() => setAttempt((value) => value + 1)} />
+      <HostWorkspaceBody
+        host={host}
+        hosts={hosts}
+        onRetry={() => setAttempt((value) => value + 1)}
+        onReauthorise={
+          host.routingMode === "direct"
+            ? () => {
+                if (activeWorkspace) clearDirectCredential(activeWorkspace.id, host.id);
+                setCredentialInput("");
+                setCredentialError(null);
+                setAttempt((value) => value + 1);
+              }
+            : undefined
+        }
+      />
     </AgentsUiRuntimeProvider>
   );
 }
@@ -207,6 +338,8 @@ function WorkspaceFallback({
       }}
       theme={cloud.theme}
       onToggleTheme={() => cloud.setTheme(cloud.theme === "dark" ? "light" : "dark")}
+      onSignOut={() => void cloud.logout()}
+      productSwitcher={<ProductSwitcher />}
       onSearch={() => setPaletteOpen(true)}
       searchLabel="Search workspace…"
       navLabel="Workspace navigation"
@@ -318,12 +451,28 @@ function buildHostServerContext({
     ...hosts.map((item) => ({
       id: item.id,
       label: item.name,
-      description: item.endpointUrl ?? hostDescription(item),
+      description: `${hostDescription(item)}${item.endpointUrl ? ` · ${item.endpointUrl}` : ""}`,
       icon: <Server size={14} />,
       tone: hostStatusTone(item.status),
       active: item.id === hostId,
       onSelect: () => openHostTarget(item, onNavigate),
     })),
+    {
+      id: "connect-server",
+      label: "Connect server",
+      description: "Add a local or remote Nexus server",
+      icon: <Plus size={14} />,
+      active: false,
+      onSelect: () => onNavigate("/settings/connections/connect"),
+    },
+    {
+      id: "manage-connections",
+      label: "Manage connections",
+      description: "Test, reauthorise or remove saved links",
+      icon: <Settings size={14} />,
+      active: false,
+      onSelect: () => onNavigate("/settings/connections"),
+    },
   ];
 
   return {
@@ -408,10 +557,12 @@ function HostWorkspaceBody({
   host,
   hosts,
   onRetry,
+  onReauthorise,
 }: {
   host: CloudHost;
   hosts: CloudHost[];
   onRetry: () => void;
+  onReauthorise?: () => void;
 }) {
   const cloud = useCloud();
   const reactLocation = useLocation();
@@ -422,6 +573,7 @@ function HostWorkspaceBody({
     navigate,
     connectionState,
     loadError,
+    authNotice,
     session,
     toast,
     dismissToast,
@@ -509,6 +661,8 @@ function HostWorkspaceBody({
       }}
       theme={cloud.theme}
       onToggleTheme={() => cloud.setTheme(cloud.theme === "dark" ? "light" : "dark")}
+      onSignOut={() => void cloud.logout()}
+      productSwitcher={<ProductSwitcher />}
       headerActions={
         connectionState === "authenticated" ? (
           <>
@@ -566,9 +720,52 @@ function HostWorkspaceBody({
                 <div>{loadError ?? "Could not authenticate against this Agent Server."}</div>
               </div>
             </div>
-            <Button variant="primary" onClick={onRetry}>
-              Retry
-            </Button>
+            <div className="row">
+              <Button variant="primary" onClick={onRetry}>
+                Retry
+              </Button>
+              {onReauthorise ? (
+                <Button variant="secondary" onClick={onReauthorise}>
+                  Re-enter credential
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : connectionState === "unauthenticated" ? (
+        <div className="cloud-stack">
+          <div className="ov-title-row">
+            <div className="ov-title-main">
+              <h1 className="ov-title">{host.name}</h1>
+            </div>
+          </div>
+          <div className="card card-pad">
+            <div className="callout callout-danger" role="alert" style={{ marginBottom: 14 }}>
+              <AlertTriangle size={16} />
+              <div>
+                <strong>Session expired or credential revoked</strong>
+                <div>
+                  {authNotice || "The Agent Server rejected this session. Sign in again or re-enter the credential."}
+                </div>
+              </div>
+            </div>
+            <div className="row">
+              <Button variant="primary" onClick={onRetry}>
+                Try again
+              </Button>
+              {onReauthorise ? (
+                <Button variant="secondary" onClick={onReauthorise}>
+                  Re-enter credential
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  onClick={() => reactNavigate(`/settings/connections/${host.id}`)}
+                >
+                  Manage connection
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       ) : (

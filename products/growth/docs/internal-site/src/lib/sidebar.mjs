@@ -9,6 +9,7 @@ export const sidebar = [
       { label: 'Development documentation', link: '/development/' },
       { label: 'Local development', link: '/development/local-development/' },
       { label: 'Repository structure', link: '/development/repository-structure/' },
+      { label: 'KasiTek Console', link: '/development/console/' },
       { label: 'Shared login frontend', link: '/development/shared-login-frontend/' },
       { label: 'TypeScript core migration runtime', link: '/development/typescript-core/' },
     ],
@@ -66,6 +67,7 @@ export const sidebar = [
     items: [
       { label: 'Billing enforcement and rollout release record', link: '/operations/billing-enforcement-release/' },
       { label: 'Content library release record', link: '/operations/content-library-release/' },
+      { label: 'KasiTek Console release record', link: '/operations/console-release/' },
       { label: 'Early-Access Self-Service Release Notes', link: '/operations/early-access-self-service-release-notes/' },
       { label: 'Growth agent access release record', link: '/operations/growth-agent-access-release/' },
       { label: 'Growth assistant channel release record', link: '/operations/growth-assistant-channel-release/' },

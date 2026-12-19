@@ -154,6 +154,8 @@
 }
 
 .evals-landing footer {
+  flex-wrap: wrap;
+  gap: 12px 24px;
   padding: 21px 0 27px;
   color: #f3f2c8;
   letter-spacing: -.01em;
@@ -165,6 +167,9 @@
 }
 
 .evals-landing footer nav {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 24px;
   font-size: 13px;
   font-weight: 400;
 }
@@ -241,7 +246,7 @@
 
   .evals-landing footer nav {
     font-size: 11px;
-    gap: 16px;
+    gap: 8px 14px;
   }
 
   .evals-landing .brand {

@@ -11,7 +11,7 @@ import {
 import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
-import { Avatar, AvatarFallback } from "@kasitek-labs/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,10 +21,12 @@ import {
 } from "@kasitek-labs/ui/dropdown-menu";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { useDemoStore } from "@/shared/store/demo-store";
 
 export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" }) {
-  const { state, signOut } = useDemoStore();
+  const { state, signOut, account } = useDemoStore();
+  const realAuth = useRealAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { confirm } = useConfirmationDialog();
@@ -41,6 +43,9 @@ export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" 
     <DropdownMenuContent align={align} className="w-56">
       <div className="flex items-center gap-2 px-2 py-2">
         <Avatar className="h-8 w-8 shrink-0 ring-1 ring-line">
+          {account?.image ? (
+            <AvatarImage src={account.image} alt="" referrerPolicy="no-referrer" />
+          ) : null}
           <AvatarFallback className="bg-surface-2 text-[10px] font-medium text-ink-2">
             {user.initials}
           </AvatarFallback>
@@ -84,11 +89,22 @@ export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" 
         onSelect={async () => {
           const confirmed = await confirm({
             title: "Sign out?",
-            description: "You will return to the public entry.",
+            description:
+              realAuth.mode === "real"
+                ? "You will return to the sign-in page."
+                : "You will return to the public entry.",
             confirmLabel: "Sign out",
             variant: "destructive",
           });
           if (!confirmed) return;
+          if (realAuth.mode === "real") {
+            try {
+              await signOut();
+            } catch {
+              toast.error("Could not sign out. Please try again.");
+            }
+            return;
+          }
           signOut();
           navigate("/");
           toast.success("Signed out.");
@@ -117,11 +133,14 @@ export function AccountMenu({
 }
 
 export function SidebarAccountButton() {
-  const { state } = useDemoStore();
+  const { state, account } = useDemoStore();
   return (
     <AccountMenu align="start">
       <button type="button" className="lab-sidebar-account" aria-label="Workspace account">
         <Avatar className="size-8 shrink-0">
+          {account?.image ? (
+            <AvatarImage src={account.image} alt="" referrerPolicy="no-referrer" />
+          ) : null}
           <AvatarFallback className="bg-surface-2 text-[10px] font-medium text-ink-2">
             {state.user.initials}
           </AvatarFallback>

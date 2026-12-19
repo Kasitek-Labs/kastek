@@ -1,5 +1,6 @@
 import { NexusPreview } from "./NexusPreview";
 import { useEffect, useRef } from "react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { Link } from "react-router-dom";
 import "../styles/cloud-landing-fonts.css";
 import "../styles/cloud-landing.css";
@@ -101,7 +102,7 @@ export function CloudLanding() {
             </a>
             <div className="links">
               <a href="#product">Overview</a>
-              <a href="https://github.com/Kasitek-Labs/agents/tree/main/docs">Docs</a>
+              <a href={docsHelpUrl("nexus", "overview")}>Docs</a>
               <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
               <Link className="action" to="/login">Sign in</Link>
             </div>
@@ -136,7 +137,10 @@ export function CloudLanding() {
           <small>by KasiTek</small>
         </a>
         <div className="links">
+          <a href={docsHelpUrl("nexus", "overview")}>Docs</a>
           <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
+          <a href="https://kasitek.co.za/terms">Terms</a>
+          <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
           <a href="mailto:contact@kasitek.co.za">Contact</a>
         </div>
       </footer>

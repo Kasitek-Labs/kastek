@@ -3,11 +3,24 @@ import { z } from "zod";
 /** KasiTek Cloud control-plane contracts. */
 export const cloudHostKinds = ["managed", "external"] as const;
 export const cloudHostStatuses = ["pending", "connected", "unreachable", "disabled"] as const;
+export const cloudHostRoutingModes = ["direct", "proxy"] as const;
+export const cloudHostCheckCategories = [
+  "ok",
+  "unauthorized",
+  "forbidden",
+  "incompatible",
+  "wrong_service",
+  "timeout",
+  "unavailable",
+  "invalid_config",
+] as const;
 export const cloudDeploymentStatuses = ["provisioning", "running", "stopped", "failed"] as const;
 export const cloudWorkspaceRoles = ["owner", "admin", "member"] as const;
 
 export type CloudHostKind = (typeof cloudHostKinds)[number];
 export type CloudHostStatus = (typeof cloudHostStatuses)[number];
+export type CloudHostRoutingMode = (typeof cloudHostRoutingModes)[number];
+export type CloudHostCheckCategory = (typeof cloudHostCheckCategories)[number];
 export type CloudDeploymentStatus = (typeof cloudDeploymentStatuses)[number];
 export type CloudWorkspaceRole = (typeof cloudWorkspaceRoles)[number];
 
@@ -26,19 +39,48 @@ export interface CloudWorkspace {
   createdAt: string;
 }
 
+export interface CloudHostServerIdentity {
+  tenantId: string;
+  principalId: string;
+  role: string;
+  serverVersion?: string | null;
+}
+
+export interface CloudHostCheckResult {
+  ok: boolean;
+  category: CloudHostCheckCategory;
+  message: string | null;
+  checkedAt: string;
+}
+
 export interface CloudHost {
   id: string;
   workspaceId: string;
   name: string;
   kind: CloudHostKind;
   endpointUrl: string | null;
+  routingMode: CloudHostRoutingMode;
+  deviceId: string | null;
   status: CloudHostStatus;
   version: string | null;
   capabilities: string[];
+  serverIdentity: CloudHostServerIdentity | null;
+  lastCheck: CloudHostCheckResult | null;
   lastCheckedAt: string | null;
   hasCredential: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Browser-reported verification for direct connections. Informational only; never trusted for access. */
+export interface ClientHostVerification {
+  ok: boolean;
+  category: CloudHostCheckCategory;
+  message?: string | null;
+  version?: string | null;
+  capabilities?: string[];
+  serverIdentity?: CloudHostServerIdentity | null;
+  checkedAt?: string;
 }
 
 export interface CloudHostAgent {
@@ -88,10 +130,49 @@ export const createWorkspaceSchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 
+const serverIdentitySchema = z.object({
+  tenantId: z.string().trim().min(1).max(200),
+  principalId: z.string().trim().min(1).max(200),
+  role: z.string().trim().min(1).max(80),
+  serverVersion: z.string().trim().max(120).nullable().optional(),
+});
+
+export const clientHostVerificationSchema = z.object({
+  ok: z.boolean(),
+  category: z.enum(cloudHostCheckCategories),
+  message: z.string().max(300).nullable().optional(),
+  version: z.string().max(120).nullable().optional(),
+  capabilities: z.array(z.string().max(120)).max(100).optional(),
+  serverIdentity: serverIdentitySchema.nullable().optional(),
+  checkedAt: z.string().datetime().optional(),
+});
+
+export const testExternalHostSchema = z.object({
+  endpointUrl: z.string().trim().url(),
+  routingMode: z.enum(cloudHostRoutingModes).optional(),
+  deviceId: z.string().trim().min(1).max(128).optional(),
+  credential: z.string().trim().min(1).max(4096).optional(),
+  clientVerification: clientHostVerificationSchema.optional(),
+});
+
 export const createExternalHostSchema = z.object({
   name: z.string().trim().min(1).max(80),
   endpointUrl: z.string().trim().url(),
+  routingMode: z.enum(cloudHostRoutingModes).optional(),
+  deviceId: z.string().trim().min(1).max(128).optional(),
   credential: z.string().trim().min(1).max(4096).optional(),
+  clientVerification: clientHostVerificationSchema.optional(),
+});
+
+export const updateExternalHostSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  credential: z.string().trim().min(1).max(4096).optional(),
+  clientVerification: clientHostVerificationSchema.optional(),
+});
+
+export const hostSelectionSchema = z.object({
+  hostId: z.string().trim().min(1).max(200).nullable(),
+  deviceId: z.string().trim().min(1).max(128).optional(),
 });
 
 export const createDeploymentSchema = z.object({
@@ -101,4 +182,7 @@ export const createDeploymentSchema = z.object({
 
 export type CreateWorkspaceInput = z.infer<typeof createWorkspaceSchema>;
 export type CreateExternalHostInput = z.infer<typeof createExternalHostSchema>;
+export type TestExternalHostInput = z.infer<typeof testExternalHostSchema>;
+export type HostSelectionInput = z.infer<typeof hostSelectionSchema>;
+export type UpdateExternalHostInput = z.infer<typeof updateExternalHostSchema>;
 export type CreateDeploymentInput = z.infer<typeof createDeploymentSchema>;

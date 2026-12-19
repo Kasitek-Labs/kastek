@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { isDemoLabMode } from "@/shared/lab-mode";
 import { accessibleWorkspacesForAccount } from "@/shared/simulation/actions";
-import { PUBLIC_SITE_URL } from "@/shared/public/public-routes";
+import { DOCS_URL, PUBLIC_SITE_URL } from "@/shared/public/public-routes";
 import { useDemoStore } from "@/shared/store/demo-store";
 import styles from "./demo-chooser-page.module.css";
 
@@ -130,8 +130,10 @@ export function DemoChooserPage() {
       <footer className={styles.footer}>
         <span>© {new Date().getFullYear()} KasiTek</span>
         <nav aria-label="Footer navigation">
+          <a href={DOCS_URL}>Docs</a>
           <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy</a>
           <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a>
+          <a href="mailto:contact@kasitek.co.za">Contact</a>
         </nav>
       </footer>
     </div>

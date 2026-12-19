@@ -24,12 +24,14 @@ export default defineConfig({
       // Also proves the standalone app ignores the demo Lab mode flag.
       command: "pnpm --filter @kasitek/growth exec vite --mode lab --port 3022 --strictPort",
       url: "http://127.0.0.1:3022",
+      env: { VITE_DEMO_APP_URL: "http://127.0.0.1:3021" },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
     {
       command: "pnpm --filter @kasitek/agency exec vite --port 3023 --strictPort",
       url: "http://127.0.0.1:3023",
+      env: { VITE_DEMO_APP_URL: "http://127.0.0.1:3021" },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },

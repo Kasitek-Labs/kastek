@@ -1,6 +1,7 @@
 import type * as React from "react";
 import { Link } from "react-router";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import type { ProductId } from "@/shared/data/types";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { PUBLIC_SITE_URL } from "./public-routes";
@@ -21,6 +22,7 @@ export function AuthShell({
   children: React.ReactNode;
 }) {
   const copy = LABELS[product];
+  const { mode } = useRealAuth();
   usePageTitle(`${title} | KasiTek ${copy.label}`);
 
   return (
@@ -42,7 +44,9 @@ export function AuthShell({
           <div className={styles.card}>
             <div className={styles.cardHead}>
               <img src="/logo.png" alt="" width={36} height={36} className={styles.logo} />
-              <span className={styles.cue}>Demo only. Use a sample password.</span>
+              {mode === "simulation" ? (
+                <span className={styles.cue}>Demo only. Use a sample password.</span>
+              ) : null}
             </div>
             {children}
           </div>

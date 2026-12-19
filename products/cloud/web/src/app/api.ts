@@ -3,10 +3,16 @@ import type {
   CloudEntitlementSummary,
   CloudHost,
   CloudHostAgent,
+  CloudHostCheckCategory,
   CloudSessionResponse,
   CloudUsageSummary,
   CloudWorkspace,
+  ClientHostVerification,
+  CreateExternalHostInput,
+  TestExternalHostInput,
+  UpdateExternalHostInput,
 } from "@kasitek-labs/contracts";
+import { getDeviceId } from "./nexusTransport";
 
 export class CloudApiError extends Error {
   constructor(
@@ -19,43 +25,26 @@ export class CloudApiError extends Error {
   }
 }
 
-const baseUrl = ((import.meta.env.VITE_CLOUD_API_BASE as string | undefined) ?? "").replace(/\/$/, "");
-const devAccountEmail = import.meta.env.VITE_CLOUD_ACCOUNT_EMAIL as string | undefined;
-const DEV_ACCOUNT_KEY = "kasitek-cloud:dev-account";
-
-export interface DevAccountIdentity {
-  name: string;
-  email: string;
+export interface CloudAuthConfig {
+  mode: string;
+  loginUrl: string;
+  logoutUrl: string;
 }
 
-export function readDevAccount(): DevAccountIdentity | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(DEV_ACCOUNT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<DevAccountIdentity>;
-    if (typeof parsed.email !== "string" || typeof parsed.name !== "string") return null;
-    return { name: parsed.name, email: parsed.email };
-  } catch {
-    return null;
-  }
+export interface CloudHostVerificationResponse {
+  ok: boolean;
+  category: CloudHostCheckCategory;
+  error?: string;
+  message?: string;
 }
 
-export function saveDevAccount(identity: DevAccountIdentity): void {
-  window.localStorage.setItem(DEV_ACCOUNT_KEY, JSON.stringify(identity));
-}
-
-export function clearDevAccount(): void {
-  window.localStorage.removeItem(DEV_ACCOUNT_KEY);
-}
+const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+const baseUrl = (env?.VITE_CLOUD_API_BASE ?? "").replace(/\/$/, "");
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has("content-type")) headers.set("content-type", "application/json");
-  const storedAccount = readDevAccount();
-  const accountEmail = storedAccount?.email ?? devAccountEmail;
-  if (accountEmail && !headers.has("x-cloud-account-email")) headers.set("x-cloud-account-email", accountEmail);
-  if (storedAccount?.name && !headers.has("x-cloud-account-name")) headers.set("x-cloud-account-name", storedAccount.name);
+  headers.set("x-cloud-device-id", getDeviceId());
   const response = await fetch(`${baseUrl}${path}`, { ...init, headers, credentials: "include" });
   let payload: unknown = null;
   try {
@@ -75,8 +64,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const workspacePath = (workspaceId: string) => `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`;
+const hostPath = (workspaceId: string, hostId: string) =>
+  `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}`;
 
 export const cloudApi = {
+  authConfig: () => request<CloudAuthConfig>("/api/auth/config"),
+  logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST", body: "{}" }),
   session: () => request<CloudSessionResponse>("/api/v1/session"),
   listWorkspaces: () => request<{ workspaces: CloudWorkspace[] }>("/api/v1/workspaces"),
   createWorkspace: (name: string) =>
@@ -85,35 +78,45 @@ export const cloudApi = {
       body: JSON.stringify({ name }),
     }),
   listHosts: (workspaceId: string) => request<{ hosts: CloudHost[] }>(`${workspacePath(workspaceId)}/hosts`),
-  getHost: (workspaceId: string, hostId: string) =>
-    request<{ host: CloudHost }>(`${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}`),
-  connectExternalHost: (
-    workspaceId: string,
-    input: { name: string; endpointUrl: string; credential?: string },
-  ) =>
-    request<{ host: CloudHost; verification: { ok: boolean; error?: string } }>(
+  getHost: (workspaceId: string, hostId: string) => request<{ host: CloudHost }>(hostPath(workspaceId, hostId)),
+  testHost: (workspaceId: string, input: TestExternalHostInput) =>
+    request<{ verification: CloudHostVerificationResponse; routingMode: "direct" | "proxy" }>(
+      `${workspacePath(workspaceId)}/hosts/test`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  connectExternalHost: (workspaceId: string, input: CreateExternalHostInput) =>
+    request<{ host: CloudHost; verification: CloudHostVerificationResponse }>(
       `${workspacePath(workspaceId)}/hosts/external`,
       { method: "POST", body: JSON.stringify(input) },
     ),
-  checkHost: (workspaceId: string, hostId: string) =>
-    request<{ host: CloudHost; verification: { ok: boolean; error?: string } }>(
-      `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}/check`,
-      { method: "POST", body: "{}" },
+  updateHost: (workspaceId: string, hostId: string, input: UpdateExternalHostInput) =>
+    request<{ host: CloudHost; verification?: CloudHostVerificationResponse }>(hostPath(workspaceId, hostId), {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  checkHost: (workspaceId: string, hostId: string, clientVerification?: ClientHostVerification) =>
+    request<{ host: CloudHost; verification: CloudHostVerificationResponse }>(
+      `${hostPath(workspaceId, hostId)}/check`,
+      {
+        method: "POST",
+        body: JSON.stringify(clientVerification ? { clientVerification } : {}),
+      },
     ),
   hostAgents: (workspaceId: string, hostId: string) =>
-    request<{ agents: CloudHostAgent[] }>(
-      `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}/agents`,
-    ),
+    request<{ agents: CloudHostAgent[] }>(`${hostPath(workspaceId, hostId)}/agents`),
   /** Fetches a JSON resource from the connected Agent Server's public /v1 API through the Cloud host proxy. */
   hostGateway: <T = unknown>(workspaceId: string, hostId: string, path: string): Promise<T> => {
-    const suffix = path.startsWith("/") ? path : `/${path}`;
-    return request<T>(
-      `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}/server/ui/api/v1${suffix}`,
-    );
+    const suffix = path.startsWith("/v1/") ? path : `/v1${path.startsWith("/") ? path : `/${path}`}`;
+    return request<T>(`${hostPath(workspaceId, hostId)}/server${suffix}`);
   },
   deleteHost: (workspaceId: string, hostId: string) =>
-    request<{ ok: true }>(`${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}`, {
-      method: "DELETE",
+    request<{ ok: true }>(hostPath(workspaceId, hostId), { method: "DELETE" }),
+  getSelection: (workspaceId: string) =>
+    request<{ hostId: string | null; deviceId: string }>(`${workspacePath(workspaceId)}/connections/selection`),
+  setSelection: (workspaceId: string, hostId: string | null) =>
+    request<{ hostId: string | null; deviceId: string }>(`${workspacePath(workspaceId)}/connections/selection`, {
+      method: "PUT",
+      body: JSON.stringify({ hostId, deviceId: getDeviceId() }),
     }),
   listDeployments: (workspaceId: string) =>
     request<{ deployments: CloudDeployment[] }>(`${workspacePath(workspaceId)}/deployments`),

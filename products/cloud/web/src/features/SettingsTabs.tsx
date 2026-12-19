@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { cx } from "@kasitek/agents-ui";
+import { cx } from "@/nexus-ui";
 
 export function SettingsTabs() {
   return (
