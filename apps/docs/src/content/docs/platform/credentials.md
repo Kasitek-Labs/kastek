@@ -30,10 +30,6 @@ OAuth MCP connections are created from an OAuth-capable client using the endpoin
 
 Social, messaging, email and calling connections store provider credentials on the server. Reauthorise or grant additional access from the product's connection settings. If a provider credential is revoked, reconnect the account.
 
-## Spectra API environments
-
-Spectra stores API environment credentials server-side and never returns the secret to the browser. The credential needs the scopes required by the environment. Rotate or replace it in Spectra if the deployed product revokes it.
-
 ## Nexus server credentials
 
 Nexus stores the optional bearer credential for an Agent Server encrypted. Updating or removing the connection removes the stored credential from Nexus; it does not change the Agent Server itself.

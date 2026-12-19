@@ -1,4 +1,4 @@
-export type ProductId = 'nexus' | 'spectra' | 'ripple' | 'vessel'
+export type ProductId = 'nexus' | 'ripple' | 'vessel'
 
 export type ConsoleMode = 'demo' | 'production'
 
@@ -33,14 +33,6 @@ export const PRODUCT_DEFAULTS: ReadonlyArray<Omit<ProductDefinition, 'url'> & { 
     color: '#AE68FA',
     defaultUrl: 'https://nexus.kasitek.co.za',
     envKey: 'VITE_CONSOLE_NEXUS_URL',
-  },
-  {
-    id: 'spectra',
-    name: 'Spectra',
-    tagline: 'Evaluations & testing',
-    color: '#E9FA37',
-    defaultUrl: 'https://spectra.kasitek.co.za',
-    envKey: 'VITE_CONSOLE_SPECTRA_URL',
   },
   {
     id: 'ripple',

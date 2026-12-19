@@ -1,4 +1,4 @@
-export type HelpProduct = 'nexus' | 'spectra' | 'ripple' | 'vessel' | 'platform';
+export type HelpProduct = 'nexus' | 'ripple' | 'vessel' | 'platform';
 
 export interface HelpProductMap {
   base: string;

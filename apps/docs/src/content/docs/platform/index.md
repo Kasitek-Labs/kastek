@@ -5,7 +5,7 @@ description: Shared KasiTek account, workspace, credential, billing and support 
 
 # KasiTek Platform
 
-Use these guides for questions shared across Nexus, Spectra, Ripple and Vessel. Each product keeps its own workspace, data and authorization boundary; a shared account does not merge product workspaces.
+Use these guides for questions shared across Nexus, Ripple and Vessel. Each product keeps its own workspace, data and authorization boundary; a shared account does not merge product workspaces.
 
 <div class="product-links">
   <a class="product-link" href="/platform/accounts/"><strong>Accounts and sign-in</strong><span>Sign in, invitations, passkeys and recovery.</span></a>
@@ -20,17 +20,16 @@ Use these guides for questions shared across Nexus, Spectra, Ripple and Vessel. 
 | Product | Former name | Main documentation |
 | --- | --- | --- |
 | **Nexus** | KasiTek Cloud | [Nexus docs](/nexus/) |
-| **Spectra** | KasiTek Evals | [Spectra docs](/spectra/) |
 | **Ripple** | KasiTek Growth | [Ripple docs](/ripple/) |
 | **Vessel** | KasiTek Agency | [Vessel docs](/vessel/) |
 
 ## Shared identity
 
-KasiTek products use KasiTek Identity for sign-in where customer authentication is enabled. Sign-in methods include email and passkeys. Ripple and Vessel use shared KasiTek Identity today; Nexus and Spectra are still rolling out customer sign-in and may require preview access. See each product's overview for its current access model.
+KasiTek products use KasiTek Identity for sign-in where customer authentication is enabled. Sign-in methods include email and passkeys. Ripple and Vessel use shared KasiTek Identity today; Nexus is still rolling out customer sign-in and may require preview access. See each product's overview for its current access model.
 
 ## Data boundaries
 
-Each product owns its own database and authorization boundary. A workspace in Ripple is not the same workspace as a Vessel business, a Nexus workspace or a Spectra environment. Deleting or changing access in one product does not change the others.
+Each product owns its own database and authorization boundary. A workspace in Ripple is not the same workspace as a Vessel business or a Nexus workspace. Deleting or changing access in one product does not change the others.
 
 ## Related
 

@@ -12,7 +12,6 @@ Contact KasiTek at [contact@kasitek.co.za](mailto:contact@kasitek.co.za).
 Try the product's troubleshooting page first:
 
 - [Nexus troubleshooting](/nexus/troubleshooting/)
-- [Spectra troubleshooting](/spectra/troubleshooting/)
 - [Ripple troubleshooting](/ripple/troubleshooting/)
 - [Vessel troubleshooting](/vessel/troubleshooting/)
 

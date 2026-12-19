@@ -12,7 +12,6 @@ Billing is managed per product workspace. A plan in one product does not change 
 - **Ripple** — open **Settings → Billing** or **Settings → Usage**.
 - **Vessel** — owners and admins can open **Billing** in the business workspace.
 - **Nexus** — open **Usage** to see metered usage and the plan snapshot. If the plan panel says billing is not configured, Nexus is not connected to a billing service for that workspace.
-- **Spectra** — sandbox provisioning depends on the deployment's billing configuration; contact your administrator if sandbox plans are unavailable.
 
 ## Usage and entitlements
 

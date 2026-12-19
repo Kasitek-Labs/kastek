@@ -19,7 +19,6 @@ membership, database access or permission to call internal operations.
 | `products/agency/api/` | Tenant API, migrations and workers |
 | `products/agency/web/` | Vessel partner, tenant and client portal |
 | `products/agency/api-client/` | Private React tenant API client |
-| `apps/evals/` | Spectra evaluation client for the control plane: sandboxes, provisioning, sessions and outcomes |
 | `apps/docs/` | Public product documentation site (Astro Starlight) served at `docs.kasitek.co.za` |
 | `apps/admin-site/` | Privileged UI using Growth, Agents, and Agency reporting APIs over HTTP |
 | [`apps/console/`](apps/console/README.md) | Customer access console with configurable product destinations, local sample-data demo and fail-closed OIDC gate; no product dashboards or console API yet |
@@ -30,7 +29,6 @@ membership, database access or permission to call internal operations.
 | `packages/ui/` | Shared workspace theme, appearance definitions, generic React controls and the shared assistant launcher, panel, navigation, chat, settings, channels and conversation-library surfaces |
 | `services/analytics/` | Analytics ingestion, publishing, registry and query service |
 | `services/billing/` | Billing accounts, plan catalog, Paystack, subscriptions, invoices, credits, usage and entitlement snapshots |
-| `services/evals/` | Evaluation control plane: sandbox, workspace, agent, outcome and session references; paired Growth/Agents local provisioner; operator API; terminal and browser clients |
 | `services/operations/` | Independent Labs admin sessions, durable monitoring, incidents, and notification intent |
 | `infra/identity-ory/` | Ory development identity configuration |
 | `infra/agents-runtime/` | Pinned local Restate runtime and recovery verification |
@@ -47,29 +45,6 @@ Service-to-service integration remains over the existing authenticated HTTP inte
 migrations, organizations, memberships, sessions, databases and secrets remain separately owned.
 Shared login does not synchronize product permissions. Agency customer identity remains scoped
 according to its existing contracts. Source relocation does not change cookie scopes or callbacks.
-
-## Evaluation control plane
-
-`services/evals/` is the evaluation control plane for agent evaluation. It records
-isolated sandbox environments, immutable sandbox version manifests, workspace and
-agent references, saved outcomes and interactive session/turn references. It does
-not execute agents.
-
-The terminal client configures agents and chats through the Agents product's normal
-HTTP APIs and a normal workspace session. It stores ids, digests and states in the
-control plane, not transcript text or customer PII. Persistent sandbox evaluations
-use the same normal task path. Evaluation trials remain isolated per-run scopes and
-reserve the agent for one trial, so the two paths are not mixed on one agent. The
-service is local and development only until hosted lifecycle and retention controls
-land. Provisioned sandboxes use real central-billing sandbox plans rather than
-disabled billing. The client lists product agents through normal product APIs,
-records interactive sessions and digests, and leaves transcript text in the product
-runtime. Agent setup profiles define versioned Assistant or business-agent
-configurations, apply them through normal Agents APIs and register the published
-agent version. Sandbox sync applies current schema migrations, restarts runtimes and
-records a new sandbox version. Confirmed deletion stops runtime processes, drops
-product databases, removes local files and retires the registry record. See
-`services/evals/README.md`.
 
 ## Billing boundary
 

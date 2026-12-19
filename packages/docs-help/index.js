@@ -21,26 +21,6 @@ export const HELP_MAP = {
       troubleshooting: '/nexus/troubleshooting/',
     },
   },
-  spectra: {
-    base: '/spectra/',
-    topics: {
-      overview: '/spectra/',
-      quickstart: '/spectra/quickstart/',
-      environments: '/spectra/environments/',
-      'create-sandbox': '/spectra/environments/',
-      'connect-api': '/spectra/environments/',
-      datasets: '/spectra/datasets/',
-      jobs: '/spectra/jobs/',
-      results: '/spectra/results/',
-      'results-explained': '/spectra/results/',
-      comparisons: '/spectra/results/',
-      calibration: '/spectra/results/',
-      artifacts: '/spectra/results/',
-      'sessions-and-outcomes': '/spectra/sessions-and-outcomes/',
-      concepts: '/spectra/concepts/',
-      troubleshooting: '/spectra/troubleshooting/',
-    },
-  },
   ripple: {
     base: '/ripple/',
     topics: {

@@ -29,13 +29,6 @@ regexes = [
 condition = "AND"
 
 [[allowlists]]
-description = "Non-secret caseKey hashes in eval seed dataset"
-paths = ['''^apps/evals/seed/answer-questions\.json$''']
-regexTarget = "match"
-regexes = ['''caseKey":\s*"[A-Za-z0-9_-]+"''']
-condition = "AND"
-
-[[allowlists]]
 description = "Non-secret prose and header examples in historical docs and LinkedIn enum literals"
 paths = [
   '''^docs/''',

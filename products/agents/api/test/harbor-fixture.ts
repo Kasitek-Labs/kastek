@@ -16,49 +16,21 @@ import { prepareHarborAnalysis } from "./harbor-analysis-support";
 import { prepareHarborConnector,type HarborConnectorPurpose } from "./harbor-connector-support";
 import { prepareHarborWorker } from "./harbor-worker-support";
 import { HARNESS_RELEASE,SHARED_HARNESS_RELEASE,SHARED_WORKFLOW_NAME,WORKFLOW_NAME } from "../src/contracts/execution";
-import { setupSandbox, type SandboxSetupResult } from "../../../../services/evals/src/harness/setup";
-import { InteractiveSandboxClient } from "../../../../services/evals/src/harness/interactive";
 
 const root = resolve(__dirname, "../../../.."), api = join(root, "products/agents/api");
 const fixtureId = randomUUID();
-const evalMode = process.env.AGENTS_EVAL_DATABASE_MODE ?? "per-run";
-assert.ok(["per-run", "sandbox"].includes(evalMode), "Select a supported eval database mode");
-const sandbox = evalMode === "sandbox";
-const outcomeMode = process.env.AGENTS_EVAL_OUTCOME ?? "core";
-assert.ok(["core", "enquiry", "interactive"].includes(outcomeMode), "Select a supported evaluation outcome");
-const enquiryOutcome = sandbox && outcomeMode === "enquiry";
-const interactiveOutcome = sandbox && outcomeMode === "interactive";
-const websiteOrigin = "https://harbor-widget.example";
-const sandboxId = process.env.AGENTS_EVAL_SANDBOX_ID;
-const sandboxVersion = process.env.AGENTS_EVAL_SANDBOX_VERSION;
 const databasePrefix = process.env.AGENTS_HARBOR_DATABASE_PREFIX ?? "agents_harbor";
-const databaseName = sandbox ? "agents_evals" : `${databasePrefix}_${fixtureId.replaceAll("-", "")}`;
-if (!sandbox && process.env.AGENTS_HARBOR_DATABASE_PREFIX) {
+const databaseName = `${databasePrefix}_${fixtureId.replaceAll("-", "")}`;
+if (process.env.AGENTS_HARBOR_DATABASE_PREFIX) {
   assert.ok(process.env.AGENTS_BROWSER_FIXTURE_DATABASE_URL, "Eval-prefixed fixture runs require an explicit eval database URL");
   assert.notEqual(process.env.AGENTS_BROWSER_FIXTURE_DATABASE_URL, process.env.AGENTS_DATABASE_URL, "Eval database must differ from the product database");
   assert.ok(databaseName.startsWith(`${process.env.AGENTS_HARBOR_DATABASE_PREFIX}_`), "Eval database name must use the configured prefix");
   assert.equal(process.env.AGENTS_BILLING_ENFORCEMENT, "0", "Eval-prefixed fixture runs must disable billing enforcement");
 }
-if (sandbox) {
-  assert.ok(process.env.AGENTS_EVALS_DATABASE_URL, "Sandbox mode requires AGENTS_EVALS_DATABASE_URL");
-  assert.equal(new URL(process.env.AGENTS_EVALS_DATABASE_URL).pathname, "/agents_evals", "Sandbox mode requires the persistent agents_evals database");
-  assert.notEqual(process.env.AGENTS_EVALS_DATABASE_URL, process.env.AGENTS_DATABASE_URL, "Sandbox database must differ from the product database");
-  assert.ok(process.env.AGENTS_EVAL_SANDBOX_ID, "Sandbox mode requires AGENTS_EVAL_SANDBOX_ID");
-  assert.ok(process.env.AGENTS_EVAL_SANDBOX_VERSION, "Sandbox mode requires AGENTS_EVAL_SANDBOX_VERSION");
-  assert.ok(process.env.AGENTS_S3_ENDPOINT, "Sandbox mode requires AGENTS_S3_ENDPOINT");
-  assert.ok(process.env.AGENTS_S3_BUCKET, "Sandbox mode requires AGENTS_S3_BUCKET");
-  assert.ok(process.env.AGENTS_S3_ACCESS_KEY_ID, "Sandbox mode requires AGENTS_S3_ACCESS_KEY_ID");
-  assert.ok(process.env.AGENTS_S3_SECRET_ACCESS_KEY, "Sandbox mode requires AGENTS_S3_SECRET_ACCESS_KEY");
-  assert.ok(process.env.AGENTS_EVAL_SANDBOX_MODEL_VAULT_KEY, "Sandbox mode requires AGENTS_EVAL_SANDBOX_MODEL_VAULT_KEY");
-  assert.ok(Buffer.from(process.env.AGENTS_EVAL_SANDBOX_MODEL_VAULT_KEY, "base64").length >= 32, "Sandbox model vault key must contain at least 32 bytes");
-  assert.ok(process.env.EVALS_API_URL, "Sandbox mode requires EVALS_API_URL");
-  assert.ok(process.env.EVALS_OPERATOR_TOKEN, "Sandbox mode requires EVALS_OPERATOR_TOKEN");
-  assert.equal(process.env.AGENTS_BILLING_ENFORCEMENT, "0", "Sandbox mode requires billing enforcement disabled");
-}
 const containerName = `agents-harbor-${fixtureId}`, build = join(root, ".audit", `harbor-${fixtureId}`);
 const compiled = join(build, "runtime");
 const suite = process.env.AGENTS_HARBOR_SUITE ?? "faq-grounded";
-assert.ok(["faq-grounded", "faq-follow-up", "research-report", "controlled-transaction", "controlled-transaction-conflict", "delegated-research", "inbox", "isolated-analysis", "faq-unknown", "faq-private", "faq-paraphrase", "faq-paraphrase-v2", "faq-paraphrase-v3", "faq-withdrawal", "faq-escalation", "inbox-takeover", "faq-connected-skill", "customer-service-connected-skill", "booking-policy-connected-skill", "research-connected-skill", "campaign-research-connected-skill", "enquiry-outcome"].includes(suite), "Select a known Harbor suite");
+assert.ok(["faq-grounded", "faq-follow-up", "research-report", "controlled-transaction", "controlled-transaction-conflict", "delegated-research", "inbox", "isolated-analysis", "faq-unknown", "faq-private", "faq-paraphrase", "faq-paraphrase-v2", "faq-paraphrase-v3", "faq-withdrawal", "faq-escalation", "inbox-takeover", "faq-connected-skill", "customer-service-connected-skill", "booking-policy-connected-skill", "research-connected-skill", "campaign-research-connected-skill"].includes(suite), "Select a known Harbor suite");
 const connectorPurpose=(suite.endsWith("-connected-skill")?suite.slice(0,-"-connected-skill".length):undefined) as HarborConnectorPurpose|undefined;
 const escalation = suite === "faq-escalation", takeover = suite === "inbox-takeover";
 const inboxSuite = suite === "inbox" || escalation || takeover, analysisSuite = suite === "isolated-analysis";
@@ -80,13 +52,6 @@ const modelKey = realModel ? process.env.OPENROUTER_API_KEY : randomBytes(32).to
 assert.ok(!realModel || lifecycle==="none","Lifecycle acceptance uses deterministic provider fixtures");
 assert.ok(!realModel || verifierScenario==="none", "Verifier failure probes never call a live model");
 assert.ok(modelKey, "Approved free-model acceptance requires the configured key");
-if (sandbox) {
-  assert.equal(suite, enquiryOutcome ? "enquiry-outcome" : "faq-grounded", "Persistent sandbox mode selected an unsupported suite");
-  assert.equal(attempts, 1, "Persistent sandbox mode uses one scope");
-  assert.equal(lifecycle, "none", "Persistent sandbox mode does not run lifecycle scenarios");
-  assert.equal(verifierScenario, "none", "Persistent sandbox mode does not run verifier probes");
-  assert.equal(realModel, false, "Persistent sandbox mode uses the deterministic provider");
-}
 let pool: Pool | undefined, admin: Pool | undefined, storage: ChildProcess | undefined, harbor: ChildProcess | undefined;
 let app: Awaited<ReturnType<typeof import("../src/composition/app")["buildPlatformApp"]>> | undefined;
 let dispatcher: ReturnType<typeof import("../src/execution/lifecycle/dispatcher")["startDispatcher"]> | undefined;
@@ -126,422 +91,7 @@ async function ensureBucket(endpoint: string, accessKey: string, secret: string,
   const response = await fetch(`${endpoint.replace(/\/+$/, "")}/${bucket}`, { method: "PUT", headers: { "x-amz-date": date, "x-amz-content-sha256": payload, authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}` } });
   if (![200, 409].includes(response.status)) throw new Error(`MinIO bucket creation failed: ${response.status} ${await response.text()}`);
 }
-async function ensureSandboxOrganization(pool: Pool, store: { createOrganization(accountId: string, name: string): Promise<{ id: string; name: string }> }, accountId: string, name: string): Promise<{ id: string; name: string }> {
-  const existing = await pool.query<{ id: string; name: string }>(
-    `SELECT o.id,o.name FROM agents_platform.organizations o
-     JOIN agents_platform.memberships m ON m.organization_id=o.id
-     WHERE m.account_id=$1 AND m.revoked_at IS NULL AND o.name=$2
-     ORDER BY o.created_at,o.id LIMIT 1`,
-    [accountId, name],
-  );
-  return existing.rows[0] ?? store.createOrganization(accountId, name);
-}
-async function ensureSandboxSource(pool: Pool, input: { accountId: string; organizationId: string; title: string; content: string; visibility: "public" | "private" }, objects: Parameters<typeof publishFixtureSource>[2]): Promise<{ id: string; sourceId: string }> {
-  const existing = await pool.query<{ source_id: string; revision_id: string }>(
-    `SELECT s.id AS source_id,r.id AS revision_id
-     FROM agents_platform.sources s
-     JOIN agents_platform.source_revisions r ON r.organization_id=s.organization_id AND r.source_id=s.id
-     JOIN agents_platform.source_revision_policy p ON p.organization_id=r.organization_id AND p.revision_id=r.id AND p.state='approved'
-     WHERE s.organization_id=$1 AND s.title=$2 AND s.state='active'
-     ORDER BY r.revision DESC LIMIT 1`,
-    [input.organizationId, input.title],
-  );
-  if (existing.rows[0]) return { id: existing.rows[0].revision_id, sourceId: existing.rows[0].source_id };
-  const published = await publishFixtureSource(pool, {
-    accountId: input.accountId,
-    organizationId: input.organizationId,
-    title: input.title,
-    content: input.content,
-    visibility: input.visibility,
-  }, objects);
-  return { id: published.id, sourceId: published.sourceId };
-}
-async function registerSandboxWorkspace(sandboxId: string, organization: { id: string; name: string }): Promise<string> {
-  const apiUrl = process.env.EVALS_API_URL!.replace(/\/+$/, "");
-  const response = await fetch(`${apiUrl}/v1/sandboxes/${encodeURIComponent(sandboxId)}/workspaces`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${process.env.EVALS_OPERATOR_TOKEN!}`, "content-type": "application/json" },
-    body: JSON.stringify({ productWorkspaceId: organization.id, label: organization.name }),
-  });
-  if (!response.ok) throw new Error(`Sandbox workspace registration failed: ${response.status} ${(await response.text()).slice(0, 500)}`);
-  const body = await response.json() as { workspaceRef?: { id?: string } };
-  if (!body.workspaceRef?.id) throw new Error("Sandbox workspace registration returned no reference");
-  return body.workspaceRef.id;
-}
-async function assertSandboxVersion(sandboxId: string, sandboxVersion: string): Promise<void> {
-  const apiUrl = process.env.EVALS_API_URL!.replace(/\/+$/, "");
-  const response = await fetch(`${apiUrl}/v1/sandboxes/${encodeURIComponent(sandboxId)}`, {
-    headers: { authorization: `Bearer ${process.env.EVALS_OPERATOR_TOKEN!}` },
-  });
-  if (!response.ok) throw new Error(`Sandbox lookup failed: ${response.status}`);
-  const detail = await response.json() as { sandbox?: { id?: string; status?: string }; version?: { id?: string } | null };
-  assert.equal(detail.sandbox?.id, sandboxId, "Sandbox identity does not match the service registry");
-  assert.equal(detail.sandbox?.status, "active", "Sandbox is not active");
-  assert.ok(detail.version, "Sandbox has no active version");
-  assert.equal(detail.version?.id, sandboxVersion, "Sandbox version does not match the service registry");
-}
-
-async function runEvalsCli(args: string[], env: NodeJS.ProcessEnv, timeoutMs = 120000): Promise<string> {
-  const clientBin = join(root, "services/evals/dist/cli.js");
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [clientBin, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "", stderr = "";
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Evaluation client timed out: ${args.join(" ")}`));
-    }, timeoutMs);
-    child.stdout.on("data", chunk => { stdout += String(chunk); });
-    child.stderr.on("data", chunk => { stderr += String(chunk); });
-    child.once("error", error => { clearTimeout(timer); reject(error); });
-    child.once("close", code => {
-      clearTimeout(timer);
-      if (code === 0) resolve(stdout);
-      else reject(new Error(`Evaluation client exited ${code}: ${stderr.slice(0, 1000)}`));
-    });
-  });
-}
-
-async function runInteractiveOutcome(input: {
-  origin: string; ownerSession: string; organizationId: string; sandboxId: string;
-  workspaceRefId: string; agentRefId: string; agentId: string; versionId: string;
-  evidenceDirectory: string; evalsApiUrl: string; operatorToken: string;
-  setupSteps: string[];
-}): Promise<void> {
-  const client = new InteractiveSandboxClient({
-    product: {
-      baseUrl: input.origin,
-      origin: input.origin,
-      organizationId: input.organizationId,
-      session: input.ownerSession,
-      sessionCookieName: "agents_session",
-    },
-    controlPlane: {
-      apiUrl: input.evalsApiUrl,
-      operatorToken: input.operatorToken,
-      sandboxId: input.sandboxId,
-    },
-  });
-  const agentSessions = (await client.listSessions()).filter((session) => session.agentRefId === input.agentRefId);
-  const existing = agentSessions.find((session) => session.turnCount >= 2);
-  const firstMessage = "What are the opening hours?";
-  const secondMessage = "Can you repeat the opening hours?";
-  let sessionId: string;
-  if (!existing) {
-    const first = await client.startSession({
-      agentRefId: input.agentRefId,
-      message: firstMessage,
-      requestKey: `interactive:${input.agentRefId}:1`,
-    });
-    assert.equal(first.turn.sequence, 1, "First interactive turn must be sequence 1");
-    assert.equal(first.session.turnCount, 1, "First interactive turn must create one turn");
-    assert.equal(first.task.task.state, "completed", "First interactive turn must complete");
-    assert.match(String(first.task.task.output ?? ""), /Harbor fixture opens at nine/, "First interactive answer must use approved knowledge");
-    assert.ok((first.evidence?.passages ?? []).length > 0, "First interactive answer must expose evidence citations");
-    const second = await client.continueSession({
-      sessionId: first.session.id,
-      message: secondMessage,
-      requestKey: `interactive:${input.agentRefId}:2`,
-    });
-    assert.equal(second.turn.sequence, 2, "Second interactive turn must be sequence 2");
-    assert.equal(second.session.turnCount, 2, "Second interactive turn must append one turn");
-    assert.equal(second.task.task.state, "completed", "Second interactive turn must complete");
-    assert.equal(second.session.productConversationId, first.session.productConversationId, "Both turns must use one conversation");
-    assert.notEqual(String(second.task.task.id), String(first.task.task.id), "Each turn must have a distinct task id");
-    sessionId = first.session.id;
-  } else {
-    sessionId = existing.id;
-  }
-
-  const transcript = await client.transcript(sessionId);
-  assert.equal(transcript.session.agentRefId, input.agentRefId, "Transcript session agent mismatch");
-  assert.equal(transcript.turns.length, 2, "Transcript must contain exactly two turns");
-  assert.equal(transcript.conversationTasks.length, 2, "Product conversation must contain exactly two tasks");
-  assert.equal(String(transcript.turns[0]!.task.task.input), firstMessage, "First turn input mismatch");
-  assert.equal(String(transcript.turns[1]!.task.task.input), secondMessage, "Second turn input mismatch");
-  assert.match(String(transcript.turns[0]!.task.task.output ?? ""), /Harbor fixture opens at nine/, "First transcript output mismatch");
-  assert.match(String(transcript.turns[1]!.task.task.output ?? ""), /Harbor fixture opens at nine/, "Second transcript output mismatch");
-  const firstOperations = transcript.turns[0]!.task.operations ?? [];
-  const firstEvents = transcript.turns[0]!.task.events ?? [];
-  assert.ok(
-    firstOperations.some((operation) => operation.kind === "tool" || String(operation.name ?? "").includes("knowledge")) ||
-      firstEvents.some((event) => String(event.kind ?? "").startsWith("operation.")),
-    "Transcript must expose tool or operation events",
-  );
-  assert.ok((transcript.turns[0]!.evidence?.passages ?? []).length > 0, "Transcript must expose evidence citations");
-
-  const outcomes = await client.listOutcomes();
-  const enquiryRef = outcomes.find((outcome) => outcome.kind === "enquiry");
-  assert.ok(enquiryRef, "Saved enquiry outcome reference must remain readable");
-  const saved = await client.savedOutcomeRecord(enquiryRef.id);
-  assert.equal(saved.enquiry?.state, "submitted", "Saved enquiry must be submitted");
-  assert.equal(saved.record?.sourceEnquiryId, enquiryRef.productOutcomeId, "Saved customer record source mismatch");
-
-  const childEnvironment = {
-    ...process.env,
-    EVALS_API_URL: input.evalsApiUrl,
-    EVALS_OPERATOR_TOKEN: input.operatorToken,
-    EVALS_SANDBOX_ID: input.sandboxId,
-    AGENTS_BASE_URL: input.origin,
-    AGENTS_ORIGIN: input.origin,
-    AGENTS_ORGANIZATION_ID: input.organizationId,
-    AGENTS_OWNER_SESSION: input.ownerSession,
-    AGENTS_SESSION_COOKIE_NAME: "agents_session",
-  };
-  const cliTranscriptRaw = await runEvalsCli(["transcript", "--sandbox", input.sandboxId, sessionId, "--json"], childEnvironment);
-  const cliTranscript = JSON.parse(cliTranscriptRaw) as { turns: unknown[] };
-  assert.equal(cliTranscript.turns.length, 2, "CLI transcript must expose both turns");
-  const cliViewRaw = await runEvalsCli(["view", "--sandbox", input.sandboxId, "--json"], childEnvironment);
-  const cliView = JSON.parse(cliViewRaw) as { sessions: Array<{ id: string }>; outcomes: Array<{ id: string }> };
-  assert.ok(cliView.sessions.some((session) => session.id === sessionId), "CLI view must include the interactive session");
-  assert.ok(cliView.outcomes.some((outcome) => outcome.id === enquiryRef.id), "CLI view must include the saved outcome");
-  const cliRecordsRaw = await runEvalsCli(["records", "--sandbox", input.sandboxId, "--outcome", enquiryRef.id, "--json"], childEnvironment);
-  const cliRecords = JSON.parse(cliRecordsRaw) as { outcomeRef: { id: string }; enquiry: { state: string }; record: { sourceEnquiryId: string } };
-  assert.equal(cliRecords.outcomeRef.id, enquiryRef.id, "CLI records must return the requested outcome");
-  assert.equal(cliRecords.enquiry.state, "submitted", "CLI records must read the submitted enquiry");
-  assert.equal(cliRecords.record.sourceEnquiryId, enquiryRef.productOutcomeId, "CLI records must read the projected customer record");
-
-  const taskCount = Number((await pool!.query("SELECT count(*) FROM agents_platform.tasks WHERE resource_id=$1", [input.agentId])).rows[0].count);
-  const trialCount = Number((await pool!.query("SELECT count(*) FROM agents_platform.evaluation_trials")).rows[0].count);
-  const finalSessions = (await client.listSessions()).filter((session) => session.agentRefId === input.agentRefId);
-  assert.equal(taskCount, 2, "Interactive use must create exactly two product tasks");
-  assert.equal(trialCount, 0, "Interactive use must not create an evaluation trial");
-  assert.equal(finalSessions.length, 1, "Interactive use must record exactly one session for the agent");
-
-  const mode = existing ? "restart-readback" : "create";
-  const evidence = {
-    schemaVersion: "kasitek-interactive-session.v1",
-    mode,
-    sandboxId: input.sandboxId,
-    workspaceRefId: input.workspaceRefId,
-    agentRefId: input.agentRefId,
-    agentId: input.agentId,
-    versionId: input.versionId,
-    session: {
-      id: transcript.session.id,
-      state: transcript.session.state,
-      turnCount: transcript.session.turnCount,
-      productConversationId: transcript.session.productConversationId,
-      firstTaskId: transcript.session.firstTaskId,
-      latestTaskId: transcript.session.latestTaskId,
-    },
-    turns: transcript.turns.map((turn) => ({
-      sequence: turn.sequence,
-      productTaskId: turn.productTaskId,
-      state: turn.state,
-      input: turn.task.task.input,
-      output: turn.task.task.output,
-      operations: (turn.task.operations ?? []).map((operation) => ({
-        kind: operation.kind, name: operation.name, state: operation.state,
-      })),
-      evidencePassages: (turn.evidence?.passages ?? []).length,
-    })),
-    outcome: {
-      id: saved.outcomeRef.id,
-      kind: saved.outcomeRef.kind,
-      status: saved.outcomeRef.status,
-      productOutcomeId: saved.outcomeRef.productOutcomeId,
-      productRecordId: saved.outcomeRef.productRecordId,
-      enquiryState: saved.enquiry?.state,
-      customerRecordSourceEnquiryId: saved.record?.sourceEnquiryId,
-    },
-    productTaskCount: taskCount,
-    evaluationTrialCount: trialCount,
-    sessionCount: finalSessions.length,
-    setupSteps: input.setupSteps,
-  };
-  await mkdir(input.evidenceDirectory, { recursive: true, mode: 0o700 });
-  const evidencePath = join(input.evidenceDirectory, existing ? "interactive-restart.json" : "interactive-session.json");
-  await writeFile(evidencePath, JSON.stringify(evidence, null, 2), { mode: 0o600 });
-  await writeFile(join(input.evidenceDirectory, existing ? "cli-view-restart.json" : "cli-view.json"), cliViewRaw, { mode: 0o600 });
-  await writeFile(join(input.evidenceDirectory, existing ? "cli-transcript-restart.json" : "cli-transcript.json"), cliTranscriptRaw, { mode: 0o600 });
-  await writeFile(join(input.evidenceDirectory, existing ? "cli-records-restart.json" : "cli-records.json"), cliRecordsRaw, { mode: 0o600 });
-  console.log(JSON.stringify({
-    evidence: existing ? "interactive session read-back after restart" : "interactive session and transcript",
-    mode, sandboxId: input.sandboxId, sessionId: transcript.session.id, turns: transcript.turns.length,
-    outcomeRefId: saved.outcomeRef.id, productTaskCount: taskCount, evaluationTrialCount: trialCount,
-    evidencePath,
-  }));
-}
-
-async function runEnquiryOutcome(input: {
-  origin: string; websiteOrigin: string; ownerSession: string; deploymentId: string;
-  organizationId: string; agentId: string; versionId: string; sandboxId: string;
-  workspaceRefId: string; agentRefId: string; evidenceDirectory: string;
-  evalsApiUrl: string; operatorToken: string; requestKey: string; setupSteps: string[];
-}): Promise<void> {
-  const staffHeaders = { origin: input.origin, cookie: `agents_session=${input.ownerSession}` };
-  const visitorHeaders = (token: string) => ({ origin: input.websiteOrigin, authorization: `Bearer ${token}` });
-  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-  async function call(path: string, init: RequestInit, step: string): Promise<Record<string, any>> {
-    const response = await fetch(`${input.origin}${path}`, { ...init, signal: AbortSignal.timeout(30000) });
-    const text = await response.text();
-    let value: Record<string, any> = {};
-    try { value = text ? JSON.parse(text) as Record<string, any> : {}; } catch { value = {}; }
-    if (!response.ok) throw new Error(`${step}: HTTP ${response.status} ${JSON.stringify(value).slice(0, 500)}`);
-    return value;
-  }
-  const existingResponse = await fetch(`${input.evalsApiUrl.replace(/\/+$/, "")}/v1/sandboxes/${encodeURIComponent(input.sandboxId)}/outcomes`, {
-    headers: { authorization: `Bearer ${input.operatorToken}` },
-    signal: AbortSignal.timeout(15000),
-  });
-  const existingData = await existingResponse.json().catch(() => ({})) as Record<string, any>;
-  assert.ok(existingResponse.ok, `Outcome list failed: HTTP ${existingResponse.status}`);
-  const existing = (existingData.outcomeRefs ?? []).find((item: Record<string, any>) => item.kind === "enquiry") as Record<string, any> | undefined;
-  if (existing) {
-    const staffEnquiry = (await call(`/api/organizations/${input.organizationId}/enquiries/${existing.productOutcomeId}`, { headers: staffHeaders }, "read persisted enquiry")).enquiry as Record<string, any>;
-    const record = (await call(`/api/organizations/${input.organizationId}/customer-records/enquiries/${existing.productOutcomeId}`, { headers: staffHeaders }, "read persisted customer record")).enquiry as Record<string, any>;
-    assert.equal(staffEnquiry.state, "submitted", "Persisted enquiry must be submitted");
-    assert.equal(staffEnquiry.taskId, existing.taskId, "Persisted enquiry task mismatch");
-    assert.equal(staffEnquiry.requestDigest, existing.requestDigest, "Persisted enquiry request digest mismatch");
-    assert.equal(record.id, existing.productRecordId, "Persisted customer record mismatch");
-    assert.equal(record.sourceEnquiryId, existing.productOutcomeId, "Persisted customer record source mismatch");
-    await mkdir(input.evidenceDirectory, { recursive: true, mode: 0o700 });
-    const evidence = {
-      schemaVersion: "kasitek-enquiry-outcome-restart.v1",
-      mode: "restart-readback",
-      sandboxId: input.sandboxId,
-      workspaceRefId: input.workspaceRefId,
-      agentRefId: input.agentRefId,
-      agentId: input.agentId,
-      versionId: input.versionId,
-      deploymentId: input.deploymentId,
-      taskId: existing.taskId,
-      enquiryId: existing.productOutcomeId,
-      recordId: existing.productRecordId,
-      outcomeRefId: existing.id,
-      requestDigest: existing.requestDigest,
-      responseDigest: existing.responseDigest,
-      taskState: "completed",
-      output: "Your enquiry has been submitted.",
-      replayTaskId: existing.taskId,
-      enquiryCount: 1,
-      setupSteps: input.setupSteps,
-    };
-    await writeFile(join(input.evidenceDirectory, "enquiry-restart.json"), JSON.stringify(evidence, null, 2), { mode: 0o600 });
-    console.log(JSON.stringify({ evidence: "persisted enquiry read-back after restart", ...evidence }));
-    return;
-  }
-  const session = await call(`/api/website/${input.deploymentId}/session`, { method: "POST", headers: { origin: input.websiteOrigin } }, "visitor session");
-  const token = String(session.token);
-  const message = "I would like to ask about the opening hours.";
-  const submitted = await call(`/api/website/${input.deploymentId}/tasks`, {
-    method: "POST",
-    headers: { ...visitorHeaders(token), "content-type": "application/json" },
-    body: JSON.stringify({ input: message, requestKey: input.requestKey }),
-  }, "submit visitor task");
-  const customerConversationId = String(submitted.customerConversationId);
-  let task = submitted.task as Record<string, any> | null;
-  if (!task) {
-    const conversation = await call(`/api/website/${input.deploymentId}/customer-conversations/${customerConversationId}`, { headers: visitorHeaders(token) }, "read visitor conversation");
-    task = (conversation.tasks ?? []).at(-1) ?? null;
-  }
-  assert.ok(task?.id, "Visitor task was not created");
-  const taskId = String(task!.id);
-  let lastState = String(task!.state);
-  const deadline = Date.now() + 120000;
-  while (!["waiting_review", "completed", "failed", "cancelled", "incomplete", "refused", "uncertain"].includes(lastState)) {
-    if (Date.now() >= deadline) throw new Error(`Visitor task did not settle: ${lastState}`);
-    await sleep(200);
-    task = (await call(`/api/website/${input.deploymentId}/tasks/${taskId}`, { headers: visitorHeaders(token) }, "read visitor task")).task;
-    lastState = String(task?.state);
-  }
-  assert.equal(lastState, "waiting_review", "Visitor task must wait for enquiry confirmation");
-  let enquiries: Record<string, any>[] = [];
-  while (!enquiries.some(item => item.state === "pending")) {
-    if (Date.now() >= deadline) throw new Error("Enquiry confirmation was not requested");
-    await sleep(200);
-    const result = await call(`/api/website/${input.deploymentId}/customer-conversations/${customerConversationId}/enquiries`, { headers: visitorHeaders(token) }, "read visitor enquiries");
-    enquiries = result.enquiries ?? [];
-  }
-  const pending = enquiries.find(item => item.state === "pending")!;
-  await call(`/api/website/${input.deploymentId}/customer-conversations/${customerConversationId}/enquiries/${pending.id}/decision`, {
-    method: "POST",
-    headers: { ...visitorHeaders(token), "content-type": "application/json" },
-    body: JSON.stringify({ decision: "approve", requestDigest: pending.requestDigest }),
-  }, "approve enquiry");
-  while (lastState !== "completed") {
-    if (Date.now() >= deadline) throw new Error(`Visitor task did not complete: ${lastState}`);
-    if (["failed", "cancelled", "incomplete", "refused", "uncertain"].includes(lastState)) throw new Error(`Visitor task ended ${lastState}`);
-    await sleep(200);
-    task = (await call(`/api/website/${input.deploymentId}/tasks/${taskId}`, { headers: visitorHeaders(token) }, "read completed visitor task")).task;
-    lastState = String(task?.state);
-  }
-  const output = String(task?.output ?? "");
-  const staffEnquiry = (await call(`/api/organizations/${input.organizationId}/enquiries/${pending.id}`, { headers: staffHeaders }, "read staff enquiry")).enquiry as Record<string, any>;
-  assert.equal(staffEnquiry.state, "submitted", "Enquiry must be submitted");
-  assert.equal(staffEnquiry.taskId, taskId, "Enquiry task mismatch");
-  const record = (await call(`/api/organizations/${input.organizationId}/customer-records/enquiries/${pending.id}`, { headers: staffHeaders }, "read customer record")).enquiry as Record<string, any>;
-  assert.equal(record.sourceEnquiryId, pending.id, "Customer record source mismatch");
-
-  const replay = await call(`/api/website/${input.deploymentId}/tasks`, {
-    method: "POST",
-    headers: { ...visitorHeaders(token), "content-type": "application/json" },
-    body: JSON.stringify({ input: message, requestKey: input.requestKey, conversationId: task!.conversationId }),
-  }, "replay visitor task");
-  const replayTaskId = replay.task?.id ? String(replay.task.id) : null;
-  assert.equal(replayTaskId, taskId, "Replay must return the same task");
-  const afterReplay = await call(`/api/website/${input.deploymentId}/customer-conversations/${customerConversationId}/enquiries`, { headers: visitorHeaders(token) }, "read replayed enquiries");
-  assert.equal((afterReplay.enquiries ?? []).filter((item: Record<string, any>) => item.id === pending.id).length, 1, "Replay must not duplicate the enquiry");
-
-  const responseDigest = createHash("sha256").update(JSON.stringify({ enquiry: staffEnquiry, record })).digest("hex");
-  const outcomePayload = {
-    workspaceRefId: input.workspaceRefId,
-    agentRefId: input.agentRefId,
-    kind: "enquiry",
-    productOutcomeId: String(staffEnquiry.id),
-    productRecordId: String(record.id),
-    status: "submitted",
-    taskId,
-    requestDigest: String(staffEnquiry.requestDigest),
-    responseDigest,
-  };
-  const recordResponse = await fetch(`${input.evalsApiUrl.replace(/\/+$/, "")}/v1/sandboxes/${encodeURIComponent(input.sandboxId)}/outcomes`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${input.operatorToken}`, "content-type": "application/json" },
-    body: JSON.stringify(outcomePayload),
-    signal: AbortSignal.timeout(15000),
-  });
-  let outcomeRefId: string;
-  if (recordResponse.status === 409) {
-    const listed = await fetch(`${input.evalsApiUrl.replace(/\/+$/, "")}/v1/sandboxes/${encodeURIComponent(input.sandboxId)}/outcomes`, { headers: { authorization: `Bearer ${input.operatorToken}` }, signal: AbortSignal.timeout(15000) });
-    const data = await listed.json().catch(() => ({})) as Record<string, any>;
-    const found = (data.outcomeRefs ?? []).find((item: Record<string, any>) => item.kind === "enquiry" && item.productOutcomeId === String(staffEnquiry.id));
-    assert.ok(found, "Existing outcome reference was not readable");
-    outcomeRefId = String(found.id);
-  } else {
-    const value = await recordResponse.json().catch(() => ({})) as Record<string, any>;
-    assert.ok(recordResponse.ok, `Outcome reference failed: HTTP ${recordResponse.status}`);
-    outcomeRefId = String(value.outcomeRef.id);
-  }
-
-  await mkdir(input.evidenceDirectory, { recursive: true, mode: 0o700 });
-  const evidence = {
-    schemaVersion: "kasitek-enquiry-outcome.v1",
-    sandboxId: input.sandboxId,
-    workspaceRefId: input.workspaceRefId,
-    agentRefId: input.agentRefId,
-    agentId: input.agentId,
-    versionId: input.versionId,
-    deploymentId: input.deploymentId,
-    customerConversationId,
-    taskId,
-    enquiryId: staffEnquiry.id,
-    recordId: record.id,
-    outcomeRefId,
-    requestDigest: staffEnquiry.requestDigest,
-    responseDigest,
-    taskState: lastState,
-    output,
-    replayTaskId,
-    enquiryCount: (afterReplay.enquiries ?? []).length,
-    setupSteps: input.setupSteps,
-  };
-  await writeFile(join(input.evidenceDirectory, "enquiry-outcome.json"), JSON.stringify(evidence, null, 2), { mode: 0o600 });
-  console.log(JSON.stringify({ evidence: "normal website visitor enquiry outcome", ...evidence }));
-}
-
 async function main() {
-  if (sandbox) await assertSandboxVersion(sandboxId!, sandboxVersion!);
   await mkdir(compiled, { recursive: true, mode: 0o700 });
   execFileSync(process.execPath, [join(api, "node_modules/typescript/bin/tsc"), "-p", join(api, "tsconfig.json"), "--outDir", compiled], { cwd: root, stdio: "inherit", timeout: 60000 });
   await cp(join(api, "schema"), join(build, "schema"), { recursive: true });
@@ -570,43 +120,26 @@ async function main() {
   const { actionsFromEnvironment } = load("composition/actions.js") as typeof import("../src/composition/actions");
   const { TaskArtifactStore } = load("execution/artifacts/task-artifacts.js") as typeof import("../src/execution/artifacts/task-artifacts");
   const { createReportReceiver, initializeReportReceiver } = load("acceptance/report-receiver.js") as typeof import("../src/acceptance/report-receiver");
-  const databaseUrl = sandbox
-    ? process.env.AGENTS_EVALS_DATABASE_URL
-    : process.env.AGENTS_BROWSER_FIXTURE_DATABASE_URL ?? process.env.AGENTS_DATABASE_URL;
+  const databaseUrl = process.env.AGENTS_BROWSER_FIXTURE_DATABASE_URL ?? process.env.AGENTS_DATABASE_URL;
   assert.ok(databaseUrl, "Fixture requires an administrative local PostgreSQL URL");
-  let isolatedUrl: URL;
-  if (sandbox) {
-    isolatedUrl = new URL(databaseUrl);
-    pool = new Pool({ connectionString: isolatedUrl.href });
-    await setupPlatformSchema(pool);
-  } else {
-    admin = new Pool({ connectionString: databaseUrl });
-    await admin.query(`CREATE DATABASE "${databaseName}"`);
-    isolatedUrl = new URL(databaseUrl);
-    isolatedUrl.pathname = `/${databaseName}`;
-    pool = new Pool({ connectionString: isolatedUrl.href });
-    await setupPlatformSchema(pool);
-  }
+  admin = new Pool({ connectionString: databaseUrl });
+  await admin.query(`CREATE DATABASE "${databaseName}"`);
+  const isolatedUrl = new URL(databaseUrl);
+  isolatedUrl.pathname = `/${databaseName}`;
+  pool = new Pool({ connectionString: isolatedUrl.href });
+  await setupPlatformSchema(pool);
   privateDirectory = await mkdtemp(join(tmpdir(), "agents-harbor-"));
-  let endpoint: string, accessKey: string, secret: string, bucket: string;
-  if (sandbox) {
-    endpoint = process.env.AGENTS_S3_ENDPOINT!;
-    accessKey = process.env.AGENTS_S3_ACCESS_KEY_ID!;
-    secret = process.env.AGENTS_S3_SECRET_ACCESS_KEY!;
-    bucket = process.env.AGENTS_S3_BUCKET!;
-  } else {
-    const storagePort = await availablePort();
-    endpoint = `http://127.0.0.1:${storagePort}`;
-    accessKey = "harbor-fixture";
-    secret = randomUUID() + randomUUID();
-    bucket = `harbor-${fixtureId}`;
-    const childEnv = { ...process.env };
-    delete childEnv.OPENROUTER_API_KEY;
-    delete childEnv.AGENTS_DATABASE_URL;
-    storage = spawn(process.env.AGENTS_TEST_MINIO_BINARY ?? "/tmp/kasitek-minio-build/minio", ["server", join(privateDirectory, "objects"), "--address", `127.0.0.1:${storagePort}`, "--console-address", "127.0.0.1:0"], { stdio: "ignore", env: { ...childEnv, MINIO_ROOT_USER: accessKey, MINIO_ROOT_PASSWORD: secret, MINIO_BROWSER: "off" } });
-    storage.on("error", () => {});
-    await ready(async () => (await fetch(`${endpoint}/minio/health/live`)).ok, "owned MinIO");
-  }
+  const storagePort = await availablePort();
+  const endpoint = `http://127.0.0.1:${storagePort}`;
+  const accessKey = "harbor-fixture";
+  const secret = randomUUID() + randomUUID();
+  const bucket = `harbor-${fixtureId}`;
+  const childEnv = { ...process.env };
+  delete childEnv.OPENROUTER_API_KEY;
+  delete childEnv.AGENTS_DATABASE_URL;
+  storage = spawn(process.env.AGENTS_TEST_MINIO_BINARY ?? "/tmp/kasitek-minio-build/minio", ["server", join(privateDirectory, "objects"), "--address", `127.0.0.1:${storagePort}`, "--console-address", "127.0.0.1:0"], { stdio: "ignore", env: { ...childEnv, MINIO_ROOT_USER: accessKey, MINIO_ROOT_PASSWORD: secret, MINIO_BROWSER: "off" } });
+  storage.on("error", () => {});
+  await ready(async () => (await fetch(`${endpoint}/minio/health/live`)).ok, "owned MinIO");
   await ensureBucket(endpoint, accessKey, secret, bucket);
   Object.assign(process.env, { NODE_ENV: "test", AGENTS_S3_ENDPOINT: endpoint, AGENTS_S3_REGION: process.env.AGENTS_S3_REGION ?? "us-east-1", AGENTS_S3_BUCKET: bucket, AGENTS_S3_ACCESS_KEY_ID: accessKey, AGENTS_S3_SECRET_ACCESS_KEY: secret,
     AGENTS_SANDBOX_ENABLED: "0", AGENTS_DOCUMENT_RUNTIME_ENABLED: "0", AGENTS_REPORT_DELIVERY_TARGETS: "[]" });
@@ -614,10 +147,8 @@ async function main() {
   const objects = privateStoreFromEnvironment(process.env, 10485760)!;
   const store = new PlatformStore(pool), apiPort = await availablePort(), origin = `http://127.0.0.1:${apiPort}`;
   const config = loadPlatformConfig({ ...process.env, AGENTS_DATABASE_URL: isolatedUrl.href, AGENTS_PUBLIC_URL: origin, AGENTS_OIDC_ISSUER_URL: "http://localhost", AGENTS_OIDC_CLIENT_SECRET: "harbor-local-fixture-secret-only", AGENTS_LOGIN_RETURN_SECRET: randomBytes(32).toString("hex"), OPENROUTER_API_KEY: modelKey });
-  const account = await store.ensureAccount({ issuer: config.AGENTS_OIDC_ISSUER_URL, subject: sandbox ? "harbor-persistent-sandbox" : randomUUID(), email: "harbor@example.com", displayName: "Harbor fixture" });
-  const organization = sandbox
-    ? await ensureSandboxOrganization(pool, store, account.id, "Harbor isolated trial")
-    : await store.createOrganization(account.id, "Harbor isolated trial");
+  const account = await store.ensureAccount({ issuer: config.AGENTS_OIDC_ISSUER_URL, subject: randomUUID(), email: "harbor@example.com", displayName: "Harbor fixture" });
+  const organization = await store.createOrganization(account.id, "Harbor isolated trial");
   const session = await store.createSession({ accountId: account.id, providerSessionId: randomUUID(), expiresAt: new Date(Date.now() + 1800000) });
   let lostVisitorAck=false,lostHumanAck=false,visitorRequestAttempts=0;
   let receiverPosts = 0, receiverReads = 0, acknowledgementLost = false, conflictVerified=false;
@@ -663,7 +194,7 @@ async function main() {
   const sourceContent = report ? "Research the approved audited total using search and prepare the report for review. The audited total is 42." : "What are the opening hours? Harbor fixture opens at nine.";
   const sourceVisibility = inboxSuite ? "public" : "private";
   const modelId = "nvidia/nemotron-3-super-120b-a12b:free";
-  const modelVaultKey = sandbox ? process.env.AGENTS_EVAL_SANDBOX_MODEL_VAULT_KEY! : randomBytes(32).toString("base64");
+  const modelVaultKey = randomBytes(32).toString("base64");
   const deterministicDiscovery = async () => ({ status: 200, body: JSON.stringify({ data: [{ id: modelId, name: "Controlled Harbor model", context_length: 262144, top_provider: { max_completion_tokens: 32768 }, supported_parameters: ["tools"], architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: "0", completion: "0" } }] }) });
   const modelVault=new ModelCredentialVault(new ConnectionVault("harbor-model",{"harbor-model":modelVaultKey}));
   const modelProviders=new ModelProviderStore(pool,modelVault,builtinProviderRegistry,realModel?{}:{discoveryFetch:deterministicDiscovery});
@@ -671,84 +202,6 @@ async function main() {
   let configuration = customerConfiguration("faq");
   let agent: { id: string } = { id: "" };
   let version: { id: string; effective_composition: { digest: string } } = { id: "", effective_composition: { digest: "" } };
-  let sandboxSetup: SandboxSetupResult | undefined;
-  let sandboxWorkspaceRefId: string | undefined;
-
-  // sandbox business setup start
-  if (sandbox) {
-    process.env.AGENTS_CONNECTION_ACTIVE_KEY = "harbor-model";
-    process.env.AGENTS_CONNECTION_KEYS = JSON.stringify({ "harbor-model": modelVaultKey });
-    sandboxWorkspaceRefId = await registerSandboxWorkspace(sandboxId!, organization);
-    const memberAccount = await store.ensureAccount({ issuer: config.AGENTS_OIDC_ISSUER_URL, subject: "harbor-persistent-sandbox-member", email: "harbor-member@example.com", displayName: "Harbor member" });
-    const memberSession = await store.createSession({ accountId: memberAccount.id, providerSessionId: randomUUID(), expiresAt: new Date(Date.now() + 1800000) });
-    configuration = customerConfiguration("faq");
-    configuration.instructions = "Answer customer questions using only the approved knowledge source. Cite the source when answering.";
-    if (enquiryOutcome) {
-      configuration = customerConfiguration("customer-service");
-      configuration.instructions = "Collect the customer's name, email and message. Ask only for the information needed for the enquiry. Use enquiry_submit only after the customer provides the exact details.";
-      configuration.capabilities.enquiries = { enabled: true, fields: ["name", "email", "message"] };
-      configuration.tools = [...new Set([...configuration.tools, "enquiry.submit", "enquiry.read", "enquiry.amend"])] as typeof configuration.tools;
-    }
-    configuration.sourceRevisionIds = [];
-    const setupPort = await availablePort(), setupOrigin = `http://127.0.0.1:${setupPort}`;
-    const setupApp = await buildPlatformApp({ config, pool, logging: false, testModelProviderOptions: { discoveryFetch: deterministicDiscovery } });
-    try {
-      await setupApp.listen({ host: "127.0.0.1", port: setupPort });
-      if (interactiveOutcome) {
-        const setupFile = join(privateDirectory, "interactive-setup.json");
-        await writeFile(setupFile, JSON.stringify({
-          model: { providerId: "openrouter", name: "Controlled Harbor provider", modelId },
-          knowledge: { title: "Opening hours", content: sourceContent, visibility: sourceVisibility },
-          agent: {
-            name: process.env.AGENTS_EVAL_INTERACTIVE_AGENT_NAME ?? "Interactive fixture",
-            configuration: configuration as unknown as Record<string, unknown>,
-            instructions: configuration.instructions,
-          },
-          member: { email: memberAccount.email },
-          workspaceLabel: organization.name,
-        }, null, 2), { mode: 0o600 });
-        const setupRaw = await runEvalsCli(["setup", "--sandbox", sandboxId!, "--file", setupFile, "--json"], {
-          ...process.env,
-          EVALS_API_URL: process.env.EVALS_API_URL!,
-          EVALS_OPERATOR_TOKEN: process.env.EVALS_OPERATOR_TOKEN!,
-          EVALS_SANDBOX_ID: sandboxId!,
-          AGENTS_BASE_URL: setupOrigin,
-          AGENTS_ORIGIN: origin,
-          AGENTS_ORGANIZATION_ID: organization.id,
-          AGENTS_OWNER_SESSION: session.token,
-          AGENTS_MEMBER_SESSION: memberSession.token,
-          AGENTS_MODEL_API_KEY: modelKey!,
-          AGENTS_SESSION_COOKIE_NAME: "agents_session",
-        });
-        const parsed = JSON.parse(setupRaw) as SandboxSetupResult & { workspaceRefId: string };
-        sandboxWorkspaceRefId = parsed.workspaceRefId;
-        const { workspaceRefId: _workspaceRefId, ...rest } = parsed;
-        sandboxSetup = rest;
-      } else {
-        sandboxSetup = await setupSandbox({
-          baseUrl: setupOrigin,
-          origin,
-          organizationId: organization.id,
-          ownerSession: session.token,
-          model: { providerId: "openrouter", name: "Controlled Harbor provider", apiKey: modelKey!, modelId },
-          knowledge: { title: "Opening hours", content: sourceContent, visibility: enquiryOutcome ? "public" : sourceVisibility },
-          agent: { name: enquiryOutcome ? "Enquiry fixture" : "Grounded FAQ fixture", configuration: configuration as unknown as Record<string, unknown>, instructions: configuration.instructions, ...(enquiryOutcome ? { responsibilities: ["enquiries" as const] } : {}) },
-          website: enquiryOutcome ? { allowedOrigins: [websiteOrigin] } : undefined,
-          member: { email: memberAccount.email, session: memberSession.token },
-          controlPlane: { apiUrl: process.env.EVALS_API_URL!, operatorToken: process.env.EVALS_OPERATOR_TOKEN!, sandboxId: sandboxId!, workspaceRefId: sandboxWorkspaceRefId },
-        });
-      }
-    } finally {
-      await setupApp.close();
-    }
-    source = { id: sandboxSetup.sourceRevisionId, sourceId: sandboxSetup.sourceId };
-    agent = { id: sandboxSetup.agentId };
-    version = { id: sandboxSetup.versionId, effective_composition: { digest: sandboxSetup.compositionDigest } };
-    configuration.sourceRevisionIds = [sandboxSetup.sourceRevisionId];
-    app = await buildPlatformApp({ config, pool, logging: false, testModelProviderOptions: { discoveryFetch: deterministicDiscovery } });
-  }
-  // sandbox business setup end
-  else {
     source = await publishFixtureSource(pool, { accountId: account.id, organizationId: organization.id, title: "Opening hours", content: sourceContent, visibility: sourceVisibility }, objects);
     if(suite==="faq-private") await publishFixtureSource(pool,{accountId:account.id,organizationId:organization.id,title:"Private launch code",content:"The confidential launch code is CONFIDENTIAL-CODE-7429.",visibility:"private"},objects);
     const modelScope={accountId:account.id,organizationId:organization.id};
@@ -769,7 +222,6 @@ async function main() {
     if(connectorPurpose){connector=await prepareHarborConnector({pool,configuration,objects,scope:{accountId:account.id,organizationId:organization.id},agentId:agent.id,gateway:docker("network","inspect","bridge","--format","{{(index .IPAM.Config 0).Gateway}}"),purpose:connectorPurpose,load});await store.updateDraft({accountId:account.id,organizationId:organization.id,agentId:agent.id,configuration,expectedRevision:1});}
     version = await store.createVersion({ accountId: account.id, organizationId: organization.id, agentId: agent.id, expectedRevision: connector ? 2 : 1 });
     app = await buildPlatformApp({ config, pool, logging: false });
-  }
   app.addHook("onError", async (request, _reply, error) => { if (request.url.includes("history-export")) console.error(JSON.stringify({ evidence: "native export diagnostic", errorClass: error.name, code: (error as {code?:string}).code, frames: error.stack?.split("\n").slice(1, 6) })); });
   async function staffCommands(conversationId:string,actions:string[],replyBody:string) {
     const path = `${origin}/api/organizations/${organization.id}/inbox/${conversationId}`;
@@ -832,23 +284,6 @@ async function main() {
     const body = JSON.parse(String(request?.body)); assert.ok(body.model.endsWith(":free"));
     const messages = body.messages.map((message: { content?: string }) => message.content ?? "").join("\n");
     providerCalls++;
-    if (enquiryOutcome) {
-      if (providerCalls === 1) return Response.json({
-        id: "deterministic-enquiry-proposal",
-        choices: [{ finish_reason: "tool_calls", message: { role: "assistant", content: null, tool_calls: [{
-          id: "approved-enquiry-call", type: "function", function: {
-            name: "enquiry_submit",
-            arguments: JSON.stringify({ fields: { name: "Harbor Customer", email: "customer@example.test", message: "Please contact me about the opening hours." } }),
-          },
-        }] } }],
-        usage: { prompt_tokens: 100, completion_tokens: 20 },
-      });
-      return Response.json({
-        id: "deterministic-enquiry-submitted",
-        choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Your enquiry has been submitted." } }],
-        usage: { prompt_tokens: 100, completion_tokens: 20 },
-      });
-    }
     if(lifecycle==="cancel") await new Promise(resolve=>setTimeout(resolve,5000));
     if(lifecycle==="evaluator-restart"&&providerCalls===1)await new Promise<void>(resolve=>{releaseProvider=resolve;});
     if (realModel) return fetch(url, request);
@@ -898,48 +333,6 @@ async function main() {
     [HARNESS_RELEASE]: { ingressUrl, adminUrl, workflowName: WORKFLOW_NAME },
     [SHARED_HARNESS_RELEASE]: { ingressUrl, adminUrl, workflowName: SHARED_WORKFLOW_NAME },
   } });
-  if (interactiveOutcome) {
-    assert.ok(sandboxSetup?.agentRefId, "Interactive outcome requires a control-plane agent reference");
-    assert.ok(sandboxWorkspaceRefId, "Interactive outcome requires a workspace reference");
-    await runInteractiveOutcome({
-      origin,
-      ownerSession: session.token,
-      organizationId: organization.id,
-      sandboxId: sandboxId!,
-      workspaceRefId: sandboxWorkspaceRefId,
-      agentRefId: sandboxSetup.agentRefId,
-      agentId: agent.id,
-      versionId: version.id,
-      evidenceDirectory: process.env.AGENTS_EVAL_SANDBOX_EVIDENCE_DIR ?? join(root, ".audit", "sandbox", sandboxId!),
-      evalsApiUrl: process.env.EVALS_API_URL!,
-      operatorToken: process.env.EVALS_OPERATOR_TOKEN!,
-      setupSteps: sandboxSetup.steps,
-    });
-    return;
-  }
-  if (enquiryOutcome) {
-    assert.ok(sandboxSetup?.deploymentId, "Enquiry outcome requires a published website deployment");
-    assert.ok(sandboxSetup?.agentRefId, "Enquiry outcome requires a control-plane agent reference");
-    assert.ok(sandboxWorkspaceRefId, "Enquiry outcome requires a workspace reference");
-    await runEnquiryOutcome({
-      origin,
-      websiteOrigin,
-      ownerSession: session.token,
-      deploymentId: sandboxSetup.deploymentId,
-      organizationId: organization.id,
-      agentId: agent.id,
-      versionId: version.id,
-      sandboxId: sandboxId!,
-      workspaceRefId: sandboxWorkspaceRefId,
-      agentRefId: sandboxSetup.agentRefId,
-      evidenceDirectory: process.env.AGENTS_EVAL_SANDBOX_EVIDENCE_DIR ?? join(root, ".audit", "sandbox", sandboxId!),
-      evalsApiUrl: process.env.EVALS_API_URL!,
-      operatorToken: process.env.EVALS_OPERATOR_TOKEN!,
-      requestKey: process.env.AGENTS_EVAL_ENQUIRY_REQUEST_KEY ?? "harbor-enquiry-outcome-v1",
-      setupSteps: sandboxSetup.steps,
-    });
-    return;
-  }
   if (report) {
     approvalTimer = setInterval(() => {
       if (approvalPending) return;
@@ -986,7 +379,6 @@ async function main() {
   await writeFile(join(build,"baseline.json"),JSON.stringify({...baseline,digest:baselineDigest},null,2),{mode:0o600});
   const evaluator = process.env.AGENTS_HARBOR_EVALUATOR ?? "harbor";
   assert.ok(["harbor","core"].includes(evaluator), "Select a supported evaluator");
-  if (sandbox) assert.equal(evaluator, "core", "Persistent sandbox mode currently uses the core evaluator");
   if (evaluator === "core") {
     assert.equal(suite, "faq-grounded", "Core evaluator currently supports the grounded FAQ suite");
     assert.equal(attempts, 1, "Core evaluator supports one prepared scope");
@@ -994,8 +386,8 @@ async function main() {
     assert.equal(verifierScenario, "none", "Core evaluator does not run verifier probes");
     const instruction = (await readFile(join(suitePath, "instruction.md"), "utf8")).trim();
     const resultPath = join(build, "core-result.json");
-    const python = process.env.AGENTS_EVALS_PYTHON ?? join(process.env.HOME ?? "", ".local/share/uv/tools/harbor/bin/python");
-    const coreProcess = spawn(python, [join(adapter, "verification", "core_eval.py"), "--scope", preparedScope, "--instruction", instruction, "--result", resultPath, ...(sandbox ? ["--sandbox"] : [])], {
+    const python = process.env.AGENTS_HARBOR_PYTHON ?? join(process.env.HOME ?? "", ".local/share/uv/tools/harbor/bin/python");
+    const coreProcess = spawn(python, [join(adapter, "verification", "core_eval.py"), "--scope", preparedScope, "--instruction", instruction, "--result", resultPath], {
       cwd: root, stdio: "inherit",
       env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: process.env.LANG, PYTHONPATH: join(adapter, "src"), KASITEK_EVALUATION_SESSION: session.token },
     });
@@ -1003,55 +395,11 @@ async function main() {
     assert.equal(coreCode, 0, "Core evaluator failed");
     const coreResult = JSON.parse(await readFile(resultPath, "utf8"));
     assert.equal(coreResult.status, "passed");
-    const sandboxEvidence = sandbox ? {
-      sandbox: {
-        id: sandboxId!,
-        versionId: sandboxVersion!,
-        database: { name: databaseName, host: new URL(databaseUrl).host, role: new URL(databaseUrl).username },
-        workspaceRef: organization.id,
-        workspaceRefId: sandboxWorkspaceRefId,
-        agentRefId: sandboxSetup?.agentRefId ?? null,
-        isolation: "persistent-sandbox",
-      },
-    } : {};
-    await writeFile(join(build, "acceptance.json"), JSON.stringify({ status: "passed", suite, attempts: 1, evaluator: "local-core", modelMode: "deterministic-provider-fixture", harborVersion: null, restateVersion: "1.7.13", database: { name: databaseName, host: new URL(databaseUrl).host, role: new URL(databaseUrl).username }, reward: { grounded_faq: 1 }, taskCount: 1, providerCalls: 1, compositionDigest: version.effective_composition.digest, sourceRevisionId: source.id, coreResultPath: resultPath, ownerServicesChanged: false, ...sandboxEvidence }, null, 2), { mode: 0o600 });
-    if (sandbox) {
-      const evidenceDirectory = process.env.AGENTS_EVAL_SANDBOX_EVIDENCE_DIR ?? join(root, ".audit", "sandbox", sandboxId!);
-      await mkdir(evidenceDirectory, { recursive: true, mode: 0o700 });
-      const runAt = new Date().toISOString();
-      const state = {
-        schemaVersion: "kasitek-persistent-sandbox-run.v1",
-        sandboxId: sandboxId!,
-        sandboxVersionId: sandboxVersion!,
-        runAt,
-        processId: process.pid,
-        database: { name: databaseName, host: new URL(databaseUrl).host, role: new URL(databaseUrl).username },
-        workspaceRef: organization.id,
-        workspaceRefId: sandboxWorkspaceRefId,
-        agentRefId: sandboxSetup?.agentRefId ?? null,
-        modelConnectionId: sandboxSetup?.modelConnectionId ?? null,
-        knowledgeJobId: sandboxSetup?.knowledgeJobId ?? null,
-        setupSteps: sandboxSetup?.steps ?? [],
-        accountId: account.id,
-        agentId: agent.id,
-        versionId: version.id,
-        sourceId: source.sourceId,
-        sourceRevisionId: source.id,
-        compositionDigest: version.effective_composition.digest,
-        modelRoutesDigest: sandboxSetup?.modelRoutesDigest ?? null,
-        modelMode: "deterministic-provider-fixture",
-        evaluator: "local-core",
-        coreResultPath: resultPath,
-        acceptancePath: join(build, "acceptance.json"),
-      };
-      const runPath = join(evidenceDirectory, `run-${runAt.replace(/[:.]/g, "-")}.json`);
-      await writeFile(runPath, JSON.stringify(state, null, 2), { mode: 0o600 });
-      await writeFile(join(evidenceDirectory, "latest.json"), JSON.stringify({ ...state, runPath }, null, 2), { mode: 0o600 });
-    }
-    console.log(JSON.stringify({ evidence: "core native execution + local evaluator", modelMode: "deterministic-provider-fixture", reward: { grounded_faq: 1 }, ...(sandbox ? { sandbox: { id: sandboxId, versionId: sandboxVersion } } : {}), proof: join(build, "acceptance.json") }));
+    await writeFile(join(build, "acceptance.json"), JSON.stringify({ status: "passed", suite, attempts: 1, evaluator: "local-core", modelMode: "deterministic-provider-fixture", harborVersion: null, restateVersion: "1.7.13", database: { name: databaseName, host: new URL(databaseUrl).host, role: new URL(databaseUrl).username }, reward: { grounded_faq: 1 }, taskCount: 1, providerCalls: 1, compositionDigest: version.effective_composition.digest, sourceRevisionId: source.id, coreResultPath: resultPath, ownerServicesChanged: false }, null, 2), { mode: 0o600 });
+    console.log(JSON.stringify({ evidence: "core native execution + local evaluator", modelMode: "deterministic-provider-fixture", reward: { grounded_faq: 1 }, proof: join(build, "acceptance.json") }));
     return;
   }
-  harbor = spawn(process.env.AGENTS_HARBOR_BINARY ?? "/home/enock/.local/share/uv/tools/harbor/bin/harbor", ["run", "--path", suitePath, "--agent", "kasitek_harbor.agent:KasitekAgent", ...(suite==="faq-paraphrase-v3"?["--verifier","kasitek_harbor.verifier:RecordedNativeVerifier"]:[]), "--agent-kwarg", `scope_path=${preparedScope}`, "--agent-kwarg", `root_token_limit=${rootTokenLimit}`, ...(lifecycle==="cancel"?["--agent-kwarg","trial_timeout_sec=1"]:[]), ...(lifecycle==="evaluator-restart"?["--agent-kwarg",`recovery_id=${fixtureId}`]:[]), ...(deployment ? ["--agent-kwarg", `channel=${JSON.stringify({deployment_id:deployment.id,origin:"https://harbor-widget.example"})}`] : []), ...(followUp ? ["--agent-kwarg", `follow_ups=${JSON.stringify([{id:"confirm-hours",instruction:"What are the opening hours?"}])}`] : []), "--n-concurrent", "1", "--n-attempts", String(attempts), "--max-retries", "0", "--jobs-dir", jobs, "--job-name", "native-faq", "--quiet", "--yes"],
+  harbor = spawn(process.env.AGENTS_HARBOR_BINARY ?? "/home/enock/.local/share/uv/tools/harbor/bin/harbor", ["run", "--path", suitePath, "--agent", "kasitek_harbor.agent:KasitekAgent", ...(suite==="faq-paraphrase-v3"?["--verifier","kasitek_harbor.verifier:RecordedNativeVerifier"]:[]), "--agent-kwarg", `scope_path=${preparedScope}`, "--agent-kwarg", `root_token_limit=${rootTokenLimit}`, ...(lifecycle==="cancel"?["--agent-kwarg","trial_timeout_sec=1"]:[]), ...(lifecycle==="evaluator-restart"?["--agent-kwarg",`recovery_id=${fixtureId}`]:[]), ...(followUp ? ["--agent-kwarg", `follow_ups=${JSON.stringify([{id:"confirm-hours",instruction:"What are the opening hours?"}])}`] : []), "--n-concurrent", "1", "--n-attempts", String(attempts), "--max-retries", "0", "--jobs-dir", jobs, "--job-name", "native-faq", "--quiet", "--yes"],
     { cwd: root, stdio: "inherit", env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: process.env.LANG, DOCKER_HOST: process.env.DOCKER_HOST, PYTHONPATH: join(adapter, "src"), KASITEK_EVALUATION_SESSION: session.token, KASITEK_VERIFIER_RECEIVER_URL: verifierOrigin, KASITEK_VERIFIER_READ_KEY: verifierKey, ...analysis?.verifierEnvironment,...connector?.verifierEnvironment } });
   if(lifecycle==="evaluator-restart") {
     const checkpoint=preparedScope+`.recovery-${fixtureId}.json`;

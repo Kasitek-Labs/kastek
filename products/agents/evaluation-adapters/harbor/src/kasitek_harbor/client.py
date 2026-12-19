@@ -424,7 +424,7 @@ class PlatformClient:
             task_id,
         )
 
-    async def history(self, task_id: str, *, sandbox: bool = False) -> tuple[dict, ExecutionExport]:
+    async def history(self, task_id: str) -> tuple[dict, ExecutionExport]:
         UUID(task_id)
         raw = await self.request(
             "GET", f"{self.organization_path}/tasks/{task_id}/history-export"
@@ -438,7 +438,7 @@ class PlatformClient:
             or export.effectiveComposition.digest != self.scope.composition_digest
         ):
             raise ValueError("Authorized export differs from the persisted trial scope")
-        if not sandbox and (
+        if (
             export.modelRoutesDigest != self.scope.model_routes_digest
             or export.modelRoutes["primary"]["policy"]["maxRootTokens"]
             != self.scope.root_token_limit

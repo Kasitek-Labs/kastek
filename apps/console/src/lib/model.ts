@@ -24,7 +24,7 @@ export interface DemoEvent {
   icon: EventIcon
 }
 
-export type AccessMap = Record<'nexus' | 'spectra' | 'ripple' | 'vessel', string[]>
+export type AccessMap = Record<'nexus' | 'ripple' | 'vessel', string[]>
 
 export interface DemoState {
   version: 1
@@ -48,7 +48,7 @@ const PEOPLE: DemoPerson[] = [
   { id: 'nia', name: 'Nia Cole', email: 'nia@kasitek.co.za', role: 'Member', color: '#f0dc91' },
 ]
 
-const PRODUCT_IDS = ['nexus', 'spectra', 'ripple', 'vessel'] as const
+const PRODUCT_IDS = ['nexus', 'ripple', 'vessel'] as const
 
 function clonePeople(): DemoPerson[] {
   return PEOPLE.map((person) => ({ ...person }))
@@ -57,7 +57,7 @@ function clonePeople(): DemoPerson[] {
 function initialEvents(): DemoEvent[] {
   return [
     { id: 'seed-1', text: 'Lerato connected a Nexus server', time: '12 min ago', icon: 'Plug' },
-    { id: 'seed-2', text: 'Enoch granted Tendai access to Spectra', time: '2 hr ago', icon: 'User' },
+    { id: 'seed-2', text: 'Enoch granted Tendai access to Nexus', time: '2 hr ago', icon: 'User' },
     { id: 'seed-3', text: 'Ripple subscription renewed', time: 'Yesterday', icon: 'CircleCheck' },
   ]
 }
@@ -69,7 +69,6 @@ export function createInitialDemoState(): DemoState {
     people: clonePeople(),
     access: {
       nexus: ['enoch', 'lerato', 'tendai', 'amara'],
-      spectra: ['enoch', 'lerato', 'tendai'],
       ripple: ['enoch', 'lerato', 'tendai', 'amara', 'sam', 'nia'],
       vessel: ['enoch', 'lerato'],
     },
@@ -217,7 +216,6 @@ export function reviveDemoState(raw: unknown): DemoState {
 
   const access: AccessMap = {
     nexus: [...initial.access.nexus],
-    spectra: [...initial.access.spectra],
     ripple: [...initial.access.ripple],
     vessel: [...initial.access.vessel],
   }

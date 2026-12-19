@@ -1,6 +1,6 @@
 # KasiTek
 
-Ripple (growth), Nexus (cloud), Spectra (evals), Vessel (agency), shared platform services and the Labs websites live in one Git repository.
+Ripple (growth), Nexus (cloud), Vessel (agency), shared platform services and the Labs websites live in one Git repository.
 Each product keeps its own database, authorization, environment and deployment lifecycle.
 The GitHub repository is [`Kasitek-Labs/kastek`](https://github.com/Kasitek-Labs/kastek).
 The unified development branch remains `rewrite`.
@@ -12,7 +12,6 @@ The unified development branch remains `rewrite`.
 | `products/growth/web/`, `api/`, `database/` | Ripple UI, API and workers, and database package |
 | `products/cloud/web/`, `api/` | Nexus commercial client and control-plane backend |
 | `products/agency/web/`, `api/`, `api-client/` | Vessel portal, tenant API, and private React API client |
-| `apps/evals/` | Spectra evaluation client |
 | `apps/docs/` | Public product documentation site (Astro Starlight) for `docs.kasitek.co.za` |
 | `apps/labs-site/`, `apps/admin-site/` | Public website and central administration |
 | `packages/contracts/`, `packages/server-support/` | Explicit shared TypeScript interfaces and implementation |
@@ -40,8 +39,8 @@ pnpm build:shared
 pnpm verify:boundaries
 ```
 
-Start one product with `pnpm dev:growth`, `pnpm dev:cloud`, or `pnpm dev:agency`; Spectra runs with
-`pnpm --filter @kasitek/evals dev` and the public docs site with `pnpm --filter @kasitek/docs dev`.
+Start one product with `pnpm dev:growth`, `pnpm dev:cloud`, or `pnpm dev:agency`; the public docs
+site runs with `pnpm --filter @kasitek/docs dev`.
 Their APIs use `pnpm dev:growth-api`, `pnpm dev:cloud-api`, or `pnpm dev:agency-api`.
 The Cloud API development command defaults to an in-memory store for the scaffold; set
 `CLOUD_STORE=postgres` and an isolated `CLOUD_DATABASE_URL` for persistence. `pnpm dev:labs`

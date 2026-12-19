@@ -24,13 +24,12 @@ test('initial demo state matches the approved sample matrix', () => {
   assert.equal(state.people.length, 6)
   assert.deepEqual(state.access, {
     nexus: ['enoch', 'lerato', 'tendai', 'amara'],
-    spectra: ['enoch', 'lerato', 'tendai'],
     ripple: ['enoch', 'lerato', 'tendai', 'amara', 'sam', 'nia'],
     vessel: ['enoch', 'lerato'],
   })
   assert.equal(state.invitations.length, 0)
   assert.equal(state.events.length, 3)
-  assert.equal(countProductsForPerson(state, 'enoch'), 4)
+  assert.equal(countProductsForPerson(state, 'enoch'), 3)
   assert.equal(countProductsForPerson(state, 'sam'), 1)
   assert.equal(DEMO_STORAGE_KEY, 'kasitek.console.demo.v1')
 })
@@ -41,14 +40,14 @@ test('member matrix toggles access, keeps the owner, and records activity', () =
   assert.equal(toggleMemberAccess(initial, 'nexus', 'enoch', true), initial)
   assert.equal(toggleMemberAccess(initial, 'nexus', 'missing', true), initial)
 
-  const added = toggleMemberAccess(initial, 'spectra', 'sam', true)
-  assert.ok(added.access.spectra.includes('sam'))
-  assert.match(added.events[0].text, /Sam Patel gained access to Spectra/)
+  const added = toggleMemberAccess(initial, 'nexus', 'sam', true)
+  assert.ok(added.access.nexus.includes('sam'))
+  assert.match(added.events[0].text, /Sam Patel gained access to Nexus/)
   assert.equal(added.events.length, initial.events.length + 1)
 
-  const removed = toggleMemberAccess(added, 'spectra', 'sam', false)
-  assert.ok(!removed.access.spectra.includes('sam'))
-  assert.match(removed.events[0].text, /Sam Patel lost access to Spectra/)
+  const removed = toggleMemberAccess(added, 'nexus', 'sam', false)
+  assert.ok(!removed.access.nexus.includes('sam'))
+  assert.match(removed.events[0].text, /Sam Patel lost access to Nexus/)
 })
 
 test('access modal saves a clean owner-inclusive list and ignores unknown ids', () => {
@@ -122,9 +121,8 @@ test('reviveDemoState adds the owner, drops unknown access and invalid invitatio
     org: 'x'.repeat(MAX_ORG_NAME_LENGTH + 10),
     access: {
       nexus: ['unknown', 'sam'],
-      spectra: 'not-an-array',
-      ripple: [42, null, 'lerato'],
-      vessel: [],
+      ripple: [],
+      vessel: 'not-an-array',
     },
     invitations: [
       { id: 'a', email: 'ok@example.com', role: 'Admin', createdAt: '2026-01-01T00:00:00.000Z' },
@@ -140,9 +138,8 @@ test('reviveDemoState adds the owner, drops unknown access and invalid invitatio
   })
   assert.equal(revived.org, 'KasiTek Labs')
   assert.deepEqual(revived.access.nexus, ['enoch', 'sam'])
-  assert.deepEqual(revived.access.spectra, ['enoch', 'lerato', 'tendai'])
-  assert.deepEqual(revived.access.ripple, ['enoch', 'lerato'])
-  assert.deepEqual(revived.access.vessel, ['enoch'])
+  assert.deepEqual(revived.access.ripple, ['enoch'])
+  assert.deepEqual(revived.access.vessel, ['enoch', 'lerato'])
   assert.equal(revived.invitations.length, 1)
   assert.equal(revived.invitations[0].email, 'ok@example.com')
   assert.equal(revived.events.length, 2)
