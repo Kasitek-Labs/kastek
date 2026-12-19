@@ -8,14 +8,7 @@ on:
       - ".railway/**"
       - "infra/observability/otel-collector/**"
       - "scripts/verify_otel_collector.py"
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/otel-collector.yml"
-      - "README.md"
-      - ".railway/**"
-      - "infra/observability/otel-collector/**"
-      - "scripts/verify_otel_collector.py"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

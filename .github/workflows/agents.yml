@@ -14,20 +14,7 @@ on:
       - "pnpm-lock.yaml"
       - "products/agents/api/tsconfig.json"
       - "products/agents/api/vitest.config.ts"
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/agents.yml"
-      - "products/agents/**"
-      - "products/agents/api/scripts/**"
-      - "products/agents/api/src/**"
-      - "products/agents/api/package.json"
-      - "packages/contracts/**"
-      - "packages/server-support/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "products/agents/api/tsconfig.json"
-      - "products/agents/api/vitest.config.ts"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -74,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/4", "2/4", "3/4", "4/4"]
+        shard: ["1/2", "2/2"]
     services:
       postgres:
         image: pgvector/pgvector@sha256:cd4ccfdaf62cbfeb5c6ee19ef0dd663406d4ed740c320b324d016a90e85385b3
@@ -108,6 +95,11 @@ jobs:
       - name: Build shared dependencies
         run: pnpm build:shared
 
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
         run: pnpm --dir products/agents/web exec playwright install --with-deps chromium
 

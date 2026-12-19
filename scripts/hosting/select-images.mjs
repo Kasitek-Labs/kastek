@@ -70,6 +70,15 @@ function changedFiles(base, head) {
   return output.split("\n").filter(Boolean);
 }
 
+export function expandSelection(selected, all = Object.keys(imageGroups)) {
+  const expanded = new Set(selected);
+  if (expanded.has("growth-api") || expanded.has("growth-migrate")) {
+    expanded.add("growth-api");
+    expanded.add("growth-migrate");
+  }
+  return all.filter((name) => expanded.has(name));
+}
+
 export function selectGroups({ base, head, forceAll, explicitServices, eventName }) {
   const all = Object.keys(imageGroups);
   const explicit = (explicitServices || "")
@@ -81,11 +90,11 @@ export function selectGroups({ base, head, forceAll, explicitServices, eventName
     if (unknown.length > 0) {
       throw new Error(`Unknown image group(s): ${unknown.join(", ")}`);
     }
-    return [...new Set(explicit)];
+    return expandSelection([...new Set(explicit)], all);
   }
-  if (forceAll) return all;
-  if (eventName === "workflow_dispatch") return all;
-  if (!base || /^0+$/.test(base)) return all;
+  if (forceAll) return expandSelection(all, all);
+  if (eventName === "workflow_dispatch") return expandSelection(all, all);
+  if (!base || /^0+$/.test(base)) return expandSelection(all, all);
 
   const watchPaths = readWatchPaths();
   const changed = changedFiles(base, head || "HEAD");
@@ -100,7 +109,41 @@ export function selectGroups({ base, head, forceAll, explicitServices, eventName
       selected.push(name);
     }
   }
-  return selected;
+  return expandSelection(selected, all);
+}
+
+export function buildSelectionOutputs(selected) {
+  const buildable = selected.filter(
+    (name) => !imageGroups[name].buildInDeployJob,
+  );
+  const matrix = {
+    include: buildable.map((name) => {
+      const group = imageGroups[name];
+      return {
+        name,
+        image_name: `${imageRegistry}/${group.image}`,
+        context: group.context,
+        dockerfile: group.dockerfile,
+        build_args: Object.entries(group.buildArgs)
+          .map(([key, value]) => `${key}=${value}`)
+          .join("\n"),
+      };
+    }),
+  };
+  const productionSelected = selected.filter(
+    (name) => !imageGroups[name].stagingOnly,
+  );
+  const productionOryGroups = productionSelected.filter(
+    (name) => imageGroups[name].ory,
+  );
+  return {
+    any: String(buildable.length > 0),
+    groups: buildable.join(","),
+    production_any: String(productionSelected.length > 0),
+    production_groups: productionSelected.join(","),
+    production_ory_groups: productionOryGroups.join(","),
+    matrix: JSON.stringify(matrix),
+  };
 }
 
 function main() {
@@ -117,30 +160,7 @@ function main() {
     explicitServices,
     eventName,
   });
-  const matrix = {
-    include: selected.map((name) => {
-      const group = imageGroups[name];
-      return {
-        name,
-        image_name: `${imageRegistry}/${group.image}`,
-        context: group.context,
-        dockerfile: group.dockerfile,
-        build_args: Object.entries(group.buildArgs)
-          .map(([key, value]) => `${key}=${value}`)
-          .join("\n"),
-      };
-    }),
-  };
-  const productionSelected = selected.filter(
-    (name) => !imageGroups[name].stagingOnly,
-  );
-  const outputs = {
-    any: String(selected.length > 0),
-    groups: selected.join(","),
-    production_any: String(productionSelected.length > 0),
-    production_groups: productionSelected.join(","),
-    matrix: JSON.stringify(matrix),
-  };
+  const outputs = buildSelectionOutputs(selected);
   const outputFile = process.env.GITHUB_OUTPUT;
   if (outputFile) {
     appendFileSync(
@@ -150,7 +170,7 @@ function main() {
         .join(""),
     );
   }
-  console.log(JSON.stringify({ selected, matrix }, null, 2));
+  console.log(JSON.stringify({ selected, outputs }, null, 2));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -1,0 +1,5 @@
+**
+!infra/
+!infra/backups/
+!infra/backups/Dockerfile
+!infra/backups/backup-databases
