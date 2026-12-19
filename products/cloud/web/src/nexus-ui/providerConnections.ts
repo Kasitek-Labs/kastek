@@ -155,13 +155,17 @@ export interface ProviderConnectionListResponse {
   version?: number;
 }
 
-export interface LegacyProviderSummary {
-  provider: string | null;
+export interface LegacyProviderView {
+  provider: string;
   name?: string;
   protocol?: string;
   baseUrl?: string;
   model?: string;
   hasApiKey?: boolean;
+}
+
+export interface LegacyProviderSummary {
+  provider: LegacyProviderView | null;
   presets: Array<{
     id: string;
     name: string;

@@ -666,11 +666,11 @@ export function ProvidersPanel() {
                     <Server size={18} color="var(--muted)" />
                     <div>
                       <div className="cell-title">
-                        {legacy?.provider ? (legacy.name || legacy.provider) : "No provider connected"}
+                        {legacy?.provider ? (legacy.provider.name || legacy.provider.provider) : "No provider connected"}
                       </div>
                       <div className="cell-sub">
                         {legacy?.provider
-                          ? `${legacy.provider}${legacy.model ? ` · ${legacy.model}` : ""}${legacy.baseUrl ? ` · ${endpointHost(legacy.baseUrl)}` : ""}`
+                          ? `${legacy.provider.provider}${legacy.provider.model ? ` · ${legacy.provider.model}` : ""}${legacy.provider.baseUrl ? ` · ${endpointHost(legacy.provider.baseUrl)}` : ""}`
                           : "Connect a provider before selecting models for an agent."}
                       </div>
                     </div>
@@ -696,9 +696,9 @@ export function ProvidersPanel() {
           {legacyDialogOpen ? (
             <LegacyProviderDialog
               presets={legacy?.presets ?? []}
-              currentProvider={legacy?.provider ?? null}
-              currentBaseUrl={legacy?.baseUrl ?? ""}
-              currentModel={legacy?.model ?? ""}
+              currentProvider={legacy?.provider?.provider ?? null}
+              currentBaseUrl={legacy?.provider?.baseUrl ?? ""}
+              currentModel={legacy?.provider?.model ?? ""}
               onClose={() => setLegacyDialogOpen(false)}
               onSaved={async () => {
                 setLegacyDialogOpen(false);
