@@ -101,6 +101,20 @@ Agency:
 - `/agency/onboarding`, `/agency/clients`, `/agency/members`, `/agency/settings`
   and billing cover setup, roster, team, connections and subscription.
 
+## Content Studio prototype (Demo Lab only)
+
+- `/lab/content-studio` opens the isolated Content Studio prototype only in the
+  Demo Lab build. Normal Demo, Ripple and Vessel builds redirect to their home
+  route, and existing navigation and signed-in sessions are unchanged.
+- Fixtures: `ripple-coffee` (Fieldwork Coffee), `ripple-empty`, `vessel-harbor`
+  (Harbor & Co) and `vessel-atelier` (Harbor Atelier); `role=owner|editor|client`.
+  Each fixture seeds deterministic accounts, media, content, reviews and
+  simulated delivery attempts.
+- State lives under `kasitek-lab:content-studio:v1:<fixtureId>`. Reset restores
+  only the current fixture; damaged or cross-fixture data shows an unavailable
+  state. The prototype reuses shared review decisions and delivery simulation,
+  starts with no implicit publication targets, and never calls real APIs.
+
 ## Demo Lab controls
 
 - Marketing clock: `+1 min`, `+1 hour`, `+1 day`, `+1 week`; scheduled sends,
@@ -261,7 +275,10 @@ reload/activation, Content Studio review/publish, approvals, Inbox takeover,
 campaign monitor, delegated tasks, assistant, client isolation/reviewer,
 customer-facing prototype checks/handover, Contacts/Bookings linkage, comment
 mentions, event dedupe replay, injected failure retry, stale two-tab recovery,
-mobile request changes and scoped reset preservation). Browser specs assert
+mobile request changes and scoped reset preservation). Playwright also covers
+the isolated Content Studio Demo Lab prototype route boundary, fixtures,
+composer targets/overrides/previews, scheduling/review/publishing, media
+library, Vessel client review and 390px layout. Browser specs assert
 that no request leaves localhost and that no `/api/` requests occur.
 
 ## Agents release impact
