@@ -11,13 +11,14 @@ function AgencyLandingPage() {
   const { enterDemo } = useDemoStore();
   const realAuth = useRealAuth();
   const navigate = useNavigate();
-  usePageTitle("Agency | KasiTek");
+  usePageTitle("Vessel by KasiTek — Client workspaces");
 
   return (
     <div className={styles.page}>
       <nav className={styles.nav}>
-        <Link to="/agency" className={styles.brand} aria-label="KasiTek Agency home">
-          kasitek<span>/ agency</span>
+        <Link to="/agency" className={styles.brand} aria-label="Vessel home">
+          <img src="/vessel/svg/vessel-horizontal-on-light.svg" alt="Vessel" />
+          <small>by KasiTek</small>
         </Link>
         <div>
           <a href="#possibilities">Explore</a>
@@ -106,7 +107,7 @@ function AgencyLandingPage() {
               height={714}
               loading="lazy"
               decoding="async"
-              alt="Agency client settings showing the client setup checklist and branding controls."
+              alt="Vessel client settings showing the client setup checklist and branding controls."
             />
           </figure>
         </section>

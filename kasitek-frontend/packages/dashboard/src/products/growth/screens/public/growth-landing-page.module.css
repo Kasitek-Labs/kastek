@@ -28,18 +28,29 @@
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
   font-size: 24px;
   font-weight: 650;
   letter-spacing: -1px;
 }
 
-.brand span {
-  margin-left: 8px;
-  font-size: 16px;
-  font-weight: 400;
-  color: #65726c;
-  white-space: nowrap;
+.brand img {
+  display: block;
+  width: auto;
+  height: 36px;
 }
+
+.brand small {
+  margin-top: 5px;
+  color: #65726c;
+  font-size: 13px;
+  font-weight: 450;
+  letter-spacing: -0.35px;
+  line-height: 1;
+}
+
+
 
 .nav nav {
   display: flex;
@@ -248,8 +259,12 @@
     padding: 22px;
   }
 
-  .brand {
-    font-size: 21px;
+  .brand img {
+    height: 29px;
+  }
+
+  .brand small {
+    font-size: 12px;
   }
 
   .hero {

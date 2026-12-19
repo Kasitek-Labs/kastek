@@ -11,19 +11,19 @@ import styles from "./demo-chooser-page.module.css";
 const PRODUCTS = [
   {
     id: "growth",
-    name: "Growth",
+    name: "Ripple",
     blurb: "Plan campaigns and reply to customers.",
     home: "/growth/campaigns",
     preview: "/images/public/growth-preview.jpg",
-    alt: "Growth campaigns workspace preview.",
+    alt: "Ripple campaigns workspace preview.",
   },
   {
     id: "agency",
-    name: "Agency",
+    name: "Vessel",
     blurb: "Manage clients and review their campaigns.",
     home: "/agency/overview",
     preview: "/images/product/agency-preview.jpg",
-    alt: "Agency client workspace preview.",
+    alt: "Vessel client workspace preview.",
   },
 ] as const;
 
@@ -41,8 +41,8 @@ export function DemoChooserPage() {
           kasitek<span>/ demo</span>
         </Link>
         <nav aria-label="Public navigation">
-          <Link to="/growth/pricing">Growth pricing</Link>
-          <Link to="/agency/pricing">Agency pricing</Link>
+          <Link to="/growth/pricing">Ripple pricing</Link>
+          <Link to="/agency/pricing">Vessel pricing</Link>
         </nav>
       </header>
 

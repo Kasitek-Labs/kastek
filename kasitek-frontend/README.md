@@ -1,8 +1,9 @@
 # KasiTek frontend
 
-Growth, Agency and Demo share the current dashboard in `packages/dashboard`. Growth and Agency
-authenticate against their real local APIs and overlay the signed-in identity and workspaces onto
-the dashboard. Demo keeps the browser simulation. Each origin has separate local data.
+Ripple (Growth), Vessel (Agency) and Demo share the current dashboard in `packages/dashboard`.
+Ripple and Vessel authenticate against their real local APIs and overlay the signed-in identity
+and workspaces onto the dashboard. Demo keeps the browser simulation. Each origin has separate
+local data. Internal product IDs, routes and API names keep the `growth` and `agency` identifiers.
 
 ## Start
 

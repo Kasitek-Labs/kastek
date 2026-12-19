@@ -520,7 +520,7 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
                 }}
               >
                 <LayoutDashboard className="size-4" />
-                Growth overview
+                Ripple overview
               </Button>
               <Button
                 variant="outline"
@@ -531,7 +531,7 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
                 }}
               >
                 <Grid3X3 className="size-4" />
-                Growth campaigns
+                Ripple campaigns
               </Button>
               <Button
                 variant="outline"
@@ -542,7 +542,7 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
                 }}
               >
                 <Inbox className="size-4" />
-                Growth inbox
+                Ripple inbox
               </Button>
               </>)}
               {product !== "growth" && (
@@ -555,7 +555,7 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
                 }}
               >
                 <Building2 className="size-4" />
-                Agency clients
+                Vessel clients
               </Button>
               )}
               <Button

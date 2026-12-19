@@ -977,7 +977,7 @@ export function InvoiceReceiptPage({ product = "growth" }: { product?: ProductId
           <section className={styles.card}>
             <div className={styles.sectionHead}>
               <div>
-                <p className={styles.sectionLabel}>KasiTek {product === "growth" ? "Growth" : "Agency"}</p>
+                <p className={styles.sectionLabel}>{product === "growth" ? "Ripple" : "Vessel"}</p>
                 <p className={styles.sectionCopy}>{store.activeOrg.name}</p>
               </div>
             </div>

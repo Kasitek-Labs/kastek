@@ -267,7 +267,7 @@ export function AgentScopeChip({
       : agent.scopeKind === "agency_client"
         ? `Client · ${scopeLabel}`
         : agent.scopeKind === "agency_portfolio"
-          ? `Agency · ${scopeLabel}`
+          ? `Vessel · ${scopeLabel}`
           : `Workspace · ${scopeLabel}`;
   return (
     <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">

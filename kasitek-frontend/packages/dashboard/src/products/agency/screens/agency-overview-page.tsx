@@ -157,7 +157,7 @@ export function AgencyOverviewPage() {
   return (
     <LabPageLayout>
       <LabPage
-        title="Agency Overview"
+        title="Vessel Overview"
         description={`${store.activeOrg.name} · Cross-client approvals, commitments, publishing health, and account connections`}
       >
         <LabStatGrid>

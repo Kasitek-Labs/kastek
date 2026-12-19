@@ -992,7 +992,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                     <span className="text-muted-foreground">{row.label}</span>
                     <span className="tabular-nums">
                       {row.key === "sends" && activeOrg.product === "agency"
-                        ? `${activeUsage.sends.value.toLocaleString("en-US")} · unavailable on Agency`
+                        ? `${activeUsage.sends.value.toLocaleString("en-US")} · unavailable on Vessel`
                         : row.key === "contacts" && activeOrg.product === "agency"
                           ? "Unavailable"
                           : row.value}

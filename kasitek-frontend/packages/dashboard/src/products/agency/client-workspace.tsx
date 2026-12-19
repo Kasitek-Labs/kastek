@@ -68,7 +68,7 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
   const base = `/agency/clients/${client.id}`;
   return {
     id: "agency",
-    name: "Agency",
+    name: "Vessel",
     tagline: "Partner and client workspaces",
     basePath: base,
     homeHref: `${base}/overview`,

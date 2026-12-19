@@ -135,6 +135,34 @@
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
 }
 
+.ripple-mark,
+.vessel-mark {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 0;
+  box-shadow: none;
+  object-fit: contain;
+}
+
+.ripple-mark-dark,
+.vessel-mark-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .ripple-mark-light,
+.dark .ripple-mark-light,
+:root[data-theme="dark"] .vessel-mark-light,
+.dark .vessel-mark-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .ripple-mark-dark,
+.dark .ripple-mark-dark,
+:root[data-theme="dark"] .vessel-mark-dark,
+.dark .vessel-mark-dark {
+  display: block;
+}
+
 .lab-product-mark {
   display: grid;
   width: 32px;

@@ -1573,7 +1573,7 @@ function LockIcon() {
 function scopeLabel(scope: ReturnType<typeof useAgentsStore>["scope"]) {
   if (scope.kind === "personal") return `Personal workspace · ${scope.label}`;
   if (scope.kind === "agency_client") return `Client workspace · ${scope.label}`;
-  if (scope.kind === "agency_portfolio") return `Agency portfolio · ${scope.label}`;
+  if (scope.kind === "agency_portfolio") return `Vessel portfolio · ${scope.label}`;
   return `Workspace · ${scope.label}`;
 }
 

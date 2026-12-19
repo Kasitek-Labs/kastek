@@ -34,18 +34,19 @@
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
   font-size: 22px;
   font-weight: 650;
   letter-spacing: -1px;
 }
 
-.brand span {
-  margin-left: 8px;
-  font-size: 15px;
-  font-weight: 400;
-  color: #65726c;
-  white-space: nowrap;
+.brand img {
+  display: block;
+  width: auto;
+  height: 32px;
 }
+
 
 .home {
   font-size: 13px;
@@ -119,8 +120,12 @@
     padding: 18px 0;
   }
 
-  .brand {
-    font-size: 20px;
+  .brand img {
+    height: 28px;
+  }
+
+  .brand small {
+    font-size: 12px;
   }
 
   .main {

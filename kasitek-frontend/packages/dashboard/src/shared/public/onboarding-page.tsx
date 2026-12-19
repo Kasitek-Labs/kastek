@@ -11,7 +11,7 @@ import { useDemoStore } from "@/shared/store/demo-store";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import styles from "./onboarding-page.module.css";
 
-const PRODUCT_LABEL: Record<ProductId, string> = { growth: "Growth", agency: "Agency" };
+const PRODUCT_LABEL: Record<ProductId, string> = { growth: "Ripple", agency: "Vessel" };
 
 type InviteDraft = { email: string; role: "admin" | "member" };
 
@@ -125,7 +125,7 @@ function RealGrowthOnboarding() {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [notice, setNotice] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
-  usePageTitle("Set up Growth | KasiTek Growth");
+  usePageTitle("Set up Ripple | Ripple");
 
   if (realAuth.loading) {
     return (
@@ -181,11 +181,11 @@ function RealGrowthOnboarding() {
     <div className={styles.page}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
-          <Link to="/growth" className={styles.brand} aria-label="KasiTek Growth home">
-            kasitek<span>/ growth</span>
+          <Link to="/growth" className={styles.brand} aria-label="Ripple home">
+            <img src="/ripple/svg/ripple-horizontal-on-light.svg" alt="Ripple" />
           </Link>
           <Link to="/growth" className={styles.topLink}>
-            Back to Growth
+            Back to Ripple
           </Link>
         </header>
         <main className={styles.main}>
@@ -259,7 +259,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isNew = searchParams.get("new") === "1";
-  usePageTitle(`Set up ${PRODUCT_LABEL[product]} | KasiTek ${PRODUCT_LABEL[product]}`);
+  usePageTitle(`Set up ${PRODUCT_LABEL[product]} | ${PRODUCT_LABEL[product]}`);
 
   const account = store.account;
   const key = account ? draftKey(product, account.id) : null;
@@ -633,7 +633,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
 
     return (
       <>
-        <h1 className={styles.heading}>How will you use Growth?</h1>
+        <h1 className={styles.heading}>How will you use Ripple?</h1>
         {pendingPlan ? (
           <p className={styles.offer}>
             Selected offer: <strong>{pendingPlan.name}</strong>
@@ -960,7 +960,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
               return (
                 <div className={styles.inviteCard} key={invitation.id}>
                   <div>
-                    <strong>{workspace?.name ?? "Agency"}</strong>
+                    <strong>{workspace?.name ?? "Vessel"}</strong>
                     <span>Invited by {invitation.invitedByName}</span>
                   </div>
                   <Link
@@ -1013,8 +1013,11 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
     <div className={styles.page}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
-          <Link to={`/${product}`} className={styles.brand} aria-label={`KasiTek ${PRODUCT_LABEL[product]} home`}>
-            kasitek<span>/ {product}</span>
+          <Link to={`/${product}`} className={styles.brand} aria-label={`${PRODUCT_LABEL[product]} home`}>
+            <img
+              src={`/${product === "growth" ? "ripple" : "vessel"}/svg/${product === "growth" ? "ripple" : "vessel"}-horizontal-on-light.svg`}
+              alt={PRODUCT_LABEL[product]}
+            />
           </Link>
           <Link to={`/${product}`} className={styles.topLink}>
             Back to {PRODUCT_LABEL[product]}

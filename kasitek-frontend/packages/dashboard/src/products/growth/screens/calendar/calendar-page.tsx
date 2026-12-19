@@ -208,7 +208,7 @@ export function GrowthCalendarPage() {
   }
 
   function eventCalendarLabel(event: CalendarEvent) {
-    if (!event.accountId || !event.calendarId) return "Growth";
+    if (!event.accountId || !event.calendarId) return "Ripple";
     const account = accounts.find((item) => item.id === event.accountId);
     const calendar = account?.calendars.find((item) => item.id === event.calendarId);
     return [account?.name, calendar?.name].filter(Boolean).join(" · ");

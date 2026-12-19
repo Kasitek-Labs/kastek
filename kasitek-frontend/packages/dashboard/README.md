@@ -1,6 +1,6 @@
 # Product Lab
 
-Shared Growth, Agency and Demo dashboard. Growth and Agency share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. Demo remains browser simulation; standalone Growth and Agency use their local product APIs for auth, and standalone Growth uses the Growth API for Inbox. Other workspace data remains browser simulation, and there is no production deployment or live ad spend.
+Shared Ripple (Growth), Vessel (Agency) and Demo dashboard. Ripple and Vessel share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. Routes, folders and API names keep the `growth` and `agency` identifiers. Demo remains browser simulation; standalone Growth and Agency use their local product APIs for auth, and standalone Growth uses the Growth API for Inbox. Other workspace data remains browser simulation, and there is no production deployment or live ad spend.
 
 ## Run and verify
 

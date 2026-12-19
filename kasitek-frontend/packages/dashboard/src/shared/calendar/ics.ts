@@ -23,7 +23,7 @@ export function buildIcs(items: IcsItem[]) {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//KasiTek Growth//Calendar//EN",
+    "PRODID:-//KasiTek Ripple//Calendar//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
   ];

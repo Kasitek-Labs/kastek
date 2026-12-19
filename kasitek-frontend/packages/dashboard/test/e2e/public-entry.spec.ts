@@ -26,7 +26,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
 
   await page.goto(GROWTH + "/");
   await expect(page).toHaveURL(GROWTH + "/growth");
-  await expect(page).toHaveTitle("Growth | KasiTek");
+  await expect(page).toHaveTitle("Ripple by KasiTek — Marketing and customer management");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Stay close to");
   await expect(page.locator(".lab-shell")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Get started" })).toHaveAttribute(
@@ -62,7 +62,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
 
   await page.goto(GROWTH + "/pricing");
   await expect(page).toHaveURL(GROWTH + "/growth/pricing");
-  await expect(page).toHaveTitle("Pricing | KasiTek Growth");
+  await expect(page).toHaveTitle("Pricing | Ripple");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Plans for every stage.");
 
   const starter = page.locator('[data-plan="starter"]');
@@ -92,7 +92,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   // The selected offer survives the navigation into the signup entry.
   await growth.locator("a").click();
   await expect(page).toHaveURL(GROWTH + "/growth/signup?plan=growth&cadence=annual");
-  await expect(page).toHaveTitle("Create account | KasiTek Growth");
+  await expect(page).toHaveTitle("Create account | Ripple");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your account.");
   await expect(page.getByText("Selected offer: Growth · Annual")).toBeVisible();
 
@@ -115,7 +115,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   await growthTryDemo.click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose a workspace.");
-  await page.getByRole("button", { name: "Try Growth demo" }).click();
+  await page.getByRole("button", { name: "Try Ripple demo" }).click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
   await expect(page.locator(".lab-content h1")).toContainText("Campaigns");
   await expect(page.locator(".lab-shell")).toBeVisible();
@@ -159,7 +159,7 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
   await expect(page.locator(".lab-shell")).toHaveCount(0);
   await expect(
     page.getByRole("img", {
-      name: "Agency client settings showing the client setup checklist and branding controls.",
+      name: "Vessel client settings showing the client setup checklist and branding controls.",
     }),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Create your agency" })).toHaveAttribute(
@@ -222,9 +222,9 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
   await expect(agencyTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
   await agencyTryDemo.click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/");
-  await page.getByRole("button", { name: "Try Agency demo" }).click();
+  await page.getByRole("button", { name: "Try Vessel demo" }).click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/agency/overview");
-  await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");
+  await expect(page.locator(".lab-content h1")).toContainText("Vessel Overview");
 
   expect(requests.external).toEqual([]);
   expect(requests.api.every((url) => url.startsWith(AGENCY))).toBe(true);
@@ -250,20 +250,20 @@ test("Demo chooser offers both products and seeded entry preserves an existing w
     "src",
     "/images/product/agency-preview.jpg",
   );
-  await expect(growthCard.getByRole("button", { name: "Try Growth demo" })).toBeVisible();
-  await expect(growthCard.getByRole("link", { name: "Try Growth signup" })).toHaveAttribute(
+  await expect(growthCard.getByRole("button", { name: "Try Ripple demo" })).toBeVisible();
+  await expect(growthCard.getByRole("link", { name: "Try Ripple signup" })).toHaveAttribute(
     "href",
     "/growth/signup",
   );
-  await expect(growthCard.getByRole("link", { name: "Growth pricing" })).toHaveAttribute(
+  await expect(growthCard.getByRole("link", { name: "Ripple pricing" })).toHaveAttribute(
     "href",
     "/growth/pricing",
   );
-  await expect(agencyCard.getByRole("link", { name: "Agency pricing" })).toHaveAttribute(
+  await expect(agencyCard.getByRole("link", { name: "Vessel pricing" })).toHaveAttribute(
     "href",
     "/agency/pricing",
   );
-  await expect(agencyCard.getByRole("link", { name: "Try Agency signup" })).toHaveAttribute(
+  await expect(agencyCard.getByRole("link", { name: "Try Vessel signup" })).toHaveAttribute(
     "href",
     "/agency/signup",
   );
@@ -274,7 +274,7 @@ test("Demo chooser offers both products and seeded entry preserves an existing w
   });
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose a workspace.");
-  await page.getByRole("button", { name: "Try Growth demo" }).click();
+  await page.getByRole("button", { name: "Try Ripple demo" }).click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
   const switcher = page.getByRole("button", { name: "Switch organisation" }).first();
   await expect(switcher).toContainText("E2E Growth Second Workspace");
@@ -285,10 +285,10 @@ test("Demo chooser offers both products and seeded entry preserves an existing w
   // Returning to the chooser offers resume for the existing session and membership.
   await page.goto(NORMAL_DEMO + "/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose a workspace.");
-  await expect(page.getByRole("link", { name: "Resume Growth" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Resume Agency" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Try Growth demo" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Resume Growth" }).click();
+  await expect(page.getByRole("link", { name: "Resume Ripple" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Resume Vessel" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try Ripple demo" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Resume Ripple" }).click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
   await expect(switcher).toContainText("E2E Growth Second Workspace");
 
@@ -307,7 +307,7 @@ test("Demo Lab explicitly returns to a fresh visitor and keeps Catalog guarded",
     localStorage.setItem("kasitek:selection:v1:growth:user_enoch", "e2e");
   });
   await page.reload();
-  await page.getByRole("button", { name: "Try Growth demo" }).click();
+  await page.getByRole("button", { name: "Try Ripple demo" }).click();
   await expect(page).toHaveURL(LAB_DEMO + "/growth/campaigns");
   await expect(page.locator(".lab-content h1")).toContainText("Campaigns");
   expect(await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)).toBe(
@@ -318,9 +318,9 @@ test("Demo Lab explicitly returns to a fresh visitor and keeps Catalog guarded",
     localStorage.setItem("kasitek-lab:marketing:growth:labs", '{"sentinel":1}');
   });
   await page.goto(LAB_DEMO + "/");
-  await expect(page.getByRole("link", { name: "Resume Growth" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Resume Ripple" })).toBeVisible();
   await page.getByRole("button", { name: "Fresh visitor" }).click();
-  await expect(page.getByRole("button", { name: "Try Growth demo" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try Ripple demo" })).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)).toBeNull();
   expect(
     await page.evaluate(() => localStorage.getItem("kasitek:sim-draft:onboarding:growth:user_enoch")),
