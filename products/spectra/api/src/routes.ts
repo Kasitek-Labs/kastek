@@ -29,6 +29,7 @@ import { registerPlanRoutes } from "./workflows/plans.js";
 import { registerLibraryRoutes } from "./workflows/library.js";
 import { registerQualityRoutes } from "./workflows/quality.js";
 import { registerConnectionRoutes } from "./workflows/connections.js";
+import { registerRunnerRoutes } from "./workflows/runners.js";
 import type { WorkflowDeps } from "./workflows/util.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -478,10 +479,19 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         suiteId: z.uuid(),
         targetId: z.uuid(),
         idempotencyKey: z.string().trim().min(1).max(120).optional(),
+        runnerId: z.string().trim().min(1).max(64).optional(),
       })
       .parse(request.body ?? {});
     const headerKey = headerValue(request.headers["idempotency-key"]);
     const idempotencyKey = (headerKey ?? body.idempotencyKey ?? null)?.trim().slice(0, 120) || null;
+    let privateRunnerId: string | null = null;
+    if (body.runnerId) {
+      const runner = await store.getWorkflow(workspaceId, "runners", body.runnerId);
+      if (!runner) throw notFound("Runner");
+      const data = runner.data as Record<string, unknown>;
+      if (data.revokedAt || data.status === "revoked") throw conflict("RUNNER_REVOKED", "Runner has been revoked");
+      privateRunnerId = body.runnerId;
+    }
     const result = await store.createRun({
       workspaceId,
       suiteId: body.suiteId,
@@ -490,12 +500,14 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       createdBy: ctx.account.id,
       createdByEmail: ctx.account.email,
       createdByName: ctx.account.displayName,
+      privateRunnerId,
     });
     if (result.created) {
       await audit(ctx, "run.submitted", "run", result.run.id, {
         suiteId: result.run.suiteId,
         targetId: result.run.targetId,
         totalCases: result.run.totalCases,
+        ...(privateRunnerId ? { executionMode: "private", runnerId: privateRunnerId } : {}),
       });
     }
     return reply.code(result.created ? 201 : 200).send({ run: result.run, created: result.created });
@@ -788,6 +800,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   registerLibraryRoutes(app, workflowDeps);
   registerQualityRoutes(app, workflowDeps);
   registerConnectionRoutes(app, workflowDeps);
+  registerRunnerRoutes(app, workflowDeps);
 }
 
 export { ZodError, SpectraError, badRequest, forbidden };

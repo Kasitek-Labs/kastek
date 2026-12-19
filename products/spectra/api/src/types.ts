@@ -149,6 +149,9 @@ export interface RunRecord {
   cancelledAt: string | null;
   error: string | null;
   baselineRunId: string | null;
+  /** Managed runs are executed by hosted workers; private runs are leased only to the assigned runner. */
+  executionMode?: "managed" | "private";
+  privateRunnerId?: string | null;
 }
 
 /** Canonical engine output retained per trial for provenance and parity. */
@@ -327,6 +330,7 @@ export interface CreateRunInput {
   createdBy: string;
   createdByEmail: string;
   createdByName: string;
+  privateRunnerId?: string | null;
 }
 
 export interface CompleteTrialInput {

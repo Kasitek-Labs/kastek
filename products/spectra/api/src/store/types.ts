@@ -90,6 +90,8 @@ export interface SpectraStore {
   listRuns(workspaceId: string, limit: number): Promise<RunRecord[]>;
   getTrials(runId: string): Promise<TrialRecord[]>;
   claimNextTrial(workerId: string, leaseMs: number): Promise<TrialRecord | null>;
+  claimRunnerTrial(workspaceId: string, runnerId: string, workerId: string, leaseMs: number): Promise<TrialRecord | null>;
+  assignRunRunner(workspaceId: string, runId: string, runnerId: string | null): Promise<RunRecord | null>;
   markDispatchAttempted(trialId: string, workerId: string): Promise<void>;
   heartbeatTrial(trialId: string, workerId: string, leaseMs: number): Promise<void>;
   completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }>;

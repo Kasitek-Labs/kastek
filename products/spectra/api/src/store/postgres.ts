@@ -126,6 +126,8 @@ function mapRun(row: Row): RunRecord {
     cancelledAt: isoOrNull(row.cancelled_at),
     error: row.error,
     baselineRunId: row.baseline_run_id,
+    executionMode: row.private_runner_id ? "private" : "managed",
+    privateRunnerId: row.private_runner_id ?? null,
   };
 }
 
@@ -701,8 +703,8 @@ export class PostgresSpectraStore implements SpectraStore {
           await client.query<Row>(
             `INSERT INTO spectra.runs
               (id, workspace_id, suite_id, suite_version, suite_snapshot, target_id, target_snapshot, status,
-               idempotency_key, total_cases, reserved_cases, reserved_cost_usd, created_by, baseline_run_id)
-             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, 'queued', $8, $9, $9, $10, $11, $12)
+               idempotency_key, total_cases, reserved_cases, reserved_cost_usd, created_by, baseline_run_id, private_runner_id)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, 'queued', $8, $9, $9, $10, $11, $12, $13)
              RETURNING *`,
             [
               runId,
@@ -717,6 +719,7 @@ export class PostgresSpectraStore implements SpectraStore {
               reservedCostUsd,
               input.createdBy,
               activeBaseline?.run_id ?? null,
+              input.privateRunnerId ?? null,
             ],
           )
         ).rows[0]!;
@@ -783,7 +786,7 @@ export class PostgresSpectraStore implements SpectraStore {
           `WITH candidate AS (
              SELECT t.id FROM spectra.trials t
              JOIN spectra.runs r ON r.id = t.run_id
-             WHERE t.status = 'queued' AND r.status IN ('queued', 'running')
+             WHERE t.status = 'queued' AND r.status IN ('queued', 'running') AND r.private_runner_id IS NULL
              ORDER BY r.created_at ASC, t.position ASC
              FOR UPDATE OF t SKIP LOCKED
              LIMIT 1
@@ -818,6 +821,63 @@ export class PostgresSpectraStore implements SpectraStore {
       });
       return mapTrial(claimed);
     });
+  }
+
+  async claimRunnerTrial(workspaceId: string, runnerId: string, workerId: string, leaseMs: number): Promise<TrialRecord | null> {
+    return transaction(this.pool, async (client) => {
+      const claimed = (
+        await client.query<Row>(
+          `WITH candidate AS (
+             SELECT t.id FROM spectra.trials t
+             JOIN spectra.runs r ON r.id = t.run_id
+             WHERE t.status = 'queued' AND r.status IN ('queued', 'running')
+               AND r.workspace_id = $3 AND r.private_runner_id = $4
+             ORDER BY r.created_at ASC, t.position ASC
+             FOR UPDATE OF t SKIP LOCKED
+             LIMIT 1
+           )
+           UPDATE spectra.trials t SET
+             status = 'running',
+             attempt = t.attempt + 1,
+             worker_id = $1,
+             lease_expires_at = now() + ($2 * interval '1 millisecond'),
+             started_at = COALESCE(t.started_at, now()),
+             updated_at = now()
+           FROM candidate WHERE t.id = candidate.id
+           RETURNING t.*`,
+          [workerId, leaseMs, workspaceId, runnerId],
+        )
+      ).rows[0];
+      if (!claimed) return null;
+      const run = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [claimed.run_id])).rows[0];
+      if (!run) return null;
+      if (run.status === "queued") {
+        await client.query("UPDATE spectra.runs SET status = 'running', started_at = COALESCE(started_at, now()) WHERE id = $1", [run.id]);
+        await this.appendEventTx(client, run.id, "run.running", { executionMode: "private", runnerId });
+      }
+      await this.appendEventTx(client, run.id, "trial.claimed", {
+        trialId: claimed.id,
+        caseId: claimed.case_id,
+        workerId,
+        runnerId,
+        attempt: claimed.attempt,
+      });
+      return mapTrial(claimed);
+    });
+  }
+
+  async assignRunRunner(workspaceId: string, runId: string, runnerId: string | null): Promise<RunRecord | null> {
+    const updated = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.runs SET private_runner_id = $3,
+           error = error
+         WHERE workspace_id = $1 AND id = $2 RETURNING *`,
+        [workspaceId, runId, runnerId],
+      )
+    ).rows[0];
+    if (!updated) return null;
+    await this.appendEvent(runId, runnerId ? "run.runner_assigned" : "run.runner_cleared", { runnerId });
+    return mapRun(updated);
   }
 
   async markDispatchAttempted(trialId: string, workerId: string): Promise<void> {

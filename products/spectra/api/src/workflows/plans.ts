@@ -750,6 +750,13 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
     if (!validation.ok || !validation.plan) throw badRequest(`Plan has blockers: ${validation.blockers.join("; ")}`, "PLAN_BLOCKED");
     const config = validation.plan.config;
     if (!config.targetId) throw badRequest("Plan target is missing");
+    let privateRunnerId: string | null = null;
+    if (typeof body.runnerId === "string" && body.runnerId.trim()) {
+      const runner = await getData(deps, workspaceId, "runners", body.runnerId.trim());
+      if (!runner) throw notFound("Runner");
+      if (runner.revokedAt || runner.status === "revoked") throw conflict("RUNNER_REVOKED", "Runner has been revoked");
+      privateRunnerId = body.runnerId.trim();
+    }
     const executionId = typeof body.executionId === "string" && body.executionId.trim() ? body.executionId.trim() : newId();
     if (await getData(deps, workspaceId, "plan_executions", executionId)) throw conflict("EXECUTION_EXISTS", `Execution ${executionId} already exists`);
     const createdRuns: string[] = [];
@@ -763,6 +770,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
           createdBy: ctx.account.id,
           createdByEmail: ctx.account.email,
           createdByName: ctx.account.displayName,
+          privateRunnerId,
         });
         createdRuns.push(result.run.id);
       }
@@ -779,6 +787,8 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
       kind: plan.kind,
       status: "queued",
       runIds: createdRuns,
+      runnerId: privateRunnerId,
+      executionMode: privateRunnerId ? "private" : "managed",
       parentExecutionId: opts.parentExecutionId ?? null,
       rerunOf: opts.parentExecutionId ?? null,
       idempotencyKey,

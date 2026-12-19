@@ -483,6 +483,8 @@ export class MemorySpectraStore implements SpectraStore {
       cancelledAt: null,
       error: null,
       baselineRunId: activeBaseline?.runId ?? null,
+      executionMode: input.privateRunnerId ? "private" : "managed",
+      privateRunnerId: input.privateRunnerId ?? null,
     };
     this.runs.set(run.id, run);
     suite.cases.forEach((item, index) => {
@@ -547,7 +549,7 @@ export class MemorySpectraStore implements SpectraStore {
       .filter((trial) => {
         if (trial.status !== "queued") return false;
         const run = this.runs.get(trial.runId);
-        return run && (run.status === "queued" || run.status === "running");
+        return run && (run.status === "queued" || run.status === "running") && !run.privateRunnerId;
       })
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.position - b.position);
     const trial = candidates[0];
@@ -567,6 +569,42 @@ export class MemorySpectraStore implements SpectraStore {
     trial.updatedAt = timestamp;
     await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, attempt: trial.attempt });
     return clone(trial);
+  }
+
+  async claimRunnerTrial(workspaceId: string, runnerId: string, workerId: string, leaseMs: number): Promise<TrialRecord | null> {
+    const candidates = [...this.trials.values()]
+      .filter((trial) => {
+        if (trial.status !== "queued") return false;
+        const run = this.runs.get(trial.runId);
+        return Boolean(run && run.workspaceId === workspaceId && run.privateRunnerId === runnerId && (run.status === "queued" || run.status === "running"));
+      })
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.position - b.position);
+    const trial = candidates[0];
+    if (!trial) return null;
+    const run = this.runs.get(trial.runId)!;
+    const timestamp = nowIso();
+    if (run.status === "queued") {
+      run.status = "running";
+      run.startedAt = timestamp;
+      await this.appendEvent(run.id, "run.running", { executionMode: "private", runnerId });
+    }
+    trial.status = "running";
+    trial.attempt += 1;
+    trial.workerId = workerId;
+    trial.leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
+    trial.startedAt ??= timestamp;
+    trial.updatedAt = timestamp;
+    await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, runnerId, attempt: trial.attempt });
+    return clone(trial);
+  }
+
+  async assignRunRunner(workspaceId: string, runId: string, runnerId: string | null): Promise<RunRecord | null> {
+    const run = this.runs.get(runId);
+    if (!run || run.workspaceId !== workspaceId) return null;
+    run.privateRunnerId = runnerId;
+    run.executionMode = runnerId ? "private" : "managed";
+    await this.appendEvent(runId, runnerId ? "run.runner_assigned" : "run.runner_cleared", { runnerId });
+    return clone(run);
   }
 
   async markDispatchAttempted(trialId: string, workerId: string): Promise<void> {
