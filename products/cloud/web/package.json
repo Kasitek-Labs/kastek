@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@kasitek-labs/contracts": "workspace:*",
-    "@kasitek/agents-ui": "file:vendor/kasitek-agents-ui-0.3.0.tgz",
+    "@kasitek/agents-ui": "^0.3.0",
     "lucide-react": "^0.577.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
