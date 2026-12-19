@@ -22,7 +22,13 @@ import {
   LabEmptyState,
   LabPill,
 } from "@/shared/components/lab-page";
-import { LinkedinBrand } from "@/shared/icons";
+import {
+  BlueskyBrand,
+  LinkedinBrand,
+  TelegramBrand,
+  ThreadsBrand,
+  XBrand,
+} from "@/shared/icons";
 
 import { useMarketingStore } from "./marketing-store";
 import { isDemoLabMode } from "../lab-mode";
@@ -35,6 +41,8 @@ const providerBrands: Record<string, BrandKey> = {
   instagram: "instagram",
   facebook: "facebook",
   tiktok: "tiktok",
+  gmail: "gmail",
+  google: "gmail",
 };
 
 const statusLabel: Record<ConnectionHealth, string> = {
@@ -49,8 +57,15 @@ const statusTone: Record<ConnectionHealth, "success" | "warning" | "neutral"> = 
   disconnected: "neutral",
 };
 
-function ProviderIcon({ provider, kind }: { provider: string; kind: WorkspaceConnection["kind"] }) {
-  const brand = providerBrands[provider];
+export function ProviderIcon({
+  provider,
+  kind,
+}: {
+  provider: string;
+  kind: WorkspaceConnection["kind"];
+}) {
+  const key = provider.trim().toLowerCase();
+  const brand = providerBrands[key];
   if (brand) {
     return (
       <span className="lab-connection-brand is-large">
@@ -59,20 +74,29 @@ function ProviderIcon({ provider, kind }: { provider: string; kind: WorkspaceCon
     );
   }
   const Icon =
-    provider === "linkedin"
+    key === "linkedin"
       ? LinkedinBrand
-      : provider === "instagram"
-        ? Instagram
-        : provider === "facebook"
-          ? Facebook
-          : provider === "tiktok"
-            ? Music2
-            : provider === "email"
-              ? Mail
-              : kind === "Messaging"
-                ? MessageCircle
-                : Cable;
-  const color = provider === "linkedin" ? "#0a66c2" : undefined;
+      : key === "threads"
+        ? ThreadsBrand
+        : key === "x"
+          ? XBrand
+          : key === "bluesky"
+            ? BlueskyBrand
+            : key === "telegram"
+              ? TelegramBrand
+              : key === "instagram"
+                ? Instagram
+                : key === "facebook"
+                  ? Facebook
+                  : key === "tiktok"
+                    ? Music2
+                    : key === "email" || key === "microsoft" || key === "outlook"
+                      ? Mail
+                      : kind === "Messaging"
+                        ? MessageCircle
+                        : Cable;
+  const color =
+    key === "linkedin" ? "#0a66c2" : key === "microsoft" || key === "outlook" ? "#2563eb" : undefined;
   return (
     <span className="lab-connection-brand is-large">
       <Icon className="size-8" style={color ? { color } : undefined} />

@@ -185,12 +185,14 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
   const home = product === "agency" ? agencyProduct : growthProduct;
   const labMode = isDemoLabMode(product);
 
+  const isGrowthConnectionAlias = product === "growth" && pathname === "/connections";
   if (
     product !== "demo" &&
     pathname !== "/" &&
     pathname !== home.basePath &&
     !pathname.startsWith(home.basePath + "/") &&
-    !isAliasPathname(pathname)
+    !isAliasPathname(pathname) &&
+    !isGrowthConnectionAlias
   ) {
     // Preserve the Lab switcher on the local previews while keeping direct entry product-specific.
     const other = product === "agency" ? growthProduct : agencyProduct;
@@ -240,6 +242,9 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           path="/catalog"
           element={<Navigate to={labMode ? "/growth/catalog" : "/growth/campaigns"} replace />}
         />
+        {product === "growth" ? (
+          <Route path="/connections" element={<PageAlias product="growth" page="connections" />} />
+        ) : null}
 
         <Route path="/growth">
           <Route index element={<GrowthEntryPage />} />
