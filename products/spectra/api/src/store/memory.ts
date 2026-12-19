@@ -1,0 +1,872 @@
+import { randomUUID } from "node:crypto";
+import { badRequest, conflict, notFound, quotaExceeded } from "../errors.js";
+import { SAMPLE_CASES, SAMPLE_SUITE_DESCRIPTION, SAMPLE_SUITE_NAME, SAMPLE_TARGETS } from "../seed.js";
+import { estimateTrialCostUsd } from "../engine.js";
+import type {
+  ArtifactRecord,
+  AuditInput,
+  AuditRecord,
+  BaselineRecord,
+  CompleteTrialInput,
+  CreateRunInput,
+  CreateSuiteInput,
+  CreateTargetInput,
+  EnsureAccountInput,
+  InvitationRecord,
+  PromoteBaselineInput,
+  RunEventRecord,
+  RunRecord,
+  SecretRecord,
+  SpectraAccount,
+  SpectraWorkspace,
+  SuiteCase,
+  SuiteRecord,
+  TargetConfig,
+  TargetKind,
+  TargetRecord,
+  TrialRecord,
+  UsageSummary,
+  WorkspaceLimits,
+  WorkspaceMember,
+  WorkspaceRole,
+} from "../types.js";
+import type { CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
+
+const nowIso = () => new Date().toISOString();
+
+function slugify(name: string): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return `${base || "workspace"}-${randomUUID().slice(0, 8)}`;
+}
+
+const defaultLimits = (): WorkspaceLimits => ({
+  maxCasesPerRun: 100,
+  maxConcurrentRuns: 4,
+  maxCostUsd: 25,
+  maxRunsPerDay: 200,
+});
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export class MemorySpectraStore implements SpectraStore {
+  private readonly accounts = new Map<string, SpectraAccount & { issuer: string; subject: string }>();
+  private readonly workspaces = new Map<string, { id: string; name: string; slug: string; kind: "personal" | "team"; personalAccountId: string | null; limits: WorkspaceLimits; createdAt: string }>();
+  private readonly members = new Map<string, { workspaceId: string; accountId: string; role: WorkspaceRole; createdAt: string }>();
+  private readonly invitations = new Map<string, InvitationRecord & { tokenHash: string; invitedBy: string }>();
+  private readonly secrets = new Map<string, { workspaceId: string; name: string; ciphertext: string; createdBy: string | null; createdAt: string; updatedAt: string }>();
+  private readonly suites = new Map<string, SuiteRecord>();
+  private readonly targets = new Map<string, TargetRecord>();
+  private readonly runs = new Map<string, RunRecord>();
+  private readonly trials = new Map<string, TrialRecord>();
+  private readonly events = new Map<string, RunEventRecord[]>();
+  private eventId = 0;
+  private readonly baselines = new Map<string, BaselineRecord>();
+  private readonly usage = new Map<string, { id: number; workspaceId: string; runId: string | null; trialId: string | null; kind: string; quantity: number; unit: string; costUsd: number; createdAt: string }>();
+  private usageId = 0;
+  private readonly artifacts = new Map<string, ArtifactRecord>();
+  private audit: Array<AuditRecord & { workspaceId: string }> = [];
+  private auditId = 0;
+
+  async ensureAccount(input: EnsureAccountInput): Promise<SpectraAccount> {
+    const key = `${input.issuer}\u0000${input.subject}`;
+    const existing = this.accounts.get(key);
+    if (existing) {
+      existing.email = input.email;
+      existing.displayName = input.displayName;
+      return this.publicAccount(existing);
+    }
+    const account = {
+      id: randomUUID(),
+      issuer: input.issuer,
+      subject: input.subject,
+      email: input.email.toLowerCase(),
+      displayName: input.displayName,
+      createdAt: nowIso(),
+    };
+    this.accounts.set(key, account);
+    return this.publicAccount(account);
+  }
+
+  private publicAccount(account: SpectraAccount & { issuer: string; subject: string }): SpectraAccount {
+    return { id: account.id, email: account.email, displayName: account.displayName, createdAt: account.createdAt };
+  }
+
+  async getAccount(accountId: string): Promise<SpectraAccount | null> {
+    for (const account of this.accounts.values()) {
+      if (account.id === accountId) return this.publicAccount(account);
+    }
+    return null;
+  }
+
+  private memberKey(workspaceId: string, accountId: string) {
+    return `${workspaceId}:${accountId}`;
+  }
+
+  private workspaceView(workspace: { id: string; name: string; slug: string; kind: "personal" | "team"; limits: WorkspaceLimits; createdAt: string }, role: WorkspaceRole): SpectraWorkspace {
+    return { id: workspace.id, name: workspace.name, slug: workspace.slug, kind: workspace.kind, role, limits: workspace.limits, createdAt: workspace.createdAt };
+  }
+
+  async ensurePersonalWorkspace(accountId: string): Promise<SpectraWorkspace> {
+    for (const workspace of this.workspaces.values()) {
+      if (workspace.personalAccountId !== accountId) continue;
+      const role = this.members.get(this.memberKey(workspace.id, accountId))?.role ?? "owner";
+      return this.workspaceView(workspace, role);
+    }
+    const account = await this.getAccount(accountId);
+    if (!account) throw notFound("Account");
+    const id = randomUUID();
+    const workspace = {
+      id,
+      name: "Personal workspace",
+      slug: slugify("personal-workspace"),
+      kind: "personal" as const,
+      personalAccountId: accountId,
+      limits: defaultLimits(),
+      createdAt: nowIso(),
+    };
+    this.workspaces.set(id, workspace);
+    this.members.set(this.memberKey(id, accountId), { workspaceId: id, accountId, role: "owner", createdAt: nowIso() });
+    this.seedSampleWorkspace(id, accountId);
+    return this.workspaceView(workspace, "owner");
+  }
+
+  private seedSampleWorkspace(workspaceId: string, accountId: string): void {
+    const suiteId = randomUUID();
+    const createdAt = nowIso();
+    this.suites.set(suiteId, {
+      id: suiteId,
+      workspaceId,
+      name: SAMPLE_SUITE_NAME,
+      description: SAMPLE_SUITE_DESCRIPTION,
+      version: 1,
+      cases: clone(SAMPLE_CASES),
+      sample: true,
+      createdAt,
+      updatedAt: createdAt,
+    });
+    for (const sample of SAMPLE_TARGETS) {
+      const id = randomUUID();
+      this.targets.set(id, {
+        id,
+        workspaceId,
+        name: sample.name,
+        kind: "fixture",
+        config: clone(sample.config),
+        sample: true,
+        createdAt,
+        updatedAt: createdAt,
+      });
+    }
+    void accountId;
+  }
+
+  async createWorkspace(accountId: string, name: string): Promise<SpectraWorkspace> {
+    const id = randomUUID();
+    const workspace = {
+      id,
+      name,
+      slug: slugify(name),
+      kind: "team" as const,
+      personalAccountId: null,
+      limits: defaultLimits(),
+      createdAt: nowIso(),
+    };
+    this.workspaces.set(id, workspace);
+    this.members.set(this.memberKey(id, accountId), { workspaceId: id, accountId, role: "owner", createdAt: nowIso() });
+    return this.workspaceView(workspace, "owner");
+  }
+
+  async listWorkspaces(accountId: string): Promise<SpectraWorkspace[]> {
+    const out: SpectraWorkspace[] = [];
+    for (const member of this.members.values()) {
+      if (member.accountId !== accountId) continue;
+      const workspace = this.workspaces.get(member.workspaceId);
+      if (workspace) out.push(this.workspaceView(workspace, member.role));
+    }
+    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async getWorkspace(workspaceId: string): Promise<SpectraWorkspace | null> {
+    const workspace = this.workspaces.get(workspaceId);
+    if (!workspace) return null;
+    return this.workspaceView(workspace, "owner");
+  }
+
+  async updateWorkspace(workspaceId: string, patch: { name?: string; limits?: Partial<WorkspaceLimits> }): Promise<SpectraWorkspace | null> {
+    const workspace = this.workspaces.get(workspaceId);
+    if (!workspace) return null;
+    if (patch.name !== undefined) workspace.name = patch.name;
+    if (patch.limits) workspace.limits = { ...workspace.limits, ...patch.limits };
+    return this.workspaceView(workspace, "owner");
+  }
+
+  async getMembership(workspaceId: string, accountId: string): Promise<WorkspaceRole | null> {
+    return this.members.get(this.memberKey(workspaceId, accountId))?.role ?? null;
+  }
+
+  async listMembers(workspaceId: string): Promise<WorkspaceMember[]> {
+    const out: WorkspaceMember[] = [];
+    for (const member of this.members.values()) {
+      if (member.workspaceId !== workspaceId) continue;
+      const account = await this.getAccount(member.accountId);
+      if (!account) continue;
+      out.push({ accountId: account.id, email: account.email, displayName: account.displayName, role: member.role, createdAt: member.createdAt });
+    }
+    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async addMember(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void> {
+    const key = this.memberKey(workspaceId, accountId);
+    if (this.members.has(key)) {
+      this.members.get(key)!.role = role;
+      return;
+    }
+    this.members.set(key, { workspaceId, accountId, role, createdAt: nowIso() });
+  }
+
+  async updateMemberRole(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<boolean> {
+    const member = this.members.get(this.memberKey(workspaceId, accountId));
+    if (!member) return false;
+    member.role = role;
+    return true;
+  }
+
+  async removeMember(workspaceId: string, accountId: string): Promise<boolean> {
+    return this.members.delete(this.memberKey(workspaceId, accountId));
+  }
+
+  async countOwners(workspaceId: string): Promise<number> {
+    let count = 0;
+    for (const member of this.members.values()) {
+      if (member.workspaceId === workspaceId && member.role === "owner") count += 1;
+    }
+    return count;
+  }
+
+  async createInvitation(input: CreateInvitationInput): Promise<InvitationRecord> {
+    const record = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      email: input.email.toLowerCase(),
+      role: input.role,
+      tokenHash: input.tokenHash,
+      invitedBy: input.invitedBy,
+      expiresAt: input.expiresAt,
+      acceptedAt: null,
+      acceptedBy: null,
+      createdAt: nowIso(),
+    };
+    this.invitations.set(record.id, record);
+    return this.publicInvitation(record);
+  }
+
+  private publicInvitation(record: InvitationRecord & { tokenHash: string; invitedBy: string }): InvitationRecord {
+    return {
+      id: record.id,
+      workspaceId: record.workspaceId,
+      email: record.email,
+      role: record.role,
+      expiresAt: record.expiresAt,
+      acceptedAt: record.acceptedAt,
+      acceptedBy: record.acceptedBy,
+      createdAt: record.createdAt,
+    };
+  }
+
+  async listInvitations(workspaceId: string): Promise<InvitationRecord[]> {
+    return [...this.invitations.values()].filter((item) => item.workspaceId === workspaceId).map((item) => this.publicInvitation(item));
+  }
+
+  async getInvitationByTokenHash(tokenHash: string): Promise<InvitationRecord | null> {
+    for (const invitation of this.invitations.values()) {
+      if (invitation.tokenHash === tokenHash) return this.publicInvitation(invitation);
+    }
+    return null;
+  }
+
+  async acceptInvitation(invitationId: string, accountId: string): Promise<boolean> {
+    const invitation = this.invitations.get(invitationId);
+    if (!invitation || invitation.acceptedAt || Date.parse(invitation.expiresAt) <= Date.now()) return false;
+    invitation.acceptedAt = nowIso();
+    invitation.acceptedBy = accountId;
+    await this.addMember(invitation.workspaceId, accountId, invitation.role);
+    return true;
+  }
+
+  async revokeInvitation(workspaceId: string, invitationId: string): Promise<boolean> {
+    const invitation = this.invitations.get(invitationId);
+    if (!invitation || invitation.workspaceId !== workspaceId || invitation.acceptedAt) return false;
+    this.invitations.delete(invitationId);
+    return true;
+  }
+
+  private secretKey(workspaceId: string, name: string) {
+    return `${workspaceId}\u0000${name}`;
+  }
+
+  async setSecret(workspaceId: string, name: string, ciphertext: string, createdBy: string | null): Promise<SecretRecord> {
+    const key = this.secretKey(workspaceId, name);
+    const existing = this.secrets.get(key);
+    const timestamp = nowIso();
+    const record = { workspaceId, name, ciphertext, createdBy, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
+    this.secrets.set(key, record);
+    return { name, createdAt: record.createdAt, updatedAt: record.updatedAt };
+  }
+
+  async listSecrets(workspaceId: string): Promise<SecretRecord[]> {
+    return [...this.secrets.values()].filter((item) => item.workspaceId === workspaceId).map((item) => ({ name: item.name, createdAt: item.createdAt, updatedAt: item.updatedAt }));
+  }
+
+  async getSecretCiphertext(workspaceId: string, name: string): Promise<string | null> {
+    return this.secrets.get(this.secretKey(workspaceId, name))?.ciphertext ?? null;
+  }
+
+  async deleteSecret(workspaceId: string, name: string): Promise<boolean> {
+    return this.secrets.delete(this.secretKey(workspaceId, name));
+  }
+
+  async listSuites(workspaceId: string): Promise<SuiteRecord[]> {
+    return [...this.suites.values()].filter((item) => item.workspaceId === workspaceId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async getSuite(workspaceId: string, suiteId: string): Promise<SuiteRecord | null> {
+    const suite = this.suites.get(suiteId);
+    return suite && suite.workspaceId === workspaceId ? suite : null;
+  }
+
+  async createSuite(input: CreateSuiteInput): Promise<SuiteRecord> {
+    const timestamp = nowIso();
+    const suite: SuiteRecord = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      name: input.name,
+      description: input.description ?? "",
+      version: 1,
+      cases: clone(input.cases),
+      sample: input.sample ?? false,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.suites.set(suite.id, suite);
+    return suite;
+  }
+
+  async updateSuite(workspaceId: string, suiteId: string, patch: { name?: string; description?: string; cases?: SuiteCase[] }): Promise<SuiteRecord | null> {
+    const suite = await this.getSuite(workspaceId, suiteId);
+    if (!suite) return null;
+    if (patch.name !== undefined) suite.name = patch.name;
+    if (patch.description !== undefined) suite.description = patch.description;
+    if (patch.cases !== undefined) {
+      suite.cases = clone(patch.cases);
+      suite.version += 1;
+    }
+    suite.updatedAt = nowIso();
+    return suite;
+  }
+
+  async deleteSuite(workspaceId: string, suiteId: string): Promise<boolean> {
+    const suite = await this.getSuite(workspaceId, suiteId);
+    if (!suite) return false;
+    if ([...this.runs.values()].some((run) => run.suiteId === suiteId)) throw conflict("SUITE_IN_USE", "Suite has runs and cannot be deleted");
+    this.suites.delete(suiteId);
+    return true;
+  }
+
+  async listTargets(workspaceId: string): Promise<TargetRecord[]> {
+    return [...this.targets.values()].filter((item) => item.workspaceId === workspaceId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async getTarget(workspaceId: string, targetId: string): Promise<TargetRecord | null> {
+    const target = this.targets.get(targetId);
+    return target && target.workspaceId === workspaceId ? target : null;
+  }
+
+  async createTarget(input: CreateTargetInput): Promise<TargetRecord> {
+    const timestamp = nowIso();
+    const target: TargetRecord = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      name: input.name,
+      kind: input.kind,
+      config: clone(input.config),
+      sample: input.sample ?? false,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.targets.set(target.id, target);
+    return target;
+  }
+
+  async updateTarget(workspaceId: string, targetId: string, patch: { name?: string; kind?: TargetKind; config?: TargetConfig }): Promise<TargetRecord | null> {
+    const target = await this.getTarget(workspaceId, targetId);
+    if (!target) return null;
+    if (patch.name !== undefined) target.name = patch.name;
+    if (patch.kind !== undefined) target.kind = patch.kind;
+    if (patch.config !== undefined) target.config = clone(patch.config);
+    target.updatedAt = nowIso();
+    return target;
+  }
+
+  async deleteTarget(workspaceId: string, targetId: string): Promise<boolean> {
+    const target = await this.getTarget(workspaceId, targetId);
+    if (!target) return false;
+    if ([...this.runs.values()].some((run) => run.targetId === targetId)) throw conflict("TARGET_IN_USE", "Target has runs and cannot be deleted");
+    this.targets.delete(targetId);
+    return true;
+  }
+
+  private async hasActiveRun(workspaceId: string): Promise<boolean> {
+    return [...this.runs.values()].some((run) => run.workspaceId === workspaceId && (run.status === "queued" || run.status === "running"));
+  }
+
+  private runsToday(workspaceId: string): number {
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    return [...this.runs.values()].filter((run) => run.workspaceId === workspaceId && Date.parse(run.createdAt) >= start.getTime()).length;
+  }
+
+  async createRun(input: CreateRunInput): Promise<{ run: RunRecord; created: boolean }> {
+    if (input.idempotencyKey) {
+      for (const run of this.runs.values()) {
+        if (run.workspaceId === input.workspaceId && run.idempotencyKey === input.idempotencyKey) return { run, created: false };
+      }
+    }
+    const workspace = this.workspaces.get(input.workspaceId);
+    if (!workspace) throw notFound("Workspace");
+    const suite = await this.getSuite(input.workspaceId, input.suiteId);
+    if (!suite) throw notFound("Suite");
+    const target = await this.getTarget(input.workspaceId, input.targetId);
+    if (!target) throw notFound("Target");
+    if (suite.cases.length > workspace.limits.maxCasesPerRun) {
+      throw quotaExceeded(`Suite exceeds the ${workspace.limits.maxCasesPerRun}-case limit per run`);
+    }
+    if ((await this.hasActiveRun(input.workspaceId)) && this.activeRunCount(input.workspaceId) >= workspace.limits.maxConcurrentRuns) {
+      throw quotaExceeded(`Workspace concurrency limit of ${workspace.limits.maxConcurrentRuns} active runs reached`);
+    }
+    if (this.runsToday(input.workspaceId) >= workspace.limits.maxRunsPerDay) {
+      throw quotaExceeded("Workspace daily run limit reached");
+    }
+    const unitCost = estimateTrialCostUsd(target.kind);
+    const reservedCostUsd = Number((unitCost * suite.cases.length).toFixed(6));
+    const spentCostUsd = Number([...this.runs.values()].filter((r) => r.workspaceId === input.workspaceId).reduce((sum, r) => sum + r.costUsd, 0).toFixed(6));
+    const reservedBefore = [...this.runs.values()].filter((r) => r.workspaceId === input.workspaceId && (r.status === "queued" || r.status === "running")).reduce((sum, r) => sum + r.reservedCostUsd, 0);
+    if (spentCostUsd + reservedBefore + reservedCostUsd > workspace.limits.maxCostUsd) {
+      throw quotaExceeded(`Workspace cost limit of $${workspace.limits.maxCostUsd} would be exceeded`);
+    }
+    const activeBaseline = await this.getActiveBaseline(input.workspaceId, suite.id);
+    const timestamp = nowIso();
+    const run: RunRecord = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      suiteId: suite.id,
+      suiteVersion: suite.version,
+      suiteSnapshot: { id: suite.id, name: suite.name, version: suite.version, cases: clone(suite.cases) },
+      targetId: target.id,
+      targetSnapshot: { id: target.id, name: target.name, kind: target.kind, config: clone(target.config) },
+      status: "queued",
+      idempotencyKey: input.idempotencyKey,
+      totalCases: suite.cases.length,
+      completedCases: 0,
+      passedCases: 0,
+      passRate: null,
+      costUsd: 0,
+      reservedCases: suite.cases.length,
+      reservedCostUsd,
+      createdBy: input.createdBy,
+      createdAt: timestamp,
+      startedAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      error: null,
+      baselineRunId: activeBaseline?.runId ?? null,
+    };
+    this.runs.set(run.id, run);
+    suite.cases.forEach((item, index) => {
+      const trial: TrialRecord = {
+        id: randomUUID(),
+        workspaceId: input.workspaceId,
+        runId: run.id,
+        caseId: item.id,
+        caseTitle: item.title,
+        position: index,
+        input: item.input,
+        expected: item.expected,
+        grader: item.grader ?? { type: "equals", ignoreCase: true },
+        status: "queued",
+        attempt: 0,
+        dispatchAttemptedAt: null,
+        workerId: null,
+        leaseExpiresAt: null,
+        actual: null,
+        grades: [],
+        passed: null,
+        latencyMs: null,
+        costUsd: null,
+        error: null,
+        startedAt: null,
+        completedAt: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      this.trials.set(trial.id, trial);
+    });
+    await this.appendEvent(run.id, "run.queued", { totalCases: run.totalCases });
+    return { run, created: true };
+  }
+
+  private activeRunCount(workspaceId: string): number {
+    return [...this.runs.values()].filter((run) => run.workspaceId === workspaceId && (run.status === "queued" || run.status === "running")).length;
+  }
+
+  async getRun(workspaceId: string, runId: string): Promise<RunRecord | null> {
+    const run = this.runs.get(runId);
+    return run && run.workspaceId === workspaceId ? run : null;
+  }
+
+  async getRunById(runId: string): Promise<RunRecord | null> {
+    return this.runs.get(runId) ?? null;
+  }
+
+  async listRuns(workspaceId: string, limit: number): Promise<RunRecord[]> {
+    return [...this.runs.values()]
+      .filter((run) => run.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
+  }
+
+  async getTrials(runId: string): Promise<TrialRecord[]> {
+    return [...this.trials.values()].filter((trial) => trial.runId === runId).sort((a, b) => a.position - b.position);
+  }
+
+  async claimNextTrial(workerId: string, leaseMs: number): Promise<TrialRecord | null> {
+    const candidates = [...this.trials.values()]
+      .filter((trial) => {
+        if (trial.status !== "queued") return false;
+        const run = this.runs.get(trial.runId);
+        return run && (run.status === "queued" || run.status === "running");
+      })
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.position - b.position);
+    const trial = candidates[0];
+    if (!trial) return null;
+    const run = this.runs.get(trial.runId)!;
+    const timestamp = nowIso();
+    if (run.status === "queued") {
+      run.status = "running";
+      run.startedAt = timestamp;
+      await this.appendEvent(run.id, "run.running", {});
+    }
+    trial.status = "running";
+    trial.attempt += 1;
+    trial.workerId = workerId;
+    trial.leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
+    trial.startedAt ??= timestamp;
+    trial.updatedAt = timestamp;
+    await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, attempt: trial.attempt });
+    return clone(trial);
+  }
+
+  async markDispatchAttempted(trialId: string, workerId: string): Promise<void> {
+    const trial = this.trials.get(trialId);
+    if (!trial || trial.status !== "running" || trial.workerId !== workerId) throw conflict("LEASE_LOST", "Trial lease is no longer held");
+    trial.dispatchAttemptedAt = nowIso();
+    trial.updatedAt = nowIso();
+  }
+
+  async heartbeatTrial(trialId: string, workerId: string, leaseMs: number): Promise<void> {
+    const trial = this.trials.get(trialId);
+    if (!trial || trial.status !== "running" || trial.workerId !== workerId) return;
+    trial.leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
+  }
+
+  async completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }> {
+    const trial = this.trials.get(input.trialId);
+    if (!trial) throw notFound("Trial");
+    const run = this.runs.get(trial.runId);
+    if (!run) throw notFound("Run");
+    if (["passed", "failed", "error", "cancelled"].includes(trial.status)) return { trial: clone(trial), run: clone(run) };
+    if (trial.status !== "running" || trial.workerId !== input.workerId) throw conflict("LEASE_LOST", "Trial lease is no longer held");
+    trial.status = input.status;
+    trial.actual = input.actual;
+    trial.grades = clone(input.grades);
+    trial.passed = input.passed;
+    trial.latencyMs = input.latencyMs;
+    trial.costUsd = input.costUsd;
+    trial.error = input.error;
+    trial.completedAt = input.completedAt;
+    trial.updatedAt = input.completedAt;
+    trial.leaseExpiresAt = null;
+    this.recordTrialUsage(run, trial);
+    await this.appendEvent(run.id, "trial.completed", { trialId: trial.id, caseId: trial.caseId, status: trial.status, passed: trial.passed });
+    await this.recomputeRun(run);
+    return { trial: clone(trial), run: clone(run) };
+  }
+
+  private recordTrialUsage(run: RunRecord, trial: TrialRecord): void {
+    for (const event of this.usage.values()) {
+      if (event.runId === run.id && event.trialId === trial.id && event.kind === "trial") return;
+    }
+    this.usageId += 1;
+    this.usage.set(String(this.usageId), {
+      id: this.usageId,
+      workspaceId: run.workspaceId,
+      runId: run.id,
+      trialId: trial.id,
+      kind: "trial",
+      quantity: 1,
+      unit: "trial",
+      costUsd: trial.costUsd ?? 0,
+      createdAt: nowIso(),
+    });
+  }
+
+  private async recomputeRun(run: RunRecord): Promise<void> {
+    if (run.status === "cancelled") return;
+    const trials = await this.getTrials(run.id);
+    const terminal = trials.filter((trial) => ["passed", "failed", "error", "cancelled"].includes(trial.status));
+    const completed = terminal.filter((trial) => trial.status !== "cancelled");
+    run.completedCases = completed.length;
+    run.passedCases = completed.filter((trial) => trial.status === "passed").length;
+    run.passRate = completed.length ? Number((run.passedCases / completed.length).toFixed(4)) : null;
+    run.costUsd = Number(trials.reduce((sum, trial) => sum + (trial.costUsd ?? 0), 0).toFixed(6));
+    run.reservedCases = Math.max(0, trials.length - completed.length);
+    if (completed.length === trials.length && trials.length > 0) {
+      run.reservedCostUsd = 0;
+      const allErrors = completed.every((trial) => trial.status === "error");
+      run.status = allErrors ? "failed" : "completed";
+      run.completedAt = nowIso();
+      run.error = allErrors ? "All trials failed with execution errors" : null;
+      await this.appendEvent(run.id, "run.completed", {
+        status: run.status,
+        passedCases: run.passedCases,
+        completedCases: run.completedCases,
+        passRate: run.passRate,
+      });
+    }
+  }
+
+  async expireLeases(now: Date, maxAttempts: number): Promise<number> {
+    const affectedRuns = new Set<string>();
+    let changed = 0;
+    for (const trial of this.trials.values()) {
+      if (trial.status !== "running" || !trial.leaseExpiresAt) continue;
+      if (Date.parse(trial.leaseExpiresAt) > now.getTime()) continue;
+      const timestamp = now.toISOString();
+      changed += 1;
+      if (!trial.dispatchAttemptedAt && trial.attempt < maxAttempts) {
+        trial.status = "queued";
+        trial.workerId = null;
+        trial.leaseExpiresAt = null;
+        trial.updatedAt = timestamp;
+        await this.appendEvent(trial.runId, "trial.requeued", { trialId: trial.id, attempt: trial.attempt, reason: "lease_expired" });
+      } else {
+        trial.status = "error";
+        trial.passed = false;
+        trial.grades = [];
+        trial.error = trial.dispatchAttemptedAt ? "Lease expired after dispatch; manual retry required" : "Trial lease expired";
+        trial.completedAt = timestamp;
+        trial.updatedAt = timestamp;
+        trial.workerId = null;
+        trial.leaseExpiresAt = null;
+        this.recordTrialUsage(this.runs.get(trial.runId)!, trial);
+        await this.appendEvent(trial.runId, "trial.failed", { trialId: trial.id, error: trial.error });
+        affectedRuns.add(trial.runId);
+      }
+    }
+    for (const runId of affectedRuns) {
+      const run = this.runs.get(runId);
+      if (run) await this.recomputeRun(run);
+    }
+    return changed;
+  }
+
+  async cancelRun(workspaceId: string, runId: string): Promise<RunRecord | null> {
+    const run = await this.getRun(workspaceId, runId);
+    if (!run) return null;
+    if (["completed", "failed", "cancelled"].includes(run.status)) return run;
+    const timestamp = nowIso();
+    run.status = "cancelled";
+    run.cancelledAt = timestamp;
+    run.completedAt = timestamp;
+    run.error = "Run cancelled";
+    run.reservedCases = 0;
+    run.reservedCostUsd = 0;
+    for (const trial of this.trials.values()) {
+      if (trial.runId !== runId) continue;
+      if (trial.status === "queued" || trial.status === "running") {
+        trial.status = "cancelled";
+        trial.completedAt = timestamp;
+        trial.updatedAt = timestamp;
+        trial.leaseExpiresAt = null;
+      }
+    }
+    await this.appendEvent(runId, "run.cancelled", {});
+    return clone(run);
+  }
+
+  async cancelRunsByCreator(workspaceId: string, accountId: string): Promise<number> {
+    let cancelled = 0;
+    for (const run of this.runs.values()) {
+      if (run.workspaceId !== workspaceId || run.createdBy !== accountId) continue;
+      if (run.status !== "queued" && run.status !== "running") continue;
+      await this.cancelRun(workspaceId, run.id);
+      run.error = "Run cancelled because the creator's workspace access was revoked";
+      cancelled += 1;
+    }
+    return cancelled;
+  }
+
+  async setRunBaselineRef(runId: string, baselineRunId: string): Promise<void> {
+    const run = this.runs.get(runId);
+    if (run) run.baselineRunId = baselineRunId;
+  }
+
+  async appendEvent(runId: string, type: string, payload: Record<string, unknown> = {}): Promise<RunEventRecord> {
+    const run = this.runs.get(runId);
+    if (!run) throw notFound("Run");
+    const existing = this.events.get(runId) ?? [];
+    this.eventId += 1;
+    const event: RunEventRecord = {
+      id: this.eventId,
+      workspaceId: run.workspaceId,
+      runId,
+      seq: existing.length + 1,
+      type,
+      payload: clone(payload),
+      createdAt: nowIso(),
+    };
+    existing.push(event);
+    this.events.set(runId, existing);
+    return clone(event);
+  }
+
+  async listEvents(runId: string, afterSeq: number): Promise<RunEventRecord[]> {
+    return (this.events.get(runId) ?? []).filter((event) => event.seq > afterSeq).map((event) => clone(event));
+  }
+
+  async promoteBaseline(input: PromoteBaselineInput): Promise<BaselineRecord> {
+    const run = await this.getRun(input.workspaceId, input.runId);
+    if (!run) throw notFound("Run");
+    if (run.status !== "completed") throw conflict("RUN_INCOMPLETE", "Only a completed run can be promoted to baseline");
+    if (run.suiteId !== input.suiteId) throw badRequest("Run does not belong to this suite");
+    for (const baseline of this.baselines.values()) {
+      if (baseline.workspaceId === input.workspaceId && baseline.suiteId === input.suiteId && baseline.active) baseline.active = false;
+    }
+    const baseline: BaselineRecord = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      suiteId: input.suiteId,
+      runId: run.id,
+      label: input.label,
+      active: true,
+      createdBy: input.createdBy,
+      createdAt: nowIso(),
+    };
+    this.baselines.set(baseline.id, baseline);
+    return baseline;
+  }
+
+  async getActiveBaseline(workspaceId: string, suiteId: string): Promise<BaselineRecord | null> {
+    for (const baseline of this.baselines.values()) {
+      if (baseline.workspaceId === workspaceId && baseline.suiteId === suiteId && baseline.active) return baseline;
+    }
+    return null;
+  }
+
+  async getBaseline(workspaceId: string, baselineId: string): Promise<BaselineRecord | null> {
+    const baseline = this.baselines.get(baselineId);
+    return baseline && baseline.workspaceId === workspaceId ? baseline : null;
+  }
+
+  async listBaselines(workspaceId: string, suiteId: string): Promise<BaselineRecord[]> {
+    return [...this.baselines.values()]
+      .filter((baseline) => baseline.workspaceId === workspaceId && baseline.suiteId === suiteId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async getUsage(workspaceId: string): Promise<UsageSummary> {
+    const workspace = this.workspaces.get(workspaceId);
+    if (!workspace) throw notFound("Workspace");
+    let runCount = 0;
+    let activeRuns = 0;
+    for (const run of this.runs.values()) {
+      if (run.workspaceId !== workspaceId) continue;
+      runCount += 1;
+      if (run.status === "queued" || run.status === "running") activeRuns += 1;
+    }
+    let trialCount = 0;
+    let costUsd = 0;
+    let reservedCostUsd = 0;
+    for (const run of this.runs.values()) {
+      if (run.workspaceId !== workspaceId) continue;
+      if (run.status === "queued" || run.status === "running") reservedCostUsd += run.reservedCostUsd;
+    }
+    for (const event of this.usage.values()) {
+      if (event.workspaceId !== workspaceId || event.kind !== "trial") continue;
+      trialCount += event.quantity;
+      costUsd += event.costUsd;
+    }
+    return {
+      workspaceId,
+      runCount,
+      trialCount,
+      costUsd: Number(costUsd.toFixed(6)),
+      reservedCostUsd: Number(reservedCostUsd.toFixed(6)),
+      runsToday: this.runsToday(workspaceId),
+      activeRuns,
+      limits: workspace.limits,
+    };
+  }
+
+  async recordAudit(input: AuditInput): Promise<void> {
+    this.auditId += 1;
+    this.audit.push({
+      id: this.auditId,
+      workspaceId: input.workspaceId,
+      accountId: input.accountId,
+      action: input.action,
+      targetType: input.targetType,
+      targetId: input.targetId ?? null,
+      metadata: clone(input.metadata ?? {}),
+      createdAt: nowIso(),
+    });
+  }
+
+  async listAudit(workspaceId: string, limit: number): Promise<AuditRecord[]> {
+    return this.audit
+      .filter((event) => event.workspaceId === workspaceId)
+      .slice(-limit)
+      .reverse()
+      .map((event) => ({ ...event, workspaceId: undefined } as unknown as AuditRecord));
+  }
+
+  async createArtifact(input: CreateArtifactInput): Promise<ArtifactRecord> {
+    const artifact: ArtifactRecord = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      name: input.name,
+      contentType: input.contentType,
+      sha256: input.sha256,
+      storageKey: input.storageKey,
+      sizeBytes: input.sizeBytes,
+      createdAt: nowIso(),
+    };
+    this.artifacts.set(artifact.id, artifact);
+    return artifact;
+  }
+
+  async getArtifact(workspaceId: string, artifactId: string): Promise<ArtifactRecord | null> {
+    const artifact = this.artifacts.get(artifactId);
+    return artifact && artifact.workspaceId === workspaceId ? artifact : null;
+  }
+
+  async listArtifacts(workspaceId: string, runId?: string | null): Promise<ArtifactRecord[]> {
+    return [...this.artifacts.values()].filter((artifact) => artifact.workspaceId === workspaceId && (runId === undefined || runId === null || artifact.runId === runId));
+  }
+
+  async close(): Promise<void> {
+    // Nothing to close for the in-memory store.
+  }
+}

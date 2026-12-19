@@ -1,0 +1,734 @@
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z, ZodError } from "zod";
+import type { SpectraConfig } from "./config.js";
+import { decryptSecret, encryptSecret, hashToken, randomToken } from "./crypto.js";
+import {
+  TargetExecutionError,
+  compareRunToBaseline,
+  executeTarget,
+  validateSuiteCases,
+  validateTargetConfig,
+  validateTargetUrl,
+  type FetchLike,
+  type LookupLike,
+} from "./engine.js";
+import { SpectraError, badRequest, conflict, forbidden, notFound } from "./errors.js";
+import type { EvidenceStore } from "./evidence.js";
+import type { SpectraStore } from "./store/types.js";
+import type { HttpTargetConfig, RunRecord, TargetKind, WorkspaceLimits, WorkspaceRole } from "./types.js";
+import { headerValue, requireWorkspace, type PrincipalResolver, type WorkspaceContext } from "./accounts/session.js";
+import { createRunEvidence } from "./worker.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROLES = z.enum(["owner", "editor", "runner", "viewer"]);
+
+function idParam(value: unknown, what: string): string {
+  if (typeof value !== "string" || !UUID.test(value)) throw notFound(what);
+  return value;
+}
+
+function parseLimit(value: unknown, fallback: number, max: number): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(Math.max(Math.floor(parsed), 1), max);
+}
+
+const suiteInput = z.object({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().max(2000).optional(),
+  cases: z.array(z.unknown()).min(1).max(500),
+});
+
+const targetInput = z.object({
+  name: z.string().trim().min(1).max(120),
+  kind: z.enum(["fixture", "http-json"]),
+  config: z.unknown(),
+});
+
+export interface SpectraAppOptions {
+  config: SpectraConfig;
+  store: SpectraStore;
+  evidenceStore: EvidenceStore;
+  secretKey: Buffer | null;
+  principalFor: PrincipalResolver;
+  fetchImpl?: FetchLike;
+  lookupImpl?: LookupLike;
+  timeoutMs?: number;
+}
+
+export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppOptions): void {
+  const { config, store, evidenceStore, secretKey, principalFor } = options;
+  const policy = {
+    allowHttpTargets: config.allowHttpTargets,
+    allowPrivateTargets: config.allowPrivateTargets,
+    timeoutMs: options.timeoutMs ?? 20_000,
+  };
+
+  const audit = (ctx: WorkspaceContext, action: string, targetType: string, targetId?: string | null, metadata?: Record<string, unknown>) =>
+    store.recordAudit({
+      workspaceId: ctx.workspace.id,
+      accountId: ctx.account.id,
+      action,
+      targetType,
+      targetId: targetId ?? null,
+      ...(metadata ? { metadata } : {}),
+    });
+
+  const canRead = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "viewer");
+  const canRun = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "runner");
+  const canEdit = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "editor");
+  const isOwner = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "owner");
+
+  const assertValidTarget = (kind: TargetKind, rawConfig: unknown) => {
+    const parsed = validateTargetConfig(kind, rawConfig);
+    if (kind === "http-json") validateTargetUrl((parsed as HttpTargetConfig).url, policy);
+    return parsed;
+  };
+
+  const secretResolver = async (workspaceId: string, name: string): Promise<string | null> => {
+    const ciphertext = await store.getSecretCiphertext(workspaceId, name);
+    if (!ciphertext) return null;
+    if (!secretKey) throw new TargetExecutionError("secret_unavailable", "Workspace secrets are not configured");
+    return decryptSecret(ciphertext, secretKey);
+  };
+
+  // ------------------------------------------------------------------ session
+  app.get("/api/session", async (request) => {
+    if (config.authMode !== "development" && Object.keys(request.headers).some((name) => name.toLowerCase().startsWith("x-spectra-account-"))) {
+      throw new SpectraError(403, "IMPERSONATION_NOT_ALLOWED", "Development identity headers are not accepted");
+    }
+    const account = await principalFor(request);
+    await store.ensurePersonalWorkspace(account.id);
+    const workspaces = await store.listWorkspaces(account.id);
+    return { account, workspaces, authMode: config.authMode };
+  });
+
+  // --------------------------------------------------------------- workspaces
+  app.get("/api/workspaces", async (request) => {
+    const account = await principalFor(request);
+    await store.ensurePersonalWorkspace(account.id);
+    return { workspaces: await store.listWorkspaces(account.id) };
+  });
+
+  app.post("/api/workspaces", async (request, reply) => {
+    const account = await principalFor(request);
+    const body = z.object({ name: z.string().trim().min(1).max(80) }).parse(request.body ?? {});
+    const workspace = await store.createWorkspace(account.id, body.name);
+    await store.recordAudit({ workspaceId: workspace.id, accountId: account.id, action: "workspace.created", targetType: "workspace", targetId: workspace.id });
+    return reply.code(201).send({ workspace });
+  });
+
+  app.get("/api/workspaces/:workspaceId", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await canRead(request, workspaceId);
+    return { workspace: ctx.workspace, usage: await store.getUsage(workspaceId) };
+  });
+
+  app.patch("/api/workspaces/:workspaceId", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await isOwner(request, workspaceId);
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(80).optional(),
+        limits: z
+          .object({
+            maxCasesPerRun: z.number().int().min(1).max(1000).optional(),
+            maxConcurrentRuns: z.number().int().min(1).max(100).optional(),
+            maxCostUsd: z.number().min(0).max(100_000).optional(),
+            maxRunsPerDay: z.number().int().min(1).max(100_000).optional(),
+          })
+          .optional(),
+      })
+      .parse(request.body ?? {});
+    const updated = await store.updateWorkspace(workspaceId, {
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.limits ? { limits: body.limits as Partial<WorkspaceLimits> } : {}),
+    });
+    if (!updated) throw notFound("Workspace");
+    await audit(ctx, "workspace.updated", "workspace", workspaceId, { name: body.name, limits: body.limits });
+    return { workspace: { ...updated, role: ctx.role } };
+  });
+
+  // ------------------------------------------------- members + invitations
+  app.get("/api/workspaces/:workspaceId/members", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    return { members: await store.listMembers(workspaceId) };
+  });
+
+  app.post("/api/workspaces/:workspaceId/invitations", async (request, reply) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await isOwner(request, workspaceId);
+    const body = z.object({ email: z.email(), role: ROLES }).parse(request.body ?? {});
+    const token = randomToken(32);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const invitation = await store.createInvitation({
+      workspaceId,
+      email: body.email.toLowerCase(),
+      role: body.role,
+      tokenHash: hashToken(token),
+      invitedBy: ctx.account.id,
+      expiresAt,
+    });
+    await audit(ctx, "invitation.created", "invitation", invitation.id, { email: body.email.toLowerCase(), role: body.role });
+    return reply.code(201).send({ invitation, token });
+  });
+
+  app.get("/api/workspaces/:workspaceId/invitations", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canEdit(request, workspaceId);
+    return { invitations: await store.listInvitations(workspaceId) };
+  });
+
+  app.delete("/api/workspaces/:workspaceId/invitations/:invitationId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const invitationId = idParam(params.invitationId, "Invitation");
+    const ctx = await isOwner(request, workspaceId);
+    const removed = await store.revokeInvitation(workspaceId, invitationId);
+    if (!removed) throw notFound("Invitation");
+    await audit(ctx, "invitation.revoked", "invitation", invitationId);
+    return { ok: true };
+  });
+
+  app.post("/api/invitations/accept", async (request) => {
+    const account = await principalFor(request);
+    const body = z.object({ token: z.string().min(10).max(256) }).parse(request.body ?? {});
+    const invitation = await store.getInvitationByTokenHash(hashToken(body.token));
+    if (!invitation || invitation.acceptedAt || Date.parse(invitation.expiresAt) <= Date.now()) {
+      throw notFound("Invitation");
+    }
+    if (invitation.email.toLowerCase() !== account.email.toLowerCase()) {
+      throw forbidden("This invitation was issued for a different email address");
+    }
+    const accepted = await store.acceptInvitation(invitation.id, account.id);
+    if (!accepted) throw conflict("INVITATION_NOT_ACCEPTABLE", "Invitation has expired or was already accepted");
+    await store.recordAudit({
+      workspaceId: invitation.workspaceId,
+      accountId: account.id,
+      action: "invitation.accepted",
+      targetType: "invitation",
+      targetId: invitation.id,
+    });
+    return { workspaceId: invitation.workspaceId };
+  });
+
+  app.patch("/api/workspaces/:workspaceId/members/:accountId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const accountId = idParam(params.accountId, "Member");
+    const ctx = await isOwner(request, workspaceId);
+    const body = z.object({ role: ROLES }).parse(request.body ?? {});
+    if (body.role !== "owner") {
+      const target = await store.getMembership(workspaceId, accountId);
+      if (target === "owner" && (await store.countOwners(workspaceId)) <= 1) {
+        throw conflict("LAST_OWNER", "A workspace must keep at least one owner");
+      }
+    }
+    const updated = await store.updateMemberRole(workspaceId, accountId, body.role);
+    if (!updated) throw notFound("Member");
+    await audit(ctx, "member.role_updated", "member", accountId, { role: body.role });
+    return { ok: true };
+  });
+
+  app.delete("/api/workspaces/:workspaceId/members/:accountId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const accountId = idParam(params.accountId, "Member");
+    const ctx = await isOwner(request, workspaceId);
+    const membership = await store.getMembership(workspaceId, accountId);
+    if (!membership) throw notFound("Member");
+    if (membership === "owner" && (await store.countOwners(workspaceId)) <= 1) {
+      throw conflict("LAST_OWNER", "A workspace must keep at least one owner");
+    }
+    await store.removeMember(workspaceId, accountId);
+    const cancelled = await store.cancelRunsByCreator(workspaceId, accountId);
+    await audit(ctx, "member.removed", "member", accountId, { cancelledRuns: cancelled });
+    return { ok: true, cancelledRuns: cancelled };
+  });
+
+  // ------------------------------------------------------------------ secrets
+  app.get("/api/workspaces/:workspaceId/secrets", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canEdit(request, workspaceId);
+    return { secrets: await store.listSecrets(workspaceId) };
+  });
+
+  app.put("/api/workspaces/:workspaceId/secrets", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await canEdit(request, workspaceId);
+    if (!secretKey) throw new SpectraError(503, "SECRETS_NOT_CONFIGURED", "Workspace secrets are not configured on this deployment");
+    const body = z
+      .object({
+        name: z.string().trim().regex(/^[a-zA-Z0-9_.-]{1,80}$/, "Secret name may contain letters, digits, dot, dash and underscore"),
+        value: z.string().min(1).max(4096),
+      })
+      .parse(request.body ?? {});
+    const record = await store.setSecret(workspaceId, body.name, encryptSecret(body.value, secretKey), ctx.account.id);
+    await audit(ctx, "secret.set", "secret", body.name);
+    return { secret: record };
+  });
+
+  app.delete("/api/workspaces/:workspaceId/secrets/:name", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const ctx = await canEdit(request, workspaceId);
+    const name = String(params.name ?? "");
+    const removed = await store.deleteSecret(workspaceId, name);
+    if (!removed) throw notFound("Secret");
+    await audit(ctx, "secret.deleted", "secret", name);
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------------- suites
+  app.get("/api/workspaces/:workspaceId/suites", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    return { suites: await store.listSuites(workspaceId) };
+  });
+
+  app.post("/api/workspaces/:workspaceId/suites", async (request, reply) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await canEdit(request, workspaceId);
+    const body = suiteInput.parse(request.body ?? {});
+    const cases = validateSuiteCases(body.cases);
+    const suite = await store.createSuite({
+      workspaceId,
+      name: body.name,
+      description: body.description ?? "",
+      cases,
+      createdBy: ctx.account.id,
+    });
+    await audit(ctx, "suite.created", "suite", suite.id, { name: suite.name, cases: suite.cases.length });
+    return reply.code(201).send({ suite });
+  });
+
+  app.get("/api/workspaces/:workspaceId/suites/:suiteId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    await canRead(request, workspaceId);
+    const suite = await store.getSuite(workspaceId, suiteId);
+    if (!suite) throw notFound("Suite");
+    return { suite, baselines: await store.listBaselines(workspaceId, suiteId) };
+  });
+
+  app.put("/api/workspaces/:workspaceId/suites/:suiteId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    const ctx = await canEdit(request, workspaceId);
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(120).optional(),
+        description: z.string().max(2000).optional(),
+        cases: z.array(z.unknown()).min(1).max(500).optional(),
+      })
+      .parse(request.body ?? {});
+    const cases = body.cases ? validateSuiteCases(body.cases) : undefined;
+    const updated = await store.updateSuite(workspaceId, suiteId, {
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.description !== undefined ? { description: body.description } : {}),
+      ...(cases ? { cases } : {}),
+    });
+    if (!updated) throw notFound("Suite");
+    await audit(ctx, "suite.updated", "suite", suiteId, { version: updated.version });
+    return { suite: updated };
+  });
+
+  app.delete("/api/workspaces/:workspaceId/suites/:suiteId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    const ctx = await canEdit(request, workspaceId);
+    const removed = await store.deleteSuite(workspaceId, suiteId);
+    if (!removed) throw notFound("Suite");
+    await audit(ctx, "suite.deleted", "suite", suiteId);
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------------ targets
+  app.get("/api/workspaces/:workspaceId/targets", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    return { targets: await store.listTargets(workspaceId), policy: { allowHttpTargets: config.allowHttpTargets, allowPrivateTargets: config.allowPrivateTargets } };
+  });
+
+  app.post("/api/workspaces/:workspaceId/targets", async (request, reply) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await canEdit(request, workspaceId);
+    const body = targetInput.parse(request.body ?? {});
+    const configParsed = assertValidTarget(body.kind, body.config);
+    if (body.kind === "http-json" && (configParsed as HttpTargetConfig).secretRef) {
+      const secret = await store.getSecretCiphertext(workspaceId, (configParsed as HttpTargetConfig).secretRef!);
+      if (!secret) throw badRequest("Secret reference does not exist in this workspace", "SECRET_NOT_FOUND");
+    }
+    const target = await store.createTarget({
+      workspaceId,
+      name: body.name,
+      kind: body.kind,
+      config: configParsed,
+      createdBy: ctx.account.id,
+    });
+    await audit(ctx, "target.created", "target", target.id, { kind: target.kind, name: target.name });
+    return reply.code(201).send({ target });
+  });
+
+  app.get("/api/workspaces/:workspaceId/targets/:targetId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const targetId = idParam(params.targetId, "Target");
+    await canRead(request, workspaceId);
+    const target = await store.getTarget(workspaceId, targetId);
+    if (!target) throw notFound("Target");
+    return { target };
+  });
+
+  app.put("/api/workspaces/:workspaceId/targets/:targetId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const targetId = idParam(params.targetId, "Target");
+    const ctx = await canEdit(request, workspaceId);
+    const existing = await store.getTarget(workspaceId, targetId);
+    if (!existing) throw notFound("Target");
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(120).optional(),
+        kind: z.enum(["fixture", "http-json"]).optional(),
+        config: z.unknown().optional(),
+      })
+      .parse(request.body ?? {});
+    const kind = body.kind ?? existing.kind;
+    const configParsed = body.config !== undefined ? assertValidTarget(kind, body.config) : existing.config;
+    if (kind === "http-json" && body.config !== undefined) {
+      const parsed = configParsed as HttpTargetConfig;
+      if (parsed.secretRef) {
+        const secret = await store.getSecretCiphertext(workspaceId, parsed.secretRef);
+        if (!secret) throw badRequest("Secret reference does not exist in this workspace", "SECRET_NOT_FOUND");
+      }
+    }
+    const updated = await store.updateTarget(workspaceId, targetId, {
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      kind,
+      config: configParsed,
+    });
+    if (!updated) throw notFound("Target");
+    await audit(ctx, "target.updated", "target", targetId, { kind });
+    return { target: updated };
+  });
+
+  app.delete("/api/workspaces/:workspaceId/targets/:targetId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const targetId = idParam(params.targetId, "Target");
+    const ctx = await canEdit(request, workspaceId);
+    const removed = await store.deleteTarget(workspaceId, targetId);
+    if (!removed) throw notFound("Target");
+    await audit(ctx, "target.deleted", "target", targetId);
+    return { ok: true };
+  });
+
+  app.post("/api/workspaces/:workspaceId/targets/:targetId/test", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const targetId = idParam(params.targetId, "Target");
+    await canEdit(request, workspaceId);
+    const target = await store.getTarget(workspaceId, targetId);
+    if (!target) throw notFound("Target");
+    const body = z.object({ input: z.string().max(10_000).optional() }).parse(request.body ?? {});
+    try {
+      const secret = await secretResolver(workspaceId, (target.config as HttpTargetConfig).secretRef ?? "");
+      const result = await executeTarget(
+        { id: target.id, name: target.name, kind: target.kind, config: target.config },
+        body.input ?? "ping",
+        {
+          policy,
+          ...(secret ? { secret } : {}),
+          ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+          ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+        },
+      );
+      return { ok: true, actual: result.actual, latencyMs: result.latencyMs };
+    } catch (error) {
+      if (error instanceof TargetExecutionError) {
+        return { ok: false, error: error.code, message: error.message };
+      }
+      throw error;
+    }
+  });
+
+  // --------------------------------------------------------------------- runs
+  app.post("/api/workspaces/:workspaceId/runs", async (request, reply) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await canRun(request, workspaceId);
+    const body = z
+      .object({
+        suiteId: z.uuid(),
+        targetId: z.uuid(),
+        idempotencyKey: z.string().trim().min(1).max(120).optional(),
+      })
+      .parse(request.body ?? {});
+    const headerKey = headerValue(request.headers["idempotency-key"]);
+    const idempotencyKey = (headerKey ?? body.idempotencyKey ?? null)?.trim().slice(0, 120) || null;
+    const result = await store.createRun({
+      workspaceId,
+      suiteId: body.suiteId,
+      targetId: body.targetId,
+      idempotencyKey,
+      createdBy: ctx.account.id,
+      createdByEmail: ctx.account.email,
+      createdByName: ctx.account.displayName,
+    });
+    if (result.created) {
+      await audit(ctx, "run.submitted", "run", result.run.id, {
+        suiteId: result.run.suiteId,
+        targetId: result.run.targetId,
+        totalCases: result.run.totalCases,
+      });
+    }
+    return reply.code(result.created ? 201 : 200).send({ run: result.run, created: result.created });
+  });
+
+  app.get("/api/workspaces/:workspaceId/runs", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    const query = request.query as Record<string, unknown>;
+    const limit = parseLimit(query.limit, 50, 200);
+    return { runs: await store.listRuns(workspaceId, limit), limit };
+  });
+
+  app.get("/api/workspaces/:workspaceId/runs/:runId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    await canRead(request, workspaceId);
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const trials = await store.getTrials(runId);
+    const activeBaseline = await store.getActiveBaseline(workspaceId, run.suiteId);
+    return { run, trials, activeBaseline };
+  });
+
+  app.post("/api/workspaces/:workspaceId/runs/:runId/cancel", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    const ctx = await canRun(request, workspaceId);
+    const run = await store.cancelRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    await audit(ctx, "run.cancelled", "run", runId);
+    return { run, trials: await store.getTrials(runId) };
+  });
+
+  app.get("/api/workspaces/:workspaceId/runs/:runId/events", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    await canRead(request, workspaceId);
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const query = request.query as Record<string, unknown>;
+    const after = Math.max(0, Number(query.after ?? 0) || 0);
+    return { events: await store.listEvents(runId, after), runStatus: run.status };
+  });
+
+  app.get("/api/workspaces/:workspaceId/runs/:runId/stream", async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    await canRead(request, workspaceId);
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const query = request.query as Record<string, unknown>;
+    let lastSeq = Math.max(0, Number(query.after ?? 0) || 0);
+    reply.hijack();
+    const raw = reply.raw;
+    raw.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+    });
+    let closed = false;
+    request.raw.on("close", () => {
+      closed = true;
+    });
+    const deadline = Date.now() + 5 * 60_000;
+    try {
+      while (!closed && Date.now() < deadline) {
+        const events = await store.listEvents(runId, lastSeq);
+        for (const event of events) {
+          lastSeq = event.seq;
+          raw.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        }
+        const current = await store.getRun(workspaceId, runId);
+        if (!current) break;
+        if (["completed", "failed", "cancelled"].includes(current.status) && events.length === 0) {
+          raw.write(`event: stream.end\ndata: ${JSON.stringify({ status: current.status })}\n\n`);
+          break;
+        }
+        if (events.length === 0) await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } catch {
+      // Stream closed or transient failure; the client resumes with ?after=.
+    }
+    if (!closed) raw.end();
+  });
+
+  app.get("/api/workspaces/:workspaceId/runs/:runId/compare", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    await canRead(request, workspaceId);
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const query = request.query as Record<string, unknown>;
+    let baselineRun: RunRecord | null = null;
+    const requestedBaseline = typeof query.baselineRunId === "string" ? query.baselineRunId : null;
+    if (requestedBaseline) {
+      if (!UUID.test(requestedBaseline)) throw notFound("Baseline run");
+      baselineRun = await store.getRun(workspaceId, requestedBaseline);
+      if (!baselineRun) throw notFound("Baseline run");
+    } else if (run.baselineRunId) {
+      baselineRun = await store.getRun(workspaceId, run.baselineRunId);
+    }
+    if (!baselineRun) {
+      const active = await store.getActiveBaseline(workspaceId, run.suiteId);
+      if (active && active.runId !== run.id) baselineRun = await store.getRun(workspaceId, active.runId);
+    }
+    const candidateTrials = await store.getTrials(runId);
+    const baselineTrials = baselineRun ? await store.getTrials(baselineRun.id) : [];
+    return { comparison: compareRunToBaseline(run, candidateTrials, baselineRun, baselineTrials) };
+  });
+
+  // ---------------------------------------------------------------- baselines
+  app.get("/api/workspaces/:workspaceId/suites/:suiteId/baselines", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    await canRead(request, workspaceId);
+    if (!(await store.getSuite(workspaceId, suiteId))) throw notFound("Suite");
+    return {
+      active: await store.getActiveBaseline(workspaceId, suiteId),
+      baselines: await store.listBaselines(workspaceId, suiteId),
+    };
+  });
+
+  app.get("/api/workspaces/:workspaceId/suites/:suiteId/baselines/active", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    await canRead(request, workspaceId);
+    return { active: await store.getActiveBaseline(workspaceId, suiteId) };
+  });
+
+  app.post("/api/workspaces/:workspaceId/suites/:suiteId/baselines", async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    const ctx = await canEdit(request, workspaceId);
+    const body = z.object({ runId: z.uuid(), label: z.string().trim().max(200).optional() }).parse(request.body ?? {});
+    const baseline = await store.promoteBaseline({
+      workspaceId,
+      suiteId,
+      runId: body.runId,
+      label: body.label ?? "",
+      createdBy: ctx.account.id,
+    });
+    await audit(ctx, "baseline.promoted", "baseline", baseline.id, { suiteId, runId: body.runId, label: baseline.label });
+    return reply.code(201).send({ baseline });
+  });
+
+  app.post("/api/workspaces/:workspaceId/runs/:runId/baseline", async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    const ctx = await canEdit(request, workspaceId);
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const body = z.object({ label: z.string().trim().max(200).optional() }).parse(request.body ?? {});
+    const baseline = await store.promoteBaseline({
+      workspaceId,
+      suiteId: run.suiteId,
+      runId,
+      label: body.label ?? "",
+      createdBy: ctx.account.id,
+    });
+    await audit(ctx, "baseline.promoted", "baseline", baseline.id, { suiteId: run.suiteId, runId, label: baseline.label });
+    return reply.code(201).send({ baseline });
+  });
+
+  // ------------------------------------------------------- evidence/artifacts
+  app.get("/api/workspaces/:workspaceId/runs/:runId/artifacts", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    await canRead(request, workspaceId);
+    if (!(await store.getRun(workspaceId, runId))) throw notFound("Run");
+    return { artifacts: await store.listArtifacts(workspaceId, runId) };
+  });
+
+  app.post("/api/workspaces/:workspaceId/runs/:runId/evidence", async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    await canRead(request, workspaceId);
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const artifact = await createRunEvidence(store, evidenceStore, workspaceId, runId);
+    return reply.code(201).send({ artifact });
+  });
+
+  app.get("/api/workspaces/:workspaceId/runs/:runId/evidence", async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    await canRead(request, workspaceId);
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const trials = await store.getTrials(runId);
+    const events = await store.listEvents(runId, 0);
+    let comparison = null;
+    if (run.baselineRunId) {
+      const baselineRun = await store.getRun(workspaceId, run.baselineRunId);
+      if (baselineRun) comparison = compareRunToBaseline(run, trials, baselineRun, await store.getTrials(baselineRun.id));
+    }
+    const document = { schemaVersion: "spectra.evidence.v1", exportedAt: new Date().toISOString(), run, trials, events, comparison };
+    const body = JSON.stringify(document, null, 2);
+    return reply
+      .header("content-type", "application/json; charset=utf-8")
+      .header("content-disposition", `attachment; filename="run-${runId}-evidence.json"`)
+      .send(body);
+  });
+
+  app.get("/api/workspaces/:workspaceId/artifacts/:artifactId/download", async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const artifactId = idParam(params.artifactId, "Artifact");
+    await canRead(request, workspaceId);
+    const artifact = await store.getArtifact(workspaceId, artifactId);
+    if (!artifact) throw notFound("Artifact");
+    const content = await evidenceStore.read(artifact.storageKey);
+    return reply
+      .header("content-type", artifact.contentType)
+      .header("content-disposition", `attachment; filename="${artifact.name.replace(/[^a-zA-Z0-9._-]/g, "_")}"`)
+      .send(content);
+  });
+
+  // --------------------------------------------------------------- usage/audit
+  app.get("/api/workspaces/:workspaceId/usage", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    return { usage: await store.getUsage(workspaceId) };
+  });
+
+  app.get("/api/workspaces/:workspaceId/audit", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canEdit(request, workspaceId);
+    const query = request.query as Record<string, unknown>;
+    return { events: await store.listAudit(workspaceId, parseLimit(query.limit, 50, 200)) };
+  });
+}
+
+export { ZodError, SpectraError, badRequest, forbidden };

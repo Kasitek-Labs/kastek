@@ -1,0 +1,338 @@
+export type WorkspaceRole = "owner" | "editor" | "runner" | "viewer";
+
+export interface SpectraAccount {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface WorkspaceLimits {
+  maxCasesPerRun: number;
+  maxConcurrentRuns: number;
+  maxCostUsd: number;
+  maxRunsPerDay: number;
+}
+
+export interface SpectraWorkspace {
+  id: string;
+  name: string;
+  slug: string;
+  kind: "personal" | "team";
+  role: WorkspaceRole;
+  limits: WorkspaceLimits;
+  createdAt: string;
+}
+
+export interface WorkspaceMember {
+  accountId: string;
+  email: string;
+  displayName: string;
+  role: WorkspaceRole;
+  createdAt: string;
+}
+
+export interface InvitationRecord {
+  id: string;
+  workspaceId: string;
+  email: string;
+  role: WorkspaceRole;
+  expiresAt: string;
+  acceptedAt: string | null;
+  acceptedBy: string | null;
+  createdAt: string;
+}
+
+export interface SecretRecord {
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type GraderType = "contains" | "equals" | "regex";
+
+export interface Grader {
+  type: GraderType;
+  value?: string;
+  ignoreCase?: boolean;
+}
+
+export interface SuiteCase {
+  id: string;
+  title: string;
+  input: string;
+  expected: string;
+  grader?: Grader;
+}
+
+export interface SuiteRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  description: string;
+  version: number;
+  cases: SuiteCase[];
+  sample: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FixtureTargetConfig {
+  variant: "good" | "broken";
+  responses?: Record<string, string>;
+}
+
+export interface HttpTargetConfig {
+  url: string;
+  method?: "POST" | "PUT";
+  requestTemplate?: string;
+  outputPath?: string;
+  headers?: Record<string, string>;
+  secretRef?: string;
+  authHeader?: string;
+  authPrefix?: string;
+  timeoutMs?: number;
+}
+
+export type TargetKind = "fixture" | "http-json";
+
+export type TargetConfig = FixtureTargetConfig | HttpTargetConfig;
+
+export interface TargetRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  kind: TargetKind;
+  config: TargetConfig;
+  sample: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Target snapshot persisted on a run never contains secret values. */
+export interface SafeTargetSnapshot {
+  id: string;
+  name: string;
+  kind: TargetKind;
+  config: TargetConfig;
+}
+
+export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type TrialStatus = "queued" | "running" | "passed" | "failed" | "error" | "cancelled";
+
+export interface Grade {
+  passed: boolean;
+  message: string;
+}
+
+export interface RunRecord {
+  id: string;
+  workspaceId: string;
+  suiteId: string;
+  suiteVersion: number;
+  suiteSnapshot: { id: string; name: string; version: number; cases: SuiteCase[] };
+  targetId: string;
+  targetSnapshot: SafeTargetSnapshot;
+  status: RunStatus;
+  idempotencyKey: string | null;
+  totalCases: number;
+  completedCases: number;
+  passedCases: number;
+  passRate: number | null;
+  costUsd: number;
+  reservedCases: number;
+  reservedCostUsd: number;
+  createdBy: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  error: string | null;
+  baselineRunId: string | null;
+}
+
+export interface TrialRecord {
+  id: string;
+  workspaceId: string;
+  runId: string;
+  caseId: string;
+  caseTitle: string;
+  position: number;
+  input: string;
+  expected: string;
+  grader: Grader;
+  status: TrialStatus;
+  attempt: number;
+  dispatchAttemptedAt: string | null;
+  workerId: string | null;
+  leaseExpiresAt: string | null;
+  actual: string | null;
+  grades: Grade[];
+  passed: boolean | null;
+  latencyMs: number | null;
+  costUsd: number | null;
+  error: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RunEventRecord {
+  id: number;
+  workspaceId: string;
+  runId: string;
+  seq: number;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface BaselineRecord {
+  id: string;
+  workspaceId: string;
+  suiteId: string;
+  runId: string;
+  label: string;
+  active: boolean;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface UsageSummary {
+  workspaceId: string;
+  runCount: number;
+  trialCount: number;
+  costUsd: number;
+  reservedCostUsd: number;
+  runsToday: number;
+  activeRuns: number;
+  limits: WorkspaceLimits;
+}
+
+export interface ArtifactRecord {
+  id: string;
+  workspaceId: string;
+  runId: string | null;
+  name: string;
+  contentType: string;
+  sha256: string;
+  storageKey: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface AuditRecord {
+  id: number;
+  workspaceId: string;
+  accountId: string | null;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CaseComparison {
+  caseId: string;
+  title: string;
+  input: string;
+  baselineStatus: TrialStatus | "missing";
+  candidateStatus: TrialStatus | "missing";
+  classification: "regressed" | "improved" | "unchanged_pass" | "unchanged_fail" | "added" | "removed" | "incompatible";
+  explanation: string;
+  expected: string;
+  baselineActual: string | null;
+  candidateActual: string | null;
+}
+
+export interface RunComparison {
+  runId: string;
+  baselineRunId: string | null;
+  suiteId: string;
+  compatible: boolean;
+  reasons: string[];
+  summary: {
+    total: number;
+    passed: number;
+    failed: number;
+    regressed: number;
+    improved: number;
+    unchangedPass: number;
+    unchangedFail: number;
+    added: number;
+    removed: number;
+  };
+  cases: CaseComparison[];
+}
+
+export interface EnsureAccountInput {
+  issuer: string;
+  subject: string;
+  email: string;
+  displayName: string;
+}
+
+export interface CreateSuiteInput {
+  workspaceId: string;
+  name: string;
+  description?: string;
+  cases: SuiteCase[];
+  sample?: boolean;
+  createdBy?: string | null;
+}
+
+export interface UpdateSuiteInput {
+  name?: string;
+  description?: string;
+  cases?: SuiteCase[];
+}
+
+export interface CreateTargetInput {
+  workspaceId: string;
+  name: string;
+  kind: TargetKind;
+  config: TargetConfig;
+  sample?: boolean;
+  createdBy?: string | null;
+}
+
+export interface CreateRunInput {
+  workspaceId: string;
+  suiteId: string;
+  targetId: string;
+  idempotencyKey: string | null;
+  createdBy: string;
+  createdByEmail: string;
+  createdByName: string;
+}
+
+export interface CompleteTrialInput {
+  trialId: string;
+  workerId: string;
+  status: "passed" | "failed" | "error";
+  actual: string | null;
+  grades: Grade[];
+  passed: boolean;
+  latencyMs: number;
+  costUsd: number;
+  error: string | null;
+  completedAt: string;
+}
+
+export interface PromoteBaselineInput {
+  workspaceId: string;
+  suiteId: string;
+  runId: string;
+  label: string;
+  createdBy: string;
+}
+
+export interface AuditInput {
+  workspaceId: string;
+  accountId: string | null;
+  action: string;
+  targetType: string;
+  targetId?: string | null;
+  metadata?: Record<string, unknown>;
+}

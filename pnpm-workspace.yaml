@@ -7,6 +7,8 @@ packages:
   - products/agents/web
   - products/cloud/api
   - products/cloud/web
+  - products/spectra/api
+  - products/spectra/worker
   - products/agency/web
   - products/agency/api-client
   - products/agency/api

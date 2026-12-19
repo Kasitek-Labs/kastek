@@ -1,0 +1,119 @@
+import type {
+  ArtifactRecord,
+  AuditInput,
+  AuditRecord,
+  BaselineRecord,
+  CompleteTrialInput,
+  CreateRunInput,
+  CreateSuiteInput,
+  CreateTargetInput,
+  EnsureAccountInput,
+  InvitationRecord,
+  PromoteBaselineInput,
+  RunEventRecord,
+  RunRecord,
+  SecretRecord,
+  SpectraAccount,
+  SpectraWorkspace,
+  SuiteCase,
+  SuiteRecord,
+  TargetConfig,
+  TargetKind,
+  TargetRecord,
+  TrialRecord,
+  UsageSummary,
+  WorkspaceLimits,
+  WorkspaceMember,
+  WorkspaceRole,
+} from "../types.js";
+
+export interface CreateInvitationInput {
+  workspaceId: string;
+  email: string;
+  role: WorkspaceRole;
+  tokenHash: string;
+  invitedBy: string;
+  expiresAt: string;
+}
+
+export interface CreateArtifactInput {
+  workspaceId: string;
+  runId: string | null;
+  name: string;
+  contentType: string;
+  sha256: string;
+  storageKey: string;
+  sizeBytes: number;
+}
+
+export interface SpectraStore {
+  ensureAccount(input: EnsureAccountInput): Promise<SpectraAccount>;
+  getAccount(accountId: string): Promise<SpectraAccount | null>;
+  ensurePersonalWorkspace(accountId: string): Promise<SpectraWorkspace>;
+  createWorkspace(accountId: string, name: string): Promise<SpectraWorkspace>;
+  listWorkspaces(accountId: string): Promise<SpectraWorkspace[]>;
+  getWorkspace(workspaceId: string): Promise<SpectraWorkspace | null>;
+  updateWorkspace(workspaceId: string, patch: { name?: string; limits?: Partial<WorkspaceLimits> }): Promise<SpectraWorkspace | null>;
+  getMembership(workspaceId: string, accountId: string): Promise<WorkspaceRole | null>;
+  listMembers(workspaceId: string): Promise<WorkspaceMember[]>;
+  addMember(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void>;
+  updateMemberRole(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<boolean>;
+  removeMember(workspaceId: string, accountId: string): Promise<boolean>;
+  countOwners(workspaceId: string): Promise<number>;
+  createInvitation(input: CreateInvitationInput): Promise<InvitationRecord>;
+  listInvitations(workspaceId: string): Promise<InvitationRecord[]>;
+  getInvitationByTokenHash(tokenHash: string): Promise<InvitationRecord | null>;
+  acceptInvitation(invitationId: string, accountId: string): Promise<boolean>;
+  revokeInvitation(workspaceId: string, invitationId: string): Promise<boolean>;
+
+  setSecret(workspaceId: string, name: string, ciphertext: string, createdBy: string | null): Promise<SecretRecord>;
+  listSecrets(workspaceId: string): Promise<SecretRecord[]>;
+  getSecretCiphertext(workspaceId: string, name: string): Promise<string | null>;
+  deleteSecret(workspaceId: string, name: string): Promise<boolean>;
+
+  listSuites(workspaceId: string): Promise<SuiteRecord[]>;
+  getSuite(workspaceId: string, suiteId: string): Promise<SuiteRecord | null>;
+  createSuite(input: CreateSuiteInput): Promise<SuiteRecord>;
+  updateSuite(workspaceId: string, suiteId: string, patch: { name?: string; description?: string; cases?: SuiteCase[] }): Promise<SuiteRecord | null>;
+  deleteSuite(workspaceId: string, suiteId: string): Promise<boolean>;
+
+  listTargets(workspaceId: string): Promise<TargetRecord[]>;
+  getTarget(workspaceId: string, targetId: string): Promise<TargetRecord | null>;
+  createTarget(input: CreateTargetInput): Promise<TargetRecord>;
+  updateTarget(workspaceId: string, targetId: string, patch: { name?: string; kind?: TargetKind; config?: TargetConfig }): Promise<TargetRecord | null>;
+  deleteTarget(workspaceId: string, targetId: string): Promise<boolean>;
+
+  createRun(input: CreateRunInput): Promise<{ run: RunRecord; created: boolean }>;
+  getRun(workspaceId: string, runId: string): Promise<RunRecord | null>;
+  getRunById(runId: string): Promise<RunRecord | null>;
+  listRuns(workspaceId: string, limit: number): Promise<RunRecord[]>;
+  getTrials(runId: string): Promise<TrialRecord[]>;
+  claimNextTrial(workerId: string, leaseMs: number): Promise<TrialRecord | null>;
+  markDispatchAttempted(trialId: string, workerId: string): Promise<void>;
+  heartbeatTrial(trialId: string, workerId: string, leaseMs: number): Promise<void>;
+  completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }>;
+  expireLeases(now: Date, maxAttempts: number): Promise<number>;
+  cancelRun(workspaceId: string, runId: string): Promise<RunRecord | null>;
+  cancelRunsByCreator(workspaceId: string, accountId: string): Promise<number>;
+  setRunBaselineRef(runId: string, baselineRunId: string): Promise<void>;
+
+  appendEvent(runId: string, type: string, payload?: Record<string, unknown>): Promise<RunEventRecord>;
+  listEvents(runId: string, afterSeq: number): Promise<RunEventRecord[]>;
+
+  promoteBaseline(input: PromoteBaselineInput): Promise<BaselineRecord>;
+  getActiveBaseline(workspaceId: string, suiteId: string): Promise<BaselineRecord | null>;
+  getBaseline(workspaceId: string, baselineId: string): Promise<BaselineRecord | null>;
+  listBaselines(workspaceId: string, suiteId: string): Promise<BaselineRecord[]>;
+
+  getUsage(workspaceId: string): Promise<UsageSummary>;
+  recordAudit(input: AuditInput): Promise<void>;
+  listAudit(workspaceId: string, limit: number): Promise<AuditRecord[]>;
+
+  createArtifact(input: CreateArtifactInput): Promise<ArtifactRecord>;
+  getArtifact(workspaceId: string, artifactId: string): Promise<ArtifactRecord | null>;
+  listArtifacts(workspaceId: string, runId?: string | null): Promise<ArtifactRecord[]>;
+
+  close(): Promise<void>;
+}
+
+export type WorkspaceLimitsPatch = Partial<WorkspaceLimits>;

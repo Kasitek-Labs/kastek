@@ -1,0 +1,55 @@
+import { decodeSecretKey, loadSpectraConfig } from "../config.js";
+import { buildSpectraApp } from "../app.js";
+import { createSpectraStore } from "../store/index.js";
+import { FileEvidenceStore } from "../evidence.js";
+import { startWorkerLoop, type WorkerLoop } from "../worker.js";
+import { decryptSecret } from "../crypto.js";
+
+async function main(): Promise<void> {
+  const config = loadSpectraConfig();
+  const store = await createSpectraStore(config);
+  const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
+  const evidenceStore = new FileEvidenceStore(config.artifactDir, secretKey);
+  const app = await buildSpectraApp({ config, store, evidenceStore });
+
+  let worker: WorkerLoop | null = null;
+  if (process.env.SPECTRA_EMBED_WORKER !== "false") {
+    worker = startWorkerLoop({
+      store,
+      evidenceStore,
+      policy: {
+        allowHttpTargets: config.allowHttpTargets,
+        allowPrivateTargets: config.allowPrivateTargets,
+        timeoutMs: 20_000,
+      },
+      resolveSecret: async (workspaceId, name) => {
+        const ciphertext = await store.getSecretCiphertext(workspaceId, name);
+        if (!ciphertext || !secretKey) return null;
+        return decryptSecret(ciphertext, secretKey);
+      },
+    });
+  }
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      void (async () => {
+        if (worker) await worker.stop();
+        await app.close();
+        await store.close();
+      })().finally(() => process.exit(0));
+    });
+  }
+  try {
+    await app.listen({ host: config.host, port: config.port });
+  } catch {
+    if (worker) await worker.stop();
+    await app.close();
+    await store.close();
+    throw new Error("Spectra API could not start");
+  }
+}
+
+main().catch((error: unknown) => {
+  process.stderr.write(`${error instanceof Error ? error.message : "Spectra API failed to start"}\n`);
+  process.exitCode = 1;
+});

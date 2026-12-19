@@ -1,0 +1,1157 @@
+import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import { badRequest, conflict, notFound, quotaExceeded } from "../errors.js";
+import { estimateTrialCostUsd } from "../engine.js";
+import { SAMPLE_CASES, SAMPLE_SUITE_DESCRIPTION, SAMPLE_SUITE_NAME, SAMPLE_TARGETS } from "../seed.js";
+import type {
+  ArtifactRecord,
+  AuditInput,
+  AuditRecord,
+  BaselineRecord,
+  CompleteTrialInput,
+  CreateRunInput,
+  CreateSuiteInput,
+  CreateTargetInput,
+  EnsureAccountInput,
+  Grader,
+  InvitationRecord,
+  PromoteBaselineInput,
+  RunEventRecord,
+  RunRecord,
+  SecretRecord,
+  SpectraAccount,
+  SpectraWorkspace,
+  SuiteCase,
+  SuiteRecord,
+  TargetConfig,
+  TargetKind,
+  TargetRecord,
+  TrialRecord,
+  UsageSummary,
+  WorkspaceLimits,
+  WorkspaceMember,
+  WorkspaceRole,
+} from "../types.js";
+import type { CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
+
+type Row = Record<string, any>;
+
+function slugify(name: string): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return `${base || "workspace"}-${randomUUID().slice(0, 8)}`;
+}
+
+function iso(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  return new Date(String(value)).toISOString();
+}
+function isoOrNull(value: unknown): string | null {
+  return value === null || value === undefined ? null : iso(value);
+}
+function num(value: unknown): number {
+  return Number(value ?? 0);
+}
+
+function mapAccount(row: Row): SpectraAccount {
+  return { id: row.id, email: row.email, displayName: row.display_name, createdAt: iso(row.created_at) };
+}
+
+function mapWorkspace(row: Row): SpectraWorkspace {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    kind: row.kind,
+    role: row.role ?? "owner",
+    limits: {
+      maxCasesPerRun: num(row.max_cases_per_run),
+      maxConcurrentRuns: num(row.max_concurrent_runs),
+      maxCostUsd: num(row.max_cost_usd),
+      maxRunsPerDay: num(row.max_runs_per_day),
+    },
+    createdAt: iso(row.created_at),
+  };
+}
+
+function mapSuite(row: Row): SuiteRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    name: row.name,
+    description: row.description,
+    version: row.version,
+    cases: row.cases as SuiteCase[],
+    sample: row.sample,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+function mapTarget(row: Row): TargetRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    name: row.name,
+    kind: row.kind,
+    config: row.config as TargetConfig,
+    sample: row.sample,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+function mapRun(row: Row): RunRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    suiteId: row.suite_id,
+    suiteVersion: row.suite_version,
+    suiteSnapshot: row.suite_snapshot,
+    targetId: row.target_id,
+    targetSnapshot: row.target_snapshot,
+    status: row.status,
+    idempotencyKey: row.idempotency_key,
+    totalCases: row.total_cases,
+    completedCases: row.completed_cases,
+    passedCases: row.passed_cases,
+    passRate: row.pass_rate === null ? null : num(row.pass_rate),
+    costUsd: num(row.cost_usd),
+    reservedCases: row.reserved_cases ?? 0,
+    reservedCostUsd: num(row.reserved_cost_usd),
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+    startedAt: isoOrNull(row.started_at),
+    completedAt: isoOrNull(row.completed_at),
+    cancelledAt: isoOrNull(row.cancelled_at),
+    error: row.error,
+    baselineRunId: row.baseline_run_id,
+  };
+}
+
+function mapTrial(row: Row): TrialRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    runId: row.run_id,
+    caseId: row.case_id,
+    caseTitle: row.case_title,
+    position: row.position,
+    input: row.input,
+    expected: row.expected,
+    grader: row.grader as Grader,
+    status: row.status,
+    attempt: row.attempt,
+    dispatchAttemptedAt: isoOrNull(row.dispatch_attempted_at),
+    workerId: row.worker_id,
+    leaseExpiresAt: isoOrNull(row.lease_expires_at),
+    actual: row.actual,
+    grades: row.grades,
+    passed: row.passed,
+    latencyMs: row.latency_ms,
+    costUsd: row.cost_usd === null || row.cost_usd === undefined ? null : num(row.cost_usd),
+    error: row.error,
+    startedAt: isoOrNull(row.started_at),
+    completedAt: isoOrNull(row.completed_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+function mapEvent(row: Row): RunEventRecord {
+  return {
+    id: Number(row.id),
+    workspaceId: row.workspace_id,
+    runId: row.run_id,
+    seq: row.seq,
+    type: row.type,
+    payload: row.payload,
+    createdAt: iso(row.created_at),
+  };
+}
+
+function mapBaseline(row: Row): BaselineRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    suiteId: row.suite_id,
+    runId: row.run_id,
+    label: row.label,
+    active: row.active,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+  };
+}
+
+function mapInvitation(row: Row): InvitationRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    email: row.email,
+    role: row.role,
+    expiresAt: iso(row.expires_at),
+    acceptedAt: isoOrNull(row.accepted_at),
+    acceptedBy: row.accepted_by,
+    createdAt: iso(row.created_at),
+  };
+}
+
+function mapArtifact(row: Row): ArtifactRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    runId: row.run_id,
+    name: row.name,
+    contentType: row.content_type,
+    sha256: row.sha256,
+    storageKey: row.storage_key,
+    sizeBytes: row.size_bytes,
+    createdAt: iso(row.created_at),
+  };
+}
+
+function mapAudit(row: Row): AuditRecord {
+  return {
+    id: Number(row.id),
+    workspaceId: row.workspace_id,
+    accountId: row.account_id,
+    action: row.action,
+    targetType: row.target_type,
+    targetId: row.target_id,
+    metadata: row.metadata,
+    createdAt: iso(row.created_at),
+  };
+}
+
+const TERMINAL = new Set(["passed", "failed", "error", "cancelled"]);
+
+async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export class PostgresSpectraStore implements SpectraStore {
+  constructor(private readonly pool: Pool) {}
+
+  private async appendEventTx(client: PoolClient, runId: string, type: string, payload: Record<string, unknown> = {}): Promise<RunEventRecord> {
+    await client.query("SELECT id FROM spectra.runs WHERE id = $1 FOR UPDATE", [runId]);
+    const row = (
+      await client.query<Row>(
+        `INSERT INTO spectra.run_events (workspace_id, run_id, seq, type, payload)
+         SELECT workspace_id, id, COALESCE((SELECT MAX(seq) FROM spectra.run_events WHERE run_id = $1), 0) + 1, $2, $3::jsonb
+         FROM spectra.runs WHERE id = $1
+         RETURNING *`,
+        [runId, type, JSON.stringify(payload)],
+      )
+    ).rows[0];
+    if (!row) throw notFound("Run");
+    return mapEvent(row);
+  }
+
+  async appendEvent(runId: string, type: string, payload: Record<string, unknown> = {}): Promise<RunEventRecord> {
+    return transaction(this.pool, (client) => this.appendEventTx(client, runId, type, payload));
+  }
+
+  async listEvents(runId: string, afterSeq: number): Promise<RunEventRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.run_events WHERE run_id = $1 AND seq > $2 ORDER BY seq ASC",
+      [runId, afterSeq],
+    );
+    return result.rows.map(mapEvent);
+  }
+
+  async ensureAccount(input: EnsureAccountInput): Promise<SpectraAccount> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.accounts (id, issuer, subject, email, display_name)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (issuer, subject) DO UPDATE SET email = EXCLUDED.email, display_name = EXCLUDED.display_name
+         RETURNING *`,
+        [randomUUID(), input.issuer, input.subject, input.email.toLowerCase(), input.displayName],
+      )
+    ).rows[0]!;
+    return mapAccount(row);
+  }
+
+  async getAccount(accountId: string): Promise<SpectraAccount | null> {
+    const row = (await this.pool.query<Row>("SELECT * FROM spectra.accounts WHERE id = $1", [accountId])).rows[0];
+    return row ? mapAccount(row) : null;
+  }
+
+  private async seedSampleWorkspaceTx(client: PoolClient, workspaceId: string, accountId: string): Promise<void> {
+    const suiteId = randomUUID();
+    await client.query(
+      `INSERT INTO spectra.suites (id, workspace_id, name, description, cases, sample, created_by)
+       VALUES ($1, $2, $3, $4, $5::jsonb, true, $6)`,
+      [suiteId, workspaceId, SAMPLE_SUITE_NAME, SAMPLE_SUITE_DESCRIPTION, JSON.stringify(SAMPLE_CASES), accountId],
+    );
+    for (const sample of SAMPLE_TARGETS) {
+      await client.query(
+        `INSERT INTO spectra.targets (id, workspace_id, name, kind, config, sample, created_by)
+         VALUES ($1, $2, $3, 'fixture', $4::jsonb, true, $5)`,
+        [randomUUID(), workspaceId, sample.name, JSON.stringify(sample.config), accountId],
+      );
+    }
+  }
+
+  async ensurePersonalWorkspace(accountId: string): Promise<SpectraWorkspace> {
+    return transaction(this.pool, async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [accountId]);
+      const existing = (
+        await client.query<Row>(
+          `SELECT w.*, m.role FROM spectra.workspaces w
+           JOIN spectra.workspace_members m ON m.workspace_id = w.id AND m.account_id = $2
+           WHERE w.personal_account_id = $1`,
+          [accountId, accountId],
+        )
+      ).rows[0];
+      if (existing) return mapWorkspace(existing);
+      const account = (await client.query<Row>("SELECT id FROM spectra.accounts WHERE id = $1", [accountId])).rows[0];
+      if (!account) throw notFound("Account");
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO spectra.workspaces (id, name, slug, kind, personal_account_id)
+         VALUES ($1, 'Personal workspace', $2, 'personal', $3)`,
+        [id, slugify("personal-workspace"), accountId],
+      );
+      await client.query(
+        "INSERT INTO spectra.workspace_members (workspace_id, account_id, role) VALUES ($1, $2, 'owner')",
+        [id, accountId],
+      );
+      await this.seedSampleWorkspaceTx(client, id, accountId);
+      const row = (
+        await client.query<Row>(
+          `SELECT w.*, 'owner'::text AS role FROM spectra.workspaces w WHERE w.id = $1`,
+          [id],
+        )
+      ).rows[0]!;
+      return mapWorkspace(row);
+    });
+  }
+
+  async createWorkspace(accountId: string, name: string): Promise<SpectraWorkspace> {
+    return transaction(this.pool, async (client) => {
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO spectra.workspaces (id, name, slug, kind) VALUES ($1, $2, $3, 'team')`,
+        [id, name, slugify(name)],
+      );
+      await client.query(
+        "INSERT INTO spectra.workspace_members (workspace_id, account_id, role) VALUES ($1, $2, 'owner')",
+        [id, accountId],
+      );
+      const row = (await client.query<Row>("SELECT w.*, 'owner'::text AS role FROM spectra.workspaces w WHERE w.id = $1", [id])).rows[0]!;
+      return mapWorkspace(row);
+    });
+  }
+
+  async listWorkspaces(accountId: string): Promise<SpectraWorkspace[]> {
+    const result = await this.pool.query<Row>(
+      `SELECT w.*, m.role FROM spectra.workspaces w
+       JOIN spectra.workspace_members m ON m.workspace_id = w.id
+       WHERE m.account_id = $1
+       ORDER BY w.created_at ASC`,
+      [accountId],
+    );
+    return result.rows.map(mapWorkspace);
+  }
+
+  async getWorkspace(workspaceId: string): Promise<SpectraWorkspace | null> {
+    const row = (await this.pool.query<Row>("SELECT w.*, 'owner'::text AS role FROM spectra.workspaces w WHERE w.id = $1", [workspaceId])).rows[0];
+    return row ? mapWorkspace(row) : null;
+  }
+
+  async updateWorkspace(workspaceId: string, patch: { name?: string; limits?: Partial<WorkspaceLimits> }): Promise<SpectraWorkspace | null> {
+    const current = await this.getWorkspace(workspaceId);
+    if (!current) return null;
+    const limits = patch.limits ?? {};
+    const row = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.workspaces SET
+           name = COALESCE($2, name),
+           max_cases_per_run = COALESCE($3, max_cases_per_run),
+           max_concurrent_runs = COALESCE($4, max_concurrent_runs),
+           max_cost_usd = COALESCE($5, max_cost_usd),
+           max_runs_per_day = COALESCE($6, max_runs_per_day)
+         WHERE id = $1 RETURNING *, 'owner'::text AS role`,
+        [
+          workspaceId,
+          patch.name ?? null,
+          limits.maxCasesPerRun ?? null,
+          limits.maxConcurrentRuns ?? null,
+          limits.maxCostUsd ?? null,
+          limits.maxRunsPerDay ?? null,
+        ],
+      )
+    ).rows[0];
+    return row ? mapWorkspace(row) : null;
+  }
+
+  async getMembership(workspaceId: string, accountId: string): Promise<WorkspaceRole | null> {
+    const row = (
+      await this.pool.query<Row>("SELECT role FROM spectra.workspace_members WHERE workspace_id = $1 AND account_id = $2", [workspaceId, accountId])
+    ).rows[0];
+    return row ? (row.role as WorkspaceRole) : null;
+  }
+
+  async listMembers(workspaceId: string): Promise<WorkspaceMember[]> {
+    const result = await this.pool.query<Row>(
+      `SELECT m.account_id, a.email, a.display_name, m.role, m.created_at
+       FROM spectra.workspace_members m JOIN spectra.accounts a ON a.id = m.account_id
+       WHERE m.workspace_id = $1 ORDER BY m.created_at ASC`,
+      [workspaceId],
+    );
+    return result.rows.map((row) => ({
+      accountId: row.account_id,
+      email: row.email,
+      displayName: row.display_name,
+      role: row.role,
+      createdAt: iso(row.created_at),
+    }));
+  }
+
+  async addMember(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO spectra.workspace_members (workspace_id, account_id, role)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = EXCLUDED.role`,
+      [workspaceId, accountId, role],
+    );
+  }
+
+  async updateMemberRole(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<boolean> {
+    const result = await this.pool.query(
+      "UPDATE spectra.workspace_members SET role = $3 WHERE workspace_id = $1 AND account_id = $2",
+      [workspaceId, accountId, role],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async removeMember(workspaceId: string, accountId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      "DELETE FROM spectra.workspace_members WHERE workspace_id = $1 AND account_id = $2",
+      [workspaceId, accountId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async countOwners(workspaceId: string): Promise<number> {
+    const row = (
+      await this.pool.query<Row>("SELECT COUNT(*)::int AS count FROM spectra.workspace_members WHERE workspace_id = $1 AND role = 'owner'", [workspaceId])
+    ).rows[0];
+    return num(row?.count);
+  }
+
+  async createInvitation(input: CreateInvitationInput): Promise<InvitationRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.workspace_invitations (id, workspace_id, email, role, token_hash, invited_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+        [randomUUID(), input.workspaceId, input.email.toLowerCase(), input.role, input.tokenHash, input.invitedBy, input.expiresAt],
+      )
+    ).rows[0]!;
+    return mapInvitation(row);
+  }
+
+  async listInvitations(workspaceId: string): Promise<InvitationRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.workspace_invitations WHERE workspace_id = $1 ORDER BY created_at DESC",
+      [workspaceId],
+    );
+    return result.rows.map(mapInvitation);
+  }
+
+  async getInvitationByTokenHash(tokenHash: string): Promise<InvitationRecord | null> {
+    const row = (await this.pool.query<Row>("SELECT * FROM spectra.workspace_invitations WHERE token_hash = $1", [tokenHash])).rows[0];
+    return row ? mapInvitation(row) : null;
+  }
+
+  async acceptInvitation(invitationId: string, accountId: string): Promise<boolean> {
+    return transaction(this.pool, async (client) => {
+      const invitation = (
+        await client.query<Row>("SELECT * FROM spectra.workspace_invitations WHERE id = $1 FOR UPDATE", [invitationId])
+      ).rows[0];
+      if (!invitation || invitation.accepted_at || new Date(invitation.expires_at).getTime() <= Date.now()) return false;
+      const account = (await client.query<Row>("SELECT email FROM spectra.accounts WHERE id = $1", [accountId])).rows[0];
+      if (!account || String(account.email).toLowerCase() !== String(invitation.email).toLowerCase()) return false;
+      await client.query(
+        "UPDATE spectra.workspace_invitations SET accepted_at = now(), accepted_by = $2 WHERE id = $1",
+        [invitationId, accountId],
+      );
+      await client.query(
+        `INSERT INTO spectra.workspace_members (workspace_id, account_id, role)
+         VALUES ($1, $2, $3) ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = EXCLUDED.role`,
+        [invitation.workspace_id, accountId, invitation.role],
+      );
+      return true;
+    });
+  }
+
+  async revokeInvitation(workspaceId: string, invitationId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      "DELETE FROM spectra.workspace_invitations WHERE workspace_id = $1 AND id = $2 AND accepted_at IS NULL",
+      [workspaceId, invitationId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async setSecret(workspaceId: string, name: string, ciphertext: string, createdBy: string | null): Promise<SecretRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.workspace_secrets (workspace_id, name, ciphertext, created_by)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (workspace_id, name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_at = now()
+         RETURNING name, created_at, updated_at`,
+        [workspaceId, name, ciphertext, createdBy],
+      )
+    ).rows[0]!;
+    return { name: row.name, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) };
+  }
+
+  async listSecrets(workspaceId: string): Promise<SecretRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT name, created_at, updated_at FROM spectra.workspace_secrets WHERE workspace_id = $1 ORDER BY name",
+      [workspaceId],
+    );
+    return result.rows.map((row) => ({ name: row.name, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) }));
+  }
+
+  async getSecretCiphertext(workspaceId: string, name: string): Promise<string | null> {
+    const row = (
+      await this.pool.query<Row>("SELECT ciphertext FROM spectra.workspace_secrets WHERE workspace_id = $1 AND name = $2", [workspaceId, name])
+    ).rows[0];
+    return row ? row.ciphertext : null;
+  }
+
+  async deleteSecret(workspaceId: string, name: string): Promise<boolean> {
+    const result = await this.pool.query("DELETE FROM spectra.workspace_secrets WHERE workspace_id = $1 AND name = $2", [workspaceId, name]);
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async listSuites(workspaceId: string): Promise<SuiteRecord[]> {
+    const result = await this.pool.query<Row>("SELECT * FROM spectra.suites WHERE workspace_id = $1 ORDER BY created_at ASC", [workspaceId]);
+    return result.rows.map(mapSuite);
+  }
+
+  async getSuite(workspaceId: string, suiteId: string): Promise<SuiteRecord | null> {
+    const row = (await this.pool.query<Row>("SELECT * FROM spectra.suites WHERE workspace_id = $1 AND id = $2", [workspaceId, suiteId])).rows[0];
+    return row ? mapSuite(row) : null;
+  }
+
+  async createSuite(input: CreateSuiteInput): Promise<SuiteRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.suites (id, workspace_id, name, description, cases, sample, created_by)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7) RETURNING *`,
+        [randomUUID(), input.workspaceId, input.name, input.description ?? "", JSON.stringify(input.cases), input.sample ?? false, input.createdBy ?? null],
+      )
+    ).rows[0]!;
+    return mapSuite(row);
+  }
+
+  async updateSuite(workspaceId: string, suiteId: string, patch: { name?: string; description?: string; cases?: SuiteCase[] }): Promise<SuiteRecord | null> {
+    const row = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.suites SET
+           name = COALESCE($3, name),
+           description = COALESCE($4, description),
+           cases = COALESCE($5::jsonb, cases),
+           version = version + CASE WHEN $5::jsonb IS NULL THEN 0 ELSE 1 END,
+           updated_at = now()
+         WHERE workspace_id = $1 AND id = $2 RETURNING *`,
+        [workspaceId, suiteId, patch.name ?? null, patch.description ?? null, patch.cases ? JSON.stringify(patch.cases) : null],
+      )
+    ).rows[0];
+    return row ? mapSuite(row) : null;
+  }
+
+  async deleteSuite(workspaceId: string, suiteId: string): Promise<boolean> {
+    const suite = await this.getSuite(workspaceId, suiteId);
+    if (!suite) return false;
+    const used = (await this.pool.query<Row>("SELECT 1 FROM spectra.runs WHERE workspace_id = $1 AND suite_id = $2 LIMIT 1", [workspaceId, suiteId])).rows[0];
+    if (used) throw conflict("SUITE_IN_USE", "Suite has runs and cannot be deleted");
+    const result = await this.pool.query("DELETE FROM spectra.suites WHERE workspace_id = $1 AND id = $2", [workspaceId, suiteId]);
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async listTargets(workspaceId: string): Promise<TargetRecord[]> {
+    const result = await this.pool.query<Row>("SELECT * FROM spectra.targets WHERE workspace_id = $1 ORDER BY created_at ASC", [workspaceId]);
+    return result.rows.map(mapTarget);
+  }
+
+  async getTarget(workspaceId: string, targetId: string): Promise<TargetRecord | null> {
+    const row = (await this.pool.query<Row>("SELECT * FROM spectra.targets WHERE workspace_id = $1 AND id = $2", [workspaceId, targetId])).rows[0];
+    return row ? mapTarget(row) : null;
+  }
+
+  async createTarget(input: CreateTargetInput): Promise<TargetRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.targets (id, workspace_id, name, kind, config, sample, created_by)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7) RETURNING *`,
+        [randomUUID(), input.workspaceId, input.name, input.kind, JSON.stringify(input.config), input.sample ?? false, input.createdBy ?? null],
+      )
+    ).rows[0]!;
+    return mapTarget(row);
+  }
+
+  async updateTarget(workspaceId: string, targetId: string, patch: { name?: string; kind?: TargetKind; config?: TargetConfig }): Promise<TargetRecord | null> {
+    const row = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.targets SET
+           name = COALESCE($3, name),
+           kind = COALESCE($4, kind),
+           config = COALESCE($5::jsonb, config),
+           updated_at = now()
+         WHERE workspace_id = $1 AND id = $2 RETURNING *`,
+        [workspaceId, targetId, patch.name ?? null, patch.kind ?? null, patch.config ? JSON.stringify(patch.config) : null],
+      )
+    ).rows[0];
+    return row ? mapTarget(row) : null;
+  }
+
+  async deleteTarget(workspaceId: string, targetId: string): Promise<boolean> {
+    const target = await this.getTarget(workspaceId, targetId);
+    if (!target) return false;
+    const used = (await this.pool.query<Row>("SELECT 1 FROM spectra.runs WHERE workspace_id = $1 AND target_id = $2 LIMIT 1", [workspaceId, targetId])).rows[0];
+    if (used) throw conflict("TARGET_IN_USE", "Target has runs and cannot be deleted");
+    const result = await this.pool.query("DELETE FROM spectra.targets WHERE workspace_id = $1 AND id = $2", [workspaceId, targetId]);
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async createRun(input: CreateRunInput): Promise<{ run: RunRecord; created: boolean }> {
+    try {
+      return await transaction(this.pool, async (client) => {
+        if (input.idempotencyKey) {
+          const existing = (
+            await client.query<Row>("SELECT * FROM spectra.runs WHERE workspace_id = $1 AND idempotency_key = $2", [input.workspaceId, input.idempotencyKey])
+          ).rows[0];
+          if (existing) return { run: mapRun(existing), created: false };
+        }
+        const workspaceRow = (await client.query<Row>("SELECT * FROM spectra.workspaces WHERE id = $1 FOR UPDATE", [input.workspaceId])).rows[0];
+        if (!workspaceRow) throw notFound("Workspace");
+        const suite = (
+          await client.query<Row>("SELECT * FROM spectra.suites WHERE workspace_id = $1 AND id = $2", [input.workspaceId, input.suiteId])
+        ).rows[0];
+        if (!suite) throw notFound("Suite");
+        const target = (
+          await client.query<Row>("SELECT * FROM spectra.targets WHERE workspace_id = $1 AND id = $2", [input.workspaceId, input.targetId])
+        ).rows[0];
+        if (!target) throw notFound("Target");
+        const cases = suite.cases as SuiteCase[];
+        if (cases.length > num(workspaceRow.max_cases_per_run)) {
+          throw quotaExceeded(`Suite exceeds the ${num(workspaceRow.max_cases_per_run)}-case limit per run`);
+        }
+        const aggregate = (
+          await client.query<Row>(
+            `SELECT
+               COUNT(*) FILTER (WHERE status IN ('queued','running'))::int AS active_runs,
+               COUNT(*) FILTER (WHERE created_at >= date_trunc('day', now()))::int AS runs_today,
+               COALESCE(SUM(reserved_cost_usd) FILTER (WHERE status IN ('queued','running')), 0) AS reserved_cost
+             FROM spectra.runs WHERE workspace_id = $1`,
+            [input.workspaceId],
+          )
+        ).rows[0]!;
+        if (num(aggregate.active_runs) >= num(workspaceRow.max_concurrent_runs)) {
+          throw quotaExceeded(`Workspace concurrency limit of ${num(workspaceRow.max_concurrent_runs)} active runs reached`);
+        }
+        if (num(aggregate.runs_today) >= num(workspaceRow.max_runs_per_day)) {
+          throw quotaExceeded("Workspace daily run limit reached");
+        }
+        const spent = (
+          await client.query<Row>("SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM spectra.runs WHERE workspace_id = $1", [input.workspaceId])
+        ).rows[0]!;
+        const unitCost = estimateTrialCostUsd(target.kind as TargetKind);
+        const reservedCostUsd = Number((unitCost * cases.length).toFixed(6));
+        if (num(spent.spent) + num(aggregate.reserved_cost) + reservedCostUsd > num(workspaceRow.max_cost_usd)) {
+          throw quotaExceeded(`Workspace cost limit of $${num(workspaceRow.max_cost_usd)} would be exceeded`);
+        }
+        const runId = randomUUID();
+        const activeBaseline = (
+          await client.query<Row>(
+            "SELECT run_id FROM spectra.baselines WHERE workspace_id = $1 AND suite_id = $2 AND active LIMIT 1",
+            [input.workspaceId, suite.id],
+          )
+        ).rows[0];
+        const suiteSnapshot = { id: suite.id, name: suite.name, version: suite.version, cases };
+        const targetSnapshot = { id: target.id, name: target.name, kind: target.kind, config: target.config };
+        const runRow = (
+          await client.query<Row>(
+            `INSERT INTO spectra.runs
+              (id, workspace_id, suite_id, suite_version, suite_snapshot, target_id, target_snapshot, status,
+               idempotency_key, total_cases, reserved_cases, reserved_cost_usd, created_by, baseline_run_id)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, 'queued', $8, $9, $9, $10, $11, $12)
+             RETURNING *`,
+            [
+              runId,
+              input.workspaceId,
+              suite.id,
+              suite.version,
+              JSON.stringify(suiteSnapshot),
+              target.id,
+              JSON.stringify(targetSnapshot),
+              input.idempotencyKey,
+              cases.length,
+              reservedCostUsd,
+              input.createdBy,
+              activeBaseline?.run_id ?? null,
+            ],
+          )
+        ).rows[0]!;
+        for (const [index, item] of cases.entries()) {
+          await client.query(
+            `INSERT INTO spectra.trials
+              (id, workspace_id, run_id, case_id, case_title, position, input, expected, grader)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
+            [
+              randomUUID(),
+              input.workspaceId,
+              runId,
+              item.id,
+              item.title,
+              index,
+              JSON.stringify(item.input),
+              JSON.stringify(item.expected),
+              JSON.stringify(item.grader ?? { type: "equals", ignoreCase: true }),
+            ],
+          );
+        }
+        await this.appendEventTx(client, runId, "run.queued", { totalCases: cases.length });
+        return { run: mapRun(runRow), created: true };
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505" && input.idempotencyKey) {
+        const existing = await this.pool.query<Row>("SELECT * FROM spectra.runs WHERE workspace_id = $1 AND idempotency_key = $2", [
+          input.workspaceId,
+          input.idempotencyKey,
+        ]);
+        if (existing.rows[0]) return { run: mapRun(existing.rows[0]), created: false };
+      }
+      throw error;
+    }
+  }
+
+  async getRun(workspaceId: string, runId: string): Promise<RunRecord | null> {
+    const row = (await this.pool.query<Row>("SELECT * FROM spectra.runs WHERE workspace_id = $1 AND id = $2", [workspaceId, runId])).rows[0];
+    return row ? mapRun(row) : null;
+  }
+
+  async getRunById(runId: string): Promise<RunRecord | null> {
+    const row = (await this.pool.query<Row>("SELECT * FROM spectra.runs WHERE id = $1", [runId])).rows[0];
+    return row ? mapRun(row) : null;
+  }
+
+  async listRuns(workspaceId: string, limit: number): Promise<RunRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.runs WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT $2",
+      [workspaceId, limit],
+    );
+    return result.rows.map(mapRun);
+  }
+
+  async getTrials(runId: string): Promise<TrialRecord[]> {
+    const result = await this.pool.query<Row>("SELECT * FROM spectra.trials WHERE run_id = $1 ORDER BY position ASC", [runId]);
+    return result.rows.map(mapTrial);
+  }
+
+  async claimNextTrial(workerId: string, leaseMs: number): Promise<TrialRecord | null> {
+    return transaction(this.pool, async (client) => {
+      const claimed = (
+        await client.query<Row>(
+          `WITH candidate AS (
+             SELECT t.id FROM spectra.trials t
+             JOIN spectra.runs r ON r.id = t.run_id
+             WHERE t.status = 'queued' AND r.status IN ('queued', 'running')
+             ORDER BY r.created_at ASC, t.position ASC
+             FOR UPDATE OF t SKIP LOCKED
+             LIMIT 1
+           )
+           UPDATE spectra.trials t SET
+             status = 'running',
+             attempt = t.attempt + 1,
+             worker_id = $1,
+             lease_expires_at = now() + ($2 * interval '1 millisecond'),
+             started_at = COALESCE(t.started_at, now()),
+             updated_at = now()
+           FROM candidate WHERE t.id = candidate.id
+           RETURNING t.*`,
+          [workerId, leaseMs],
+        )
+      ).rows[0];
+      if (!claimed) return null;
+      const run = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [claimed.run_id])).rows[0];
+      if (!run || !["queued", "running"].includes(run.status)) {
+        await client.query("UPDATE spectra.trials SET status = 'cancelled', updated_at = now(), lease_expires_at = NULL WHERE id = $1", [claimed.id]);
+        return null;
+      }
+      if (run.status === "queued") {
+        await client.query("UPDATE spectra.runs SET status = 'running', started_at = COALESCE(started_at, now()) WHERE id = $1", [run.id]);
+        await this.appendEventTx(client, run.id, "run.running", {});
+      }
+      await this.appendEventTx(client, run.id, "trial.claimed", {
+        trialId: claimed.id,
+        caseId: claimed.case_id,
+        workerId,
+        attempt: claimed.attempt,
+      });
+      return mapTrial(claimed);
+    });
+  }
+
+  async markDispatchAttempted(trialId: string, workerId: string): Promise<void> {
+    const result = await this.pool.query(
+      `UPDATE spectra.trials SET dispatch_attempted_at = now(), updated_at = now()
+       WHERE id = $1 AND worker_id = $2 AND status = 'running'`,
+      [trialId, workerId],
+    );
+    if ((result.rowCount ?? 0) === 0) throw conflict("LEASE_LOST", "Trial lease is no longer held");
+  }
+
+  async heartbeatTrial(trialId: string, workerId: string, leaseMs: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE spectra.trials SET lease_expires_at = now() + ($3 * interval '1 millisecond')
+       WHERE id = $1 AND worker_id = $2 AND status = 'running'`,
+      [trialId, workerId, leaseMs],
+    );
+  }
+
+  private async recomputeRunTx(client: PoolClient, runId: string): Promise<RunRecord> {
+    const runRow = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [runId])).rows[0];
+    if (!runRow) throw notFound("Run");
+    if (runRow.status === "cancelled") return mapRun(runRow);
+    const trialRows = (await client.query<Row>("SELECT * FROM spectra.trials WHERE run_id = $1 ORDER BY position", [runId])).rows;
+    const trials = trialRows.map(mapTrial);
+    const completed = trials.filter((trial) => ["passed", "failed", "error"].includes(trial.status));
+    const terminal = trials.filter((trial) => TERMINAL.has(trial.status));
+    const passed = completed.filter((trial) => trial.status === "passed").length;
+    const passRate = completed.length ? Number((passed / completed.length).toFixed(4)) : null;
+    const cost = Number(trials.reduce((sum, trial) => sum + (trial.costUsd ?? 0), 0).toFixed(6));
+    let status = runRow.status;
+    let completedAt = runRow.completed_at;
+    let error = runRow.error;
+    let completedEvent = false;
+    if (completed.length === trials.length && trials.length > 0 && terminal.length === trials.length) {
+      const allErrors = completed.every((trial) => trial.status === "error");
+      status = allErrors ? "failed" : "completed";
+      completedAt = new Date();
+      error = allErrors ? "All trials failed with execution errors" : null;
+      completedEvent = true;
+    }
+    const updated = (
+      await client.query<Row>(
+        `UPDATE spectra.runs SET
+           status = $2, completed_cases = $3, passed_cases = $4, pass_rate = $5, cost_usd = $6,
+           reserved_cases = $7,
+           reserved_cost_usd = CASE WHEN $2 IN ('completed', 'failed') THEN 0 ELSE reserved_cost_usd END,
+           completed_at = COALESCE($8, completed_at), error = $9
+         WHERE id = $1 RETURNING *`,
+        [runId, status, completed.length, passed, passRate, cost, Math.max(0, trials.length - completed.length), completedAt, error],
+      )
+    ).rows[0]!;
+    const run = mapRun(updated);
+    if (completedEvent) {
+      await this.appendEventTx(client, runId, "run.completed", {
+        status: run.status,
+        passedCases: run.passedCases,
+        completedCases: run.completedCases,
+        passRate: run.passRate,
+      });
+    }
+    return run;
+  }
+
+  async completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }> {
+    return transaction(this.pool, async (client) => {
+      const trialRow = (await client.query<Row>("SELECT * FROM spectra.trials WHERE id = $1 FOR UPDATE", [input.trialId])).rows[0];
+      if (!trialRow) throw notFound("Trial");
+      const runRow = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [trialRow.run_id])).rows[0];
+      if (!runRow) throw notFound("Run");
+      if (TERMINAL.has(trialRow.status)) {
+        return { trial: mapTrial(trialRow), run: mapRun(runRow) };
+      }
+      if (trialRow.status !== "running" || trialRow.worker_id !== input.workerId) {
+        throw conflict("LEASE_LOST", "Trial lease is no longer held");
+      }
+      if (runRow.status === "cancelled") {
+        const cancelled = (
+          await client.query<Row>(
+            "UPDATE spectra.trials SET status = 'cancelled', completed_at = now(), updated_at = now(), lease_expires_at = NULL WHERE id = $1 RETURNING *",
+            [input.trialId],
+          )
+        ).rows[0]!;
+        return { trial: mapTrial(cancelled), run: mapRun(runRow) };
+      }
+      const updatedTrial = (
+        await client.query<Row>(
+          `UPDATE spectra.trials SET
+             status = $2, actual = $3, grades = $4::jsonb, passed = $5, latency_ms = $6, cost_usd = $7,
+             error = $8, completed_at = $9, updated_at = $9, lease_expires_at = NULL
+           WHERE id = $1 RETURNING *`,
+          [
+            input.trialId,
+            input.status,
+            input.actual,
+            JSON.stringify(input.grades),
+            input.passed,
+            input.latencyMs,
+            input.costUsd,
+            input.error,
+            input.completedAt,
+          ],
+        )
+      ).rows[0]!;
+      await client.query(
+        `INSERT INTO spectra.usage_events (workspace_id, run_id, trial_id, kind, quantity, unit, cost_usd)
+         VALUES ($1, $2, $3, 'trial', 1, 'trial', $4)
+         ON CONFLICT (run_id, trial_id, kind) WHERE trial_id IS NOT NULL DO NOTHING`,
+        [trialRow.workspace_id, trialRow.run_id, trialRow.id, input.costUsd],
+      );
+      await this.appendEventTx(client, trialRow.run_id, "trial.completed", {
+        trialId: trialRow.id,
+        caseId: trialRow.case_id,
+        status: input.status,
+        passed: input.passed,
+      });
+      const run = await this.recomputeRunTx(client, trialRow.run_id);
+      return { trial: mapTrial(updatedTrial), run };
+    });
+  }
+
+  async expireLeases(now: Date, maxAttempts: number): Promise<number> {
+    return transaction(this.pool, async (client) => {
+      const expired = (
+        await client.query<Row>(
+          `SELECT t.* FROM spectra.trials t
+           WHERE t.status = 'running' AND t.lease_expires_at IS NOT NULL AND t.lease_expires_at <= $1
+           FOR UPDATE OF t SKIP LOCKED`,
+          [now],
+        )
+      ).rows;
+      let changed = 0;
+      const affectedRuns = new Set<string>();
+      for (const row of expired) {
+        const run = (await client.query<Row>("SELECT status FROM spectra.runs WHERE id = $1", [row.run_id])).rows[0];
+        if (!run || run.status === "cancelled") continue;
+        const timestamp = now.toISOString();
+        changed += 1;
+        if (!row.dispatch_attempted_at && row.attempt < maxAttempts) {
+          await client.query(
+            `UPDATE spectra.trials SET status = 'queued', worker_id = NULL, lease_expires_at = NULL, updated_at = $2 WHERE id = $1`,
+            [row.id, timestamp],
+          );
+          await this.appendEventTx(client, row.run_id, "trial.requeued", {
+            trialId: row.id,
+            attempt: row.attempt,
+            reason: "lease_expired",
+          });
+        } else {
+          const message = row.dispatch_attempted_at
+            ? "Lease expired after dispatch; manual retry required"
+            : "Trial lease expired";
+          await client.query(
+            `UPDATE spectra.trials SET status = 'error', passed = false, grades = '[]'::jsonb, error = $2,
+               completed_at = $3, updated_at = $3, worker_id = NULL, lease_expires_at = NULL WHERE id = $1`,
+            [row.id, message, timestamp],
+          );
+          await client.query(
+            `INSERT INTO spectra.usage_events (workspace_id, run_id, trial_id, kind, quantity, unit, cost_usd)
+             VALUES ($1, $2, $3, 'trial', 1, 'trial', 0)
+             ON CONFLICT (run_id, trial_id, kind) WHERE trial_id IS NOT NULL DO NOTHING`,
+            [row.workspace_id, row.run_id, row.id],
+          );
+          await this.appendEventTx(client, row.run_id, "trial.failed", { trialId: row.id, error: message });
+          affectedRuns.add(row.run_id);
+        }
+      }
+      for (const runId of affectedRuns) await this.recomputeRunTx(client, runId);
+      return changed;
+    });
+  }
+
+  async cancelRun(workspaceId: string, runId: string): Promise<RunRecord | null> {
+    return transaction(this.pool, async (client) => {
+      const runRow = (await client.query<Row>("SELECT * FROM spectra.runs WHERE workspace_id = $1 AND id = $2 FOR UPDATE", [workspaceId, runId])).rows[0];
+      if (!runRow) return null;
+      if (["completed", "failed", "cancelled"].includes(runRow.status)) return mapRun(runRow);
+      const timestamp = new Date();
+      await client.query(
+        `UPDATE spectra.trials SET status = 'cancelled', completed_at = $2, updated_at = $2, lease_expires_at = NULL
+         WHERE run_id = $1 AND status IN ('queued', 'running')`,
+        [runId, timestamp],
+      );
+      const updated = (
+        await client.query<Row>(
+          `UPDATE spectra.runs SET status = 'cancelled', cancelled_at = $2, completed_at = $2,
+             error = 'Run cancelled', reserved_cases = 0, reserved_cost_usd = 0
+           WHERE id = $1 RETURNING *`,
+          [runId, timestamp],
+        )
+      ).rows[0]!;
+      await this.appendEventTx(client, runId, "run.cancelled", {});
+      return mapRun(updated);
+    });
+  }
+
+  async cancelRunsByCreator(workspaceId: string, accountId: string): Promise<number> {
+    const rows = await this.pool.query<Row>(
+      "SELECT id FROM spectra.runs WHERE workspace_id = $1 AND created_by = $2 AND status IN ('queued','running')",
+      [workspaceId, accountId],
+    );
+    let cancelled = 0;
+    for (const row of rows.rows) {
+      const run = await this.cancelRun(workspaceId, row.id);
+      if (run && run.status === "cancelled") {
+        await this.pool.query(
+          "UPDATE spectra.runs SET error = $3 WHERE workspace_id = $1 AND id = $2",
+          [workspaceId, row.id, "Run cancelled because the creator's workspace access was revoked"],
+        );
+        cancelled += 1;
+      }
+    }
+    return cancelled;
+  }
+
+  async setRunBaselineRef(runId: string, baselineRunId: string): Promise<void> {
+    await this.pool.query("UPDATE spectra.runs SET baseline_run_id = $2 WHERE id = $1", [runId, baselineRunId]);
+  }
+
+  async promoteBaseline(input: PromoteBaselineInput): Promise<BaselineRecord> {
+    return transaction(this.pool, async (client) => {
+      const run = (await client.query<Row>("SELECT * FROM spectra.runs WHERE workspace_id = $1 AND id = $2 FOR UPDATE", [input.workspaceId, input.runId])).rows[0];
+      if (!run) throw notFound("Run");
+      if (run.status !== "completed") throw conflict("RUN_INCOMPLETE", "Only a completed run can be promoted to baseline");
+      if (run.suite_id !== input.suiteId) throw badRequest("Run does not belong to this suite");
+      await client.query(
+        "UPDATE spectra.baselines SET active = false WHERE workspace_id = $1 AND suite_id = $2 AND active",
+        [input.workspaceId, input.suiteId],
+      );
+      const row = (
+        await client.query<Row>(
+          `INSERT INTO spectra.baselines (id, workspace_id, suite_id, run_id, label, active, created_by)
+           VALUES ($1, $2, $3, $4, $5, true, $6) RETURNING *`,
+          [randomUUID(), input.workspaceId, input.suiteId, input.runId, input.label, input.createdBy],
+        )
+      ).rows[0]!;
+      return mapBaseline(row);
+    });
+  }
+
+  async getActiveBaseline(workspaceId: string, suiteId: string): Promise<BaselineRecord | null> {
+    const row = (
+      await this.pool.query<Row>(
+        "SELECT * FROM spectra.baselines WHERE workspace_id = $1 AND suite_id = $2 AND active LIMIT 1",
+        [workspaceId, suiteId],
+      )
+    ).rows[0];
+    return row ? mapBaseline(row) : null;
+  }
+
+  async getBaseline(workspaceId: string, baselineId: string): Promise<BaselineRecord | null> {
+    const row = (
+      await this.pool.query<Row>("SELECT * FROM spectra.baselines WHERE workspace_id = $1 AND id = $2", [workspaceId, baselineId])
+    ).rows[0];
+    return row ? mapBaseline(row) : null;
+  }
+
+  async listBaselines(workspaceId: string, suiteId: string): Promise<BaselineRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.baselines WHERE workspace_id = $1 AND suite_id = $2 ORDER BY created_at DESC",
+      [workspaceId, suiteId],
+    );
+    return result.rows.map(mapBaseline);
+  }
+
+  async getUsage(workspaceId: string): Promise<UsageSummary> {
+    const workspace = (await this.pool.query<Row>("SELECT * FROM spectra.workspaces WHERE id = $1", [workspaceId])).rows[0];
+    if (!workspace) throw notFound("Workspace");
+    const runs = (
+      await this.pool.query<Row>(
+        `SELECT
+           COUNT(*)::int AS run_count,
+           COUNT(*) FILTER (WHERE status IN ('queued','running'))::int AS active_runs,
+           COUNT(*) FILTER (WHERE created_at >= date_trunc('day', now()))::int AS runs_today,
+           COALESCE(SUM(reserved_cost_usd) FILTER (WHERE status IN ('queued','running')), 0) AS reserved_cost
+         FROM spectra.runs WHERE workspace_id = $1`,
+        [workspaceId],
+      )
+    ).rows[0]!;
+    const usage = (
+      await this.pool.query<Row>(
+        `SELECT COALESCE(SUM(quantity), 0) AS trial_count, COALESCE(SUM(cost_usd), 0) AS cost
+         FROM spectra.usage_events WHERE workspace_id = $1 AND kind = 'trial'`,
+        [workspaceId],
+      )
+    ).rows[0]!;
+    return {
+      workspaceId,
+      runCount: num(runs.run_count),
+      trialCount: num(usage.trial_count),
+      costUsd: Number(num(usage.cost).toFixed(6)),
+      reservedCostUsd: Number(num(runs.reserved_cost).toFixed(6)),
+      runsToday: num(runs.runs_today),
+      activeRuns: num(runs.active_runs),
+      limits: {
+        maxCasesPerRun: num(workspace.max_cases_per_run),
+        maxConcurrentRuns: num(workspace.max_concurrent_runs),
+        maxCostUsd: num(workspace.max_cost_usd),
+        maxRunsPerDay: num(workspace.max_runs_per_day),
+      },
+    };
+  }
+
+  async recordAudit(input: AuditInput): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO spectra.audit_events (workspace_id, account_id, action, target_type, target_id, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+      [input.workspaceId, input.accountId, input.action, input.targetType, input.targetId ?? null, JSON.stringify(input.metadata ?? {})],
+    );
+  }
+
+  async listAudit(workspaceId: string, limit: number): Promise<AuditRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.audit_events WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2",
+      [workspaceId, limit],
+    );
+    return result.rows.map(mapAudit);
+  }
+
+  async createArtifact(input: CreateArtifactInput): Promise<ArtifactRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.artifacts (id, workspace_id, run_id, name, content_type, sha256, storage_key, size_bytes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+        [randomUUID(), input.workspaceId, input.runId, input.name, input.contentType, input.sha256, input.storageKey, input.sizeBytes],
+      )
+    ).rows[0]!;
+    return mapArtifact(row);
+  }
+
+  async getArtifact(workspaceId: string, artifactId: string): Promise<ArtifactRecord | null> {
+    const row = (
+      await this.pool.query<Row>("SELECT * FROM spectra.artifacts WHERE workspace_id = $1 AND id = $2", [workspaceId, artifactId])
+    ).rows[0];
+    return row ? mapArtifact(row) : null;
+  }
+
+  async listArtifacts(workspaceId: string, runId?: string | null): Promise<ArtifactRecord[]> {
+    const result = runId
+      ? await this.pool.query<Row>("SELECT * FROM spectra.artifacts WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at DESC", [workspaceId, runId])
+      : await this.pool.query<Row>("SELECT * FROM spectra.artifacts WHERE workspace_id = $1 ORDER BY created_at DESC", [workspaceId]);
+    return result.rows.map(mapArtifact);
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+}
+
+export type { WorkspaceLimits };
