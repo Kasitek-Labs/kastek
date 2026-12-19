@@ -133,12 +133,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return (await response.json()) as T;
 }
 
-async function download(path: string, fallbackName: string, signal?: AbortSignal): Promise<void> {
-  const response = await managedFetch(path, { signal });
-  const blob = await response.blob();
-  const disposition = response.headers.get("content-disposition") ?? "";
-  const match = /filename="?([^";]+)"?/i.exec(disposition);
-  const name = match?.[1]?.replace(/[^a-zA-Z0-9._-]/g, "_") ?? fallbackName;
+export function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -147,6 +142,24 @@ async function download(path: string, fallbackName: string, signal?: AbortSignal
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function filenameFromDisposition(disposition: string | null, fallbackName: string): string {
+  const match = /filename="?([^";]+)"?/i.exec(disposition ?? "");
+  return match?.[1]?.replace(/[^a-zA-Z0-9._-]/g, "_") ?? fallbackName;
+}
+
+export async function managedDownloadBlob(path: string, fallbackName: string, signal?: AbortSignal): Promise<{ blob: Blob; name: string }> {
+  const response = await managedFetch(path, { signal });
+  return {
+    blob: await response.blob(),
+    name: filenameFromDisposition(response.headers.get("content-disposition"), fallbackName),
+  };
+}
+
+async function download(path: string, fallbackName: string, signal?: AbortSignal): Promise<void> {
+  const { blob, name } = await managedDownloadBlob(path, fallbackName, signal);
+  saveBlob(blob, name);
 }
 
 export interface SessionResponse {
@@ -251,6 +264,302 @@ export const managedApi = {
     download(`/api/workspaces/${workspaceId}/artifacts/${artifactId}/download`, name),
   audit: (workspaceId: string, limit = 50, signal?: AbortSignal) =>
     request<{ events: AuditEvent[] }>(`/api/workspaces/${workspaceId}/audit?limit=${limit}`, { signal }),
+
+  capabilities: (signal?: AbortSignal) =>
+    request<{
+      apiVersion: string;
+      serverVersion: string;
+      engineVersion?: string;
+      authMode?: string;
+      capabilities: string[];
+      features: Record<string, unknown>;
+      localOnlyActions?: Record<string, unknown>;
+    }>("/api/capabilities", { signal }),
+
+  /* ---------------------------------------------------------- profiles */
+  profiles: (
+    workspaceId: string,
+    filters: { includeArchived?: boolean; lifecycle?: string; suiteId?: string; planId?: string; q?: string } = {},
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.includeArchived) params.set("includeArchived", "1");
+    if (filters.lifecycle) params.set("lifecycle", filters.lifecycle);
+    if (filters.suiteId) params.set("suiteId", filters.suiteId);
+    if (filters.planId) params.set("planId", filters.planId);
+    if (filters.q) params.set("q", filters.q);
+    const query = params.toString();
+    return request<{ profiles: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/profiles${query ? `?${query}` : ""}`, { signal });
+  },
+  profile: (workspaceId: string, profileId: string, signal?: AbortSignal) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}`, { signal }),
+  validateProfile: (workspaceId: string, draft: unknown) =>
+    request<{ ok: boolean; draft: Record<string, any>; issues: Array<{ path: string; message: string }> }>(
+      `/api/workspaces/${workspaceId}/profiles/validate`,
+      { method: "POST", body: { draft } },
+    ),
+  createProfile: (workspaceId: string, body: Record<string, unknown>) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles`, { method: "POST", body }),
+  saveProfileDraft: (workspaceId: string, profileId: string, draft: unknown) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}`, {
+      method: "PUT",
+      body: { draft },
+    }),
+  discardProfileDraft: (workspaceId: string, profileId: string) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/draft`, { method: "DELETE" }),
+  restoreProfileRevision: (workspaceId: string, profileId: string, revision: number) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/restore-revision`, {
+      method: "POST",
+      body: { revision },
+    }),
+  exportProfile: (workspaceId: string, profileId: string, signal?: AbortSignal) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/export`, { signal }),
+  duplicateProfile: (workspaceId: string, profileId: string, body: { id?: string; newId?: string; name?: string }) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/duplicate`, {
+      method: "POST",
+      body,
+    }),
+  publishProfile: (workspaceId: string, profileId: string, note?: string) =>
+    request<{ profile: Record<string, any>; revision: Record<string, any>; createdRevision: boolean }>(
+      `/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/publish`,
+      { method: "POST", body: note ? { note } : {} },
+    ),
+  profileRevisions: (workspaceId: string, profileId: string, signal?: AbortSignal) =>
+    request<{ revisions: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/revisions`, { signal }),
+  importProfile: (workspaceId: string, body: Record<string, unknown>, preview = false) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/profiles/import${preview ? "?preview=1" : ""}`, { method: "POST", body }),
+  archiveProfile: (workspaceId: string, profileId: string) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/archive`, {
+      method: "POST",
+      body: {},
+    }),
+  restoreProfile: (workspaceId: string, profileId: string) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/restore`, {
+      method: "POST",
+      body: {},
+    }),
+  attachProfileSuite: (workspaceId: string, profileId: string, suiteId: string) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/suites`, {
+      method: "POST",
+      body: { suiteId, action: "attach" },
+    }),
+  detachProfileSuite: (workspaceId: string, profileId: string, suiteId: string) =>
+    request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/suites`, {
+      method: "POST",
+      body: { suiteId, action: "detach" },
+    }),
+  preflightProfile: (workspaceId: string, profileId: string) =>
+    request<{ preflight: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/preflight`, {
+      method: "POST",
+      body: {},
+    }),
+
+  /* ------------------------------------------------------------- plans */
+  planPresets: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ presets: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/regression-plans/presets`, { signal }),
+  plans: (workspaceId: string, includeArchived = false, signal?: AbortSignal) =>
+    request<{ plans: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/regression-plans${includeArchived ? "?includeArchived=1" : ""}`, { signal }),
+  plan: (workspaceId: string, planId: string, signal?: AbortSignal) =>
+    request<{ plan: Record<string, any>; record: Record<string, any> }>(`/api/workspaces/${workspaceId}/regression-plans/${encodeURIComponent(planId)}`, { signal }),
+  validatePlan: (workspaceId: string, input: Record<string, unknown>) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/regression-plans/validate`, { method: "POST", body: input }),
+  previewPlan: (workspaceId: string, input: Record<string, unknown>) =>
+    request<{ valid: boolean; preview: Record<string, any> }>(`/api/workspaces/${workspaceId}/regression-plans/preview`, { method: "POST", body: input }),
+  previewSavedPlan: (workspaceId: string, planId: string, signal?: AbortSignal) =>
+    request<{ preview: Record<string, any> }>(`/api/workspaces/${workspaceId}/regression-plans/${encodeURIComponent(planId)}/preview`, { signal }),
+  createPlan: (workspaceId: string, input: Record<string, unknown>) =>
+    request<{ plan: Record<string, any>; record: Record<string, any> }>(`/api/workspaces/${workspaceId}/regression-plans`, { method: "POST", body: input }),
+  updatePlan: (workspaceId: string, planId: string, input: Record<string, unknown>) =>
+    request<{ plan: Record<string, any>; record: Record<string, any> }>(`/api/workspaces/${workspaceId}/regression-plans/${encodeURIComponent(planId)}`, {
+      method: "PUT",
+      body: input,
+    }),
+  exportPlan: (workspaceId: string, planId: string, signal?: AbortSignal) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/regression-plans/${encodeURIComponent(planId)}/export`, { signal }),
+  importPlan: (workspaceId: string, input: Record<string, unknown>) =>
+    request<{ plan: Record<string, any>; record: Record<string, any> }>(`/api/workspaces/${workspaceId}/regression-plans/import`, { method: "POST", body: input }),
+  duplicatePlan: (workspaceId: string, planId: string, body: { newId?: string; id?: string; name?: string }) =>
+    request<{ plan: Record<string, any>; record: Record<string, any> }>(`/api/workspaces/${workspaceId}/regression-plans/${encodeURIComponent(planId)}/duplicate`, {
+      method: "POST",
+      body,
+    }),
+  archivePlan: (workspaceId: string, planId: string) =>
+    request<{ plan: Record<string, any>; record: Record<string, any> }>(`/api/workspaces/${workspaceId}/regression-plans/${encodeURIComponent(planId)}/archive`, {
+      method: "POST",
+      body: {},
+    }),
+  planExecutions: (workspaceId: string, filters: { plan?: string; status?: string; limit?: number } = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    if (filters.plan) params.set("plan", filters.plan);
+    if (filters.status) params.set("status", filters.status);
+    if (filters.limit) params.set("limit", String(filters.limit));
+    const query = params.toString();
+    return request<{ executions: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/plan-executions${query ? `?${query}` : ""}`, { signal });
+  },
+  launchPlanExecution: (workspaceId: string, body: Record<string, unknown>, idempotencyKey?: string) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/plan-executions`, {
+      method: "POST",
+      headers: idempotencyKey ? { "idempotency-key": idempotencyKey } : undefined,
+      body,
+    }),
+  planExecution: (workspaceId: string, executionId: string, signal?: AbortSignal) =>
+    request<{ execution: Record<string, any> }>(`/api/workspaces/${workspaceId}/plan-executions/${encodeURIComponent(executionId)}`, { signal }),
+  cancelPlanExecution: (workspaceId: string, executionId: string, reason?: string) =>
+    request<{ execution: Record<string, any> }>(`/api/workspaces/${workspaceId}/plan-executions/${encodeURIComponent(executionId)}/cancel`, {
+      method: "POST",
+      body: reason ? { reason } : {},
+    }),
+  resumePlanExecution: (workspaceId: string, executionId: string) =>
+    request<{ execution: Record<string, any> }>(`/api/workspaces/${workspaceId}/plan-executions/${encodeURIComponent(executionId)}/resume`, {
+      method: "POST",
+      body: {},
+    }),
+  rerunPlanExecution: (workspaceId: string, executionId: string, body: Record<string, unknown> = {}) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/plan-executions/${encodeURIComponent(executionId)}/rerun`, {
+      method: "POST",
+      body,
+    }),
+
+  /* ----------------------------------------------------------- library */
+  datasets: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ datasets: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/datasets`, { signal }),
+  dataset: (workspaceId: string, datasetId: string, signal?: AbortSignal) =>
+    request<{ dataset: Record<string, any> }>(`/api/workspaces/${workspaceId}/datasets/${encodeURIComponent(datasetId)}`, { signal }),
+  datasetRevisions: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ datasets: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/datasets/revisions`, { signal }),
+  previewDataset: (workspaceId: string, input: { format: string; content: string }) =>
+    request<{ preview: Record<string, any> }>(`/api/workspaces/${workspaceId}/datasets/preview`, { method: "POST", body: input }),
+  createDataset: (workspaceId: string, input: Record<string, unknown>) =>
+    request<{ dataset: Record<string, any> }>(`/api/workspaces/${workspaceId}/datasets`, { method: "POST", body: input }),
+  pinDataset: (workspaceId: string, datasetId: string, pinned: boolean) =>
+    request<{ dataset: Record<string, any> }>(`/api/workspaces/${workspaceId}/datasets/${encodeURIComponent(datasetId)}/pin`, {
+      method: "POST",
+      body: { pinned },
+    }),
+  downloadDataset: (workspaceId: string, datasetId: string, fallbackName: string) =>
+    download(`/api/workspaces/${workspaceId}/datasets/${encodeURIComponent(datasetId)}/download`, fallbackName),
+  graders: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ graders: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/graders`, { signal }),
+  createGrader: (workspaceId: string, input: Record<string, unknown>) =>
+    request<{ grader: Record<string, any> }>(`/api/workspaces/${workspaceId}/graders`, { method: "POST", body: input }),
+  updateGrader: (workspaceId: string, graderId: string, input: Record<string, unknown>) =>
+    request<{ grader: Record<string, any> }>(`/api/workspaces/${workspaceId}/graders/${encodeURIComponent(graderId)}`, { method: "PUT", body: input }),
+  deleteGrader: (workspaceId: string, graderId: string) =>
+    request<{ ok: boolean }>(`/api/workspaces/${workspaceId}/graders/${encodeURIComponent(graderId)}`, { method: "DELETE" }),
+  qualifyGrader: (workspaceId: string, graderId: string, samples?: unknown[]) =>
+    request<{ grader: Record<string, any> }>(`/api/workspaces/${workspaceId}/graders/${encodeURIComponent(graderId)}/qualify`, {
+      method: "POST",
+      body: samples ? { samples } : {},
+    }),
+  invalidateGrader: (workspaceId: string, graderId: string, reason: string) =>
+    request<{ grader: Record<string, any> }>(`/api/workspaces/${workspaceId}/graders/${encodeURIComponent(graderId)}/invalidate`, {
+      method: "POST",
+      body: { reason },
+    }),
+  recalibrateGrader: (workspaceId: string, graderId: string, samples?: unknown[]) =>
+    request<{ grader: Record<string, any> }>(`/api/workspaces/${workspaceId}/graders/${encodeURIComponent(graderId)}/recalibrate`, {
+      method: "POST",
+      body: samples ? { samples } : {},
+    }),
+  trustCheck: (workspaceId: string, targetId: string) =>
+    request<{ trust: Record<string, any> }>(`/api/workspaces/${workspaceId}/targets/${encodeURIComponent(targetId)}/trust-check`, {
+      method: "POST",
+      body: {},
+    }),
+
+  /* ------------------------------------------------------------ quality */
+  baselineHistory: (workspaceId: string, suiteId: string, signal?: AbortSignal) =>
+    request<{ active: Baseline | null; baselines: Baseline[]; history: Baseline[]; audit: AuditEvent[] }>(
+      `/api/workspaces/${workspaceId}/suites/${encodeURIComponent(suiteId)}/baselines/history`,
+      { signal },
+    ),
+  rollbackBaseline: (workspaceId: string, suiteId: string, baselineId: string, reason: string) =>
+    request<{ baseline: Baseline; active: Baseline; previousActive: Baseline | null }>(
+      `/api/workspaces/${workspaceId}/suites/${encodeURIComponent(suiteId)}/baselines/${encodeURIComponent(baselineId)}/rollback`,
+      { method: "POST", body: { reason } },
+    ),
+  baselineResolution: (workspaceId: string, runId: string, signal?: AbortSignal) =>
+    request<{ resolution: Record<string, any> }>(`/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/baseline-resolution`, { signal }),
+
+  syncRegressions: (workspaceId: string, runId: string) =>
+    request<{ regressions: Array<Record<string, any>>; created: number; updated: number; comparison: Record<string, any> | null; message?: string }>(
+      `/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/regressions/sync`,
+      { method: "POST", body: {} },
+    ),
+  regressions: (workspaceId: string, filters: { status?: string; runId?: string; caseId?: string; ownerId?: string; q?: string } = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+    const query = params.toString();
+    return request<{ regressions: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/regressions${query ? `?${query}` : ""}`, { signal });
+  },
+  regression: (workspaceId: string, regressionId: string, signal?: AbortSignal) =>
+    request<{ regression: Record<string, any> }>(`/api/workspaces/${workspaceId}/regressions/${encodeURIComponent(regressionId)}`, { signal }),
+  transitionRegression: (workspaceId: string, regressionId: string, body: Record<string, unknown>) =>
+    request<{ regression: Record<string, any> }>(`/api/workspaces/${workspaceId}/regressions/${encodeURIComponent(regressionId)}/transition`, {
+      method: "POST",
+      body,
+    }),
+
+  previewCapture: (workspaceId: string, runId: string, caseId: string) =>
+    request<{ preview: Record<string, any> }>(`/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/captures/preview`, {
+      method: "POST",
+      body: { caseId },
+    }),
+  createCapture: (workspaceId: string, body: Record<string, unknown>) =>
+    request<{ capture: Record<string, any> }>(`/api/workspaces/${workspaceId}/captures`, { method: "POST", body }),
+  captures: (workspaceId: string, status?: string, signal?: AbortSignal) =>
+    request<{ captures: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/captures${status ? `?status=${encodeURIComponent(status)}` : ""}`, { signal }),
+  capture: (workspaceId: string, captureId: string, signal?: AbortSignal) =>
+    request<{ capture: Record<string, any> }>(`/api/workspaces/${workspaceId}/captures/${encodeURIComponent(captureId)}`, { signal }),
+  draftCaptureCase: (workspaceId: string, captureId: string, body: Record<string, unknown>) =>
+    request<{ capture: Record<string, any>; draftCase: Record<string, any>; case: Record<string, any>; created?: boolean }>(
+      `/api/workspaces/${workspaceId}/captures/${encodeURIComponent(captureId)}/draft-case`,
+      { method: "POST", body },
+    ),
+  publishCapture: (workspaceId: string, captureId: string, body: Record<string, unknown>) =>
+    request<{ capture: Record<string, any>; case: Record<string, any>; publishedCase?: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/captures/${encodeURIComponent(captureId)}/publish`,
+      { method: "POST", body },
+    ),
+  rerunCapture: (workspaceId: string, captureId: string, body: Record<string, unknown> = {}) =>
+    request<{ run: Run; created?: boolean }>(`/api/workspaces/${workspaceId}/captures/${encodeURIComponent(captureId)}/rerun`, {
+      method: "POST",
+      body,
+    }),
+
+  /* -------------------------------------------------------- connections */
+  providerPresets: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ presets: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/connections/provider-presets`, { signal }),
+  oauthStatus: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ supported: boolean; replacement?: string }>(`/api/workspaces/${workspaceId}/connections/oauth/status`, { signal }),
+  startOauth: (workspaceId: string, input: Record<string, unknown>) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/connections/oauth/start`, { method: "POST", body: input }),
+  connections: (workspaceId: string, signal?: AbortSignal) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/connections`, { signal }),
+  createProvider: (workspaceId: string, input: Record<string, unknown>) =>
+    request<{ connection: Record<string, any> }>(`/api/workspaces/${workspaceId}/connections/providers`, { method: "POST", body: input }),
+  updateProvider: (workspaceId: string, connectionId: string, input: Record<string, unknown>) =>
+    request<{ connection: Record<string, any> }>(`/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}`, { method: "PUT", body: input }),
+  deleteProvider: (workspaceId: string, connectionId: string) =>
+    request<{ ok: boolean }>(`/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}`, { method: "DELETE" }),
+  testConnection: (workspaceId: string, connectionId: string, input: Record<string, unknown> = {}) =>
+    request<{ test: Record<string, any>; connection?: Record<string, any> }>(`/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}/test`, {
+      method: "POST",
+      body: input,
+    }),
+  runners: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ runners: Array<Record<string, any>>; serverId?: string }>(`/api/workspaces/${workspaceId}/runners`, { signal }),
+  createRunner: (workspaceId: string, input: Record<string, unknown>) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/runners`, { method: "POST", body: input }),
+  runnerPairingToken: (workspaceId: string, runnerId: string, body: Record<string, unknown> = {}) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/runners/${encodeURIComponent(runnerId)}/pairing-token`, { method: "POST", body }),
+  revokeRunner: (workspaceId: string, runnerId: string, reason?: string) =>
+    request<{ runner: Record<string, any> }>(`/api/workspaces/${workspaceId}/runners/${encodeURIComponent(runnerId)}/revoke`, {
+      method: "POST",
+      body: reason ? { reason } : {},
+    }),
+  assignRunRunner: (workspaceId: string, runId: string, runnerId: string | null) =>
+    request<{ run: Run }>(`/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/runner`, { method: "POST", body: { runnerId } }),
 };
 
 export function errorMessage(error: unknown): string {
