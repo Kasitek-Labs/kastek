@@ -57,6 +57,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@kasitek-labs/ui/sheet";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { cn } from "@kasitek-labs/ui/utils";
 
@@ -74,6 +75,7 @@ import {
   getInitials,
 } from "@/shared/lib/format";
 import { LabPage } from "@/shared/components/lab-page";
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
 import { useAgentsStore } from "@/shared/agents/agents-store";
@@ -97,6 +99,7 @@ import {
   ConversationAvatar,
   channelLabel,
 } from "./inbox-meta";
+import { useRealInbox } from "./real-inbox";
 
 type InboxChannel = "all" | ConversationChannel;
 type InboxFilter = "all" | "unread" | "starred";
@@ -174,8 +177,8 @@ function formatFileSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function messagePreview(message: Message | undefined) {
-  if (!message) return "No messages yet";
+function messagePreview(message: Message | undefined, fallback = "No messages yet") {
+  if (!message) return fallback;
   const text = message.content.trim().replace(/\s+/g, " ");
   if (text) return text;
   const attachment = message.attachments?.[0];
@@ -246,6 +249,7 @@ function MessageAttachmentView({
   onOpen: (attachment: MessageAttachment) => void;
 }) {
   const Icon = attachmentIcon(attachment.kind);
+  const [imageFailed, setImageFailed] = React.useState(false);
 
   if (attachment.kind === "image") {
     return (
@@ -255,7 +259,16 @@ function MessageAttachmentView({
         style={{ background: attachment.tone ?? imageTones[0] }}
         onClick={() => onOpen(attachment)}
       >
-        <FileImage className="size-5" />
+        {attachment.mediaUrl && !imageFailed ? (
+          <img
+            src={attachment.mediaUrl}
+            alt={attachment.fileName}
+            className="size-full object-cover"
+            onError={() => setImageFailed(true)}
+          />
+        ) : (
+          <FileImage className="size-5" />
+        )}
         <span className="lab-message-image-label">
           <span className="truncate">{attachment.fileName}</span>
           <span>{attachment.sizeLabel}</span>
@@ -294,6 +307,9 @@ function MessageAttachmentView({
 export function InboxPage() {
   const { orgConversations, state, dispatch } = useDemoStore();
   const { state: marketingState, scopeKey: marketingScopeKey } = useMarketingStore();
+  const realAuth = useRealAuth();
+  const isRealGrowth = realAuth.mode === "real" && realAuth.product === "growth";
+  const realInbox = useRealInbox(isRealGrowth, realAuth.activeWorkspaceId);
   const agentsStore = useAgentsStore();
   const agentController = useAgentController();
   const { confirm } = useConfirmationDialog();
@@ -310,6 +326,8 @@ export function InboxPage() {
   const [attachment, setAttachment] = React.useState<MessageAttachment | null>(
     null,
   );
+  const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
+  const [sending, setSending] = React.useState(false);
   const [typing, setTyping] = React.useState<string | null>(null);
   const [reactionFor, setReactionFor] = React.useState<string | null>(null);
   const [actionsFor, setActionsFor] = React.useState<string | null>(null);
@@ -345,6 +363,7 @@ export function InboxPage() {
   const formRef = React.useRef<HTMLFormElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const lastReadId = React.useRef<string | null>(null);
+  const sendingRef = React.useRef(false);
 
   React.useEffect(() => {
     setLinkedOverrides({});
@@ -401,17 +420,28 @@ export function InboxPage() {
   }
 
   const conversations = React.useMemo(() => {
+    if (isRealGrowth) return realInbox.conversations;
     return mergeInboxConversations(orgConversations, marketingState)
       .map((conversation) => {
         const override = linkedOverrides[conversation.id];
         return override ? { ...conversation, ...override } : conversation;
       })
       .filter((conversation) => !hiddenLinkedIds.has(conversation.id));
-  }, [orgConversations, marketingState, linkedOverrides, hiddenLinkedIds]);
+  }, [
+    isRealGrowth,
+    realInbox.conversations,
+    orgConversations,
+    marketingState,
+    linkedOverrides,
+    hiddenLinkedIds,
+  ]);
 
   const messages = React.useMemo(
-    () => mergeInboxMessages(state.messages, marketingState),
-    [state.messages, marketingState],
+    () =>
+      isRealGrowth
+        ? realInbox.messages
+        : mergeInboxMessages(state.messages, marketingState),
+    [isRealGrowth, realInbox.messages, state.messages, marketingState],
   );
 
   const selectedId = searchParams.get("conversation");
@@ -451,13 +481,14 @@ export function InboxPage() {
 
   const selectedLinkedMeta = React.useMemo(() => {
     if (
+      isRealGrowth ||
       !selectedConversation ||
       !isLinkedReplyConversationId(selectedConversation.id)
     ) {
       return null;
     }
     return linkedReplyMeta(marketingState, selectedConversation.id);
-  }, [marketingState, selectedConversation]);
+  }, [isRealGrowth, marketingState, selectedConversation]);
 
   const channelConversations = React.useMemo(
     () =>
@@ -606,6 +637,7 @@ export function InboxPage() {
   };
 
   React.useEffect(() => {
+    if (isRealGrowth) return;
     const outcomeId = searchParams.get("outcome");
     if (!outcomeId) return;
     const isReplyOutcome = marketingState.outcomes.some(
@@ -616,16 +648,46 @@ export function InboxPage() {
     next.delete("outcome");
     next.set("conversation", `reply_${outcomeId}`);
     setSearchParams(next, { replace: true });
-  }, [marketingState.outcomes, searchParams, setSearchParams]);
+  }, [isRealGrowth, marketingState.outcomes, searchParams, setSearchParams]);
 
   React.useEffect(() => {
     setDraft("");
     setReplyDraft(null);
     setAttachment(null);
+    setSelectedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setEmojiOpen(false);
     setReactionFor(null);
     setActionsFor(null);
   }, [selectedConversation?.id]);
+
+  React.useEffect(() => {
+    if (!isRealGrowth || !selectedConversation) return;
+    void realInbox
+      .loadMessages(selectedConversation.id, selectedConversation.channel)
+      .catch((caught) => {
+        toast.error(
+          caught instanceof Error ? caught.message : "Could not load messages.",
+        );
+      });
+  }, [isRealGrowth, selectedConversation?.id, selectedConversation?.channel, realInbox.loadMessages]);
+
+  React.useEffect(() => {
+    if (!isRealGrowth || !selectedConversation) return;
+    const conversationId = selectedConversation.id;
+    const channel = selectedConversation.channel;
+    const refresh = () => {
+      if (document.visibilityState === "visible") {
+        void realInbox.loadMessages(conversationId, channel).catch(() => {});
+      }
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [isRealGrowth, selectedConversation?.id, selectedConversation?.channel, realInbox.loadMessages]);
 
   React.useEffect(() => {
     if (!selectedConversation) {
@@ -635,7 +697,13 @@ export function InboxPage() {
     if (lastReadId.current === selectedConversation.id) return;
     lastReadId.current = selectedConversation.id;
     if (selectedConversation.unreadCount > 0) {
-      if (isLinkedReplyConversationId(selectedConversation.id)) {
+      if (isRealGrowth) {
+        void realInbox.markRead(selectedConversation.id).catch((caught) => {
+          toast.error(
+            caught instanceof Error ? caught.message : "Could not mark conversation read.",
+          );
+        });
+      } else if (isLinkedReplyConversationId(selectedConversation.id)) {
         const conversationId = selectedConversation.id;
         setLinkedOverrides((current) => ({
           ...current,
@@ -648,7 +716,7 @@ export function InboxPage() {
         dispatch({ type: "markConversationRead", id: selectedConversation.id });
       }
     }
-  }, [dispatch, selectedConversation]);
+  }, [dispatch, isRealGrowth, realInbox.markRead, selectedConversation]);
 
   React.useEffect(() => {
     if (!threadRef.current) return;
@@ -703,7 +771,20 @@ export function InboxPage() {
     toast.success("Handle copied.");
   }
 
-  function toggleStar(conversation: Conversation) {
+  async function toggleStar(conversation: Conversation) {
+    if (isRealGrowth) {
+      try {
+        await realInbox.setStarred(conversation.id, !conversation.starred);
+        toast.success(
+          conversation.starred ? "Removed from starred." : "Conversation starred.",
+        );
+      } catch (caught) {
+        toast.error(
+          caught instanceof Error ? caught.message : "Could not update conversation.",
+        );
+      }
+      return;
+    }
     if (isLinkedReplyConversationId(conversation.id)) {
       const nextStarred = !conversation.starred;
       setLinkedOverrides((current) => ({
@@ -722,6 +803,11 @@ export function InboxPage() {
   }
 
   function markUnread(conversation: Conversation) {
+    if (isRealGrowth) {
+      realInbox.setLocalConversation(conversation.id, { unreadCount: 1 });
+      toast.success("Marked unread.");
+      return;
+    }
     if (isLinkedReplyConversationId(conversation.id)) {
       setLinkedOverrides((current) => ({
         ...current,
@@ -739,6 +825,11 @@ export function InboxPage() {
 
   function toggleStatus(conversation: Conversation) {
     const next = conversation.status === "open" ? "closed" : "open";
+    if (isRealGrowth) {
+      realInbox.setLocalConversation(conversation.id, { status: next });
+      toast.success(next === "open" ? "Conversation reopened." : "Conversation closed.");
+      return;
+    }
     if (isLinkedReplyConversationId(conversation.id)) {
       setLinkedOverrides((current) => ({
         ...current,
@@ -759,6 +850,18 @@ export function InboxPage() {
       variant: "destructive",
     });
     if (!confirmed) return;
+    if (isRealGrowth) {
+      try {
+        await realInbox.deleteConversation(conversation.id);
+        clearConversation();
+        toast.success("Conversation deleted.");
+      } catch (caught) {
+        toast.error(
+          caught instanceof Error ? caught.message : "Could not delete conversation.",
+        );
+      }
+      return;
+    }
     if (isLinkedReplyConversationId(conversation.id)) {
       setHiddenLinkedIds((current) => {
         const next = new Set(current);
@@ -781,6 +884,15 @@ export function InboxPage() {
   function onFileChosen(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (
+      isRealGrowth &&
+      selectedConversation &&
+      selectedConversation.channel !== "whatsapp"
+    ) {
+      event.target.value = "";
+      toast.error("Attachments are available for WhatsApp conversations only.");
+      return;
+    }
     const kind: MessageAttachment["kind"] = file.type.startsWith("image/")
       ? "image"
       : file.type.startsWith("video/")
@@ -788,6 +900,7 @@ export function InboxPage() {
         : file.type.startsWith("audio/")
           ? "audio"
           : "document";
+    setSelectedFile(file);
     setAttachment({
       id: makeId("att"),
       kind,
@@ -893,7 +1006,7 @@ export function InboxPage() {
     else toast.success("Conversation handed over. Agent follow-up was cancelled.");
   }
 
-  function sendMessage() {
+  async function sendMessage() {
     if (!selectedConversation) return;
     const content = draft.trim();
     if (!content && !attachment) return;
@@ -906,6 +1019,54 @@ export function InboxPage() {
       toast.info("Agent follow-up cancelled because a human replied.");
     }
     if (agentDraft?.conversationId === conversationId) setAgentDraft(null);
+
+    if (isRealGrowth) {
+      if (sendingRef.current) return;
+      if (attachment && selectedConversation.channel !== "whatsapp") {
+        toast.error("Attachments are available for WhatsApp conversations only.");
+        return;
+      }
+      if (attachment && !selectedFile) {
+        toast.error("Choose a file to attach.");
+        return;
+      }
+      sendingRef.current = true;
+      setSending(true);
+      try {
+        if (selectedConversation.channel === "whatsapp" && selectedFile) {
+          await realInbox.sendMedia(
+            conversationId,
+            selectedFile,
+            content,
+            replyDraft?.messageId ?? null,
+          );
+        } else {
+          await realInbox.sendText(
+            conversationId,
+            content,
+            replyDraft?.messageId ?? null,
+            replyDraft?.preview ?? null,
+          );
+        }
+        if (selectedConversation.status === "closed") {
+          realInbox.setLocalConversation(conversationId, { status: "open" });
+        }
+        setDraft("");
+        setReplyDraft(null);
+        setAttachment(null);
+        setSelectedFile(null);
+        setEmojiOpen(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      } catch (caught) {
+        toast.error(
+          caught instanceof Error ? caught.message : "Could not send message.",
+        );
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+      }
+      return;
+    }
 
     dispatch({
       type: "addMessage",
@@ -973,7 +1134,32 @@ export function InboxPage() {
     setReactionFor(null);
   }
 
-  function toggleReaction(message: Message, emoji: string) {
+  async function toggleReaction(message: Message, emoji: string) {
+    if (isRealGrowth) {
+      if (!selectedConversation) return;
+      if (selectedConversation.channel !== "whatsapp") {
+        setReactionFor(null);
+        toast.error("Reactions are available for WhatsApp conversations only.");
+        return;
+      }
+      const existing = (message.reactions ?? []).find(
+        (reaction) => reaction.emoji === emoji,
+      );
+      try {
+        await realInbox.reactToMessage(
+          selectedConversation.id,
+          message.id,
+          emoji,
+          Boolean(existing?.mine),
+        );
+      } catch (caught) {
+        toast.error(
+          caught instanceof Error ? caught.message : "Could not send reaction.",
+        );
+      }
+      setReactionFor(null);
+      return;
+    }
     const current = message.reactions ?? [];
     const existing = current.find((reaction) => reaction.emoji === emoji);
     let next = current;
@@ -1005,7 +1191,19 @@ export function InboxPage() {
     setReactionFor(null);
   }
 
-  function retryMessage(message: Message) {
+  async function retryMessage(message: Message) {
+    if (isRealGrowth) {
+      if (!selectedConversation) return;
+      try {
+        await realInbox.retryMessage(selectedConversation.id, message.id);
+        toast.success("Message sent again.");
+      } catch (caught) {
+        toast.error(
+          caught instanceof Error ? caught.message : "Could not retry message.",
+        );
+      }
+      return;
+    }
     dispatch({
       type: "updateMessage",
       id: message.id,
@@ -1022,6 +1220,18 @@ export function InboxPage() {
       variant: "destructive",
     });
     if (!confirmed) return;
+    if (isRealGrowth) {
+      if (!selectedConversation) return;
+      try {
+        await realInbox.deleteMessage(selectedConversation.id, message.id);
+        toast.success("Message deleted.");
+      } catch (caught) {
+        toast.error(
+          caught instanceof Error ? caught.message : "Could not delete message.",
+        );
+      }
+      return;
+    }
     dispatch({ type: "deleteMessage", id: message.id });
     toast.success("Message deleted.");
   }
@@ -1065,6 +1275,12 @@ export function InboxPage() {
   };
 
   const emptyCopy = (() => {
+    if (isRealGrowth && realInbox.error && !realInbox.loading) {
+      return {
+        title: "Couldn't load conversations",
+        description: realInbox.error,
+      };
+    }
     if (query.trim() || filter !== "all" || connectionId !== "all") {
       return {
         title: "No conversations match",
@@ -1380,7 +1596,26 @@ export function InboxPage() {
               </div>
 
               <div className="lab-inbox-scroll">
-                {filteredConversations.length ? (
+                {isRealGrowth && realInbox.loading && !filteredConversations.length ? (
+                  <div
+                    className="space-y-2 p-2"
+                    aria-busy="true"
+                    aria-label="Loading conversations"
+                  >
+                    {Array.from({ length: 5 }).map((_, index) => (
+                      <div
+                        key={index}
+                        className="flex items-center gap-3 rounded-lg p-2"
+                      >
+                        <Skeleton className="size-9 shrink-0 rounded-full" />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <Skeleton className="h-3 w-1/2" />
+                          <Skeleton className="h-2.5 w-3/4" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredConversations.length ? (
                   filteredConversations.map((conversation) =>
                     conversation.channel === "email" ? (
                       <div
@@ -1424,7 +1659,10 @@ export function InboxPage() {
                             </span>
                             <span className="lab-mail-snippet">
                               {" "}
-                              — {messagePreview(lastMessageByConversation.get(conversation.id))}
+                              — {messagePreview(
+                                lastMessageByConversation.get(conversation.id),
+                                conversation.lastMessage,
+                              )}
                             </span>
                           </span>
                           {channel === "all" ? (
@@ -1578,6 +1816,7 @@ export function InboxPage() {
                             <span className="lab-conversation-snippet">
                               {messagePreview(
                                 lastMessageByConversation.get(conversation.id),
+                                conversation.lastMessage,
                               )}
                             </span>
                             {conversation.starred ? (
@@ -2176,7 +2415,11 @@ export function InboxPage() {
                         <button
                           type="button"
                           aria-label="Remove attachment"
-                          onClick={() => setAttachment(null)}
+                          onClick={() => {
+                            setAttachment(null);
+                            setSelectedFile(null);
+                            if (fileInputRef.current) fileInputRef.current.value = "";
+                          }}
                         >
                           <X className="size-3.5" />
                         </button>
@@ -2298,7 +2541,8 @@ export function InboxPage() {
                         type="submit"
                         size="icon"
                         aria-label="Send message"
-                        disabled={!draft.trim() && !attachment}
+                        disabled={sending || (!draft.trim() && !attachment)}
+                        aria-busy={sending || undefined}
                         className="size-9 shrink-0"
                       >
                         <SendHorizontal className="size-4" />
@@ -2393,12 +2637,30 @@ export function InboxPage() {
           </DialogHeader>
           {preview ? (
             preview.kind === "image" ? (
-              <div
-                className="flex aspect-[4/3] items-center justify-center rounded-xl text-white"
-                style={{ background: preview.tone ?? imageTones[0] }}
-              >
-                <FileImage className="size-10" />
-              </div>
+              preview.mediaUrl ? (
+                <div className="flex max-h-[60vh] items-center justify-center overflow-hidden rounded-xl bg-secondary/20">
+                  <img
+                    src={preview.mediaUrl}
+                    alt={preview.fileName}
+                    className="max-h-[60vh] w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div
+                  className="flex aspect-[4/3] items-center justify-center rounded-xl text-white"
+                  style={{ background: preview.tone ?? imageTones[0] }}
+                >
+                  <FileImage className="size-10" />
+                </div>
+              )
+            ) : preview.kind === "video" && preview.mediaUrl ? (
+              <video
+                controls
+                src={preview.mediaUrl}
+                className="max-h-[60vh] w-full rounded-xl"
+              />
+            ) : preview.kind === "audio" && preview.mediaUrl ? (
+              <audio controls src={preview.mediaUrl} className="w-full" />
             ) : (
               <div className="flex items-center gap-3 rounded-xl border bg-secondary/20 p-5">
                 <span className="grid size-11 place-items-center rounded-lg bg-secondary">
@@ -2418,15 +2680,29 @@ export function InboxPage() {
             )
           ) : null}
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                toast.info("Demo attachments can’t be downloaded.");
-              }}
-            >
-              <Download className="size-4" />
-              Download
-            </Button>
+            {preview?.mediaUrl ? (
+              <Button asChild variant="outline">
+                <a
+                  href={preview.mediaUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  download={preview.fileName}
+                >
+                  <Download className="size-4" />
+                  Download
+                </a>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  toast.info("Demo attachments can’t be downloaded.");
+                }}
+              >
+                <Download className="size-4" />
+                Download
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

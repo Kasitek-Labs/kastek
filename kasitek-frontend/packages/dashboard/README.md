@@ -1,6 +1,6 @@
 # Product Lab
 
-Shared simulated Growth, Agency and Demo dashboard. Growth and Agency share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. There are no production APIs, live sends, ad spend, payments or OAuth flows.
+Shared Growth, Agency and Demo dashboard. Growth and Agency share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. Demo remains browser simulation; standalone Growth and Agency use their local product APIs for auth, and standalone Growth uses the Growth API for Inbox. Other workspace data remains browser simulation, and there is no production deployment or live ad spend.
 
 ## Run and verify
 
@@ -25,8 +25,10 @@ hosts never expose them.
 
 ## Simulation scope
 
-- All records are fictional and local. Nothing here is authentication,
-  server-side authorization or production data security.
+- Simulation records are fictional and local. Standalone Growth and Agency
+  auth state, and standalone Growth Inbox conversations and messages, come from
+  their local product APIs; the simulation fixtures are not authentication or
+  server-side authorization.
 - Marketing state is stored under
   `kasitek-lab:marketing:growth:<workspaceId>` or
   `kasitek-lab:marketing:agency:<clientId>` with a versioned schema and
@@ -77,7 +79,10 @@ Growth:
 - `/growth/bookings` — availability, calendar sync, marketing booking outcomes,
   source links and reminder reopen decisions.
 - `/growth/inbox` — conversations plus simulated campaign replies with source,
-  thread, assignee and follow-up state.
+  thread, assignee and follow-up state in Demo and Agency. Standalone Growth
+  loads real conversations and threads from the Growth inbox APIs and supports
+  read state, text and WhatsApp media replies, retry, star/delete and WhatsApp
+  reactions.
 - `/growth/connections` — per-workspace social and messaging accounts with
   expiry, reconnect, disconnect and publish impact.
 - `/growth/templates`, `/growth/content/analytics`, `/growth/analytics` —

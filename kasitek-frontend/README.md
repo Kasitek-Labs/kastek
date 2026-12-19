@@ -244,7 +244,8 @@ Key routes:
   marketing timeline. `/growth/sales` holds fictional products, promo codes,
   orders, refunds and stock. `/growth/bookings` links campaign bookings,
   contacts and reminder suppression. `/growth/inbox` receives simulated
-  replies with source, thread and ownership.
+  replies with source, thread and ownership in Demo and Agency; standalone
+  Growth loads the active workspace's real conversations and threads instead.
 - `/growth/analytics` — objective definitions, current and prior period
   comparisons, confirmed/inferred/unattributed outcomes, client-safe reports
   and reconciled JSON exports.
@@ -266,6 +267,18 @@ The demo clock and simulation controls live only in Demo Lab mode. Advance the
 marketing clock there to process scheduled sends, delayed rules and follow-ups;
 use the deliveries and per-destination controls to test failure, replay and
 reconciliation without any external request.
+
+Standalone Growth Inbox uses the real Growth API: `GET /api/inbox/conversations`,
+`GET /api/inbox/:id/messages`, `POST /api/inbox/:id/messages`,
+`POST /api/inbox/:id/messages/:message_id/retry`, `POST /api/inbox/:id/read` and
+attachment downloads. WhatsApp conversations also use the WhatsApp inbox routes
+for star/delete, message delete, reactions and multipart media sends. Real mode
+does not merge marketing simulation conversations, does not read or write
+simulation session state and does not schedule simulated customer replies.
+Attachments and reactions are available for WhatsApp conversations only, and
+marking a conversation unread or closing/reopening it remains local UI state
+because the Growth API does not persist those fields. Demo and Agency continue
+to use the browser simulation path.
 
 ## Agents simulation
 
@@ -377,11 +390,14 @@ Agency client isolation/reviewer visibility, the customer-facing prototype
 guided checks and handover, Contacts/Bookings linkage and deduplication,
 comment mentions, event-trigger dedupe replay, injected failure retry, stale
 two-tab recovery and mobile request changes with scoped reset preservation.
-Unit tests in `packages/dashboard/test/agents.test.ts` and
-`agents-workflows.test.ts` cover templates, prompt inference, validation,
-permissions, run transitions/expiry/idempotency, limits, trigger timing/DST,
-knowledge scope, duplicate/templates, monitor evaluation, assistant
-responses, event collection/dedupe, comment mentions and prototype gates.
+`real-inbox.spec.ts` covers standalone Growth Inbox loading real conversations,
+marking read, sending a reply and avoiding simulated replies. Unit tests in
+`packages/dashboard/test/agents.test.ts` and `agents-workflows.test.ts` cover
+templates, prompt inference, validation, permissions, run
+transitions/expiry/idempotency, limits, trigger timing/DST, knowledge scope,
+duplicate/templates, monitor evaluation, assistant responses, event
+collection/dedupe, comment mentions and prototype gates; `real-inbox.test.ts`
+covers server conversation, message, reaction and attachment mapping.
 With all three default hosts running, run `node scripts/routes.mjs`.
 For [visual checks](scripts/parity.md), run `pnpm dev:dashboard` on port 3020
 and run `node scripts/parity.mjs` here. All four targets use this checkout.
@@ -395,10 +411,29 @@ session. The baseline command replaces the previous local baseline.
 ## Release impact
 
 Standalone Growth and Agency now call their local product APIs for auth and
-identity. Demo remains browser simulation only. No production deployment,
-database migration or external provider configuration is changed by this
-workspace alone; production rollout and credentials remain separately approved
-work. Stop the local hosts to return to the separate reference app.
+identity, and standalone Growth Inbox calls the real Growth inbox APIs. Demo
+remains browser simulation only. No production deployment, database migration
+or external provider configuration is changed by this workspace alone;
+production rollout and credentials remain separately approved work. Stop the
+local hosts to return to the separate reference app.
+
+Release record (Growth Inbox wiring):
+
+```text
+Change: Wire standalone Growth Inbox to real Growth inbox and WhatsApp inbox APIs while preserving the existing Inbox layout and Demo/Agency simulation paths.
+Owner: Repository owner (implementation request in current chat; not a production release approval).
+Risk: standard — real inbox reads, replies, reactions and deletes now depend on the local Growth API and connected channel providers.
+Affected services and user surfaces: kasitek-frontend packages/dashboard Growth Inbox page, shared conversation/message types, Growth API consumers.
+Platform release version or release ID: not applicable locally; Git commit identifies the build.
+API/schema/migration changes: no API or schema changes; frontend consumes existing `/api/inbox/*` and `/api/whatsapp/inbox/*` endpoints.
+Feature flag or rollout method: none; real inbox mode derives from the standalone Growth host, with Demo and Agency keeping simulation.
+Analytics events and success metrics: not applicable; no new production analytics.
+Logs, metrics, dashboards, and alerts: existing API logs only; no new production telemetry.
+User, API, internal, and operational documentation: kasitek-frontend/README.md updated for real Inbox endpoints, capabilities, local-only fields and verification.
+Validation evidence: pnpm typecheck, pnpm verify:boundaries, pnpm --filter @kasitek/product-lab test (including real-inbox.test.ts), Playwright real-inbox.spec.ts, Demo Inbox regression specs, and manual local Growth Inbox verification against LABS ORG (180 conversations, 28 unread, real thread messages).
+Rollback or disable plan: revert the Growth Inbox wiring commit; Demo and Agency simulation paths are unchanged and standalone Growth falls back to the prior simulation-backed Inbox only through revert.
+Post-release review date: not applicable locally; review separately before production rollout.
+```
 
 Release record (auth wiring):
 
