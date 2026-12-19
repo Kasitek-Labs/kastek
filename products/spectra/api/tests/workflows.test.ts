@@ -86,6 +86,24 @@ test("agent profiles keep drafts separate from immutable published revisions and
   assert.equal(revisions[1].draft.instructions, undefined);
   assert.equal(revisions[1].immutable, true);
 
+  // Restoring a historical revision updates the editable draft without
+  // rewriting immutable history; discarding returns to the latest published
+  // revision, and export carries the prompt-free revision record.
+  const restoredDraft = await app.inject({ method: "POST", url: `${base}/profiles/support-agent/restore-revision`, headers, payload: { revision: 1 } });
+  assert.equal(restoredDraft.statusCode, 200);
+  assert.equal(restoredDraft.json().profile.draft.instructions, undefined);
+  assert.equal(restoredDraft.json().profile.currentRevision, 2);
+  const discarded = await app.inject({ method: "DELETE", url: `${base}/profiles/support-agent/draft`, headers });
+  assert.equal(discarded.statusCode, 200);
+  assert.equal(discarded.json().profile.hasUnpublishedChanges, false);
+  assert.equal(discarded.json().profile.currentRevision, 2);
+  const exported = await app.inject({ method: "GET", url: `${base}/profiles/support-agent/export`, headers });
+  assert.equal(exported.statusCode, 200);
+  assert.equal(exported.json().revisions.length, 2);
+  assert.equal(JSON.stringify(exported.json()).includes("sk-"), false);
+  const missingRestore = await app.inject({ method: "POST", url: `${base}/profiles/support-agent/restore-revision`, headers, payload: { revision: 99 } });
+  assert.equal(missingRestore.statusCode, 404);
+
   const attached = await app.inject({ method: "POST", url: `${base}/profiles/support-agent/suites`, headers, payload: { suiteId, action: "attach" } });
   assert.deepEqual(attached.json().profile.linkedSuiteIds, [suiteId]);
   const detach = await app.inject({ method: "POST", url: `${base}/profiles/support-agent/suites`, headers, payload: { suiteId, action: "detach" } });

@@ -324,6 +324,83 @@ export function registerProfileRoutes(app: FastifyInstance, deps: WorkflowDeps):
     return { profile: enriched };
   });
 
+  app.delete("/api/workspaces/:workspaceId/profiles/:profileId/draft", async (request) => {
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canEdit(request, workspaceId);
+    const profileId = String(getParams(request).profileId ?? "");
+    const existing = await getData(deps, workspaceId, "profiles", profileId);
+    if (!existing) throw notFound("Profile");
+    if (existing.lifecycle === "archived") throw conflict("PROFILE_ARCHIVED", "Restore the profile before discarding its draft");
+    const currentRevision = Number(existing.currentRevision ?? 0);
+    if (currentRevision < 1) {
+      throw conflict("NO_PUBLISHED_REVISION", "No published revision exists to discard back to; archive the draft profile instead");
+    }
+    const revision = await getData(deps, workspaceId, "profile_revisions", `${profileId}:${currentRevision}`);
+    if (!revision) throw notFound("Profile revision");
+    const draft = clone(asRecord(revision.draft));
+    const updated = {
+      ...existing,
+      name: draft.name ?? existing.name,
+      description: draft.description ?? "",
+      draft,
+      lifecycle: "published",
+      updatedAt: nowIso(),
+    };
+    await putData(deps, workspaceId, "profiles", profileId, updated);
+    await deps.audit(ctx, "profile.draft_discarded", "profile", profileId, { revision: currentRevision });
+    const [enriched] = await enrichProfiles(deps, workspaceId, [updated]);
+    return { profile: enriched };
+  });
+
+  app.post("/api/workspaces/:workspaceId/profiles/:profileId/restore-revision", async (request) => {
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canEdit(request, workspaceId);
+    const profileId = String(getParams(request).profileId ?? "");
+    const existing = await getData(deps, workspaceId, "profiles", profileId);
+    if (!existing) throw notFound("Profile");
+    if (existing.lifecycle === "archived") throw conflict("PROFILE_ARCHIVED", "Restore the profile before restoring a historical revision");
+    const body = bodyOf(request);
+    const revisionNumber = Number(body.revision);
+    if (!Number.isInteger(revisionNumber) || revisionNumber < 1) throw badRequest("revision must be a positive integer");
+    const revision = await getData(deps, workspaceId, "profile_revisions", `${profileId}:${revisionNumber}`);
+    if (!revision) throw notFound("Profile revision");
+    const draft = clone(asRecord(revision.draft));
+    const updated = {
+      ...existing,
+      name: draft.name ?? existing.name,
+      description: draft.description ?? "",
+      draft,
+      updatedAt: nowIso(),
+    };
+    await putData(deps, workspaceId, "profiles", profileId, updated);
+    await deps.audit(ctx, "profile.revision_restored_to_draft", "profile", profileId, { revision: revisionNumber });
+    const [enriched] = await enrichProfiles(deps, workspaceId, [updated]);
+    return { profile: enriched };
+  });
+
+  app.get("/api/workspaces/:workspaceId/profiles/:profileId/export", async (request) => {
+    const workspaceId = workspaceParam(request);
+    await deps.canRead(request, workspaceId);
+    const profileId = String(getParams(request).profileId ?? "");
+    const existing = await getData(deps, workspaceId, "profiles", profileId);
+    if (!existing) throw notFound("Profile");
+    const revisions = (await listData(deps, workspaceId, "profile_revisions"))
+      .filter((record) => record.profileId === profileId)
+      .sort((a, b) => Number(a.revision) - Number(b.revision));
+    return {
+      schemaVersion: "1.0",
+      exportedAt: nowIso(),
+      profile: { id: profileId, name: existing.name, description: existing.description ?? "", draft: existing.draft, lifecycle: existing.lifecycle },
+      revisions: revisions.map((revision) => ({
+        revision: revision.revision,
+        draft: revision.draft,
+        checksum: revision.checksum,
+        publishedAt: revision.publishedAt,
+        publishedBy: revision.publishedBy,
+      })),
+    };
+  });
+
   app.post("/api/workspaces/:workspaceId/profiles/:profileId/duplicate", async (request, reply) => {
     const workspaceId = workspaceParam(request);
     const ctx = await deps.canEdit(request, workspaceId);

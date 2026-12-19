@@ -542,7 +542,14 @@ export function ModelBindingPicker({
                     <Search size={14} aria-hidden="true" />
                     <input
                       className="search-input"
+                      type="search"
+                      name="provider-model-search"
                       aria-label="Search models"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      data-1p-ignore="true"
+                      data-lpignore="true"
                       value={modelSearch}
                       onChange={(event) => setModelSearch(event.target.value)}
                       placeholder="Search models…"

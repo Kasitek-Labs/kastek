@@ -929,7 +929,14 @@ export function ProvidersPanel() {
                 <Search size={14} aria-hidden="true" />
                 <input
                   className="search-input"
+                  type="search"
+                  name="provider-catalogue-search"
                   aria-label="Search provider catalogue"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   value={catalogueSearch}
                   onChange={(event) => setCatalogueSearch(event.target.value)}
                   placeholder="Search providers, variants or protocols…"
