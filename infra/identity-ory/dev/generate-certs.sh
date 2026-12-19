@@ -4,7 +4,7 @@
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 mkdir -p "$here/certs"
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
   -keyout "$here/certs/key.pem" \
   -out "$here/certs/cert.pem" \
   -subj "/CN=localhost" \
