@@ -49,6 +49,13 @@ export function productLinks(): ProductLink[] {
       mark: "/nexus/products/vessel.svg",
     },
     {
+      id: "spectra",
+      name: "Spectra",
+      tagline: "Evaluations & testing",
+      url: envUrl(env.VITE_PRODUCT_SPECTRA_URL, "https://spectra.kasitek.co.za"),
+      mark: "/nexus/products/spectra.svg",
+    },
+    {
       id: "console",
       name: "KasiTek Console",
       tagline: "Organisation & access",
