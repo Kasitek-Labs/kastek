@@ -37,6 +37,7 @@ import {
   Users,
 } from "@/components/ui/interface-icons";
 
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { AccountMenuItems } from "@/components/auth/account-menu-items";
 import { Link } from "react-router";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
@@ -214,7 +215,7 @@ function DesktopTopbar({
     <header className="sticky top-0 z-[var(--z-topbar)] hidden h-14 items-center gap-3 border-b border-line bg-surface px-4 [&_svg]:stroke-[1.5] md:flex lg:px-6">
       <AppSwitcher current="growth" apps={growthAppLinks()} />
       <nav className="flex min-w-0 items-center gap-1.5 text-[13px] text-ink-2" aria-label="Breadcrumb">
-        <span title={organizationName}>Growth</span>
+        <span title={organizationName}>Ripple</span>
         <ChevronRight className="size-[13px] shrink-0 text-ink-3" />
         <span className="truncate font-medium text-ink-1">{sectionLabel}</span>
       </nav>
@@ -298,9 +299,10 @@ function MobileTopbar({
       </SheetTrigger>
 
       <Link to="/workspace" className="flex min-w-0 items-center gap-2 text-left no-underline">
-        <img src="/logo.png" alt="KasiTek" width={24} height={24} className="h-6 w-6 rounded-sm" />
+        <img src="/ripple/svg/ripple-mark-on-light.svg" alt="Ripple" width={24} height={24} className="ripple-mark ripple-mark-light h-6 w-6" />
+        <img src="/ripple/svg/ripple-mark-on-dark.svg" alt="" aria-hidden="true" width={24} height={24} className="ripple-mark ripple-mark-dark h-6 w-6" />
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">Growth</p>
+          <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">Ripple</p>
           <p className="truncate text-[11px] text-muted-foreground">{sectionLabel}</p>
         </div>
       </Link>
@@ -474,8 +476,9 @@ function SidebarContent({
           onClick={onNavigate}
           className={cn("flex min-w-0 items-center gap-2 text-left no-underline transition-opacity hover:opacity-90", collapsed && "justify-center")}
         >
-          <img src="/logo.png" alt="KasiTek" width={32} height={32} className="growth-brand-mark" />
-          {!collapsed ? <span className="flex items-center gap-1.5 text-base font-semibold text-foreground">Growth</span> : null}
+          <img src="/ripple/svg/ripple-mark-on-light.svg" alt="Ripple" width={32} height={32} className="growth-brand-mark ripple-mark ripple-mark-light" />
+          <img src="/ripple/svg/ripple-mark-on-dark.svg" alt="" aria-hidden="true" width={32} height={32} className="growth-brand-mark ripple-mark ripple-mark-dark" />
+          {!collapsed ? <span className="flex items-center gap-1.5 text-base font-semibold text-foreground">Ripple</span> : null}
         </Link>
         {!collapsed ? <AppSwitcher current="growth" apps={growthAppLinks()} /> : null}
 
@@ -501,6 +504,7 @@ function SidebarContent({
 
       <div className="growth-sidebar-footer shrink-0 border-t border-border p-2">
         <Link to="/workspace/settings" onClick={onNavigate} className={cn("flex min-h-10 items-center gap-3 rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground", collapsed && "justify-center px-0")} aria-label="Settings"><Settings className="size-4" />{!collapsed ? "Settings" : null}</Link>
+        <a href={docsHelpUrl("ripple", "overview")} target="_blank" rel="noreferrer noopener" onClick={onNavigate} className={cn("flex min-h-10 items-center gap-3 rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground", collapsed && "justify-center px-0")} aria-label="Help"><HelpCircle className="size-4" />{!collapsed ? "Help" : null}</a>
         <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Workspace account" className={cn("flex min-h-12 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-secondary",collapsed && "justify-center px-0")}><Avatar className="size-8 shrink-0">{user?.image ? <AvatarImage src={user.image} alt={accountName} /> : null}<AvatarFallback className="text-xs">{accountInitials}</AvatarFallback></Avatar>{!collapsed ? <><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium">{accountName}</span><span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{user?.email}</span></span><ChevronDown className="size-3.5 text-muted-foreground" /></> : null}</button></DropdownMenuTrigger><DropdownMenuContent side="top" align="start" className="w-56"><DropdownMenuItem asChild><Link to="/workspace/settings?section=profile">Profile</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/workspace/team">Team</Link></DropdownMenuItem><DropdownMenuSeparator /><AccountMenuItems /></DropdownMenuContent></DropdownMenu>
       </div>
       {setCollapsed ? (
@@ -638,7 +642,7 @@ function WorkspaceShell({
             <MobileTopbar sectionLabel={sectionLabel} user={user} onOpenCommand={() => setCommandOpen(true)} />
             <SheetContent side="left" className="flex w-64 flex-col gap-0 overflow-hidden p-0">
               <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
-              <SheetDescription className="sr-only">Navigate between KasiTek workspace sections.</SheetDescription>
+              <SheetDescription className="sr-only">Navigate between Ripple workspace sections.</SheetDescription>
               <div className="min-h-0 flex-1">
                 <SidebarContent
                   orgs={orgs}

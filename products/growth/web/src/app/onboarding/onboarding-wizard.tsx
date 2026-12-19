@@ -125,7 +125,7 @@ export function OnboardingWizard({ profile }: { profile: OnboardingProfile }) {
               {step === 1 ? <ChoiceStep title="What would you like to set up first?" description="" options={choices.goal} value="" selectedValues={primaryGoals} onChange={(goal) => setPrimaryGoals((current) => current.includes(goal) ? current.filter((item) => item !== goal) : [...current, goal])} visual multiple /> : null}
               {step === 2 ? <ChoiceStep title="What best describes you?" description="" options={choices.role} value={teamRole} onChange={setTeamRole} /> : null}
               {step === 3 ? <IndustryStep value={industry} onChange={setIndustry} /> : null}
-              {step === 4 ? <ChoiceStep title="How did you hear about KasiTek?" description="" options={choices.source} value={referralSource} onChange={setReferralSource} optional /> : null}
+              {step === 4 ? <ChoiceStep title="How did you hear about Ripple?" description="" options={choices.source} value={referralSource} onChange={setReferralSource} optional /> : null}
               {error ? <p className="mt-5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
             </motion.div>
           </AnimatePresence>

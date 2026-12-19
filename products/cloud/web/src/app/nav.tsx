@@ -1,0 +1,187 @@
+import {
+  BarChart3,
+  HelpCircle,
+  House,
+  Rocket,
+  Server,
+  Settings,
+} from "lucide-react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
+import type { CloudHost, CloudWorkspace } from "@kasitek-labs/contracts";
+import {
+  ShellOptionRow,
+  type ShellNavGroup,
+  type ShellServerContext,
+} from "@kasitek/agents-ui";
+import { hostStatusLabel, hostStatusTone } from "../features/common";
+
+export function NexusMark({ size = 24 }: { size?: number }) {
+  return (
+    <span className="nexus-mark" style={{ width: size, height: size }}>
+      <img src="/nexus/svg/nexus-mark-on-light.svg" alt="" className="nexus-mark-light" />
+      <img src="/nexus/svg/nexus-mark-on-dark.svg" alt="" className="nexus-mark-dark" />
+    </span>
+  );
+}
+
+export function buildCloudNavGroups(
+  pathname: string,
+  navigate: (to: string) => void,
+): ShellNavGroup[] {
+  return [
+    {
+      id: "cloud",
+      label: "",
+      collapsible: false,
+      items: [
+        {
+          id: "overview",
+          label: "Overview",
+          icon: House,
+          active: pathname === "/overview",
+          onSelect: () => navigate("/overview"),
+        },
+        {
+          id: "deployments",
+          label: "Deployments",
+          icon: Rocket,
+          active: pathname.startsWith("/deployments"),
+          onSelect: () => navigate("/deployments"),
+        },
+        {
+          id: "usage",
+          label: "Usage",
+          icon: BarChart3,
+          active: pathname.startsWith("/usage"),
+          onSelect: () => navigate("/usage"),
+        },
+      ],
+    },
+    {
+      id: "manage",
+      label: "Manage",
+      collapsible: false,
+      items: [
+        {
+          id: "settings",
+          label: "Settings",
+          icon: Settings,
+          active: pathname === "/settings" || pathname.startsWith("/settings/"),
+          onSelect: () => navigate("/settings"),
+        },
+        {
+          id: "help",
+          label: "Help",
+          icon: HelpCircle,
+          title: "Open Nexus documentation",
+          onSelect: () => window.open(docsHelpUrl("nexus", "overview"), "_blank", "noopener,noreferrer"),
+        },
+      ],
+    },
+  ];
+}
+
+export interface CloudServerContextOptions {
+  workspace: CloudWorkspace | null;
+  workspaces: CloudWorkspace[];
+  hosts: CloudHost[];
+  activeHost?: CloudHost | null;
+  /** When true, the selector shows the Nexus workspace scope (not an Agent Server). */
+  cloudScope?: boolean;
+  onSelectWorkspace: (workspaceId: string) => void;
+  onSelectCloud: () => void;
+  onSelectHost: (host: CloudHost) => void;
+  onConnect?: () => void;
+}
+
+export function buildCloudServerContext({
+  workspace,
+  workspaces,
+  hosts,
+  activeHost,
+  cloudScope = false,
+  onSelectWorkspace,
+  onSelectCloud,
+  onSelectHost,
+  onConnect,
+}: CloudServerContextOptions): ShellServerContext {
+  const options = [
+    {
+      id: "cloud",
+      label: "Nexus overview",
+      description: workspace?.name ?? "Workspace summary",
+      icon: <NexusMark size={14} />,
+      active: !activeHost || cloudScope,
+      onSelect: onSelectCloud,
+    },
+    ...hosts.map((host) => ({
+      id: host.id,
+      label: host.name,
+      description:
+        host.endpointUrl ?? (host.kind === "external" ? "External Agent Server" : "Managed deployment"),
+      icon: <Server size={14} />,
+      tone: hostStatusTone(host.status),
+      active: !cloudScope && activeHost?.id === host.id,
+      onSelect: () => onSelectHost(host),
+    })),
+  ];
+
+  return {
+    icon: activeHost && !cloudScope ? <Server size={13} /> : <NexusMark size={13} />,
+    label: activeHost && !cloudScope ? activeHost.name : (workspace?.name ?? "Nexus"),
+    tone: activeHost && !cloudScope ? hostStatusTone(activeHost.status) : undefined,
+    optionsLabel: "Agent Servers",
+    options,
+    children: (
+      <>
+        {workspaces.length > 0 ? (
+          <ShellOptionRow label="Workspace">
+            <select
+              className="cloud-shell-select"
+              aria-label="Workspace"
+              value={workspace?.id ?? ""}
+              onChange={(event) => onSelectWorkspace(event.target.value)}
+            >
+              {workspaces.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </ShellOptionRow>
+        ) : null}
+        {workspace ? (
+          <div className="cloud-shell-context">
+            <span className="cloud-shell-context-role">{workspace.role}</span>
+            <span className="mono">{workspace.slug}</span>
+          </div>
+        ) : null}
+        {hosts.length === 0 && onConnect ? (
+          <div className="cloud-shell-context">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onConnect}>
+              Connect Agent Server
+            </button>
+          </div>
+        ) : null}
+      </>
+    ),
+  };
+}
+
+export function openHostTarget(host: CloudHost, navigate: (to: string) => void) {
+  if (host.endpointUrl) {
+    navigate(`/settings/connections/${host.id}/workspace`);
+  } else {
+    navigate(`/settings/connections/${host.id}`);
+  }
+}
+
+/** The first healthy Agent Server that can back the Nexus overview dashboard. */
+export function pickOverviewHost(hosts: CloudHost[]): CloudHost | null {
+  return hosts.find((host) => host.status === "connected" && Boolean(host.endpointUrl)) ?? null;
+}
+
+export function hostDescription(host: CloudHost): string {
+  const kind = host.kind === "external" ? "External Agent Server" : "Managed deployment";
+  return `${kind} · ${hostStatusLabel(host.status)}`;
+}

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { Boxes, ClipboardCheck, Database, FlaskConical, MessageSquare } from "lucide-react";
+import { Boxes, ClipboardCheck, Database, FlaskConical, HelpCircle, MessageSquare } from "lucide-react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import type { ServiceHealth } from "../../shared/types";
 import { api } from "./api";
 
 const navigation = [
-  { to: "/", label: "Environments", icon: Boxes, end: true },
+  { to: "/environments", label: "Environments", icon: Boxes, end: true },
   { to: "/datasets", label: "Datasets", icon: Database },
   { to: "/runs", label: "Jobs", icon: FlaskConical },
   { to: "/sessions", label: "Sessions", icon: MessageSquare },
@@ -31,10 +32,12 @@ export default function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">E</div>
+          <div className="brand-mark">
+            <img src="/spectra/svg/spectra-mark-on-dark.svg" alt="" aria-hidden="true" />
+          </div>
           <div>
-            <div className="brand-name">Evals</div>
-            <div className="brand-sub">Evaluation service</div>
+            <div className="brand-name">Spectra</div>
+            <div className="brand-sub">AI Evals Platform</div>
           </div>
         </div>
         <nav className="nav">
@@ -45,6 +48,15 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
+        <a
+          className="nav-link"
+          href={docsHelpUrl("spectra", "overview")}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          <HelpCircle size={17} strokeWidth={1.8} />
+          <span>Help</span>
+        </a>
         <div className="sidebar-foot">
           <span className={`dot${ready ? "" : " offline"}`} />
           {label}

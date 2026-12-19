@@ -1,15 +1,14 @@
-const CACHE_VERSION = "kasitek-pwa-v2";
+const CACHE_VERSION = "kasitek-pwa-v3";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = "/offline.html";
 
 // Only session-independent files belong in Cache Storage. App HTML and APIs always use the network.
 const PUBLIC_ASSETS = new Set([
   OFFLINE_URL,
-  "/logo.png",
-  "/icon-192.png",
-  "/icon-512.png",
-  "/maskable-icon-512.png",
-  "/apple-touch-icon.png",
+  "/ripple/icons/favicon.svg",
+  "/ripple/icons/icon-192.png",
+  "/ripple/icons/icon-512.png",
+  "/ripple/icons/apple-touch-icon.png",
 ]);
 
 self.addEventListener("install", (event) => {
@@ -100,8 +99,8 @@ self.addEventListener("push", (event) => {
       data: {
         url: payload.url,
       },
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      icon: "/ripple/icons/icon-192.png",
+      badge: "/ripple/icons/icon-192.png",
     }),
   );
 });

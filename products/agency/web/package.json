@@ -68,7 +68,8 @@
     "react-router-dom": "^7.0.0",
     "@fontsource/geist": "^5.0.0",
     "@fontsource/geist-mono": "^5.0.0",
-    "@kasitek-labs/ui": "workspace:*"
+    "@kasitek-labs/ui": "workspace:*",
+    "@kasitek-labs/docs-help": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.19.22",

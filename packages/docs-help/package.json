@@ -1,0 +1,21 @@
+{
+  "name": "@kasitek-labs/docs-help",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stable product documentation topic keys and public URLs shared by KasiTek apps.",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./help-map": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts"
+  ]
+}

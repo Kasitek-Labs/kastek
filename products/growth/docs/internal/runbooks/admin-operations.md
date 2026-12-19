@@ -1,3 +1,7 @@
+---
+title: Growth operations
+---
+
 # Growth operations
 
 The central Operations page exposes Growth-owned webhook recovery and support grants.

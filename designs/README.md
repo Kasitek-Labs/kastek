@@ -13,6 +13,7 @@ Open http://localhost:3010. Stop the server with Ctrl+C. Use `--port 3011` if th
 ## Layout
 
 - `index.html`: links to the available designs. Add a link here when creating a new design.
+- `landing-pages/`: approved standalone landing page prototypes for Cloud, Agencies, Growth and Evals.
 - `labs-landing/`: the saved Labs landing page from commit `fe8d24d`, restored as HTML, CSS and JavaScript.
 - `_starter/`: copy this folder to start another design.
 - `shared/`: optional shared styles and reusable assets.

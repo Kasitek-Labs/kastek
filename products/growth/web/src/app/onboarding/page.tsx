@@ -6,7 +6,7 @@ import { CreateOrgForm } from "../(dashboard)/workspace/team/new/create-org-form
 import { SessionActivity } from "@/components/auth/session-activity";
 import { OnboardingWizard } from "./onboarding-wizard";
 
-export function meta() { return [{ title: "Set up your workspace | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Set up your workspace | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 export async function clientLoader({ request }: { request: Request }) {
   const session = await getCoreSession(request);

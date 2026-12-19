@@ -65,7 +65,7 @@ export function PlanDetailsPage({ details }: { details: AvailablePlanDetails }) 
             <div className="flex flex-wrap items-start justify-between gap-6">
               <div className="max-w-2xl">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-                  KasiTek Growth
+                  Ripple
                 </p>
                 <h1 className="mt-2 text-3xl font-semibold tracking-[-0.04em] text-foreground sm:text-4xl">
                   {details.name}

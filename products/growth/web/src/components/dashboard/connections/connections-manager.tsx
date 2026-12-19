@@ -1,3 +1,4 @@
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -129,8 +130,8 @@ const productLabels: Record<string, string> = {
 };
 
 const ACCESS_OPTIONS = [
-  { key: "MESSAGING_INBOUND", group: "MESSAGING", label: "Receive messages", description: "Let KasiTek receive messages for this account." },
-  { key: "MESSAGING_OUTBOUND", group: "MESSAGING", label: "Reply to messages", description: "Let KasiTek send replies from this account." },
+  { key: "MESSAGING_INBOUND", group: "MESSAGING", label: "Receive messages", description: "Let Ripple receive messages for this account." },
+  { key: "MESSAGING_OUTBOUND", group: "MESSAGING", label: "Reply to messages", description: "Let Ripple send replies from this account." },
   { key: "SOCIAL_PUBLISH", group: "PUBLISHING", label: "Publish content", description: "Create and publish content to this account." },
   { key: "MEDIA_PUBLISH", group: "MEDIA", label: "Use media", description: "Upload and use images or videos in content." },
   { key: "SOCIAL_ANALYTICS", group: "ANALYTICS", label: "View analytics", description: "Read performance and audience metrics." },
@@ -215,7 +216,7 @@ function normalizeBlueskyHandle(value: string) {
 
 function displayableConnections(connections: WorkspaceConnection[]) {
   // Telegram is projected for shared access records, but its credential and routing controls
-  // live in the Telegram card or the Growth assistant, never in this generic editor.
+  // live in the Telegram card or the Ripple assistant, never in this generic editor.
   return connections.filter((connection) => connection.status !== "DISCONNECTED" && connection.provider !== "TELEGRAM");
 }
 
@@ -534,7 +535,7 @@ export function ConnectionsManager({
 
       <PageHeader>
         <PageHeaderContent><PageHeaderTitle>Connections</PageHeaderTitle></PageHeaderContent>
-        <PageHeaderActions><label className="connections-search"><Search className="size-4 text-muted-foreground" /><Input aria-label="Search connections" placeholder="Search connections…" value={search} onChange={event => setSearch(event.target.value)} /></label><Button onClick={() => setAddOpen(true)}><Plus className="size-4" />Add connection</Button></PageHeaderActions>
+        <PageHeaderActions><label className="connections-search"><Search className="size-4 text-muted-foreground" /><Input aria-label="Search connections" placeholder="Search connections…" value={search} onChange={event => setSearch(event.target.value)} /></label><Button variant="ghost" size="sm" asChild><a href={docsHelpUrl("ripple", "connections")} target="_blank" rel="noreferrer noopener">Connection help</a></Button><Button onClick={() => setAddOpen(true)}><Plus className="size-4" />Add connection</Button></PageHeaderActions>
       </PageHeader>
       <div className="connections-status-tabs" role="group" aria-label="Connection status">
         {([{ id: "all", label: "All", count: counts.all }, { id: "connected", label: "Connected", count: counts.connected }, { id: "attention", label: "Needs attention", count: counts.attention }]).map(tab => <button key={tab.id} type="button" aria-pressed={statusFilter === tab.id} onClick={() => setStatusFilter(tab.id)}>{tab.label}<span>{tab.count}</span></button>)}
@@ -669,7 +670,7 @@ export function ConnectionsManager({
                       <div>
                         <h3 className="font-medium">Facebook Pages</h3>
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Meta will ask which Pages KasiTek may access. Use the Page selection or Edit access step to choose the specific Pages you want in this workspace.
+                          Meta will ask which Pages Ripple may access. Use the Page selection or Edit access step to choose the specific Pages you want in this workspace.
                         </p>
                       </div>
                     </div>
@@ -746,7 +747,7 @@ export function ConnectionsManager({
         <SheetContent side="right" className="w-full max-w-lg overflow-y-auto border-l border-border p-6 sm:w-[30rem]">
           <div className="space-y-6">
             <div><p className="text-sm font-medium text-muted-foreground">Connect an account</p><h2 className="mt-1 text-xl font-semibold">Bluesky</h2></div>
-            <p className="text-sm text-muted-foreground">Enter the account handle, then authorize KasiTek on the account provider&apos;s consent screen. Your Bluesky password is never shared with KasiTek.</p>
+            <p className="text-sm text-muted-foreground">Enter the account handle, then authorize Ripple on the account provider&apos;s consent screen. Your Bluesky password is never shared with Ripple.</p>
             <label className="block space-y-2"><span className="text-sm font-medium">Handle</span><Input value={blueskyHandle} onChange={(event) => setBlueskyHandle(event.target.value)} placeholder="business or business.bsky.social" autoComplete="username" /><span className="block text-xs text-muted-foreground">We add <code>.bsky.social</code> when you enter only a handle.</span></label>
             <AccessSelection
               value={selectedAccess.filter((key) => PROVIDER_ACCESS_KEYS.BLUESKY.includes(key))}

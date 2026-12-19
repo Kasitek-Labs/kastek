@@ -1,3 +1,7 @@
+---
+title: Shared workspace email connections
+---
+
 # Shared workspace email connections
 
 Google and Microsoft mailboxes use one workspace-owned EmailConnection. Growth stores encrypted

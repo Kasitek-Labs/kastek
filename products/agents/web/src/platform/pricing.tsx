@@ -241,7 +241,7 @@ export function PricingPage() {
       <meta name="robots" content="index, follow" />
       <link rel="canonical" href="https://agents.kasitek.co.za/pricing" />
       <header className={styles.nav}>
-        <Link to="/landingv2" className={styles.brand} aria-label="KasiTek Agents home">
+        <Link to="/" className={styles.brand} aria-label="KasiTek Agents home">
           kasitek<span>/ agents</span>
         </Link>
         <nav aria-label="Public navigation">
@@ -327,7 +327,7 @@ export function PricingPage() {
       <footer className={styles.footer}>
         <span>© {new Date().getFullYear()} KasiTek</span>
         <nav aria-label="Footer navigation">
-          <Link to="/landingv2">Agents</Link>
+          <Link to="/">Agents</Link>
           <Link to="/pricing">Pricing</Link>
           <Link to="/login">Sign in</Link>
           <a href="https://kasitek.co.za/privacy-policy">Privacy</a>

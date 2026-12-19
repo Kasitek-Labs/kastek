@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": false
+  },
+  "framework": "astro",
+  "installCommand": "cd ../../../.. && corepack pnpm install --frozen-lockfile",
+  "buildCommand": "cd ../../../.. && corepack pnpm --filter @kasitek/internal-docs build",
+  "outputDirectory": "dist"
+}

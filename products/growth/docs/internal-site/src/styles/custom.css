@@ -1,0 +1,52 @@
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+
+:root {
+  --sl-font: 'Geist Variable', var(--sl-font-system);
+  --sl-font-mono: 'Geist Mono Variable', var(--sl-font-system-mono);
+  --kt-ink: #182b25;
+  --kt-lime: #699236;
+
+  --hub-100: #E8F2E6;
+  --hub-300: #B9D8B2;
+  --hub-500: #5C9A55;
+  --hub-700: #3F6B3F;
+  --hub-900: #203522;
+
+  /* Dark theme is Starlight's default. */
+  --sl-color-accent: var(--hub-500);
+  --sl-color-accent-high: var(--hub-300);
+  --sl-color-accent-low: var(--hub-900);
+  --sl-color-text-accent: var(--hub-300);
+  --sl-color-bg-accent: var(--hub-300);
+  --sl-color-text-invert: var(--hub-900);
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent: var(--hub-700);
+  --sl-color-accent-high: var(--hub-700);
+  --sl-color-accent-low: var(--hub-100);
+  --sl-color-text-accent: var(--hub-700);
+  --sl-color-bg-accent: var(--hub-700);
+  --sl-color-text-invert: #ffffff;
+}
+
+body {
+  font-feature-settings: 'ss01' on, 'cv11' on;
+}
+
+.sl-markdown-content table {
+  font-size: 0.9rem;
+}
+.sl-markdown-content code:not(pre code) {
+  font-size: 0.88em;
+}
+aside.starlight-aside {
+  border-radius: 0.6rem;
+}
+site-search dialog::backdrop {
+  backdrop-filter: none;
+}
+.pagination-links a {
+  border-radius: 0.65rem;
+}

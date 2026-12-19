@@ -498,6 +498,6 @@ export function GrowthAgentProvider({ children, userId, businessId, businessName
 
 export function useGrowthAgents() {
   const context = useContext(AgentContext);
-  if (!context) throw new Error("Growth agents require their workspace provider.");
+  if (!context) throw new Error("Ripple agents require their workspace provider.");
   return context;
 }

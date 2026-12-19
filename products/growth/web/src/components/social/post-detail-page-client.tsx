@@ -1,3 +1,4 @@
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { ContentSourceLinks } from "./content-source-links";
 import { contentOperation } from "@/lib/content-library";
 import { AskGrowthAgent } from "@/components/dashboard/agents/agent-context";
@@ -381,6 +382,7 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
               <ContentSourceLinks metadata={post.metadata}/>
             </PageHeaderContent>
             <PageHeaderActions>
+              <Button variant="ghost" size="sm" asChild><a href={docsHelpUrl("ripple", "retry-post")} target="_blank" rel="noreferrer noopener">Publishing help</a></Button>
               <Button variant="outline" disabled={busyKey === "duplicate"} onClick={async () => { setBusyKey("duplicate"); try { const result = await contentOperation<{post?: {id: string};postId?:string}>("content.posts.duplicate", {postId: post.id}, crypto.randomUUID()); const postId=result.post?.id || result.postId;if(!postId)throw new Error("Could not read duplicated draft."); navigate(`/content?edit=${postId}`); } catch(error) { setError(error instanceof Error ? error.message : "Could not duplicate post"); } finally { setBusyKey(null); } }}>Duplicate</Button>
               <Button variant="outline" asChild><Link to={`/content/templates?sourcePostId=${post.id}`}>Save as template</Link></Button>
               <AskGrowthAgent featureId="content" context={{ kind: "content_post", resourceId: post.id }}>Improve draft</AskGrowthAgent>
@@ -655,7 +657,7 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
                   <DialogTitle>Delete post?</DialogTitle>
                 </div>
                 <DialogDescription>
-                  Choose whether this removes only the KasiTek record or also attempts to remove published copies from their platforms.
+                  Choose whether this removes only the Ripple record or also attempts to remove published copies from their platforms.
                 </DialogDescription>
               </DialogHeader>
             </div>
@@ -664,7 +666,7 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
               <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition-colors ${deleteScope === "local" ? "border-primary bg-primary/5" : "border-border hover:bg-secondary/30"}`}>
                 <RadioGroupItem value="local" className="mt-1" />
                 <span>
-                  <span className="block text-sm font-medium text-foreground">Remove from KasiTek only</span>
+                  <span className="block text-sm font-medium text-foreground">Remove from Ripple only</span>
                   <span className="mt-1 block text-xs leading-5 text-muted-foreground">The published copies on social platforms will remain online.</span>
                 </span>
               </label>
@@ -672,10 +674,10 @@ export function PostDetailPageClient({ initialPost }: { initialPost: SocialPost 
               <label className={`flex gap-3 rounded-xl border p-4 transition-colors ${publishedProviderJobs.length ? "cursor-pointer" : "cursor-not-allowed opacity-60"} ${deleteScope === "platforms" ? "border-destructive bg-destructive/5" : "border-border"}`}>
                 <RadioGroupItem value="platforms" disabled={!publishedProviderJobs.length} className="mt-1 text-destructive" />
                 <span>
-                  <span className="block text-sm font-medium text-foreground">Remove from KasiTek and platforms</span>
+                  <span className="block text-sm font-medium text-foreground">Remove from Ripple and platforms</span>
                   <span className="mt-1 block text-xs leading-5 text-muted-foreground">
                     {publishedProviderJobs.length
-                      ? `Attempts deletion on ${publishedProviderJobs.map((job) => getPlatformLabel(job.platform)).join(", ")}. If one fails, the KasiTek record stays here so you can retry.`
+                      ? `Attempts deletion on ${publishedProviderJobs.map((job) => getPlatformLabel(job.platform)).join(", ")}. If one fails, the Ripple record stays here so you can retry.`
                       : "There are no published platform copies recorded for this post."}
                   </span>
                 </span>

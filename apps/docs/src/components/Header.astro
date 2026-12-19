@@ -1,0 +1,77 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import SiteTitle from './SiteTitle.astro';
+import ProductSwitcher from './ProductSwitcher.astro';
+---
+
+<div class="header">
+  <div class="title-wrapper sl-flex"><SiteTitle /></div>
+  <div class="sl-flex print:hidden search-wrap"><Search /></div>
+  <div class="right-group print:hidden">
+    <ProductSwitcher />
+    <div class="theme-wrap"><ThemeSelect /></div>
+  </div>
+</div>
+
+<style>
+  @layer starlight.core {
+    .header {
+      display: flex;
+      gap: var(--sl-nav-gap);
+      justify-content: space-between;
+      align-items: center;
+      height: 100%;
+    }
+
+    .title-wrapper {
+      overflow: hidden;
+      padding: 0.25rem;
+      margin: -0.25rem;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .search-wrap {
+      min-width: 0;
+    }
+
+    .right-group {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .theme-wrap {
+      display: none;
+    }
+
+    @media (min-width: 50rem) {
+      .title-wrapper {
+        flex: 0 1 auto;
+      }
+      .theme-wrap {
+        display: flex;
+        align-items: center;
+      }
+      .header {
+        --__sidebar-pad: calc(2 * var(--sl-nav-pad-x));
+        --__toc-width: var(--sl-sidebar-width);
+        display: grid;
+        grid-template-columns: minmax(auto, 1fr) auto minmax(12rem, 1fr);
+        align-items: center;
+      }
+      .title-wrapper {
+        min-width: 0;
+      }
+      .search-wrap {
+        justify-content: center;
+        min-width: 12rem;
+      }
+      .right-group {
+        justify-content: flex-end;
+      }
+    }
+  }
+</style>

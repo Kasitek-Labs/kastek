@@ -1,0 +1,286 @@
+.landing {
+  color-scheme: light;
+  min-height: 100dvh;
+  background: #f4f2ea;
+  color: #182b25;
+  font-family: "Geist Variable", "Geist", sans-serif;
+}
+
+.landing a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.landing a:focus-visible,
+.landing button:focus-visible {
+  outline: 3px solid #699236;
+  outline-offset: 5px;
+}
+
+.nav {
+  max-width: 1240px;
+  margin: auto;
+  padding: 28px 40px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #182b251c;
+}
+
+.brand {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -1px;
+}
+
+.brand span {
+  margin-left: 8px;
+  font-size: 16px;
+  font-weight: 400;
+  color: #65726c;
+  white-space: nowrap;
+}
+
+.nav nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.nav nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.hero {
+  max-width: 1240px;
+  margin: auto;
+  padding: 96px 40px 88px;
+}
+
+.hero h1 {
+  font-size: clamp(58px, 8vw, 108px);
+  line-height: 1.03;
+  letter-spacing: -0.065em;
+  font-weight: 500;
+  margin: 26px 0;
+}
+
+.intro {
+  max-width: 470px;
+  font-size: 19px;
+  line-height: 1.7;
+  color: #617168;
+}
+
+.actions {
+  margin-top: 34px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 28px;
+}
+
+.landing .cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 15px 22px;
+  border-radius: 6px;
+  background: #182b25;
+  color: #f4f2ea;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.cta:hover {
+  background: #2b453a;
+}
+
+.landing .tryDemo {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.tryDemo:hover {
+  color: #617168;
+}
+
+.possibilities {
+  background: #e8ebe1;
+  padding: 70px 40px;
+}
+
+.sectionHead,
+.cards,
+.previews {
+  max-width: 1160px;
+  margin: auto;
+}
+
+.sectionHead h2 {
+  font-size: clamp(30px, 4vw, 48px);
+  line-height: 1.16;
+  letter-spacing: -0.04em;
+  font-weight: 500;
+  margin-top: 18px;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  margin-top: 44px;
+}
+
+.cards article {
+  padding: 28px;
+  border: 1px solid #182b2524;
+  border-radius: 8px;
+}
+
+.cards h3 {
+  font-size: 20px;
+  font-weight: 500;
+  margin: 28px 0 12px;
+  letter-spacing: -0.025em;
+}
+
+.cards p {
+  font-size: 14px;
+  line-height: 1.7;
+  color: #617168;
+}
+
+.product {
+  padding: 70px 40px;
+}
+
+.previews {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin-top: 44px;
+}
+
+.preview {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #182b2524;
+  border-radius: 12px;
+  background: #f8f6ef;
+  box-shadow: 0 18px 50px #182b2512;
+}
+
+.preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.preview figcaption {
+  padding: 12px 16px;
+  border-top: 1px solid #182b251a;
+  color: #617168;
+  font-size: 13px;
+}
+
+.footer {
+  max-width: 1240px;
+  margin: auto;
+  padding: 24px 40px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  font-size: 12px;
+  color: #617168;
+}
+
+.footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+}
+
+.footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.footer a:hover,
+.nav nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 900px) {
+  .cards {
+    gap: 16px;
+  }
+
+  .cards article {
+    padding: 22px;
+  }
+
+  .previews {
+    gap: 16px;
+  }
+
+  .footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 640px) {
+  .nav {
+    padding: 22px;
+  }
+
+  .brand {
+    font-size: 21px;
+  }
+
+  .hero {
+    padding: 60px 24px;
+  }
+
+  .hero h1 {
+    font-size: clamp(44px, 12vw, 72px);
+  }
+
+  .possibilities {
+    padding: 48px 24px;
+  }
+
+  .cards {
+    grid-template-columns: 1fr;
+  }
+
+  .cards article {
+    padding: 28px;
+  }
+
+  .product {
+    padding: 48px 24px;
+  }
+
+  .previews {
+    grid-template-columns: 1fr;
+  }
+
+  .footer {
+    padding: 24px;
+  }
+}

@@ -188,7 +188,7 @@ export function WorkspaceSettingsClient({
             ) : tab === "appearance" ? <AppearancePanel /> : tab === "notifications" ? <WorkspaceNotificationsPanel /> : tab === "billing" ? <BillingPanel embedded summary={billingSummary} planResponse={billingPlans} billingCredits={billingCredits} query={billingQuery} /> : tab === "usage" ? <UsagePanel embedded usage={billingUsage} credits={billingCredits} /> : tab === "organization" ? (
               <section className="v-settings-card rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
                 <h2 className="text-base font-semibold text-foreground">Organization settings</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">Manage the identity shown across KasiTek.</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Manage the identity shown across Ripple.</p>
                 {message ? <p className="mt-3 text-sm text-destructive" role="alert">{message}</p> : null}
                 <div className="mt-5 grid max-w-xl gap-4">
                   <label className="text-sm"><span className="text-muted-foreground">Organization name</span><Input disabled={!canManage} value={name} onChange={(event) => setName(event.target.value)} className="mt-2" /></label>

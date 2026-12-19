@@ -1,0 +1,809 @@
+import * as React from "react";
+import {
+  AlertTriangle,
+  BookOpen,
+  CalendarRange,
+  CheckCircle2,
+  ChevronRight,
+  Columns3,
+  Layers,
+  List,
+  Plus,
+  RefreshCw,
+  Sparkles,
+} from "@/shared/icons";
+import { Link, useNavigate, useSearchParams } from "react-router";
+
+import { Button } from "@kasitek-labs/ui/button";
+import { CampaignBriefDialog, fieldStyle } from "./campaign-brief";
+import { campaignSummary, planFor } from "./campaign-planning";
+import { Input } from "@kasitek-labs/ui/input";
+import { BrandIcon, BRAND_LABEL } from "@/shared/components/brand-icon";
+import {
+  LabDetailSheet,
+  LabPage,
+  LabPageLayout,
+  LabStatCard,
+  LabStatGrid,
+  LabPill,
+} from "@/shared/components/lab-page";
+import {
+  CAMPAIGN_MODE_LABEL,
+  CAMPAIGN_STATUS_META,
+  CHANNEL_META,
+  STATUS_META,
+} from "./marketing-fixtures";
+import { useMarketingStore } from "./marketing-store";
+import { ChannelFormatIcon, channelToneClass } from "./shared-composer";
+import type {
+  CampaignMode,
+  CampaignPlaybook,
+  CampaignStatus,
+  MarketingCampaign,
+  MarketingWorkspaceContext,
+} from "./marketing-types";
+
+type PortfolioTab = "Overview" | CampaignStatus | "Playbooks";
+
+const PORTFOLIO_TABS: { key: PortfolioTab; label: string }[] = [
+  { key: "Overview", label: "All" },
+  { key: "ongoing", label: "Active" },
+  { key: "scheduled", label: "Scheduled" },
+  { key: "planning", label: "Planning" },
+  { key: "paused", label: "Paused" },
+  { key: "completed", label: "Completed" },
+  { key: "Playbooks", label: "Playbooks" },
+];
+
+const BOARD_COLUMNS: { status: CampaignStatus; label: string }[] = [
+  { status: "ongoing", label: "Active" },
+  { status: "scheduled", label: "Scheduled" },
+  { status: "planning", label: "Planning" },
+  { status: "paused", label: "Paused" },
+  { status: "completed", label: "Completed" },
+];
+
+export function CampaignsPortfolioView({ context }: { context: MarketingWorkspaceContext }) {
+  const navigate = useNavigate();
+  const { campaigns, deliverables, gates, schedules, playbooks, setActiveCampaignId, actor } =
+    useMarketingStore();
+
+  const [params, setParams] = useSearchParams();
+  const tab = PORTFOLIO_TABS.find((t) => t.key === params.get("status"))?.key ?? "Overview";
+  function setParam(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
+  const canEdit = actor === "owner" || actor === "editor";
+  const [newCampaignOpen, setNewCampaignOpen] = React.useState(
+    params.get("new") === "1" || params.has("duplicate"),
+  );
+  const [selectedPlaybook, setSelectedPlaybook] = React.useState<CampaignPlaybook>();
+  const modeFilter = params.get("mode") || "all";
+  const owner = params.get("owner");
+  const channel = params.get("channel");
+  const durationFilter = params.get("duration") || "all";
+  const objectiveFilter = params.get("objective") || "";
+  const query = params.get("q") ?? "";
+  const from = params.get("from");
+  const to = params.get("to");
+  const returnParams = new URLSearchParams(params);
+  for (const key of ["new", "duplicate", "template"]) returnParams.delete(key);
+  function closeDialog() {
+    setNewCampaignOpen(false);
+    setSelectedPlaybook(undefined);
+    setParams(returnParams, { replace: true });
+  }
+  function summary(c: MarketingCampaign) {
+    return campaignSummary(
+      c,
+      deliverables.filter((d) => d.campaignId === c.id),
+      gates.filter((g) => g.campaignId === c.id),
+    );
+  }
+
+  const [viewMode, setViewMode] = React.useState<"list" | "board" | "roadmap">("list");
+
+  const [overlayAlwaysOn, setOverlayAlwaysOn] = React.useState(true);
+  const [schedulesOpen, setSchedulesOpen] = React.useState(false);
+
+  const ongoingCampaigns = campaigns.filter((c) => c.status === "ongoing");
+  const upcomingCampaigns = campaigns.filter((c) => ["scheduled", "planning"].includes(c.status));
+  const totalPendingReviews = deliverables.filter(
+    (d) => d.campaignId && ["needs_review", "changes_requested"].includes(d.status),
+  ).length;
+  const openLaunchGates = gates.filter(
+    (g) => g.blocking && !g.done && g.category !== "rollback",
+  ).length;
+  const activeSchedules = schedules.filter((s) => s.active);
+  const dueSoonSchedules = activeSchedules.filter((s) => s.dueSoon);
+  const alwaysOnContent = deliverables.filter(
+    (d) => d.campaignId === null && d.scheduledDate && d.status === "scheduled",
+  );
+
+  const collisionDates = React.useMemo(() => {
+    const campDates = new Set(
+      deliverables
+        .filter((d) => d.campaignId && d.status === "scheduled")
+        .map((d) => d.scheduledDate),
+    );
+    return new Set(
+      alwaysOnContent.filter((d) => campDates.has(d.scheduledDate)).map((d) => d.scheduledDate),
+    );
+  }, [deliverables, alwaysOnContent]);
+
+  const visibleCampaigns = React.useMemo(() => {
+    return campaigns.filter((item) => {
+      if (tab !== "Overview" && tab !== "Playbooks" && item.status !== tab) return false;
+      if (modeFilter !== "all" && item.mode !== modeFilter) return false;
+      if (query && !item.name.toLowerCase().includes(query.toLowerCase().trim())) return false;
+      if (owner && planFor(item).owner !== owner) return false;
+      if (channel && !item.channels.some((f) => f === channel)) return false;
+      const dur = item.duration ?? (item.mode === "ongoing" ? "open" : "fixed");
+      if (durationFilter !== "all" && dur !== durationFilter) return false;
+      if (objectiveFilter && planFor(item).objective !== objectiveFilter) return false;
+      if (from || to) {
+        const dates = deliverables
+          .filter((d) => d.campaignId === item.id && d.scheduledDate)
+          .map((d) => d.scheduledDate)
+          .sort();
+        const start = item.plan?.start || dates[0] || item.plan?.end;
+        const end = item.plan?.end || dates.at(-1) || start;
+        if (!start || !end || (from && end < from) || (to && start > to)) return false;
+      }
+      return true;
+    });
+  }, [campaigns, tab, modeFilter, query, owner, channel, durationFilter, objectiveFilter, from, to, deliverables]);
+
+  function openCampaign(campaign: MarketingCampaign) {
+    setActiveCampaignId(campaign.id);
+    navigate(`${context.campaignsHref}/${campaign.id}?${returnParams}`);
+  }
+
+  function getRowSummary(campaign: MarketingCampaign) {
+    const itemDeliverables = deliverables.filter((d) => d.campaignId === campaign.id);
+    const pendingItems = itemDeliverables.filter((d) =>
+      ["needs_review", "changes_requested"].includes(d.status),
+    ).length;
+    const blockingGatesLeft = gates.filter(
+      (g) => g.campaignId === campaign.id && g.blocking && !g.done && g.category !== "rollback",
+    ).length;
+    return { itemDeliverables, pendingItems, blockingGatesLeft };
+  }
+
+  function renderTableRow(campaign: MarketingCampaign) {
+    const { pendingItems, blockingGatesLeft } = getRowSummary(campaign);
+    const statusMeta = CAMPAIGN_STATUS_META[campaign.status];
+    const showModeSublabel = campaign.mode !== "ongoing";
+
+    return (
+      <div
+        key={campaign.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => openCampaign(campaign)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openCampaign(campaign);
+          }
+        }}
+        className="group grid cursor-pointer grid-cols-2 @min-[590px]:grid-cols-[minmax(0,1fr)_116px_96px_32px] items-center gap-x-3 gap-y-2 border-b px-[var(--lab-section-x)] py-3.5 last:border-b-0 transition-colors hover:bg-muted/45 focus-visible:bg-muted/45 focus-visible:outline-none @min-[900px]:grid-cols-[minmax(0,1.9fr)_130px_116px_180px_106px_32px]"
+      >
+        {/* Campaign + 1 crisp next-action line */}
+        <div className="col-span-full min-w-0 @min-[590px]:col-auto">
+          <div className="truncate text-sm font-semibold text-foreground group-hover:text-primary">
+            {campaign.name}
+          </div>
+          <div className="mt-0.5 truncate text-[13px] text-muted-foreground">
+            {summary(campaign).next} · {summary(campaign).progress}
+          </div>
+        </div>
+
+        {/* Lifecycle status dot + duration sublabel */}
+        <div className="flex flex-wrap items-center gap-1.5 @min-[590px]:@max-[900px]:col-start-1 @min-[590px]:@max-[900px]:row-start-2 @min-[900px]:block">
+          <span className="lab-status-dot" data-tone={campaign.cancelled ? "neutral" : statusMeta.tone}>
+            {campaign.cancelled ? "Cancelled" : statusMeta.label}
+          </span>
+          <div className="text-xs text-muted-foreground @min-[900px]:mt-0.5 @min-[900px]:pl-3.5">
+            {(campaign.duration ?? (campaign.mode === "ongoing" ? "open" : "fixed")) === "open"
+              ? "Open-ended"
+              : "Fixed window"}
+            {showModeSublabel ? " · " + CAMPAIGN_MODE_LABEL[campaign.mode] : ""}
+          </div>
+        </div>
+
+        {/* Channel mix — brand marks with format glyphs for owned channels */}
+        <div className="flex flex-wrap items-center justify-end gap-1 @min-[590px]:@max-[900px]:col-start-2 @min-[590px]:@max-[900px]:row-start-2 @min-[900px]:justify-start">
+          {(
+            campaign.channelMarks ??
+            campaign.channels.map((format) => ({ kind: "format" as const, format }))
+          )
+            .slice(0, 5)
+            .map((mark, index) =>
+              mark.kind === "brand" ? (
+                <span
+                  key={`brand-${mark.brand}-${index}`}
+                  title={BRAND_LABEL[mark.brand]}
+                  className="inline-flex size-5 shrink-0 items-center justify-center"
+                >
+                  <BrandIcon brand={mark.brand} className="size-4" />
+                </span>
+              ) : (
+                <span
+                  key={`format-${mark.format}-${index}`}
+                  title={CHANNEL_META[mark.format].label}
+                  className={`inline-flex size-5 shrink-0 items-center justify-center rounded-md ${channelToneClass(mark.format)}`}
+                >
+                  <ChannelFormatIcon format={mark.format} className="size-3.5" />
+                </span>
+              ),
+            )}
+        </div>
+
+        {/* Key metric / pacing — tabular-nums right aligned on desktop */}
+        <div className="col-span-full tabular-nums @min-[590px]:col-span-2 @min-[590px]:text-right @min-[900px]:col-auto">
+          {campaign.liveStats ? (
+            <div>
+              <div className="text-[13px] font-semibold text-foreground">
+                {campaign.liveStats.primaryMetricValue}{" "}
+                <span className="font-normal text-muted-foreground">
+                  {campaign.liveStats.primaryMetricLabel.replace(" (30d)", "")}
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 @min-[590px]:justify-end">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {campaign.liveStats.pacingPercent}% of {campaign.liveStats.monthlyBudgetCap}
+                </span>
+                <span className="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
+                  <span
+                    className="block h-full rounded-full bg-primary"
+                    style={{ width: `${campaign.liveStats.pacingPercent}%` }}
+                  />
+                </span>
+              </div>
+            </div>
+          ) : campaign.results ? (
+            <div>
+              <div className="text-[13px] font-semibold text-foreground">
+                {campaign.results.revenue}
+              </div>
+              <div className="mt-0.5 text-xs font-medium text-muted-foreground">
+                {campaign.results.roas} ROAS · {campaign.results.orders} orders
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="text-[13px] font-semibold text-foreground">
+                {campaign.brief.budgetTotal}
+              </div>
+              <div className="mt-0.5 text-xs font-medium text-muted-foreground">
+                {campaign.dateRange}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Attention — pills ONLY for genuine alerts */}
+        <div className="flex items-center gap-1.5 @min-[590px]:justify-end">
+          {pendingItems > 0 ? (
+            <LabPill tone="warning">{pendingItems} to review</LabPill>
+          ) : blockingGatesLeft > 0 ? (
+            <LabPill tone="neutral">{blockingGatesLeft} gates</LabPill>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          )}
+        </div>
+
+        {/* Quiet hover action + chevron */}
+        <div className="flex items-center justify-end gap-1 @min-[590px]:@max-[900px]:col-start-4 @min-[590px]:@max-[900px]:row-span-2 @min-[590px]:@max-[900px]:row-start-1">
+          <ChevronRight className="size-4 text-muted-foreground/70" />{" "}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <LabPageLayout>
+      <LabPage
+        title="Campaigns"
+        description={context.product === "agency" ? context.workspaceName : undefined}
+        actions={
+          <Button id="new-campaign-trigger" disabled={!canEdit} size="sm" onClick={() => setNewCampaignOpen(true)}>
+            <Plus className="size-4" />
+            New campaign
+          </Button>
+        }
+      >
+        {/* Top-level Organization tabs */}
+        <nav className="lab-content-nav" aria-label="Campaign organization">
+          {PORTFOLIO_TABS.map((item) => {
+            const count =
+              item.key === "Overview"
+                ? campaigns.length
+                : item.key === "Playbooks"
+                  ? playbooks.length
+                  : campaigns.filter((c) => c.status === item.key).length;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setParam("status", item.key)}
+                className={tab === item.key ? "is-active" : ""}
+                aria-current={tab === item.key ? "page" : undefined}
+              >
+                <span>{item.label}</span>
+                <span className="ml-1.5 tabular-nums text-xs text-muted-foreground">{count}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {tab === "Playbooks" ? (
+          <div className="lab-section-grid md:grid-cols-2">
+            {playbooks.map((playbook) => (
+              <div key={playbook.id} className="lab-glass-card flex flex-col justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <BookOpen className="size-4 text-primary" />
+                      {playbook.name}
+                    </span>
+                    <span
+                      className="lab-status-dot"
+                      data-tone={playbook.mode === "ongoing" ? "success" : "neutral"}
+                    >
+                      {CAMPAIGN_MODE_LABEL[playbook.mode]}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[13px] leading-5 text-muted-foreground">
+                    {playbook.summary}
+                  </p>
+                  <div className="mt-3 flex items-center gap-2 text-muted-foreground">
+                    {playbook.channels.map((ch) => (
+                      <span
+                        key={ch}
+                        title={CHANNEL_META[ch].label}
+                        className="inline-flex size-6 items-center justify-center rounded-md bg-muted/70 text-foreground/80"
+                      >
+                        <ChannelFormatIcon format={ch} className="size-3.5" />
+                      </span>
+                    ))}
+                    <span className="ml-1 text-xs font-medium text-muted-foreground">
+                      {playbook.duration}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3.5 text-xs font-medium text-muted-foreground">
+                  <span>
+                    {playbook.mode === "ongoing"
+                      ? "Recurring schedules · Live pacing"
+                      : `${playbook.phaseCount} phase${playbook.phaseCount === 1 ? "" : "s"} · ${playbook.gateCount} gates`}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSelectedPlaybook(playbook);
+
+                      setNewCampaignOpen(true);
+                    }}
+                  >
+                    <Sparkles className="size-3.5" />
+                    Use playbook
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>
+            {tab === "Overview" ? (
+              <LabStatGrid>
+                <LabStatCard
+                  label="Active campaigns"
+                  value={ongoingCampaigns.length}
+                  hint={`${activeSchedules.length} schedules`}
+                />
+                <LabStatCard
+                  label="Upcoming"
+                  value={upcomingCampaigns.length}
+                  hint="Scheduled and planning"
+                />
+                <LabStatCard
+                  label="Needs attention"
+                  value={totalPendingReviews + openLaunchGates}
+                  hint={`${totalPendingReviews} review · ${openLaunchGates} gates`}
+                />
+                <LabStatCard
+                  label="Completed"
+                  value={campaigns.filter((c) => c.status === "completed").length}
+                  hint="View analytics"
+                  href={context.analyticsHref}
+                />
+              </LabStatGrid>
+            ) : null}
+
+            {/* Quiet 1-line recurring schedules strip (opens drawer instead of permanent right sidebar) */}
+            {activeSchedules.length > 0 ? (
+              <div className="lab-section @container flex flex-wrap items-center justify-between gap-2 px-[var(--lab-section-x)] py-3 text-[13px]">
+                <div className="flex min-w-0 flex-[1_1_245px] items-center gap-2 text-foreground">
+                  <RefreshCw className="size-3.5 shrink-0 text-primary" />
+                  <span className="font-medium @min-[540px]:shrink-0">
+                    {dueSoonSchedules.length > 0
+                      ? `${dueSoonSchedules.length} recurring schedule${dueSoonSchedules.length === 1 ? "" : "s"} due soon`
+                      : `${activeSchedules.length} active recurring schedules`}
+                  </span>
+                  {dueSoonSchedules[0] ? (
+                    <span className="hidden truncate text-muted-foreground @min-[540px]:inline">
+                      · Next: {dueSoonSchedules[0].title} ({dueSoonSchedules[0].nextRunLabel})
+                    </span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSchedulesOpen(true)}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  View schedules ({activeSchedules.length})
+                </button>
+              </div>
+            ) : null}
+
+            <section className="lab-section @container overflow-hidden" aria-label="Campaigns">
+              <div className="flex flex-wrap items-end gap-2 border-b px-[var(--lab-section-x)] py-3">
+                <Input
+                  className="min-w-36 flex-1"
+                  aria-label="Search campaigns"
+                  placeholder="Search campaigns"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setParam("q", e.target.value)}
+                />
+                <select
+                  className={fieldStyle + " max-w-40"}
+                  aria-label="Filter by owner"
+                  value={owner ?? ""}
+                  onChange={(e) => setParam("owner", e.target.value)}
+                >
+                  <option value="">All owners</option>
+                  {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
+                    <option key={o}>{o}</option>
+                  ))}
+                </select>
+                <select
+                  className={fieldStyle + " max-w-44"}
+                  aria-label="Filter by channel"
+                  value={channel ?? ""}
+                  onChange={(e) => setParam("channel", e.target.value)}
+                >
+                  <option value="">All channels</option>
+                  {Object.entries(CHANNEL_META).map(([key, info]) => (
+                    <option key={key} value={key}>
+                      {info.shortLabel}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className={fieldStyle + " max-w-40"}
+                  aria-label="Filter by duration"
+                  value={durationFilter}
+                  onChange={(e) => setParam("duration", e.target.value === "all" ? "" : e.target.value)}
+                >
+                  <option value="all">All durations</option>
+                  <option value="open">Open-ended</option>
+                  <option value="fixed">Fixed window</option>
+                </select>
+                <select
+                  className={fieldStyle + " max-w-40"}
+                  aria-label="Filter by objective"
+                  value={objectiveFilter}
+                  onChange={(e) => setParam("objective", e.target.value)}
+                >
+                  <option value="">All objectives</option>
+                  {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
+                    <option key={obj} value={obj}>
+                      {obj}
+                    </option>
+                  ))}
+                </select>
+                <label className="text-xs">
+                  From
+                  <Input
+                    type="date"
+                    className="w-36"
+                    value={from ?? ""}
+                    onChange={(e) => setParam("from", e.target.value)}
+                  />
+                </label>
+                <label className="text-xs">
+                  To
+                  <Input
+                    type="date"
+                    className="w-36"
+                    value={to ?? ""}
+                    onChange={(e) => setParam("to", e.target.value)}
+                  />
+                </label>
+                <Button size="sm" variant="ghost" onClick={() => setParams({}, { replace: true })}>
+                  Clear
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b px-[var(--lab-section-x)] py-3">
+                <div className="flex items-center gap-2">
+                  <label className="sr-only" htmlFor="campaign-type-filter">
+                    Filter by campaign type
+                  </label>
+                  <select
+                    id="campaign-type-filter"
+                    value={modeFilter}
+                    onChange={(e) => setParam("mode", e.target.value)}
+                    className="h-8 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <option value="all">All types</option>
+                    <option value="ongoing">Open-ended programme</option>
+                    <option value="multi_phase">Phased launch</option>
+                    <option value="quick_send">Quick promotion</option>
+                  </select>
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    {visibleCampaigns.length} campaign{visibleCampaigns.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+
+                {tab === "Overview" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {viewMode === "roadmap" ? (
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={overlayAlwaysOn}
+                          onChange={(e) => setOverlayAlwaysOn(e.target.checked)}
+                        />
+                        Overlay Content
+                      </label>
+                    ) : null}
+                    <div className="flex max-w-full flex-wrap items-center gap-0.5 rounded-md border bg-background p-0.5">
+                      {(
+                        [
+                          { key: "list", label: "List", icon: List },
+                          { key: "board", label: "Board", icon: Columns3 },
+                          { key: "roadmap", label: "Roadmap", icon: CalendarRange },
+                        ] as const
+                      ).map((opt) => {
+                        const Icon = opt.icon;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setViewMode(opt.key)}
+                            className={`inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
+                              viewMode === opt.key
+                                ? "bg-muted text-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            <Icon className="size-3.5" />
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              {/* OVERVIEW: BOARD VIEW */}
+              {tab === "Overview" && viewMode === "board" ? (
+                <div className="lab-section-grid p-4 @lg:grid-cols-2 @min-[1060px]:grid-cols-5">
+                  {BOARD_COLUMNS.map((col) => {
+                    const colItems = visibleCampaigns.filter((c) => c.status === col.status);
+                    return (
+                      <div
+                        key={col.status}
+                        className="flex flex-col rounded-xl border bg-muted/25 p-3"
+                      >
+                        <div className="flex items-center justify-between pb-2.5">
+                          <span
+                            className="lab-status-dot"
+                            data-tone={CAMPAIGN_STATUS_META[col.status].tone}
+                          >
+                            {col.label}
+                          </span>
+                          <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                            {colItems.length}
+                          </span>
+                        </div>
+                        <div className="space-y-2.5">
+                          {colItems.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => openCampaign(item)}
+                              className="w-full rounded-lg border bg-background p-3.5 text-left transition-colors hover:border-primary/45"
+                            >
+                              <div className="text-[13px] font-semibold text-foreground">
+                                {item.name}
+                              </div>
+                              <p className="mt-1 text-xs leading-4 text-muted-foreground">
+                                {summary(item).next}
+                              </p>
+                              <div className="mt-3 flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
+                                <span>{item.brief.budgetTotal}</span>
+                                <span>{item.channels.length} ch</span>
+                              </div>
+                            </button>
+                          ))}
+                          {colItems.length === 0 ? (
+                            <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                              None
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : tab === "Overview" && viewMode === "roadmap" ? (
+                /* OVERVIEW: ROADMAP VIEW */
+                <div className="lab-section-stack p-2 sm:p-4">
+                  {overlayAlwaysOn && collisionDates.size > 0 ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-[13px]">
+                      <div className="flex items-center gap-2.5 text-foreground">
+                        <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <span>Content and campaign posts share {collisionDates.size} dates.</span>
+                      </div>
+                      <Link
+                        to={context.contentHref}
+                        className="text-xs font-semibold text-foreground underline hover:opacity-80"
+                      >
+                        Open Content →
+                      </Link>
+                    </div>
+                  ) : null}
+
+                  <div className="overflow-hidden rounded-xl border">
+                    <div className="hidden grid-cols-[minmax(0,1.9fr)_130px_116px_180px_106px_32px] items-center gap-3 border-b bg-muted/35 px-[var(--lab-section-x)] py-2.5 text-xs font-medium text-muted-foreground @min-[900px]:grid">
+                      <span>Campaign</span>
+                      <span>Status</span>
+                      <span>Channels</span>
+                      <span className="text-right">Pace / Budget</span>
+                      <span className="text-right">Attention</span>
+                      <span />
+                    </div>
+                    {visibleCampaigns.map(renderTableRow)}
+                  </div>
+
+                  {overlayAlwaysOn ? (
+                    <div className="overflow-hidden rounded-xl border">
+                      <div className="flex items-center justify-between border-b bg-muted/35 px-4 py-2.5">
+                        <span className="text-xs font-semibold text-foreground">
+                          Always-on Content overlay
+                        </span>
+                        <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                          {alwaysOnContent.length} scheduled
+                        </span>
+                      </div>
+                      <div className="divide-y">
+                        {alwaysOnContent.map((entry) => {
+                          const hasCollision = collisionDates.has(entry.scheduledDate);
+                          return (
+                            <div
+                              key={entry.id}
+                              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]"
+                            >
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <span className="w-24 shrink-0 font-mono text-xs font-medium text-muted-foreground">
+                                  {entry.scheduledDayLabel}
+                                </span>
+                                <span className="font-medium text-foreground">{entry.title}</span>
+                                <span className="text-muted-foreground">
+                                  · {entry.channelLabel}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {hasCollision ? <LabPill tone="warning">Same day</LabPill> : null}
+                                <span
+                                  className="lab-status-dot"
+                                  data-tone={STATUS_META[entry.status].tone}
+                                >
+                                  {STATUS_META[entry.status].label}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                /* LIST VIEW — Clean full-width Linear/Attio/Klaviyo table */
+                <div>
+                  <div className="hidden grid-cols-[minmax(0,1.9fr)_130px_116px_180px_106px_32px] items-center gap-3 border-b bg-muted/30 px-[var(--lab-section-x)] py-2.5 text-xs font-medium text-muted-foreground @min-[900px]:grid">
+                    <span>Campaign</span>
+                    <span>Status</span>
+                    <span>Channels</span>
+                    <span className="text-right">Performance / Budget</span>
+                    <span className="text-right">Attention</span>
+                    <span />
+                  </div>
+
+                  {visibleCampaigns.length > 0 ? (
+                    <div>{visibleCampaigns.map(renderTableRow)}</div>
+                  ) : (
+                    <div className="px-6 py-12 text-center text-sm text-muted-foreground">
+                      No campaigns match this filter.
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </LabPage>
+
+      {/* Recurring Schedules Slide-Over Drawer */}
+      <LabDetailSheet
+        open={schedulesOpen}
+        onOpenChange={setSchedulesOpen}
+        title="Ongoing schedules"
+        description={`${activeSchedules.length} active across live campaigns`}
+      >
+        <div className="divide-y">
+          {activeSchedules.map((sch) => {
+            const parent = campaigns.find((c) => c.id === sch.campaignId);
+            return (
+              <div key={sch.id} className="space-y-1.5 py-3.5 first:pt-0">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-foreground">{sch.title}</span>
+                  {sch.dueSoon ? <LabPill tone="warning">Due soon</LabPill> : null}
+                </div>
+                <div className="text-xs font-medium text-muted-foreground">
+                  {parent?.name} · {sch.cadence}
+                </div>
+                <div className="flex items-center justify-between pt-1 text-xs">
+                  <span className="font-medium text-foreground">{sch.nextRunLabel}</span>
+                  <div className="flex items-center gap-3">
+                    {parent ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSchedulesOpen(false);
+                          openCampaign(parent);
+                        }}
+                        className="font-medium text-muted-foreground underline hover:text-foreground"
+                      >
+                        Open
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </LabDetailSheet>
+
+      {newCampaignOpen && canEdit && (
+        <CampaignBriefDialog
+          playbook={selectedPlaybook}
+          duplicateId={params.get("duplicate")}
+          templateId={params.get("template")}
+          onClose={closeDialog}
+          onCreated={(created) => {
+            const query = new URLSearchParams(returnParams);
+            const hasDirect = created.channels.some((c) => c === "whatsapp" || c === "email");
+            query.set(
+              "stage",
+              created.mode === "quick_send" ? (hasDirect ? "Audience" : "Content") : "Plan",
+            );
+            navigate(context.campaignsHref + "/" + created.id + "?" + query);
+          }}
+        />
+      )}
+    </LabPageLayout>
+  );
+}

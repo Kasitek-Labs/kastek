@@ -185,7 +185,7 @@ export function AcceptInviteClient({
         )}
 
         <p className="text-center text-xs text-muted-foreground">
-          By joining, you agree to work within this organisation&apos;s workspace on KasiTek.
+          By joining, you agree to work within this organisation&apos;s workspace on Ripple.
         </p>
       </div>
       </MotionReveal>

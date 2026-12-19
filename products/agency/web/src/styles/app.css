@@ -5,6 +5,11 @@
 
 
 
+.vessel-mark-light { display: block; }
+.vessel-mark-dark { display: none; }
+.dark .vessel-mark-light { display: none; }
+.dark .vessel-mark-dark { display: block; }
+
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 

@@ -9,7 +9,7 @@ import { fetchCoreJson } from "@/lib/core-server-api";
 import { redirect } from "react-router";
 import { CONNECTION_ANALYTICS_METRICS, FeatureAnalyticsPanel } from "@/components/analytics/feature-analytics-panel";
 
-export function meta() { return [{ title: "Connections | KasiTek" }, { name: "robots", content: "noindex, nofollow" }]; }
+export function meta() { return [{ title: "Connections | Ripple" }, { name: "robots", content: "noindex, nofollow" }]; }
 
 export async function clientLoader(route: ClientLoaderFunctionArgs) {
   const search = new URL(route.request.url).searchParams;

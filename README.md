@@ -1,6 +1,6 @@
 # KasiTek
 
-Growth, Agents, Agency, shared platform services and the Labs websites live in one Git repository.
+Ripple (growth), Nexus (cloud), Spectra (evals), Vessel (agency), shared platform services and the Labs websites live in one Git repository.
 Each product keeps its own database, authorization, environment and deployment lifecycle.
 The GitHub repository is [`Kasitek-Labs/kastek`](https://github.com/Kasitek-Labs/kastek).
 The unified development branch remains `rewrite`.
@@ -9,11 +9,14 @@ The unified development branch remains `rewrite`.
 
 | Location | Owns |
 | --- | --- |
-| `products/growth/web/`, `api/`, `database/` | Growth UI, API and workers, and database package |
-| `products/agents/web/`, `api/` | Agents management UI and runtime services |
-| `products/agency/web/`, `api/`, `api-client/` | Agency portal, tenant API, and private React API client |
+| `products/growth/web/`, `api/`, `database/` | Ripple UI, API and workers, and database package |
+| `products/cloud/web/`, `api/` | Nexus commercial client and control-plane backend |
+| `products/agency/web/`, `api/`, `api-client/` | Vessel portal, tenant API, and private React API client |
+| `apps/evals/` | Spectra evaluation client |
+| `apps/docs/` | Public product documentation site (Astro Starlight) for `docs.kasitek.co.za` |
 | `apps/labs-site/`, `apps/admin-site/` | Public website and central administration |
 | `packages/contracts/`, `packages/server-support/` | Explicit shared TypeScript interfaces and implementation |
+| `packages/docs-help/` | Shared in-app help topic map and public docs URL resolver |
 | `services/analytics/` | Analytics API, workers, contracts registry and migrations |
 | `infra/identity-ory/`, `infra/observability/` | Shared identity and telemetry configuration |
 | `designs/` | Design previews, storyboards and source references, outside runtime builds |
@@ -37,28 +40,39 @@ pnpm build:shared
 pnpm verify:boundaries
 ```
 
-Start one product with `pnpm dev:growth`, `pnpm dev:agents`, or `pnpm dev:agency`.
-Their APIs use `pnpm dev:growth-api`, `pnpm dev:agents-api`, or `pnpm dev:agency-api`.
-The Agents API development command runs its existing migration step, so configure an isolated
-local database first. `pnpm dev:labs` and `pnpm dev:admin` start the standalone sites.
+Start one product with `pnpm dev:growth`, `pnpm dev:cloud`, or `pnpm dev:agency`; Spectra runs with
+`pnpm --filter @kasitek/evals dev` and the public docs site with `pnpm --filter @kasitek/docs dev`.
+Their APIs use `pnpm dev:growth-api`, `pnpm dev:cloud-api`, or `pnpm dev:agency-api`.
+The Cloud API development command defaults to an in-memory store for the scaffold; set
+`CLOUD_STORE=postgres` and an isolated `CLOUD_DATABASE_URL` for persistence. `pnpm dev:labs`
+and `pnpm dev:admin` start the standalone sites.
 Each package retains its product-specific commands and environment template. Never copy a
 production environment into a test run. Backend migrations and external dependencies remain
 product-specific; a root install does not start databases, Temporal or Ory.
 
-Build a product with `pnpm build:growth`, `pnpm build:agents`, or `pnpm build:agency`.
+Build a product with `pnpm build:growth`, `pnpm build:cloud`, or `pnpm build:agency`.
 `pnpm build:analytics` and `pnpm build:sites` cover platform applications. Shared packages build
 before consumers; internal dependencies use `workspace:*` rather than archived tarballs.
 
-Growth documentation sites remain isolated Node 22 installs under
-`products/growth/docs/internal-site/` and `products/growth/docs/public/`. Their own frozen lockfiles
-and build commands still apply. Use `pnpm --ignore-workspace install --frozen-lockfile` and
-`pnpm --ignore-workspace build` from each documentation site so pnpm does not select the
-application workspace. Railway IaC under `.railway/` retains its npm lockfile and separate
-install. These are deliberate exceptions to the application workspace.
+Public product documentation lives in `apps/docs/` as a workspace package. Build it with
+`pnpm --filter @kasitek/docs build` and verify routes, legacy redirects, search and in-app help with
+`node scripts/verify-docs.mjs`. In-app Help entries use `@kasitek-labs/docs-help`.
+
+Internal technical documentation lives in `products/growth/docs/internal/` and is published by the
+Astro Starlight site in `products/growth/docs/internal-site/`, also a root workspace package. Build
+it with `pnpm --filter @kasitek/internal-docs build` and verify routes, links, fragments, search and
+branding with `node scripts/verify-internal-docs.mjs`.
+
+The legacy Growth public Docusaurus site remains an isolated Node 22 install under
+`products/growth/docs/public/` until migration is retired. Its own frozen lockfile and build
+commands still apply. Use `pnpm --ignore-workspace install --frozen-lockfile` and
+`pnpm --ignore-workspace build` from that documentation site so pnpm does not select the
+application workspace. Railway IaC under `.railway/` retains its npm lockfile and separate install.
+These are deliberate exceptions to the application workspace.
 
 Read [the current architecture](ARCHITECTURE.md),
 [Growth setup](products/growth/docs/internal/development/local-development.md),
-[Agents setup](products/agents/README.md), [Agency setup](products/agency/README.md), and
+[Cloud setup](products/cloud/README.md), [Agency setup](products/agency/README.md), and
 [the hosting cutover record](docs/operations/hosting-cutover.md).
 
 ## Migration and source recovery

@@ -1,0 +1,541 @@
+.agencies-landing {
+  color-scheme: light;
+  color: #201f19;
+  font: 15px/1.45 "Agency Geist", Arial, sans-serif;
+}
+
+.agencies-landing *,
+.agencies-landing *::before,
+.agencies-landing *::after {
+  box-sizing: border-box;
+}
+
+.agencies-landing a,
+.agencies-landing button {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.agencies-landing button {
+  font: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+.agencies-landing a:focus-visible,
+.agencies-landing button:focus-visible {
+  outline: 3px solid #315cf0;
+  outline-offset: 5px;
+}
+
+.agencies-landing .paper {
+  background: #f6f3e9;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding-inline: 4.4%;
+}
+
+.agencies-landing header,
+.agencies-landing footer,
+.agencies-landing .word,
+.agencies-landing .right,
+.agencies-landing .cta,
+.agencies-landing .index,
+.agencies-landing .arrow,
+.agencies-landing .toolbar,
+.agencies-landing .entry,
+.agencies-landing .footnav,
+.agencies-landing .preview-top {
+  display: flex;
+  align-items: center;
+}
+
+.agencies-landing header,
+.agencies-landing footer,
+.agencies-landing .toolbar,
+.agencies-landing .entry,
+.agencies-landing .preview-top {
+  justify-content: space-between;
+}
+
+.agencies-landing header {
+  padding: 26px 0 24px;
+  border-bottom: 1px solid #201f19;
+}
+
+.agencies-landing .word {
+  gap: 9px;
+  font-weight: 660;
+  letter-spacing: -1.25px;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.agencies-landing .word img {
+  width: auto;
+  height: 34px;
+  display: block;
+}
+
+.agencies-landing .word small {
+  font-size: 13px;
+  font-weight: 450;
+  letter-spacing: -.35px;
+  margin: 6px 0 0 1px;
+}
+
+.agencies-landing .right {
+  gap: 36px;
+  font-size: 14px;
+  letter-spacing: -.25px;
+}
+
+.agencies-landing .right a:hover,
+.agencies-landing .footnav a:hover,
+.agencies-landing .right button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.agencies-landing main {
+  width: 100%;
+  max-width: 1700px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: 46% 54%;
+  flex: 1;
+  align-items: center;
+  padding: clamp(70px, 7vw, 132px) 0;
+}
+
+.agencies-landing .copy {
+  padding: 0 0 0 3%;
+}
+
+.agencies-landing h1,
+.agencies-landing h2,
+.agencies-landing p {
+  margin: 0;
+}
+
+.agencies-landing h1 {
+  font: 400 clamp(82px, 8.6vw, 164px)/.94 "Agency Instrument", Georgia, serif;
+  letter-spacing: -.04em;
+}
+
+.agencies-landing .copy p {
+  font-size: clamp(17px, 1.35vw, 23px);
+  line-height: 1.46;
+  letter-spacing: -.033em;
+  max-width: 22.5em;
+  margin: 30px 0 35px;
+  text-wrap: pretty;
+}
+
+.agencies-landing .cta {
+  display: inline-flex;
+  gap: 32px;
+  background: #201f19;
+  color: #fffcf1;
+  padding: 16px 20px;
+  border-radius: 4px;
+  font-weight: 490;
+  letter-spacing: -.25px;
+  transition: background .2s;
+}
+
+.agencies-landing .cta:hover {
+  background: #3944ce;
+}
+
+.agencies-landing .cta svg,
+.agencies-landing .arrow svg,
+.agencies-landing .right svg {
+  width: 19px;
+  height: 19px;
+}
+
+.agencies-landing .right a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agencies-landing .showcase {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.agencies-landing .stage {
+  width: 100%;
+  aspect-ratio: 1.27;
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+}
+
+.agencies-landing .folder {
+  position: absolute;
+  display: block;
+  left: 12%;
+  top: 15%;
+  width: 73%;
+  height: 80%;
+  border-radius: 1.5cqw;
+  transition: transform .5s cubic-bezier(.22, .7, .2, 1);
+  background: var(--color);
+  box-shadow: inset 0 1px 1px #ffffff60, 0 1px 2px #05041144, 0 10px 20px #2f241629, 0 35px 38px -22px #231b1144;
+  text-align: left;
+  transform-origin: 50% 85%;
+}
+
+.agencies-landing .folder:before {
+  content: "";
+  position: absolute;
+  top: -8.2%;
+  height: 9%;
+  width: 36%;
+  background: var(--color);
+  left: var(--tab);
+  border-radius: 1.65cqw 1.65cqw 0 0;
+  transform: skew(-18deg);
+  box-shadow: inset 0 1px 1px #ffffff55;
+}
+
+.agencies-landing .folder:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: .26;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='143' height='143'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h143v143H0z'/%3E%3C/svg%3E");
+  mix-blend-mode: multiply;
+}
+
+.agencies-landing .tab {
+  position: absolute;
+  left: calc(var(--tab) + 3%);
+  top: -6.1%;
+  font: 500 1.65cqw "Agency Geist";
+  letter-spacing: -.03em;
+  display: flex;
+  width: 29%;
+  justify-content: space-between;
+}
+
+.agencies-landing .folder[data-pos="2"] {
+  transform: translate(6%, -4%) rotate(10deg);
+  z-index: 1;
+  --tab: 62%;
+}
+
+.agencies-landing .folder[data-pos="1"] {
+  transform: translate(2%, -3%) rotate(2deg);
+  z-index: 2;
+  --tab: 33%;
+}
+
+.agencies-landing .folder[data-pos="0"] {
+  transform: translate(-2%, 1%) rotate(-6deg);
+  z-index: 3;
+  --tab: 2%;
+}
+
+.agencies-landing .folder[data-pos="0"]:hover {
+  transform: translate(-2%, -1%) rotate(-4deg);
+}
+
+.agencies-landing .front {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: linear-gradient(110deg, #ffffff0f, transparent 50%, #00000007);
+  border-top: 1px solid #ffffff35;
+}
+
+.agencies-landing .folder-title {
+  position: absolute;
+  top: 6%;
+  left: 6%;
+  font-size: 4cqw;
+  font-weight: 540;
+  letter-spacing: -.06em;
+}
+
+.agencies-landing .plate {
+  position: absolute;
+  right: 6%;
+  top: 8%;
+  width: 5cqw;
+  height: 5cqw;
+  display: grid;
+  place-items: center;
+  border: 1px solid;
+  border-radius: 50%;
+  font-size: 3cqw;
+  line-height: 1;
+}
+
+.agencies-landing .art {
+  position: absolute;
+  width: 63%;
+  height: 70%;
+  top: 19%;
+  left: 18.5%;
+}
+
+.agencies-landing .fine {
+  position: absolute;
+  bottom: 5%;
+  left: 6%;
+  right: 6%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid;
+  padding-top: 2%;
+  font: 500 1.45cqw "Agency Geist";
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+
+.agencies-landing .barcode {
+  height: 1.8cqw;
+  width: 11cqw;
+  background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 3px, currentColor 3px 5px, transparent 5px 6px, currentColor 6px 7px, transparent 7px 11px);
+}
+
+.agencies-landing .index {
+  gap: 18px;
+  margin-top: clamp(20px, 3vw, 60px);
+  font-size: 13px;
+}
+
+.agencies-landing .arrow {
+  border: 1px solid #bdbbb1;
+  border-radius: 50%;
+  width: 35px;
+  height: 35px;
+  justify-content: center;
+}
+
+.agencies-landing .arrow:hover {
+  background: #e5e2d6;
+}
+
+.agencies-landing #open {
+  font-weight: 500;
+  min-width: 170px;
+  letter-spacing: -.2px;
+}
+
+.agencies-landing #open:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.agencies-landing footer {
+  border-top: 1px solid #aaa89f;
+  padding: 22px 0 26px;
+  color: #5a594f;
+  font-size: 13px;
+}
+
+.agencies-landing .footnav {
+  gap: 25px;
+}
+
+.agencies-landing dialog {
+  padding: 0;
+  width: min(670px, 93%);
+  border: 0;
+  background: #fcfbf8;
+  color: #201f19;
+  border-radius: 13px;
+}
+
+.agencies-landing dialog::backdrop {
+  background: #17161188;
+}
+
+.agencies-landing .preview-top {
+  padding: 19px 6%;
+  font-weight: 550;
+  letter-spacing: -.03em;
+}
+
+.agencies-landing .preview-top button {
+  font-size: 25px;
+  line-height: 1;
+}
+
+.agencies-landing #inside {
+  padding: 6%;
+}
+
+.agencies-landing h2 {
+  font: 400 50px/1.05 "Agency Instrument";
+  letter-spacing: -.025em;
+}
+
+.agencies-landing #inside p {
+  max-width: 450px;
+  margin: 15px 0 22px;
+  color: #605f57;
+}
+
+.agencies-landing .entry {
+  border-top: 1px solid #dedbd3;
+  padding: 15px 0;
+  gap: 22px;
+}
+
+.agencies-landing .entry small {
+  white-space: nowrap;
+  color: #615f56;
+}
+
+.agencies-landing .toolbar {
+  margin-top: 20px;
+  font-size: 13px;
+}
+
+.agencies-landing .toolbar button {
+  font-weight: 550;
+}
+
+@media (max-width: 890px) {
+  .agencies-landing main {
+    padding: 62px 0;
+    grid-template-columns: 45% 55%;
+  }
+
+  .agencies-landing .copy {
+    padding: 0;
+  }
+
+  .agencies-landing h1 {
+    font-size: 8.8vw;
+  }
+
+  .agencies-landing .copy p {
+    font-size: 16px;
+    margin: 22px 0 28px;
+  }
+
+  .agencies-landing .index {
+    gap: 7px;
+  }
+}
+
+@media (max-width: 680px) {
+  .agencies-landing header {
+    padding: 19px 0;
+  }
+
+  .agencies-landing .word {
+    font-size: 21px;
+    gap: 6px;
+  }
+
+  .agencies-landing .word small {
+    font-size: 12px;
+  }
+
+  .agencies-landing .word img {
+    height: 28px;
+  }
+
+  .agencies-landing .right button {
+    display: none;
+  }
+
+  .agencies-landing .right {
+    font-size: 13px;
+  }
+
+  .agencies-landing .right svg {
+    width: 15px;
+  }
+
+  .agencies-landing main {
+    grid-template-columns: 1fr;
+    padding: 48px 0 36px;
+    gap: 50px;
+  }
+
+  .agencies-landing .copy {
+    padding-left: 2%;
+  }
+
+  .agencies-landing h1 {
+    font-size: clamp(67px, 16.8vw, 105px);
+  }
+
+  .agencies-landing .copy p {
+    font-size: 17px;
+    max-width: 355px;
+  }
+
+  .agencies-landing .cta {
+    font-size: 14px;
+    padding: 14px 17px;
+  }
+
+  .agencies-landing .showcase {
+    max-width: 480px;
+    margin: auto;
+  }
+
+  .agencies-landing .index {
+    margin-top: 25px;
+  }
+
+  .agencies-landing .arrow {
+    width: 32px;
+    height: 32px;
+  }
+
+  .agencies-landing footer {
+    font-size: 12px;
+  }
+
+  .agencies-landing .footnav {
+    gap: 12px;
+  }
+
+  .agencies-landing .folder .tab {
+    font-size: 2cqw;
+  }
+
+  .agencies-landing .fine {
+    font-size: 1.9cqw;
+  }
+
+  .agencies-landing .entry {
+    font-size: 13px;
+  }
+
+  .agencies-landing h2 {
+    font-size: 42px;
+  }
+}
+
+@media (min-width: 681px) {
+  .agencies-landing .footnav button {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agencies-landing * {
+    transition: none !important;
+  }
+}
