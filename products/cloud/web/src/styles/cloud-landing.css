@@ -339,3 +339,68 @@
     display: none;
   }
 }
+
+.cloud-landing .pricing-page {
+  background: #f8f7f2;
+  padding-bottom: 72px;
+}
+.cloud-landing .nexus-plans {
+  width: min(940px, 92%);
+  margin: 60px auto 0;
+}
+.cloud-landing .nexus-plans h1 {
+  font-size: clamp(38px, 5vw, 60px);
+  letter-spacing: -.055em;
+  line-height: 1.1;
+  margin: 0;
+}
+.cloud-landing .nexus-plans p {
+  color: #53605c;
+  margin: 10px 0 20px;
+}
+.cloud-landing .nexus-plans h2 {
+  margin: 52px 0 0;
+  font-size: 24px;
+  letter-spacing: -.035em;
+}
+.cloud-landing .nexus-plans h2 span {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 6px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  color: #195245;
+  background: #dceee5;
+  font: 600 12px/1.4 "Geist Cloud", sans-serif;
+  letter-spacing: normal;
+}
+.cloud-landing .plan-grid {
+  overflow-x: auto;
+  border: 1px solid #dedfd8;
+  border-radius: 16px;
+  background: white;
+}
+.cloud-landing .plan-grid table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.cloud-landing .plan-grid :is(th,td) {
+  padding: 15px clamp(12px, 2vw, 24px);
+}
+.cloud-landing .plan-grid tbody tr { border-top: 1px solid #e8eae5; }
+.cloud-landing .plan-grid tbody th { font-weight: 500; }
+.cloud-landing .plan-grid thead { background: #182e27; color: white; }
+.cloud-landing .nexus-plans small {
+  display: block;
+  margin-top: 16px;
+  color: #53605c;
+}
+@media (max-width: 760px) {
+  .cloud-landing nav .links > a[href="/pricing"]:not(.action) { display: inline; }
+  .cloud-landing .plan-grid th:first-child { position: sticky; left: 0; background: white; }
+  .cloud-landing .plan-grid thead th:first-child { background: #182e27; }
+}
+.cloud-landing .nexus-plans .action { width: fit-content; }
