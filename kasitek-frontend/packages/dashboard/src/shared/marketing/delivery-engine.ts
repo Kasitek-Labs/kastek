@@ -5,7 +5,7 @@ import type {
   MarketingCampaign,
   ChannelFormat,
 } from "./marketing-types";
-import { reviewKey, submissionError } from "./editorial";
+import { resolvedTargetCaption, reviewKey, submissionError } from "./editorial";
 import { applyScheduleDates } from "./campaign-planning";
 import { processRuleRuns } from "./automation";
 import {
@@ -272,7 +272,7 @@ export function batchPreview(
         destinationId: dest.id,
         provider: dest.provider,
         destination: label,
-        message: item.body,
+        message: resolvedTargetCaption(item, dest.id) ?? item.body,
       });
     }
   } else if (!existing.length) {

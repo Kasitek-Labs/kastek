@@ -16,6 +16,64 @@ export const whatsappTemplates = [
 
 export type ReviewPolicy = "solo" | "internal" | "client";
 type Decision = { version: number; actor: string; at: string; reason: string; result: string };
+
+export type TargetOverrideKey = "caption" | "mediaIds" | "crop" | "link" | "format" | "time";
+export type TargetOverride = {
+  caption?: string;
+  mediaIds?: string[];
+  crop?: string;
+  link?: string;
+  format?: string;
+  time?: string;
+};
+export type CreativeTarget = {
+  accountId: string;
+  connectionId: string;
+  provider: "instagram" | "facebook";
+  boundExternalId: string;
+  boundHandle: string;
+  overrides: TargetOverride;
+};
+
+export const INSTAGRAM_FORMATS = ["Feed", "Carousel", "Story", "Reel"] as const;
+export const FACEBOOK_FORMATS = ["Page post", "Link card"] as const;
+export const TARGET_CROPS = ["4:5", "1:1", "9:16", "1.91:1"] as const;
+
+export function targetDestinationId(accountId: string) {
+  return "acct:" + accountId;
+}
+export function accountIdFromDestination(destinationId: string) {
+  return destinationId.startsWith("acct:") ? destinationId.slice(5) : "";
+}
+export function defaultTargetFormat(provider: CreativeTarget["provider"], placement?: string) {
+  if (provider === "facebook") return "Page post";
+  return placement && (INSTAGRAM_FORMATS as readonly string[]).includes(placement) ? placement : "Feed";
+}
+export function defaultTargetCrop(provider: CreativeTarget["provider"], format: string) {
+  if (provider === "facebook") return format === "Link card" ? "1.91:1" : "4:5";
+  if (format === "Story" || format === "Reel") return "9:16";
+  return "4:5";
+}
+export function resolveTarget(target: CreativeTarget, item: Item) {
+  const format =
+    target.overrides.format ?? defaultTargetFormat(target.provider, item.editorial?.placement);
+  const crop = target.overrides.crop ?? defaultTargetCrop(target.provider, format);
+  const caption = target.overrides.caption ?? item.body;
+  const mediaIds = target.overrides.mediaIds ?? item.editorial?.mediaIds ?? [];
+  const link = target.overrides.link ?? item.destinationUrl ?? "";
+  const time = target.overrides.time ?? item.scheduledTime ?? "";
+  return { format, crop, caption, mediaIds, link, time };
+}
+export function targetOverrides(target: CreativeTarget) {
+  const keys: TargetOverrideKey[] = ["caption", "mediaIds", "crop", "link", "format", "time"];
+  return keys.filter((key) => target.overrides[key] !== undefined);
+}
+export function resolvedTargetCaption(item: Item, destinationId: string) {
+  const accountId = accountIdFromDestination(destinationId);
+  const target = item.editorial?.targets?.find((entry) => entry.accountId === accountId);
+  return target ? resolveTarget(target, item).caption : undefined;
+}
+
 type Revision = Pick<
   Item,
   | "version"
@@ -30,10 +88,11 @@ type Revision = Pick<
   | "ctaLabel"
   | "utmTag"
   | "templateName"
-> & { mediaIds?: string[] };
+> & { mediaIds?: string[]; targets?: CreativeTarget[] };
 export type EditorialFields = {
   ideaId?: string;
   mediaIds?: string[];
+  targets?: CreativeTarget[];
   account?: string;
   placement?: string;
   sender?: string;
@@ -145,6 +204,7 @@ export function revision(item: Item): Revision {
     utmTag,
     templateName,
     mediaIds: item.editorial?.mediaIds,
+    targets: item.editorial?.targets,
   };
 }
 export function editPatch(item: Item) {
@@ -200,6 +260,51 @@ export function submissionError(
   if (item.format === "landing_page" && !item.destinationUrl) return "Enter the landing page URL.";
   if (item.format === "blog" && (!e?.author?.trim() || !e.slug?.match(/^[a-z0-9-]+$/)))
     return "Add an author and a lowercase, hyphenated slug.";
+  if (item.format === "social" && Array.isArray(e?.targets)) {
+    if (!e.targets.length) return "Select at least one account.";
+    for (const target of e.targets) {
+      const resolved = resolveTarget(target, item);
+      if (!resolved.caption.trim()) return "Add a caption.";
+      if (resolved.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(resolved.time))
+        return "Choose a valid time.";
+      if (resolved.link && !/^https?:\/\/[^\s/]+/i.test(resolved.link))
+        return "Use an http or https link.";
+      const mediaCount = resolved.mediaIds.length || (item.thumbnail ? 1 : 0);
+      if (target.provider === "instagram") {
+        if (!(INSTAGRAM_FORMATS as readonly string[]).includes(resolved.format))
+          return "Choose a supported Instagram format.";
+        if (!mediaCount) return "Attach media for Instagram.";
+        if (resolved.format === "Carousel" && mediaCount < 2)
+          return "Add at least two carousel images.";
+        if (mediaCount > 1 && resolved.format !== "Carousel")
+          return "Select Carousel or keep one attachment.";
+        if (
+          (resolved.format === "Story" || resolved.format === "Reel") &&
+          resolved.crop !== "9:16"
+        )
+          return "Story and Reel require a 9:16 crop.";
+        if (
+          (resolved.format === "Feed" || resolved.format === "Carousel") &&
+          !["4:5", "1:1"].includes(resolved.crop)
+        )
+          return "Choose a 4:5 or 1:1 crop for Instagram feed.";
+      } else if (target.provider === "facebook") {
+        if (!(FACEBOOK_FORMATS as readonly string[]).includes(resolved.format))
+          return "Choose a supported Facebook format.";
+        if (resolved.format === "Link card") {
+          if (!resolved.link) return "Add a link for the Facebook link card.";
+          if (resolved.crop !== "1.91:1") return "Use a 1.91:1 crop for a Facebook link card.";
+          if (mediaCount > 1) return "Use one image for a Facebook link card.";
+        } else {
+          if (!mediaCount) return "Attach media for Facebook.";
+          if (mediaCount > 1) return "Use one image for a Facebook Page post.";
+          if (!["4:5", "1:1", "1.91:1"].includes(resolved.crop))
+            return "Choose a supported Facebook crop.";
+        }
+      }
+    }
+    return;
+  }
   if (item.format === "social") {
     const count = e?.mediaIds?.length ?? (item.thumbnail ? 1 : 0);
     if (item.channelLabel.includes("Instagram") && !count) return "Attach media for Instagram.";
