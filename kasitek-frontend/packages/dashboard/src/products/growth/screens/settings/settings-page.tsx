@@ -577,14 +577,9 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <LabPill tone={activeSubscription?.status === "past_due" ? "warning" : "info"}>
-                      {activePlan?.name ?? "Free"}
-                    </LabPill>
-                    <Button variant="outline" size="sm" onClick={() => navigate(upgradeHref)}>
-                      Manage plan
-                    </Button>
-                  </div>
+                  <Button variant="outline" size="sm" onClick={() => navigate(upgradeHref)}>
+                    Manage plan
+                  </Button>
                 </div>
               </div>
               {activeOrg.kind === "personal" &&
@@ -597,7 +592,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                       <div>
                         <p className="text-sm font-medium">Personal workspace</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          Convert in place to invite teammates. Data, ID and subscription stay.
+                          Invite teammates. Data and subscription stay.
                         </p>
                       </div>
                     </div>
@@ -668,7 +663,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                   onChange={(event) => setProfileEmail(event.target.value)}
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Changing email requires demo verification.
+                  Email changes require verification.
                 </p>
               </div>
               <div className="space-y-1.5">
@@ -704,7 +699,12 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
             </div>
 
             <div className="space-y-4 border-t pt-5">
-              <h2 className="settings-label">Demo credential</h2>
+              <div>
+                <h2 className="settings-label">Password</h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Demo only — credentials stay in this browser.
+                </p>
+              </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="current-password">Current password</Label>
@@ -753,9 +753,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/20 p-3 text-xs">
                 <div>
                   <p className="font-medium text-foreground">This browser</p>
-                  <p className="mt-0.5 text-muted-foreground">
-                    {account?.email} · local simulation session
-                  </p>
+                  <p className="mt-0.5 text-muted-foreground">{account?.email}</p>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => void signOutCurrent()}>
                   Sign out
@@ -838,10 +836,8 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
           <div className="space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                  Payer
-                </p>
-                <p className="mt-0.5 text-base font-semibold">{activeOrg.name}</p>
+                <p className="sr-only">Payer</p>
+                <p className="text-base font-semibold">{activeOrg.name}</p>
               </div>
               <Button variant="outline" size="sm" onClick={() => navigate(upgradeHref)}>
                 {manageBilling ? "Change plan" : "View plans"}
@@ -1058,11 +1054,6 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                 })}
               </div>
             ) : null}
-            {!manageBilling && activeRequests.some((request) => request.status === "open") ? (
-              <p className="text-xs text-muted-foreground" role="status">
-                Your upgrade request is waiting for the workspace billing owner.
-              </p>
-            ) : null}
             {requestNotice ? (
               <p className="text-xs text-muted-foreground" role="status">
                 {requestNotice}
@@ -1084,7 +1075,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                       <div>
                         <p className="font-medium">{activeMethod.label}</p>
                         <p className="text-xs text-muted-foreground">
-                          Expires {activeMethod.expiry} · synthetic demo method
+                          Expires {activeMethod.expiry}
                         </p>
                       </div>
                     </div>
@@ -1161,8 +1152,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
           <DialogHeader>
             <DialogTitle>Convert to organization?</DialogTitle>
             <DialogDescription>
-              This workspace is updated in place. Its ID, contacts, campaigns, subscription and
-              invoices stay the same. No invitation is sent automatically.
+              Renames this workspace and keeps its data and subscription. No invitation is sent.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -1213,7 +1203,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
           <DialogHeader>
             <DialogTitle>Payment method</DialogTitle>
             <DialogDescription>
-              Synthetic demo cards only. No real card details or charges.
+              Demo cards only. No real card details or charges.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
