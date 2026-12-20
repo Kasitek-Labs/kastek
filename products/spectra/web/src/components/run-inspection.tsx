@@ -139,7 +139,7 @@ export function TrialInspectCard({ trial, classification }: { trial: InspectionT
   const failed = trial.status === "failed" || trial.status === "error" || trial.passed === false;
   const passed = trial.status === "passed" || trial.passed === true;
   return (
-    <article className={`trial-card ${failed ? "trial-failed" : passed ? "trial-passed" : ""}`}>
+    <article className={`trial-card ${failed ? "trial-failed" : passed ? "trial-passed" : ""}`} data-trial-id={trial.id}>
       <header className="trial-head">
         <div>
           <strong>{trial.title}</strong> <code className="muted">{trial.caseId}</code>

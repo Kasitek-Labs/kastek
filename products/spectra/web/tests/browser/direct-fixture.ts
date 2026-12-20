@@ -13,6 +13,9 @@ import type { AddressInfo } from "node:net";
 export interface DirectFixtureOptions {
   token?: string;
   allowedOrigins?: string[];
+  workspaceName?: string;
+  /** Number of status polls a direct run stays "running" before completing (default 2). */
+  runRunningPolls?: number;
 }
 
 export interface DirectFixture {
@@ -237,6 +240,8 @@ interface ConnectionRecord {
 export async function startDirectFixture(options: DirectFixtureOptions = {}): Promise<DirectFixture> {
   const token = options.token ?? "direct-browser-token";
   const allowedOrigins = options.allowedOrigins ?? ["http://127.0.0.1:3180", "http://localhost:3180"];
+  const workspaceName = options.workspaceName ?? "Local workspace";
+  const runRunningPolls = Math.max(0, Math.floor(options.runRunningPolls ?? 2));
   const timestamp = now();
 
   const initialSupportSuite = {
@@ -850,7 +855,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       return;
     }
     if (method === "GET" && path === "/api/workspace") {
-      sendJson(res, 200, { workspace: { name: "Local workspace" } });
+      sendJson(res, 200, { workspace: { name: workspaceName } });
       return;
     }
     if (method === "GET" && path === "/api/suites") {
@@ -1260,7 +1265,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       }
       run.polls += 1;
       const entry = results.find((item) => item.bundle === run.bundle);
-      if (run.polls < 2) {
+      if (run.polls <= runRunningPolls) {
         sendJson(res, 200, { id, status: "running", summary: null, bundle: null, log: ["started"] });
       } else {
         sendJson(res, 200, { id, status: "completed", summary: entry?.summary ?? null, bundle: run.bundle, log: ["started", "completed"] });

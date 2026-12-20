@@ -286,6 +286,7 @@ function DirectShell() {
       items: [
         { to: "/direct/connections", label: "Connections" },
         { to: "/direct/connection", label: "Connection details" },
+        { to: "/servers", label: "Switch server" },
       ],
     },
   ];

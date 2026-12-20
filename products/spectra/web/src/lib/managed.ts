@@ -135,6 +135,69 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return (await response.json()) as T;
 }
 
+export interface RunStreamHandlers {
+  onEvent(event: RunEvent): void;
+  onEnd?(status: string): void;
+}
+
+/**
+ * Open the managed run SSE stream with an explicit `after` cursor. The caller
+ * is responsible for reconnecting from the last received event seq so a dropped
+ * connection never duplicates trials or events.
+ */
+export async function streamRunEvents(
+  workspaceId: string,
+  runId: string,
+  after: number,
+  signal: AbortSignal,
+  handlers: RunStreamHandlers,
+): Promise<"ended" | "closed"> {
+  const response = await managedFetch(
+    `/api/workspaces/${workspaceId}/runs/${runId}/stream?after=${Math.max(0, Number(after) || 0)}`,
+    { headers: { accept: "text/event-stream" }, signal },
+  );
+  const reader = response.body?.getReader();
+  if (!reader) throw new ApiError(0, "STREAM_UNAVAILABLE", "The run event stream is not available in this browser.");
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let ended = false;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        let eventName = "message";
+        let data = "";
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("event:")) eventName = line.slice(6).trim();
+          else if (line.startsWith("data:")) data += line.slice(5).trim();
+        }
+        if (data) {
+          try {
+            const parsed = JSON.parse(data) as Record<string, unknown>;
+            if (eventName === "stream.end") {
+              ended = true;
+              handlers.onEnd?.(String(parsed.status ?? ""));
+            } else if (typeof parsed.seq === "number") {
+              handlers.onEvent(parsed as unknown as RunEvent);
+            }
+          } catch {
+            // Ignore malformed frames; the cursor reconnect will retry from the last valid seq.
+          }
+        }
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return ended ? "ended" : "closed";
+}
+
 export function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");

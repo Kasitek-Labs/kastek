@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSpectra } from "../state/session";
-import { errorMessage, hasRole, managedApi } from "../lib/managed";
+import { errorMessage, hasRole, managedApi, streamRunEvents } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
-import type { Baseline, CaseComparison, Grader, RunComparison, SuitePreviewResult, Trial } from "../lib/types";
+import type { Baseline, CaseComparison, Grader, RunComparison, RunEvent, SuitePreviewResult, Trial } from "../lib/types";
 import {
   EmptyState,
   ErrorBanner,
@@ -287,6 +287,10 @@ export function RunDetailPage() {
     (signal) => managedApi.runEvents(workspaceId, runId, 0, signal),
     Boolean(detail),
   );
+  const [streamEvents, setStreamEvents] = useState<RunEvent[]>([]);
+  const [streamStatus, setStreamStatus] = useState<"connecting" | "open" | "reconnecting" | "ended">("connecting");
+  const [streamReconnects, setStreamReconnects] = useState(0);
+  const lastEventSeqRef = useRef(0);
   const artifactsQuery = useQuery(
     ["run-artifacts", workspaceId, epoch, runId, compareTick],
     (signal) => managedApi.artifacts(workspaceId, runId, signal),
@@ -320,7 +324,65 @@ export function RunDetailPage() {
     setEvidencePreviewError(null);
     setPreviewBusy(false);
     setCopyFeedback(null);
+    setStreamEvents([]);
+    setStreamReconnects(0);
+    setStreamStatus("connecting");
+    lastEventSeqRef.current = 0;
   }, [runId]);
+
+  const hasDetail = Boolean(detail);
+  useEffect(() => {
+    if (!hasDetail) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    let attempt = 0;
+    const connect = async () => {
+      while (!cancelled) {
+        setStreamStatus(attempt === 0 ? "connecting" : "reconnecting");
+        try {
+          const outcome = await streamRunEvents(workspaceId, runId, lastEventSeqRef.current, controller.signal, {
+            onEvent: (event) => {
+              if (cancelled) return;
+              lastEventSeqRef.current = Math.max(lastEventSeqRef.current, event.seq);
+              setStreamEvents((current) =>
+                current.some((item) => item.seq === event.seq)
+                  ? current
+                  : [...current, event].sort((left, right) => left.seq - right.seq),
+              );
+              setStreamStatus("open");
+              if (event.type.startsWith("run.") || event.type.startsWith("trial.")) setTick((value) => value + 1);
+            },
+            onEnd: () => {
+              if (!cancelled) setStreamStatus("ended");
+            },
+          });
+          if (cancelled || outcome === "ended") return;
+          attempt += 1;
+          setStreamReconnects(attempt);
+          setStreamStatus("reconnecting");
+        } catch (caught) {
+          if (cancelled || (caught instanceof DOMException && caught.name === "AbortError")) return;
+          attempt += 1;
+          setStreamReconnects(attempt);
+          setStreamStatus("reconnecting");
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(4000, 400 * attempt)));
+        if (!cancelled) setTick((value) => value + 1);
+      }
+    };
+    void connect();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [workspaceId, runId, epoch, hasDetail]);
+
+  const mergedEvents = useMemo(() => {
+    const bySeq = new Map<number, RunEvent>();
+    for (const event of eventsQuery.data?.events ?? []) bySeq.set(event.seq, event);
+    for (const event of streamEvents) bySeq.set(event.seq, event);
+    return Array.from(bySeq.values()).sort((left, right) => left.seq - right.seq);
+  }, [eventsQuery.data, streamEvents]);
 
   const comparison = compareQuery.data?.comparison ?? null;
   const inspectionComparison = useMemo(() => (comparison ? inspectionComparisonFromManaged(comparison) : null), [comparison]);
@@ -749,14 +811,29 @@ export function RunDetailPage() {
         />
       </section>
 
-      <details className="panel events-panel">
+      <details className="panel events-panel" open>
         <summary>
-          <strong>Run events</strong> <span className="muted small">({eventsQuery.data?.events.length ?? 0})</span>
+          <strong>Run events</strong> <span className="muted small">({mergedEvents.length})</span>{" "}
+          <span className="chip" data-testid="run-stream-status">
+            {streamStatus === "open"
+              ? "live stream"
+              : streamStatus === "reconnecting"
+                ? `reconnecting (${streamReconnects})`
+                : streamStatus === "ended"
+                  ? "stream ended"
+                  : "connecting"}
+          </span>
+          {streamReconnects > 0 ? (
+            <span className="muted small">
+              {" "}
+              resumed after event {lastEventSeqRef.current} · {streamReconnects} reconnect(s)
+            </span>
+          ) : null}
         </summary>
-        {eventsQuery.data?.events.length ? (
+        {mergedEvents.length ? (
           <ol className="event-list">
-            {eventsQuery.data.events.map((event) => (
-              <li key={event.id}>
+            {mergedEvents.map((event) => (
+              <li key={event.seq} data-event-seq={event.seq}>
                 <span className="mono muted">{formatDate(event.createdAt)}</span> <strong>{event.type}</strong>{" "}
                 <span className="muted small">{JSON.stringify(event.payload)}</span>
               </li>

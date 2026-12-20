@@ -475,7 +475,16 @@ test("worker crash recovery requeues safe work, fails closed after uncertain dis
   assert.equal(removed.statusCode, 200);
   assert.equal(removed.json().cancelledRuns, 1);
   assert.equal((await store.getRun(workspaceId, runnerRun.id))?.status, "cancelled");
-  for (const url of [`${base}/runs/${runnerRun.id}`, `${base}/runs/${runnerRun.id}/events`, `${base}/runs/${runnerRun.id}/artifacts`, `${base}/runs/${runnerRun.id}/evidence`, `${base}/audit`]) {
+  const retainedArtifacts = (await app.inject({ method: "GET", url: `${base}/runs/${run.id}/artifacts`, headers })).json().artifacts as any[];
+  assert.ok(retainedArtifacts.length >= 1);
+  for (const url of [
+    `${base}/runs/${runnerRun.id}`,
+    `${base}/runs/${runnerRun.id}/events`,
+    `${base}/runs/${runnerRun.id}/artifacts`,
+    `${base}/runs/${runnerRun.id}/evidence`,
+    `${base}/artifacts/${retainedArtifacts[0].id}/download`,
+    `${base}/audit`,
+  ]) {
     const denied = await app.inject({ method: "GET", url, headers: as("revoked@example.com") });
     assert.equal(denied.statusCode, 404, `${url} should be denied`);
     assert.equal(denied.body.includes("refund-window"), false);

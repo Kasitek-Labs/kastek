@@ -1051,3 +1051,68 @@ test("managed UI connects agent servers with API key and OAuth, lists provider m
   }
 });
 
+test("managed run stream reconnects from the last event cursor without duplicate events or trials", async ({ page }) => {
+  const stamp = Date.now();
+  await signIn(page, `stream.browser.${stamp}@example.com`, "Stream Browser");
+  await page.waitForURL("**/overview");
+  const context = await managedContext(page);
+  const created = await apiJson<{ run: { id: string } }>(page, `/api/workspaces/${context.workspaceId}/runs`, {
+    method: "POST",
+    body: { suiteId: context.suiteId, targetId: context.goodTargetId, idempotencyKey: `stream-${stamp}` },
+  });
+  expect([201, 202]).toContain(created.status);
+  const runId = created.body.run.id;
+  await expect
+    .poll(
+      async () => {
+        const detail = await apiJson<{ run: { status: string } }>(page, `/api/workspaces/${context.workspaceId}/runs/${runId}`);
+        return detail.body.run?.status;
+      },
+      { timeout: 30_000, intervals: [250, 500, 1000] },
+    )
+    .toBe("completed");
+  const eventList = (await apiJson<{ events: Array<Record<string, unknown>> }>(
+    page,
+    `/api/workspaces/${context.workspaceId}/runs/${runId}/events`,
+  )).body.events;
+  expect(eventList.length).toBeGreaterThan(1);
+  const firstEvent = eventList[0]!;
+  const streamCursors: number[] = [];
+  let injectedDrop = false;
+  await page.route(`**/api/workspaces/${context.workspaceId}/runs/${runId}/stream*`, async (route) => {
+    const url = new URL(route.request().url());
+    streamCursors.push(Number(url.searchParams.get("after") ?? "0"));
+    if (!injectedDrop) {
+      injectedDrop = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        headers: { "cache-control": "no-store" },
+        body: `id: ${String(firstEvent.seq)}\nevent: ${String(firstEvent.type)}\ndata: ${JSON.stringify(firstEvent)}\n\n`,
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(`/runs/${runId}`);
+  await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
+  await page.getByTestId("run-stream-status").waitFor();
+  await page.getByText(/resumed after event/).waitFor({ timeout: 20_000 });
+  await expect.poll(async () => streamCursors.length, { timeout: 20_000 }).toBeGreaterThan(1);
+  await page.getByTestId("run-stream-status").getByText("stream ended").waitFor({ timeout: 20_000 });
+  await expect
+    .poll(
+      async () => {
+        const seqs = await page.locator(".event-list li").evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute("data-event-seq"))));
+        return seqs.length === eventList.length && new Set(seqs).size === seqs.length;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  const trialIds = await page.locator(".trial-card").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-trial-id")));
+  expect(trialIds.length).toBe(3);
+  expect(new Set(trialIds).size).toBe(3);
+  expect(streamCursors[0]).toBe(0);
+  expect(streamCursors.some((after) => after === Number(firstEvent.seq))).toBe(true);
+  await shot(page, "managed-16-stream-reconnect");
+});

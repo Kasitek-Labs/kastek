@@ -229,9 +229,16 @@ export async function directRequest<T>(
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
+    const detail = error instanceof Error ? `${error.name} ${error.message}`.toLowerCase() : "";
+    if (/local network|private network|permission|blocked/.test(detail)) {
+      throw new DirectError(
+        "local_network_denied",
+        "The browser blocked local network access to this self-hosted server. Allow local network access for this page in site settings (or use HTTPS), then retry the connection.",
+      );
+    }
     throw new DirectError(
       "network",
-      "Could not reach the self-hosted server. Check the URL, that it is running, and its EVALS_CORS_ORIGINS setting.",
+      "Could not reach the self-hosted server. Check that it is running, that this page is allowed in EVALS_CORS_ORIGINS, and allow local network permission if the browser prompted for it, then retry.",
     );
   }
   if (!response.ok) {

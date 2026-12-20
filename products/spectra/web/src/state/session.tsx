@@ -229,6 +229,8 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
 
   const connectDirect = useCallback(async (input: { name?: string; baseUrl: string; token: string }) => {
     const result = await testDirectConnection(input);
+    const previousId = getActiveDirectId(storage());
+    if (previousId && previousId !== result.connection.id) clearDirectToken(previousId);
     const next = upsertDirectConnection(result.connection, storage());
     setDirectConnections(next);
     setDirectToken(result.connection.id, result.token);
@@ -241,6 +243,8 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
 
   const reconnectDirect = useCallback(async (connection: DirectConnection, token: string) => {
     const result = await testDirectConnection({ name: connection.name, baseUrl: connection.baseUrl, token });
+    const previousId = getActiveDirectId(storage());
+    if (previousId && previousId !== result.connection.id) clearDirectToken(previousId);
     // Keep the same server-scoped cache id (normalized base URL).
     const next = upsertDirectConnection(result.connection, storage());
     setDirectConnections(next);
