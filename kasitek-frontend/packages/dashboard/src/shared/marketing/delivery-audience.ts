@@ -14,6 +14,7 @@ export interface DemoRecipient {
   booked: boolean;
   purchased: boolean;
   cooldownUntil?: number;
+  excluded?: boolean;
 }
 
 export function seedRecipients(): DemoRecipient[] {
@@ -119,6 +120,8 @@ export function assessAudience(
     const excluded = rules.exclude.find((key) => labels.includes(key));
     const reason = rules.omitted.includes(contact.id)
       ? "Manually excluded"
+      : contact.excluded
+        ? "Excluded"
       : !contact.consent
         ? "No consent"
         : !validAddress(destination, channel)

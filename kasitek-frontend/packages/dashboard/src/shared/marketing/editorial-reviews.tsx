@@ -12,7 +12,7 @@ import {
 } from "../agents/mentions";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill } from "@/shared/components/lab-page";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import {
   canReviewItem,
   currentReviewStage,
@@ -414,7 +414,18 @@ export function ReviewQueue({
   campaignId?: string;
   permissionScope?: MarketingPermissionScope;
 }) {
-  const { state, mutate, campaigns, series, library, actor, now } = useMarketingStore();
+  const {
+    state,
+    mutate,
+    campaigns,
+    series,
+    library,
+    actor,
+    now,
+    isLiveMode,
+    approve: storeApprove,
+    requestChanges: storeRequestChanges,
+  } = useMarketingStore();
   const { pathname } = useLocation();
   const { confirm, prompt } = useConfirmationDialog();
   const [params, setParams] = useSearchParams();
@@ -496,6 +507,17 @@ export function ReviewQueue({
       }))
     )
       return;
+    if (isLiveMode) {
+      for (const row of rows) {
+        const result = await awaitChange(storeApprove(row.id));
+        if (!result.ok) {
+          toast.error(result.error ?? "Could not approve content.");
+          return;
+        }
+      }
+      setSelected([]);
+      return;
+    }
     if (
       mutate("Approved " + rows.map((i) => i.title + " v" + i.version).join(", "), (d) =>
         reviewContent(d, rows),
@@ -514,10 +536,15 @@ export function ReviewQueue({
       multiline: true,
       confirmLabel: "Request changes",
     });
-    if (reason?.trim())
-      mutate("Changes requested · " + active.title, (d) =>
-        reviewContent(d, [active], reason.trim()),
-      );
+    if (!reason?.trim()) return;
+    if (isLiveMode) {
+      const result = await awaitChange(storeRequestChanges(active.id, reason.trim()));
+      if (!result.ok) toast.error(result.error ?? "Could not request changes.");
+      return;
+    }
+    mutate("Changes requested · " + active.title, (d) =>
+      reviewContent(d, [active], reason.trim()),
+    );
   }
   const activeCampaign = active ? campaigns.find((c) => c.id === active.campaignId) : undefined;
   const activeSeries = active ? series.find((s) => s.id === active.seriesId) : undefined;

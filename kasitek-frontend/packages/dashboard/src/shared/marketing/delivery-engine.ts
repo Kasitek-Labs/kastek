@@ -50,6 +50,7 @@ export interface Attempt {
   deliverableId: string;
   campaignId: string | null;
   occurrence: string;
+  occurrenceId?: string;
   contactId?: string;
   destinationId?: string;
   provider?: string;

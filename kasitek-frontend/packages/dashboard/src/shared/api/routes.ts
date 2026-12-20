@@ -120,6 +120,45 @@ export const growthApiRoutes = {
     campaignPreflight: "/api/whatsapp/campaigns/preflight",
     campaignLaunch: (id: string) => `/api/whatsapp/campaigns/${enc(id)}/launch`,
   },
+  marketing: {
+    campaigns: (query?: string | URLSearchParams | null) =>
+      withQuery("/api/marketing/campaigns", query),
+    campaign: (id: string) => `/api/marketing/campaigns/${enc(id)}`,
+    campaignLifecycle: (id: string) => `/api/marketing/campaigns/${enc(id)}/lifecycle`,
+    campaignLinks: (id: string) => `/api/marketing/campaigns/${enc(id)}/links`,
+    campaignLink: (id: string, postId: string) =>
+      `/api/marketing/campaigns/${enc(id)}/links/${enc(postId)}`,
+    campaignLinksCopy: (id: string) => `/api/marketing/campaigns/${enc(id)}/links/copy`,
+    reviews: (query?: string | URLSearchParams | null) =>
+      withQuery("/api/marketing/reviews", query),
+    review: (id: string) => `/api/marketing/reviews/${enc(id)}`,
+    postReviews: (postId: string) => `/api/marketing/posts/${enc(postId)}/reviews`,
+    reviewDecision: (id: string) => `/api/marketing/reviews/${enc(id)}/decision`,
+    contacts: (query?: string | URLSearchParams | null) =>
+      withQuery("/api/marketing/contacts", query),
+    contact: (id: string) => `/api/marketing/contacts/${enc(id)}`,
+    audienceSnapshots: "/api/marketing/audience/snapshots",
+    audienceSnapshot: (id: string) => `/api/marketing/audience/snapshots/${enc(id)}`,
+    audienceSnapshotRecheck: (id: string) =>
+      `/api/marketing/audience/snapshots/${enc(id)}/recheck`,
+    postPreflight: (postId: string) => `/api/marketing/posts/${enc(postId)}/preflight`,
+    postSchedule: (postId: string) => `/api/marketing/posts/${enc(postId)}/schedule`,
+    occurrences: (query?: string | URLSearchParams | null) =>
+      withQuery("/api/marketing/occurrences", query),
+    occurrence: (id: string) => `/api/marketing/occurrences/${enc(id)}`,
+    occurrenceAction: (id: string, action: "hold" | "resume" | "cancel") =>
+      `/api/marketing/occurrences/${enc(id)}/${enc(action)}`,
+    occurrenceDispatch: (id: string) => `/api/marketing/occurrences/${enc(id)}/dispatch`,
+    jobs: (query?: string | URLSearchParams | null) => withQuery("/api/marketing/jobs", query),
+    jobRetry: (id: string) => `/api/marketing/jobs/${enc(id)}/retry`,
+    jobReconcile: (id: string) => `/api/marketing/jobs/${enc(id)}/reconcile`,
+    outcomes: (query?: string | URLSearchParams | null) =>
+      withQuery("/api/marketing/outcomes", query),
+    insights: (query?: string | URLSearchParams | null) =>
+      withQuery("/api/marketing/insights", query),
+    insightsExport: (query?: string | URLSearchParams | null) =>
+      withQuery("/api/marketing/insights/export", query),
+  },
   analytics: {
     catalog: "/api/analytics/catalog",
     query: "/api/analytics/query",
@@ -154,6 +193,22 @@ export const agencyApiRoutes = {
   },
   portal: {
     overview: "/api/client/overview",
+  },
+  marketing: {
+    campaigns: "/api/marketing/campaigns",
+    campaign: (id: string) => `/api/marketing/campaigns/${enc(id)}`,
+    campaignLifecycle: (id: string) => `/api/marketing/campaigns/${enc(id)}/lifecycle`,
+    links: (id: string) => `/api/marketing/campaigns/${enc(id)}/links`,
+    reviews: "/api/marketing/reviews",
+    contacts: "/api/marketing/contacts",
+    audienceSnapshots: "/api/marketing/audience/snapshots",
+    postPreflight: (postId: string) => `/api/marketing/posts/${enc(postId)}/preflight`,
+    postSchedule: (postId: string) => `/api/marketing/posts/${enc(postId)}/schedule`,
+    occurrences: "/api/marketing/occurrences",
+    jobs: "/api/marketing/jobs",
+    outcomes: "/api/marketing/outcomes",
+    insights: "/api/marketing/insights",
+    insightsExport: "/api/marketing/insights/export",
   },
   analytics: {
     summary: "/api/dashboard/summary",

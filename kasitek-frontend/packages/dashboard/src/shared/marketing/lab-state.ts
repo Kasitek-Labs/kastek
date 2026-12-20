@@ -35,7 +35,7 @@ export type Proposal = {
 };
 export type LabState = {
  contacts:GrowthContact[]; templates:GrowthTemplate[]; schema:1; revision:number; now:number; offset:number; actor:Actor;
- campaigns:MarketingCampaign[]; deliverables:MarketingDeliverable[]; gates:OperationalGate[];
+ campaigns:MarketingCampaign[]; deliverables:MarketingDeliverable[]; gates:OperationalGate[]; whatsappCampaigns?:Array<Record<string,unknown>>;
  schedules:RecurringScheduleItem[]; media:SharedMediaAsset[]; library:Library;
  series:EditorialSeries[]; commitments:AgencyCommitment[];
  connections:WorkspaceConnection[];

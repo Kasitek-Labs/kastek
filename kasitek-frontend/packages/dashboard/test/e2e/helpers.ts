@@ -28,6 +28,20 @@ const TENANT_CONTEXT = {
   },
 };
 
+export const AGENCY_CLIENT_ID = "client_e2e";
+export const AGENCY_CLIENT_NAME = "E2E Client Co";
+
+const AGENCY_CLIENT_USER = {
+  id: "client_user_e2e",
+  workspaceId: "ws_e2e",
+  workspaceSlug: "e2e-workspace",
+  tenantClientId: AGENCY_CLIENT_ID,
+  tenantClientName: AGENCY_CLIENT_NAME,
+  email: "reviewer@e2e.test",
+  name: "E2E Reviewer",
+  roles: ["reviewer"],
+};
+
 function json(status: number, body: unknown) {
   return {
     status,
@@ -43,7 +57,10 @@ function json(status: number, body: unknown) {
  */
 export async function mockStandaloneAuth(
   page: Page,
-  options: { growth?: "signed-out" | "signed-in"; agency?: "signed-out" | "signed-in" } = {},
+  options: {
+    growth?: "signed-out" | "signed-in";
+    agency?: "signed-out" | "signed-in" | "client";
+  } = {},
 ) {
   if (options.growth === "signed-in") {
     await page.route("**/api/auth/me", (route) =>
@@ -107,6 +124,15 @@ export async function mockStandaloneAuth(
             roles: ["owner"],
             agencyPartner: false,
           },
+        }),
+      ),
+    );
+  } else if (options.agency === "client") {
+    await page.route("**/api/tenant/api/auth/session", (route) =>
+      route.fulfill(
+        json(200, {
+          audience: "client",
+          clientUser: AGENCY_CLIENT_USER,
         }),
       ),
     );

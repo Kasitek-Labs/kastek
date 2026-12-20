@@ -5,7 +5,7 @@ import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill } from "@/shared/components/lab-page";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import { Activity, Audience } from "./delivery";
 import {
   batchPreview,
@@ -95,6 +95,11 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
     now,
     mutate,
     workspaceTimeZone,
+    isLiveMode,
+    liveOccurrences,
+    liveOccurrenceAction,
+    liveRetryDeliveryJob,
+    pauseCampaign,
   } = store;
   const [params, setParams] = useSearchParams();
   const { confirm } = useConfirmationDialog();
@@ -271,6 +276,36 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
       }))
     )
       return;
+    if (isLiveMode) {
+      const errors: string[] = [];
+      let heldOccurrences = 0;
+      let pausedCampaignsLive = 0;
+      const occurrenceIds = [
+        ...new Set(
+          liveOccurrences
+            .filter((occurrence) => ["SCHEDULED", "PROCESSING"].includes(occurrence.status))
+            .map((occurrence) => occurrence.id),
+        ),
+      ];
+      for (const occurrenceId of occurrenceIds) {
+        if (!liveOccurrenceAction) break;
+        const result = await liveOccurrenceAction(occurrenceId, "hold");
+        if (result.ok) heldOccurrences += 1;
+        else errors.push(result.error ?? "Could not hold occurrence.");
+      }
+      for (const campaign of activeCampaigns) {
+        const result = await awaitChange(pauseCampaign(campaign.id));
+        if (result.ok) pausedCampaignsLive += 1;
+        else errors.push(result.error ?? "Could not pause campaign.");
+      }
+      if (errors.length) toast.error([...new Set(errors)].join(" · "));
+      else {
+        toast.warning(
+          `Emergency pause active · ${heldOccurrences} held · ${pausedCampaignsLive} campaign${pausedCampaignsLive === 1 ? "" : "s"} paused`,
+        );
+      }
+      return;
+    }
     let pausedAttempts = 0;
     let pausedCampaigns = 0;
     let pausedSchedules = 0;
@@ -376,6 +411,95 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
       skipped: 0,
       failed: [] as { id: string; title: string; error: string }[],
     };
+    if (isLiveMode) {
+      for (const { item, attempt } of targets) {
+        try {
+          if (action === "Reschedule") {
+            result.failed.push({
+              id: item.id,
+              title: item.title,
+              error: "Reschedule is not available for scheduled occurrences.",
+            });
+            continue;
+          }
+          if (action === "Pause" || action === "Resume" || action === "Cancel") {
+            const occurrenceId =
+              attempt.occurrenceId ??
+              liveOccurrences.find((occurrence) =>
+                (occurrence.jobs ?? []).some((job) => job.id === attempt.id),
+              )?.id;
+            if (!occurrenceId || !liveOccurrenceAction) {
+              result.failed.push({
+                id: item.id,
+                title: item.title,
+                error: "Scheduled occurrence unavailable.",
+              });
+              continue;
+            }
+            const outcome = await liveOccurrenceAction(
+              occurrenceId,
+              action === "Pause" ? "hold" : action === "Resume" ? "resume" : "cancel",
+            );
+            if (outcome.ok) result.changed += 1;
+            else
+              result.failed.push({
+                id: item.id,
+                title: item.title,
+                error: outcome.error ?? "Could not update occurrence.",
+              });
+            continue;
+          }
+          if (action === "Retry failed") {
+            if (!liveRetryDeliveryJob) {
+              result.failed.push({
+                id: item.id,
+                title: item.title,
+                error: "Retry unavailable.",
+              });
+              continue;
+            }
+            const outcome = await liveRetryDeliveryJob(attempt.id);
+            if (outcome.ok) result.changed += 1;
+            else
+              result.failed.push({
+                id: item.id,
+                title: item.title,
+                error: outcome.error ?? "Retry failed.",
+              });
+            continue;
+          }
+          result.failed.push({
+            id: item.id,
+            title: item.title,
+            error: `${action} is not available in live mode.`,
+          });
+        } catch (error) {
+          result.failed.push({
+            id: item.id,
+            title: item.title,
+            error: error instanceof Error ? error.message : "Could not update",
+          });
+        }
+      }
+      setSelected([]);
+      const skippedTotal = Math.max(0, skipped + result.skipped);
+      setBulkResult({
+        action,
+        changed: result.changed,
+        skipped: skippedTotal,
+        failed: result.failed,
+      });
+      if (result.failed.length) {
+        toast.warning(
+          `${result.changed} updated · ${skippedTotal} skipped · ${result.failed.length} unresolved`,
+        );
+      } else if (skippedTotal) {
+        toast.success(`${result.changed} updated · ${skippedTotal} skipped`);
+      } else {
+        toast.success(`${result.changed} updated`);
+      }
+      return;
+    }
     const ok = mutate(`${action} selected publishing work`, (draft) => {
       requireOwner(draft);
       if (draft.revision !== state.revision) throw Error("Queue changed. Review again.");

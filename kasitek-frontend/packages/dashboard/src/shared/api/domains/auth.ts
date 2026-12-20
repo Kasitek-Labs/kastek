@@ -19,6 +19,7 @@ export type GrowthOrgDto = {
   logo: string | null;
   ownerId: string;
   reportingTimezone?: string | null;
+  role?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 };

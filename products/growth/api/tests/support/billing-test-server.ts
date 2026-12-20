@@ -28,7 +28,7 @@ function snapshot(product: string, tenantId: string): BillingEntitlementSnapshot
     product: product as BillingEntitlementSnapshot["product"],
     tenantId,
     revision: "1",
-    access: "active",
+    access: tenantId.startsWith("read-only") ? "read_only" : "active",
     plan: { key: `${product}-test`, name: "Test plan", version: 1 },
     subscription: {
       id: `sub_test_${tenantId}`,

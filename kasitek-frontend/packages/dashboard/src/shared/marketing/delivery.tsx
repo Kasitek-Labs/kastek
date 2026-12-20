@@ -5,7 +5,7 @@ import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill, LabStatStrip } from "@/shared/components/lab-page";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import { dayLabel, reviewKey } from "./editorial";
 import { isDemoLabMode } from "../lab-mode";
 import type { MarketingDeliverable as Item } from "./marketing-types";
@@ -49,7 +49,19 @@ const money = (minor: number) => "R" + (minor / 100).toFixed(2);
 const date = (at: number, zone = "Africa/Johannesburg") => wallTime(at, zone).replace("T", " ");
 
 export function Audience({ campaignId }: Scope) {
-  const { state: s, mutate, simulate, workspaceTimeZone } = useMarketingStore();
+  const {
+    state: s,
+    mutate,
+    simulate,
+    workspaceTimeZone,
+    isLiveMode,
+    liveContacts,
+    liveCreateContact,
+    liveUpdateContact,
+    liveCreateAudienceSnapshot,
+    liveRecheckAudienceSnapshot,
+    refreshLiveOperations,
+  } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const lab = isDemoLabMode("demo");
   const campaign = s.campaigns.find((c) => c.id === campaignId);
@@ -67,6 +79,13 @@ export function Audience({ campaignId }: Scope) {
   const [error, setError] = React.useState("");
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [liveSnapshot, setLiveSnapshot] = React.useState<{
+    id: string;
+    summary?: Record<string, unknown>;
+    channel: string;
+  } | null>(null);
+  const [liveRecheck, setLiveRecheck] = React.useState<Record<string, unknown> | null>(null);
   const key = scopeKey(campaignId);
   const rules = rulesFor(s, campaignId);
   const labels = [...new Set(s.delivery.contacts.flatMap((c) => attributes(s, c)))].sort();
@@ -97,9 +116,38 @@ export function Audience({ campaignId }: Scope) {
     const list = rules[name];
     change({ [name]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] });
   }
-  function upload() {
+  async function upload() {
     try {
       const recipients = importRecipients(csv, s.delivery.contacts);
+      if (isLiveMode) {
+        if (!liveCreateContact) {
+          setError("Contacts are unavailable.");
+          return;
+        }
+        setBusy(true);
+        try {
+          for (const person of recipients) {
+            const result = await liveCreateContact({
+              fullName: person.name,
+              ...(person.email ? { email: person.email } : {}),
+              ...(person.phone ? { phone: person.phone } : {}),
+              lists: person.tags,
+              consentStatus: person.consent ? "OPTED_IN" : "OPTED_OUT",
+              excluded: false,
+            });
+            if (!result.ok) throw Error(result.error ?? "Could not import contact.");
+          }
+          await refreshLiveOperations?.();
+          setCsv("");
+          setError("");
+          toast.success("Contacts imported");
+        } catch (e) {
+          setError(String(e instanceof Error ? e.message : e));
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
       if (
         mutate("Imported " + recipients.length + " fictional contacts", (d) => {
           d.delivery.contacts.push(...recipients);
@@ -258,8 +306,42 @@ export function Audience({ campaignId }: Scope) {
           </p>
           <Button
             size="sm"
-            disabled={!owner}
-            onClick={() => {
+            disabled={!owner || busy}
+            onClick={async () => {
+              if (isLiveMode) {
+                if (!liveCreateAudienceSnapshot) {
+                  toast.error("Audience snapshots are unavailable.");
+                  return;
+                }
+                const lists = rules.include
+                  .filter((label) => label.startsWith("List · "))
+                  .map((label) => label.slice("List · ".length));
+                setBusy(true);
+                try {
+                  const result = await liveCreateAudienceSnapshot({
+                    channel,
+                    mode: "FIXED",
+                    criteria: {
+                      contactIds: eligible.map((row) => row.contact.id),
+                      ...(lists.length ? { lists } : {}),
+                    },
+                  });
+                  if (!result.ok || !result.snapshot) {
+                    toast.error(result.error ?? "Could not confirm audience.");
+                    return;
+                  }
+                  setLiveSnapshot({
+                    id: result.snapshot.id,
+                    summary: result.snapshot as unknown as Record<string, unknown>,
+                    channel,
+                  });
+                  setLiveRecheck(null);
+                  toast.success("Audience confirmed");
+                } finally {
+                  setBusy(false);
+                }
+                return;
+              }
               if (
                 mutate("Confirmed audience", (d) => {
                   requireOwner(d);
@@ -272,6 +354,78 @@ export function Audience({ campaignId }: Scope) {
             Confirm audience
           </Button>
         </div>
+        {isLiveMode && liveSnapshot && (
+          <div className="space-y-2 rounded-lg border bg-secondary/15 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong className="text-foreground">Reviewed snapshot</strong> · {liveSnapshot.id}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (!liveRecheckAudienceSnapshot) return;
+                    setBusy(true);
+                    try {
+                      const result = await liveRecheckAudienceSnapshot(liveSnapshot.id, false);
+                      if (!result.ok) {
+                        toast.error(result.error ?? "Could not recheck audience.");
+                        return;
+                      }
+                      setLiveRecheck(result.recheck ?? null);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Recheck
+                </Button>
+                {Boolean(liveRecheck?.requiresConfirmation) && (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!liveRecheckAudienceSnapshot) return;
+                      const agreed = await confirm({
+                        title: "Add new eligible recipients?",
+                        description:
+                          "New eligible contacts are outside the reviewed snapshot. Confirm to add them.",
+                        confirmLabel: "Add recipients",
+                      });
+                      if (!agreed) return;
+                      setBusy(true);
+                      try {
+                        const result = await liveRecheckAudienceSnapshot(liveSnapshot.id, true);
+                        if (!result.ok) {
+                          toast.error(result.error ?? "Could not update audience.");
+                          return;
+                        }
+                        setLiveRecheck(result.recheck ?? null);
+                        toast.success("Audience updated");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Confirm added recipients
+                  </Button>
+                )}
+              </div>
+            </div>
+            {liveRecheck && (
+              <p className="text-muted-foreground">
+                Changed: {String(liveRecheck.changed?.toString?.() ?? "")} · Outside snapshot:{" "}
+                {Array.isArray(liveRecheck.outsideSnapshot)
+                  ? liveRecheck.outsideSnapshot.length
+                  : 0}{" "}
+                · Added: {String(liveRecheck.added ?? 0)}
+                {liveRecheck.requiresConfirmation ? " · Confirmation required" : ""}
+              </p>
+            )}
+          </div>
+        )}
         <p className={quiet}>
           {availableChannels
             .map(
@@ -355,10 +509,67 @@ export function Audience({ campaignId }: Scope) {
                 </div>
                 <LabPill tone={reason ? "warning" : "success"}>{reason || "Eligible"}</LabPill>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => toggle("omitted", c.id)}>
-                    {rules.omitted.includes(c.id) ? "Include" : "Exclude"}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isLiveMode && busy}
+                    onClick={async () => {
+                      if (isLiveMode) {
+                        if (!liveUpdateContact) return;
+                        const revision = liveContacts.find((entry) => entry.id === c.id)?.revision;
+                        setBusy(true);
+                        try {
+                          const result = await liveUpdateContact(
+                            c.id,
+                            { excluded: !c.excluded },
+                            revision,
+                          );
+                          if (!result.ok) {
+                            toast.error(result.error ?? "Could not update contact.");
+                            return;
+                          }
+                          await refreshLiveOperations?.();
+                        } finally {
+                          setBusy(false);
+                        }
+                        return;
+                      }
+                      toggle("omitted", c.id);
+                    }}
+                  >
+                    {(isLiveMode ? c.excluded : rules.omitted.includes(c.id))
+                      ? "Include"
+                      : "Exclude"}
                   </Button>
-                  {lab && owner && (
+                  {isLiveMode && owner && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (!liveUpdateContact) return;
+                        const revision = liveContacts.find((entry) => entry.id === c.id)?.revision;
+                        setBusy(true);
+                        try {
+                          const result = await liveUpdateContact(
+                            c.id,
+                            { consentStatus: c.consent ? "OPTED_OUT" : "OPTED_IN" },
+                            revision,
+                          );
+                          if (!result.ok) {
+                            toast.error(result.error ?? "Could not update consent.");
+                            return;
+                          }
+                          await refreshLiveOperations?.();
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      {c.consent ? "Opt out" : "Opt in"}
+                    </Button>
+                  )}
+                  {!isLiveMode && lab && owner && (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -397,8 +608,8 @@ export function Audience({ campaignId }: Scope) {
               {error}
             </p>
           )}
-          <Button size="sm" onClick={upload} disabled={!csv.trim()}>
-            Import
+          <Button size="sm" onClick={() => void upload()} disabled={!csv.trim() || busy}>
+            {busy ? "Importing..." : "Import"}
           </Button>
         </details>
       </section>
@@ -551,9 +762,23 @@ export function Activity({
   onOpen?: () => void;
   highlight?: boolean;
 }) {
-  const { state: s, mutate, simulate, workspaceTimeZone } = useMarketingStore();
+  const {
+    state: s,
+    mutate,
+    simulate,
+    workspaceTimeZone,
+    isLiveMode,
+    liveOccurrences,
+    liveOccurrenceAction,
+    liveDispatchOccurrence,
+    liveRetryDeliveryJob,
+    liveReconcileDeliveryJob,
+    schedule: storeSchedule,
+    savePostDraftLive,
+  } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const lab = isDemoLabMode("demo");
+  const [busy, setBusy] = React.useState(false);
   const [batch, setBatch] = React.useState("");
   const [time, setTime] = React.useState(
     item.scheduledDate && item.scheduledTime ? item.scheduledDate + "T" + item.scheduledTime : "",
@@ -613,6 +838,50 @@ export function Activity({
       }))
     )
       return;
+    if (isLiveMode) {
+      if (!savePostDraftLive || !storeSchedule) {
+        toast.error("Scheduling is unavailable.");
+        return;
+      }
+      const stamp = schedule ? time : wallTime(Date.now() + 60_000, zone);
+      if (!stamp || !Number.isFinite(localInstant(stamp, zone))) {
+        toast.error("Choose a future date and time.");
+        return;
+      }
+      setBusy(true);
+      try {
+        const date = stamp.slice(0, 10);
+        const clock = stamp.slice(11, 16);
+        const saved = await savePostDraftLive({
+          ...item,
+          scheduledDate: date,
+          scheduledTime: clock,
+          scheduledDayLabel: dayLabel(date),
+        });
+        if (!saved.ok) {
+          toast.error(saved.error ?? "Could not save content before scheduling.");
+          return;
+        }
+        const result = await awaitChange(storeSchedule(item.id));
+        if (!result.ok) {
+          toast.error(result.error ?? "Could not schedule activity.");
+          return;
+        }
+        if (!schedule && result.occurrenceId && liveDispatchOccurrence) {
+          const dispatched = await liveDispatchOccurrence(result.occurrenceId);
+          if (!dispatched.ok) {
+            toast.error(dispatched.error ?? "Scheduled, but dispatch failed.");
+            return;
+          }
+          toast.success("Activity dispatched");
+          return;
+        }
+        toast.success("Activity scheduled");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (
       mutate("Confirmed launch · " + item.title, (d) => {
         const current = d.deliverables.find((x) => x.id === item.id);
@@ -621,6 +890,13 @@ export function Activity({
       })
     )
       toast.success(schedule ? "Activity scheduled" : "Activity queued");
+  }
+  function occurrenceIdFor(attemptId: string) {
+    const attempt = attempts.find((entry) => entry.id === attemptId);
+    if (attempt?.occurrenceId) return attempt.occurrenceId;
+    return liveOccurrences.find((occurrence) =>
+      (occurrence.jobs ?? []).some((job) => job.id === attemptId),
+    )?.id;
   }
   async function change(action: Recovery, ids: string[], beforeRecover?: (d: typeof s) => void) {
     if (
@@ -638,6 +914,50 @@ export function Activity({
       }))
     )
       return;
+    if (isLiveMode) {
+      const errors: string[] = [];
+      setBusy(true);
+      try {
+        for (const id of ids) {
+          if (action === "Pause" || action === "Resume" || action === "Cancel") {
+            const occurrenceId = occurrenceIdFor(id);
+            if (!occurrenceId || !liveOccurrenceAction) {
+              errors.push("Scheduled occurrence unavailable.");
+              continue;
+            }
+            const result = await liveOccurrenceAction(
+              occurrenceId,
+              action === "Pause" ? "hold" : action === "Resume" ? "resume" : "cancel",
+            );
+            if (!result.ok) errors.push(result.error ?? `${action} failed.`);
+          } else if (action === "Retry failed") {
+            if (!liveRetryDeliveryJob) {
+              errors.push("Retry unavailable.");
+              continue;
+            }
+            const result = await liveRetryDeliveryJob(id);
+            if (!result.ok) errors.push(result.error ?? "Retry failed.");
+          } else if (action === "Confirm delivery" || action === "Confirm failed") {
+            if (!liveReconcileDeliveryJob) {
+              errors.push("Reconciliation unavailable.");
+              continue;
+            }
+            const result = await liveReconcileDeliveryJob(
+              id,
+              action === "Confirm delivery" ? "confirmed" : "failed",
+            );
+            if (!result.ok) errors.push(result.error ?? "Reconciliation failed.");
+          } else {
+            errors.push(`${action} is not available for scheduled occurrences.`);
+          }
+        }
+      } finally {
+        setBusy(false);
+      }
+      if (errors.length) toast.error([...new Set(errors)].join(" · "));
+      else toast.success(action + " completed");
+      return;
+    }
     mutate(action + " · " + item.title, (d) => {
       if (d.revision !== s.revision) throw Error("Activity changed. Review again.");
       beforeRecover?.(d);
@@ -950,8 +1270,8 @@ export function Activity({
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              disabled={!owner || !ready || coordinated}
-              onClick={() => launch(false)}
+              disabled={!owner || !ready || coordinated || busy}
+              onClick={() => void launch(false)}
             >
               {attempts.length
                 ? "Send more"
@@ -964,8 +1284,8 @@ export function Activity({
             <Button
               size="sm"
               variant="outline"
-              disabled={!owner || !timeValid || !validBatch || !!later.issues.length || coordinated}
-              onClick={() => launch(true)}
+              disabled={!owner || !timeValid || !validBatch || !!later.issues.length || coordinated || busy}
+              onClick={() => void launch(true)}
             >
               Schedule
             </Button>
@@ -1003,9 +1323,14 @@ export function Activity({
                   key={action}
                   size="sm"
                   variant="outline"
-                  disabled={!owner || (action === "Reschedule" && !timeValid)}
+                  disabled={
+                    !owner ||
+                    busy ||
+                    (action === "Reschedule" && !timeValid) ||
+                    (isLiveMode && action === "Reschedule")
+                  }
                   onClick={() =>
-                    change(
+                    void change(
                       action,
                       list.map((a) => a.id),
                     )
@@ -1015,6 +1340,46 @@ export function Activity({
                 </Button>
               ) : null,
             )}
+            {isLiveMode &&
+              owner &&
+              attempts.some((a) => {
+                const occurrence = liveOccurrences.find(
+                  (entry) =>
+                    entry.id === a.occurrenceId ||
+                    (entry.jobs ?? []).some((job) => job.id === a.id),
+                );
+                return occurrence && !["HELD", "CANCELED", "COMPLETED"].includes(occurrence.status);
+              }) && (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (!liveDispatchOccurrence) return;
+                    const occurrenceIds = [
+                      ...new Set(
+                        attempts
+                          .map((a) => occurrenceIdFor(a.id))
+                          .filter((id): id is string => Boolean(id)),
+                      ),
+                    ];
+                    setBusy(true);
+                    try {
+                      for (const occurrenceId of occurrenceIds) {
+                        const result = await liveDispatchOccurrence(occurrenceId);
+                        if (!result.ok) {
+                          toast.error(result.error ?? "Could not dispatch scheduled occurrence.");
+                          return;
+                        }
+                      }
+                      toast.success("Dispatch completed");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Dispatch now
+                </Button>
+              )}
           </div>
           <details open={attempts.some((a) => a.status === "manual" || a.status === "unknown")}>
             <summary className="cursor-pointer">Delivery history · {attempts.length}</summary>
@@ -1130,7 +1495,15 @@ export function Activity({
 }
 
 export function Launch({ campaignId, deliverableId }: Scope) {
-  const { state: s, mutate } = useMarketingStore();
+  const {
+    state: s,
+    mutate,
+    isLiveMode,
+    schedule: storeSchedule,
+    pauseCampaign,
+    resumeCampaign,
+    closeCampaign,
+  } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const { pathname } = useLocation();
   const lab = isDemoLabMode("demo");
@@ -1170,6 +1543,16 @@ export function Launch({ campaignId, deliverableId }: Scope) {
       }))
     )
       return;
+    if (isLiveMode) {
+      const errors: string[] = [];
+      for (const item of ready) {
+        const result = await awaitChange(storeSchedule(item.id));
+        if (!result.ok) errors.push(`${item.title}: ${result.error ?? "Could not schedule."}`);
+      }
+      if (errors.length) toast.error(errors.join(" · "));
+      else toast.success("Activities scheduled");
+      return;
+    }
     if (
       mutate("Launched " + ready.length + " activities", (d) => {
         if (d.revision !== s.revision) throw Error("Campaign changed. Review again.");
@@ -1205,6 +1588,19 @@ export function Launch({ campaignId, deliverableId }: Scope) {
       }))
     )
       return;
+    if (isLiveMode) {
+      const result = cancel
+        ? await awaitChange(closeCampaign(campaign.id, "Canceled from launch"))
+        : paused
+          ? await awaitChange(resumeCampaign(campaign.id, true))
+          : await awaitChange(pauseCampaign(campaign.id));
+      if (!result.ok) {
+        toast.error(result.error ?? `Could not ${action.toLowerCase()} campaign.`);
+        return;
+      }
+      toast.success(`${action} completed`);
+      return;
+    }
     mutate(action + " campaign", (d) => {
       requireOwner(d);
       if (d.revision !== s.revision) throw Error("Activity changed. Review again.");

@@ -1,7 +1,15 @@
 import * as React from "react";
 import {useLocation} from "react-router";
 import {toast} from "sonner";
-import {ApiClientError,LiveCapabilityUnavailableError,setLiveApiMode} from "../api";
+import {
+ ApiClientError,
+ LiveCapabilityUnavailableError,
+ setLiveApiMode,
+ type MarketingAudienceSnapshotDto,
+ type MarketingContactDto,
+ type MarketingInsightsDto,
+ type MarketingOccurrenceDto,
+} from "../api";
 import {useOptionalRealAuth} from "../auth/real-auth";
 import {useDemoStore} from "../store/demo-store";
 import {resolveTimeZone} from "../lib/timezone";
@@ -9,10 +17,18 @@ import {
  createAgencyLiveMarketingAdapter,
  createGrowthLiveMarketingAdapter,
  emptyLiveLabState,
+ mapCampaignDtoToDomain,
+ mapCampaignPatchToApi,
+ mapCampaignToApiInput,
+ mapMarketingContactToRecipient,
+ mapMarketingInsightsToSummaries,
+ mapMarketingJobsToAttempts,
+ mapMarketingOutcomeToDomain,
  mapPublishJobsToAttempts,
  mapSocialPostToDeliverable,
  type LiveWorkspaceSnapshot,
  type MarketingBackendAdapter,
+ type MarketingInsightFilters,
  type ReconciledInsightSummary,
 } from "./live-adapter";
 import {campaignPlaybooks} from "./marketing-fixtures";
@@ -51,7 +67,13 @@ import type {Actor} from "./lab-state";
 
 export type NewDeliverableInput = Pick<MarketingDeliverable,"campaignId"|"title"|"format"|"channelLabel"|"body"> & Partial<MarketingDeliverable>;
 export type SaveStatus = "idle" | "saving" | "saved" | "failed" | "conflict";
-export type ChangeResult = { ok: boolean; error?: string; id?: string };
+export type ChangeResult = { ok: boolean; error?: string; id?: string; occurrenceId?: string };
+export type ChangeOutcome = ChangeResult | boolean;
+export type AwaitableChange = ChangeOutcome | Promise<ChangeOutcome>;
+export async function awaitChange(result: AwaitableChange): Promise<ChangeResult> {
+ const value = await result;
+ return typeof value === "boolean" ? { ok: value } : value;
+}
 export type LiveMediaUploadResult = ChangeResult & {
  asset?: SharedMediaAsset;
  meta?: ContentMediaMeta;
@@ -65,6 +87,15 @@ type Change=(draft:LabState)=>void;
 type Write=(label:string,change:Change)=>boolean;
 const EMPTY_LIVE_INSIGHTS: Record<string, ReconciledInsightSummary> = {};
 const EMPTY_LIVE_ERRORS: string[] = [];
+const EMPTY_LIVE_OCCURRENCES: MarketingOccurrenceDto[] = [];
+const EMPTY_LIVE_CONTACTS: MarketingContactDto[] = [];
+
+function liveErrorText(error: unknown, fallback: string): string {
+ if (error instanceof ApiClientError || error instanceof LiveCapabilityUnavailableError) {
+  return error.message;
+ }
+ return error instanceof Error && error.message.trim() ? error.message : fallback;
+}
 
 export function readScopeSnapshot(scopeKey:string):LabState{
  try{
@@ -680,14 +711,81 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
  liveLoading: false as boolean,
  liveAdapter: undefined as MarketingBackendAdapter | undefined,
  liveInsights: EMPTY_LIVE_INSIGHTS,
+ liveInsightsRaw: null as MarketingInsightsDto | null,
  livePartialErrors: EMPTY_LIVE_ERRORS,
+ liveOccurrences: [] as MarketingOccurrenceDto[],
+ liveContacts: [] as MarketingContactDto[],
  uploadLiveMedia: undefined as ((file: File) => Promise<LiveMediaUploadResult>) | undefined,
  savePostDraftLive: undefined as ((item: MarketingDeliverable, opts?: { idempotencyKey?: string; expectedRevision?: string }) => Promise<LiveSaveDraftResult>) | undefined,
+ refreshLiveOperations: undefined as (() => Promise<void>) | undefined,
+ liveOccurrenceAction: undefined as ((id: string, action: "hold" | "resume" | "cancel") => Promise<ChangeResult>) | undefined,
+ liveDispatchOccurrence: undefined as ((id: string) => Promise<ChangeResult>) | undefined,
+ liveRetryDeliveryJob: undefined as ((id: string) => Promise<ChangeResult>) | undefined,
+ liveReconcileDeliveryJob: undefined as ((id: string, outcome: "confirmed" | "failed", externalId?: string) => Promise<ChangeResult>) | undefined,
+ liveCreateContact: undefined as ((input: Record<string, unknown>) => Promise<ChangeResult>) | undefined,
+ liveUpdateContact: undefined as ((id: string, patch: Record<string, unknown>, ifMatch?: number) => Promise<ChangeResult>) | undefined,
+ liveCreateAudienceSnapshot: undefined as ((input: Record<string, unknown>) => Promise<LiveAudienceResult>) | undefined,
+ liveRecheckAudienceSnapshot: undefined as ((id: string, confirmDynamic?: boolean) => Promise<LiveAudienceResult>) | undefined,
+ liveCreateOutcome: undefined as ((input: Record<string, unknown>) => Promise<ChangeResult>) | undefined,
+ liveExportInsights: undefined as ((filters?: MarketingInsightFilters) => Promise<LiveExportResult>) | undefined,
  };
  },[state,viewState,effectiveActor,scopeKey,workspaceTimeZone,problem,generation,replace,mutate,simulate,agentAction,activeCampaignId,saveStatus,saveError,savedAt,commitSocial,retrySave,overwriteConflict,reloadLatest])
 }
 
-type MarketingStoreValue = ReturnType<typeof useLab>;
+export type LiveAudienceResult = ChangeResult & {
+ snapshot?: MarketingAudienceSnapshotDto;
+ recheck?: Record<string, unknown>;
+};
+export type LiveExportResult = { ok: boolean; csv?: string; error?: string };
+
+type MarketingStoreValue = Omit<
+ ReturnType<typeof useLab>,
+ | "updateCampaign"
+ | "createCampaign"
+ | "updateCampaignBrief"
+ | "linkItemToCampaign"
+ | "unlinkItemFromCampaign"
+ | "copyItemToCampaign"
+ | "pauseCampaign"
+ | "resumeCampaign"
+ | "closeCampaign"
+ | "requestReview"
+ | "approve"
+ | "requestChanges"
+ | "schedule"
+ | "saveItem"
+ | "refreshInsights"
+> & {
+ updateCampaign: (id: string, fields: Partial<MarketingCampaign> & { settings?: Record<string, unknown>; clientId?: string | null }) => AwaitableChange;
+ createCampaign: (campaign: MarketingCampaign) => AwaitableChange;
+ updateCampaignBrief: (id: string, fields: Partial<CampaignBrief>) => AwaitableChange;
+ linkItemToCampaign: (
+  itemId: string,
+  campaignId: string,
+  phaseKey?: MarketingDeliverable["phaseKey"],
+ ) => AwaitableChange;
+ unlinkItemFromCampaign: (itemId: string) => AwaitableChange;
+ copyItemToCampaign: (
+  itemId: string,
+  campaignId: string,
+  phaseKey?: MarketingDeliverable["phaseKey"],
+ ) => AwaitableChange;
+ pauseCampaign: (id: string, expectedRevision?: number) => AwaitableChange;
+ resumeCampaign: (
+  id: string,
+  skipMissed?: boolean,
+  rescheduleDates?: Record<string, number>,
+  scheduleReschedules?: Record<string, number>,
+  expectedRevision?: number,
+ ) => AwaitableChange;
+ closeCampaign: (id: string, note: string, expectedRevision?: number) => AwaitableChange;
+ requestReview: (id: string) => AwaitableChange;
+ approve: (id: string) => AwaitableChange;
+ requestChanges: (id: string, reason: string) => AwaitableChange;
+ schedule: (id: string) => AwaitableChange;
+ saveItem: (item: MarketingDeliverable, options?: { label?: string; log?: boolean }) => ChangeResult;
+ refreshInsights: (filters?: MarketingInsightFilters, opts?: { silent?: boolean }) => boolean | Promise<boolean>;
+};
 
 function useLiveMarketingStore(
  product: "growth" | "agency",
@@ -710,7 +808,11 @@ function useLiveMarketingStore(
  const stateRef = React.useRef<LabState>(state);
  stateRef.current = state;
  const revisionsRef = React.useRef<Record<string, string>>({});
+ const campaignRevisionsRef = React.useRef<Record<string, number>>({});
+ const idAliasesRef = React.useRef<Record<string, string>>({});
  const idempotencyKeysRef = React.useRef<Record<string, string>>({});
+ const scheduleKeysRef = React.useRef<Record<string, string>>({});
+ const lifecycleKeysRef = React.useRef<Record<string, string>>({});
  const lastDirtyItemRef = React.useRef<MarketingDeliverable | null>(null);
  const saveRequestIdRef = React.useRef(0);
  const mountedRef = React.useRef(true);
@@ -731,7 +833,14 @@ function useLiveMarketingStore(
  const [liveInsights, setLiveInsights] = React.useState<Record<string, ReconciledInsightSummary>>(
   EMPTY_LIVE_INSIGHTS,
  );
+ const [liveInsightsRaw, setLiveInsightsRaw] = React.useState<MarketingInsightsDto | null>(null);
  const [livePartialErrors, setLivePartialErrors] = React.useState<string[]>(EMPTY_LIVE_ERRORS);
+ const [liveOccurrences, setLiveOccurrences] = React.useState<MarketingOccurrenceDto[]>(
+  EMPTY_LIVE_OCCURRENCES,
+ );
+ const [liveContacts, setLiveContacts] = React.useState<MarketingContactDto[]>(
+  EMPTY_LIVE_CONTACTS,
+ );
 
  const applySnapshot = React.useCallback(
   (snapshot: LiveWorkspaceSnapshot, nextActor: Actor) => {
@@ -741,18 +850,30 @@ function useLiveMarketingStore(
    next.deliverables = snapshot.deliverables;
    next.delivery.attempts = snapshot.attempts;
    next.templates = snapshot.templates;
+   next.campaigns = snapshot.campaigns;
+   next.whatsappCampaigns = snapshot.whatsappCampaigns as unknown as Array<Record<string, unknown>>;
    next.media = snapshot.media;
    next.mediaMeta = snapshot.mediaMeta;
-   next.insightsDisconnected = snapshot.partialErrors.some((entry) =>
-    entry.startsWith("Insights:"),
-   );
+   next.delivery.contacts = snapshot.contacts.map(mapMarketingContactToRecipient);
+   next.outcomes = snapshot.outcomes.map(mapMarketingOutcomeToDomain);
+   next.insightsDisconnected =
+    snapshot.marketingInsights?.availability === "unavailable" ||
+    snapshot.partialErrors.some((entry) => entry.startsWith("Insights:"));
    next.insightsRefreshedAt = Object.keys(snapshot.insights).length ? next.now : 0;
    revisionsRef.current = { ...snapshot.revisions };
+   campaignRevisionsRef.current = { ...snapshot.campaignRevisions };
    stateRef.current = next;
    setState(next);
    setLiveInsights(snapshot.insights);
+   setLiveInsightsRaw(snapshot.marketingInsights);
    setLivePartialErrors(snapshot.partialErrors);
-   setActiveCampaignId(next.campaigns[0]?.id ?? "");
+   setLiveOccurrences(snapshot.occurrences);
+   setLiveContacts(snapshot.contacts);
+   setActiveCampaignId((current) =>
+    current && snapshot.campaigns.some((campaign) => campaign.id === current)
+     ? current
+     : (next.campaigns[0]?.id ?? ""),
+   );
   },
   [scopeKey, workspaceTimeZone],
  );
@@ -844,6 +965,9 @@ function useLiveMarketingStore(
     if (result.revision) {
      revisionsRef.current[result.deliverable.id] = result.revision;
     }
+    if (result.deliverable.id !== item.id) {
+     idAliasesRef.current[item.id] = result.deliverable.id;
+    }
     delete idempotencyKeysRef.current[item.id];
     if (!mountedRef.current) {
      return { ok: true, id: result.deliverable.id, revision: result.revision, deliverable: result.deliverable };
@@ -934,6 +1058,66 @@ function useLiveMarketingStore(
   [actor, adapter, applyLocal],
  );
 
+ const refreshLiveOperations = React.useCallback(async () => {
+  const [occurrencesResult, contactsResult, insightsResult, outcomesResult] = await Promise.allSettled([
+   adapter.listOccurrences(),
+   adapter.listContacts(),
+   adapter.getInsights(),
+   adapter.listOutcomes(),
+  ]);
+  if (!mountedRef.current) return;
+  if (occurrencesResult.status === "fulfilled") setLiveOccurrences(occurrencesResult.value);
+  if (contactsResult.status === "fulfilled") {
+   setLiveContacts(contactsResult.value);
+   setState((previous) => ({
+    ...previous,
+    delivery: {
+     ...previous.delivery,
+     contacts: contactsResult.value.map(mapMarketingContactToRecipient),
+    },
+   }));
+  }
+  if (outcomesResult.status === "fulfilled") {
+   setState((previous) => ({
+    ...previous,
+    outcomes: outcomesResult.value.map(mapMarketingOutcomeToDomain),
+   }));
+  }
+  if (insightsResult.status === "fulfilled") {
+   const raw = insightsResult.value;
+   setLiveInsightsRaw(raw);
+   setLiveInsights(mapMarketingInsightsToSummaries(raw));
+   setState((previous) => ({
+    ...previous,
+    insightsDisconnected: raw.availability === "unavailable",
+    insightsRefreshedAt: Date.now(),
+   }));
+  }
+ }, [adapter]);
+
+ const applyCampaign = React.useCallback(
+  (campaign: MarketingCampaign, revision?: number) => {
+   if (revision != null) campaignRevisionsRef.current[campaign.id] = revision;
+   else campaignRevisionsRef.current[campaign.id] ??= 1;
+   applyLocal((draft) => {
+    const index = draft.campaigns.findIndex((entry) => entry.id === campaign.id);
+    if (index >= 0) draft.campaigns[index] = campaign;
+    else draft.campaigns.unshift(campaign);
+   });
+  },
+  [applyLocal],
+ );
+
+ const ensureItemPersisted = React.useCallback(
+  async (item: MarketingDeliverable): Promise<LiveSaveDraftResult> => {
+   const saved = await savePostDraftLive(item);
+   if (!saved.ok || !saved.id) return saved;
+   const deliverable = saved.deliverable ?? { ...item, id: saved.id };
+   return { ...saved, id: saved.id, deliverable };
+  },
+  [savePostDraftLive],
+ );
+
  const reloadLatest = React.useCallback(() => {
   void loadLiveSnapshot();
  }, [loadLiveSnapshot]);
@@ -1017,6 +1201,15 @@ function useLiveMarketingStore(
    }
    return ok;
   }
+  const resolveId = (id: string) => idAliasesRef.current[id] ?? id;
+  const reportLiveError = (error: unknown, fallback: string) => {
+   const message = liveErrorText(error, fallback);
+   if (mountedRef.current) {
+    setProblem(message);
+    setSaveError(message);
+   }
+   return { ok: false as const, error: message };
+  };
   return {
    ...viewState,
    state: viewState,
@@ -1031,40 +1224,146 @@ function useLiveMarketingStore(
    playbooks: [],
    activeCampaignId,
    setActiveCampaignId,
-   updateCampaign: (id: string, fields: Partial<MarketingCampaign>) =>
-    mutate("Updated campaign", (draft) => patch(draft.campaigns, id, fields)),
-   createCampaign: (campaign: MarketingCampaign) =>
-    mutate("Created " + campaign.name, (draft) => {
-     draft.campaigns.unshift(campaign);
-    }),
-   linkItemToCampaign: (
+   updateCampaign: async (id: string, fields: Partial<MarketingCampaign>) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    try {
+     const result = await adapter.updateCampaign(id, mapCampaignPatchToApi(fields), {
+      ifMatch: campaignRevisionsRef.current[id] ?? null,
+      idempotencyKey: crypto.randomUUID(),
+     });
+     applyCampaign(result.campaign, result.revision);
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not update campaign.");
+    }
+   },
+   createCampaign: async (campaign: MarketingCampaign) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    try {
+     const result = await adapter.createCampaign(mapCampaignToApiInput(campaign), {
+      idempotencyKey: crypto.randomUUID(),
+     });
+     applyCampaign(result.campaign, result.revision);
+     setActiveCampaignId(result.campaign.id);
+     return { ok: true, id: result.campaign.id };
+    } catch (error) {
+     return reportLiveError(error, "Could not create campaign.");
+    }
+   },
+   linkItemToCampaign: async (
     itemId: string,
     campaignId: string,
     phaseKey?: MarketingDeliverable["phaseKey"],
-   ): ChangeResult => {
+   ) => {
     if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
-    const item = stateRef.current.deliverables.find((entry) => entry.id === itemId);
+    const item = stateRef.current.deliverables.find(
+     (entry) => entry.id === itemId || entry.id === resolveId(itemId),
+    );
     if (!item) return { ok: false, error: "Content is not available in this workspace." };
-    const updated = { ...structuredClone(item), campaignId, phaseKey };
-    updateDeliverable(itemId, { campaignId, phaseKey });
-    return { ok: true, id: updated.id };
+    const campaign = stateRef.current.campaigns.find((entry) => entry.id === campaignId);
+    if (!campaign) return { ok: false, error: "Campaign is not available in this workspace." };
+    if (item.campaignId === campaignId) return { ok: true, id: item.id };
+    if (item.campaignId)
+     return { ok: false, error: "Content is already linked to another campaign." };
+    const persisted = await ensureItemPersisted(item);
+    if (!persisted.ok || !persisted.id) return persisted;
+    const postId = persisted.id;
+    try {
+     const result = await adapter.linkContent(
+      campaignId,
+      {
+       postId,
+       phaseKey: phaseKey ?? campaign.phases[0]?.key ?? null,
+       expectedRevision: campaignRevisionsRef.current[campaignId] ?? undefined,
+      },
+      { idempotencyKey: crypto.randomUUID() },
+     );
+     applyCampaign(result.campaign, result.revision);
+     applyLocal((draft) => {
+      const target = draft.deliverables.find((entry) => entry.id === postId);
+      if (target) {
+       target.campaignId = campaignId;
+       target.phaseKey = phaseKey ?? campaign.phases[0]?.key;
+       draft.itemMeta[postId] = { updatedAt: draft.now, updatedBy: socialActorLabel(draft, draft.actor) };
+      }
+     });
+     return { ok: true, id: postId };
+    } catch (error) {
+     return reportLiveError(error, "Could not link content.");
+    }
    },
-   unlinkItemFromCampaign: (itemId: string): ChangeResult => {
+   unlinkItemFromCampaign: async (itemId: string) => {
     if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
-    const item = stateRef.current.deliverables.find((entry) => entry.id === itemId);
+    const item = stateRef.current.deliverables.find(
+     (entry) => entry.id === itemId || entry.id === resolveId(itemId),
+    );
     if (!item) return { ok: false, error: "Content is not available in this workspace." };
-    updateDeliverable(itemId, { campaignId: null, phaseKey: undefined });
-    return { ok: true, id: item.id };
+    if (!item.campaignId) return { ok: true, id: item.id };
+    const persisted = await ensureItemPersisted(item);
+    if (!persisted.ok || !persisted.id) return persisted;
+    const postId = persisted.id;
+    const campaignId = item.campaignId;
+    try {
+     const result = await adapter.unlinkContent(campaignId, postId, {
+      ifMatch: campaignRevisionsRef.current[campaignId] ?? null,
+     });
+     applyCampaign(result.campaign, result.revision);
+     applyLocal((draft) => {
+      const target = draft.deliverables.find((entry) => entry.id === postId);
+      if (target) {
+       target.campaignId = null;
+       target.phaseKey = undefined;
+      }
+     });
+     return { ok: true, id: postId };
+    } catch (error) {
+     return reportLiveError(error, "Could not unlink content.");
+    }
    },
-   copyItemToCampaign: (): ChangeResult => ({
-    ok: false,
-    error: "Copying content to a campaign is unavailable in live mode.",
-   }),
-   updateCampaignBrief: (id: string, fields: Partial<CampaignBrief>) =>
-    mutate("Edited brief", (draft) => {
-     const campaign = draft.campaigns.find((entry) => entry.id === id);
-     if (campaign) Object.assign(campaign.brief, fields);
-    }),
+   copyItemToCampaign: async (
+    itemId: string,
+    campaignId: string,
+    phaseKey?: MarketingDeliverable["phaseKey"],
+   ) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    const item = stateRef.current.deliverables.find(
+     (entry) => entry.id === itemId || entry.id === resolveId(itemId),
+    );
+    if (!item) return { ok: false, error: "Content is not available in this workspace." };
+    const campaign = stateRef.current.campaigns.find((entry) => entry.id === campaignId);
+    if (!campaign) return { ok: false, error: "Campaign is not available in this workspace." };
+    const persisted = await ensureItemPersisted(item);
+    if (!persisted.ok || !persisted.id) return persisted;
+    try {
+     const result = await adapter.copyContentToCampaign(campaignId, {
+      postId: persisted.id,
+      phaseKey: phaseKey ?? campaign.phases[0]?.key ?? null,
+      expectedRevision: campaignRevisionsRef.current[campaignId] ?? undefined,
+     });
+     applyCampaign(result.campaign, result.revision);
+     await loadLiveSnapshot();
+     return { ok: true, id: result.postId };
+    } catch (error) {
+     return reportLiveError(error, "Could not copy content.");
+    }
+   },
+   updateCampaignBrief: async (id: string, fields: Partial<CampaignBrief>) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    try {
+     const result = await adapter.updateCampaign(
+      id,
+      { brief: fields },
+      {
+       ifMatch: campaignRevisionsRef.current[id] ?? null,
+       idempotencyKey: crypto.randomUUID(),
+      },
+     );
+     applyCampaign(result.campaign, result.revision);
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not update campaign brief.");
+    }
+   },
    toggleGate: (id: string) =>
     mutate("Changed checkpoint", (draft) => {
      const gate = draft.gates.find((entry) => entry.id === id);
@@ -1116,24 +1415,103 @@ function useLiveMarketingStore(
     toast.error("Simulation actions are unavailable in live mode.");
     return false;
    },
-   refreshInsights: () => {
-    void (async () => {
-     try {
-      const next = await adapter.loadWorkspaceInsights();
-      if (mountedRef.current) setLiveInsights(next);
-     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not refresh insights.";
-      if (mountedRef.current) setProblem(message);
-      toast.error(message);
-     }
-    })();
-    return true;
+   refreshInsights: async (filters?: MarketingInsightFilters, opts?: { silent?: boolean }) => {
+    try {
+     const raw = await adapter.getInsights(filters);
+     if (!mountedRef.current) return true;
+     setLiveInsightsRaw(raw);
+     setLiveInsights(mapMarketingInsightsToSummaries(raw));
+     setState((previous) => ({
+      ...previous,
+      insightsDisconnected: raw.availability === "unavailable",
+      insightsRefreshedAt: Date.now(),
+     }));
+     setProblem("");
+     return true;
+    } catch (error) {
+     const message = liveErrorText(error, "Could not refresh insights.");
+     if (mountedRef.current) setProblem(message);
+     if (!opts?.silent) toast.error(message);
+     return false;
+    }
    },
    signOffClientReport: () => false,
    setDestinationHealth: () => false,
-   pauseCampaign: () => false,
-   resumeCampaign: () => false,
-   closeCampaign: () => false,
+   pauseCampaign: async (id: string, expectedRevision?: number) => {
+    if (viewState.actor !== "owner" && viewState.actor !== "editor") {
+     return { ok: false, error: "Account lead permission required." };
+    }
+    const revision = campaignRevisionsRef.current[id] ?? expectedRevision;
+    const key = `${id}:pause:${revision ?? 0}`;
+    try {
+     const result = await adapter.campaignLifecycle(
+      id,
+      { action: "pause", expectedRevision: revision },
+      { idempotencyKey: (lifecycleKeysRef.current[key] ??= crypto.randomUUID()) },
+     );
+     delete lifecycleKeysRef.current[key];
+     applyCampaign(result.campaign, result.revision);
+     await loadLiveSnapshot();
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not pause campaign.");
+    }
+   },
+   resumeCampaign: async (
+    id: string,
+    skipMissed = true,
+    rescheduleDates?: Record<string, number>,
+    scheduleReschedules?: Record<string, number>,
+    expectedRevision?: number,
+   ) => {
+    if (viewState.actor !== "owner" && viewState.actor !== "editor") {
+     return { ok: false, error: "Account lead permission required." };
+    }
+    const revision = campaignRevisionsRef.current[id] ?? expectedRevision;
+    const reschedules: Record<string, number> = {
+     ...(scheduleReschedules ?? {}),
+     ...(rescheduleDates ?? {}),
+    };
+    const key = `${id}:resume:${revision ?? 0}:${JSON.stringify(reschedules)}:${skipMissed}`;
+    try {
+     const result = await adapter.campaignLifecycle(
+      id,
+      {
+       action: "resume",
+       expectedRevision: revision,
+       skipMissed,
+       ...(Object.keys(reschedules).length ? { reschedules } : {}),
+      },
+      { idempotencyKey: (lifecycleKeysRef.current[key] ??= crypto.randomUUID()) },
+     );
+     delete lifecycleKeysRef.current[key];
+     applyCampaign(result.campaign, result.revision);
+     await loadLiveSnapshot();
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not resume campaign.");
+    }
+   },
+   closeCampaign: async (id: string, note: string, expectedRevision?: number) => {
+    if (viewState.actor !== "owner" && viewState.actor !== "editor") {
+     return { ok: false, error: "Account lead permission required." };
+    }
+    const revision = campaignRevisionsRef.current[id] ?? expectedRevision;
+    const key = `${id}:close:${revision ?? 0}:${note}`;
+    try {
+     const result = await adapter.campaignLifecycle(
+      id,
+      { action: "close", expectedRevision: revision, note },
+      { idempotencyKey: (lifecycleKeysRef.current[key] ??= crypto.randomUUID()) },
+     );
+     delete lifecycleKeysRef.current[key];
+     applyCampaign(result.campaign, result.revision);
+     await loadLiveSnapshot();
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not close campaign.");
+    }
+   },
    updateLibrary: (library: Library) =>
     mutate("Updated library", (draft) => {
      draft.library = library;
@@ -1204,57 +1582,300 @@ function useLiveMarketingStore(
     }
     return { ok, id: copy.id };
    },
-   requestReview: (id: string): ChangeResult => {
-    const item = stateRef.current.deliverables.find((entry) => entry.id === id);
+   requestReview: async (id: string) => {
+    const current = stateRef.current;
+    if (!socialCanEdit(current.actor)) return { ok: false, error: "Review access only." };
+    const item = current.deliverables.find(
+     (entry) => entry.id === id || entry.id === resolveId(id),
+    );
     if (!item) return { ok: false, error: "Content not found." };
-    const ok = updateDeliverable(id, { status: "needs_review" });
-    return { ok, id };
+    if (["scheduled", "published", "live", "preloaded"].includes(item.status))
+     return { ok: false, error: "This content is already scheduled or published." };
+    const blockers = socialContentBlockers(current, item);
+    if (blockers.length) return { ok: false, error: blockers.join(" · ") };
+    const persisted = await ensureItemPersisted(item);
+    if (!persisted.ok || !persisted.id) return persisted;
+    const postId = persisted.id;
+    try {
+     const review = await adapter.submitReview(postId, {
+      policy: current.library.policy,
+      campaignId: item.campaignId ?? undefined,
+     });
+     applyLocal((draft) => {
+      const target = draft.deliverables.find((entry) => entry.id === postId);
+      if (target) target.status = "needs_review";
+      draft.itemMeta[postId] = {
+       updatedAt: draft.now,
+       updatedBy: socialActorLabel(draft, draft.actor),
+      };
+     });
+     if (review.revision) {
+      /* review revision tracked by the server on decision */
+     }
+     await loadLiveSnapshot();
+     return { ok: true, id: postId };
+    } catch (error) {
+     return reportLiveError(error, "Could not submit for review.");
+    }
    },
-   approve: (id: string): ChangeResult => {
-    const item = stateRef.current.deliverables.find((entry) => entry.id === id);
+   approve: async (id: string) => {
+    const current = stateRef.current;
+    if (!socialCanReview({ ...current, actor: viewState.actor })) {
+     return { ok: false, error: "Review permission required." };
+    }
+    const postId = resolveId(id);
+    const item = current.deliverables.find(
+     (entry) => entry.id === id || entry.id === postId,
+    );
     if (!item) return { ok: false, error: "Content not found." };
-    const ok = updateDeliverable(id, { status: "approved" });
-    return { ok, id };
+    try {
+     const reviews = await adapter.listReviews({ postId });
+     const review = reviews.find((entry) => entry.status === "NEEDS_REVIEW");
+     if (!review) return { ok: false, error: "Submit a revision first." };
+     await adapter.decideReview(review.id, {
+      decision: "approve",
+      expectedRevision: review.revision,
+     });
+     await loadLiveSnapshot();
+     return { ok: true, id: postId };
+    } catch (error) {
+     return reportLiveError(error, "Could not approve content.");
+    }
    },
-   requestChanges: (id: string, reason: string): ChangeResult => {
+   requestChanges: async (id: string, reason: string) => {
     if (!reason.trim()) return { ok: false, error: "Add a reason for changes." };
-    const item = stateRef.current.deliverables.find((entry) => entry.id === id);
+    const current = stateRef.current;
+    if (!socialCanReview({ ...current, actor: viewState.actor })) {
+     return { ok: false, error: "Review permission required." };
+    }
+    const postId = resolveId(id);
+    const item = current.deliverables.find(
+     (entry) => entry.id === id || entry.id === postId,
+    );
     if (!item) return { ok: false, error: "Content not found." };
-    const ok = updateDeliverable(id, { status: "changes_requested" });
-    return { ok, id };
+    try {
+     const reviews = await adapter.listReviews({ postId });
+     const review = reviews.find((entry) => entry.status === "NEEDS_REVIEW");
+     if (!review) return { ok: false, error: "Submit a revision first." };
+     await adapter.decideReview(review.id, {
+      decision: "request_changes",
+      expectedRevision: review.revision,
+      reason: reason.trim(),
+     });
+     await loadLiveSnapshot();
+     return { ok: true, id: postId };
+    } catch (error) {
+     return reportLiveError(error, "Could not request changes.");
+    }
    },
-   schedule: (id: string): ChangeResult => {
+   schedule: async (id: string) => {
     if (viewState.actor !== "owner") {
      return { ok: false, error: "Owner permission required to schedule." };
     }
-    const item = stateRef.current.deliverables.find((entry) => entry.id === id);
+    const current = stateRef.current;
+    const item = current.deliverables.find(
+     (entry) => entry.id === id || entry.id === resolveId(id),
+    );
     if (!item) return { ok: false, error: "Content not found." };
-    void (async () => {
-     try {
-      const res = await adapter.submitPublishBatch(id, crypto.randomUUID());
-      if (!mountedRef.current) return;
-      if (res.post.updatedAt) revisionsRef.current[res.post.id] = res.post.updatedAt;
-      applyLocal((draft) => {
-       const mapped = mapSocialPostToDeliverable(res.post, draft.socialAccounts);
-       const idx = draft.deliverables.findIndex((entry) => entry.id === mapped.id);
-       if (idx >= 0) draft.deliverables[idx] = mapped;
-       else draft.deliverables.unshift(mapped);
-       const newAttempts = mapPublishJobsToAttempts(res.post.publishJobs ?? [], res.post);
-       draft.delivery.attempts = [
-        ...draft.delivery.attempts.filter((a) => a.deliverableId !== res.post.id),
-        ...newAttempts,
-       ];
-      });
-     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not submit publish batch.";
+    if (item.status === "scheduled") return { ok: true, id: item.id };
+    const blockers = socialScheduleBlockers(current, item, workspaceTimeZone);
+    if (blockers.length) return { ok: false, error: blockers.join(" · ") };
+    const persisted = await ensureItemPersisted(item);
+    if (!persisted.ok || !persisted.id) return persisted;
+    const postId = persisted.id;
+    try {
+     const resolved = resolvedSocialTargets(current, item);
+     const dues = resolved.map((entry) =>
+      socialScheduleInstant(current, item, entry.target, workspaceTimeZone),
+     );
+     if (!dues.length) return { ok: false, error: "Select at least one account." };
+     if (dues.some((due) => !Number.isFinite(due) || due <= Date.now())) {
+      return { ok: false, error: "Choose a future date and time." };
+     }
+     const scheduledFor = new Date(Math.min(...dues)).toISOString();
+     const input: Record<string, unknown> = {
+      scheduledFor,
+      timezone: workspaceTimeZone,
+      ...(item.campaignId ? { campaignId: item.campaignId } : {}),
+     };
+     const preflight = await adapter.preflightPost(postId, input);
+     if (!preflight.ok) {
+      const rawBlockers = Array.isArray(preflight.blockers) ? preflight.blockers : [];
+      const messages = rawBlockers
+       .map((entry) =>
+        entry && typeof entry === "object" && "message" in entry
+         ? String((entry as { message?: unknown }).message ?? "")
+         : "",
+       )
+       .filter(Boolean);
+      const message = messages.join(" · ") || "Preflight failed.";
       if (mountedRef.current) {
        setProblem(message);
        setSaveError(message);
       }
-      toast.error(message);
+      return { ok: false, error: message };
      }
-    })();
-    return { ok: true, id };
+     const scheduleKey = `${postId}:${item.version}:${scheduledFor}`;
+     const idempotencyKey = (scheduleKeysRef.current[scheduleKey] ??= crypto.randomUUID());
+     const result = await adapter.schedulePost(postId, input, { idempotencyKey });
+     delete scheduleKeysRef.current[scheduleKey];
+     if (!mountedRef.current) return { ok: true, id: postId };
+     setLiveOccurrences((previous) => {
+      const index = previous.findIndex((entry) => entry.id === result.occurrence.id);
+      if (index >= 0) {
+       const next = previous.slice();
+       next[index] = result.occurrence;
+       return next;
+      }
+      return [...previous, result.occurrence];
+     });
+     applyLocal((draft) => {
+      const target = draft.deliverables.find((entry) => entry.id === postId);
+      if (target) {
+       target.status = "scheduled";
+       target.scheduledDate = item.scheduledDate;
+       target.scheduledTime = item.scheduledTime;
+       target.scheduledDayLabel = item.scheduledDayLabel;
+      }
+      const jobs = result.occurrence.jobs ?? [];
+      const mappedAttempts = mapMarketingJobsToAttempts(jobs, draft.deliverables);
+      const ids = new Set(mappedAttempts.map((attempt) => attempt.id));
+      draft.delivery.attempts = [
+       ...draft.delivery.attempts.filter((attempt) => !ids.has(attempt.id)),
+       ...mappedAttempts,
+      ];
+     });
+     await loadLiveSnapshot();
+     return { ok: true, id: postId, occurrenceId: result.occurrence.id };
+    } catch (error) {
+     return reportLiveError(error, "Could not schedule content.");
+    }
+   },
+   refreshLiveOperations,
+   liveOccurrenceAction: async (id: string, action: "hold" | "resume" | "cancel") => {
+    try {
+     const result = await adapter.occurrenceAction(id, action);
+     if (mountedRef.current) {
+      setLiveOccurrences((previous) => {
+       const index = previous.findIndex((entry) => entry.id === id);
+       if (index >= 0) {
+        const next = previous.slice();
+        next[index] = result.occurrence;
+        return next;
+       }
+       return [...previous, result.occurrence];
+      });
+     }
+     await loadLiveSnapshot();
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not update scheduled occurrence.");
+    }
+   },
+   liveDispatchOccurrence: async (id: string) => {
+    try {
+     await adapter.dispatchOccurrence(id);
+     await loadLiveSnapshot();
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not dispatch scheduled occurrence.");
+    }
+   },
+   liveRetryDeliveryJob: async (id: string) => {
+    try {
+     await adapter.retryJob(id);
+     await loadLiveSnapshot();
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not retry delivery job.");
+    }
+   },
+   liveReconcileDeliveryJob: async (
+    id: string,
+    outcome: "confirmed" | "failed",
+    externalId?: string,
+   ) => {
+    try {
+     await adapter.reconcileJob(id, { outcome, ...(externalId ? { externalId } : {}) });
+     await loadLiveSnapshot();
+     return { ok: true, id };
+    } catch (error) {
+     return reportLiveError(error, "Could not reconcile delivery job.");
+    }
+   },
+   liveCreateContact: async (input: Record<string, unknown>) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    try {
+     const contact = await adapter.createContact(input);
+     if (mountedRef.current) {
+      setLiveContacts((previous) => [contact, ...previous.filter((entry) => entry.id !== contact.id)]);
+     }
+     return { ok: true, id: contact.id };
+    } catch (error) {
+     return reportLiveError(error, "Could not save contact.");
+    }
+   },
+   liveUpdateContact: async (id: string, patchFields: Record<string, unknown>, ifMatch?: number) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    try {
+     const contact = await adapter.updateContact(id, patchFields, { ifMatch });
+     if (mountedRef.current) {
+      setLiveContacts((previous) =>
+       previous.map((entry) => (entry.id === contact.id ? contact : entry)),
+      );
+     }
+     return { ok: true, id: contact.id };
+    } catch (error) {
+     return reportLiveError(error, "Could not update contact.");
+    }
+   },
+   liveCreateAudienceSnapshot: async (input: Record<string, unknown>) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    try {
+     const result = await adapter.createAudienceSnapshot(input);
+     return { ok: true, id: result.snapshot.id, snapshot: result.snapshot };
+    } catch (error) {
+     return reportLiveError(error, "Could not create audience snapshot.");
+    }
+   },
+   liveRecheckAudienceSnapshot: async (id: string, confirmDynamic?: boolean) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    try {
+     const result = await adapter.recheckAudienceSnapshot(id, {
+      ...(confirmDynamic ? { confirmDynamic: true } : {}),
+     });
+     return {
+      ok: true,
+      id: result.snapshot.id,
+      snapshot: result.snapshot,
+      recheck: {
+       changed: result.changed,
+       outsideSnapshot: result.outsideSnapshot,
+       added: result.added,
+       requiresConfirmation: result.requiresConfirmation,
+      },
+     };
+    } catch (error) {
+     return reportLiveError(error, "Could not recheck audience snapshot.");
+    }
+   },
+   liveCreateOutcome: async (input: Record<string, unknown>) => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    try {
+     const result = await adapter.createOutcome(input);
+     await refreshLiveOperations();
+     return { ok: true, id: result.outcome.id };
+    } catch (error) {
+     return reportLiveError(error, "Could not record outcome.");
+    }
+   },
+   liveExportInsights: async (filters?: MarketingInsightFilters) => {
+    try {
+     const csv = await adapter.exportInsights(filters);
+     return { ok: true, csv };
+    } catch (error) {
+     return { ok: false, error: liveErrorText(error, "Could not export insights.") };
+    }
    },
    reconnectAccount: (): ChangeResult => ({
     ok: false,
@@ -1299,7 +1920,10 @@ function useLiveMarketingStore(
    liveLoading,
    liveAdapter: adapter,
    liveInsights,
+   liveInsightsRaw,
    livePartialErrors,
+   liveOccurrences,
+   liveContacts,
    uploadLiveMedia,
    savePostDraftLive,
   };
@@ -1308,13 +1932,20 @@ function useLiveMarketingStore(
   adapter,
   agentAction,
   applyLocal,
+  applyCampaign,
+  ensureItemPersisted,
   generation,
+  liveContacts,
   liveInsights,
+  liveInsightsRaw,
   liveLoading,
+  liveOccurrences,
   livePartialErrors,
+  loadLiveSnapshot,
   mutate,
   overwriteConflict,
   problem,
+  refreshLiveOperations,
   reloadLatest,
   replace,
   retrySave,

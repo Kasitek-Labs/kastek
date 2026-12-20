@@ -27,7 +27,7 @@ import {
 } from "./campaign-insights";
 import { dayAt } from "./lab-state";
 import { localInstant, wallTime } from "./delivery-engine";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import type { MarketingCampaign } from "./marketing-types";
 
 const fieldClass =
@@ -48,7 +48,7 @@ export function CampaignReviewSection({
   canEdit: boolean;
   openEnded: boolean;
 }) {
-  const { state, mutate, updateCampaign, now } = useMarketingStore();
+  const { state, mutate, updateCampaign, now, isLiveMode, actor } = useMarketingStore();
   const cadence = reviewCadenceFor(campaign);
   const locked =
     !canEdit || campaign.cancelled || campaign.status === "completed";
@@ -93,19 +93,22 @@ export function CampaignReviewSection({
     ? advanceReviewDate(decisionInstant, cadence, zone)
     : NaN;
 
-  function changeCadence(next: ReturnType<typeof normalizeReviewCadence>) {
+  async function changeCadence(next: ReturnType<typeof normalizeReviewCadence>) {
     if (locked) return;
-    if (
+    const result = await awaitChange(
       updateCampaign(campaign.id, {
         reviewCadence: next,
         nextReviewAt: advanceReviewDate(now, next, zone),
-      })
-    ) {
-      toast.success(`Review cadence set to ${reviewCadenceLabel(next)}.`);
+      }),
+    );
+    if (!result.ok) {
+      toast.error(result.error ?? "Could not update review cadence.");
+      return;
     }
+    toast.success(`Review cadence set to ${reviewCadenceLabel(next)}.`);
   }
 
-  function saveRollingTarget() {
+  async function saveRollingTarget() {
     if (locked) return;
     const trimmed = rollingTarget.trim();
     const value = trimmed === "" ? undefined : Number(trimmed);
@@ -115,6 +118,35 @@ export function CampaignReviewSection({
       return;
     }
     if (value === currentPlan.target) return;
+    if (isLiveMode) {
+      const plan = planFor(campaign);
+      const updatedPlan = {
+        ...plan,
+        target: value,
+        history: [
+          ...plan.history,
+          { at: now, actor, revision: plan.revision, brief: campaign.brief },
+        ],
+        revision: plan.revision + 1,
+      };
+      const result = await awaitChange(
+        updateCampaign(campaign.id, {
+          plan: updatedPlan,
+          brief: {
+            ...campaign.brief,
+            targetRevenue: value == null ? "" : value + " " + plan.metric,
+          },
+        }),
+      );
+      if (!result.ok) {
+        toast.error(result.error ?? "Could not update rolling target.");
+        return;
+      }
+      toast.success(
+        value == null ? "Rolling target cleared." : `Rolling target set to ${value} ${currentPlan.metric}.`,
+      );
+      return;
+    }
     mutate("Updated rolling target · " + campaign.name, (d) => {
       if (!["owner", "editor"].includes(d.actor)) throw Error("Editing access required.");
       const current = d.campaigns.find((item) => item.id === campaign.id);
@@ -136,8 +168,37 @@ export function CampaignReviewSection({
     );
   }
 
-  function quickLogReview() {
+  async function quickLogReview() {
     if (locked) return;
+    if (isLiveMode) {
+      const activeCadence = reviewCadenceFor(campaign);
+      const nextAt = advanceReviewDate(now, activeCadence, zone);
+      const decision = {
+        id: crypto.randomUUID(),
+        at: now,
+        actor,
+        owner: planFor(campaign).owner,
+        decision: "Period reviewed · no changes logged",
+        nextAt,
+        cadence: activeCadence,
+      };
+      const result = await awaitChange(
+        updateCampaign(campaign.id, {
+          reviewCadence: activeCadence,
+          nextReviewAt: nextAt,
+          settings: {
+            ...((campaign as unknown as { settings?: Record<string, unknown> }).settings ?? {}),
+            reviewDecisions: [...(campaign.reviewDecisions ?? []), decision],
+          },
+        }),
+      );
+      if (!result.ok) {
+        toast.error(result.error ?? "Could not log review.");
+        return;
+      }
+      toast.success(`Review logged. Next review ${dayAt(nextAt, zone)}.`);
+      return;
+    }
     const ok = mutate("Logged review · " + campaign.name, (d) => {
       if (!["owner", "editor"].includes(d.actor))
         throw Error("Editing access required.");
@@ -167,7 +228,7 @@ export function CampaignReviewSection({
     }
   }
 
-  function logDecision() {
+  async function logDecision() {
     if (locked) return;
     if (!decisionText.trim()) {
       setDecisionError("Enter a decision.");
@@ -179,6 +240,38 @@ export function CampaignReviewSection({
     }
     if (!Number.isFinite(decisionInstant)) {
       setDecisionError("Choose a valid decision date in the campaign timezone.");
+      return;
+    }
+    if (isLiveMode) {
+      const activeCadence = reviewCadenceFor(campaign);
+      const nextAt = advanceReviewDate(decisionInstant, activeCadence, zone);
+      const decision = {
+        id: crypto.randomUUID(),
+        at: decisionInstant,
+        actor,
+        owner: decisionOwner.trim(),
+        decision: decisionText.trim(),
+        nextAt,
+        cadence: activeCadence,
+      };
+      const result = await awaitChange(
+        updateCampaign(campaign.id, {
+          reviewCadence: activeCadence,
+          nextReviewAt: nextAt,
+          settings: {
+            ...((campaign as unknown as { settings?: Record<string, unknown> }).settings ?? {}),
+            reviewDecisions: [...(campaign.reviewDecisions ?? []), decision],
+          },
+        }),
+      );
+      if (!result.ok) {
+        setDecisionError(result.error ?? "Could not log decision.");
+        return;
+      }
+      setDecisionOpen(false);
+      setDecisionText("");
+      setDecisionError("");
+      toast.success("Decision logged");
       return;
     }
     const ok = mutate("Logged review decision · " + campaign.name, (d) => {
@@ -364,11 +457,16 @@ export function CampaignReviewSection({
                 className={fieldClass + " w-40"}
                 value={campaign.carryOverPolicy ?? "reset"}
                 disabled={locked}
-                onChange={(event) =>
-                  updateCampaign(campaign.id, {
-                    carryOverPolicy: event.target.value as "reset" | "carry_over",
-                  })
-                }
+                onChange={async (event) => {
+                  const result = await awaitChange(
+                    updateCampaign(campaign.id, {
+                      carryOverPolicy: event.target.value as "reset" | "carry_over",
+                    }),
+                  );
+                  if (!result.ok) {
+                    toast.error(result.error ?? "Could not update carry-over policy.");
+                  }
+                }}
               >
                 <option value="reset">Resets monthly</option>
                 <option value="carry_over">Carries over</option>

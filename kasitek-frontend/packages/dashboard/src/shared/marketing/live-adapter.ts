@@ -7,6 +7,16 @@ import {
   type AnalyticsQueryInput,
   type AnalyticsQueryResultDto,
   type ConnectionDto,
+  type MarketingAudienceSnapshotDto,
+  type MarketingCampaignDto,
+  type MarketingCampaignLinkDto,
+  type MarketingCampaignTransitionDto,
+  type MarketingContactDto,
+  type MarketingDeliveryJobDto,
+  type MarketingInsightsDto,
+  type MarketingOccurrenceDto,
+  type MarketingOutcomeDto,
+  type MarketingReviewDto,
   type SocialChannelDto,
   type SocialInsightsDto,
   type SocialPostDto,
@@ -22,13 +32,22 @@ import {
 import type { GrowthTemplate } from "../../products/growth/data/growth-data";
 import type { Attempt } from "./delivery-engine";
 import { dayLabel, type CreativeTarget, type ReviewStage, type TargetApprovalRecord, type TargetOverride } from "./editorial";
-import type { Actor, LabState } from "./lab-state";
+import { blankBrief, buildPhases } from "./campaign-planning";
+import type { Actor, LabState, Outcome } from "./lab-state";
+import type { DemoRecipient } from "./delivery-audience";
 import type {
+  CampaignBrief,
+  CampaignMode,
+  CampaignPhase,
   CampaignPhaseKey,
+  CampaignReviewCadence,
+  CampaignSetupStep,
+  CampaignStatus,
   ChannelFormat,
   ConnectionHealth,
   ContentMediaMeta,
   DeliverableStatus,
+  MarketingCampaign,
   MarketingDeliverable,
   PublicationDestination,
   ReviewComment,
@@ -50,23 +69,179 @@ export type ReconciledInsightSummary = {
   note?: string;
 };
 
+export type MarketingCampaignRecord = {
+  campaign: MarketingCampaign;
+  revision: number;
+  raw: MarketingCampaignDto;
+};
+
+export type MarketingCampaignDetailRecord = MarketingCampaignRecord & {
+  links: MarketingCampaignLinkDto[];
+  transitions: MarketingCampaignTransitionDto[];
+};
+
 export type LiveWorkspaceSnapshot = {
   accounts: SocialAccount[];
   connections: ConnectionRecord[];
   deliverables: MarketingDeliverable[];
   attempts: Attempt[];
   templates: GrowthTemplate[];
+  campaigns: MarketingCampaign[];
+  campaignRevisions: Record<string, number>;
   whatsappCampaigns: WhatsappCampaignDto[];
   media: SharedMediaAsset[];
   mediaMeta: Record<string, ContentMediaMeta>;
   revisions: Record<string, string>;
   insights: Record<string, ReconciledInsightSummary>;
+  marketingInsights: MarketingInsightsDto | null;
+  occurrences: MarketingOccurrenceDto[];
+  contacts: MarketingContactDto[];
+  outcomes: MarketingOutcomeDto[];
   partialErrors: string[];
+};
+
+export type MarketingInsightFilters = {
+  campaignId?: string;
+  postId?: string;
+  from?: string;
+  to?: string;
+  timezone?: string;
 };
 
 export interface MarketingBackendAdapter {
   product: "growth" | "agency";
   loadWorkspaceSnapshot(): Promise<LiveWorkspaceSnapshot>;
+  listCampaigns(filters?: { clientId?: string; status?: string }): Promise<MarketingCampaign[]>;
+  getCampaign(id: string): Promise<MarketingCampaignDetailRecord>;
+  createCampaign(
+    input: Record<string, unknown>,
+    opts?: { idempotencyKey?: string | null },
+  ): Promise<MarketingCampaignRecord>;
+  updateCampaign(
+    id: string,
+    patch: Record<string, unknown>,
+    opts?: { ifMatch?: number | null; idempotencyKey?: string | null },
+  ): Promise<MarketingCampaignRecord>;
+  deleteCampaign(id: string, opts?: { ifMatch?: number | null }): Promise<{ ok: boolean }>;
+  campaignLifecycle(
+    id: string,
+    input: {
+      action: "pause" | "resume" | "close";
+      expectedRevision?: number;
+      reason?: string;
+      note?: string;
+      skipMissed?: boolean;
+      reschedules?: Record<string, number>;
+    },
+    opts?: { idempotencyKey?: string | null },
+  ): Promise<{
+    campaign: MarketingCampaign;
+    revision: number;
+    transition?: MarketingCampaignTransitionDto;
+    impact?: Record<string, unknown>;
+  }>;
+  linkContent(
+    campaignId: string,
+    input: { postId: string; phaseKey?: string | null; expectedRevision?: number },
+    opts?: { idempotencyKey?: string | null },
+  ): Promise<{
+    campaign: MarketingCampaign;
+    revision: number;
+    link: MarketingCampaignLinkDto;
+  }>;
+  unlinkContent(
+    campaignId: string,
+    postId: string,
+    opts?: { ifMatch?: number | null },
+  ): Promise<{ campaign: MarketingCampaign; revision: number }>;
+  copyContentToCampaign(
+    campaignId: string,
+    input: { postId: string; phaseKey?: string | null; expectedRevision?: number },
+  ): Promise<{
+    campaign: MarketingCampaign;
+    revision: number;
+    postId: string;
+    sourcePostId: string;
+  }>;
+  listReviews(filters?: {
+    postId?: string;
+    status?: string;
+    clientId?: string;
+  }): Promise<MarketingReviewDto[]>;
+  submitReview(postId: string, input?: Record<string, unknown>): Promise<MarketingReviewDto>;
+  decideReview(
+    reviewId: string,
+    input: {
+      decision: "approve" | "request_changes" | "resubmit";
+      expectedRevision?: number;
+      reason?: string;
+    },
+  ): Promise<MarketingReviewDto>;
+  listContacts(filters?: { clientId?: string; list?: string }): Promise<MarketingContactDto[]>;
+  createContact(input: Record<string, unknown>): Promise<MarketingContactDto>;
+  updateContact(
+    id: string,
+    patch: Record<string, unknown>,
+    opts?: { ifMatch?: number | null },
+  ): Promise<MarketingContactDto>;
+  createAudienceSnapshot(input: Record<string, unknown>): Promise<{
+    snapshot: MarketingAudienceSnapshotDto;
+    summary: Record<string, unknown>;
+  }>;
+  getAudienceSnapshot(id: string): Promise<{
+    snapshot: MarketingAudienceSnapshotDto;
+    summary: Record<string, unknown>;
+  }>;
+  recheckAudienceSnapshot(id: string, input?: { confirmDynamic?: boolean }): Promise<{
+    snapshot: MarketingAudienceSnapshotDto;
+    changed: Array<Record<string, unknown>>;
+    outsideSnapshot: Array<Record<string, unknown>>;
+    added: number;
+    requiresConfirmation: boolean;
+  }>;
+  preflightPost(postId: string, input?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  schedulePost(
+    postId: string,
+    input: Record<string, unknown>,
+    opts?: { idempotencyKey?: string | null },
+  ): Promise<{
+    occurrence: MarketingOccurrenceDto;
+    preflight?: Record<string, unknown>;
+    idempotent?: boolean;
+  }>;
+  listOccurrences(filters?: {
+    campaignId?: string;
+    postId?: string;
+    status?: string;
+  }): Promise<MarketingOccurrenceDto[]>;
+  occurrenceAction(
+    id: string,
+    action: "hold" | "resume" | "cancel",
+  ): Promise<{ occurrence: MarketingOccurrenceDto }>;
+  dispatchOccurrence(id: string): Promise<{
+    occurrence: MarketingOccurrenceDto;
+    providerCalls?: Array<Record<string, unknown>>;
+  }>;
+  listJobs(filters?: {
+    campaignId?: string;
+    postId?: string;
+    status?: string;
+  }): Promise<MarketingDeliveryJobDto[]>;
+  retryJob(id: string): Promise<{ job: MarketingDeliveryJobDto }>;
+  reconcileJob(
+    id: string,
+    input: { outcome: "confirmed" | "failed"; externalId?: string },
+  ): Promise<{ job: MarketingDeliveryJobDto; receipt?: Record<string, unknown> }>;
+  listOutcomes(filters?: {
+    campaignId?: string;
+    postId?: string;
+    from?: string;
+    to?: string;
+  }): Promise<MarketingOutcomeDto[]>;
+  createOutcome(input: Record<string, unknown>): Promise<{ outcome: MarketingOutcomeDto }>;
+  getInsights(filters?: MarketingInsightFilters): Promise<MarketingInsightsDto>;
+  exportInsights(filters?: MarketingInsightFilters): Promise<string>;
+  loadMarketingInsights(filters?: MarketingInsightFilters): Promise<MarketingInsightsDto>;
   savePostDraft(
     item: MarketingDeliverable,
     opts?: { idempotencyKey?: string; expectedRevision?: string; ifMatch?: string },
@@ -370,22 +545,20 @@ function mapPostStatusToDeliverableStatus(
 
 function mapDeliverableStatusToPostStatus(status: DeliverableStatus): string {
   switch (status) {
-    case "needs_review":
-      return "NEEDS_REVIEW";
-    case "changes_requested":
-      return "CHANGES_REQUESTED";
-    case "approved":
-      return "APPROVED";
     case "scheduled":
+    case "paused":
       return "SCHEDULED";
     case "published":
     case "live":
       return "PUBLISHED";
-    case "paused":
-      return "PAUSED";
     case "draft":
     case "preloaded":
+    case "needs_review":
+    case "changes_requested":
+    case "approved":
     default:
+      // Review state is authoritative in MarketingReview/_marketingReviewStatus;
+      // the social post itself stays editable until the marketing schedule runs.
       return "DRAFT";
   }
 }
@@ -515,6 +688,11 @@ export function mapSocialPostToDeliverable(
       })
     : [];
 
+  const rawPostStatus = (post.status ?? "").trim().toUpperCase();
+  const reviewStatus = asString(meta._marketingReviewStatus)?.trim().toUpperCase();
+  const effectiveStatus =
+    rawPostStatus === "DRAFT" && reviewStatus ? reviewStatus : post.status;
+
   return {
     id: post.id,
     campaignId: typeof meta.campaignId === "string" && meta.campaignId.trim() ? meta.campaignId : null,
@@ -528,7 +706,7 @@ export function mapSocialPostToDeliverable(
     ctaLabel: asString(meta.ctaLabel),
     destinationUrl: asString(meta.destinationUrl),
     utmTag: asString(meta.utmTag),
-    status: mapPostStatusToDeliverableStatus(post.status, post.publishJobs),
+    status: mapPostStatusToDeliverableStatus(effectiveStatus, post.publishJobs),
     scheduledDate,
     scheduledDayLabel: dayLabel(scheduledDate),
     scheduledTime,
@@ -991,6 +1169,396 @@ function extractWorkspaceInsightEntries(
   return out;
 }
 
+function asNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
+const CAMPAIGN_MODES: CampaignMode[] = ["ongoing", "multi_phase", "quick_send"];
+const CAMPAIGN_STATUSES: CampaignStatus[] = [
+  "ongoing",
+  "scheduled",
+  "planning",
+  "paused",
+  "completed",
+];
+const CAMPAIGN_CHANNELS: ChannelFormat[] = [
+  "social",
+  "ad",
+  "email",
+  "whatsapp",
+  "blog",
+  "landing_page",
+];
+const CAMPAIGN_SETUP_STEPS: CampaignSetupStep[] = ["type", "goal", "channels", "details", "review"];
+const CAMPAIGN_CADENCES: CampaignReviewCadence[] = ["weekly", "fortnightly", "monthly"];
+
+function mapCampaignMode(value: unknown): CampaignMode {
+  return CAMPAIGN_MODES.includes(value as CampaignMode) ? (value as CampaignMode) : "quick_send";
+}
+
+function mapCampaignStatus(value: unknown): CampaignStatus {
+  return CAMPAIGN_STATUSES.includes(value as CampaignStatus)
+    ? (value as CampaignStatus)
+    : "planning";
+}
+
+function mapCampaignBrief(raw: unknown, timezone = "UTC"): CampaignBrief {
+  const rec = asRecord(raw);
+  const base = blankBrief(asString(rec.timezone) ?? timezone);
+  const segments = Array.isArray(rec.segments)
+    ? rec.segments
+        .map((entry) => asRecord(entry))
+        .filter((entry) => typeof entry.name === "string")
+        .map((entry) => ({
+          name: String(entry.name),
+          count: typeof entry.count === "number" && Number.isFinite(entry.count) ? entry.count : 0,
+          channel: typeof entry.channel === "string" ? entry.channel : "",
+        }))
+    : base.segments;
+  const budgetSplit = Array.isArray(rec.budgetSplit)
+    ? rec.budgetSplit
+        .map((entry) => asRecord(entry))
+        .filter((entry) => typeof entry.channel === "string")
+        .map((entry) => ({
+          channel: String(entry.channel),
+          amount: typeof entry.amount === "string" ? entry.amount : String(entry.amount ?? ""),
+          share: typeof entry.share === "number" && Number.isFinite(entry.share) ? entry.share : 0,
+        }))
+    : base.budgetSplit;
+  const targetRevenue = typeof rec.targetRevenue === "string" ? rec.targetRevenue : base.targetRevenue;
+  return {
+    ...base,
+    goal: typeof rec.goal === "string" ? rec.goal : base.goal,
+    intendedAudience:
+      typeof rec.intendedAudience === "string" ? rec.intendedAudience : base.intendedAudience,
+    measurement:
+      typeof rec.measurement === "string" ? rec.measurement : targetRevenue || base.measurement,
+    targetRevenue,
+    windowLabel: typeof rec.windowLabel === "string" ? rec.windowLabel : base.windowLabel,
+    timezone: asString(rec.timezone) ?? base.timezone,
+    offerSummary: typeof rec.offerSummary === "string" ? rec.offerSummary : base.offerSummary,
+    promoCode: typeof rec.promoCode === "string" ? rec.promoCode : base.promoCode,
+    exclusions: typeof rec.exclusions === "string" ? rec.exclusions : base.exclusions,
+    landingUrl: typeof rec.landingUrl === "string" ? rec.landingUrl : base.landingUrl,
+    utmCampaign: typeof rec.utmCampaign === "string" ? rec.utmCampaign : base.utmCampaign,
+    segments,
+    budgetTotal: typeof rec.budgetTotal === "string" ? rec.budgetTotal : base.budgetTotal,
+    budgetSplit,
+  };
+}
+
+function mapCampaignPhases(raw: unknown, mode: CampaignMode): CampaignPhase[] {
+  if (!Array.isArray(raw) || raw.length === 0) return buildPhases(mode);
+  const out: CampaignPhase[] = [];
+  for (const [index, entry] of raw.entries()) {
+    const rec = asRecord(entry);
+    const key = (asString(rec.key) ?? `phase_${index}`) as CampaignPhaseKey;
+    out.push({
+      id: asString(rec.id) ?? `phase_${index}_${key}`,
+      key,
+      title: asString(rec.title) ?? key,
+      window: asString(rec.window) ?? "Undated",
+      leadTimeNote: asString(rec.leadTimeNote) ?? "",
+      objective: asString(rec.objective) ?? "",
+      ...(asString(rec.start) ? { start: asString(rec.start) } : {}),
+      ...(asString(rec.end) ? { end: asString(rec.end) } : {}),
+    });
+  }
+  return out;
+}
+
+export function mapCampaignDtoToDomain(
+  dto: MarketingCampaignDto,
+  timezone = "UTC",
+): MarketingCampaign {
+  const mode = mapCampaignMode(dto.mode);
+  const status = mapCampaignStatus(dto.status);
+  const duration =
+    dto.duration === "open" || dto.duration === "fixed"
+      ? dto.duration
+      : mode === "ongoing"
+        ? "open"
+        : "fixed";
+  const channels = Array.isArray(dto.channels)
+    ? dto.channels.filter((entry): entry is ChannelFormat =>
+        CAMPAIGN_CHANNELS.includes(entry as ChannelFormat),
+      )
+    : [];
+  const setupStep = CAMPAIGN_SETUP_STEPS.includes(dto.setupStep as CampaignSetupStep)
+    ? (dto.setupStep as CampaignSetupStep)
+    : undefined;
+  const reviewCadence = CAMPAIGN_CADENCES.includes(dto.reviewCadence as CampaignReviewCadence)
+    ? (dto.reviewCadence as CampaignReviewCadence)
+    : undefined;
+  const nextReviewAt = parseTimestamp(dto.nextReviewAt, NaN);
+  const closedAt = parseTimestamp(dto.closedAt, NaN);
+  return {
+    id: dto.id,
+    name: dto.name ?? "",
+    subtitle: dto.subtitle ?? "",
+    mode,
+    status,
+    duration,
+    setupComplete: dto.setupComplete === true,
+    ...(setupStep ? { setupStep } : {}),
+    nextActionLabel: dto.nextActionLabel ?? "Plan campaign",
+    startMonth: dto.startMonth ?? "",
+    dateRange: dto.dateRange ?? "Undated",
+    ...(Number.isFinite(nextReviewAt) ? { nextReviewAt } : {}),
+    ...(reviewCadence ? { reviewCadence } : {}),
+    ...(dto.carryOverPolicy === "carry_over" ? { carryOverPolicy: "carry_over" as const } : { carryOverPolicy: "reset" as const }),
+    ...(Number.isFinite(closedAt) ? { closedAt } : {}),
+    ...(dto.closureNote ? { closureNote: dto.closureNote } : {}),
+    channels,
+    brief: mapCampaignBrief(dto.brief, timezone),
+    ...(dto.plan && typeof dto.plan === "object" && !Array.isArray(dto.plan)
+      ? { plan: dto.plan as unknown as NonNullable<MarketingCampaign["plan"]> }
+      : {}),
+    phases: mapCampaignPhases(dto.phases, mode),
+    suppressRecentBuyers: false,
+    emergencyPaused: Boolean(dto.emergencyPaused),
+    reviewDecisions: Array.isArray((dto.settings as Record<string, unknown> | null)?.reviewDecisions)
+      ? ((dto.settings as Record<string, unknown>).reviewDecisions as MarketingCampaign["reviewDecisions"])
+      : [],
+  };
+}
+
+export function mapCampaignToApiInput(campaign: MarketingCampaign): Record<string, unknown> {
+  const input: Record<string, unknown> = {
+    id: campaign.id,
+    name: campaign.name,
+    subtitle: campaign.subtitle ?? "",
+    mode: campaign.mode,
+    status: campaign.status,
+    duration: campaign.duration ?? (campaign.mode === "ongoing" ? "open" : "fixed"),
+    setupComplete: campaign.setupComplete === true,
+    setupStep: campaign.setupStep ?? null,
+    nextActionLabel: campaign.nextActionLabel ?? "Plan campaign",
+    startMonth: campaign.startMonth ?? "",
+    dateRange: campaign.dateRange ?? "Undated",
+    nextReviewAt:
+      typeof campaign.nextReviewAt === "number" && Number.isFinite(campaign.nextReviewAt)
+        ? new Date(campaign.nextReviewAt).toISOString()
+        : null,
+    reviewCadence: campaign.reviewCadence ?? null,
+    carryOverPolicy: campaign.carryOverPolicy ?? "reset",
+    emergencyPaused: Boolean(campaign.emergencyPaused),
+    channels: campaign.channels ?? [],
+    brief: campaign.brief ?? {},
+    plan: campaign.plan ?? null,
+    phases: campaign.phases ?? [],
+  };
+  return input;
+}
+
+const CAMPAIGN_PATCH_KEYS = [
+  "name",
+  "subtitle",
+  "mode",
+  "status",
+  "duration",
+  "setupComplete",
+  "setupStep",
+  "nextActionLabel",
+  "startMonth",
+  "dateRange",
+  "reviewCadence",
+  "carryOverPolicy",
+  "emergencyPaused",
+  "channels",
+  "brief",
+  "plan",
+  "phases",
+  "settings",
+  "clientId",
+] as const;
+
+export function mapCampaignPatchToApi(
+  fields: Partial<MarketingCampaign> & Record<string, unknown>,
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const key of CAMPAIGN_PATCH_KEYS) {
+    if (fields[key] !== undefined) patch[key] = fields[key];
+  }
+  if (fields.nextReviewAt !== undefined) {
+    patch.nextReviewAt =
+      typeof fields.nextReviewAt === "number" && Number.isFinite(fields.nextReviewAt)
+        ? new Date(fields.nextReviewAt).toISOString()
+        : fields.nextReviewAt === null
+          ? null
+          : undefined;
+  }
+  if (fields.closedAt !== undefined) {
+    patch.closedAt =
+      typeof fields.closedAt === "number" && Number.isFinite(fields.closedAt)
+        ? new Date(fields.closedAt).toISOString()
+        : fields.closedAt === null
+          ? null
+          : undefined;
+  }
+  if (fields.brief !== undefined && fields.brief && typeof fields.brief === "object") {
+    patch.brief = fields.brief;
+  }
+  return patch;
+}
+
+export function mapMarketingInsightsToSummaries(
+  insights: MarketingInsightsDto | null | undefined,
+): Record<string, ReconciledInsightSummary> {
+  const out: Record<string, ReconciledInsightSummary> = {};
+  if (!insights?.byPostId) return out;
+  for (const [postId, entry] of Object.entries(insights.byPostId)) {
+    const available = entry.availability === "available";
+    const metricKeys: Array<[string, number | null | undefined]> = [
+      ["accepted", entry.accepted],
+      ["confirmedDelivery", entry.confirmedDelivery],
+      ["published", entry.published],
+      ["failed", entry.failed],
+      ["held", entry.held],
+      ["unknown", entry.unknown],
+      ["queued", entry.queued],
+      ["grossRevenueMinor", entry.grossRevenueMinor],
+      ["refundsMinor", entry.refundsMinor],
+      ["netRevenueMinor", entry.netRevenueMinor],
+      ["inferredRevenueMinor", entry.inferredRevenueMinor],
+      ["confirmedOrders", entry.confirmedOrders],
+    ];
+    const metrics: ReconciledInsightSummary["metrics"] = {};
+    for (const [key, value] of metricKeys) {
+      metrics[key] = {
+        value: available && typeof value === "number" && Number.isFinite(value) ? value : null,
+        availability: available && typeof value === "number" ? "available" : "unavailable",
+        observedAt: entry.lastObservedAt ?? null,
+      };
+    }
+    const hasUnknown = available && (entry.unknown ?? 0) > 0;
+    const status: ReconciledInsightSummary["status"] = !available
+      ? "unavailable"
+      : hasUnknown
+        ? "unknown"
+        : (entry.confirmedDelivery ?? 0) > 0 || (entry.published ?? 0) > 0
+          ? "confirmed"
+          : "accepted";
+    out[postId] = {
+      postId,
+      status,
+      metrics,
+      stale: Boolean(entry.stale || insights.stale),
+      ...(entry.note ? { note: entry.note } : {}),
+    };
+  }
+  return out;
+}
+
+function mapMarketingJobStatus(rawStatus?: string | null, errorCode?: string | null, externalId?: string | null): Attempt["status"] {
+  const status = (rawStatus ?? "").trim().toUpperCase();
+  if (errorCode === "UNCERTAIN_ACK" || status === "UNKNOWN") return "unknown";
+  if (status === "PENDING" || status === "QUEUED") return "queued";
+  if (status === "PROCESSING") return "processing";
+  if (status === "PUBLISHED" || status === "ACCEPTED") {
+    return externalId && externalId.trim() ? "published" : "unknown";
+  }
+  if (status === "FAILED") return "failed";
+  if (status === "HELD") return "held";
+  if (status === "CANCELED" || status === "CANCELLED") return "cancelled";
+  return "unknown";
+}
+
+export function mapMarketingContactToRecipient(dto: MarketingContactDto): DemoRecipient {
+  const consent = String(dto.consentStatus ?? "").trim().toUpperCase() === "OPTED_IN";
+  return {
+    id: dto.id,
+    name: dto.fullName ?? dto.email ?? dto.phone ?? "Contact",
+    phone: dto.phone ?? "",
+    email: dto.email ?? "",
+    consent,
+    tags: Array.isArray(dto.lists) ? dto.lists.map(String) : [],
+    city: "",
+    stage: "",
+    booked: false,
+    purchased: false,
+    ...(dto.excluded ? { excluded: true } : {}),
+  };
+}
+
+export function mapMarketingOutcomeToDomain(dto: MarketingOutcomeDto): Outcome {
+  const rawType = String(dto.type ?? "").trim().toLowerCase();
+  const status = String(dto.status ?? "").trim().toUpperCase();
+  const meta = asRecord(dto.metadata);
+  const inferred = status === "INFERRED" || meta.inferred === true;
+  const isRefund = rawType === "refund" || status === "REFUNDED" || meta.refunded === true;
+  const kind: Outcome["kind"] =
+    rawType === "booking" || rawType === "purchase" || rawType === "lead" || rawType === "reply" || rawType === "click"
+      ? rawType
+      : rawType === "order" || rawType === "sale" || rawType === "refund"
+        ? "purchase"
+        : "click";
+  const occurred = dto.occurredAt ? Date.parse(dto.occurredAt) : NaN;
+  const at = Number.isFinite(occurred) ? occurred : Date.now();
+  return {
+    id: dto.id,
+    kind,
+    contactId: asString(meta.contactId) ?? "",
+    deliverableId: dto.postId ?? "",
+    at,
+    amountMinor: Number(dto.amountMinor ?? 0),
+    ...(inferred ? {} : { reference: dto.dedupeKey }),
+    note: asString(meta.note),
+    productId: asString(meta.productId),
+    promoCode: asString(meta.promoCode),
+    ...(isRefund ? { refundedAt: at } : {}),
+  };
+}
+
+export function mapMarketingJobsToAttempts(
+  jobs: MarketingDeliveryJobDto[],
+  deliverables: MarketingDeliverable[],
+): Attempt[] {
+  const deliverableById = new Map(deliverables.map((item) => [item.id, item]));
+  return jobs.map((job) => {
+    const deliverable = deliverableById.get(job.postId);
+    const status = mapMarketingJobStatus(job.status, job.errorCode, job.externalPostId);
+    const at = parseTimestamp(job.updatedAt ?? job.createdAt, 0);
+    const due = parseTimestamp(job.scheduledFor ?? job.createdAt, at);
+    const destination = job.targetAccountId ?? job.platform;
+    const reason =
+      job.errorMessage ??
+      (status === "unknown"
+        ? "Outcome unknown · reconcile before retrying"
+        : job.errorCode ?? job.status ?? status);
+    return {
+      id: job.id,
+      deliverableId: job.postId,
+      campaignId: job.campaignId ?? deliverable?.campaignId ?? null,
+      occurrence: "once",
+      occurrenceId: job.occurrenceId,
+      destinationId: job.targetAccountId ? "acct:" + job.targetAccountId : undefined,
+      provider: job.platform.trim().toLowerCase(),
+      providerRef: job.externalPostId ?? undefined,
+      destination,
+      at,
+      due,
+      status,
+      costMinor: 0,
+      version: deliverable?.version ?? 1,
+      fingerprint: "",
+      message: deliverable?.body ?? "",
+      history: [
+        {
+          at,
+          actor: "System",
+          status,
+          reason,
+        },
+      ],
+    };
+  });
+}
+
 export function emptyLiveLabState(
   scopeKey: string,
   workspaceTimeZone: string,
@@ -1008,6 +1576,7 @@ export function emptyLiveLabState(
     campaigns: [],
     deliverables: [],
     gates: [],
+    whatsappCampaigns: [],
     schedules: [],
     media: [],
     library: {
@@ -1074,6 +1643,12 @@ export function createGrowthLiveMarketingAdapter(): MarketingBackendAdapter {
         templatesResult,
         campaignsResult,
         workspaceInsightsResult,
+        marketingCampaignsResult,
+        marketingJobsResult,
+        marketingInsightsResult,
+        occurrencesResult,
+        contactsResult,
+        outcomesResult,
       ] = await Promise.allSettled([
         marketingApi.social.listChannels(),
         connectionsApi.list(),
@@ -1081,6 +1656,12 @@ export function createGrowthLiveMarketingAdapter(): MarketingBackendAdapter {
         marketingApi.whatsapp.listTemplates(),
         marketingApi.whatsapp.listCampaigns(),
         marketingApi.social.getWorkspaceInsights(),
+        marketingApi.marketing.listCampaigns(),
+        marketingApi.marketing.listJobs(),
+        marketingApi.marketing.getInsights(),
+        marketingApi.marketing.listOccurrences(),
+        marketingApi.marketing.listContacts(),
+        marketingApi.marketing.listOutcomes(),
       ]);
 
       // Core social reads fail closed so live mode never hides auth/server failures.
@@ -1137,18 +1718,93 @@ export function createGrowthLiveMarketingAdapter(): MarketingBackendAdapter {
         );
       }
 
+      let campaigns: MarketingCampaign[] = [];
+      const campaignRevisions: Record<string, number> = {};
+      if (marketingCampaignsResult.status === "fulfilled") {
+        const list = Array.isArray(marketingCampaignsResult.value.campaigns)
+          ? marketingCampaignsResult.value.campaigns
+          : [];
+        campaigns = list.map((dto) => mapCampaignDtoToDomain(dto));
+        for (const dto of list) campaignRevisions[dto.id] = dto.revision;
+      } else {
+        partialErrors.push(
+          `Campaigns: ${errorMessage(marketingCampaignsResult.reason, "Failed to load campaigns.")}`,
+        );
+      }
+
+      let marketingJobs: MarketingDeliveryJobDto[] = [];
+      if (marketingJobsResult.status === "fulfilled") {
+        marketingJobs = Array.isArray(marketingJobsResult.value.jobs)
+          ? marketingJobsResult.value.jobs
+          : [];
+      } else {
+        partialErrors.push(
+          `Marketing jobs: ${errorMessage(marketingJobsResult.reason, "Failed to load delivery jobs.")}`,
+        );
+      }
+
+      let marketingInsights: MarketingInsightsDto | null = null;
+      if (marketingInsightsResult.status === "fulfilled") {
+        marketingInsights = marketingInsightsResult.value;
+      } else {
+        partialErrors.push(
+          `Marketing insights: ${errorMessage(marketingInsightsResult.reason, "Failed to load marketing insights.")}`,
+        );
+      }
+
+      let occurrences: MarketingOccurrenceDto[] = [];
+      if (occurrencesResult.status === "fulfilled") {
+        occurrences = Array.isArray(occurrencesResult.value.occurrences)
+          ? occurrencesResult.value.occurrences
+          : [];
+      } else {
+        partialErrors.push(
+          `Occurrences: ${errorMessage(occurrencesResult.reason, "Failed to load occurrences.")}`,
+        );
+      }
+
+      let contacts: MarketingContactDto[] = [];
+      if (contactsResult.status === "fulfilled") {
+        contacts = Array.isArray(contactsResult.value.contacts)
+          ? contactsResult.value.contacts
+          : [];
+      } else {
+        partialErrors.push(
+          `Contacts: ${errorMessage(contactsResult.reason, "Failed to load contacts.")}`,
+        );
+      }
+
+      let outcomes: MarketingOutcomeDto[] = [];
+      if (outcomesResult.status === "fulfilled") {
+        outcomes = Array.isArray(outcomesResult.value.outcomes)
+          ? outcomesResult.value.outcomes
+          : [];
+      } else {
+        partialErrors.push(
+          `Outcomes: ${errorMessage(outcomesResult.reason, "Failed to load outcomes.")}`,
+        );
+      }
+
       const accounts = mapConnectionsToSocialAccounts(rawChannels, rawConnections);
       cachedAccounts = accounts;
       const connections = mapConnectionDtosToWorkspaceConnections(rawConnections);
       const deliverables = rawPosts.map((post) => mapSocialPostToDeliverable(post, accounts));
-      const attempts = rawPosts.flatMap((post) =>
-        mapPublishJobsToAttempts(post.publishJobs ?? [], post),
+      const marketingAttempts = mapMarketingJobsToAttempts(marketingJobs, deliverables);
+      const marketingAttemptIds = new Set(marketingAttempts.map((attempt) => attempt.id));
+      const attempts = [
+        ...rawPosts.flatMap((post) => mapPublishJobsToAttempts(post.publishJobs ?? [], post)),
+        ...marketingAttempts,
+      ].filter(
+        (attempt, index, list) =>
+          !marketingAttemptIds.has(attempt.id) ||
+          list.findIndex((entry) => entry.id === attempt.id) === index,
       );
 
       const mediaMap = new Map<string, SharedMediaAsset>();
       const mediaMeta: Record<string, ContentMediaMeta> = {};
       const revisions: Record<string, string> = {};
       const insights: Record<string, ReconciledInsightSummary> = {};
+      const marketingInsightSummaries = mapMarketingInsightsToSummaries(marketingInsights);
 
       for (const post of rawPosts) {
         if (typeof post.updatedAt === "string" && post.updatedAt.trim()) {
@@ -1164,11 +1820,12 @@ export function createGrowthLiveMarketingAdapter(): MarketingBackendAdapter {
             mediaMeta[mapped.asset.id] = mapped.meta;
           }
         }
-        insights[post.id] = mapInsightsToReconciledSummary(
-          post.id,
-          insightEntries[post.id],
-          post,
-        );
+        insights[post.id] =
+          marketingInsightSummaries[post.id] ??
+          mapInsightsToReconciledSummary(post.id, insightEntries[post.id], post);
+      }
+      for (const [postId, summary] of Object.entries(marketingInsightSummaries)) {
+        if (!insights[postId]) insights[postId] = summary;
       }
 
       return {
@@ -1177,11 +1834,17 @@ export function createGrowthLiveMarketingAdapter(): MarketingBackendAdapter {
         deliverables,
         attempts,
         templates,
+        campaigns,
+        campaignRevisions,
         whatsappCampaigns,
         media: [...mediaMap.values()],
         mediaMeta,
         revisions,
         insights,
+        marketingInsights,
+        occurrences,
+        contacts,
+        outcomes,
         partialErrors,
       };
     },
@@ -1308,6 +1971,180 @@ export function createGrowthLiveMarketingAdapter(): MarketingBackendAdapter {
     async queryAnalytics(input: AnalyticsQueryInput) {
       return marketingApi.analytics.query(input);
     },
+
+    async listCampaigns(filters = {}) {
+      const res = await marketingApi.marketing.listCampaigns(filters);
+      return (res.campaigns ?? []).map((dto) => mapCampaignDtoToDomain(dto));
+    },
+
+    async getCampaign(id) {
+      const res = await marketingApi.marketing.getCampaign(id);
+      return {
+        campaign: mapCampaignDtoToDomain(res.campaign),
+        revision: res.campaign.revision,
+        raw: res.campaign,
+        links: res.links ?? [],
+        transitions: res.transitions ?? [],
+      };
+    },
+
+    async createCampaign(input, opts) {
+      const res = await marketingApi.marketing.createCampaign(input, opts);
+      return {
+        campaign: mapCampaignDtoToDomain(res.campaign),
+        revision: res.campaign.revision,
+        raw: res.campaign,
+      };
+    },
+
+    async updateCampaign(id, patch, opts) {
+      const res = await marketingApi.marketing.updateCampaign(id, patch, opts);
+      return {
+        campaign: mapCampaignDtoToDomain(res.campaign),
+        revision: res.campaign.revision,
+        raw: res.campaign,
+      };
+    },
+
+    async deleteCampaign(id, opts) {
+      const res = await marketingApi.marketing.deleteCampaign(id, opts);
+      return { ok: Boolean(res.success) };
+    },
+
+    async campaignLifecycle(id, input, opts) {
+      const res = await marketingApi.marketing.campaignLifecycle(id, input, opts);
+      return {
+        campaign: mapCampaignDtoToDomain(res.campaign),
+        revision: res.campaign.revision,
+        transition: res.transition,
+        impact: res.impact,
+      };
+    },
+
+    async linkContent(campaignId, input, opts) {
+      const res = await marketingApi.marketing.linkContent(campaignId, input, opts);
+      return {
+        campaign: mapCampaignDtoToDomain(res.campaign),
+        revision: res.campaign.revision,
+        link: res.link,
+      };
+    },
+
+    async unlinkContent(campaignId, postId, opts) {
+      const res = await marketingApi.marketing.unlinkContent(campaignId, postId, opts);
+      return {
+        campaign: mapCampaignDtoToDomain(res.campaign),
+        revision: res.campaign.revision,
+      };
+    },
+
+    async copyContentToCampaign(campaignId, input) {
+      const res = await marketingApi.marketing.copyContentToCampaign(campaignId, input);
+      return {
+        campaign: mapCampaignDtoToDomain(res.campaign),
+        revision: res.campaign.revision,
+        postId: res.postId,
+        sourcePostId: res.sourcePostId,
+      };
+    },
+
+    async listReviews(filters = {}) {
+      const res = await marketingApi.marketing.listReviews(filters);
+      return res.reviews ?? [];
+    },
+
+    async submitReview(postId, input = {}) {
+      const res = await marketingApi.marketing.submitReview(postId, input);
+      return res.review;
+    },
+
+    async decideReview(reviewId, input) {
+      const res = await marketingApi.marketing.decideReview(reviewId, input);
+      return res.review;
+    },
+
+    async listContacts(filters = {}) {
+      const res = await marketingApi.marketing.listContacts(filters);
+      return res.contacts ?? [];
+    },
+
+    async createContact(input) {
+      const res = await marketingApi.marketing.createContact(input);
+      return res.contact;
+    },
+
+    async updateContact(id, patch, opts) {
+      const res = await marketingApi.marketing.updateContact(id, patch, opts);
+      return res.contact;
+    },
+
+    async createAudienceSnapshot(input) {
+      return marketingApi.marketing.createAudienceSnapshot(input);
+    },
+
+    async getAudienceSnapshot(id) {
+      return marketingApi.marketing.getAudienceSnapshot(id);
+    },
+
+    async recheckAudienceSnapshot(id, input = {}) {
+      return marketingApi.marketing.recheckAudienceSnapshot(id, input);
+    },
+
+    async preflightPost(postId, input = {}) {
+      return marketingApi.marketing.preflightPost(postId, input);
+    },
+
+    async schedulePost(postId, input, opts) {
+      return marketingApi.marketing.schedulePost(postId, input, opts);
+    },
+
+    async listOccurrences(filters = {}) {
+      const res = await marketingApi.marketing.listOccurrences(filters);
+      return res.occurrences ?? [];
+    },
+
+    async occurrenceAction(id, action) {
+      const res = await marketingApi.marketing.occurrenceAction(id, action);
+      return { occurrence: res.occurrence };
+    },
+
+    async dispatchOccurrence(id) {
+      return marketingApi.marketing.dispatchOccurrence(id);
+    },
+
+    async listJobs(filters = {}) {
+      const res = await marketingApi.marketing.listJobs(filters);
+      return res.jobs ?? [];
+    },
+
+    async retryJob(id) {
+      return marketingApi.marketing.retryJob(id);
+    },
+
+    async reconcileJob(id, input) {
+      return marketingApi.marketing.reconcileJob(id, input);
+    },
+
+    async listOutcomes(filters = {}) {
+      const res = await marketingApi.marketing.listOutcomes(filters);
+      return res.outcomes ?? [];
+    },
+
+    async createOutcome(input) {
+      return marketingApi.marketing.createOutcome(input);
+    },
+
+    async getInsights(filters = {}) {
+      return marketingApi.marketing.getInsights(filters);
+    },
+
+    async exportInsights(filters = {}) {
+      return marketingApi.marketing.exportInsights(filters);
+    },
+
+    async loadMarketingInsights(filters = {}) {
+      return marketingApi.marketing.getInsights(filters);
+    },
   };
 }
 
@@ -1380,6 +2217,100 @@ export function createAgencyLiveMarketingAdapter(): MarketingBackendAdapter {
 
     async queryAnalytics(input: AnalyticsQueryInput) {
       return agencyApi.analytics.query(input);
+    },
+
+    async listCampaigns() {
+      agencyUnavailable("listing campaigns");
+    },
+    async getCampaign() {
+      agencyUnavailable("reading campaigns");
+    },
+    async createCampaign() {
+      agencyUnavailable("creating campaigns");
+    },
+    async updateCampaign() {
+      agencyUnavailable("updating campaigns");
+    },
+    async deleteCampaign() {
+      agencyUnavailable("deleting campaigns");
+    },
+    async campaignLifecycle() {
+      agencyUnavailable("campaign lifecycle actions");
+    },
+    async linkContent() {
+      agencyUnavailable("linking campaign content");
+    },
+    async unlinkContent() {
+      agencyUnavailable("unlinking campaign content");
+    },
+    async copyContentToCampaign() {
+      agencyUnavailable("copying campaign content");
+    },
+    async listReviews() {
+      agencyUnavailable("listing reviews");
+    },
+    async submitReview() {
+      agencyUnavailable("submitting reviews");
+    },
+    async decideReview() {
+      agencyUnavailable("deciding reviews");
+    },
+    async listContacts() {
+      agencyUnavailable("listing contacts");
+    },
+    async createContact() {
+      agencyUnavailable("creating contacts");
+    },
+    async updateContact() {
+      agencyUnavailable("updating contacts");
+    },
+    async createAudienceSnapshot() {
+      agencyUnavailable("creating audience snapshots");
+    },
+    async getAudienceSnapshot() {
+      agencyUnavailable("reading audience snapshots");
+    },
+    async recheckAudienceSnapshot() {
+      agencyUnavailable("rechecking audience snapshots");
+    },
+    async preflightPost() {
+      agencyUnavailable("preflighting content");
+    },
+    async schedulePost() {
+      agencyUnavailable("scheduling content");
+    },
+    async listOccurrences() {
+      agencyUnavailable("listing occurrences");
+    },
+    async occurrenceAction() {
+      agencyUnavailable("occurrence actions");
+    },
+    async dispatchOccurrence() {
+      agencyUnavailable("dispatching occurrences");
+    },
+    async listJobs() {
+      agencyUnavailable("listing delivery jobs");
+    },
+    async retryJob() {
+      agencyUnavailable("retrying delivery jobs");
+    },
+    async reconcileJob() {
+      agencyUnavailable("reconciling delivery jobs");
+    },
+    async listOutcomes() {
+      agencyUnavailable("listing outcomes");
+    },
+    async createOutcome() {
+      agencyUnavailable("creating outcomes");
+    },
+    async getInsights() {
+      agencyUnavailable("loading insights");
+    },
+    async exportInsights() {
+      agencyUnavailable("exporting insights");
+    },
+    async loadMarketingInsights() {
+      agencyUnavailable("loading insights");
     },
   };
 }

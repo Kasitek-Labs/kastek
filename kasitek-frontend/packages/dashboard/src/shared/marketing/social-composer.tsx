@@ -34,7 +34,7 @@ import {
   socialContentBlockers as contentBlockers,
   socialScheduleBlockers as allScheduleBlockers,
 } from "./social-studio";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import { CampaignLinkDialog, CampaignLinkSelect } from "./campaign-linking";
 import type { LabState } from "./lab-state";
 import { PreviewPanel } from "./social-preview";
@@ -429,13 +429,15 @@ export function SocialComposer({
     toast.success("Draft saved");
   }
 
-  function applyCampaignLink(next: string | null, phaseKey?: Item["phaseKey"]) {
+  async function applyCampaignLink(next: string | null, phaseKey?: Item["phaseKey"]) {
     if (readOnly) return;
     const saved = state.deliverables.some((entry) => entry.id === item!.id);
     if (saved) {
-      const result = next
-        ? store.linkItemToCampaign(item!.id, next, phaseKey)
-        : store.unlinkItemFromCampaign(item!.id);
+      const result = await awaitChange(
+        next
+          ? store.linkItemToCampaign(item!.id, next, phaseKey)
+          : store.unlinkItemFromCampaign(item!.id),
+      );
       if (!result.ok) {
         setNotice({ tone: "error", text: result.error ?? "Could not update campaign link." });
         return;
@@ -457,9 +459,9 @@ export function SocialComposer({
     });
   }
 
-  function copyCampaign(target: string) {
+  async function copyCampaign(target: string) {
     if (!item || readOnly) return;
-    const result = store.copyItemToCampaign(item.id, target);
+    const result = await awaitChange(store.copyItemToCampaign(item.id, target));
     if (!result.ok) {
       setNotice({ tone: "error", text: result.error ?? "Could not copy content." });
       return;
@@ -469,7 +471,7 @@ export function SocialComposer({
     toast.success("Copied to " + name + " as a new draft");
   }
 
-  function submitForReview() {
+  async function submitForReview() {
     if (busy) return;
     if (blockers.length) {
       setNotice({ tone: "error", text: blockers.join(" · ") });
@@ -478,7 +480,7 @@ export function SocialComposer({
     setBusy("review");
     try {
       store.saveItem(item!);
-      const result = store.requestReview(item!.id);
+      const result = await awaitChange(store.requestReview(item!.id));
       if (!result.ok) {
         setNotice({ tone: "error", text: result.error ?? "Could not submit for review." });
         return;
@@ -490,11 +492,11 @@ export function SocialComposer({
     }
   }
 
-  function approveContent() {
+  async function approveContent() {
     if (busy) return;
     setBusy("approve");
     try {
-      const result = store.approve(item!.id);
+      const result = await awaitChange(store.approve(item!.id));
       if (!result.ok) {
         setNotice({ tone: "error", text: result.error ?? "Could not approve content." });
         return;
@@ -506,11 +508,11 @@ export function SocialComposer({
     }
   }
 
-  function requestContentChanges() {
+  async function requestContentChanges() {
     if (busy) return;
     setBusy("changes");
     try {
-      const result = store.requestChanges(item!.id, reviewNote);
+      const result = await awaitChange(store.requestChanges(item!.id, reviewNote));
       if (!result.ok) {
         setNotice({ tone: "error", text: result.error ?? "Could not request changes." });
         return;
@@ -523,11 +525,11 @@ export function SocialComposer({
     }
   }
 
-  function scheduleContent() {
+  async function scheduleContent() {
     if (busy) return;
     setBusy("schedule");
     try {
-      const result = store.schedule(item!.id);
+      const result = await awaitChange(store.schedule(item!.id));
       if (!result.ok) {
         setNotice({ tone: "error", text: result.error ?? "Could not schedule content." });
         return;

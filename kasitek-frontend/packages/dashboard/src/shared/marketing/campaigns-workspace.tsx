@@ -57,7 +57,7 @@ import {
   CHANNEL_META,
   STATUS_META,
 } from "./marketing-fixtures";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import type { CampaignDetailStage, MarketingWorkspaceContext } from "./marketing-types";
 import { Results } from "./results";
 
@@ -384,7 +384,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
     setResumeOpen(true);
   }
 
-  function confirmResume() {
+  async function confirmResume() {
     const reschedules: Record<string, number> = {};
     for (const a of missedAttempts) {
       const choice = missedChoices[a.id];
@@ -409,39 +409,54 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
         scheduleReschedules[schedule.id] = instant;
       }
     }
-    if (
-      campaign &&
+    if (!campaign) return;
+    const result = await awaitChange(
       resumeCampaign(
         campaign.id,
         true,
         reschedules,
         scheduleReschedules,
         resumeRevision ?? undefined,
-      )
-    ) {
-      toast.success(
-        missedAttempts.length || missedSchedules.length
-          ? "Campaign resumed. Missed work handled explicitly."
-          : "Campaign resumed.",
-      );
-      setResumeOpen(false);
+      ),
+    );
+    if (!result.ok) {
+      toast.error(result.error ?? "Could not resume campaign.");
+      return;
     }
+    toast.success(
+      missedAttempts.length || missedSchedules.length
+        ? "Campaign resumed. Missed work handled explicitly."
+        : "Campaign resumed.",
+    );
+    setResumeOpen(false);
   }
 
-  function confirmPause() {
-    if (campaign && pauseCampaign(campaign.id, pauseRevision ?? undefined)) {
-      toast.warning("Campaign paused. Scheduled work is held.");
-      setPauseOpen(false);
+  async function confirmPause() {
+    if (!campaign) return;
+    const result = await awaitChange(
+      pauseCampaign(campaign.id, pauseRevision ?? undefined),
+    );
+    if (!result.ok) {
+      toast.error(result.error ?? "Could not pause campaign.");
+      return;
     }
+    toast.warning("Campaign paused. Scheduled work is held.");
+    setPauseOpen(false);
   }
 
-  function confirmClosure() {
+  async function confirmClosure() {
+    if (!campaign) return;
     const note = closureNote.trim() || "Operational closure completed";
-    if (campaign && closeCampaign(campaign.id, note, closeRevision ?? undefined)) {
-      toast.success("Campaign closed. Pending dispatches stopped.");
-      setCloseOpen(false);
-      setClosureNote("");
+    const result = await awaitChange(
+      closeCampaign(campaign.id, note, closeRevision ?? undefined),
+    );
+    if (!result.ok) {
+      toast.error(result.error ?? "Could not close campaign.");
+      return;
     }
+    toast.success("Campaign closed. Pending dispatches stopped.");
+    setCloseOpen(false);
+    setClosureNote("");
   }
 
   const phaseTimeline = campaign.phases.map((phase) => {

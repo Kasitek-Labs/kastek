@@ -166,6 +166,38 @@ export const WHATSAPP_MARKETING_PATHS = {
   campaignLaunch: "/api/whatsapp/campaigns/:id/launch",
 } as const;
 
+export const MARKETING_PATHS = {
+  campaigns: "/api/marketing/campaigns",
+  campaignById: "/api/marketing/campaigns/:id",
+  campaignLifecycle: "/api/marketing/campaigns/:id/lifecycle",
+  campaignLinks: "/api/marketing/campaigns/:id/links",
+  campaignLink: "/api/marketing/campaigns/:id/links/:postId",
+  campaignLinkCopy: "/api/marketing/campaigns/:id/links/copy",
+  reviews: "/api/marketing/reviews",
+  reviewById: "/api/marketing/reviews/:id",
+  postReviews: "/api/marketing/posts/:id/reviews",
+  reviewDecision: "/api/marketing/reviews/:id/decision",
+  contacts: "/api/marketing/contacts",
+  contactById: "/api/marketing/contacts/:id",
+  audienceSnapshots: "/api/marketing/audience/snapshots",
+  audienceSnapshotById: "/api/marketing/audience/snapshots/:id",
+  audienceSnapshotRecheck: "/api/marketing/audience/snapshots/:id/recheck",
+  postPreflight: "/api/marketing/posts/:id/preflight",
+  postSchedule: "/api/marketing/posts/:id/schedule",
+  occurrences: "/api/marketing/occurrences",
+  occurrenceById: "/api/marketing/occurrences/:id",
+  occurrenceHold: "/api/marketing/occurrences/:id/hold",
+  occurrenceResume: "/api/marketing/occurrences/:id/resume",
+  occurrenceCancel: "/api/marketing/occurrences/:id/cancel",
+  occurrenceDispatch: "/api/marketing/occurrences/:id/dispatch",
+  jobs: "/api/marketing/jobs",
+  jobRetry: "/api/marketing/jobs/:id/retry",
+  jobReconcile: "/api/marketing/jobs/:id/reconcile",
+  outcomes: "/api/marketing/outcomes",
+  insights: "/api/marketing/insights",
+  insightsExport: "/api/marketing/insights/export",
+} as const;
+
 export const ANALYTICS_PATHS = {
   catalog: "/api/analytics/catalog",
   query: "/api/analytics/query",

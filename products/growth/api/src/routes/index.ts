@@ -20,6 +20,7 @@ import { registerEmailRoutes } from "./email.js";
 import { registerIdentityEmailRoutes } from "./identity-email.js";
 import { registerInboxRoutes } from "./inbox.js";
 import { registerLeadRoutes } from "./leads.js";
+import { registerMarketingRoutes } from "./marketing.js";
 import { registerNotificationRoutes } from "./notifications.js";
 import { registerOrganizationRoutes } from "./orgs.js";
 import { registerProfileRoutes } from "./profile.js";
@@ -125,6 +126,7 @@ export const MESSAGING_ROUTES: RouteRegistrar[] = [
 export const MARKETING_CONTENT_ROUTES: RouteRegistrar[] = [
   registerWhatsappMarketingRoutes,
   registerSocialRoutes,
+  registerMarketingRoutes,
   registerEmailRoutes,
 ];
 

@@ -11,6 +11,7 @@ import { transaction } from "../../db.js";
 import { epochMicros } from "../../analytics/facts.js";
 import { SQL } from "./posts-sql.js";
 import { lockReviewedSocialAccounts } from "./account-admission.js";
+import { invalidateMarketingForCreativeChange } from "../marketing/store.js";
 import { getSocialChannel } from "./channels.js";
 import {
   bad,
@@ -38,9 +39,17 @@ function postMetadata(requested: unknown, existing: unknown = null): unknown {
   if (requested == null) return existing;
   if (typeof requested !== "object" || Array.isArray(requested) || requested instanceof SerdeFloat)
     throw bad("Content metadata must be a JSON object");
-  const publicFields = Object.fromEntries(Object.entries(requested).filter(([key]) => !key.startsWith("_kasitek_")));
+  const publicFields = Object.fromEntries(
+    Object.entries(requested).filter(
+      ([key]) => !key.startsWith("_kasitek_") && !key.startsWith("_marketing"),
+    ),
+  );
   const privateFields = existing && typeof existing === "object" && !Array.isArray(existing)
-    ? Object.fromEntries(Object.entries(existing).filter(([key]) => key.startsWith("_kasitek_"))) : {};
+    ? Object.fromEntries(
+        Object.entries(existing).filter(
+          ([key]) => key.startsWith("_kasitek_") || key.startsWith("_marketing"),
+        ),
+      ) : {};
   return { ...publicFields, ...privateFields };
 }
 export interface PostMutationOptions { expectedPostRevision?: string; expectedPostAgentRevision?: string; expectedAccounts?: Record<string, string>; reviewedSourcePostId?: string; /** Trusted source for atomic reuse of legacy platform media associations. */ duplicateSourceId?: string; reusableVariantMedia?: {platform: string; media: {assetId: string; sortOrder?: number; altText?: string | null; crop?: unknown}[]}[] }
@@ -727,6 +736,7 @@ export async function updateSocialPost(
         [postId, unmatchedCancelIds],
       );
     }
+    await invalidateMarketingForCreativeChange(tx, orgId, postId);
   });
   const post = await getSocialPost(pool, orgId, postId);
   if (!post) throw internal("Failed to load updated social post");

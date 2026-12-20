@@ -34,7 +34,7 @@ import { Button } from "@kasitek-labs/ui/button";
 import { LabPill } from "@/shared/components/lab-page";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
 import { connectionToDestinationHealth } from "./lab-state";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import { CampaignLinkSelect } from "./campaign-linking";
 import type {
   CampaignPhaseKey,
@@ -798,14 +798,16 @@ function Editor({
   function fields(changes: Partial<EditorialFields>) {
     patch({ editorial: { ...e, ...changes } });
   }
-  function applyCampaignLink(next: string | null, phaseKey?: CampaignPhaseKey) {
+  async function applyCampaignLink(next: string | null, phaseKey?: CampaignPhaseKey) {
     if (!["owner", "editor"].includes(actor)) return;
     const selected = campaigns.find((campaign) => campaign.id === next);
     const resolvedPhase = next ? (phaseKey ?? selected?.phases[0]?.key) : undefined;
     if (original && deliverables.some((entry) => entry.id === original.id)) {
-      const result = next
-        ? linkItemToCampaign(original.id, next, resolvedPhase)
-        : unlinkItemFromCampaign(original.id);
+      const result = await awaitChange(
+        next
+          ? linkItemToCampaign(original.id, next, resolvedPhase)
+          : unlinkItemFromCampaign(original.id),
+      );
       if (!result.ok) {
         setError(result.error ?? "Could not update campaign link.");
         return;
@@ -816,9 +818,9 @@ function Editor({
     setError("");
     toast.success(next ? "Linked to campaign" : "Unlinked from campaign");
   }
-  function copyToCampaign(target: string) {
+  async function copyToCampaign(target: string) {
     if (!original) return;
-    const result = copyItemToCampaign(original.id, target);
+    const result = await awaitChange(copyItemToCampaign(original.id, target));
     if (!result.ok) {
       setError(result.error ?? "Could not copy content.");
       return;

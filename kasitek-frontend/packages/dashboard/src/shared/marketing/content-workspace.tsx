@@ -13,7 +13,7 @@ import {
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPage, LabPageLayout, LabPill } from "@/shared/components/lab-page";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import { useAgentsStore } from "../agents/agents-store";
 import { agentDetailPath } from "../agents/routes";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
@@ -553,7 +553,7 @@ function AllContent({
       confirmLabel: "Unlink",
     });
     if (!ok) return;
-    const result = store.unlinkItemFromCampaign(item.id);
+    const result = await awaitChange(store.unlinkItemFromCampaign(item.id));
     if (result.ok) toast.success("Unlinked from campaign");
     else toast.error(result.error ?? "Could not unlink content.");
   }

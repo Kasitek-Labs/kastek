@@ -12,7 +12,7 @@ import { Input } from "@kasitek-labs/ui/input";
 import { toast } from "sonner";
 import { ChannelFormatIcon } from "./shared-composer";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import type {
   CampaignPhaseKey,
   MarketingCampaign,
@@ -73,8 +73,8 @@ export function CampaignLinkDialog({
   currentCampaignId?: string | null;
   targetCampaignId: string | null;
   onClose: () => void;
-  onConfirm: (campaignId: string | null, phaseKey?: CampaignPhaseKey) => void;
-  onCopy?: (campaignId: string) => void;
+  onConfirm: (campaignId: string | null, phaseKey?: CampaignPhaseKey) => void | Promise<void>;
+  onCopy?: (campaignId: string) => void | Promise<void>;
 }) {
   const store = useMarketingStore();
   const { campaigns, state } = store;
@@ -236,8 +236,8 @@ export function CampaignLinkSelect({
   noneLabel?: string;
   className?: string;
   showLabel?: boolean;
-  onApply: (campaignId: string | null, phaseKey?: CampaignPhaseKey) => void;
-  onCopy?: (campaignId: string) => void;
+  onApply: (campaignId: string | null, phaseKey?: CampaignPhaseKey) => void | Promise<void>;
+  onCopy?: (campaignId: string) => void | Promise<void>;
 }) {
   const { campaigns, state } = useMarketingStore();
   const [pending, setPending] = React.useState<{ open: boolean; target: string | null }>({
@@ -455,9 +455,9 @@ export function AddExistingToCampaignDialog({
           </Button>
           <Button
             disabled={!selected || active}
-            onClick={() => {
+            onClick={async () => {
               if (!selected) return;
-              const result = linkItemToCampaign(selected.id, campaign.id, phaseKey);
+              const result = await awaitChange(linkItemToCampaign(selected.id, campaign.id, phaseKey));
               if (!result.ok) {
                 setError(result.error ?? "Could not link content.");
                 return;

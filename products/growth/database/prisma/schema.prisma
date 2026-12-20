@@ -60,6 +60,19 @@ model Organization {
   onboardingProfile              OrganizationOnboardingProfile?
   productTours                   UserProductTour[]
   billingUsageOutbox             BillingUsageOutbox[]
+  marketingCampaigns             MarketingCampaign[]
+  marketingCampaignLinks         MarketingCampaignContentLink[]
+  marketingCampaignTransitions   MarketingCampaignTransition[]
+  marketingReviews               MarketingReview[]
+  marketingReviewDecisions       MarketingReviewDecision[]
+  marketingContacts              MarketingContact[]
+  marketingAudienceSnapshots     MarketingAudienceSnapshot[]
+  marketingAudienceMembers       MarketingAudienceSnapshotMember[]
+  marketingOccurrences           MarketingOccurrence[]
+  marketingDeliveryJobs          MarketingDeliveryJob[]
+  marketingProviderReceipts      MarketingProviderReceipt[]
+  marketingOutcomes              MarketingOutcome[]
+  marketingOperationReceipts     MarketingOperationReceipt[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1922,6 +1935,8 @@ model SocialPost {
   publishBatches      SocialPublishBatch[]
   media               SocialPostMedia[]
   insightObservations SocialPostInsightObservation[]
+  marketingLinks      MarketingCampaignContentLink[]
+  marketingReviews    MarketingReview[]
 
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -1987,6 +2002,8 @@ model SocialPublishJob {
   metadata            Json?
   deliverySnapshot    Json?
   insightObservations SocialPostInsightObservation[]
+  marketingLinks      MarketingCampaignContentLink[]
+  marketingReviews    MarketingReview[]
   batchItems          SocialPublishBatchItem[]
 
   createdAt DateTime @default(now())
@@ -2770,4 +2787,312 @@ model BillingUsageOutbox {
 
   @@index([deliveredAt, nextAttemptAt])
   @@index([orgId])
+}
+
+// ─── Phase 5 live marketing records ─────────────────────────
+
+model MarketingCampaign {
+  id        String   @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId  String?
+
+  name        String
+  subtitle    String   @default("")
+  mode        String   @default("quick_send")
+  status      String   @default("planning")
+  duration    String?
+  setupComplete Boolean @default(false)
+  setupStep   String?
+  nextActionLabel String @default("Plan campaign")
+  startMonth  String   @default("")
+  dateRange   String   @default("Undated")
+  nextReviewAt DateTime?
+  reviewCadence String?
+  carryOverPolicy String @default("reset")
+  closedAt    DateTime?
+  closureNote String?  @db.Text
+  emergencyPaused Boolean @default(false)
+  channels    String[] @default([])
+  brief       Json     @default("{}")
+  plan        Json?
+  phases      Json     @default("[]")
+  settings    Json?
+  revision    Int      @default(1)
+  createdBy   String
+  updatedBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  links       MarketingCampaignContentLink[]
+  transitions MarketingCampaignTransition[]
+  occurrences MarketingOccurrence[]
+
+  @@index([orgId, status])
+  @@index([orgId, clientId, updatedAt])
+  @@index([orgId, createdAt])
+}
+
+model MarketingCampaignContentLink {
+  id         String   @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId   String?
+  campaignId String
+  campaign   MarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  postId     String
+  post       SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  phaseKey   String?
+  linkedBy   String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([orgId, postId])
+  @@unique([campaignId, postId])
+  @@index([orgId, campaignId])
+  @@index([orgId, postId])
+}
+
+model MarketingCampaignTransition {
+  id             String   @id @default(cuid())
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  campaignId     String
+  campaign       MarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  action         String
+  actorId        String
+  reason         String?  @db.Text
+  revisionBefore Int
+  revisionAfter  Int
+  impact         Json?
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+
+  @@unique([campaignId, idempotencyKey])
+  @@index([orgId, campaignId, createdAt])
+}
+
+model MarketingReview {
+  id               String   @id @default(cuid())
+  orgId            String
+  org              Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId         String?
+  postId           String
+  post             SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  campaignId       String?
+  creativeVersion  Int      @default(1)
+  snapshotHash     String
+  destinations     Json     @default("[]")
+  policy           String   @default("solo")
+  status           String   @default("NEEDS_REVIEW")
+  submittedBy      String
+  submittedAt      DateTime @default(now())
+  decidedBy        String?
+  decidedAt        DateTime?
+  decisionReason   String?  @db.Text
+  staleAt          DateTime?
+  staleReason      String?
+  revision         Int      @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  decisions        MarketingReviewDecision[]
+
+  @@index([orgId, postId, createdAt])
+  @@index([orgId, status])
+  @@index([orgId, clientId, status])
+}
+
+model MarketingReviewDecision {
+  id         String   @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  reviewId   String
+  review     MarketingReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  decision   String
+  actorId    String
+  reason     String?  @db.Text
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([orgId, reviewId, createdAt])
+}
+
+model MarketingContact {
+  id            String   @id @default(cuid())
+  orgId         String
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId      String?
+  dedupeKey     String
+  email         String?
+  phone         String?
+  fullName      String?
+  lists         String[] @default([])
+  consentStatus String   @default("OPTED_IN")
+  excluded      Boolean  @default(false)
+  metadata      Json?
+  revision      Int      @default(1)
+  createdBy     String
+  updatedBy     String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  snapshots     MarketingAudienceSnapshotMember[]
+
+  @@unique([orgId, dedupeKey])
+  @@index([orgId, clientId, updatedAt])
+  @@index([orgId, consentStatus, excluded])
+}
+
+model MarketingAudienceSnapshot {
+  id          String   @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId    String?
+  channel     String
+  mode        String   @default("FIXED")
+  criteria    Json?
+  createdBy   String
+  createdAt   DateTime @default(now())
+  revision    Int      @default(1)
+
+  members     MarketingAudienceSnapshotMember[]
+
+  @@index([orgId, createdAt])
+  @@index([orgId, clientId, channel])
+}
+
+model MarketingAudienceSnapshotMember {
+  id           String   @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  snapshotId   String
+  snapshot     MarketingAudienceSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  contactId    String
+  contact      MarketingContact @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  eligible     Boolean  @default(false)
+  reasons      String[] @default([])
+  channels     Json?
+  snapshotData Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([snapshotId, contactId])
+  @@index([orgId, snapshotId])
+}
+
+model MarketingOccurrence {
+  id              String   @id @default(cuid())
+  orgId           String
+  org             Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId        String?
+  postId          String
+  campaignId      String?
+  campaign        MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  reviewId        String?
+  creativeVersion Int      @default(1)
+  scheduledFor    DateTime
+  timezone        String   @default("UTC")
+  status          String   @default("SCHEDULED")
+  operationKey    String
+  targets         Json     @default("[]")
+  createdBy       String
+  revision        Int      @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  jobs            MarketingDeliveryJob[]
+
+  @@unique([orgId, operationKey])
+  @@index([orgId, postId, status])
+  @@index([orgId, campaignId, status])
+  @@index([orgId, scheduledFor])
+}
+
+model MarketingDeliveryJob {
+  id              String   @id @default(cuid())
+  orgId           String
+  org             Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  occurrenceId    String
+  occurrence      MarketingOccurrence @relation(fields: [occurrenceId], references: [id], onDelete: Cascade)
+  postId          String
+  campaignId      String?
+  targetAccountId String?
+  platform        String
+  status          String   @default("QUEUED")
+  operationKey    String
+  attemptCount    Int      @default(0)
+  scheduledFor    DateTime?
+  externalPostId  String?
+  errorCode       String?
+  errorMessage    String?  @db.Text
+  receipt         Json?
+  metadata        Json?
+  createdBy       String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  receipts        MarketingProviderReceipt[]
+
+  @@unique([orgId, operationKey])
+  @@index([orgId, occurrenceId, status])
+  @@index([orgId, postId, status])
+  @@index([orgId, campaignId, status])
+}
+
+model MarketingProviderReceipt {
+  id           String   @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  jobId        String
+  job          MarketingDeliveryJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  provider     String
+  operationKey String
+  externalId   String?
+  status       String
+  payload      Json?
+  receivedAt   DateTime @default(now())
+
+  @@unique([orgId, provider, operationKey])
+  @@index([orgId, jobId])
+}
+
+model MarketingOutcome {
+  id           String   @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  clientId     String?
+  dedupeKey    String
+  type         String
+  status       String   @default("CONFIRMED")
+  externalId   String?
+  campaignId   String?
+  postId       String?
+  occurrenceId String?
+  jobId        String?
+  amountMinor  BigInt   @default(0)
+  currency     String   @default("ZAR")
+  occurredAt   DateTime
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([orgId, dedupeKey])
+  @@index([orgId, campaignId, occurredAt])
+  @@index([orgId, postId, occurredAt])
+}
+
+model MarketingOperationReceipt {
+  id             String   @id @default(cuid())
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  operation      String
+  idempotencyKey String
+  actorId        String
+  requestHash    String
+  response       Json
+  createdAt      DateTime @default(now())
+
+  @@unique([orgId, operation, idempotencyKey])
+  @@index([orgId, createdAt])
 }

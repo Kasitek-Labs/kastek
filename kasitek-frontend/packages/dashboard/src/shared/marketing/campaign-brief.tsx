@@ -29,7 +29,7 @@ import {
 import { LabPill } from "@/shared/components/lab-page";
 import { ChannelFormatIcon } from "./shared-composer";
 import { defaultDestinations } from "./lab-state";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import { CHANNEL_META, CAMPAIGN_MODE_LABEL } from "./marketing-fixtures";
 import type {
   CampaignBrief,
@@ -308,6 +308,10 @@ export function CampaignBriefDialog({
     actor,
     templates,
     workspaceTimeZone,
+    isLiveMode,
+    createCampaign,
+    updateCampaign,
+    savePostDraftLive,
   } = useMarketingStore();
   const template = templates.find((t) => t.id === templateId && t.status === "APPROVED");
 
@@ -608,7 +612,183 @@ export function CampaignBriefDialog({
     }
   }
 
-  function persist(asDraft = false) {
+  async function persistLive(
+    asDraft: boolean,
+    resumeStep: "type" | "goal" | "channels" | "details" | "review",
+    savedShape: Pick<MarketingCampaign, "setupComplete" | "setupStep" | "nextActionLabel">,
+  ) {
+    if (!["owner", "editor"].includes(actor)) {
+      setError("Editing access required.");
+      return false;
+    }
+    const cadence = normalizeReviewCadence(next.reviewCadence ?? reviewCadence);
+    if (campaign) {
+      const previousZone = resolveTimeZone(campaign.brief.timezone, "Africa/Johannesburg");
+      const nextZone = resolveTimeZone(next.brief.timezone, previousZone);
+      const cadenceChanged = reviewCadenceFor(campaign) !== cadence;
+      const shouldRefreshNextReview =
+        cadenceChanged ||
+        (!campaign.nextReviewAt &&
+          (campaign.duration === "open" ||
+            campaign.mode === "ongoing" ||
+            next.duration === "open" ||
+            next.mode === "ongoing"));
+      const nextReviewAt = shouldRefreshNextReview
+        ? nextReviewAtFor({ ...campaign, reviewCadence: cadence }, now, nextZone)
+        : campaign.nextReviewAt;
+      const updatedPlan = {
+        ...next.plan!,
+        revision: plan.revision + 1,
+        history: [
+          ...plan.history,
+          { at: now, actor, revision: plan.revision, brief: campaign.brief },
+        ],
+      };
+      const result = await awaitChange(
+        updateCampaign(campaign.id, {
+          name: next.name,
+          channels: next.channels,
+          duration: next.duration,
+          plan: updatedPlan,
+          brief: next.brief,
+          dateRange: next.dateRange,
+          startMonth: next.startMonth,
+          phases: next.phases,
+          reviewCadence: cadence,
+          carryOverPolicy: next.carryOverPolicy ?? campaign.carryOverPolicy ?? "reset",
+          nextReviewAt,
+          ...savedShape,
+        }),
+      );
+      if (!result.ok) {
+        setError(result.error ?? "Could not save campaign brief.");
+        return false;
+      }
+      if (!asDraft && savePostDraftLive) {
+        for (const item of deliverables.filter((i) =>
+          impacts.some((d) => d.id === i.id),
+        )) {
+          if (["published", "live"].includes(item.status)) {
+            if (checked.includes(item.id)) {
+              await savePostDraftLive({
+                ...duplicateWork(item, campaign),
+                title: "Correction · " + item.title,
+                body: patchCopy(item.body, campaign.brief, next.brief),
+              });
+            }
+            continue;
+          }
+          if (!canChange(item) || !checked.includes(item.id)) continue;
+          const updated = structuredClone(item);
+          if (
+            previousZone !== nextZone &&
+            updated.scheduledDate &&
+            /^\d{2}:\d{2}$/.test(updated.scheduledTime)
+          ) {
+            const instant = localInstantInZone(
+              updated.scheduledDate + "T" + updated.scheduledTime,
+              previousZone,
+            );
+            if (Number.isFinite(instant)) {
+              const wall = wallTimeInZone(instant, nextZone);
+              updated.scheduledDate = wall.slice(0, 10);
+              updated.scheduledTime = wall.slice(11, 16);
+              updated.scheduledDayLabel = dayLabel(updated.scheduledDate);
+            }
+          }
+          updated.body = patchCopy(updated.body, campaign.brief, next.brief);
+          if (updated.headline)
+            updated.headline = patchCopy(updated.headline, campaign.brief, next.brief);
+          if (updated.destinationUrl === campaign.brief.landingUrl)
+            updated.destinationUrl = next.brief.landingUrl;
+          if (updated.utmTag)
+            updated.utmTag = patchCopy(updated.utmTag, campaign.brief, next.brief);
+          await savePostDraftLive({ ...updated, ...editPatch(updated) });
+        }
+      }
+      return true;
+    }
+    const created: MarketingCampaign = {
+      ...next,
+      reviewCadence: cadence,
+      reviewDecisions: next.reviewDecisions ?? [],
+      carryOverPolicy: next.carryOverPolicy ?? "reset",
+      ...savedShape,
+    };
+    if (
+      (created.mode === "ongoing" || created.duration === "open") &&
+      !created.nextReviewAt
+    )
+      created.nextReviewAt = nextReviewAtFor(
+        created,
+        now,
+        resolveTimeZone(created.brief.timezone, "Africa/Johannesburg"),
+      );
+    const result = await awaitChange(createCampaign(created));
+    if (!result.ok || !result.id) {
+      setError(result.error ?? "Could not create campaign.");
+      return false;
+    }
+    const createdDeliverables: MarketingDeliverable[] = [];
+    if (!asDraft && template && created.channels.includes("whatsapp") && !from) {
+      createdDeliverables.push({
+        id: crypto.randomUUID(),
+        campaignId: result.id,
+        phaseKey: created.phases[0].key,
+        title: template.name,
+        body: template.body,
+        templateName: template.name,
+        owner: created.plan!.owner,
+        format: "whatsapp",
+        channelLabel: CHANNEL_META.whatsapp.defaultChannel,
+        version: 1,
+        comments: [],
+        status: "draft",
+        scheduledDate: "",
+        scheduledTime: "",
+        scheduledDayLabel: "Unscheduled",
+      });
+    }
+    if (!asDraft) {
+      for (const item of copied) createdDeliverables.push(duplicateWork(item, created));
+    }
+    if (!asDraft && !template && !from && !copied.length && created.mode === "quick_send") {
+      for (const format of created.channels) {
+        const baseItem: MarketingDeliverable = {
+          id: crypto.randomUUID(),
+          campaignId: result.id,
+          phaseKey: created.phases[0].key,
+          title:
+            created.name +
+            (format === "whatsapp"
+              ? " message"
+              : format === "email"
+                ? " email"
+                : format === "social"
+                  ? " social post"
+                  : " " + CHANNEL_META[format].shortLabel.toLowerCase()),
+          body: "",
+          owner: created.plan!.owner,
+          format,
+          channelLabel: CHANNEL_META[format].defaultChannel,
+          version: 1,
+          comments: [],
+          status: "draft",
+          scheduledDate: created.plan?.start || "",
+          scheduledTime: created.plan?.start ? "09:00" : "",
+          scheduledDayLabel: created.plan?.start || "Unscheduled",
+        };
+        baseItem.destinations = defaultDestinations(baseItem, "Workspace", connections);
+        createdDeliverables.push(baseItem);
+      }
+    }
+    if (savePostDraftLive) {
+      for (const item of createdDeliverables) await savePostDraftLive(item);
+    }
+    return true;
+  }
+
+  async function persist(asDraft = false) {
     if (lock.current) return;
     if (!asDraft) {
       const issue = validateStep("review");
@@ -628,6 +808,22 @@ export function CampaignBriefDialog({
       setupStep: asDraft ? resumeStep : "review",
       nextActionLabel: asDraft ? "Resume setup" : campaign?.nextActionLabel || "Plan campaign",
     };
+    if (isLiveMode) {
+      try {
+        const ok = await persistLive(asDraft, resumeStep, savedShape);
+        if (!ok) return;
+        onClose();
+        if (!campaign)
+          onCreated?.({
+            campaign: { ...next, ...savedShape },
+            partial: asDraft,
+            step: resumeStep,
+          });
+      } finally {
+        lock.current = false;
+      }
+      return;
+    }
     const ok = mutate(
       campaign ? "Updated campaign brief · " + next.name : "Created campaign · " + next.name,
       (s) => {

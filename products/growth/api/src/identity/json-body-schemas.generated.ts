@@ -417,6 +417,18 @@ export const GENERATED_SERDE_BODY_SCHEMAS: Record<string, unknown> = {
             "platform": {
               "type": "string"
             },
+            "channelConnectionId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "format": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "content": {
               "type": "string"
             },
@@ -1223,6 +1235,18 @@ export const GENERATED_SERDE_BODY_SCHEMAS: Record<string, unknown> = {
           "properties": {
             "platform": {
               "type": "string"
+            },
+            "channelConnectionId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "format": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "content": {
               "type": "string"

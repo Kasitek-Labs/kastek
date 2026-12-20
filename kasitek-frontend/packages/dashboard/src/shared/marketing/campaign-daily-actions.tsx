@@ -33,7 +33,7 @@ import {
   scopeKey,
 } from "./delivery-audience";
 import { zoneFor } from "./delivery-engine";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import type {
   CampaignMode,
   CampaignReviewCadence,
@@ -758,11 +758,14 @@ export function CampaignDailyActions({
               Close
             </Button>
             <Button
-              onClick={() => {
-                if (pauseCampaign(campaign.id)) {
-                  toast.warning("Campaign paused. Scheduled work is held.");
-                  setPauseOpen(false);
+              onClick={async () => {
+                const result = await awaitChange(pauseCampaign(campaign.id));
+                if (!result.ok) {
+                  toast.error(result.error ?? "Could not pause campaign.");
+                  return;
                 }
+                toast.warning("Campaign paused. Scheduled work is held.");
+                setPauseOpen(false);
               }}
             >
               Pause campaign

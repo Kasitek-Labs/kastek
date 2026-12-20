@@ -7,7 +7,7 @@ import { ApiError } from '../error.js';
 import { transaction } from '../db.js';
 import { enqueueOrganizationScope, sendOrganizationEmail } from './org-support.js';
 import { requireResourceLimit } from './billing.js';
-export interface OrgRow { id: string; name: string; slug: string; logo: string | null; ownerId: string; reportingTimezone: string; createdAt: Date; updatedAt: Date }
+export interface OrgRow { id: string; name: string; slug: string; logo: string | null; ownerId: string; reportingTimezone: string; createdAt: Date; updatedAt: Date; role?: string }
 const columns = 'id,name,slug,logo,"ownerId","reportingTimezone","createdAt" AT TIME ZONE \'UTC\' AS "createdAt","updatedAt" AT TIME ZONE \'UTC\' AS "updatedAt"';
 export const bad = (message: string): ApiError => new ApiError(400,'bad_request',message);
 const notFound = (message: string): ApiError => new ApiError(404,'not_found',message);
@@ -15,7 +15,7 @@ const hash = (token: string): string => createHash('sha256').update(token).diges
 export function slugify(name: string): string { return [...name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'-').split('-').filter(Boolean).join('-')].slice(0,48).join(''); }
 export async function uniqueSlug(pool: Pool, base: string): Promise<string> { let candidate=base;let suffix=2;while((await pool.query('SELECT EXISTS(SELECT 1 FROM "Organization" WHERE slug=$1) AS exists',[candidate])).rows[0].exists){candidate=`${base}-${suffix++}`;}return candidate; }
 export async function getOrg(pool: Pool | PoolClient, id: string): Promise<OrgRow | undefined> { return (await pool.query<OrgRow>(`SELECT ${columns} FROM "Organization" WHERE id=$1`,[id])).rows[0]; }
-export async function listOrgsForUser(pool: Pool,userId: string): Promise<OrgRow[]> { return (await pool.query<OrgRow>(`SELECT o.id,o.name,o.slug,o.logo,o."ownerId",o."reportingTimezone",o."createdAt" AT TIME ZONE 'UTC' AS "createdAt",o."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt" FROM "Organization" o JOIN "OrganizationMember" m ON m."orgId"=o.id WHERE m."userId"=$1 ORDER BY o."createdAt" ASC`,[userId])).rows; }
+export async function listOrgsForUser(pool: Pool,userId: string): Promise<OrgRow[]> { return (await pool.query<OrgRow>(`SELECT o.id,o.name,o.slug,o.logo,o."ownerId",o."reportingTimezone",o."createdAt" AT TIME ZONE 'UTC' AS "createdAt",o."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",m.role::text AS role FROM "Organization" o JOIN "OrganizationMember" m ON m."orgId"=o.id WHERE m."userId"=$1 ORDER BY o."createdAt" ASC`,[userId])).rows; }
 export async function getMemberRole(pool: Pool,orgId: string,userId: string): Promise<string | undefined> { return (await pool.query('SELECT role::text FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2',[orgId,userId])).rows[0]?.role; }
 export async function requireMember(pool: Pool,orgId: string,userId: string): Promise<string> { const role=await getMemberRole(pool,orgId,userId);if(!role)throw new ApiError(403,'forbidden','Not a member of this organisation');return role; }
 export async function requireAdmin(pool: Pool,orgId: string,userId: string): Promise<void> { if(!['OWNER','ADMIN'].includes(await requireMember(pool,orgId,userId)))throw new ApiError(403,'forbidden','Admin or Owner role required'); }

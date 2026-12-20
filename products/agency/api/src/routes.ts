@@ -15,6 +15,7 @@ import { registerConversationsRoutes } from "./controllers/conversations.js";
 import { registerDashboardRoutes } from "./controllers/dashboard.js";
 import { registerEmailSettingsRoutes } from "./controllers/email-settings.js";
 import { registerLeadsRoutes } from "./controllers/leads.js";
+import { registerMarketingUnavailableRoutes } from "./controllers/marketing-unavailable.js";
 import { registerPartnerAuthRoutes } from "./controllers/partner-auth.js";
 import { registerPartnerBusinessRoutes } from "./controllers/partner-businesses.js";
 import { registerProductCapabilityRoutes } from "./controllers/product-capabilities.js";
@@ -47,6 +48,7 @@ export const PORTAL_ROUTES: RouteRegistrar[] = [
 ];
 
 export const OPERATIONS_ROUTES: RouteRegistrar[] = [
+  registerMarketingUnavailableRoutes,
   registerProductCapabilityRoutes,
   registerAgentExecutionRoutes,
   registerAgentsRoutes,

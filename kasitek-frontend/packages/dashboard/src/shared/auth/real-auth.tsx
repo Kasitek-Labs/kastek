@@ -29,6 +29,7 @@ export type GrowthOrgRow = {
   logo: string | null;
   ownerId: string;
   reportingTimezone?: string | null;
+  role?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 };
@@ -357,6 +358,15 @@ function toRealGrowthUser(row: GrowthUserRow): RealUser {
   };
 }
 
+function mapGrowthOrgRole(org: GrowthOrgRow, userId: string): MembershipRole {
+  if (org.ownerId === userId) return "owner";
+  const role = (org.role ?? "").toUpperCase();
+  if (role === "OWNER") return "owner";
+  if (role === "ADMIN") return "admin";
+  if (role === "MEMBER") return "member";
+  return "reviewer";
+}
+
 function toRealGrowthWorkspace(org: GrowthOrgRow, userId: string): RealWorkspace {
   return {
     id: org.id,
@@ -364,7 +374,7 @@ function toRealGrowthWorkspace(org: GrowthOrgRow, userId: string): RealWorkspace
     slug: org.slug,
     logo: org.logo ?? null,
     ownerId: org.ownerId ?? null,
-    role: org.ownerId === userId ? "owner" : "admin",
+    role: mapGrowthOrgRole(org, userId),
     createdAt: org.createdAt ?? null,
     timezone: org.reportingTimezone || "Africa/Johannesburg",
   };
