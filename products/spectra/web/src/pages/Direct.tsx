@@ -12,7 +12,7 @@ import type {
   DirectSuiteDetail,
 } from "../lib/types";
 import { EmptyState, ErrorBanner, errorText, formatDate, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
-import { ConfirmDialog } from "../components/workflow";
+import { ConfirmDialog, downloadTextFile } from "../components/workflow";
 
 interface DirectContextProps {
   connection: DirectConnection;
@@ -148,6 +148,51 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
 
   const [targetPath, setTargetPath] = useState("");
   const chosenTarget = targets.find((target) => target.path === targetPath) ?? targets[0] ?? null;
+  const planPreviewQuery = useQuery(
+    ["direct-plan-preview", connection.id, selectedSuiteKey, detailQuery.data?.hash ?? ""],
+    async (signal) => {
+      const detail = detailQuery.data;
+      if (!detail) return null;
+      try {
+        const result = await directApi.planSuite(connection, token, {
+          suite: detail.suite,
+          targetId: chosenTarget?.id,
+          signal,
+        } as Record<string, unknown>);
+        const plan = (result.plan && typeof result.plan === "object" ? result.plan : result) as Record<string, unknown>;
+        const manifest = Array.isArray(plan.manifest) ? plan.manifest : [];
+        return {
+          ok: Boolean(result.ok ?? plan.ok ?? true),
+          planned: manifest.length,
+          blockers: Array.isArray(plan.blockers)
+            ? plan.blockers.map((entry) => String((entry as Record<string, unknown>)?.message ?? (entry as Record<string, unknown>)?.code ?? entry))
+            : [],
+          warnings: Array.isArray(plan.warnings)
+            ? plan.warnings.map((entry) => String((entry as Record<string, unknown>)?.message ?? (entry as Record<string, unknown>)?.code ?? entry))
+            : [],
+          digest: typeof plan.digest === "string" ? plan.digest : null,
+        };
+      } catch (caught) {
+        if (caught instanceof DirectError && caught.payload && typeof caught.payload.plan === "object" && caught.payload.plan) {
+          const plan = caught.payload.plan as Record<string, unknown>;
+          const manifest = Array.isArray(plan.manifest) ? plan.manifest : [];
+          return {
+            ok: false,
+            planned: manifest.length,
+            blockers: Array.isArray(plan.blockers)
+              ? plan.blockers.map((entry) => String((entry as Record<string, unknown>)?.message ?? (entry as Record<string, unknown>)?.code ?? entry))
+              : [caught.message],
+            warnings: Array.isArray(plan.warnings)
+              ? plan.warnings.map((entry) => String((entry as Record<string, unknown>)?.message ?? (entry as Record<string, unknown>)?.code ?? entry))
+              : [],
+            digest: typeof plan.digest === "string" ? plan.digest : null,
+          };
+        }
+        throw handle(caught);
+      }
+    },
+    Boolean(detailQuery.data && chosenTarget),
+  );
   const [trials, setTrials] = useState("1");
   const [starting, setStarting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -161,6 +206,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
   const [runError, setRunError] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [promoting, setPromoting] = useState(false);
+  const [confirmPromote, setConfirmPromote] = useState(false);
 
   useEffect(() => {
     if (!runId) return;
@@ -247,6 +293,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
       setNotice({ tone: "error", text: errorText(handled) });
     } finally {
       setPromoting(false);
+      setConfirmPromote(false);
     }
   };
 
@@ -385,6 +432,30 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
               </div>
             </form>
           )}
+          <div className="run-plan-preview">
+            <h3>Compiled plan preview</h3>
+            {planPreviewQuery.loading && !planPreviewQuery.data ? <Loading label="Compiling plan preview on server…" /> : null}
+            {planPreviewQuery.error ? <ErrorBanner error={planPreviewQuery.error} onRetry={planPreviewQuery.reload} /> : null}
+            {planPreviewQuery.data ? (
+              <>
+                <p className="muted small">
+                  {planPreviewQuery.data.ok
+                    ? `Ready: ${planPreviewQuery.data.planned} planned trial(s)${planPreviewQuery.data.digest ? ` · plan digest ${planPreviewQuery.data.digest.slice(0, 16)}…` : ""}`
+                    : "Plan compilation found blockers on your server."}
+                </p>
+                {planPreviewQuery.data.blockers.length > 0 ? (
+                  <Notice tone="error">
+                    <strong>Blockers:</strong> {planPreviewQuery.data.blockers.join(" ")}
+                  </Notice>
+                ) : null}
+                {planPreviewQuery.data.warnings.length > 0 ? (
+                  <Notice tone="warning">
+                    <strong>Warnings:</strong> {planPreviewQuery.data.warnings.join(" ")}
+                  </Notice>
+                ) : null}
+              </>
+            ) : null}
+          </div>
           {runError ? <Notice tone="error">{runError}</Notice> : null}
           {runStatus ? (
             <div className="direct-run-result">
@@ -413,7 +484,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                     <span>Baseline label on your server</span>
                     <input type="text" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="e.g. good sample baseline" maxLength={200} />
                   </label>
-                  <button type="button" className="btn" onClick={promote} disabled={promoting}>
+                  <button type="button" className="btn" onClick={() => setConfirmPromote(true)} disabled={promoting}>
                     {promoting ? "Saving…" : "Promote to baseline"}
                   </button>
                 </div>
@@ -428,6 +499,21 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
           ) : null}
         </section>
       </div>
+      {confirmPromote && detail && summaryRunId ? (
+        <ConfirmDialog
+          title="Promote run to active baseline?"
+          confirmLabel="Promote to baseline"
+          busy={promoting}
+          onCancel={() => setConfirmPromote(false)}
+          onConfirm={() => void promote()}
+        >
+          <p className="muted">
+            Save run <code>{summaryRunId.slice(0, 8)}</code> as the active baseline for <strong>{detail.suite.title || detail.suite.id}</strong>{" "}
+            on your self-hosted server{label.trim() ? ` with label “${label.trim()}”` : ""}. Prior baseline records stay in history and nothing is
+            uploaded.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }
@@ -439,6 +525,64 @@ export function DirectPage() {
 }
 
 /* ------------------------------------------------------------------ results */
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function trialErrorText(error: unknown): string {
+  if (!error) return "";
+  if (typeof error === "string") return error;
+  const record = asRecord(error);
+  return String(record.message ?? record.code ?? JSON.stringify(error));
+}
+
+function formatTraceValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function trialActualValue(trial: Record<string, unknown>): string | null {
+  const execution = asRecord(trial.execution);
+  for (const candidate of [execution.finalOutput, trial.actual, trial.finalOutput, trial.output, trial.reply]) {
+    if (typeof candidate === "string" && candidate.length > 0) return candidate;
+  }
+  return null;
+}
+
+function trialMetrics(trial: Record<string, unknown>): Record<string, unknown> {
+  const execution = asRecord(trial.execution);
+  return { ...asRecord(trial.metrics), ...asRecord(execution.metrics) };
+}
+
+function trialMessages(trial: Record<string, unknown>): Array<Record<string, unknown>> {
+  const execution = asRecord(trial.execution);
+  const raw = Array.isArray(execution.transcript)
+    ? execution.transcript
+    : Array.isArray(trial.transcript)
+      ? trial.transcript
+      : Array.isArray(trial.turns)
+        ? trial.turns
+        : Array.isArray(trial.messages)
+          ? trial.messages
+          : [];
+  return raw.map(asRecord);
+}
+
+function trialToolCalls(trial: Record<string, unknown>): Array<Record<string, unknown>> {
+  const execution = asRecord(trial.execution);
+  const raw = Array.isArray(execution.toolCalls) ? execution.toolCalls : Array.isArray(trial.toolCalls) ? trial.toolCalls : [];
+  return raw.map(asRecord);
+}
+
+function findTaskActual(trials: Array<Record<string, unknown>>, taskId: string): string | null {
+  const match = trials.find((trial) => String(trial.taskId ?? trial.id ?? "") === taskId);
+  return match ? trialActualValue(match) : null;
+}
 
 function DirectResults({ connection, token }: DirectContextProps) {
   const handle = useDirectSession();
@@ -474,6 +618,35 @@ function DirectResults({ connection, token }: DirectContextProps) {
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmBundlePromote, setConfirmBundlePromote] = useState(false);
+
+  useEffect(() => {
+    const bundle = searchParams.get("bundle");
+    if (bundle) setSelectedBundle(bundle);
+  }, [searchParams]);
+
+  const compareBaselineQuery = useQuery(
+    ["direct-compare-baseline", connection.id, effectiveBaseline],
+    async (signal) => {
+      try {
+        return await directApi.result(connection, token, effectiveBaseline, { signal });
+      } catch (caught) {
+        throw handle(caught);
+      }
+    },
+    Boolean(compareOutput && effectiveBaseline),
+  );
+  const compareCandidateQuery = useQuery(
+    ["direct-compare-candidate", connection.id, effectiveCandidate],
+    async (signal) => {
+      try {
+        return await directApi.result(connection, token, effectiveCandidate, { signal });
+      } catch (caught) {
+        throw handle(caught);
+      }
+    },
+    Boolean(compareOutput && effectiveCandidate),
+  );
 
   const runCompare = async () => {
     if (!effectiveBaseline || !effectiveCandidate) return;
@@ -511,6 +684,7 @@ function DirectResults({ connection, token }: DirectContextProps) {
       setNotice({ tone: "error", text: errorText(handled) });
     } finally {
       setBusy(null);
+      setConfirmBundlePromote(false);
     }
   };
 
@@ -533,6 +707,8 @@ function DirectResults({ connection, token }: DirectContextProps) {
 
   const report = compareOutput?.data?.report ?? null;
   const transitions = report?.transitions ?? [];
+  const compareBaselineTrials = compareBaselineQuery.data?.trials ?? [];
+  const compareCandidateTrials = compareCandidateQuery.data?.trials ?? detailQuery.data?.trials ?? [];
 
   return (
     <div className="page">
@@ -591,9 +767,30 @@ function DirectResults({ connection, token }: DirectContextProps) {
             {effectiveBaseline === effectiveCandidate ? (
               <p className="muted small">Select two different bundles for a meaningful comparison.</p>
             ) : null}
-            {compareError ? <Notice tone="error">{compareError}</Notice> : null}
+            {compareError ? (
+              <Notice tone="error">
+                {compareError}{" "}
+                <button type="button" className="btn btn-small" onClick={() => void runCompare()} disabled={comparing}>
+                  Retry comparison
+                </button>
+              </Notice>
+            ) : null}
             {compareOutput ? (
               <div className="comparison">
+                <div className="page-actions">
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() =>
+                      downloadTextFile(
+                        `${effectiveBaseline}-vs-${effectiveCandidate}-compare.json`,
+                        `${JSON.stringify(compareOutput, null, 2)}\n`,
+                      )
+                    }
+                  >
+                    Export comparison JSON
+                  </button>
+                </div>
                 {report ? (
                   <>
                     {report.controlled && report.controlled.controlled === false ? (
@@ -631,11 +828,26 @@ function DirectResults({ connection, token }: DirectContextProps) {
                           </tr>
                         </thead>
                         <tbody>
-                          {transitions.map((transition) => (
+                          {transitions.map((transition) => {
+                            const baselineActual = findTaskActual(compareBaselineTrials, transition.taskId);
+                            const candidateActual = findTaskActual(compareCandidateTrials, transition.taskId);
+                            return (
                             <tr key={transition.taskId} className={transition.classification.includes("regress") ? "row-regressed" : ""}>
                               <td>
                                 <strong>{transition.title ?? transition.taskId}</strong>{" "}
                                 <code className="muted">{transition.taskId}</code>
+                                {baselineActual || candidateActual ? (
+                                  <div className="actual-grid" style={{ marginTop: 8 }}>
+                                    <div>
+                                      <small>baseline reply</small>
+                                      <pre>{baselineActual ?? "(no reply)"}</pre>
+                                    </div>
+                                    <div>
+                                      <small>candidate reply</small>
+                                      <pre>{candidateActual ?? "(no reply)"}</pre>
+                                    </div>
+                                  </div>
+                                ) : null}
                               </td>
                               <td>
                                 <span
@@ -660,7 +872,8 @@ function DirectResults({ connection, token }: DirectContextProps) {
                               </td>
                               <td>{transition.deltaPp !== undefined ? transition.deltaPp : "—"}</td>
                             </tr>
-                          ))}
+                          );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -713,7 +926,7 @@ function DirectResults({ connection, token }: DirectContextProps) {
                   detail={detailQuery.data}
                   label={label}
                   onLabelChange={setLabel}
-                  onPromote={promote}
+                  onPromote={() => setConfirmBundlePromote(true)}
                   promoting={busy === "promote"}
                   onDownload={download}
                 />
@@ -722,6 +935,20 @@ function DirectResults({ connection, token }: DirectContextProps) {
           </div>
         </>
       )}
+      {confirmBundlePromote ? (
+        <ConfirmDialog
+          title="Promote bundle to active baseline?"
+          confirmLabel="Promote to baseline"
+          busy={busy === "promote"}
+          onCancel={() => setConfirmBundlePromote(false)}
+          onConfirm={() => void promote()}
+        >
+          <p className="muted">
+            Make bundle <code>{effectiveBundle || "(selected bundle)"}</code> the active baseline on your self-hosted server
+            {label.trim() ? ` with label “${label.trim()}”` : ""}. Existing baseline history stays on the server and nothing is uploaded.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }
@@ -764,25 +991,87 @@ function DirectBundleDetail({
           {detail.trials.map((trial, index) => {
             const grades = Array.isArray(trial.grades) ? (trial.grades as Array<Record<string, unknown>>) : [];
             const passed = trial.passed === true;
+            const execution = asRecord(trial.execution);
+            const metrics = trialMetrics(trial);
+            const messages = trialMessages(trial);
+            const toolCalls = trialToolCalls(trial);
+            const actual = trialActualValue(trial);
+            const input = typeof trial.input === "string" ? trial.input : null;
+            const expected = typeof trial.expected === "string" ? trial.expected : null;
+            const latency = metrics.latencyMs ?? metrics.latency ?? trial.latencyMs ?? trial.durationMs;
+            const cost = metrics.costUsd ?? trial.costUsd;
+            const attempts = trial.attempts ?? trial.attempt ?? trial.trial ?? 1;
+            const error = trial.error ?? execution.error;
             return (
               <article key={String(trial.trialId ?? index)} className={`trial-card ${passed ? "trial-passed" : "trial-failed"}`}>
                 <header className="trial-head">
                   <div>
-                    <strong>{String(trial.taskTitle ?? trial.taskId ?? `Trial ${index + 1}`)}</strong>{" "}
+                    <strong>{String(trial.taskTitle ?? trial.title ?? trial.taskId ?? `Trial ${index + 1}`)}</strong>{" "}
                     <code className="muted">{String(trial.taskId ?? "")}</code>
                   </div>
-                  <span className={`status-pill ${passed ? "status-passed" : "status-failed"}`}>{passed ? "passed" : String(trial.status ?? "failed")}</span>
+                  <div className="trial-pills">
+                    <span className={`status-pill ${passed ? "status-passed" : "status-failed"}`}>{passed ? "passed" : String(trial.status ?? "failed")}</span>
+                  </div>
                 </header>
+                <dl className="trial-fields">
+                  {input ? (
+                    <div>
+                      <dt>Input</dt>
+                      <dd>{input}</dd>
+                    </div>
+                  ) : null}
+                  {expected ? (
+                    <div>
+                      <dt>Expected</dt>
+                      <dd>{expected}</dd>
+                    </div>
+                  ) : null}
+                  <div>
+                    <dt>Actual</dt>
+                    <dd>{actual ?? (trial.status === "failed" || trial.status === "cancelled" ? "(no reply)" : "—")}</dd>
+                  </div>
+                </dl>
+                <footer className="trial-meta muted small">
+                  <span>Attempt {String(attempts)}</span>
+                  <span>Turns {messages.length > 0 ? messages.length : String(metrics.turns ?? (Array.isArray(trial.turns) ? trial.turns.length : 1))}</span>
+                  <span>Latency {latency !== undefined && latency !== null ? `${String(latency)} ms` : "—"}</span>
+                  {cost !== undefined && cost !== null ? <span>Cost {formatUsd(Number(cost))}</span> : null}
+                  {toolCalls.length > 0 ? <span>Tool calls {toolCalls.length}</span> : null}
+                </footer>
                 {grades.length > 0 ? (
                   <ul className="grade-list">
                     {grades.map((grade, gradeIndex) => (
                       <li key={gradeIndex} className={grade.passed ? "grade pass" : "grade fail"}>
-                        {grade.passed ? "Pass" : "Fail"} · {String(grade.message ?? grade.reason ?? grade.type ?? "grade")}
+                        {grade.passed ? "Pass" : "Fail"} ·{" "}
+                        {String(grade.message ?? grade.reason ?? grade.label ?? grade.type ?? "grade")}
+                        {grade.status && !grade.passed ? ` (${String(grade.status)})` : ""}
                       </li>
                     ))}
                   </ul>
                 ) : null}
-                {trial.error ? <Notice tone="error">{String(trial.error)}</Notice> : null}
+                {error ? <Notice tone="error">{trialErrorText(error)}</Notice> : null}
+                {messages.length > 0 ? (
+                  <details className="run-log">
+                    <summary className="muted small">Transcript / turns ({messages.length})</summary>
+                    <div className="stack">
+                      {messages.map((message, messageIndex) => (
+                        <div key={messageIndex} className="trace-turn">
+                          <strong className="small">
+                            {String(message.role ?? (typeof message === "string" ? "message" : message.type ?? `Turn ${messageIndex + 1}`))}
+                            {message.name ? ` · ${String(message.name)}` : ""}
+                          </strong>
+                          <pre className="code-block">{formatTraceValue(message.content ?? message.text ?? message)}</pre>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                ) : null}
+                {toolCalls.length > 0 ? (
+                  <details className="run-log">
+                    <summary className="muted small">Tool calls ({toolCalls.length})</summary>
+                    <pre className="code-block">{formatTraceValue(toolCalls)}</pre>
+                  </details>
+                ) : null}
                 <details className="run-log">
                   <summary className="muted small">Trial record</summary>
                   <pre className="code-block">{JSON.stringify(trial, null, 2)}</pre>

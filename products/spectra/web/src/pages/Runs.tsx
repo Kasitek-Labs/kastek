@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSpectra } from "../state/session";
 import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
-import type { CaseComparison, Grader, RunComparison, Trial } from "../lib/types";
+import type { Baseline, CaseComparison, Grader, RunComparison, SuitePreviewResult, Trial } from "../lib/types";
 import {
   EmptyState,
   ErrorBanner,
@@ -11,9 +11,11 @@ import {
   formatPercent,
   formatUsd,
   Loading,
+  Modal,
   Notice,
   StatusPill,
 } from "../components/ui";
+import { ConfirmDialog, downloadTextFile, JsonPreview } from "../components/workflow";
 import { newIdempotencyKey } from "./Overview";
 
 export function graderSummary(grader: Grader | undefined): string {
@@ -56,6 +58,16 @@ export function RunsPage() {
   const visibleRuns = useMemo(
     () => (statusFilter === "all" ? runs : runs.filter((run) => run.status === statusFilter)),
     [runs, statusFilter],
+  );
+  const previewQuery = useQuery(
+    ["run-plan-preview", workspaceId, chosenSuite?.id ?? "", chosenSuite?.version ?? 0],
+    (signal) =>
+      managedApi.previewSuite(
+        workspaceId,
+        { name: chosenSuite!.name, description: chosenSuite!.description, cases: chosenSuite!.cases },
+        signal,
+      ),
+    canRun && Boolean(chosenSuite),
   );
 
   const submit = async (event: FormEvent) => {
@@ -112,10 +124,38 @@ export function RunsPage() {
                 ))}
               </select>
             </label>
-            <button type="submit" className="btn btn-primary" disabled={busy || !chosenSuite || !chosenTarget}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy || !chosenSuite || !chosenTarget || (previewQuery.data ? !previewQuery.data.ok : false)}
+            >
               {busy ? "Submitting…" : "Run evaluation"}
             </button>
           </form>
+          <div className="run-plan-preview">
+            <h3>Compiled plan preview</h3>
+            {previewQuery.loading && !previewQuery.data ? <Loading label="Compiling canonical plan preview…" /> : null}
+            {previewQuery.error ? <ErrorBanner error={previewQuery.error} onRetry={previewQuery.reload} /> : null}
+            {previewQuery.data ? (
+              <>
+                <p className={previewQuery.data.ok ? "muted small" : "muted small"}>
+                  {previewQuery.data.ok
+                    ? `Ready: ${previewQuery.data.trialIds.length} planned trial(s)${previewQuery.data.digest ? ` · plan digest ${previewQuery.data.digest.slice(0, 16)}…` : ""}`
+                    : "Plan compilation found blockers. Resolve them in the suite before submitting."}
+                </p>
+                {previewQuery.data.blockers.length > 0 ? (
+                  <Notice tone="error">
+                    <strong>Blockers:</strong> {previewQuery.data.blockers.map((blocker) => blocker.message).join(" ")}
+                  </Notice>
+                ) : null}
+                {previewQuery.data.warnings.length > 0 ? (
+                  <Notice tone="warning">
+                    <strong>Warnings:</strong> {previewQuery.data.warnings.map((warning) => warning.message).join(" ")}
+                  </Notice>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         </section>
       ) : null}
 
@@ -342,11 +382,23 @@ export function RunDetailPage() {
     return () => clearTimeout(timer);
   }, [active, pendingTrials, tick]);
 
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
+  const [rerunTarget, setRerunTarget] = useState("");
+  const [baselineRunId, setBaselineRunId] = useState("");
+  const [confirmPromote, setConfirmPromote] = useState(false);
+  const [confirmDeleteRun, setConfirmDeleteRun] = useState(false);
+  const [evidencePreview, setEvidencePreview] = useState<Record<string, unknown> | null>(null);
+  const [evidencePreviewError, setEvidencePreviewError] = useState<string | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+
   const baselineAvailable = Boolean(detail && (run?.baselineRunId || detail.activeBaseline));
   const terminal = Boolean(run && ["completed", "failed", "cancelled"].includes(run.status));
   const compareQuery = useQuery(
-    ["compare", workspaceId, epoch, runId, compareTick],
-    (signal) => managedApi.compare(workspaceId, runId, undefined, signal),
+    ["compare", workspaceId, epoch, runId, compareTick, baselineRunId],
+    (signal) => managedApi.compare(workspaceId, runId, baselineRunId || undefined, signal),
     terminal && baselineAvailable,
   );
   const eventsQuery = useQuery(
@@ -361,10 +413,11 @@ export function RunDetailPage() {
   );
   const targetsQuery = useQuery(["run-targets", workspaceId, epoch], (signal) => managedApi.targets(workspaceId, signal), canRun);
 
-  const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
-  const [rerunTarget, setRerunTarget] = useState("");
+  const baselineHistoryQuery = useQuery(
+    ["run-baseline-history", workspaceId, epoch, run?.suiteId ?? ""],
+    (signal) => managedApi.baselineHistory(workspaceId, run!.suiteId, signal),
+    Boolean(run),
+  );
 
   // The component instance is reused when navigating between run ids (for
   // example after a rerun). Clear per-run interaction state so the new run does
@@ -374,6 +427,13 @@ export function RunDetailPage() {
     setBusy(null);
     setNotice(null);
     setRerunTarget("");
+    setBaselineRunId("");
+    setConfirmPromote(false);
+    setConfirmDeleteRun(false);
+    setEvidencePreview(null);
+    setEvidencePreviewError(null);
+    setPreviewBusy(false);
+    setCopyFeedback(null);
   }, [runId]);
 
   const comparison = compareQuery.data?.comparison ?? null;
@@ -418,6 +478,7 @@ export function RunDetailPage() {
       }
     } finally {
       setBusy(null);
+      setConfirmPromote(false);
     }
   };
 
@@ -461,6 +522,45 @@ export function RunDetailPage() {
     }
   };
 
+  const deleteRun = async () => {
+    setBusy("delete");
+    setNotice(null);
+    try {
+      await managedApi.deleteRun(workspaceId, run.id);
+      setConfirmDeleteRun(false);
+      navigate("/runs");
+    } catch (caught) {
+      setNotice({ tone: "error", text: errorMessage(caught) });
+      setConfirmDeleteRun(false);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const previewEvidence = async () => {
+    setPreviewBusy(true);
+    setEvidencePreviewError(null);
+    try {
+      setEvidencePreview(await managedApi.evidenceJson(workspaceId, run.id));
+    } catch (caught) {
+      setEvidencePreviewError(errorMessage(caught));
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const cliCommand = `pnpm exec evals run <suite.yaml> --target <target.yaml> --baseline <baseline-bundle> --fail-on-regression --json`;
+  const copyCiCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(cliCommand);
+      setCopyFeedback("CI command copied.");
+      setNotice({ tone: "success", text: "Canonical CI command copied to the clipboard." });
+    } catch {
+      setCopyFeedback("Clipboard unavailable — select the command text manually.");
+      setNotice({ tone: "error", text: "Clipboard access was unavailable in this browser." });
+    }
+  };
+
   const rerun = async () => {
     if (!rerunTarget) return;
     setBusy("rerun");
@@ -500,6 +600,11 @@ export function RunDetailPage() {
           {canRun && active ? (
             <button type="button" className="btn btn-danger btn-small" onClick={cancel} disabled={busy === "cancel"}>
               {busy === "cancel" ? "Cancelling…" : "Cancel run"}
+            </button>
+          ) : null}
+          {canEdit && terminal ? (
+            <button type="button" className="btn btn-danger btn-small" onClick={() => setConfirmDeleteRun(true)} disabled={busy === "delete"}>
+              {busy === "delete" ? "Deleting…" : "Delete run"}
             </button>
           ) : null}
         </div>
@@ -554,6 +659,9 @@ export function RunDetailPage() {
           <div className="panel-head">
             <h2>Baseline &amp; comparison</h2>
             <div className="page-actions">
+              <button type="button" className="btn btn-small" onClick={previewEvidence} disabled={previewBusy}>
+                {previewBusy ? "Loading…" : "Preview evidence report"}
+              </button>
               <button type="button" className="btn btn-small" onClick={downloadEvidence} disabled={busy === "evidence"}>
                 {busy === "evidence" ? "Exporting…" : "Download evidence"}
               </button>
@@ -565,6 +673,19 @@ export function RunDetailPage() {
             </div>
           </div>
           <ErrorBanner error={compareQuery.error} onRetry={compareQuery.reload} />
+          {baselineAvailable && (baselineHistoryQuery.data?.baselines.length ?? 0) > 1 ? (
+            <label className="field" style={{ maxWidth: 420 }}>
+              <span>Compare against baseline history</span>
+              <select aria-label="Compare baseline run" value={baselineRunId} onChange={(event) => setBaselineRunId(event.target.value)}>
+                <option value="">Active baseline{detail.activeBaseline ? ` · ${detail.activeBaseline.label}` : ""}</option>
+                {(baselineHistoryQuery.data?.baselines ?? []).map((baseline: Baseline) => (
+                  <option key={baseline.id} value={baseline.runId}>
+                    {baseline.label || "Unlabelled"} · run {baseline.runId.slice(0, 8)} · {formatDate(baseline.createdAt)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {!baselineAvailable ? (
             <EmptyState title="No baseline yet">
               Promote this completed run to baseline to compare future candidates against it.
@@ -583,6 +704,15 @@ export function RunDetailPage() {
                 .
               </p>
               <ComparisonView comparison={comparison} onBaselineRun={(id) => navigate(`/runs/${id}`)} />
+              <div className="page-actions">
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() => downloadTextFile(`${run.id}-comparison.json`, `${JSON.stringify(comparison, null, 2)}\n`)}
+                >
+                  Export comparison JSON
+                </button>
+              </div>
             </>
           ) : compareQuery.loading ? (
             <Loading label="Comparing runs…" />
@@ -600,7 +730,7 @@ export function RunDetailPage() {
                   maxLength={200}
                 />
               </label>
-              <button type="button" className="btn btn-primary" onClick={promote} disabled={busy === "promote"}>
+              <button type="button" className="btn btn-primary" onClick={() => setConfirmPromote(true)} disabled={busy === "promote"}>
                 {busy === "promote" ? "Saving…" : detail.activeBaseline?.runId === run.id ? "Update active baseline label" : "Promote run to baseline"}
               </button>
             </div>
@@ -637,6 +767,20 @@ export function RunDetailPage() {
               ))}
             </div>
           ) : null}
+          <div className="policy-strip">
+            <strong>Retention &amp; privacy</strong>
+            <span>
+              Evidence stays in the private workspace store and can be pruned by workspace owners; runs referenced by baseline history are
+              retained. Comparisons and evidence exports never include workspace secret values.
+            </span>
+          </div>
+          <div className="ci-command">
+            <code>{cliCommand}</code>
+            <button type="button" className="btn btn-small" onClick={copyCiCommand}>
+              Copy CI command
+            </button>
+            {copyFeedback ? <span className="muted small">{copyFeedback}</span> : null}
+          </div>
         </section>
       ) : null}
 
@@ -701,6 +845,65 @@ export function RunDetailPage() {
           <p className="muted small">No events recorded yet.</p>
         )}
       </details>
+
+      {confirmPromote ? (
+        <ConfirmDialog
+          title="Promote run to baseline?"
+          confirmLabel="Promote to baseline"
+          busy={busy === "promote"}
+          onCancel={() => setConfirmPromote(false)}
+          onConfirm={() => void promote()}
+        >
+          <p className="muted">
+            Make run <code>{run.id.slice(0, 8)}</code> the active baseline for <strong>{run.suiteSnapshot.name}</strong>
+            {label.trim() ? (
+              <>
+                {" "}
+                with label <strong>{label.trim()}</strong>
+              </>
+            ) : null}
+            . The current active baseline is conflict-checked; earlier baselines and evidence stay in history.
+          </p>
+        </ConfirmDialog>
+      ) : null}
+
+      {confirmDeleteRun ? (
+        <ConfirmDialog
+          title="Delete this run?"
+          confirmLabel="Delete run"
+          danger
+          busy={busy === "delete"}
+          onCancel={() => setConfirmDeleteRun(false)}
+          onConfirm={() => void deleteRun()}
+        >
+          This permanently removes the run, its trials and artifacts. Runs referenced by baseline history cannot be deleted until the
+          baseline is rolled back or removed.
+        </ConfirmDialog>
+      ) : null}
+
+      {evidencePreview || evidencePreviewError ? (
+        <Modal title="Evidence report preview" onClose={() => { setEvidencePreview(null); setEvidencePreviewError(null); }} wide>
+          <div className="stack">
+            {evidencePreviewError ? <Notice tone="error">{evidencePreviewError}</Notice> : null}
+            {evidencePreview ? (
+              <>
+                <p className="muted small">
+                  {String(evidencePreview.schemaVersion ?? "spectra.evidence")} · immutable run evidence with provenance and grader fingerprints.
+                </p>
+                <JsonPreview value={evidencePreview} />
+                <div className="page-actions">
+                  <button type="button" className="btn" onClick={() => { setEvidencePreview(null); setEvidencePreviewError(null); }}>
+                    Close
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => void downloadEvidence()} disabled={busy === "evidence"}>
+                    Download evidence
+                  </button>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

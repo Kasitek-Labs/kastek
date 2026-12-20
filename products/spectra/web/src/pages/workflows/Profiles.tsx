@@ -519,6 +519,21 @@ export function ProfileDetailPage() {
             </button>
             {canEdit ? (
               <>
+                <button
+                  type="button"
+                  className="btn btn-small btn-primary"
+                  disabled={action.busy || detail.lifecycle === "archived" || detail.currentRevision < 1}
+                  title={detail.currentRevision < 1 ? "Publish a revision before planning a launch" : "Create a regression plan pinned to this profile revision"}
+                  onClick={() => {
+                    const params = new URLSearchParams({ newFromProfile: detail.id, profileRevision: String(detail.currentRevision) });
+                    if (detail.linkedSuiteIds.length > 0) params.set("suiteIds", detail.linkedSuiteIds.join(","));
+                    const target = `${base}/plans?${params.toString()}`;
+                    if (dirty) setPending(() => () => navigate(target));
+                    else navigate(target);
+                  }}
+                >
+                  Create plan
+                </button>
                 <button type="button" className="btn btn-small" onClick={() => { setDuplicateId(`${detail.id}-copy`); setDuplicateName(`${detail.name} copy`); setDuplicateOpen(true); }}>
                   Duplicate
                 </button>

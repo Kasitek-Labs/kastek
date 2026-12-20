@@ -84,8 +84,12 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await resultPanel.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
       await resultPanel.getByText("100%", { exact: true }).first().waitFor();
       expect(await resultPanel.innerText()).toContain("3 task(s)");
+      await page.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
       await page.getByLabel("Baseline label on your server").fill("direct good baseline");
       await page.getByRole("button", { name: "Promote to baseline" }).click();
+      const runPromoteDialog = page.getByRole("dialog", { name: "Promote run to active baseline?" });
+      await runPromoteDialog.waitFor();
+      await runPromoteDialog.getByRole("button", { name: "Promote to baseline" }).click();
       await expect(page.getByText(/Baseline saved on your server for run/)).toBeVisible();
       await page.locator(".suite-detail").getByText("direct good baseline").waitFor();
       await shot(page, "direct-02-run-promoted");
@@ -137,6 +141,15 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await expect(page.locator(".comparison-summary")).toContainText("1 regressed");
       await page.locator(".trial-card.trial-failed").first().waitFor();
       await expect(page.locator(".trial-card.trial-failed")).toHaveCount(1);
+      await expect(page.locator(".row-regressed .actual-grid")).toContainText("Refunds are available within 14 days.");
+      await expect(page.locator(".row-regressed .actual-grid")).toContainText("within 30 days.");
+      const [compareDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Export comparison JSON" }).click(),
+      ]);
+      const comparePath = await saveDownload(compareDownload, "direct-compare-export.json");
+      const compareJson = JSON.parse(readFileSync(comparePath, "utf8")) as { ok?: boolean; data?: { report?: { counts?: { regressed?: number } } } };
+      expect(compareJson.data?.report?.counts?.regressed).toBe(1);
       await shot(page, "direct-04-results-compare");
 
       const [download] = await Promise.all([
@@ -148,8 +161,13 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       expect(summary.status).toBe("completed");
       expect(summary.passedTasks).toBe(2);
 
+      await expect(page.locator(".trial-card.trial-failed").getByText("Input", { exact: true })).toBeVisible();
+      await expect(page.locator(".trial-card.trial-failed").getByText("Attempt 1")).toBeVisible();
       await page.getByPlaceholder("e.g. good agent baseline").fill("direct wrong baseline");
       await page.locator(".promote-row").getByRole("button", { name: "Promote to baseline" }).click();
+      const bundlePromoteDialog = page.getByRole("dialog", { name: "Promote bundle to active baseline?" });
+      await bundlePromoteDialog.waitFor();
+      await bundlePromoteDialog.getByRole("button", { name: "Promote to baseline" }).click();
       await expect(page.getByText(/is now the active baseline for support on your server/)).toBeVisible();
       await shot(page, "direct-05-results-bundle");
     });

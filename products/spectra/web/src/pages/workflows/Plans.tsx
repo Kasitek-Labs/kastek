@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "../../lib/useQuery";
 import { useDirtyFlag, useWorkflow } from "../../state/workflow";
 import type { JsonObject, PlanPreviewResult, WorkflowExecution, WorkflowPlan } from "../../lib/types";
@@ -111,21 +111,24 @@ type CreateMode = "preset" | "json";
 export function PlansPage() {
   const { client, mode, sourceKey, epoch, canEdit } = useWorkflow();
   const base = mode === "direct" ? "/direct" : "";
+  const location = useLocation();
+  const launchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const [includeArchived, setIncludeArchived] = useState(false);
   const plansQuery = useQuery(["plans", sourceKey, epoch, includeArchived], (signal) => client.listPlans(includeArchived, signal));
   const presetsQuery = useQuery(["plan-presets", sourceKey], (signal) => client.listPlanPresets(signal));
+  const executionsQuery = useQuery(["all-plan-executions", sourceKey, epoch], (signal) => client.listExecutions({ limit: 200 }, signal));
   const action = useAction();
   const navigate = useNavigate();
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(() => Boolean(launchParams.get("newFromProfile")));
   const [createMode, setCreateMode] = useState<CreateMode>("preset");
   const [presetId, setPresetId] = useState("");
   const [newId, setNewId] = useState("");
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
-  const [profileId, setProfileId] = useState("");
-  const [profileRevision, setProfileRevision] = useState("");
-  const [suiteIds, setSuiteIds] = useState("");
+  const [profileId, setProfileId] = useState(() => launchParams.get("newFromProfile") ?? "");
+  const [profileRevision, setProfileRevision] = useState(() => launchParams.get("profileRevision") ?? "");
+  const [suiteIds, setSuiteIds] = useState(() => launchParams.get("suiteIds") ?? "");
   const [targetId, setTargetId] = useState("");
   const [kind, setKind] = useState("");
   const [jsonText, setJsonText] = useState("{\n  \"id\": \"custom-plan\",\n  \"name\": \"Custom plan\",\n  \"comparisonMode\": \"agent-change\"\n}");
@@ -134,6 +137,17 @@ export function PlansPage() {
 
   const presets = presetsQuery.data ?? [];
   const plans = plansQuery.data ?? [];
+  const executions = executionsQuery.data ?? [];
+  const latestExecutionByPlan = useMemo(() => {
+    const map = new Map<string, WorkflowExecution>();
+    for (const execution of executions) {
+      const existing = map.get(execution.planId);
+      const currentKey = String(execution.createdAt ?? "");
+      const existingKey = String(existing?.createdAt ?? "");
+      if (!existing || currentKey >= existingKey) map.set(execution.planId, execution);
+    }
+    return map;
+  }, [executions]);
 
   useEffect(() => {
     if (!presetId && presets.length > 0) setPresetId(presets[0].id);
@@ -254,7 +268,14 @@ export function PlansPage() {
             <input type="checkbox" checked={includeArchived} onChange={(event) => setIncludeArchived(event.target.checked)} />
             Include archived
           </label>
-          <button type="button" className="btn btn-small" onClick={plansQuery.reload}>
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => {
+              plansQuery.reload();
+              executionsQuery.reload();
+            }}
+          >
             Refresh
           </button>
         </div>
@@ -273,6 +294,7 @@ export function PlansPage() {
                   <th>Status</th>
                   <th>Revision</th>
                   <th>Freshness</th>
+                  <th>Last execution</th>
                   <th>Updated</th>
                 </tr>
               </thead>
@@ -299,6 +321,17 @@ export function PlansPage() {
                         <span className="chip chip-regressed">stale</span>
                       ) : (
                         <span className="chip chip-improved">fresh</span>
+                      )}
+                    </td>
+                    <td>
+                      {latestExecutionByPlan.get(plan.id) ? (
+                        <div className="chip-row" style={{ margin: 0 }}>
+                          <StatusPill status={latestExecutionByPlan.get(plan.id)!.status} />
+                          <StatusPill status={latestExecutionByPlan.get(plan.id)!.verdict} />
+                          <span className="muted small">{formatDate(latestExecutionByPlan.get(plan.id)!.createdAt)}</span>
+                        </div>
+                      ) : (
+                        <span className="muted small">never run</span>
                       )}
                     </td>
                     <td>{formatDate(plan.updatedAt)}</td>

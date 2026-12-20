@@ -218,8 +218,8 @@ export const managedApi = {
   ) => request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "PUT", body }),
   deleteSuite: (workspaceId: string, suiteId: string) =>
     request<{ ok: boolean }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "DELETE" }),
-  previewSuite: (workspaceId: string, body: { name?: string; description?: string; cases: SuiteCase[] }) =>
-    request<SuitePreviewResult>(`/api/workspaces/${workspaceId}/suites/preview`, { method: "POST", body }),
+  previewSuite: (workspaceId: string, body: { name?: string; description?: string; cases: SuiteCase[] }, signal?: AbortSignal) =>
+    request<SuitePreviewResult>(`/api/workspaces/${workspaceId}/suites/preview`, { method: "POST", body, signal }),
   suiteRevisions: (workspaceId: string, suiteId: string, signal?: AbortSignal) =>
     request<{ suiteId: string; currentVersion: number; revisions: WorkflowSuiteRevision[] }>(
       `/api/workspaces/${workspaceId}/suites/${suiteId}/revisions`,
@@ -280,6 +280,24 @@ export const managedApi = {
   createEvidence: (workspaceId: string, runId: string) =>
     request<{ artifact: Artifact }>(`/api/workspaces/${workspaceId}/runs/${runId}/evidence`, { method: "POST", body: {} }),
   downloadEvidence: (workspaceId: string, runId: string) => download(`/api/workspaces/${workspaceId}/runs/${runId}/evidence`, `run-${runId}-evidence.json`),
+  evidenceJson: (workspaceId: string, runId: string, signal?: AbortSignal) =>
+    request<Record<string, unknown>>(`/api/workspaces/${workspaceId}/runs/${runId}/evidence`, { signal }),
+  deleteRun: (workspaceId: string, runId: string) =>
+    request<{ ok: boolean; deleted: boolean; runId: string; artifactsDeleted: number; artifactCleanupFailures: number }>(
+      `/api/workspaces/${workspaceId}/runs/${runId}`,
+      { method: "DELETE" },
+    ),
+  pruneRuns: (workspaceId: string, body: { olderThanDays: number; dryRun?: boolean }) =>
+    request<{
+      workspaceId: string;
+      cutoff: string;
+      dryRun: boolean;
+      deletedRunIds: string[];
+      skippedRunIds: string[];
+      deletedTrialCount: number;
+      artifactsDeleted: number;
+      artifactCleanupFailures: number;
+    }>(`/api/workspaces/${workspaceId}/retention/prune`, { method: "POST", body }),
   downloadArtifact: (workspaceId: string, artifactId: string, name: string) =>
     download(`/api/workspaces/${workspaceId}/artifacts/${artifactId}/download`, name),
   audit: (workspaceId: string, limit = 50, signal?: AbortSignal) =>

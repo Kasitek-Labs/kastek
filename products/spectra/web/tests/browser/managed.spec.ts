@@ -298,6 +298,9 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.getByText("3/3 cases passed").waitFor();
     await page.getByLabel("Baseline label").fill("browser good baseline");
     await page.getByRole("button", { name: "Promote run to baseline" }).click();
+    const promoteDialog = page.getByRole("dialog", { name: "Promote run to baseline?" });
+    await promoteDialog.waitFor();
+    await promoteDialog.getByRole("button", { name: "Promote to baseline" }).click();
     await page.getByText("Baseline saved: browser good baseline").waitFor();
     await page.getByText("Active baseline for this suite: browser good baseline").waitFor();
     await page.reload();
@@ -310,6 +313,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     // Reopen the baseline run and rerun the same suite against the broken variant.
     await page.getByRole("link", { name: "Runs", exact: true }).click();
     await page.waitForURL("**/runs");
+    await page.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
     await page.locator(".data-table tbody tr a").first().click();
     await page.waitForURL(/\/runs\/[0-9a-f-]+$/);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
@@ -326,6 +330,21 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(comparisonText).toContain("States the refund window");
     expect(comparisonText).toContain("Refunds are available within 14 days.");
     await page.getByText("1 regressed").first().waitFor();
+    await page.getByText("Retention & privacy").waitFor();
+    await page.getByText("Copy CI command").waitFor();
+    const [compareDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Export comparison JSON" }).click(),
+    ]);
+    const comparePath = await saveDownload(compareDownload, "managed-compare-export.json");
+    const compareExport = JSON.parse(readFileSync(comparePath, "utf8")) as { compatible: boolean; summary: { regressed: number } };
+    expect(compareExport.compatible).toBe(true);
+    expect(compareExport.summary.regressed).toBe(1);
+    await page.getByRole("button", { name: "Preview evidence report" }).click();
+    const evidencePreviewDialog = page.getByRole("dialog", { name: "Evidence report preview" });
+    await evidencePreviewDialog.waitFor();
+    await evidencePreviewDialog.getByText(/spectra.evidence.v1 · immutable/).waitFor();
+    await evidencePreviewDialog.getByRole("button", { name: "Close", exact: true }).last().click();
     await shot(page, "managed-06-regression-compare");
 
     const [evidenceDownload] = await Promise.all([
@@ -582,6 +601,40 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     const auditText = await page.locator(".baseline-audit").first().innerText();
     expect(auditText).toContain("Broken variant regressed a known case");
     await shot(page, "managed-15a-baseline-rollback");
+
+    await page.goto(`/runs/${brokenRunId}`);
+    await page.getByLabel("Compare baseline run").waitFor();
+    expect(await page.getByLabel("Compare baseline run").locator("option").count()).toBeGreaterThan(1);
+
+    const disposable = await apiJson<{ run: { id: string } }>(page, `/api/workspaces/${context.workspaceId}/runs`, {
+      method: "POST",
+      body: { suiteId: context.suiteId, targetId: context.goodTargetId, idempotencyKey: `browser-delete-${stamp}` },
+    });
+    expect([200, 201]).toContain(disposable.status);
+    const disposableRunId = disposable.body.run.id;
+    await expect
+      .poll(
+        async () => {
+          const response = await apiJson<{ run: { status: string } }>(
+            page,
+            `/api/workspaces/${context.workspaceId}/runs/${disposableRunId}`,
+          );
+          return response.body.run.status;
+        },
+        { timeout: 30_000, intervals: [400, 700, 1000] },
+      )
+      .toBe("completed");
+    await page.goto(`/runs/${disposableRunId}`);
+    await page.getByRole("button", { name: "Delete run" }).click();
+    const deleteDialog = page.getByRole("dialog", { name: "Delete this run?" });
+    await deleteDialog.waitFor();
+    await deleteDialog.getByRole("button", { name: "Delete run" }).click();
+    await page.waitForURL("**/runs");
+    const deleteAudit = await apiJson<{ events: Array<{ action: string; targetId: string }> }>(
+      page,
+      `/api/workspaces/${context.workspaceId}/audit?limit=100`,
+    );
+    expect(deleteAudit.body.events.some((event) => event.action === "run.deleted" && event.targetId === disposableRunId)).toBe(true);
   });
 
   await test.step("settings/audit has recorded workflow activity", async () => {
