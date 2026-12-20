@@ -127,7 +127,15 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
       return reply.code(400).send({ error: { code: error.code, message: error.message } });
     }
     if ("statusCode" in error && typeof error.statusCode === "number" && error.statusCode >= 400 && error.statusCode < 500) {
-      return reply.code(error.statusCode).send({ error: { code: "BAD_REQUEST", message: error.message } });
+      const rawIssues = "issues" in error ? (error as { issues?: unknown }).issues : undefined;
+      const issues = Array.isArray(rawIssues)
+        ? rawIssues
+            .filter((issue): issue is { path?: unknown; message?: unknown } => Boolean(issue && typeof issue === "object"))
+            .map((issue) => ({ path: String(issue.path ?? ""), message: String(issue.message ?? "") }))
+        : undefined;
+      return reply
+        .code(error.statusCode)
+        .send({ error: { code: "BAD_REQUEST", message: error.message, ...(issues && issues.length ? { issues } : {}) } });
     }
     request.log.error({ err: error }, "Unhandled Spectra API error");
     return reply.code(500).send({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } });

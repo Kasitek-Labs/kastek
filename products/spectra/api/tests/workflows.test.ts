@@ -11,6 +11,19 @@ async function drain(store: any, evidenceStore: any) {
   }
 }
 
+
+async function invite(app: any, base: string, ownerHeaders: Record<string, string>, email: string, role: string, name: string) {
+  const invited = await app.inject({ method: "POST", url: `${base}/invitations`, headers: ownerHeaders, payload: { email, role } });
+  assert.equal(invited.statusCode, 201);
+  const token = invited.json().token as string;
+  const guest = await session(app, email, name);
+  const accepted = await app.inject({ method: "POST", url: "/api/invitations/accept", headers: as(email, name), payload: { token } });
+  assert.equal(accepted.statusCode, 200);
+  const members = (await app.inject({ method: "GET", url: `${base}/members`, headers: ownerHeaders })).json().members as any[];
+  const member = members.find((item) => item.email === email);
+  return { headers: as(email, name), accountId: member.accountId as string, workspaceId: guest.workspaceId };
+}
+
 async function workspaceBase(app: any, email: string) {
   const { workspaceId } = await session(app, email);
   return { workspaceId, headers: as(email), base: `/api/workspaces/${workspaceId}` };
@@ -444,4 +457,148 @@ test("datasets, graders, target trust and provider connections use real persiste
   assert.equal(capabilities.localOnlyActions.processLaunch, false);
   void store;
   void suites;
+});
+
+test("hosted suites preview through the canonical engine, keep revision history and prevent stale edits", async () => {
+  const { app } = await createTestApp();
+  const { base, headers } = await workspaceBase(app, "suite-owner@example.com");
+
+  const invalidPreview = await app.inject({
+    method: "POST",
+    url: `${base}/suites/preview`,
+    headers,
+    payload: {
+      name: "Broken suite",
+      cases: [
+        { id: "dup", title: "First", input: "Hi", expected: "Hello", grader: { type: "equals" } },
+        { id: "dup", title: "Duplicate", input: "Hi again", expected: "Hello", grader: { type: "equals" } },
+        { id: "broken", title: "Broken", input: "", expected: "", grader: { type: "regex", value: "[" } },
+      ],
+    },
+  });
+  assert.equal(invalidPreview.statusCode, 200);
+  const invalidBody = invalidPreview.json();
+  assert.equal(invalidBody.ok, false);
+  assert.ok(invalidBody.issues.some((issue: any) => issue.path === "cases[1].id"));
+  assert.ok(invalidBody.issues.some((issue: any) => issue.path === "cases[2].input"));
+  assert.ok(invalidBody.issues.some((issue: any) => issue.path === "cases[2].grader.value"));
+  assert.ok(invalidBody.blockers.length >= 2);
+
+  const preview = await app.inject({
+    method: "POST",
+    url: `${base}/suites/preview`,
+    headers,
+    payload: {
+      name: "Policy suite",
+      cases: [
+        { id: "refund", title: "Refund window", input: "Refund window?", expected: "30 days", grader: { type: "equals", ignoreCase: true } },
+        { id: "hours", title: "Support hours", input: "Hours?", expected: "9 to 5", grader: { type: "contains", value: "9 to 5" } },
+      ],
+    },
+  });
+  assert.equal(preview.statusCode, 200);
+  const previewBody = preview.json();
+  assert.equal(previewBody.ok, true);
+  assert.match(previewBody.suiteHash, /^[a-f0-9]{64}$/);
+  assert.equal(previewBody.trialIds.length, 2);
+  assert.equal(previewBody.issues.length, 0);
+
+  const created = await app.inject({
+    method: "POST",
+    url: `${base}/suites`,
+    headers,
+    payload: {
+      name: "Policy suite",
+      description: "Hosted policy checks",
+      cases: [
+        { id: "refund", title: "Refund window", input: "Refund window?", expected: "30 days", grader: { type: "equals", ignoreCase: true } },
+        { id: "hours", title: "Support hours", input: "Hours?", expected: "9 to 5", grader: { type: "contains", value: "9 to 5" } },
+      ],
+    },
+  });
+  assert.equal(created.statusCode, 201);
+  const suite = created.json().suite;
+
+  const initialHistory = (await app.inject({ method: "GET", url: `${base}/suites/${suite.id}/revisions`, headers })).json();
+  assert.equal(initialHistory.currentVersion, 1);
+  assert.equal(initialHistory.revisions.length, 1);
+  assert.equal(initialHistory.revisions[0].version, 1);
+  assert.equal(initialHistory.revisions[0].action, "created");
+
+  const updated = await app.inject({
+    method: "PUT",
+    url: `${base}/suites/${suite.id}`,
+    headers,
+    payload: {
+      expectedVersion: 1,
+      description: "Updated hosted policy checks",
+      cases: [
+        { id: "refund", title: "Refund window", input: "Refund window?", expected: "30 days", grader: { type: "equals", ignoreCase: true } },
+        { id: "hours", title: "Support hours", input: "Hours?", expected: "9 to 5 weekdays", grader: { type: "contains", value: "9 to 5" } },
+      ],
+    },
+  });
+  assert.equal(updated.statusCode, 200);
+  assert.equal(updated.json().suite.version, 2);
+
+  const stale = await app.inject({
+    method: "PUT",
+    url: `${base}/suites/${suite.id}`,
+    headers,
+    payload: { expectedVersion: 1, name: "Stale write" },
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().error.code, "SUITE_STALE");
+  assert.match(stale.json().error.message, /Reload/);
+
+  const badCases = await app.inject({
+    method: "PUT",
+    url: `${base}/suites/${suite.id}`,
+    headers,
+    payload: { name: "Invalid", cases: [{ id: "x", title: "X", input: "", expected: "", grader: { type: "regex", value: "[" } }] },
+  });
+  assert.equal(badCases.statusCode, 400);
+  assert.ok(Array.isArray(badCases.json().error.issues));
+  assert.ok(badCases.json().error.issues.some((issue: any) => issue.path === "cases[0].input"));
+
+  const history = (await app.inject({ method: "GET", url: `${base}/suites/${suite.id}/revisions`, headers })).json();
+  assert.equal(history.currentVersion, 2);
+  assert.equal(history.revisions.length, 2);
+  assert.equal(history.revisions[0].version, 2);
+  assert.equal(history.revisions[1].version, 1);
+  const v1 = history.revisions.find((entry: any) => entry.version === 1);
+
+  const reverted = await app.inject({
+    method: "POST",
+    url: `${base}/suites/${suite.id}/revert`,
+    headers,
+    payload: { revisionId: v1.id },
+  });
+  assert.equal(reverted.statusCode, 200);
+  assert.equal(reverted.json().suite.version, 3);
+  assert.equal(reverted.json().suite.description, "Hosted policy checks");
+  assert.equal(reverted.json().suite.cases[0].expected, "30 days");
+
+  const afterRevert = (await app.inject({ method: "GET", url: `${base}/suites/${suite.id}/revisions`, headers })).json();
+  assert.equal(afterRevert.revisions.length, 3);
+  assert.equal(afterRevert.revisions[0].action, "reverted");
+  assert.equal(afterRevert.revisions[0].restoredFromVersion, 1);
+  const audit = (await app.inject({ method: "GET", url: `${base}/audit?limit=50`, headers })).json().events as any[];
+  assert.ok(audit.some((event) => event.action === "suite.reverted" && event.targetId === suite.id));
+
+  const viewer = await invite(app, base, headers, "suite-viewer@example.com", "viewer", "Viewer");
+  const viewerPreview = await app.inject({
+    method: "POST",
+    url: `${base}/suites/preview`,
+    headers: viewer.headers,
+    payload: { name: "Viewer", cases: suite.cases },
+  });
+  assert.equal(viewerPreview.statusCode, 200);
+  const viewerWrite = await app.inject({ method: "PUT", url: `${base}/suites/${suite.id}`, headers: viewer.headers, payload: { name: "Nope" } });
+  assert.equal(viewerWrite.statusCode, 403);
+
+  const deleted = await app.inject({ method: "DELETE", url: `${base}/suites/${suite.id}`, headers });
+  assert.equal(deleted.statusCode, 200);
+  const missing = await app.inject({ method: "GET", url: `${base}/suites/${suite.id}/revisions`, headers });
+  assert.equal(missing.statusCode, 404);
 });

@@ -2,7 +2,9 @@ import { lookup } from "node:dns/promises";
 import {
   HostTargetExecutionError as TargetExecutionError,
   assertHostNetworkAllowed,
+  canonicalSuiteHashForHostedSuite,
   compareHostedRuns,
+  compileHostedPlan,
   gradeHostedOutput,
   isHostPrivateAddress,
   renderHostedRequestTemplate,
@@ -160,39 +162,151 @@ export function compareRunToBaseline(
   });
 }
 
-export function validateSuiteCases(cases: unknown): Array<{ id: string; title: string; input: string; expected: string; grader?: Grader }> {
-  if (!Array.isArray(cases) || cases.length === 0) throw Object.assign(new Error("Suite requires at least one case"), { statusCode: 400 });
-  if (cases.length > 500) throw Object.assign(new Error("Suite cannot exceed 500 cases"), { statusCode: 400 });
+export interface SuiteCaseValidationIssue {
+  path: string;
+  message: string;
+}
+
+export interface ValidatedSuiteCase {
+  id: string;
+  title: string;
+  input: string;
+  expected: string;
+  grader?: Grader;
+}
+
+export function validateSuiteCasesDetailed(cases: unknown): { cases: ValidatedSuiteCase[]; issues: SuiteCaseValidationIssue[] } {
+  const issues: SuiteCaseValidationIssue[] = [];
+  if (!Array.isArray(cases) || cases.length === 0) {
+    issues.push({ path: "cases", message: "Suite requires at least one case" });
+    return { cases: [], issues };
+  }
+  if (cases.length > 500) {
+    issues.push({ path: "cases", message: "Suite cannot exceed 500 cases" });
+    return { cases: [], issues };
+  }
   const seen = new Set<string>();
-  return cases.map((raw, index) => {
-    const item = raw as Record<string, unknown>;
+  const validated: ValidatedSuiteCase[] = [];
+  cases.forEach((raw, index) => {
+    const base = `cases[${index}]`;
+    const item = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
     const id = typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 80) : `case-${index + 1}`;
-    if (seen.has(id)) throw Object.assign(new Error(`Duplicate case id: ${id}`), { statusCode: 400 });
+    if (seen.has(id)) {
+      issues.push({ path: `${base}.id`, message: `Duplicate case id: ${id}` });
+      return;
+    }
     seen.add(id);
     const title = typeof item.title === "string" && item.title.trim() ? item.title.trim().slice(0, 160) : id;
-    if (typeof item.input !== "string") throw Object.assign(new Error(`Case ${id} requires a string input`), { statusCode: 400 });
-    if (typeof item.expected !== "string") throw Object.assign(new Error(`Case ${id} requires a string expected value`), { statusCode: 400 });
+    if (typeof item.input !== "string" || !item.input.trim()) {
+      issues.push({ path: `${base}.input`, message: `Case ${id} requires a non-empty string input` });
+    }
+    if (typeof item.expected !== "string") {
+      issues.push({ path: `${base}.expected`, message: `Case ${id} requires a string expected value` });
+    }
     let grader: Grader | undefined;
     if (item.grader && typeof item.grader === "object") {
       const rawGrader = item.grader as Record<string, unknown>;
       const type = rawGrader.type;
       if (type !== "contains" && type !== "equals" && type !== "regex") {
-        throw Object.assign(new Error(`Case ${id} has an unsupported grader type`), { statusCode: 400 });
+        issues.push({ path: `${base}.grader.type`, message: `Case ${id} has an unsupported grader type` });
+      } else if (type === "regex" && typeof rawGrader.value !== "string") {
+        issues.push({ path: `${base}.grader.value`, message: `Case ${id} regex grader requires a pattern` });
+      } else if ((type === "contains" || type === "regex") && rawGrader.value !== undefined && typeof rawGrader.value !== "string") {
+        issues.push({ path: `${base}.grader.value`, message: `Case ${id} grader value must be a string` });
+      } else {
+        if (type === "regex") {
+          try {
+            new RegExp(String(rawGrader.value ?? ""));
+          } catch (error) {
+            issues.push({
+              path: `${base}.grader.value`,
+              message: `Case ${id} regex grader is invalid: ${error instanceof Error ? error.message : String(error)}`,
+            });
+          }
+        }
+        grader = {
+          type,
+          ...(typeof rawGrader.value === "string" ? { value: rawGrader.value } : {}),
+          ...(typeof rawGrader.ignoreCase === "boolean" ? { ignoreCase: rawGrader.ignoreCase } : {}),
+        };
       }
-      if (type === "regex" && typeof rawGrader.value !== "string") {
-        throw Object.assign(new Error(`Case ${id} regex grader requires a pattern`), { statusCode: 400 });
-      }
-      if ((type === "contains" || type === "regex") && rawGrader.value !== undefined && typeof rawGrader.value !== "string") {
-        throw Object.assign(new Error(`Case ${id} grader value must be a string`), { statusCode: 400 });
-      }
-      grader = {
-        type,
-        ...(typeof rawGrader.value === "string" ? { value: rawGrader.value } : {}),
-        ...(typeof rawGrader.ignoreCase === "boolean" ? { ignoreCase: rawGrader.ignoreCase } : {}),
-      };
     }
-    return { id, title, input: item.input, expected: item.expected, ...(grader ? { grader } : {}) };
+    if (issues.some((issue) => issue.path.startsWith(base))) return;
+    validated.push({
+      id,
+      title,
+      input: item.input as string,
+      expected: item.expected as string,
+      ...(grader ? { grader } : {}),
+    });
   });
+  return { cases: validated, issues };
+}
+
+export function validateSuiteCases(cases: unknown): ValidatedSuiteCase[] {
+  const { cases: validated, issues } = validateSuiteCasesDetailed(cases);
+  if (issues.length > 0) {
+    throw Object.assign(new Error(issues[0]!.message), { statusCode: 400, issues });
+  }
+  return validated;
+}
+
+export interface HostedSuitePreview {
+  ok: boolean;
+  suiteHash: string;
+  digest?: string;
+  trialIds: string[];
+  manifest: Array<Record<string, unknown>>;
+  blockers: Array<{ code?: string; message?: string }>;
+  warnings: Array<{ code?: string; message?: string }>;
+  issues: SuiteCaseValidationIssue[];
+}
+
+/** Compile a suite draft through the canonical hosted engine for preview and validation. */
+export function previewHostedSuite(input: { name?: string; description?: string; cases: unknown }): HostedSuitePreview {
+  const suiteName = input.name?.trim() || "Suite preview";
+  const validated = validateSuiteCasesDetailed(input.cases);
+  const suite = {
+    id: "suite-preview",
+    name: suiteName,
+    ...(input.description ? { description: input.description } : {}),
+    cases: validated.cases.map((item) => ({
+      id: item.id,
+      title: item.title,
+      input: item.input,
+      expected: item.expected,
+      ...(item.grader ? { grader: item.grader } : {}),
+    })),
+  };
+  const suiteHash = canonicalSuiteHashForHostedSuite(suite);
+  if (validated.issues.length > 0) {
+    return {
+      ok: false,
+      suiteHash,
+      trialIds: [],
+      manifest: [],
+      blockers: validated.issues.map((issue) => ({ code: "INVALID_CASE", message: `${issue.path}: ${issue.message}` })),
+      warnings: [],
+      issues: validated.issues,
+    };
+  }
+  const compiled = compileHostedPlan({
+    suite,
+    target: { id: "preview-target", name: "Preview target", kind: "fixture", config: { variant: "good" } },
+    planId: "suite-preview",
+    now: "1970-01-01T00:00:00.000Z",
+  });
+  const manifest = (compiled.plan?.manifest ?? []) as unknown as Array<Record<string, unknown>>;
+  return {
+    ok: compiled.ok,
+    suiteHash,
+    ...(compiled.plan ? { digest: compiled.plan.digest } : {}),
+    trialIds: manifest.map((entry) => String(entry.trialId ?? `${String(entry.taskId)}:${String(entry.trial)}`)),
+    manifest,
+    blockers: (compiled.blockers ?? []) as Array<{ code?: string; message?: string }>,
+    warnings: (compiled.warnings ?? []) as Array<{ code?: string; message?: string }>,
+    issues: [],
+  };
 }
 
 export function validateTargetConfig(kind: TargetConfig extends never ? never : "fixture" | "http-json", config: unknown): TargetConfig {

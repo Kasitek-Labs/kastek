@@ -91,7 +91,7 @@ export function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export type ApiCollection = "profiles" | "profile_revisions" | "plans" | "plan_revisions" | "plan_executions" | "datasets" | "graders" | "regressions" | "captures" | "connections" | "runners" | "targets_meta";
+export type ApiCollection = "profiles" | "profile_revisions" | "plans" | "plan_revisions" | "plan_executions" | "datasets" | "graders" | "regressions" | "captures" | "connections" | "runners" | "targets_meta" | "suite_revisions";
 
 export async function listData(deps: WorkflowDeps, workspaceId: string, collection: ApiCollection): Promise<Array<Record<string, unknown>>> {
   const records = await deps.store.listWorkflow(workspaceId, collection);
