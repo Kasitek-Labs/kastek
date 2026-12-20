@@ -1927,6 +1927,34 @@ pre {
   .landing-hero {
     padding-top: 30px;
   }
+
+  .landing-nav {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
+  .landing-nav-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .landing-nav-actions .btn,
+  .landing-cta .btn {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .landing-hero,
+  .landing-steps,
+  .landing-split {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .landing-footer {
+    padding: 16px;
+  }
 }
 
 

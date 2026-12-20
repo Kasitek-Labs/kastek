@@ -270,12 +270,27 @@ export function SearchPalette({
   const [entities, setEntities] = useState<PaletteLink[]>([]);
   const [highlight, setHighlight] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener("keydown", onKey);
     setQuery("");
     setHighlight(0);
-    setTimeout(() => inputRef.current?.focus(), 0);
+    const timer = setTimeout(() => inputRef.current?.focus(), 0);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("keydown", onKey);
+      if (previous && document.contains(previous)) previous.focus();
+    };
   }, [open]);
 
   useEffect(() => {
@@ -364,7 +379,18 @@ export function SearchPalette({
 
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="modal palette-modal" role="dialog" aria-modal="true" aria-label="Search Spectra">
+      <div
+        className="modal palette-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search Spectra"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onClose();
+          }
+        }}
+      >
         <div className="modal-body stack">
           <input
             ref={inputRef}
