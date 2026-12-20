@@ -310,6 +310,25 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await dialog.getByRole("button", { name: "Create plan" }).click();
     await page.waitForURL(new RegExp(`/plans/${planId}$`));
     await page.getByRole("heading", { name: "Browser regression plan" }).waitFor();
+    const builder = page.getByTestId("plan-builder");
+    await builder.getByLabel("Plan max regressed").fill("1");
+    await builder.getByLabel("Plan max trials").fill("40");
+    await builder.getByLabel("Plan baseline mode").selectOption("none");
+    const builderJson = JSON.parse(await page.getByLabel("Plan definition JSON").inputValue()) as Record<string, any>;
+    expect(builderJson.thresholds.maxRegressed).toBe(1);
+    expect(builderJson.trialBudget.maxTrials).toBe(40);
+    expect(builderJson.baselineMode).toBe("none");
+    await page.getByRole("button", { name: "Reset local edits" }).click();
+    const resetJson = JSON.parse(await page.getByLabel("Plan definition JSON").inputValue()) as Record<string, any>;
+    expect(resetJson.baselineMode).toBe("active");
+    expect(resetJson.trialBudget.maxTrials).toBe(25);
+    await builder.getByLabel("Plan max trials").fill("40");
+    await page.getByRole("button", { name: "Save plan revision" }).click();
+    const saveBuilderDialog = page.getByRole("dialog", { name: "Save plan revision?" });
+    await saveBuilderDialog.waitFor();
+    await saveBuilderDialog.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Plan revision saved.").waitFor();
+    await page.locator(".version-badge", { hasText: "r2" }).first().waitFor();
 
     await page.getByRole("button", { name: "Preview saved revision" }).click();
     await page.getByText("Plan is valid and ready to run.").waitFor();
@@ -342,6 +361,18 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.reload();
     await page.getByText("Active baseline for this suite: browser good baseline").waitFor();
     await shot(page, "managed-05-baseline-promoted");
+
+    await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
+    await page.waitForURL("**/profiles");
+    await page.getByLabel("Plan filter").selectOption(planId);
+    await page.getByLabel("Suite filter").selectOption(context.suiteId);
+    await page.getByLabel("Baseline filter").selectOption("active");
+    await page.locator(".data-table tbody tr", { hasText: "Browser support agent" }).waitFor();
+    await page.getByLabel("Baseline filter").selectOption("none");
+    await expect.poll(async () => page.locator(".data-table tbody tr", { hasText: "Browser support agent" }).count()).toBe(0);
+    await page.getByLabel("Baseline filter").selectOption("");
+    await page.getByLabel("Plan filter").selectOption("");
+    await page.getByLabel("Suite filter").selectOption("");
   });
 
   let brokenRunId = "";

@@ -168,6 +168,7 @@ test("regression plans execute real hosted runs with safety verdicts, conflicts,
 
   await app.inject({ method: "POST", url: `${base}/profiles`, headers, payload: { id: "p1", name: "Agent", targetId: goodId } });
   await app.inject({ method: "POST", url: `${base}/profiles/p1/publish`, headers, payload: {} });
+  await app.inject({ method: "POST", url: `${base}/profiles/p1/suites`, headers, payload: { suiteId, action: "attach" } });
 
   // Agent-change must explicitly identify a candidate profile revision.
   const missingRevision = await app.inject({
@@ -209,6 +210,14 @@ test("regression plans execute real hosted runs with safety verdicts, conflicts,
   assert.equal(createdPlan.json().plan.kind, "agent-change");
   assert.match(createdPlan.json().plan.inputFingerprint, /^[a-f0-9]{64}$/);
   assert.equal(createdPlan.json().plan.config.profileRevision, 1);
+  const byPlan = (await app.inject({ method: "GET", url: `${base}/profiles?planId=smoke`, headers })).json().profiles as any[];
+  assert.deepEqual(byPlan.map((item) => item.id), ["p1"]);
+  const byMissingPlan = (await app.inject({ method: "GET", url: `${base}/profiles?planId=missing`, headers })).json().profiles as any[];
+  assert.equal(byMissingPlan.length, 0);
+  const noneBaseline = (await app.inject({ method: "GET", url: `${base}/profiles?baselineStatus=none`, headers })).json().profiles as any[];
+  assert.equal(noneBaseline.some((item) => item.id === "p1"), true);
+  const activeBaselineBefore = (await app.inject({ method: "GET", url: `${base}/profiles?baselineStatus=active`, headers })).json().profiles as any[];
+  assert.equal(activeBaselineBefore.some((item) => item.id === "p1"), false);
 
   const preview = await app.inject({
     method: "POST",
@@ -248,6 +257,8 @@ test("regression plans execute real hosted runs with safety verdicts, conflicts,
   const runId = firstRun.json().execution.runIds[0] as string;
   const promoted = await app.inject({ method: "POST", url: `${base}/runs/${runId}/baseline`, headers, payload: { label: "good baseline" } });
   assert.equal(promoted.statusCode, 201);
+  const activeBaselineAfter = (await app.inject({ method: "GET", url: `${base}/profiles?baselineStatus=active&suiteId=${encodeURIComponent(suiteId)}`, headers })).json().profiles as any[];
+  assert.equal(activeBaselineAfter.some((item) => item.id === "p1"), true);
 
   // Edit plan to the broken target: one named regression must fail the verdict.
   const updatedPlan = await app.inject({

@@ -317,7 +317,7 @@ export const managedApi = {
   /* ---------------------------------------------------------- profiles */
   profiles: (
     workspaceId: string,
-    filters: { includeArchived?: boolean; lifecycle?: string; suiteId?: string; planId?: string; q?: string } = {},
+    filters: { includeArchived?: boolean; lifecycle?: string; suiteId?: string; planId?: string; baselineStatus?: string; q?: string } = {},
     signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
@@ -325,6 +325,7 @@ export const managedApi = {
     if (filters.lifecycle) params.set("lifecycle", filters.lifecycle);
     if (filters.suiteId) params.set("suiteId", filters.suiteId);
     if (filters.planId) params.set("planId", filters.planId);
+    if (filters.baselineStatus) params.set("baselineStatus", filters.baselineStatus);
     if (filters.q) params.set("q", filters.q);
     const query = params.toString();
     return request<{ profiles: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/profiles${query ? `?${query}` : ""}`, { signal });

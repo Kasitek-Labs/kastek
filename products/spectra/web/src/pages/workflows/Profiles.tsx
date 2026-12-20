@@ -59,10 +59,27 @@ export function ProfilesPage() {
   const base = mode === "direct" ? "/direct" : "";
   const [includeArchived, setIncludeArchived] = useState(false);
   const [lifecycle, setLifecycle] = useState("");
+  const [suiteFilter, setSuiteFilter] = useState("");
+  const [planFilter, setPlanFilter] = useState("");
+  const [baselineFilter, setBaselineFilter] = useState("");
   const [q, setQ] = useState("");
+  const suitesQuery = useQuery(["profile-filter-suites", sourceKey, epoch], (signal) => client.listSuites(signal));
+  const plansQuery = useQuery(["profile-filter-plans", sourceKey, epoch], (signal) => client.listPlans(true, signal));
+  const suites = suitesQuery.data ?? [];
+  const plans = plansQuery.data ?? [];
   const query = useQuery(
-    ["profiles", sourceKey, epoch, includeArchived, lifecycle],
-    (signal) => client.listProfiles({ includeArchived, ...(lifecycle ? { lifecycle } : {}) }, signal),
+    ["profiles", sourceKey, epoch, includeArchived, lifecycle, suiteFilter, planFilter, baselineFilter],
+    (signal) =>
+      client.listProfiles(
+        {
+          includeArchived,
+          ...(lifecycle ? { lifecycle } : {}),
+          ...(suiteFilter ? { suiteId: suiteFilter } : {}),
+          ...(planFilter ? { planId: planFilter } : {}),
+          ...(baselineFilter ? { baselineStatus: baselineFilter } : {}),
+        },
+        signal,
+      ),
   );
   const profiles = useMemo(() => {
     const items = query.data ?? [];
@@ -178,6 +195,39 @@ export function ProfilesPage() {
               <option value="draft">Draft</option>
               <option value="published">Published</option>
               <option value="archived">Archived</option>
+            </select>
+          </label>
+          <label className="field" style={{ minWidth: 180 }}>
+            <span>Suite</span>
+            <select value={suiteFilter} onChange={(event) => setSuiteFilter(event.target.value)} aria-label="Suite filter">
+              <option value="">Any suite</option>
+              {suites.map((suite) => (
+                <option key={suite.id} value={suite.id}>
+                  {suite.name} ({suite.id})
+                </option>
+              ))}
+              {suiteFilter && !suites.some((suite) => suite.id === suiteFilter) ? <option value={suiteFilter}>{suiteFilter}</option> : null}
+            </select>
+          </label>
+          <label className="field" style={{ minWidth: 180 }}>
+            <span>Plan</span>
+            <select value={planFilter} onChange={(event) => setPlanFilter(event.target.value)} aria-label="Plan filter">
+              <option value="">Any plan</option>
+              {plans.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {plan.name} ({plan.id})
+                </option>
+              ))}
+              {planFilter && !plans.some((plan) => plan.id === planFilter) ? <option value={planFilter}>{planFilter}</option> : null}
+            </select>
+          </label>
+          <label className="field" style={{ minWidth: 160 }}>
+            <span>Baseline</span>
+            <select value={baselineFilter} onChange={(event) => setBaselineFilter(event.target.value)} aria-label="Baseline filter">
+              <option value="">Any baseline</option>
+              <option value="active">Active</option>
+              <option value="stale">Stale</option>
+              <option value="none">Missing</option>
             </select>
           </label>
           <button type="button" className="btn btn-small" onClick={query.reload}>

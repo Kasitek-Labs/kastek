@@ -574,7 +574,9 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       hasDraft: Boolean(profile.draft),
       affectedPlans: [...plans.values()].filter((plan) => JSON.stringify(plan.plan).includes(profile.id)).map((plan) => plan.id),
       lastRunId: null,
-      baselineStatus: "unknown",
+      baselineStatus: profile.suites.some((suiteId) => baselines.some((entry) => scopeMatches(entry, suiteId) && entry.isActive))
+        ? "active"
+        : "none",
     };
   }
 

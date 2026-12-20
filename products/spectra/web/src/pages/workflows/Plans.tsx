@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "../../lib/useQuery";
+import { PlanBuilder } from "./PlanBuilder";
 import { useDirtyFlag, useWorkflow } from "../../state/workflow";
 import type { JsonObject, PlanPreviewResult, WorkflowExecution, WorkflowPlan } from "../../lib/types";
 import { EmptyState, ErrorBanner, formatDate, formatPercent, Loading, Modal, Notice, StatusPill } from "../../components/ui";
@@ -716,6 +717,26 @@ export function PlanDetailPage() {
             <Notice tone="warning">
               <strong>Plan is stale.</strong> {plan.freshness.changedInputs.join("; ") || "Pinned inputs changed since this revision."}
             </Notice>
+          ) : null}
+          {parsedEditor.ok ? (
+            <section className="panel stack" style={{ background: "transparent", padding: 0, border: 0 }}>
+              <details open>
+                <summary>
+                  <strong>Structured plan builder</strong>
+                </summary>
+                <div style={{ marginTop: 12 }}>
+                  <PlanBuilder
+                    mode={mode}
+                    config={parsedEditor.value}
+                    disabled={!canEdit || plan.status === "archived"}
+                    onChange={(next) => {
+                      setEditorText(pretty(next));
+                      setPreview(null);
+                    }}
+                  />
+                </div>
+              </details>
+            </section>
           ) : null}
           <JsonEditor
             label={mode === "managed" ? "Plan definition JSON" : "Direct regression plan JSON"}

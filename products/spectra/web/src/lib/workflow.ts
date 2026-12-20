@@ -98,6 +98,7 @@ export interface WorkflowProfileFilters {
   lifecycle?: string;
   suiteId?: string;
   planId?: string;
+  baselineStatus?: string;
   q?: string;
 }
 
@@ -342,7 +343,13 @@ export function normalizeManagedProfile(raw: JsonObject): WorkflowProfile {
     linkedSuites,
     draft,
     ...(raw.updatedAt ? { updatedAt: str(raw.updatedAt) } : {}),
-    ...(baseline.status ? { baselineStatus: str(baseline.status) } : raw.baselineStatus ? { baselineStatus: str(raw.baselineStatus) } : {}),
+    ...(raw.baselineStatus
+      ? { baselineStatus: str(raw.baselineStatus) }
+      : baseline.status
+        ? { baselineStatus: str(baseline.status) }
+        : baseline.id
+          ? { baselineStatus: baseline.active === false ? "none" : "active" }
+          : {}),
     ...(affectedPlans.length > 0 ? { affectedPlans } : {}),
     ...(lastRun.id ? { lastRunId: str(lastRun.id) } : raw.lastRunId ? { lastRunId: str(raw.lastRunId) } : { lastRunId: null }),
     raw,
@@ -2144,6 +2151,9 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       const result = await directApi.profileSummaries(connection, token, Boolean(filters.includeArchived), directOptions(signal));
       let profiles = arr(result.summaries).map((item) => normalizeDirectProfileSummary(rec(item)));
       if (filters.lifecycle) profiles = profiles.filter((profile) => profile.lifecycle === filters.lifecycle);
+      if (filters.suiteId) profiles = profiles.filter((profile) => profile.linkedSuiteIds.includes(filters.suiteId!));
+      if (filters.planId) profiles = profiles.filter((profile) => (profile.affectedPlans ?? []).includes(filters.planId!));
+      if (filters.baselineStatus) profiles = profiles.filter((profile) => (profile.baselineStatus ?? "none") === filters.baselineStatus);
       if (filters.q) {
         const q = filters.q.toLowerCase();
         profiles = profiles.filter((profile) =>

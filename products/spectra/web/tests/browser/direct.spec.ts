@@ -459,6 +459,15 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await page.getByRole("button", { name: "Reset local edits" }).click();
       await page.locator(".revision-row").first().waitFor();
       await shot(page, "direct-08-profile-detail");
+      await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
+      await page.waitForURL("**/direct/profiles");
+      await page.getByLabel("Suite filter").selectOption("support");
+      await page.getByLabel("Baseline filter").selectOption("active");
+      await page.locator(".data-table tbody tr", { hasText: /Direct Browser/ }).first().waitFor();
+      await page.getByLabel("Baseline filter").selectOption("none");
+      await expect.poll(async () => page.locator(".data-table tbody tr", { hasText: /Direct Browser/ }).count()).toBe(0);
+      await page.getByLabel("Baseline filter").selectOption("");
+      await page.getByLabel("Suite filter").selectOption("");
     });
 
     await test.step("direct regression plan create from preset, preview, launch, execution detail, save revision, export and archive", async () => {
@@ -480,6 +489,16 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await page.waitForURL(new RegExp(`/direct/plans/${planId}$`));
       await page.getByRole("heading", { name: "Direct browser plan" }).waitFor();
       await page.locator(".version-badge", { hasText: "r1" }).waitFor();
+      const builder = page.getByTestId("plan-builder");
+      await builder.getByLabel("Direct plan max cost").fill("7.5");
+      await builder.getByLabel("Plan profile 1 suites").selectOption(["support"]);
+      await builder.getByLabel("Direct plan baseline source").selectOption("approved");
+      const builderJson = JSON.parse(await page.getByLabel("Direct regression plan JSON").inputValue()) as Record<string, any>;
+      expect(builderJson.maxCostUsd).toBe(7.5);
+      expect(builderJson.profiles[0].suites).toEqual(["support"]);
+      expect(builderJson.baselineSource.mode).toBe("approved");
+      await page.getByRole("button", { name: "Reset local edits" }).click();
+      await expect.poll(async () => (JSON.parse(await page.getByLabel("Direct regression plan JSON").inputValue()) as Record<string, any>).maxCostUsd).not.toBe(7.5);
 
       await page.getByRole("button", { name: "Preview saved revision" }).click();
       await page.getByText("Plan is valid and ready to run.").waitFor();

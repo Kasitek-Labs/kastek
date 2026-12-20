@@ -161,8 +161,8 @@ async function enrichProfiles(deps: WorkflowDeps, workspaceId: string, profiles:
     profiles.map(async (profile) => {
       const linkedSuiteIds = Array.isArray(profile.linkedSuiteIds) ? (profile.linkedSuiteIds as string[]) : [];
       const linkedSuites = suites.filter((suite) => linkedSuiteIds.includes(suite.id)).map((suite) => ({ id: suite.id, name: suite.name, version: suite.version }));
-      let baseline: unknown = null;
-      if (linkedSuiteIds[0]) baseline = await deps.store.getActiveBaseline(workspaceId, linkedSuiteIds[0]);
+      const activeBaseline = linkedSuiteIds[0] ? await deps.store.getActiveBaseline(workspaceId, linkedSuiteIds[0]) : null;
+      const baseline = activeBaseline && activeBaseline.active !== false ? activeBaseline : null;
       const profileExecutions = executions
         .filter((execution) => asRecord(execution.inputs).profileId === profile.id)
         .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
@@ -181,6 +181,7 @@ async function enrichProfiles(deps: WorkflowDeps, workspaceId: string, profiles:
         ...profile,
         linkedSuites,
         baseline,
+        baselineStatus: baseline ? "active" : "none",
         lastRun,
         plans: profilePlans.map((plan) => ({ id: plan.id, name: plan.name, status: plan.status, revision: plan.revision })),
         currentRevisionData: revisionDraft,
@@ -198,7 +199,8 @@ export function registerProfileRoutes(app: FastifyInstance, deps: WorkflowDeps):
     const includeArchived = query.includeArchived === "1" || query.includeArchived === "true";
     const lifecycle = typeof query.lifecycle === "string" ? query.lifecycle : null;
     const suiteId = typeof query.suiteId === "string" ? query.suiteId : null;
-    const planId = typeof query.planId === "string" ? query.planId : null;
+    const planId = typeof query.planId === "string" && query.planId ? query.planId : null;
+    const baselineStatus = typeof query.baselineStatus === "string" && query.baselineStatus ? query.baselineStatus : null;
     const q = typeof query.q === "string" ? query.q.trim().toLowerCase() : "";
     let profiles = await listData(deps, workspaceId, "profiles");
     if (!includeArchived) profiles = profiles.filter((profile) => profile.lifecycle !== "archived");
@@ -210,8 +212,9 @@ export function registerProfileRoutes(app: FastifyInstance, deps: WorkflowDeps):
       );
     }
     profiles.sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
-    const enriched = await enrichProfiles(deps, workspaceId, profiles);
-    if (planId) return { profiles: enriched.filter((profile) => (profile.plans as Array<{ id: string }>).some((plan) => plan.id === planId)) };
+    let enriched = await enrichProfiles(deps, workspaceId, profiles);
+    if (planId) enriched = enriched.filter((profile) => (profile.plans as Array<{ id: string }>).some((plan) => plan.id === planId));
+    if (baselineStatus) enriched = enriched.filter((profile) => profile.baselineStatus === baselineStatus);
     return { profiles: enriched };
   });
 
