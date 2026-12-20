@@ -301,7 +301,10 @@ export function inspectionComparisonFromDirect(
   const controlled = rec(report.controlled);
   const counts = Object.entries(rec(report.counts))
     .filter(([, count]) => Number(count) > 0)
-    .map(([label, count]) => ({ label: label.replaceAll("_", " "), count: Number(count) }));
+    .map(([label, count]) => ({
+      label: label.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase(),
+      count: Number(count),
+    }));
   return {
     compatible: controlled.controlled !== false,
     reasons: [

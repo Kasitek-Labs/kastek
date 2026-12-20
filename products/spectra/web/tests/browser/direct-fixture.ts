@@ -1354,26 +1354,50 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
     }
     if (method === "POST" && path === "/api/compare") {
       const bundles = Array.isArray(body.bundles) ? body.bundles.map(String) : [];
+      const baseline = results.find((entry) => entry.bundle === bundles[0]);
+      const candidate = results.find((entry) => entry.bundle === bundles[1]);
+      const trialFor = (entry: ResultRecord | undefined, taskId: string) =>
+        entry?.trials.find((trial) => String(trial.taskId ?? "") === taskId);
+      const counts = { regressed: 0, improved: 0, unchangedPass: 0, unchangedFail: 0 };
+      const transitions = TASKS.map((task) => {
+        const baselineTrial = trialFor(baseline, task.id);
+        const candidateTrial = trialFor(candidate, task.id);
+        const baselinePassed = baselineTrial?.passed === true;
+        const candidatePassed = candidateTrial?.passed === true;
+        let classification: string;
+        if (baselinePassed && !candidatePassed) {
+          classification = "regressed";
+          counts.regressed += 1;
+        } else if (!baselinePassed && candidatePassed) {
+          classification = "improved";
+          counts.improved += 1;
+        } else if (baselinePassed && candidatePassed) {
+          classification = "unchanged_pass";
+          counts.unchangedPass += 1;
+        } else {
+          classification = "unchanged_fail";
+          counts.unchangedFail += 1;
+        }
+        return {
+          taskId: task.id,
+          title: task.title,
+          classification,
+          baselinePassed: baselinePassed ? 1 : 0,
+          baselineAttempts: 1,
+          candidatePassed: candidatePassed ? 1 : 0,
+          candidateAttempts: 1,
+          deltaPp: (candidatePassed ? 100 : 0) - (baselinePassed ? 100 : 0),
+          baselineActual: String(baselineTrial?.actual ?? ""),
+          candidateActual: String(candidateTrial?.actual ?? ""),
+        };
+      });
       sendJson(res, 200, {
         data: {
           report: {
             controlled: { controlled: true, blockers: [] },
             comparabilityWarnings: [],
-            counts: { regressed: 1, improved: 0, unchangedPass: 2, unchangedFail: 0 },
-            transitions: [
-              {
-                taskId: "refund-window",
-                title: "States the refund window",
-                classification: "regressed",
-                baselinePassed: 1,
-                baselineAttempts: 1,
-                candidatePassed: 0,
-                candidateAttempts: 1,
-                deltaPp: -100,
-                baselineActual: "Refunds are available within 30 days.",
-                candidateActual: "Refunds are available within 14 days.",
-              },
-            ],
+            counts,
+            transitions: baseline && candidate ? transitions : transitions.filter((entry) => entry.classification === "regressed"),
           },
           bundles,
         },
