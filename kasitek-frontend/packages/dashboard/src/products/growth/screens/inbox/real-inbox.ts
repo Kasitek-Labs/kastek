@@ -7,6 +7,7 @@ import type {
   MessageAttachment,
   MessageReaction,
 } from "@/shared/data/types";
+import { inboxApi } from "../../../../shared/api";
 
 type ApiConversation = {
   id: string;
@@ -62,20 +63,6 @@ type ApiMessage = {
   reactions?: ApiReaction[] | null;
 };
 
-type ApiConversationsResponse = {
-  conversations?: ApiConversation[];
-};
-
-type ApiMessagesResponse = {
-  messages?: ApiMessage[];
-};
-
-type ApiSendResponse = {
-  messageId?: string;
-  queued?: boolean;
-  status?: string;
-};
-
 const AVATAR_TONES = ["sage", "sky", "sand", "lilac", "rose", "mint", "peach"];
 
 function formatByteSize(bytes: number | null | undefined) {
@@ -121,9 +108,7 @@ function attachmentUrl(
   attachmentId: string,
   channel: ConversationChannel,
 ) {
-  return channel === "whatsapp"
-    ? `/api/whatsapp/inbox/media/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`
-    : `/api/inbox/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`;
+  return inboxApi.attachmentUrl(messageId, attachmentId, channel);
 }
 
 function mapReactions(reactions: ApiReaction[] | null | undefined): MessageReaction[] {
@@ -225,43 +210,6 @@ export function mapRealMessage(
   };
 }
 
-function errorMessage(payload: unknown, status: number) {
-  if (typeof payload === "string" && payload.trim()) return payload.trim();
-  if (payload && typeof payload === "object") {
-    const record = payload as { error?: unknown; message?: unknown };
-    if (typeof record.error === "string" && record.error.trim()) return record.error;
-    if (typeof record.message === "string" && record.message.trim()) return record.message;
-  }
-  return `Request failed with status ${status}`;
-}
-
-async function realInboxRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  headers.set("X-Requested-With", "XMLHttpRequest");
-  if (init?.body !== undefined && !(init.body instanceof FormData)) {
-    headers.set("Content-Type", "application/json");
-  }
-  const response = await fetch(path, {
-    credentials: "include",
-    cache: "no-store",
-    ...init,
-    headers,
-  });
-  const raw = await response.text();
-  let payload: unknown = {};
-  if (raw) {
-    try {
-      payload = JSON.parse(raw);
-    } catch {
-      payload = raw;
-    }
-  }
-  if (!response.ok) {
-    throw new Error(errorMessage(payload, response.status));
-  }
-  return payload as T;
-}
-
 export type RealInbox = {
   conversations: Conversation[];
   messages: Message[];
@@ -333,9 +281,7 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
     if (!enabled) return;
     const requestId = ++requestRef.current;
     try {
-      const payload = await realInboxRequest<ApiConversationsResponse>(
-        "/api/inbox/conversations",
-      );
+      const payload = await inboxApi.listConversations();
       if (requestId !== requestRef.current) return;
       setConversations(
         (payload.conversations ?? []).map((conversation) =>
@@ -353,9 +299,7 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
     async (conversationId: string, channel: ConversationChannel) => {
       if (!enabled) return;
       try {
-        const payload = await realInboxRequest<ApiMessagesResponse>(
-          `/api/inbox/${encodeURIComponent(conversationId)}/messages`,
-        );
+        const payload = await inboxApi.listMessages(conversationId);
         const next = (payload.messages ?? []).map((message) =>
           mapRealMessage(message, conversationId, channel),
         );
@@ -413,9 +357,7 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
         ),
       );
       try {
-        await realInboxRequest(`/api/inbox/${encodeURIComponent(conversationId)}/read`, {
-          method: "POST",
-        });
+        await inboxApi.markRead(conversationId);
       } catch (caught) {
         if (previous !== undefined) {
           setConversations((current) =>
@@ -465,16 +407,10 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
         ),
       );
       try {
-        const result = await realInboxRequest<ApiSendResponse>(
-          `/api/inbox/${encodeURIComponent(conversationId)}/messages`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              text,
-              ...(replyToMessageId ? { replyToMessageId } : {}),
-            }),
-          },
-        );
+        const result = await inboxApi.sendText(conversationId, {
+          text,
+          replyToMessageId,
+        });
         setMessagesByConversation((current) => ({
           ...current,
           [conversationId]: (current[conversationId] ?? []).map((message) =>
@@ -517,10 +453,7 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
       form.append("file", file, file.name);
       if (caption.trim()) form.append("caption", caption.trim());
       if (replyToMessageId) form.append("replyToMessageId", replyToMessageId);
-      await realInboxRequest<ApiSendResponse>(
-        `/api/whatsapp/inbox/${encodeURIComponent(conversationId)}/messages/media`,
-        { method: "POST", body: form },
-      );
+      await inboxApi.sendMedia(conversationId, form);
       const channel =
         conversationsRef.current.find((conversation) => conversation.id === conversationId)
           ?.channel ?? "whatsapp";
@@ -533,10 +466,7 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
   const retryMessage = React.useCallback(
     async (conversationId: string, messageId: string) => {
       if (!enabled) return;
-      await realInboxRequest<ApiSendResponse>(
-        `/api/inbox/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/retry`,
-        { method: "POST" },
-      );
+      await inboxApi.retryMessage(conversationId, messageId);
       const channel =
         conversationsRef.current.find((conversation) => conversation.id === conversationId)
           ?.channel ?? "whatsapp";
@@ -558,10 +488,7 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
         ),
       );
       try {
-        await realInboxRequest(`/api/whatsapp/inbox/${encodeURIComponent(conversationId)}`, {
-          method: "PATCH",
-          body: JSON.stringify({ starred }),
-        });
+        await inboxApi.setStarred(conversationId, starred);
       } catch (caught) {
         if (previous !== undefined) {
           setConversations((current) =>
@@ -581,9 +508,7 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
   const deleteConversation = React.useCallback(
     async (conversationId: string) => {
       if (!enabled) return;
-      await realInboxRequest(`/api/whatsapp/inbox/${encodeURIComponent(conversationId)}`, {
-        method: "DELETE",
-      });
+      await inboxApi.deleteConversation(conversationId);
       setConversations((current) =>
         current.filter((conversation) => conversation.id !== conversationId),
       );
@@ -599,10 +524,7 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
   const deleteMessage = React.useCallback(
     async (conversationId: string, messageId: string) => {
       if (!enabled) return;
-      await realInboxRequest(
-        `/api/whatsapp/inbox/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
-        { method: "DELETE" },
-      );
+      await inboxApi.deleteMessage(conversationId, messageId);
       setMessagesByConversation((current) => ({
         ...current,
         [conversationId]: (current[conversationId] ?? []).filter(
@@ -621,12 +543,10 @@ export function useRealInbox(enabled: boolean, workspaceId: string | null): Real
       remove: boolean,
     ) => {
       if (!enabled) return;
-      await realInboxRequest(
-        `/api/whatsapp/inbox/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/reaction`,
-        {
-          method: "POST",
-          body: JSON.stringify(remove ? { remove: true } : { emoji }),
-        },
+      await inboxApi.reactToMessage(
+        conversationId,
+        messageId,
+        remove ? { remove: true } : { emoji },
       );
       const channel =
         conversationsRef.current.find((conversation) => conversation.id === conversationId)

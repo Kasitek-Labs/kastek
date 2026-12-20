@@ -32,8 +32,21 @@ for (const { path, pkg } of manifests) {
     }
   }
 }
+const API_CLIENT_PREFIX = 'packages/dashboard/src/shared/api/';
+const DASHBOARD_SRC_PREFIX = 'packages/dashboard/src/';
+const DOC_SAMPLE_FILES = new Set([
+  'packages/dashboard/src/products/growth/screens/developers/developers-page.tsx',
+]);
+
+function stripComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, ' '))
+    .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
+}
+
 for (const file of files) {
-  const location = relative(root, file).split(sep);
+  const relPath = relative(root, file).split(sep).join('/');
+  const location = relPath.split('/');
   // Integration tests may exercise multiple product contracts. Runtime source may not.
   if (location.some(part => ['tests', 'test', '__tests__'].includes(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) continue;
   const source = readFileSync(file, 'utf8');
@@ -49,6 +62,23 @@ for (const file of files) {
     if (!target) continue;
     const destination = productOwner(target);
     if (destination && productOwner(location) !== destination) failures.push(`${relative(root, file)} imports private ${destination} source via ${specifier}`);
+  }
+  if (
+    relPath.startsWith(DASHBOARD_SRC_PREFIX) &&
+    !relPath.startsWith(API_CLIENT_PREFIX) &&
+    !DOC_SAMPLE_FILES.has(relPath)
+  ) {
+    const stripped = stripComments(source);
+    const lines = stripped.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/\bfetch\s*\(/.test(line)) {
+        failures.push(`${relPath}:${i + 1} calls raw fetch() outside ${API_CLIENT_PREFIX}`);
+      }
+      if (/["'`]\/api\//.test(line)) {
+        failures.push(`${relPath}:${i + 1} hardcodes an /api/ route literal outside ${API_CLIENT_PREFIX}`);
+      }
+    }
   }
 }
 if (failures.length) {

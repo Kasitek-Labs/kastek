@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { connectionsApi } from "../../../../shared/api";
+
 export type RealConnectionStatus = "CONNECTED" | "NEEDS_ATTENTION" | "DISCONNECTED";
 
 export type RealConnectionPermission = {
@@ -325,24 +327,20 @@ export function providerStartPath(
   const provider = normalizeProvider(connection.provider);
   switch (provider) {
     case "FACEBOOK":
-      return "/api/social/oauth/meta/start?target=facebook";
+      return connectionsApi.socialOAuthStartUrl.facebook();
     case "INSTAGRAM":
-      return connection.authMode === "instagram_login"
-        ? "/api/social/oauth/instagram/start"
-        : "/api/social/oauth/meta/start?target=instagram";
+      return connectionsApi.socialOAuthStartUrl.instagram(connection.authMode);
     case "THREADS":
-      return "/api/social/oauth/threads/start";
+      return connectionsApi.socialOAuthStartUrl.threads();
     case "TIKTOK":
-      return "/api/social/oauth/tiktok/start";
+      return connectionsApi.socialOAuthStartUrl.tiktok();
     case "LINKEDIN":
-      return "/api/social/oauth/linkedin/start";
+      return connectionsApi.socialOAuthStartUrl.linkedin();
     case "X":
-      return "/api/social/oauth/x/start";
+      return connectionsApi.socialOAuthStartUrl.x();
     case "BLUESKY": {
       const handle = normalizeBlueskyHandle(connection.handle ?? "");
-      return handle
-        ? `/api/social/oauth/bluesky/start?handle=${encodeURIComponent(handle)}`
-        : null;
+      return handle ? connectionsApi.socialOAuthStartUrl.bluesky(handle) : null;
     }
     default:
       return null;
@@ -372,10 +370,7 @@ export function isRequestablePermission(
 }
 
 export function accessRequestPath(connectionId: string, capabilities: string[]) {
-  const params = new URLSearchParams({
-    capabilities: capabilities.join(","),
-  });
-  return `/api/connections/${encodeURIComponent(connectionId)}/access/request?${params.toString()}`;
+  return connectionsApi.accessRequestUrl(connectionId, capabilities);
 }
 
 export function connectionCallbackMessage(params: URLSearchParams): {
@@ -466,50 +461,8 @@ export function callbackParamKeys() {
   return CALLBACK_QUERY_KEYS;
 }
 
-function errorMessage(payload: unknown, status: number) {
-  if (typeof payload === "string" && payload.trim()) return payload.trim();
-  if (payload && typeof payload === "object") {
-    const record = payload as { error?: unknown; message?: unknown };
-    if (typeof record.error === "string" && record.error.trim()) return record.error;
-    if (typeof record.message === "string" && record.message.trim()) return record.message;
-  }
-  return `Request failed with status ${status}`;
-}
-
-export async function realConnectionsRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  headers.set("X-Requested-With", "XMLHttpRequest");
-  if (init?.body !== undefined && !(init.body instanceof FormData)) {
-    headers.set("Content-Type", "application/json");
-  }
-  const response = await fetch(path, {
-    credentials: "include",
-    cache: "no-store",
-    ...init,
-    headers,
-  });
-  const raw = await response.text();
-  let payload: unknown = {};
-  if (raw) {
-    try {
-      payload = JSON.parse(raw);
-    } catch {
-      payload = raw;
-    }
-  }
-  if (!response.ok) {
-    throw new Error(errorMessage(payload, response.status));
-  }
-  return payload as T;
-}
-
 export async function startEmailOAuth(provider: "google" | "microsoft") {
-  const payload = await realConnectionsRequest<{
-    authorizationUrl?: string;
-    error?: string;
-  }>(
-    `/api/email/oauth/${provider}/start?returnTo=${encodeURIComponent("/growth/connections")}`,
-  );
+  const payload = await connectionsApi.startEmailOAuth(provider);
   if (!payload.authorizationUrl) {
     throw new Error(payload.error || "Unable to connect email");
   }
@@ -534,9 +487,7 @@ export function useRealConnections(enabled: boolean, workspaceId: string | null)
     if (!enabled) return;
     const requestId = ++requestRef.current;
     try {
-      const payload = await realConnectionsRequest<{ connections?: ApiConnection[] }>(
-        "/api/connections",
-      );
+      const payload = await connectionsApi.list();
       if (requestId !== requestRef.current) return;
       setConnections(mapRealConnections(payload.connections ?? []));
       setError(null);
@@ -576,13 +527,7 @@ export function useRealConnections(enabled: boolean, workspaceId: string | null)
       status: "CONNECTED" | "DISCONNECTED" | "REVOKED",
     ): Promise<RealConnection | null> => {
       if (!enabled) throw new Error("Real connections are not enabled.");
-      const payload = await realConnectionsRequest<{ connection?: ApiConnection }>(
-        `/api/connections/${encodeURIComponent(id)}/status`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ status }),
-        },
-      );
+      const payload = await connectionsApi.setStatus(id, status);
       if (payload.connection) {
         const mapped = mapRealConnection(payload.connection);
         setConnections((current) =>

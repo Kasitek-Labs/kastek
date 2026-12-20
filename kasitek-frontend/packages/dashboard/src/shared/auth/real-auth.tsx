@@ -1,6 +1,11 @@
 import * as React from "react";
 
 import type { MembershipRole } from "@/shared/simulation/identity";
+import {
+  ApiClientError,
+  authApi,
+  buildAgencyTenantUrl,
+} from "../api";
 import { buildTenantThemeStyle, TENANT_THEME_KEYS } from "./tenant-theme";
 
 export type AuthMode = "simulation" | "real";
@@ -185,8 +190,6 @@ export type RealAuthContextValue = RealAuthSnapshot & {
   logout: (opts?: { allDevices?: boolean }) => Promise<void>;
 };
 
-const TENANT_API_BASE = "/api/tenant";
-const AGENCY_SLUG_KEY = "kasitek.agency.selected-workspace-slug";
 export const DEFAULT_TENANT_NAME = "Portal";
 
 const EMPTY_TENANT_CONTEXT: PublicTenantContext = {
@@ -194,13 +197,36 @@ const EMPTY_TENANT_CONTEXT: PublicTenantContext = {
   branding: null,
 };
 
-export class TenantApiError extends Error {
+export class TenantApiError extends ApiClientError {
   constructor(
-    readonly status: number,
+    status: number,
     message: string,
+    opts?: { code?: string; retryable?: boolean; details?: unknown },
   ) {
-    super(message);
+    super({
+      status,
+      code: opts?.code ?? (status === 401 ? "unauthorized" : "request_failed"),
+      message,
+      retryable: opts?.retryable ?? false,
+      details: opts?.details,
+    });
     this.name = "TenantApiError";
+  }
+}
+
+async function wrapTenantError<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof TenantApiError) throw error;
+    if (error instanceof ApiClientError) {
+      throw new TenantApiError(error.status, error.message, {
+        code: error.code,
+        retryable: error.retryable,
+        details: error.details,
+      });
+    }
+    throw error;
   }
 }
 
@@ -246,79 +272,17 @@ export function getTenantDisplayName(context: PublicTenantContext | null | undef
   );
 }
 
-function activeTenantSlug(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const pathSlug = window.location.pathname.match(/^\/portal\/([^/]+)/)?.[1];
-    if (pathSlug) {
-      const slug = decodeURIComponent(pathSlug);
-      window.localStorage.setItem(AGENCY_SLUG_KEY, slug);
-      return slug;
-    }
-    const stored = window.localStorage.getItem(AGENCY_SLUG_KEY);
-    return stored && stored.trim() ? stored.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
 export function tenantApiUrl(path: string): string {
-  return `${TENANT_API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
-}
-
-async function tenantFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  headers.set("Content-Type", "application/json");
-  const slug = activeTenantSlug();
-  if (slug) headers.set("x-kasitek-tenant-slug", slug);
-  const response = await fetch(tenantApiUrl(path), {
-    credentials: "include",
-    cache: "no-store",
-    ...init,
-    headers,
-  });
-  const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) {
-    throw new TenantApiError(
-      response.status,
-      payload.error || `Request failed with status ${response.status}`,
-    );
-  }
-  return payload;
+  return buildAgencyTenantUrl(path);
 }
 
 async function fetchTenantContext(): Promise<PublicTenantContext> {
   try {
-    const payload = await tenantFetch<unknown>("/api/public/tenant-context", {
-      method: "GET",
-    });
+    const payload = await authApi.agency.tenantContext();
     return normalizeTenantContext(payload);
   } catch {
     return EMPTY_TENANT_CONTEXT;
   }
-}
-
-async function growthJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  headers.set("X-Requested-With", "XMLHttpRequest");
-  if (init?.body !== undefined) headers.set("Content-Type", "application/json");
-  const response = await fetch(path, {
-    credentials: "include",
-    cache: "no-store",
-    ...init,
-    headers,
-  });
-  const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) {
-    const message =
-      typeof payload.error === "string"
-        ? payload.error
-        : `Request failed with status ${response.status}`;
-    const error = new Error(message) as Error & { status?: number };
-    error.status = response.status;
-    throw error;
-  }
-  return payload;
 }
 
 export function growthLoginUrl(opts?: {
@@ -337,35 +301,25 @@ export function growthLoginUrl(opts?: {
     )
       ? raw
       : "/growth/campaigns";
-  const params = new URLSearchParams({ returnTo: safe });
-  if (opts?.signup) params.set("screen", "signup");
-  return `/api/auth/login?${params.toString()}`;
+  return authApi.growth.loginUrl({ signup: opts?.signup, safeReturnTo: safe });
 }
 
 export async function growthFetchInvitation(
   token: string,
 ): Promise<GrowthInvitationPreview> {
-  const payload = await growthJson<{ invitation: GrowthInvitationPreview }>(
-    `/api/invitations/${encodeURIComponent(token)}`,
-  );
+  const payload = await authApi.growth.getInvitation(token);
   return payload.invitation;
 }
 
 export async function growthAcceptInvitation(token: string): Promise<GrowthOrgRow> {
-  const payload = await growthJson<{ org: GrowthOrgRow }>(
-    `/api/invitations/${encodeURIComponent(token)}/accept`,
-    { method: "POST", body: "{}" },
-  );
+  const payload = await authApi.growth.acceptInvitation(token);
   return payload.org;
 }
 
 export async function agencyFetchAdminInvite(
   token: string,
 ): Promise<AgencyAdminInvitePreview> {
-  const payload = await tenantFetch<{ invite: AgencyAdminInvitePreview }>(
-    `/api/auth/admin-invite?token=${encodeURIComponent(token)}`,
-    { method: "GET" },
-  );
+  const payload = await wrapTenantError(() => authApi.agency.getAdminInvite(token));
   return payload.invite;
 }
 
@@ -373,23 +327,13 @@ export async function agencyAcceptAdminInvite(
   token: string,
   input: { password: string; name?: string | null },
 ): Promise<void> {
-  await tenantFetch("/api/auth/accept-admin-invite", {
-    method: "POST",
-    body: JSON.stringify({
-      token,
-      password: input.password,
-      ...(input.name ? { name: input.name } : {}),
-    }),
-  });
+  await wrapTenantError(() => authApi.agency.acceptAdminInvite(token, input));
 }
 
 export async function agencyFetchClientInvite(
   token: string,
 ): Promise<AgencyClientInvitePreview> {
-  const payload = await tenantFetch<{ invite: AgencyClientInvitePreview }>(
-    `/api/client-auth/invite?token=${encodeURIComponent(token)}`,
-    { method: "GET" },
-  );
+  const payload = await wrapTenantError(() => authApi.agency.getClientInvite(token));
   return payload.invite;
 }
 
@@ -397,14 +341,7 @@ export async function agencyAcceptClientInvite(
   token: string,
   input: { password: string; name?: string | null },
 ): Promise<void> {
-  await tenantFetch("/api/client-auth/accept-invite", {
-    method: "POST",
-    body: JSON.stringify({
-      token,
-      password: input.password,
-      ...(input.name ? { name: input.name } : {}),
-    }),
-  });
+  await wrapTenantError(() => authApi.agency.acceptClientInvite(token, input));
 }
 
 function toRealGrowthUser(row: GrowthUserRow): RealUser {
@@ -458,20 +395,12 @@ function GrowthSessionActivity() {
       pending = true;
       lastSent = Date.now();
       try {
-        const response = await fetch("/api/auth/activity", {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Requested-With": "XMLHttpRequest",
-          },
-          body: "{}",
-        });
-        if (response.status === 401) {
+        await authApi.growth.activity();
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
           const returnTo = window.location.pathname + window.location.search;
           window.location.assign(`/login?returnTo=${encodeURIComponent(returnTo)}`);
         }
-      } catch {
         // A temporary network failure does not claim the server renewed the session.
       } finally {
         pending = false;
@@ -594,35 +523,33 @@ export function RealAuthProvider({
     setLoading(true);
     setError(null);
     try {
-      const meRes = await fetch("/api/auth/me", {
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (meRes.status === 401) {
-        if (signal?.cancelled) return;
-        setUser(null);
-        setWorkspaces([]);
-        setActiveWorkspaceId(null);
-        setUnverified(false);
-        return;
+      let me: { user: GrowthUserRow };
+      try {
+        me = await authApi.growth.me();
+      } catch (meError) {
+        if (meError instanceof ApiClientError && meError.status === 401) {
+          if (signal?.cancelled) return;
+          setUser(null);
+          setWorkspaces([]);
+          setActiveWorkspaceId(null);
+          setUnverified(false);
+          return;
+        }
+        if (meError instanceof ApiClientError && meError.status === 403) {
+          if (signal?.cancelled) return;
+          setUser(null);
+          setWorkspaces([]);
+          setActiveWorkspaceId(null);
+          setUnverified(true);
+          return;
+        }
+        throw meError;
       }
-      if (meRes.status === 403) {
-        if (signal?.cancelled) return;
-        setUser(null);
-        setWorkspaces([]);
-        setActiveWorkspaceId(null);
-        setUnverified(true);
-        return;
-      }
-      if (!meRes.ok) throw new Error(`Request failed with status ${meRes.status}`);
-      const me = (await meRes.json()) as { user: GrowthUserRow };
       let orgs: { orgs: GrowthOrgRow[]; activeOrgId: string | null };
       try {
-        orgs = await growthJson<{ orgs: GrowthOrgRow[]; activeOrgId: string | null }>(
-          "/api/orgs",
-        );
+        orgs = await authApi.growth.listOrgs();
       } catch (orgError) {
-        if ((orgError as { status?: number }).status === 401) {
+        if (orgError instanceof ApiClientError && orgError.status === 401) {
           if (signal?.cancelled) return;
           setUser(null);
           setWorkspaces([]);
@@ -662,7 +589,7 @@ export function RealAuthProvider({
       setError(null);
       const [contextResult, sessionResult] = await Promise.allSettled([
         fetchTenantContext(),
-        tenantFetch<AgencySessionPayload>("/api/auth/session", { method: "GET" }),
+        wrapTenantError(() => authApi.agency.session()),
       ]);
       if (signal?.cancelled) return;
       const nextContext =
@@ -718,10 +645,7 @@ export function RealAuthProvider({
     async (orgId: string) => {
       if (mode !== "real" || product !== "growth") return false;
       try {
-        await growthJson<{ ok: boolean }>("/api/orgs/set-active", {
-          method: "POST",
-          body: JSON.stringify({ orgId }),
-        });
+        await authApi.growth.setActiveOrg(orgId);
         setActiveWorkspaceId(orgId);
         return true;
       } catch {
@@ -736,25 +660,15 @@ export function RealAuthProvider({
       if (mode !== "real" || product !== "growth") {
         throw new Error("Real authentication is not enabled.");
       }
-      const body: Record<string, unknown> = { name: input.name };
-      if (input.logo !== undefined) body.logo = input.logo;
-      const created = await growthJson<{ org: GrowthOrgRow }>("/api/orgs", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
+      const created = await authApi.growth.createOrg(input);
       try {
-        await growthJson<{ ok: boolean }>("/api/orgs/set-active", {
-          method: "POST",
-          body: JSON.stringify({ orgId: created.org.id }),
-        });
+        await authApi.growth.setActiveOrg(created.org.id);
         setActiveWorkspaceId(created.org.id);
       } catch {
         // The organisation still exists if selecting it fails.
       }
       try {
-        const orgs = await growthJson<{ orgs: GrowthOrgRow[]; activeOrgId: string | null }>(
-          "/api/orgs",
-        );
+        const orgs = await authApi.growth.listOrgs();
         const currentUser = userRef.current;
         if (currentUser) {
           const nextWorkspaces = orgs.orgs.map((org) =>
@@ -780,12 +694,7 @@ export function RealAuthProvider({
       if (mode !== "real" || product !== "agency") {
         throw new Error("Real authentication is not enabled.");
       }
-      const body: Record<string, unknown> = { email: input.email };
-      if (input.audience) body.audience = input.audience;
-      return tenantFetch<AgencyContinueResponse>("/api/auth/session/continue", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
+      return wrapTenantError(() => authApi.agency.continue(input));
     },
     [mode, product],
   );
@@ -795,10 +704,7 @@ export function RealAuthProvider({
       if (mode !== "real" || product !== "agency") {
         throw new Error("Real authentication is not enabled.");
       }
-      const payload = await tenantFetch<AgencySessionPayload>("/api/auth/session/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
+      const payload = await wrapTenantError(() => authApi.agency.login(email, password));
       let context = tenantContextRef.current;
       if (!context.workspace && !context.branding) {
         context = await fetchTenantContext();
@@ -812,14 +718,8 @@ export function RealAuthProvider({
   );
 
   const agencyPartnerStartUrl = React.useCallback(
-    (opts?: { intent?: "login" | "register"; provider?: "google"; returnTo?: string | null }) => {
-      const params = new URLSearchParams();
-      if (opts?.intent === "register") params.set("intent", "register");
-      if (opts?.provider === "google") params.set("provider", "google");
-      if (opts?.returnTo) params.set("returnTo", opts.returnTo);
-      const query = params.toString();
-      return `/api/tenant/api/partner/auth/start${query ? `?${query}` : ""}`;
-    },
+    (opts?: { intent?: "login" | "register"; provider?: "google"; returnTo?: string | null }) =>
+      authApi.agency.partnerStartUrl(opts),
     [],
   );
 
@@ -829,19 +729,13 @@ export function RealAuthProvider({
       if (product === "growth") {
         let redirectUrl: string | null = null;
         try {
-          const response = await fetch(
-            opts?.allDevices ? "/api/auth/logout-all" : "/api/auth/logout",
-            {
-              method: "POST",
-              credentials: "include",
-              headers: {
-                "Content-Type": "application/json",
-                "X-Requested-With": "XMLHttpRequest",
-              },
-              body: "{}",
-            },
-          );
-          if (response.status === 401) {
+          const body = await authApi.growth.logout(Boolean(opts?.allDevices));
+          if (typeof body.redirectUrl !== "string") {
+            throw new Error("Could not sign out. Please try again.");
+          }
+          redirectUrl = body.redirectUrl;
+        } catch (err) {
+          if (err instanceof ApiClientError && err.status === 401) {
             setUser(null);
             setWorkspaces([]);
             setActiveWorkspaceId(null);
@@ -850,13 +744,7 @@ export function RealAuthProvider({
             window.location.assign("/growth/login");
             return;
           }
-          const body = (await response.json().catch(() => ({}))) as {
-            redirectUrl?: string;
-          };
-          if (!response.ok || typeof body.redirectUrl !== "string") {
-            throw new Error("Could not sign out. Please try again.");
-          }
-          redirectUrl = body.redirectUrl;
+          throw new Error("Could not sign out. Please try again.");
         } finally {
           setUser(null);
           setWorkspaces([]);
@@ -877,15 +765,10 @@ export function RealAuthProvider({
       let logoutUrl: string | null = null;
       try {
         if (userRef.current?.agencyPartner) {
-          const result = await tenantFetch<{ logoutUrl: string }>(
-            "/api/partner/auth/logout",
-            { method: "POST" },
-          );
+          const result = await wrapTenantError(() => authApi.agency.partnerLogout());
           logoutUrl = result.logoutUrl;
         } else {
-          await tenantFetch<{ message: string }>("/api/auth/session/logout", {
-            method: "POST",
-          });
+          await wrapTenantError(() => authApi.agency.logout());
         }
       } finally {
         setUser(null);
