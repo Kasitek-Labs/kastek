@@ -91,6 +91,7 @@ type Revision = Pick<
   | "templateName"
 > & { mediaIds?: string[]; targets?: CreativeTarget[] };
 export type EditorialFields = {
+  directConfig?: import("./delivery-engine").SendConfig;
   ideaId?: string;
   mediaIds?: string[];
   targets?: CreativeTarget[];
