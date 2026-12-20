@@ -66,11 +66,19 @@ Growth:
   deletion confirmation, run history and 24h/48h journey preview. Overview
   adapts to planning, scheduled, active, paused, completed and cancelled
   campaigns with execution health, owner, target, today's work and next action.
-- `/growth/content?view=overview|calendar|content|series|reviews|library|publish`
-  — independent editorial series, calendar moves, versioned content, review
+- `/growth/content` — **Content Studio**, defaulting to **All content** with
+  tabs **All content · Calendar · Series · Reviews · Library · Publishing**
+  (subject to permission). Legacy `view=overview`, `view=content`,
+  `view=studio` and `view=history` map to All content; `view=publish` stays
+  Publishing and calendar, series, reviews, library, template, edit, create,
+  variant, series and date aliases remain supported. It hosts the shared
+  social composer for Instagram feed and Facebook Page (explicit account
+  targets, per-account caption/media/crop/link/format/time overrides, shared
+  recap and previews, blockers, review and simulated scheduling) alongside the
+  independent editorial series, calendar moves, versioned content, review
   queue, media/templates/brand kit, unified publishing queue, bulk actions and
   Needs attention. Idea variants can be compared side by side with linked or
-  independent edits.
+  independent edits. Non-social format editors remain available.
 - `/growth/contacts` — contacts, CSV import, saved segments with nested
   all/any/exclusions, fixed/dynamic recalculation previews and linked marketing
   timelines.
@@ -101,19 +109,28 @@ Agency:
 - `/agency/onboarding`, `/agency/clients`, `/agency/members`, `/agency/settings`
   and billing cover setup, roster, team, connections and subscription.
 
-## Content Studio prototype (Demo Lab only)
+## Content Studio
 
-- `/lab/content-studio` opens the isolated Content Studio prototype only in the
-  Demo Lab build. Normal Demo, Ripple and Vessel builds redirect to their home
-  route, and existing navigation and signed-in sessions are unchanged.
-- Fixtures: `ripple-coffee` (Fieldwork Coffee), `ripple-empty`, `vessel-harbor`
-  (Harbor & Co) and `vessel-atelier` (Harbor Atelier); `role=owner|editor|client`.
-  Each fixture seeds deterministic accounts, media, content, reviews and
-  simulated delivery attempts.
-- State lives under `kasitek-lab:content-studio:v1:<fixtureId>`. Reset restores
-  only the current fixture; damaged or cross-fixture data shows an unavailable
-  state. The prototype reuses shared review decisions and delivery simulation,
-  starts with no implicit publication targets, and never calls real APIs.
+- Content Studio shares one scoped marketing store and route surface across
+  Ripple (`/growth/content`), Vessel (`/agency/clients/:clientId/content`),
+  normal Demo and Demo Lab. Older direct records keep their IDs, comments,
+  approvals, media, schedules and attempts; legacy ambiguous social accounts
+  need explicit reselection and explicitly empty target lists stay empty.
+- Demo Lab Simulation presets: `content-coffee` (Fieldwork Coffee),
+  `content-empty`, `content-harbor` (Harbor & Co) and `content-atelier`
+  (Harbor Atelier), with deterministic accounts, media, content, reviews and
+  simulated delivery attempts. Normal Demo and standalone hosts never expose
+  the preset, role, clock or account simulation controls.
+- Social drafts store explicit Instagram/Facebook account targets with bounded
+  external identity. Previews, review summaries and scheduled attempts derive
+  from that target list; expired, renamed or disconnected accounts block
+  scheduling until resolved. Simulated receipts are labelled and no real
+  publishing API is called.
+- `kasitek-lab:content-studio:v1:*` remains untouched legacy browser data and
+  is never imported into the shared store or cleared by marketing reset.
+  Malformed scoped marketing records show an unavailable state without
+  overwriting the saved copy. `/lab/content-studio` is retired; direct visits
+  follow the normal host fallback and never open a second editor.
 
 ## Demo Lab controls
 
@@ -276,10 +293,11 @@ campaign monitor, delegated tasks, assistant, client isolation/reviewer,
 customer-facing prototype checks/handover, Contacts/Bookings linkage, comment
 mentions, event dedupe replay, injected failure retry, stale two-tab recovery,
 mobile request changes and scoped reset preservation). Playwright also covers
-the isolated Content Studio Demo Lab prototype route boundary, fixtures,
-composer targets/overrides/previews, scheduling/review/publishing, media
-library, Vessel client review and 390px layout. Browser specs assert
-that no request leaves localhost and that no `/api/` requests occur.
+the shared Content Studio routes and retired legacy path, Demo Lab fixture
+presets, composer targets/overrides/previews, scheduling/review/publishing,
+media library, Vessel client review, storage compatibility and 390px layout.
+Browser specs assert that no request leaves localhost and that no `/api/`
+requests occur.
 
 ## Agents release impact
 

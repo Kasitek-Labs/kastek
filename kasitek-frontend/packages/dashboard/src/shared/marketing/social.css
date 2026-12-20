@@ -17,6 +17,76 @@
   line-height: 1.45;
 }
 
+.cs-page.cs-embedded {
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cs-workspace-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.cs-card.content-card {
+  display: block;
+  padding: 10px 12px;
+  cursor: default;
+}
+
+.cs-card.content-card .editorial-row {
+  padding-block: 0;
+  gap: 12px;
+}
+
+.cs-card-open {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 260px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cs-card-open:hover .cs-card-title {
+  text-decoration: underline;
+}
+
+.cs-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.cs-card-details {
+  margin-top: 8px;
+  border-top: 1px solid var(--cs-border);
+  padding-top: 8px;
+  color: var(--cs-muted);
+  font-size: 11.5px;
+}
+
+@media (max-width: 720px) {
+  .cs-card-open {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+  .cs-card-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+
 .cs-page *,
 .cs-page *::before,
 .cs-page *::after {
@@ -2034,9 +2104,12 @@
     flex-basis: 100%;
     font-size: 10.5px;
   }
+  .cs-composer {
+    gap: 6px;
+  }
   .cs-panel {
-    padding: 9px;
-    gap: 8px;
+    padding: 7px;
+    gap: 6px;
   }
   .cs-account-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2116,5 +2189,23 @@
   }
   .cs-series-meta {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .lab-page-surface.cs-content-page {
+    gap: 4px;
+    padding: 4px;
+  }
+  .lab-page-surface.cs-content-page > .lab-page-header {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .lab-page-surface.cs-content-page > .lab-page-header .lab-page-title {
+    font-size: 16px;
+    line-height: 20px;
+  }
+  .lab-page-surface.cs-content-page > .lab-content-nav {
+    padding: 4px 5px;
   }
 }

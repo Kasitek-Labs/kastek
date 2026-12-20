@@ -9,34 +9,41 @@ import {
   defaultTargetFormat,
   type CreativeTarget,
   type TargetOverrideKey,
-} from "../editorial";
-import type { MarketingDeliverable as Item, SharedMediaAsset } from "../marketing-types";
-import { dayLabel } from "../editorial";
+} from "./editorial";
+import type { CampaignPhaseKey, MarketingCampaign, MarketingDeliverable as Item, SharedMediaAsset } from "./marketing-types";
+import { dayLabel } from "./editorial";
 import {
-  accountLabel,
-  accountFor,
-  canEditRole,
-  canReviewRole,
-  describeRole,
-  formatSchedule,
-  makeTarget,
-  mediaUsage,
-  overrideLabel,
-  prototypeMediaPoster,
-  prototypeMediaUrl,
-  resolvePrototypeTarget,
-  resolvedTargets,
-  reviewNeedsRefresh,
-  reviewStateLabel,
-} from "./logic";
-import { allScheduleBlockers, contentBlockers, type PrototypeStore } from "./store";
-import { PreviewPanel } from "./preview";
-import type { PrototypeState } from "./types";
+  socialAccountLabel as accountLabel,
+  socialAccountFor as accountFor,
+  socialCanEdit as canEditRole,
+  socialCanReview as canReviewRole,
+  socialRoleLabel,
+  formatSocialSchedule as formatSchedule,
+  makeSocialTarget as makeTarget,
+  socialMediaUsage as mediaUsage,
+  socialOverrideLabel as overrideLabel,
+  socialMediaPoster as prototypeMediaPoster,
+  socialMediaUrl as prototypeMediaUrl,
+  resolveSocialTarget as resolvePrototypeTarget,
+  resolvedSocialTargets as resolvedTargets,
+  socialReviewNeedsRefresh as reviewNeedsRefresh,
+  socialReviewStateLabel as reviewStateLabel,
+  socialContentBlockers as contentBlockers,
+  socialScheduleBlockers as allScheduleBlockers,
+} from "./social-studio";
+import { useMarketingStore } from "./marketing-store";
+import type { LabState } from "./lab-state";
+import { PreviewPanel } from "./social-preview";
+import "./social.css";
 
 type Props = {
-  store: PrototypeStore;
   itemId?: string;
   newContext?: { date?: string; seriesId?: string; campaignId?: string };
+  variant?: Item;
+  templateId?: string;
+  initialPhaseKey?: CampaignPhaseKey;
+  campaign?: MarketingCampaign | null;
+  brandName?: string;
   onClose: () => void;
   onOpenPublish: () => void;
   onDraftCreated?: (id: string) => void;
@@ -61,16 +68,52 @@ function readFileDataUrl(file: File) {
   });
 }
 
-export function ContentStudioComposer({
-  store,
+export function SocialComposer({
   itemId,
   newContext,
+  variant,
+  templateId,
+  initialPhaseKey,
+  campaign: campaignProp,
+  brandName: _brandName,
   onClose,
   onOpenPublish,
   onDraftCreated,
 }: Props) {
-  const state = store.state!;
-  const [newItem] = React.useState(() => (itemId ? undefined : store.createDraft(newContext)));
+  const store = useMarketingStore();
+  const state = store.state;
+  const [newItem] = React.useState(() => {
+    if (itemId) return undefined;
+    const draft = store.createDraft(newContext);
+    if (!draft) return draft;
+    if (variant) {
+      draft.title = variant.title + " · Social";
+      draft.body = variant.body;
+      draft.headline = variant.headline;
+      draft.destinationUrl = variant.destinationUrl;
+      draft.editorial = {
+        ...draft.editorial,
+        mediaIds: [...(variant.editorial?.mediaIds ?? [])],
+        placement: variant.editorial?.placement ?? "Feed",
+        ideaId: variant.editorial?.ideaId ?? variant.id,
+      };
+    }
+    const template = templateId ? store.library.templates.find((entry) => entry.id === templateId) : undefined;
+    if (template) {
+      draft.title = draft.title || template.name;
+      draft.body = template.body;
+      draft.headline = template.headline;
+      if (template.mediaIds?.length)
+        draft.editorial = { ...draft.editorial, mediaIds: [...template.mediaIds] };
+    }
+    if (campaignProp) {
+      draft.campaignId = campaignProp.id;
+      draft.phaseKey = initialPhaseKey ?? campaignProp.phases[0]?.key;
+    } else if (initialPhaseKey) {
+      draft.phaseKey = initialPhaseKey;
+    }
+    return draft;
+  });
   const item = itemId
     ? state.deliverables.find((entry) => entry.id === itemId)
     : state.deliverables.find((entry) => entry.id === newItem?.id) ?? newItem;
@@ -117,7 +160,7 @@ export function ContentStudioComposer({
     );
   }
 
-  const readOnly = !canEditRole(state.prototype.role) ||
+  const readOnly = !canEditRole(state.actor) ||
     !["draft", "needs_review", "changes_requested", "approved"].includes(item.status);
   const targets = item.editorial?.targets ?? [];
   const resolved = resolvedTargets(state, item);
@@ -222,7 +265,7 @@ export function ContentStudioComposer({
     });
   }
 
-  function applyTemplate(template: PrototypeState["library"]["templates"][number]) {
+  function applyTemplate(template: LabState["library"]["templates"][number]) {
     if (readOnly) return;
     update((draft) => {
       draft.body = template.body;
@@ -389,7 +432,7 @@ export function ContentStudioComposer({
 
   const mediaItems = state.media
     .filter((asset) => {
-      const meta = state.prototype.mediaMeta[asset.id];
+      const meta = state.mediaMeta[asset.id];
       const archived = state.library.archived.includes(asset.id);
       if (mediaTab === "archived") return archived;
       if (archived) return false;
@@ -401,7 +444,7 @@ export function ContentStudioComposer({
     .filter((asset) => {
       if (!mediaSearch.trim()) return true;
       const query = mediaSearch.toLowerCase();
-      const meta = state.prototype.mediaMeta[asset.id];
+      const meta = state.mediaMeta[asset.id];
       return (
         asset.name.toLowerCase().includes(query) ||
         (meta?.alt ?? "").toLowerCase().includes(query) ||
@@ -414,7 +457,7 @@ export function ContentStudioComposer({
     .filter((asset): asset is SharedMediaAsset => Boolean(asset));
 
   const timeLabel = formatSchedule(state, item);
-  const timezone = state.prototype.workspace.timezone;
+  const timezone = state.workspaceMeta?.timezone ?? store.workspaceTimeZone;
 
   return (
     <section className="cs-composer" aria-label="Content composer">
@@ -425,7 +468,7 @@ export function ContentStudioComposer({
         <div className="cs-composer-title">
           <h2>{item.title || (itemId ? "Untitled draft" : "New content")}</h2>
           <span className="cs-muted">
-            {describeRole(state)} · {item.status.replace(/_/g, " ")}
+            {socialRoleLabel(state, state.actor)} · {item.status.replace(/_/g, " ")}
           </span>
         </div>
         <div className="cs-save-state" aria-live="polite">
@@ -475,7 +518,7 @@ export function ContentStudioComposer({
 
       {readOnly ? (
         <div className="cs-banner" role="status">
-          {canEditRole(state.prototype.role)
+          {canEditRole(state.actor)
             ? "Read-only · this content is already " + item.status.replace(/_/g, " ") + "."
             : "Review-only access. You can preview and review submitted content."}
         </div>
@@ -574,7 +617,7 @@ export function ContentStudioComposer({
               <span className="cs-muted">Choose each account separately</span>
             </div>
             <div className="cs-account-grid">
-              {state.prototype.accounts.map((account) => {
+              {state.socialAccounts.map((account) => {
                 const selected = targets.some((target) => target.accountId === account.id);
                 const target = targets.find((entry) => entry.accountId === account.id);
                 const resolvedTarget = target ? resolvePrototypeTarget(state, item, target) : null;
@@ -646,11 +689,11 @@ export function ContentStudioComposer({
                   </div>
                 );
               })}
-              {!state.prototype.accounts.length ? (
+              {!state.socialAccounts.length ? (
                 <p className="cs-muted">No accounts connected in this workspace yet.</p>
               ) : null}
             </div>
-            {state.prototype.accounts.some((account) => account.status !== "connected") ? (
+            {state.socialAccounts.some((account) => account.status !== "connected") ? (
               <p className="cs-hint">
                 Expired accounts stay visible on existing drafts. Reconnect before scheduling; other
                 destinations remain eligible.
@@ -670,7 +713,7 @@ export function ContentStudioComposer({
             <div className="cs-quick-media" aria-label="Media summary">
               {selectedAssets.length ? (
                 selectedAssets.slice(0, 4).map((asset, index) => {
-                  const meta = state.prototype.mediaMeta[asset.id];
+                  const meta = state.mediaMeta[asset.id];
                   const isVideo = meta?.tag === "video" || asset.kind === "Video";
                   return (
                     <span key={asset.id} className="cs-quick-thumb" title={asset.name}>
@@ -843,7 +886,7 @@ export function ContentStudioComposer({
                 <div className="cs-selected-media">
                   <div className="cs-subhead">Selected order</div>
                   {selectedAssets.map((asset, index) => {
-                    const meta = state.prototype.mediaMeta[asset.id];
+                    const meta = state.mediaMeta[asset.id];
                     return (
                       <div key={asset.id} className="cs-selected-row">
                         <div className="cs-thumb">
@@ -919,7 +962,7 @@ export function ContentStudioComposer({
 
               <div className="cs-media-grid" aria-label="Media library">
                 {mediaItems.map((asset) => {
-                  const meta = state.prototype.mediaMeta[asset.id];
+                  const meta = state.mediaMeta[asset.id];
                   const archived = state.library.archived.includes(asset.id);
                   const selectedIndex = sharedMediaIds.indexOf(asset.id);
                   const isVideo = meta?.tag === "video" || asset.kind === "Video";
@@ -1496,7 +1539,7 @@ export function ContentStudioComposer({
                 <input
                   id="cs-reviewer"
                   className="cs-input"
-                  value={state.prototype.workspace.reviewerName}
+                  value={state.workspaceMeta?.reviewerName ?? "Reviewer"}
                   readOnly
                 />
               </div>
@@ -1654,7 +1697,7 @@ export function ContentStudioComposer({
           ) : null}
           {item.status === "needs_review" && !reviewRole ? (
             <p className="cs-hint">
-              Awaiting review by {state.prototype.workspace.reviewerName}. Switch role to reviewer to
+              Awaiting review by {state.workspaceMeta?.reviewerName ?? "Reviewer"}. Switch role to reviewer to
               approve or request changes.
             </p>
           ) : null}

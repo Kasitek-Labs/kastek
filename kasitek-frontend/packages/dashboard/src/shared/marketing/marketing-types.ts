@@ -315,6 +315,53 @@ export type CampaignPlaybook = {
   defaultCode: string;
 };
 
+
+export type SocialAccount = {
+  id: string;
+  connectionId: string;
+  workspaceId: string;
+  clientId?: string;
+  clientName?: string;
+  provider: "instagram" | "facebook";
+  providerLabel: string;
+  externalId: string;
+  handle: string;
+  displayName: string;
+  status: "connected" | "expired" | "disconnected";
+  statusReason?: string;
+  initials: string;
+  reconnectable: boolean;
+};
+
+export type ContentMediaMeta = {
+  url?: string;
+  poster?: string;
+  alt?: string;
+  tag?: "photo" | "video" | "brand";
+  duration?: string;
+};
+
+export type ContentItemMeta = {
+  updatedAt: number;
+  updatedBy: string;
+};
+
+export type ResolvedTarget = {
+  target: import("./editorial").CreativeTarget;
+  account?: SocialAccount;
+  format: string;
+  crop: string;
+  caption: string;
+  mediaIds: string[];
+  link: string;
+  time: string;
+  overrides: import("./editorial").TargetOverrideKey[];
+  identityChanged: boolean;
+  identityChangedLabel?: string;
+  blockers: string[];
+  approximation: string;
+};
+
 export type MarketingWorkspaceContext = {
   product: "growth" | "agency";
   workspaceName: string;

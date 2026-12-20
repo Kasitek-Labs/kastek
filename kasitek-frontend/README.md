@@ -128,9 +128,13 @@ Lab mode is a local, demo-only Vite build flag:
   **Component catalog** opens `/growth/catalog` or `/agency/catalog` for the
   active product. The Catalog page stays intact and is not added back to any
   main sidebar or the command palette.
-- Lab mode also exposes `/lab/content-studio`, an isolated Content Studio
-  prototype for Ripple and Vessel fixtures. It uses its own local fixture state,
-  is absent outside the Demo Lab build and never calls real publishing APIs.
+- Content Studio uses the shared `/growth/content` and
+  `/agency/clients/:clientId/content` routes in Demo Lab and ordinary hosts.
+  Demo Lab Simulation loads deterministic Content Studio fixture presets and
+  role/account controls; its social accounts stay in the scoped marketing
+  store. The retired `/lab/content-studio` address no longer opens a second
+  editor, and legacy `kasitek-lab:content-studio:v1:*` browser data is left
+  untouched.
 - Lab mode also adds a `Fresh visitor` action to the public chooser and Lab
   panel. It ends the seeded demo session without erasing workspace records.
 - A static lab build can be produced with

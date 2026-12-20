@@ -22,26 +22,50 @@ async function reset(page: Page, path: string) {
   await expect(page.locator(".lab-content")).toBeVisible();
 }
 
-test("baseline defect: changing Channel leaves the previous publication destination selected", async ({
+test("shared Content Studio requires explicit targets and derives preview, summary and delivery from them", async ({
   page,
 }) => {
   await reset(page, "/growth/content");
   await page.getByRole("button", { name: "Create content" }).first().click();
   await page.getByRole("button", { name: /Social post/ }).click();
 
-  const instagram = page.getByRole("checkbox", { name: /Instagram/ });
-  const facebook = page.getByRole("checkbox", { name: /Facebook/ });
+  const composer = page.getByRole("region", { name: "Content composer" });
+  await expect(composer).toBeVisible();
 
-  await expect(instagram).toBeChecked();
-  await expect(facebook).toBeChecked();
+  const instagram = page.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" });
+  const roastery = page.getByRole("checkbox", { name: "Instagram @fieldwork.roastery" });
+  const facebook = page.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" });
 
-  await page.getByLabel("Channel").selectOption("Instagram");
+  // No destination is selected implicitly; the preview and delivery summary are empty.
+  await expect(instagram).not.toBeChecked();
+  await expect(roastery).not.toBeChecked();
+  await expect(facebook).not.toBeChecked();
+  await expect(page.locator(".cs-preview-empty")).toContainText(
+    "Select an account to preview its post.",
+  );
+  await expect(page.locator(".cs-summary-row")).toHaveCount(0);
 
-  // The channel field now says Instagram, but Facebook remains a selected
-  // publication destination and the preview still includes the Facebook card.
-  await expect(instagram).toBeChecked();
-  await expect(facebook).toBeChecked();
-  await expect(page.locator(".editorial-columns")).toContainText("Facebook Page · Fieldwork Coffee");
+  // Selection drives the target cards, summary rows and previews together.
+  await instagram.check();
+  await facebook.check();
+  await expect(page.locator(".cs-target-card")).toHaveCount(2);
+  await expect(page.locator(".cs-summary-row")).toHaveCount(2);
+  await expect(page.locator(".cs-preview-tab")).toHaveCount(2);
+  await expect(page.locator(".cs-summary-row").filter({ hasText: "@fieldwork.coffee" })).toHaveCount(1);
+  await expect(page.locator(".cs-summary-row").filter({ hasText: "Fieldwork Coffee Page" })).toHaveCount(1);
+  await expect(page.locator(".cs-preview-panel")).toContainText("@fieldwork.coffee");
+  await expect(page.locator(".cs-preview-panel")).toContainText("Fieldwork Coffee Page");
+
+  // Removing one target removes it from every derived view.
+  await page
+    .locator('.cs-target-card[data-account="Fieldwork Coffee Page"]')
+    .getByRole("button", { name: /Remove Fieldwork Coffee Page/ })
+    .click();
+  await expect(page.locator(".cs-target-card")).toHaveCount(1);
+  await expect(page.locator(".cs-summary-row")).toHaveCount(1);
+  await expect(page.locator(".cs-preview-tab")).toHaveCount(1);
+  await expect(page.locator(".cs-preview-panel")).not.toContainText("Fieldwork Coffee Page");
+  await expect(page.locator(".cs-summary-row")).toContainText("@fieldwork.coffee");
 });
 
 test("baseline defect: a name-only Quick push offers Review without content", async ({ page }) => {

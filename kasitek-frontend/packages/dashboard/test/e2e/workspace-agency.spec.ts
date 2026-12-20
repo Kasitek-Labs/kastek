@@ -777,16 +777,17 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
 
   // Content journey.
   await page.goto(NORMAL_DEMO + "/growth/content");
-  await expect(page.locator(".lab-content h1")).toHaveText("Content");
+  await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
   const contentNav = page.locator(".lab-content-nav");
-  await contentNav.getByRole("link", { name: "Content", exact: true }).click();
+  await contentNav.getByRole("tab", { name: "All content", exact: true }).click();
   await expect(page.locator(".lab-content")).toContainText("A little ritual for warmer mornings");
   await page.getByRole("button", { name: "Create content" }).click();
   await expect(page.locator(".lab-content")).toContainText("Choose a format");
   await page.getByRole("button", { name: /Social post/ }).click();
-  await expect(page.getByLabel("Internal title")).toBeVisible();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page.locator(".lab-content h1")).toHaveText("Content");
+  await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
+  await expect(page.getByLabel("Shared caption")).toBeVisible();
+  await page.getByRole("button", { name: /Back/ }).click();
+  await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
 
   // Inbox journey.
   await page.goto(NORMAL_DEMO + "/growth/inbox");
@@ -844,7 +845,7 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
   await expect(page.locator(".lab-content h1")).toContainText("Vessel Overview");
 
   await page.goto(NORMAL_DEMO + "/agency/clients/harbor/content?view=reviews");
-  await expect(page.locator(".lab-content h1")).toHaveText("Content");
+  await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
   await expect(page.locator(".lab-content")).toContainText("Reviews ·");
   const reviewRow = page
     .locator(".editorial-row", { hasText: "VIP Early Access · WhatsApp Drop" })

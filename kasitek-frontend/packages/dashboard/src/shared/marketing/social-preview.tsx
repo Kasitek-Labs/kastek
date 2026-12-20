@@ -1,13 +1,13 @@
 import * as React from "react";
 
-import type { MarketingDeliverable as Item } from "../marketing-types";
+import type { MarketingDeliverable as Item, ResolvedTarget } from "./marketing-types";
+import type { LabState } from "./lab-state";
 import {
-  accountLabel,
-  prototypeMediaPoster,
-  prototypeMediaUrl,
-  resolvedTargets,
-} from "./logic";
-import type { PrototypeState, ResolvedTarget } from "./types";
+  socialAccountLabel as accountLabel,
+  socialMediaPoster as prototypeMediaPoster,
+  socialMediaUrl as prototypeMediaUrl,
+  resolvedSocialTargets as resolvedTargets,
+} from "./social-studio";
 
 function aspectValue(crop: string) {
   if (crop === "4:5") return "4 / 5";
@@ -24,13 +24,13 @@ function MediaSlide({
   total,
   crop,
 }: {
-  state: PrototypeState;
+  state: LabState;
   mediaId: string;
   index: number;
   total: number;
   crop: string;
 }) {
-  const meta = state.prototype.mediaMeta[mediaId];
+  const meta = state.mediaMeta[mediaId];
   const asset = state.media.find((entry) => entry.id === mediaId);
   const url = prototypeMediaUrl(state, mediaId);
   const poster = prototypeMediaPoster(state, mediaId);
@@ -66,7 +66,7 @@ export function PreviewCard({
   item,
   resolved,
 }: {
-  state: PrototypeState;
+  state: LabState;
   item: Item;
   resolved: ResolvedTarget;
 }) {
@@ -222,7 +222,7 @@ export function PreviewPanel({
   selectedAccountId,
   onSelectAccount,
 }: {
-  state: PrototypeState;
+  state: LabState;
   item: Item;
   selectedAccountId?: string;
   onSelectAccount?: (accountId: string) => void;

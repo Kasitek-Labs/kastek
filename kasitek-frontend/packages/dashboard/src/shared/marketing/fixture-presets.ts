@@ -1,7 +1,17 @@
 import { evaluateNode, seedSegments } from "./segments";
-import { seedLab, type LabState } from "./lab-state";
+import { normalizeLab, seedLab, type LabState } from "./lab-state";
+import { seedContentFixtureState, PROTOTYPE_NOW, type ContentFixtureId } from "./social-fixtures";
 
-export type MarketingPresetId = "baseline" | "salon" | "retailer" | "services" | "empty";
+export type MarketingPresetId =
+  | "baseline"
+  | "salon"
+  | "retailer"
+  | "services"
+  | "empty"
+  | "content-coffee"
+  | "content-empty"
+  | "content-harbor"
+  | "content-atelier";
 
 export const MARKETING_PRESETS: Array<{ id: MarketingPresetId; label: string; description: string }> = [
   { id: "baseline", label: "Coffee & retail baseline", description: "Seeded multi-channel workspace with campaigns, content and history." },
@@ -9,7 +19,35 @@ export const MARKETING_PRESETS: Array<{ id: MarketingPresetId; label: string; de
   { id: "retailer", label: "Retailer launch", description: "Product catalog, scarce stock, promo codes and phased retail campaign." },
   { id: "services", label: "Services lead programme", description: "Open-ended lead generation with recurring creative refresh." },
   { id: "empty", label: "Empty workspace", description: "No prebuilt campaigns or content for first-use states." },
+  {
+    id: "content-coffee",
+    label: "Content Studio · Fieldwork Coffee",
+    description: "Two Instagram accounts, one Facebook Page and an expired account at Sat 19 Dec 2026 09:00.",
+  },
+  {
+    id: "content-empty",
+    label: "Content Studio · Empty workspace",
+    description: "No content or social accounts yet.",
+  },
+  {
+    id: "content-harbor",
+    label: "Content Studio · Harbor & Co",
+    description: "Client review by Aisha Patel in Africa/Johannesburg.",
+  },
+  {
+    id: "content-atelier",
+    label: "Content Studio · Harbor Atelier",
+    description: "Client review by Naledi Mokoena in Europe/London.",
+  },
 ];
+
+function contentFixtureId(preset: MarketingPresetId): ContentFixtureId | null {
+  if (preset === "content-coffee") return "ripple-coffee";
+  if (preset === "content-empty") return "ripple-empty";
+  if (preset === "content-harbor") return "vessel-harbor";
+  if (preset === "content-atelier") return "vessel-atelier";
+  return null;
+}
 
 function replaceBrand(state: LabState, brand: string, domain: string, slug: string) {
   const map = (value: string) =>
@@ -29,6 +67,13 @@ export function seedMarketingPreset(
   now = Date.now(),
   scopeKey = "growth:labs",
 ): LabState {
+  const fixtureId = contentFixtureId(preset);
+  if (fixtureId) {
+    const fixture = normalizeLab(seedContentFixtureState(fixtureId, "owner"), scopeKey);
+    fixture.offset = PROTOTYPE_NOW - Date.now();
+    fixture.now = PROTOTYPE_NOW;
+    return fixture;
+  }
   if (preset === "baseline") return seedLab(now, "growth:labs");
   if (preset === "empty") {
     const state = seedLab(now, "growth:empty");

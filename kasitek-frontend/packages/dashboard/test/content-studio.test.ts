@@ -7,80 +7,88 @@ import {
   reviewKey,
   targetOverrides,
 } from "../src/shared/marketing/editorial";
-import {
-  normalizePrototypeState,
-  parsePrototypeState,
-  seedPrototypeState,
-} from "../src/shared/marketing/prototype/fixtures";
+import { normalizeLab, parseLab } from "../src/shared/marketing/lab-state";
 import {
   PROTOTYPE_NOW,
-  accountIdentityChanged,
+  seedContentFixtureState,
+} from "../src/shared/marketing/social-fixtures";
+import {
   fixtureTimeLabel,
-  formatSchedule,
-  mediaUsage,
-  newCreative,
-  resolvePrototypeTarget,
-  resolvedTargets,
-  reviewNeedsRefresh,
-  reviewStateLabel,
-  scheduleBlockers,
-  scheduleInstant,
-  targetBlockers,
-} from "../src/shared/marketing/prototype/logic";
+  formatSocialSchedule,
+  newSocialCreative,
+  resolveSocialTarget,
+  resolvedSocialTargets,
+  socialAccountIdentityChanged,
+  socialMediaUsage,
+  socialReviewNeedsRefresh,
+  socialReviewStateLabel,
+  socialScheduleBlockers,
+  socialScheduleInstant,
+  socialTargetBlockers,
+} from "../src/shared/marketing/social-studio";
 
-test("prototype fixtures are deterministic, isolated and distinct", () => {
-  const coffee = seedPrototypeState("ripple-coffee");
-  const empty = seedPrototypeState("ripple-empty");
-  const harbor = seedPrototypeState("vessel-harbor");
-  const atelier = seedPrototypeState("vessel-atelier");
+test("content fixtures are deterministic, isolated and distinct", () => {
+  const coffee = seedContentFixtureState("ripple-coffee");
+  const empty = seedContentFixtureState("ripple-empty");
+  const harbor = seedContentFixtureState("vessel-harbor");
+  const atelier = seedContentFixtureState("vessel-atelier");
 
   assert.equal(coffee.now, PROTOTYPE_NOW);
   assert.equal(fixtureTimeLabel(coffee), "Sat, 19 Dec 2026, 09:00");
-  assert.equal(coffee.prototype.accounts.filter((account) => account.provider === "instagram" && account.status === "connected").length, 2);
-  assert.ok(coffee.prototype.accounts.some((account) => account.provider === "facebook" && account.status === "connected"));
-  assert.ok(coffee.prototype.accounts.some((account) => account.status === "expired"));
+  assert.equal(
+    coffee.socialAccounts.filter(
+      (account) => account.provider === "instagram" && account.status === "connected",
+    ).length,
+    2,
+  );
+  assert.ok(
+    coffee.socialAccounts.some(
+      (account) => account.provider === "facebook" && account.status === "connected",
+    ),
+  );
+  assert.ok(coffee.socialAccounts.some((account) => account.status === "expired"));
   assert.equal(empty.deliverables.length, 0);
-  assert.equal(empty.prototype.accounts.length, 0);
+  assert.equal(empty.socialAccounts.length, 0);
 
-  assert.equal(harbor.prototype.workspace.reviewerName, "Aisha Patel");
-  assert.equal(atelier.prototype.workspace.reviewerName, "Naledi Mokoena");
+  assert.equal(harbor.workspaceMeta?.reviewerName, "Aisha Patel");
+  assert.equal(atelier.workspaceMeta?.reviewerName, "Naledi Mokoena");
   assert.notDeepEqual(
-    harbor.prototype.accounts.map((account) => account.handle),
-    atelier.prototype.accounts.map((account) => account.handle),
+    harbor.socialAccounts.map((account) => account.handle),
+    atelier.socialAccounts.map((account) => account.handle),
   );
   assert.notDeepEqual(
     harbor.media.map((asset) => asset.id),
     atelier.media.map((asset) => asset.id),
   );
-  assert.equal(harbor.prototype.workspace.timezone, "Africa/Johannesburg");
-  assert.equal(atelier.prototype.workspace.timezone, "Europe/London");
+  assert.equal(harbor.workspaceMeta?.timezone, "Africa/Johannesburg");
+  assert.equal(atelier.workspaceMeta?.timezone, "Europe/London");
 });
 
-test("prototype storage parsing rejects damaged or cross-fixture data", () => {
-  assert.throws(() => parsePrototypeState("{broken", "ripple-coffee"));
-  const serialized = JSON.stringify(seedPrototypeState("ripple-coffee"));
-  assert.throws(() => parsePrototypeState(serialized, "vessel-harbor"));
-  const parsed = parsePrototypeState(serialized, "ripple-coffee");
-  assert.equal(parsed.prototype.fixtureId, "ripple-coffee");
+test("shared storage parsing rejects damaged data and normalizes valid snapshots", () => {
+  assert.throws(() => parseLab("{broken"));
+  const serialized = JSON.stringify(seedContentFixtureState("ripple-coffee"));
+  const parsed = parseLab(serialized);
+  assert.equal(parsed.workspaceMeta?.fixtureId, "ripple-coffee");
   assert.equal(parsed.deliverables.length, 5);
-  const normalized = normalizePrototypeState(parsed);
+  const normalized = normalizeLab(parsed);
   assert.equal(normalized.actor, "owner");
+  assert.equal(normalized.schema, 1);
 });
 
 test("targets resolve shared fields and per-account overrides independently", () => {
-  const state = seedPrototypeState("ripple-coffee");
+  const state = seedContentFixtureState("ripple-coffee");
   const item = state.deliverables.find((entry) => entry.id === "coffee_review_festive")!;
   const ig = item.editorial!.targets!.find((target) => target.accountId === "acct_ig_fieldwork")!;
   const fb = item.editorial!.targets!.find((target) => target.accountId === "acct_fb_fieldwork")!;
 
-  const igResolved = resolvePrototypeTarget(state, item, ig);
+  const igResolved = resolveSocialTarget(state, item, ig);
   assert.equal(igResolved.caption, item.body);
   assert.equal(igResolved.format, "Feed");
   assert.equal(igResolved.crop, "4:5");
   assert.deepEqual(igResolved.overrides, []);
   assert.deepEqual(igResolved.blockers, []);
 
-  const fbResolved = resolvePrototypeTarget(state, item, fb);
+  const fbResolved = resolveSocialTarget(state, item, fb);
   assert.equal(fbResolved.format, "Link card");
   assert.equal(fbResolved.crop, "1.91:1");
   assert.equal(fbResolved.link, "https://fieldwork.coffee/christmas");
@@ -91,8 +99,12 @@ test("targets resolve shared fields and per-account overrides independently", ()
   // Changing shared copy affects the non-overridden account only.
   const edited = structuredClone(item);
   edited.body = "Updated shared copy.";
-  const editedIg = resolvePrototypeTarget(state, edited, edited.editorial!.targets![0]!);
-  const editedFb = resolvePrototypeTarget(state, edited, edited.editorial!.targets!.find((target) => target.accountId === "acct_fb_fieldwork")!);
+  const editedIg = resolveSocialTarget(state, edited, edited.editorial!.targets![0]!);
+  const editedFb = resolveSocialTarget(
+    state,
+    edited,
+    edited.editorial!.targets!.find((target) => target.accountId === "acct_fb_fieldwork")!,
+  );
   assert.equal(editedIg.caption, "Updated shared copy.");
   assert.match(editedFb.caption, /Order by 18 December/);
 
@@ -106,7 +118,7 @@ test("targets resolve shared fields and per-account overrides independently", ()
 });
 
 test("per-account media, time and format overrides override defaults and shared values", () => {
-  const state = seedPrototypeState("ripple-coffee");
+  const state = seedContentFixtureState("ripple-coffee");
   const item = state.deliverables.find((entry) => entry.id === "coffee_draft_cold_brew")!;
   const target = structuredClone(item.editorial!.targets![0]!);
   target.overrides = {
@@ -133,7 +145,7 @@ test("per-account media, time and format overrides override defaults and shared 
 });
 
 test("target blockers flag missing content, unsupported crops and invalid link cards", () => {
-  const state = seedPrototypeState("ripple-coffee");
+  const state = seedContentFixtureState("ripple-coffee");
   const item = state.deliverables.find((entry) => entry.id === "coffee_draft_cold_brew")!;
   const ig = item.editorial!.targets![0]!;
   const fb = item.editorial!.targets![1]!;
@@ -146,13 +158,27 @@ test("target blockers flag missing content, unsupported crops and invalid link c
     time: "09:00",
     target: ig,
   };
-  assert.deepEqual(targetBlockers(igBase), []);
-  assert.ok(targetBlockers({ ...igBase, caption: " " }).includes("Add a caption."));
-  assert.ok(targetBlockers({ ...igBase, mediaIds: [] }).includes("Attach media for Instagram."));
-  assert.ok(targetBlockers({ ...igBase, format: "Carousel" }).includes("Add at least two carousel images."));
-  assert.deepEqual(targetBlockers({ ...igBase, format: "Carousel", mediaIds: ["a", "b"] }), []);
-  assert.ok(targetBlockers({ ...igBase, format: "Story", crop: "4:5" }).includes("Story and Reel require a 9:16 crop."));
-  assert.ok(targetBlockers({ ...igBase, crop: "9:16" }).includes("Choose a 4:5 or 1:1 crop for Instagram feed."));
+  assert.deepEqual(socialTargetBlockers(igBase), []);
+  assert.ok(socialTargetBlockers({ ...igBase, caption: " " }).includes("Add a caption."));
+  assert.ok(
+    socialTargetBlockers({ ...igBase, mediaIds: [] }).includes("Attach media for Instagram."),
+  );
+  assert.ok(
+    socialTargetBlockers({ ...igBase, format: "Carousel" }).includes(
+      "Add at least two carousel images.",
+    ),
+  );
+  assert.deepEqual(socialTargetBlockers({ ...igBase, format: "Carousel", mediaIds: ["a", "b"] }), []);
+  assert.ok(
+    socialTargetBlockers({ ...igBase, format: "Story", crop: "4:5" }).includes(
+      "Story and Reel require a 9:16 crop.",
+    ),
+  );
+  assert.ok(
+    socialTargetBlockers({ ...igBase, crop: "9:16" }).includes(
+      "Choose a 4:5 or 1:1 crop for Instagram feed.",
+    ),
+  );
 
   const fbBase = {
     format: "Link card",
@@ -163,41 +189,63 @@ test("target blockers flag missing content, unsupported crops and invalid link c
     time: "09:00",
     target: fb,
   };
-  assert.deepEqual(targetBlockers(fbBase), []);
-  assert.ok(targetBlockers({ ...fbBase, link: "" }).includes("Add a link for the Facebook link card."));
-  assert.ok(targetBlockers({ ...fbBase, crop: "4:5" }).includes("Use a 1.91:1 crop for a Facebook link card."));
-  assert.ok(targetBlockers({ ...fbBase, mediaIds: ["a", "b"] }).includes("Use one image for a Facebook link card."));
+  assert.deepEqual(socialTargetBlockers(fbBase), []);
   assert.ok(
-    targetBlockers({ ...fbBase, format: "Page post", crop: "4:5", mediaIds: ["a", "b"], link: "" }).includes(
-      "Use one image for a Facebook Page post.",
+    socialTargetBlockers({ ...fbBase, link: "" }).includes(
+      "Add a link for the Facebook link card.",
     ),
   );
+  assert.ok(
+    socialTargetBlockers({ ...fbBase, crop: "4:5" }).includes(
+      "Use a 1.91:1 crop for a Facebook link card.",
+    ),
+  );
+  assert.ok(
+    socialTargetBlockers({ ...fbBase, mediaIds: ["a", "b"] }).includes(
+      "Use one image for a Facebook link card.",
+    ),
+  );
+  assert.ok(
+    socialTargetBlockers({
+      ...fbBase,
+      format: "Page post",
+      crop: "4:5",
+      mediaIds: ["a", "b"],
+      link: "",
+    }).includes("Use one image for a Facebook Page post."),
+  );
   assert.deepEqual(
-    targetBlockers({ ...fbBase, format: "Page post", crop: "1:1", mediaIds: ["a"], link: "" }),
+    socialTargetBlockers({
+      ...fbBase,
+      format: "Page post",
+      crop: "1:1",
+      mediaIds: ["a"],
+      link: "",
+    }),
     [],
   );
 });
 
 test("expired and renamed accounts block only their own destination", () => {
-  const state = seedPrototypeState("ripple-coffee");
+  const state = seedContentFixtureState("ripple-coffee");
   const draft = state.deliverables.find((entry) => entry.id === "coffee_draft_archive")!;
-  const resolved = resolvedTargets(state, draft);
+  const resolved = resolvedSocialTargets(state, draft);
   const archive = resolved.find((entry) => entry.target.accountId === "acct_ig_archive")!;
   const coffee = resolved.find((entry) => entry.target.accountId === "acct_ig_fieldwork")!;
   assert.ok(archive.blockers.some((blocker) => /Access expired/.test(blocker)));
   assert.equal(coffee.blockers.length, 0);
 
-  const account = state.prototype.accounts.find((entry) => entry.id === "acct_ig_fieldwork")!;
+  const account = state.socialAccounts.find((entry) => entry.id === "acct_ig_fieldwork")!;
   const target = coffee.target;
-  assert.equal(accountIdentityChanged(target, account), false);
+  assert.equal(socialAccountIdentityChanged(target, account), false);
   const renamed = { ...account, handle: "@fieldwork.coffee.moved", externalId: "ig_moved" };
-  assert.equal(accountIdentityChanged(target, renamed), true);
+  assert.equal(socialAccountIdentityChanged(target, renamed), true);
   const renamedState = structuredClone(state);
-  renamedState.prototype.accounts = renamedState.prototype.accounts.map((entry) =>
+  renamedState.socialAccounts = renamedState.socialAccounts.map((entry) =>
     entry.id === account.id ? renamed : entry,
   );
   const coldBrew = renamedState.deliverables.find((entry) => entry.id === "coffee_draft_cold_brew")!;
-  const renamedResolved = resolvePrototypeTarget(
+  const renamedResolved = resolveSocialTarget(
     renamedState,
     coldBrew,
     coldBrew.editorial!.targets![0]!,
@@ -209,54 +257,58 @@ test("expired and renamed accounts block only their own destination", () => {
 });
 
 test("schedule timing uses the workspace timezone and reports review blockers", () => {
-  const coffee = seedPrototypeState("ripple-coffee");
+  const coffee = seedContentFixtureState("ripple-coffee");
   const scheduled = coffee.deliverables.find((entry) => entry.id === "coffee_scheduled_pour")!;
-  assert.equal(scheduleInstant(coffee, scheduled), Date.parse("2026-12-21T07:00:00Z"));
-  const formatted = formatSchedule(coffee, scheduled);
+  assert.equal(socialScheduleInstant(coffee, scheduled), Date.parse("2026-12-21T07:00:00Z"));
+  const formatted = formatSocialSchedule(coffee, scheduled);
   assert.match(formatted.label, /Mon 21 Dec, 09:00/);
   assert.equal(formatted.timezone, "Africa/Johannesburg");
 
-  const atelier = seedPrototypeState("vessel-atelier");
+  const atelier = seedContentFixtureState("vessel-atelier");
   const atelierItem = atelier.deliverables.find((entry) => entry.scheduledDate)!;
-  assert.equal(formatSchedule(atelier, atelierItem).timezone, "Europe/London");
+  assert.equal(formatSocialSchedule(atelier, atelierItem).timezone, "Europe/London");
 
-  const harbor = seedPrototypeState("vessel-harbor");
+  const harbor = seedContentFixtureState("vessel-harbor");
   const review = harbor.deliverables.find((entry) => entry.id === "harbor_review_holiday")!;
-  assert.equal(reviewStateLabel(harbor, review), "Awaiting review");
-  assert.ok(scheduleBlockers(harbor, review).includes("Awaiting review."));
+  assert.equal(socialReviewStateLabel(harbor, review), "Awaiting review");
+  assert.ok(socialScheduleBlockers(harbor, review).includes("Awaiting review."));
   const draft = harbor.deliverables.find((entry) => entry.id === "harbor_draft_table")!;
   assert.ok(
-    scheduleBlockers(harbor, draft).includes("Request review and approval before scheduling."),
+    socialScheduleBlockers(harbor, draft).includes("Request review and approval before scheduling."),
   );
 });
 
 test("review keys detect target edits and media usage separates lifecycle states", () => {
-  const state = seedPrototypeState("ripple-coffee");
+  const state = seedContentFixtureState("ripple-coffee");
   const item = structuredClone(
     state.deliverables.find((entry) => entry.id === "coffee_review_festive")!,
   );
   const campaign = state.campaigns.find((entry) => entry.id === item.campaignId);
   const before = reviewKey(item, campaign);
-  assert.equal(reviewNeedsRefresh(state, item), false);
+  assert.equal(socialReviewNeedsRefresh(state, item), false);
   item.editorial!.targets![0]!.overrides.caption = "Changed after approval";
   const after = reviewKey(item, campaign);
   assert.notEqual(after, before);
-  assert.equal(reviewNeedsRefresh(state, item), true);
+  const editedState = structuredClone(state);
+  editedState.deliverables = editedState.deliverables.map((entry) =>
+    entry.id === item.id ? item : entry,
+  );
+  assert.equal(socialReviewNeedsRefresh(editedState, item), true);
 
-  const media1 = mediaUsage(state, "coffee_m1");
+  const media1 = socialMediaUsage(state, "coffee_m1");
   assert.equal(media1.total, 2);
   assert.equal(media1.drafts, 1);
   assert.equal(media1.scheduled, 1);
   assert.equal(media1.published, 0);
-  const media3 = mediaUsage(state, "coffee_m3");
+  const media3 = socialMediaUsage(state, "coffee_m3");
   assert.equal(media3.total, 2);
   assert.equal(media3.drafts, 1);
   assert.equal(media3.published, 1);
 });
 
 test("new content carries only selected context and starts without publication targets", () => {
-  const state = seedPrototypeState("ripple-coffee");
-  const item = newCreative(state, {
+  const state = seedContentFixtureState("ripple-coffee");
+  const item = newSocialCreative(state, "owner", {
     date: "2026-12-22",
     seriesId: "series_monday_menu",
     campaignId: "camp_christmas_launch",

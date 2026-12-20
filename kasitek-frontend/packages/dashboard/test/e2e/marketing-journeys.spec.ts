@@ -46,9 +46,10 @@ function main(page: Page, name: string | RegExp) {
 }
 
 async function stage(page: Page, name: string) {
+  const label = name === "Content" ? "All content" : name === "Publish" ? "Publishing" : name;
   await page
     .locator(".lab-content-nav button, .lab-content-nav a")
-    .filter({ hasText: name })
+    .filter({ hasText: label })
     .click();
 }
 
@@ -155,18 +156,19 @@ test("Content variants keep identity through calendar moves and review", async (
   await reset(page, "/growth/content");
   await page.getByRole("button", { name: "Create content" }).first().click();
   await page.getByRole("button", { name: /Social post/ }).click();
+  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
   await page.getByLabel("Internal title").fill("Summer menu idea");
-  await page.getByLabel(/^Headline/).fill("Summer menu is here");
   const firstDay = await localDay(page, 2);
-  await page.getByLabel("Target day").fill(firstDay);
-  await page.getByLabel(/Time/).fill("09:00");
+  await page.getByLabel("Target date").fill(firstDay);
+  await page.getByLabel(/Shared time/).fill("09:00");
   await page
-    .getByLabel("Caption")
+    .getByLabel("Shared caption")
     .fill("Bright, seasonal and made for slow afternoons. Meet the summer menu.");
-  await page.locator("label", { hasText: "Media" }).locator("select").selectOption({ index: 1 });
-  await page.getByLabel("Call to action").fill("See the menu");
-  await page.getByLabel("Destination URL").fill("https://example.test/summer");
+  await page.locator(".cs-quick-add").first().click();
+  await page.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" }).check();
+  await page.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).check();
   await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
   await stage(page, "Content");
 
   const row = (title: string) => page.locator(".editorial-row", { hasText: title }).first();
@@ -218,7 +220,9 @@ test("Content variants keep identity through calendar moves and review", async (
 
   await row("Summer menu email").getByRole("button", { name: "Edit" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page).not.toHaveURL(/edit=/);
   await stage(page, "Reviews");
+  await expect(page).toHaveURL(/view=reviews/);
   await page
     .locator(".editorial-row", { hasText: "Summer menu email" })
     .first()
@@ -469,17 +473,18 @@ test("Scenario 1: Independent series drafts without a campaign and moves single 
   await expect(page.locator(".lab-content")).toContainText("Weekly Roast Note");
 
   const seriesCard = page.locator(".lab-glass-card", { hasText: "Weekly Roast Note" }).first();
-  await seriesCard.getByRole("button", { name: "Draft next edition" }).click();
+  await seriesCard.getByRole("button", { name: "Draft edition" }).click();
+  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
   await page.getByLabel("Internal title").fill("Weekly Roast Note · Issue 1");
-  await page.getByLabel(/^Headline/).fill("This week in the roastery");
   const firstDay = await localDay(page, 2);
-  await page.getByLabel("Target day").fill(firstDay);
-  await page.getByLabel(/Time/).fill("09:00");
-  await page.getByLabel("Caption").fill("Fresh washed Ethiopian lots cupping on Monday morning.");
-  await page.locator("label", { hasText: "Media" }).locator("select").selectOption({ index: 1 });
-  await page.getByLabel("Call to action").fill("View roast notes");
-  await page.getByLabel("Destination URL").fill("https://fieldwork.coffee/roast-notes");
+  await page.getByLabel("Target date").fill(firstDay);
+  await page.getByLabel(/Shared time/).fill("09:00");
+  await page
+    .getByLabel("Shared caption")
+    .fill("Fresh washed Ethiopian lots cupping on Monday morning.");
+  await page.locator(".cs-quick-add").first().click();
   await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
 
   let state = await readLab(page);
   const edition = state.deliverables.find((d: { title: string }) => d.title === "Weekly Roast Note · Issue 1");
@@ -542,14 +547,18 @@ test("Scenario 2: Public-only social promotion skips audience and recovers singl
 
   // Complete social post, approve, and publish with one destination simulated failing
   await page.goto(currentUrl);
-  await page.getByLabel(/^Headline/).fill("Weekend Tasting Table");
-  await page.getByLabel("Caption").fill("Drop in Saturday 10:00–15:00 for a complimentary flight.");
-  await page.locator("label", { hasText: "Media" }).locator("select").selectOption({ index: 1 });
-  await page.getByLabel("Call to action").fill("See tasting menu");
-  await page.getByLabel("Destination URL").fill("https://fieldwork.coffee/tasting");
-  await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
+  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
+  await page
+    .getByLabel("Shared caption")
+    .fill("Drop in Saturday 10:00–15:00 for a complimentary flight.");
+  await page.locator(".cs-quick-add").first().click();
+  await page.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" }).check();
+  await page.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).check();
+  await page.getByRole("button", { name: "Request review" }).click();
+  await expect(page.locator(".cs-alert-success")).toContainText("Submitted for review");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.locator(".cs-alert-success")).toContainText("Approved");
 
   await stage(page, "Launch");
   const fbSelect = page.getByLabel("Simulate outcome for Facebook");

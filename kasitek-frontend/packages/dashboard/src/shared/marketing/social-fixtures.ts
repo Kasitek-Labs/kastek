@@ -1,165 +1,45 @@
-import { seedLab } from "../lab-state";
-import { blankBrief, blankPlan } from "../campaign-planning";
-import { reviewKey, targetDestinationId, type CreativeTarget } from "../editorial";
-import type { Attempt } from "../delivery-engine";
+import { seedLab, type LabState } from "./lab-state";
+import { blankBrief, blankPlan } from "./campaign-planning";
+import { reviewKey, targetDestinationId, type CreativeTarget } from "./editorial";
+import { defaultConfig, type Attempt } from "./delivery-engine";
 import type {
   CampaignBrief,
+  ContentItemMeta,
+  ContentMediaMeta,
   EditorialSeries,
   MarketingCampaign,
   MarketingDeliverable as Item,
   SharedMediaAsset,
-} from "../marketing-types";
-import { makeTarget, PROTOTYPE_NOW, roleToActor, syncPrototypeDestinations } from "./logic";
-import type {
-  PrototypeAccount,
-  PrototypeFixtureId,
-  PrototypeMediaMeta,
-  PrototypeRole,
-  PrototypeState,
-  PrototypeWorkspaceInfo,
-} from "./types";
+  SocialAccount,
+} from "./marketing-types";
+import { makeSocialTarget, syncSocialDestinations } from "./social-studio";
+import {
+  atelierSocialAccounts as atelierAccounts,
+  coffeeSocialAccounts as coffeeAccounts,
+  harborSocialAccounts as harborAccounts,
+} from "./social-accounts";
+import type { Actor } from "./lab-state";
+
+export const PROTOTYPE_NOW = Date.parse("2026-12-19T09:00:00+02:00");
+export type ContentFixtureId = "ripple-coffee" | "ripple-empty" | "vessel-harbor" | "vessel-atelier";
+type PrototypeFixtureId = ContentFixtureId;
+type PrototypeAccount = SocialAccount;
+type PrototypeRole = "owner" | "editor" | "client";
+type PrototypeWorkspaceInfo = {
+  fixtureId: PrototypeFixtureId;
+  product: "ripple" | "vessel";
+  name: string;
+  clientName?: string;
+  reviewerName: string;
+  reviewerEmail: string;
+  timezone: string;
+  policy: "internal" | "client";
+};
 
 function svgAsset(label: string, background: string, foreground: string, accent = "#ffffff") {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640"><rect width="640" height="640" fill="${background}"/><circle cx="520" cy="120" r="150" fill="${accent}" fill-opacity="0.18"/><rect x="64" y="432" width="512" height="2" fill="${foreground}" fill-opacity="0.4"/><text x="64" y="392" font-family="Georgia, serif" font-size="58" fill="${foreground}">${label}</text></svg>`;
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
-
-const coffeeAccounts: PrototypeAccount[] = [
-  {
-    id: "acct_ig_fieldwork",
-    connectionId: "conn_ig_fieldwork",
-    workspaceId: "ws_fieldwork",
-    provider: "instagram",
-    providerLabel: "Instagram",
-    externalId: "ig_17841400001",
-    handle: "@fieldwork.coffee",
-    displayName: "Fieldwork Coffee",
-    status: "connected",
-    initials: "FC",
-    reconnectable: true,
-  },
-  {
-    id: "acct_ig_roastery",
-    connectionId: "conn_ig_roastery",
-    workspaceId: "ws_fieldwork",
-    provider: "instagram",
-    providerLabel: "Instagram",
-    externalId: "ig_17841400002",
-    handle: "@fieldwork.roastery",
-    displayName: "Fieldwork Roastery",
-    status: "connected",
-    initials: "FR",
-    reconnectable: true,
-  },
-  {
-    id: "acct_fb_fieldwork",
-    connectionId: "conn_fb_fieldwork",
-    workspaceId: "ws_fieldwork",
-    provider: "facebook",
-    providerLabel: "Facebook Page",
-    externalId: "fb_10240000001",
-    handle: "Fieldwork Coffee Page",
-    displayName: "Fieldwork Coffee",
-    status: "connected",
-    initials: "FC",
-    reconnectable: true,
-  },
-  {
-    id: "acct_ig_archive",
-    connectionId: "conn_ig_archive",
-    workspaceId: "ws_fieldwork",
-    provider: "instagram",
-    providerLabel: "Instagram",
-    externalId: "ig_17841400003",
-    handle: "@fieldwork.archive",
-    displayName: "Fieldwork Archive",
-    status: "expired",
-    statusReason: "Access expired · Reconnect to publish",
-    initials: "FA",
-    reconnectable: true,
-  },
-];
-
-const harborAccounts: PrototypeAccount[] = [
-  {
-    id: "acct_harbor_ig",
-    connectionId: "conn_harbor_ig",
-    workspaceId: "ws_harbor",
-    clientId: "harbor",
-    clientName: "Harbor & Co",
-    provider: "instagram",
-    providerLabel: "Instagram",
-    externalId: "ig_17842000001",
-    handle: "@harborandco",
-    displayName: "Harbor & Co",
-    status: "connected",
-    initials: "HC",
-    reconnectable: true,
-  },
-  {
-    id: "acct_harbor_fb",
-    connectionId: "conn_harbor_fb",
-    workspaceId: "ws_harbor",
-    clientId: "harbor",
-    clientName: "Harbor & Co",
-    provider: "facebook",
-    providerLabel: "Facebook Page",
-    externalId: "fb_10240000011",
-    handle: "Harbor & Co Page",
-    displayName: "Harbor & Co",
-    status: "connected",
-    initials: "HC",
-    reconnectable: true,
-  },
-  {
-    id: "acct_harbor_ig_events",
-    connectionId: "conn_harbor_ig_events",
-    workspaceId: "ws_harbor",
-    clientId: "harbor",
-    clientName: "Harbor & Co",
-    provider: "instagram",
-    providerLabel: "Instagram",
-    externalId: "ig_17842000002",
-    handle: "@harbor.events",
-    displayName: "Harbor Events",
-    status: "connected",
-    initials: "HE",
-    reconnectable: true,
-  },
-];
-
-const atelierAccounts: PrototypeAccount[] = [
-  {
-    id: "acct_atelier_ig",
-    connectionId: "conn_atelier_ig",
-    workspaceId: "ws_atelier",
-    clientId: "atelier",
-    clientName: "Harbor Atelier",
-    provider: "instagram",
-    providerLabel: "Instagram",
-    externalId: "ig_17843000001",
-    handle: "@harbor.atelier",
-    displayName: "Harbor Atelier",
-    status: "connected",
-    initials: "HA",
-    reconnectable: true,
-  },
-  {
-    id: "acct_atelier_fb",
-    connectionId: "conn_atelier_fb",
-    workspaceId: "ws_atelier",
-    clientId: "atelier",
-    clientName: "Harbor Atelier",
-    provider: "facebook",
-    providerLabel: "Facebook Page",
-    externalId: "fb_10240000021",
-    handle: "Harbor Atelier Studio",
-    displayName: "Harbor Atelier",
-    status: "connected",
-    initials: "HA",
-    reconnectable: true,
-  },
-];
 
 function media(
   id: string,
@@ -266,7 +146,7 @@ function creative(
 ): Item {
   const { accounts, overrides, mediaIds, editorial, ...rest } = input;
   const targets = accounts.map((account) => ({
-    ...makeTarget(account),
+    ...makeSocialTarget(account),
     overrides: overrides?.[account.id] ?? {},
   }));
   return {
@@ -342,7 +222,7 @@ function queuedAttempt(item: Item, account: PrototypeAccount, due: number): Atte
     status: "queued",
     costMinor: 0,
     version: item.version,
-    fingerprint: reviewKey(item),
+    fingerprint: JSON.stringify([reviewKey(item), defaultConfig()]),
     message: item.body,
     history: [
       {
@@ -367,7 +247,7 @@ function baseState(
   info: PrototypeWorkspaceInfo,
   accounts: PrototypeAccount[],
   role: PrototypeRole = "owner",
-): PrototypeState {
+): LabState {
   const seedKey =
     fixtureId === "ripple-coffee"
       ? "prototype:coffee"
@@ -409,40 +289,39 @@ function baseState(
   base.delivery.failures = {};
   base.delivery.destinationFailures = {};
   base.delivery.tests = [];
-  return {
-    ...base,
-    prototype: {
-      fixtureId,
-      workspace: info,
-      accounts,
-      mediaMeta: {},
-      itemMeta: {},
-      role,
-      savedAt: PROTOTYPE_NOW,
-    },
+  base.socialAccounts = structuredClone(accounts);
+  base.mediaMeta = {};
+  base.itemMeta = {};
+  base.workspaceMeta = {
+    reviewerName: info.reviewerName,
+    reviewerEmail: info.reviewerEmail,
+    fixtureId,
+    timezone: info.timezone,
   };
+  base.library.policy = info.policy;
+  return base;
 }
 
 function addMedia(
-  state: PrototypeState,
+  state: LabState,
   asset: SharedMediaAsset,
-  meta: PrototypeMediaMeta,
+  meta: ContentMediaMeta,
 ) {
   state.media.push(asset);
-  state.prototype.mediaMeta[asset.id] = meta;
+  state.mediaMeta[asset.id] = meta;
 }
 
 function addCreative(
-  state: PrototypeState,
+  state: LabState,
   item: Item,
   meta: { updatedAt: number; updatedBy: string },
 ) {
-  syncPrototypeDestinations(state, item);
+  syncSocialDestinations(state, item);
   state.deliverables.push(item);
-  state.prototype.itemMeta[item.id] = meta;
+  state.itemMeta[item.id] = meta;
 }
 
-function refreshReviewKeys(state: PrototypeState) {
+function refreshReviewKeys(state: LabState) {
   for (const item of state.deliverables) {
     if (["approved", "scheduled", "needs_review"].includes(item.status)) {
       const campaign = state.campaigns.find((entry) => entry.id === item.campaignId);
@@ -451,7 +330,7 @@ function refreshReviewKeys(state: PrototypeState) {
   }
 }
 
-function seedCoffee(role: PrototypeRole): PrototypeState {
+function seedCoffee(role: PrototypeRole): LabState {
   const info = workspace("ripple-coffee", {
     product: "ripple",
     name: "Fieldwork Coffee",
@@ -708,7 +587,7 @@ function seedCoffee(role: PrototypeRole): PrototypeState {
   return state;
 }
 
-function seedEmpty(role: PrototypeRole): PrototypeState {
+function seedEmpty(role: PrototypeRole): LabState {
   const info = workspace("ripple-empty", {
     product: "ripple",
     name: "Empty workspace",
@@ -720,7 +599,7 @@ function seedEmpty(role: PrototypeRole): PrototypeState {
   return baseState("ripple-empty", info, [], role);
 }
 
-function seedHarbor(role: PrototypeRole): PrototypeState {
+function seedHarbor(role: PrototypeRole): LabState {
   const info = workspace("vessel-harbor", {
     product: "vessel",
     name: "Harbor & Co",
@@ -832,7 +711,7 @@ function seedHarbor(role: PrototypeRole): PrototypeState {
   return state;
 }
 
-function seedAtelier(role: PrototypeRole): PrototypeState {
+function seedAtelier(role: PrototypeRole): LabState {
   const info = workspace("vessel-atelier", {
     product: "vessel",
     name: "Harbor Atelier",
@@ -928,10 +807,16 @@ function seedAtelier(role: PrototypeRole): PrototypeState {
   return state;
 }
 
-export function seedPrototypeState(
-  fixtureId: PrototypeFixtureId,
+function roleToActor(role: PrototypeRole, policy: "internal" | "client"): Actor {
+  if (role === "owner") return "owner";
+  if (role === "editor") return "editor";
+  return policy === "client" ? "client" : "reviewer";
+}
+
+export function seedContentFixtureState(
+  fixtureId: ContentFixtureId,
   role: PrototypeRole = "owner",
-): PrototypeState {
+): LabState {
   const state =
     fixtureId === "ripple-coffee"
       ? seedCoffee(role)
@@ -940,47 +825,27 @@ export function seedPrototypeState(
         : fixtureId === "vessel-harbor"
           ? seedHarbor(role)
           : seedAtelier(role);
-  return normalizePrototypeState(state);
+  return normalizeContentFixtureState(state);
 }
 
-export function normalizePrototypeState(state: PrototypeState): PrototypeState {
-  state.prototype.mediaMeta ??= {};
-  state.prototype.itemMeta ??= {};
+export function normalizeContentFixtureState(state: LabState): LabState {
+  state.mediaMeta ??= {};
+  state.itemMeta ??= {};
+  state.socialAccounts ??= [];
   state.library.files ??= {};
   state.library.archived ??= [];
   state.library.notes ??= [];
   state.library.templates ??= [];
   state.library.autosaves ??= {};
-  state.library.policy = state.prototype.workspace.policy;
-  state.actor = roleToActor(state.prototype.role, state.prototype.workspace.policy);
   state.offline = [];
   for (const item of state.deliverables) {
     item.comments ??= [];
     item.editorial ??= {};
-    syncPrototypeDestinations(state, item);
-    state.prototype.itemMeta[item.id] ??= {
-      updatedAt: state.prototype.savedAt || PROTOTYPE_NOW,
+    syncSocialDestinations(state, item);
+    state.itemMeta[item.id] ??= {
+      updatedAt: state.now,
       updatedBy: item.owner,
     };
   }
   return state;
-}
-
-export function parsePrototypeState(raw: string, fixtureId: PrototypeFixtureId): PrototypeState {
-  const state = JSON.parse(raw) as PrototypeState;
-  if (
-    !state ||
-    state.schema !== 1 ||
-    !Number.isSafeInteger(state.revision) ||
-    state.prototype?.fixtureId !== fixtureId ||
-    !Array.isArray(state.deliverables) ||
-    !Array.isArray(state.campaigns) ||
-    !Array.isArray(state.prototype?.accounts) ||
-    !Array.isArray(state.prototype?.accounts) ||
-    !state.delivery ||
-    !Array.isArray(state.delivery.attempts) ||
-    !state.library
-  )
-    throw Error("Unsupported or damaged prototype data");
-  return normalizePrototypeState(state);
 }

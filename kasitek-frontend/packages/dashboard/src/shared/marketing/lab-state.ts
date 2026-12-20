@@ -6,11 +6,15 @@ import {seedAutomationRules, type AutomationRule, type FollowUpTask, type InboxA
 import {evaluateNode, seedSegments, type MarketingSegment} from "./segments";
 import {orderFromOutcome, promoCodeByValue, promoCodeCheck, productById, seedCommerceProducts, seedPromoCodes, type CommerceOrder, type CommerceProduct, type PromoCode} from "./commerce";
 import {initialCampaigns, initialDeliverables, initialGates, initialSchedules, initialSharedMedia} from "./marketing-fixtures";
+import {seedSocialAccounts, workspaceReviewer} from "./social-accounts";
+import {syncAllSocialDestinations, syncSocialDestinations} from "./social-studio";
 import type {
   AgencyCommitment,
   ChannelFormat,
   ClientReportSignOff,
   ConnectionHealth,
+  ContentItemMeta,
+  ContentMediaMeta,
   EditorialSeries,
   MarketingCampaign,
   MarketingDeliverable,
@@ -18,6 +22,7 @@ import type {
   PublicationDestination,
   RecurringScheduleItem,
   SharedMediaAsset,
+  SocialAccount,
   WorkspaceConnection,
 } from "./marketing-types";
 
@@ -34,6 +39,10 @@ export type LabState = {
  schedules:RecurringScheduleItem[]; media:SharedMediaAsset[]; library:Library;
  series:EditorialSeries[]; commitments:AgencyCommitment[];
  connections:WorkspaceConnection[];
+ socialAccounts:SocialAccount[];
+ mediaMeta:Record<string,ContentMediaMeta>;
+ itemMeta:Record<string,ContentItemMeta>;
+ workspaceMeta:{reviewerName:string;reviewerEmail:string;fixtureId?:string;timezone?:string};
  actorOverride?:boolean;
  insightsDisconnected:boolean;
  insightsRefreshedAt:number;
@@ -117,7 +126,24 @@ export function connectionToDestinationHealth(status:ConnectionHealth):Publicati
 
 export function syncConnectionsToState(state:LabState){
  const byProvider=new Map(state.connections.map((c)=>[c.provider,c]));
+ for(const conn of state.connections){
+  for(const account of state.socialAccounts??[]){
+   if(account.connectionId!==conn.id)continue;
+   if(conn.status==="connected"){
+    if(account.status!=="connected"&&account.statusReason!=="Access expired · Reconnect to publish"){
+     account.status="connected";account.statusReason=undefined;
+    }
+   }else{
+    account.status=conn.status;
+    account.statusReason=conn.reason??(conn.status==="expired"?"Access expired · Reconnect to publish":"Account disconnected");
+   }
+  }
+ }
  for(const item of state.deliverables){
+  if(item.format==="social"&&Array.isArray(item.editorial?.targets)){
+   syncSocialDestinations(state,item);
+   continue;
+  }
   if(!item.destinations)continue;
   for(const dest of item.destinations){
    const conn=byProvider.get(dest.provider);
@@ -126,6 +152,7 @@ export function syncConnectionsToState(state:LabState){
    dest.health=connectionToDestinationHealth(conn.status);
   }
  }
+ syncAllSocialDestinations(state);
  const offline=new Set<ChannelFormat>(state.offline.filter((f)=>f!=="whatsapp"&&f!=="email"&&f!=="social"));
  const wa=byProvider.get("whatsapp");
  if(wa&&wa.status!=="connected")offline.add("whatsapp");
@@ -139,6 +166,8 @@ export function syncConnectionsToState(state:LabState){
 export function seedLab(now=Date.now(), scopeKey="growth:labs"):LabState{
  const seeded=hasSeededMarketingFixture(scopeKey);
  const connections=seedConnections(scopeKey);
+ const socialAccounts=seedSocialAccounts(scopeKey,connections);
+ const workspaceInfo=workspaceReviewer(scopeKey);
  const offline:ChannelFormat[]=connections
   .filter((c)=>(c.format==="email"||c.format==="whatsapp")&&c.status!=="connected")
   .map((c)=>c.format);
@@ -151,7 +180,8 @@ export function seedLab(now=Date.now(), scopeKey="growth:labs"):LabState{
  library:{...emptyLibrary,policy:"internal",brand:{},files:{},archived:[],notes:[]},
  delivery,
  series:seeded?seedSeries(now, scopeKey):[], commitments:seeded?seedCommitments(scopeKey,now):[],
- connections, actorOverride:false, insightsDisconnected:false, insightsRefreshedAt:now, clientReports:[],
+ connections, socialAccounts, mediaMeta:{}, itemMeta:{}, workspaceMeta:{...workspaceInfo,timezone:"Africa/Johannesburg"},
+ actorOverride:false, insightsDisconnected:false, insightsRefreshedAt:now, clientReports:[],
  offline,outcomes:[],capacity:4,segments:seeded?seedSegments():[],rules:seedAutomationRules(now),ruleRuns:[],followUps:[],inboxAssignments:[],
  products:seedCommerceProducts(),promoCodes:seedPromoCodes(now),orders:[],activity:[],proposals:[],
  });
@@ -244,6 +274,10 @@ export function normalizeLab(state:LabState, scopeKey="growth:labs"):LabState{
  state.series??=[];
  state.commitments??=seedCommitments(scopeKey,state.now);
  state.connections??=seedConnections(scopeKey);
+ state.socialAccounts??=seedSocialAccounts(scopeKey,state.connections);
+ state.mediaMeta??={};
+ state.itemMeta??={};
+ state.workspaceMeta??={...workspaceReviewer(scopeKey),timezone:"Africa/Johannesburg"};
  state.actorOverride??=false;
  state.insightsDisconnected??=false;
  state.insightsRefreshedAt??=state.now;
@@ -264,9 +298,22 @@ export function normalizeLab(state:LabState, scopeKey="growth:labs"):LabState{
   if(c.status==="ongoing"&&!c.nextReviewAt)c.nextReviewAt=state.now+3*86400000;
  }
  for(const item of state.deliverables){
-  if(!item.destinations&&item.format!=="whatsapp"&&item.format!=="email")item.destinations=defaultDestinations(item,account,state.connections);
+  if(item.format==="social"){
+   if(Array.isArray(item.editorial?.targets)){
+    syncSocialDestinations(state,item);
+   }else if(!item.destinations){
+    // Ambiguous legacy social records keep their draft and require explicit reselection.
+    item.destinations=[];
+   }
+  }else if(!item.destinations&&item.format!=="whatsapp"&&item.format!=="email"){
+   item.destinations=defaultDestinations(item,account,state.connections);
+  }
   if(!item.seriesId)item.seriesId=seriesForTitle(item.title)||undefined;
   if(!Array.isArray(item.comments))item.comments=[];
+  state.itemMeta[item.id]??={updatedAt:state.now,updatedBy:item.owner||account};
+ }
+ for(const accountRecord of state.socialAccounts){
+  if(!accountRecord.workspaceId)accountRecord.workspaceId="ws_default";
  }
  return state;
 }
@@ -280,6 +327,10 @@ export function parseLab(raw:string, scopeKey="growth:labs"):LabState {
  (state.series!==undefined&&!Array.isArray(state.series)) ||
  (state.commitments!==undefined&&!Array.isArray(state.commitments)) ||
  (state.connections!==undefined&&!Array.isArray(state.connections)) ||
+ (state.socialAccounts!==undefined&&(!Array.isArray(state.socialAccounts)||!state.socialAccounts.every((a:SocialAccount)=>a?.id&&a.connectionId&&["instagram","facebook"].includes(a.provider)&&typeof a.externalId==="string"&&typeof a.handle==="string"))) ||
+ (state.mediaMeta!==undefined&&(typeof state.mediaMeta!=="object"||state.mediaMeta===null||Array.isArray(state.mediaMeta))) ||
+ (state.itemMeta!==undefined&&(typeof state.itemMeta!=="object"||state.itemMeta===null||Array.isArray(state.itemMeta))) ||
+ (state.workspaceMeta!==undefined&&(typeof state.workspaceMeta!=="object"||state.workspaceMeta===null||Array.isArray(state.workspaceMeta))) ||
  (state.segments!==undefined&&!Array.isArray(state.segments)) ||
  (state.rules!==undefined&&!Array.isArray(state.rules)) ||
  (state.ruleRuns!==undefined&&!Array.isArray(state.ruleRuns)) ||
@@ -290,7 +341,8 @@ export function parseLab(raw:string, scopeKey="growth:labs"):LabState {
  (state.orders!==undefined&&!Array.isArray(state.orders)) ||
  (state.assignedTeam!==undefined&&!Array.isArray(state.assignedTeam)) ||
  !state.campaigns.every((c:MarketingCampaign)=>c?.id && c.brief && Array.isArray(c.phases)) ||
- !state.deliverables.every((d:MarketingDeliverable)=>d?.id && d.format && Array.isArray(d.comments)))
+ !state.deliverables.every((d:MarketingDeliverable)=>d?.id && d.format && Array.isArray(d.comments) &&
+  (d.editorial?.targets===undefined||(Array.isArray(d.editorial.targets)&&d.editorial.targets.every((t)=>t&&typeof t.accountId==="string"&&["instagram","facebook"].includes(t.provider)&&t.overrides&&typeof t.overrides==="object"&&!Array.isArray(t.overrides))))))
  throw Error("Unsupported or damaged marketing data");
  return normalizeLab(state,scopeKey)
 }

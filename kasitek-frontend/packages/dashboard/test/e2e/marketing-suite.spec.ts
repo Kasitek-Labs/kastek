@@ -174,7 +174,7 @@ test("Signed-in client reviewer gets read-only marketing and client-safe reporti
   await expect(page).toHaveURL(NORMAL_DEMO + "/agency/clients/harbor/overview");
 
   await page.goto(NORMAL_DEMO + "/agency/clients/harbor/content?view=content");
-  await expect(page.locator(".lab-content h1")).toHaveText("Content");
+  await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
   await expect(page.getByRole("button", { name: "Create content" })).toHaveCount(0);
 
   await page.goto(NORMAL_DEMO + "/agency/clients/harbor/campaigns");

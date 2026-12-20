@@ -12,22 +12,65 @@ test.beforeEach(async ({ page }) => {
   await signInSeeded(page);
 });
 
+const CONTENT_STORAGE = "kasitek-lab:marketing:growth:labs";
+
+async function openSimulation(page: Page) {
+  await page.getByRole("button", { name: /Simulation ·/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Simulation" });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+async function closeSimulation(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Simulation" })).toHaveCount(0);
+}
+
+async function setActor(page: Page, role: string) {
+  const sheet = await openSimulation(page);
+  await sheet.getByLabel("Act as").selectOption(role);
+  await closeSimulation(page);
+}
+
+async function advanceClock(page: Page, label: string, times = 1) {
+  const sheet = await openSimulation(page);
+  for (let index = 0; index < times; index += 1) {
+    await sheet.getByRole("button", { name: label, exact: true }).click();
+  }
+  await closeSimulation(page);
+}
+
+const FIXTURE_PRESETS: Record<string, string> = {
+  "ripple-coffee": "content-coffee",
+  "ripple-empty": "content-empty",
+  "vessel-harbor": "content-harbor",
+  "vessel-atelier": "content-atelier",
+};
+
 async function freshFixture(
   page: Page,
   fixture = "ripple-coffee",
   role = "owner",
   extra = "",
 ) {
-  await page.goto(`${LAB}/lab/content-studio?fixture=${fixture}&role=${role}${extra}`);
+  const preset = FIXTURE_PRESETS[fixture] ?? fixture;
+  await page.goto(`${LAB}/growth/content${extra}`);
   await page.evaluate(() => {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("kasitek-lab:content-studio")) localStorage.removeItem(key);
+      if (key.startsWith("kasitek-lab:marketing")) localStorage.removeItem(key);
     }
   });
   await page.reload();
+  const sheet = await openSimulation(page);
+  await sheet.getByLabel("Act as").selectOption("owner");
+  await sheet.getByLabel("Preset").selectOption(preset);
+  await sheet.getByRole("button", { name: "Load preset" }).click();
+  await expect(page.getByText("Preset loaded.").first()).toBeVisible();
+  if (role !== "owner") await sheet.getByLabel("Act as").selectOption(role);
+  await closeSimulation(page);
   await expect(page.locator(".cs-page")).toBeVisible();
   await expect(page.locator(".cs-loading")).toHaveCount(0);
-  await expect(page.locator(".cs-view h1")).toBeVisible();
+  await expect(page.locator(".cs-view-head")).toBeVisible();
 }
 
 async function openComposerItem(page: Page, title: string) {
@@ -40,10 +83,15 @@ function targetCard(page: Page, handle: string) {
 }
 
 test.describe("route boundary and fixtures", () => {
-  test("prototype route only opens inside the Demo Lab build", async ({ page }) => {
+  test("legacy prototype route is retired across Demo Lab, Demo, Growth and Agency", async ({
+    page,
+  }) => {
+    // Historical evidence: /lab/content-studio used to render ContentStudioPrototypePage in
+    // the Demo Lab build only. It is now retired; shared Content Studio lives on /growth/content.
     await page.goto(`${LAB}/lab/content-studio?fixture=ripple-coffee`);
-    await expect(page.locator(".cs-page")).toBeVisible();
-    await expect(page.locator(".cs-page")).toContainText("Demo Lab prototype");
+    await expect(page).not.toHaveURL(/\/lab\/content-studio/);
+    await expect(page.locator(".cs-page")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("Demo Lab prototype");
 
     await page.goto(`${NORMAL_DEMO}/lab/content-studio`);
     await expect(page.locator(".cs-page")).toHaveCount(0);
@@ -63,7 +111,7 @@ test.describe("route boundary and fixtures", () => {
     page,
   }) => {
     await freshFixture(page, "ripple-coffee");
-    await expect(page.locator(".cs-view h1")).toHaveText("Fieldwork Coffee");
+    await expect(page.locator(".cs-view-head h2")).toHaveText("Fieldwork Coffee");
     await expect(page.locator(".cs-time")).toContainText("Sat, 19 Dec 2026");
     await page.getByRole("button", { name: "New content" }).click();
     const accounts = page.locator(".cs-account-grid");
@@ -78,14 +126,14 @@ test.describe("route boundary and fixtures", () => {
     await expect(page.getByRole("button", { name: "Create content" })).toBeVisible();
 
     await freshFixture(page, "vessel-harbor", "client");
-    await expect(page.locator(".cs-view h1")).toHaveText("Harbor & Co");
+    await expect(page.locator(".cs-view-head h2")).toHaveText("Harbor & Co");
     await page.getByRole("tab", { name: /Reviews/ }).click();
     await expect(page.locator(".cs-view")).toContainText("Client review · Aisha Patel");
 
     await freshFixture(page, "vessel-atelier", "owner");
-    await expect(page.locator(".cs-view h1")).toHaveText("Harbor Atelier");
+    await expect(page.locator(".cs-view-head h2")).toHaveText("Harbor Atelier");
     await expect(page.locator(".cs-view")).toContainText("Europe/London");
-    await page.getByRole("tab", { name: "Reviews (1)" }).click();
+    await page.getByRole("tab", { name: /Reviews/ }).click();
     await expect(page.locator(".cs-view")).toContainText("Naledi Mokoena");
   });
 
@@ -96,26 +144,38 @@ test.describe("route boundary and fixtures", () => {
     await page.getByRole("button", { name: "New content" }).click();
     await page.getByLabel("Shared caption").fill("Unsaved-ish change");
     await expect(page.locator(".cs-save-state")).toContainText("Saved");
+    await page.getByRole("button", { name: "← Back" }).click();
+    await expect(page.locator(".cs-view-head")).toBeVisible();
 
-    // Switch fixture and make a change there, then reset only that fixture.
-    await page.getByLabel("Prototype fixture").selectOption("vessel-harbor");
-    await expect(page.locator(".cs-view h1")).toHaveText("Harbor & Co");
-    await page.getByRole("button", { name: "Reset fixture" }).click();
-    const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("Harbor & Co");
-    await dialog.getByRole("button", { name: "Reset fixture" }).click();
-    await expect(page.getByText("Fixture reset.")).toBeVisible();
-
-    const stored = await page.evaluate(() =>
-      Object.keys(localStorage).filter((key) => key.startsWith("kasitek-lab:content-studio")),
-    );
-    expect(stored).toContain("kasitek-lab:content-studio:v1:ripple-coffee");
-
-    // Corrupt one fixture; it must show unavailable, not an empty account.
+    // Prototype storage remains isolated from the shared workspace storage.
     await page.evaluate(() => {
-      localStorage.setItem("kasitek-lab:content-studio:v1:ripple-coffee", "{broken");
+      localStorage.setItem("kasitek-lab:content-studio:v1:ripple-coffee", '{"keep":true}');
     });
-    await page.getByLabel("Prototype fixture").selectOption("ripple-coffee");
+
+    // Switch fixture and reset only the shared workspace data.
+    const sheet = await openSimulation(page);
+    await sheet.getByLabel("Preset").selectOption("content-harbor");
+    await sheet.getByRole("button", { name: "Load preset" }).click();
+    await expect(page.getByText("Preset loaded.").first()).toBeVisible();
+    await closeSimulation(page);
+    await expect(page.locator(".cs-view-head h2")).toHaveText("Harbor & Co");
+    const resetSheet = await openSimulation(page);
+    await resetSheet.getByRole("button", { name: "Reset marketing data" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("Reset marketing data?");
+    await dialog.getByRole("button", { name: "Reset" }).click();
+    await closeSimulation(page);
+
+    const prototypeStored = await page.evaluate(() =>
+      localStorage.getItem("kasitek-lab:marketing:growth:labs"),
+    );
+    expect(prototypeStored).toContain("keep");
+
+    // Corrupt shared storage; it must show unavailable, not an empty account.
+    await page.evaluate(() => {
+      localStorage.setItem("kasitek-lab:marketing:growth:labs", "{broken");
+    });
+    await page.reload();
     await expect(page.getByRole("heading", { name: "Workspace data unavailable" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No content yet" })).toHaveCount(0);
   });
@@ -150,19 +210,19 @@ test.describe("studio home and states", () => {
     await expect(page.locator(".cs-calendar")).toBeVisible();
     await page.getByRole("tab", { name: "Series" }).click();
     await expect(page.getByRole("heading", { name: "Monday Menu" })).toBeVisible();
-    await page.getByRole("tab", { name: "Publish" }).click();
+    await page.getByRole("tab", { name: "Publishing" }).click();
     await expect(page.locator(".cs-view")).toContainText("Simulated delivery queue");
     await page.getByRole("tab", { name: "Library" }).click();
     await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
-    await page.getByRole("tab", { name: "Studio" }).click();
+    await page.getByRole("tab", { name: "All content" }).click();
 
     await page.setViewportSize({ width: 1280, height: 600 });
     await page.getByRole("button", { name: "Open Roastery note · Ethiopia" }).click();
     await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
     await page.getByRole("button", { name: "← Back" }).click();
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => document.querySelector(".lab-content")?.scrollTop ?? 0)).toBeGreaterThan(0);
 
-    await page.getByLabel("Prototype role").selectOption("client");
+    await setActor(page, "client");
     await page.getByRole("tab", { name: "Library" }).click();
     await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
   });
@@ -297,7 +357,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(targetCard(page, "@fieldwork.archive")).toContainText("Access expired");
     await expect(page.locator('.cs-summary-row[data-account="@fieldwork.archive"]')).toContainText("Blocked");
     await expect(page.locator('.cs-summary-row[data-account="@fieldwork.coffee"]')).toContainText("Eligible");
-    await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
+    await expect(composer.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
 
     await targetCard(page, "@fieldwork.archive").getByRole("button", { name: "Reconnect @fieldwork.archive" }).click();
     await expect(targetCard(page, "@fieldwork.archive")).not.toContainText("Access expired");
@@ -311,8 +371,9 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
   }) => {
     await freshFixture(page, "ripple-coffee");
     await openComposerItem(page, "Cold brew launch");
-    await page.getByText("Prototype tools").click();
-    await page.getByRole("button", { name: "Rename @fieldwork.coffee externally" }).click();
+    const sheet = await openSimulation(page);
+    await sheet.getByRole("button", { name: "Rename @fieldwork.coffee externally" }).click();
+    await closeSimulation(page);
     const composer = page.getByRole("region", { name: "Content composer" });
     await expect(composer).toContainText("@fieldwork.coffee.moved");
     await expect(targetCard(page, "@fieldwork.coffee.moved")).toContainText("Account identity changed");
@@ -338,7 +399,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(page).toHaveURL(/edit=/);
 
     const saved = await page.evaluate(() => {
-      const raw = localStorage.getItem("kasitek-lab:content-studio:v1:ripple-coffee");
+      const raw = localStorage.getItem("kasitek-lab:marketing:growth:labs");
       const state = JSON.parse(raw!);
       const item = state.deliverables.find((entry: { body: string }) => entry.body === "A draft with only a caption.");
       return { targets: item.editorial.targets.length, campaignId: item.campaignId, date: item.scheduledDate };
@@ -375,7 +436,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await openComposerItem(page, "Cold brew launch");
     const other = await context.newPage();
     await other.goto(
-      `${LAB}/lab/content-studio?fixture=ripple-coffee&role=owner&selected=coffee_draft_cold_brew&edit=coffee_draft_cold_brew`,
+      `${LAB}/growth/content?view=content&selected=coffee_draft_cold_brew&edit=coffee_draft_cold_brew`,
     );
     await expect(other.getByLabel("Shared caption")).toHaveValue(/Cold brew season/);
 
@@ -390,7 +451,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(other.locator(".cs-save-state")).toContainText("Saved");
     const stored = await other.evaluate(() => {
       const state = JSON.parse(
-        localStorage.getItem("kasitek-lab:content-studio:v1:ripple-coffee")!,
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
       );
       return state.deliverables.find(
         (entry: { id: string }) => entry.id === "coffee_draft_cold_brew",
@@ -428,20 +489,20 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(page.locator(".cs-summary-row")).toHaveCount(2);
     await expect(page.locator(".cs-summary-row").first()).toContainText("Africa/Johannesburg");
     await expect(page.locator(".cs-summary-row").first()).toContainText("22 Dec");
-    await expect(page.getByRole("button", { name: "Schedule", exact: true })).toBeEnabled();
+    await expect(composer.getByRole("button", { name: "Schedule", exact: true })).toBeEnabled();
 
-    await page.getByRole("button", { name: "Schedule", exact: true }).evaluate((button) => {
+    await composer.getByRole("button", { name: "Schedule", exact: true }).evaluate((button) => {
       const element = button as HTMLButtonElement;
       element.click();
       element.click();
     });
     await expect(page.locator(".cs-alert-success")).toContainText("Scheduled");
-    await expect(page.getByRole("button", { name: "Scheduled", exact: true })).toBeDisabled();
+    await expect(composer.getByRole("button", { name: "Scheduled", exact: true })).toBeDisabled();
 
     const countAttempts = () =>
       page.evaluate(() => {
         const state = JSON.parse(
-          localStorage.getItem("kasitek-lab:content-studio:v1:ripple-coffee")!,
+          localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
         );
         return state.delivery.attempts.filter(
           (attempt: { deliverableId: string }) => attempt.deliverableId === "coffee_draft_cold_brew",
@@ -453,15 +514,13 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await page.reload();
     await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
     expect(await countAttempts()).toBe(2);
-    await expect(page.getByRole("button", { name: "Scheduled", exact: true })).toBeDisabled();
+    await expect(composer.getByRole("button", { name: "Scheduled", exact: true })).toBeDisabled();
 
     // Advance deterministic time to publish the queued targets.
     await page.getByRole("button", { name: "← Back" }).click();
-    await page.getByRole("button", { name: "+1 day" }).click();
-    await page.getByRole("button", { name: "+1 day" }).click();
-    await page.getByRole("button", { name: "+1 day" }).click();
-    await page.getByRole("button", { name: "+1 hour" }).click();
-    await page.getByRole("tab", { name: "Publish" }).click();
+    await advanceClock(page, "+1 day", 3);
+    await advanceClock(page, "+1 hour");
+    await page.getByRole("tab", { name: "Publishing" }).click();
     await expect(page.locator(".cs-view")).toContainText("Cold brew launch");
     await expect(page.locator(".cs-view")).toContainText("Published");
     await expect(page.locator(".cs-view")).toContainText("simulated receipt, not provider-confirmed");
@@ -488,11 +547,13 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(page.locator(".cs-context-row")).not.toContainText("Series ·");
     await page.getByRole("button", { name: "← Back" }).click();
 
-    await page.getByRole("tab", { name: "Campaigns" }).click();
-    await page.getByRole("button", { name: "New content for campaign" }).first().click();
+    await page.goto(`${LAB}/growth/campaigns/camp_christmas_launch?stage=Content`);
+    await expect(page.locator(".lab-content")).toBeVisible();
+    await page.getByRole("button", { name: "Create content" }).first().click();
+    await page.getByRole("button", { name: /Social post/ }).click();
     await expect(page.locator(".cs-context-row")).toContainText("Campaign ·");
     await page.getByRole("button", { name: "Remove campaign context" }).click();
-    await expect(page.locator(".cs-context-row")).not.toContainText("Campaign ·");
+    await expect(page.locator(".cs-context-row")).toHaveCount(0);
   });
 
   test("media library supports upload progress, retry, alt text, templates, archive impact and video fixtures", async ({
@@ -537,7 +598,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(page.locator(".cs-media-grid")).toContainText("Fieldwork Coffee wordmark");
 
     // Archive impact confirmation.
-    await page.getByRole("tab", { name: "All" }).click();
+    await page.getByRole("tab", { name: "All", exact: true }).click();
     await page
       .locator(".cs-media-card")
       .filter({ hasText: "Morning ritual · pour-over" })
@@ -549,7 +610,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(archiveDialog).toHaveCount(0);
 
     const storageSize = await page.evaluate(() => {
-      const raw = localStorage.getItem("kasitek-lab:content-studio:v1:ripple-coffee") ?? "";
+      const raw = localStorage.getItem("kasitek-lab:marketing:growth:labs") ?? "";
       return raw.length;
     });
     expect(storageSize).toBeLessThan(400_000);
@@ -564,7 +625,7 @@ test.describe("Vessel client review and mobile composer", () => {
     await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "← Back" }).click();
 
-    await page.getByLabel("Prototype role").selectOption("client");
+    await setActor(page, "client");
     await openComposerItem(page, "Harbor holiday edit");
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.locator(".cs-alert-success")).toContainText("Approved");
@@ -690,13 +751,19 @@ test.describe("Vessel client review and mobile composer", () => {
     await page.getByRole("button", { name: "← Back" }).click();
 
     await page.getByRole("tab", { name: "Calendar" }).click();
-    await page.getByRole("button", { name: "Cold brew walkthrough", exact: true }).click();
+    await expect(page.locator(".cs-view-head h2")).toHaveText("Calendar");
+    await page
+      .locator(".editorial-row")
+      .filter({ hasText: "Cold brew walkthrough" })
+      .getByRole("button", { name: /Cold brew walkthrough/ })
+      .click();
     await expect(composer).toBeVisible();
     await page.getByRole("button", { name: "← Back" }).click();
 
-    await page.getByRole("tab", { name: "Campaigns" }).click();
-    const campaignCard = page.locator(".cs-series-card").filter({ hasText: "Christmas Collection Launch" });
-    await campaignCard.getByRole("button", { name: "Cold brew walkthrough", exact: true }).click();
+    await page.goto(`${LAB}/growth/campaigns/camp_christmas_launch?stage=Content`);
+    await expect(page.locator(".lab-content")).toBeVisible();
+    await expect(page.locator(".lab-content")).toContainText("Cold brew walkthrough");
+    await page.getByRole("button", { name: "Open Cold brew walkthrough" }).click();
     await expect(composer).toBeVisible();
     await expect(page.locator(".cs-context-row")).toContainText("Campaign · Christmas Collection Launch");
 

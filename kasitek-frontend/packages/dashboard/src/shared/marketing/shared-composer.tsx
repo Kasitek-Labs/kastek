@@ -87,7 +87,9 @@ import { ideaKey, VariantComparison, variantsForIdea } from "./content-variants"
 import { applyScheduleDates } from "./campaign-planning";
 import { zoneFor } from "./delivery-engine";
 import { resolveTimeZone } from "../lib/timezone";
+import { SocialComposer } from "./social-composer";
 import "./editorial.css";
+import "./social.css";
 
 type Item = MarketingDeliverable;
 type Props = {
@@ -102,6 +104,8 @@ type Props = {
   templateId?: string;
   initialDate?: string;
   initialSeriesId?: string;
+  onOpenPublish?: () => void;
+  onDraftCreated?: (id: string) => void;
 };
 function textPreview(text: string) {
   return text.split("\n").map((line, i) =>
@@ -514,6 +518,31 @@ export function SharedComposer(props: Props) {
   const [format, setFormat] = React.useState(
     original?.format ?? recovered?.format ?? template?.format ?? props.initialFormat,
   );
+  const socialFormat =
+    original?.format === "social" ||
+    format === "social" ||
+    (!format && template?.format === "social");
+  if (socialFormat)
+    return (
+      <SocialComposer
+        itemId={original?.id}
+        newContext={{
+          date: props.initialDate,
+          seriesId: props.initialSeriesId ?? variant?.seriesId,
+          campaignId: campaign?.id ?? variant?.campaignId ?? undefined,
+        }}
+        variant={variant}
+        templateId={templateId}
+        initialPhaseKey={props.initialPhaseKey}
+        campaign={campaign}
+        brandName={props.brandName}
+        onClose={props.onCancel ?? (() => undefined)}
+        onOpenPublish={props.onOpenPublish ?? (() => props.onDone())}
+        onDraftCreated={(id) => {
+          if (props.onDraftCreated) props.onDraftCreated(id);
+        }}
+      />
+    );
   if (original && !["owner", "editor"].includes(actor))
     return (
       <div className="lab-section-stack">

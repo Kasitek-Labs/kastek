@@ -482,7 +482,7 @@ export function EditorialCalendar({
             <strong className="text-xs">Unscheduled</strong>
             {visibleItems.filter((i) => !i.scheduledDate).map(chip)}
           </div>
-          <div className="editorial-grid">
+          <div className="editorial-grid cs-calendar">
             {days.map((day) => (
               <div
                 className={"editorial-day " + (day === today ? "ring-1 ring-primary" : "")}
@@ -550,7 +550,7 @@ export function EditorialCalendar({
                   <button
                     type="button"
                     className="editorial-add-btn"
-                    aria-label={"Create on " + day}
+                    aria-label={"Add content on " + day}
                     onClick={() => create(day)}
                   >
                     +
