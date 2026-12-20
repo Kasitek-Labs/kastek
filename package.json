@@ -41,6 +41,7 @@
     "test:agents": "pnpm --filter @kasitek/agents test",
     "test:cloud": "pnpm --filter @kasitek/cloud-api test",
     "test:spectra": "pnpm --filter @kasitek/spectra-api test && pnpm --filter @kasitek/spectra-worker test && pnpm --filter @kasitek/spectra-web test",
+    "test:spectra:browser": "pnpm --filter @kasitek/spectra-web test:browser",
     "test:agency": "pnpm --filter @kasitek/agency-tenants test",
     "release:check": "node scripts/release-version.mjs check",
     "verify:agents-modules": "node scripts/check-agents-boundaries.mjs && node --test scripts/check-agents-boundaries.test.mjs",
