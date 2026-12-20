@@ -780,3 +780,22 @@ test.describe("Vessel client review and mobile composer", () => {
     expect(overflow).toBeLessThanOrEqual(2);
   });
 });
+
+test("LinkedIn document preview preserves cover order and expands a mobile caption", async ({ page }) => {
+  await freshFixture(page, "ripple-coffee");
+  await page.getByRole("button", { name: "New content" }).click();
+  await page.getByLabel("Shared caption").fill("Summer roastery notes. ".repeat(9) + "Last page");
+  await page.getByRole("checkbox", { name: /LinkedIn Fieldwork Coffee/ }).check();
+  await page.getByLabel("Format for Fieldwork Coffee Co.").selectOption("Document");
+  await page.locator(".cs-quick-add").first().click();
+  await page.getByRole("button", { name: "Select Iced pour-over close-up" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Preview", exact: true }).click();
+  const preview = page.locator('.cs-preview-card[data-format="Document"]');
+  await expect(preview.getByLabel("Document page order")).toContainText("Cover · 1.");
+  await expect(preview.getByLabel("Document page order")).toContainText("Page 2.");
+  await expect(preview).not.toContainText("Last page");
+  await preview.getByRole("button", { name: "More", exact: true }).click();
+  await expect(preview).toContainText("Last page");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(2);
+});
