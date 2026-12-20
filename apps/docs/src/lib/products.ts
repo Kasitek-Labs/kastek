@@ -1,4 +1,4 @@
-export type ProductKey = 'hub' | 'nexus' | 'ripple' | 'vessel' | 'platform';
+export type ProductKey = 'hub' | 'nexus' | 'ripple' | 'vessel' | 'spectra' | 'platform';
 
 export interface ProductDefinition {
   key: ProductKey;
@@ -57,6 +57,17 @@ export const PRODUCTS: Record<ProductKey, ProductDefinition> = {
     mark: { light: '/vessel/svg/vessel-mark-on-light.svg', dark: '/vessel/svg/vessel-mark-on-dark.svg' },
     aliases: ['KasiTek Agency', 'Agency'],
   },
+  spectra: {
+    key: 'spectra',
+    name: 'Spectra',
+    shortName: 'Spectra',
+    tagline: 'Agent Evaluation Platform',
+    description: 'Evaluate agents with suites, regression plans, baselines, triage and evidence in a managed or self-hosted workspace.',
+    href: '/spectra/',
+    logo: null,
+    mark: { light: '/spectra/spectra-mark.svg', dark: '/spectra/spectra-mark.svg' },
+    aliases: ['KasiTek Spectra', 'evaluations', 'evals'],
+  },
   platform: {
     key: 'platform',
     name: 'Platform',
@@ -74,12 +85,13 @@ export const PRODUCT_LIST: ProductDefinition[] = [
   PRODUCTS.nexus,
   PRODUCTS.ripple,
   PRODUCTS.vessel,
+  PRODUCTS.spectra,
   PRODUCTS.platform,
 ];
 
 export function productForId(id: string): ProductDefinition {
   const first = id.split('/')[0];
-  if (first === 'nexus' || first === 'ripple' || first === 'vessel' || first === 'platform') {
+  if (first === 'nexus' || first === 'ripple' || first === 'vessel' || first === 'spectra' || first === 'platform') {
     return PRODUCTS[first];
   }
   return PRODUCTS.hub;
@@ -87,7 +99,7 @@ export function productForId(id: string): ProductDefinition {
 
 export function productForPath(pathname: string): ProductDefinition {
   const first = pathname.split('/').filter(Boolean)[0];
-  if (first === 'nexus' || first === 'ripple' || first === 'vessel' || first === 'platform') {
+  if (first === 'nexus' || first === 'ripple' || first === 'vessel' || first === 'spectra' || first === 'platform') {
     return PRODUCTS[first];
   }
   return PRODUCTS.hub;

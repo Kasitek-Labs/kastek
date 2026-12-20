@@ -67,7 +67,7 @@ for (const file of contentFiles) {
   check(Boolean(pageFileForPath(route)), `Missing built page for ${rel} at ${route}`);
 }
 check(expectedRoutes.includes('/'), 'Hub page is missing.');
-for (const product of ['nexus', 'ripple', 'vessel', 'platform']) {
+for (const product of ['nexus', 'ripple', 'vessel', 'spectra', 'platform']) {
   check(expectedRoutes.includes(`/${product}/`), `Product landing /${product}/ is missing.`);
 }
 
@@ -140,6 +140,7 @@ const productNames = {
   nexus: 'Nexus',
   ripple: 'Ripple',
   vessel: 'Vessel',
+  spectra: 'Spectra',
   platform: 'Platform',
 };
 for (const file of htmlFiles) {

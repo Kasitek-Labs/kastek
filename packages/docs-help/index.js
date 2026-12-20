@@ -76,6 +76,27 @@ export const HELP_MAP = {
       'url-structure': '/vessel/url-structure/',
     },
   },
+  spectra: {
+    base: '/spectra/',
+    topics: {
+      overview: '/spectra/',
+      quickstart: '/spectra/quickstart/',
+      profiles: '/spectra/agent-profiles/',
+      'agent-profiles': '/spectra/agent-profiles/',
+      plans: '/spectra/regression-plans/',
+      'regression-plans': '/spectra/regression-plans/',
+      suites: '/spectra/suites/',
+      library: '/spectra/library/',
+      runs: '/spectra/runs-and-baselines/',
+      baselines: '/spectra/runs-and-baselines/',
+      regressions: '/spectra/regressions-and-captures/',
+      triage: '/spectra/regressions-and-captures/',
+      captures: '/spectra/regressions-and-captures/',
+      evidence: '/spectra/regressions-and-captures/',
+      connections: '/spectra/connections/',
+      troubleshooting: '/spectra/troubleshooting/',
+    },
+  },
   platform: {
     base: '/platform/',
     topics: {

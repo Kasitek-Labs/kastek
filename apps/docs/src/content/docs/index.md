@@ -1,6 +1,6 @@
 ---
 title: KasiTek Labs
-description: Product and platform documentation for Nexus, Ripple, Vessel and shared KasiTek services.
+description: Product and platform documentation for Nexus, Ripple, Vessel, Spectra and shared KasiTek services.
 template: splash
 hero:
   title: KasiTek Labs
@@ -47,6 +47,14 @@ Choose a product below. Every product has a short overview, a first useful task,
     <p>Set up a branded agency workspace, invite clients, manage team access and check what clients see.</p>
     <span class="hub-card-link">Open Vessel docs →</span>
   </a>
+  <a class="hub-card spectra" href="/spectra/">
+    <div class="hub-card-logo">
+      <img src="/spectra/spectra-mark.svg" alt="Spectra" />
+    </div>
+    <h2>Spectra</h2>
+    <p>Evaluate agents against suites, regression plans, baselines and evidence in a managed or self-hosted workspace.</p>
+    <span class="hub-card-link">Open Spectra docs →</span>
+  </a>
   <a class="hub-card platform" href="/platform/">
     <div class="hub-card-logo"><strong>KasiTek Platform</strong></div>
     <h2>Platform</h2>
@@ -68,6 +76,7 @@ Products were renamed without changing their APIs or workspaces. **KasiTek Cloud
 | Schedule or publish a post | [Ripple campaigns and publishing](/ripple/operations/campaigns/) |
 | Fix a channel connection | [Ripple social connections](/ripple/operations/social-connections/) |
 | Invite a client to a branded portal | [Vessel clients and invitations](/vessel/clients-and-invitations/) |
+| Evaluate an agent and save a baseline | [Spectra quickstart](/spectra/quickstart/) |
 | Recover a shared account or API credential | [Platform](/platform/) |
 
 ## Help inside the apps
