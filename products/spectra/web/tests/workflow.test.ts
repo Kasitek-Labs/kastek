@@ -453,6 +453,8 @@ test("direct workflow client preserves bearer security and maps legacy routes", 
     if (url.includes("/api/regression-triage")) return jsonResponse({ items: [{ regression: { id: "r1", title: "Reg", status: "open", candidateRunId: "run-1", taskId: "task-1" }, triage: { owner: "local-owner" } }], counts: {} });
     if (url.includes("/api/captures/review")) return jsonResponse({ trialId: "t1", execution: { input: "in", expected: "exp", actual: "act" }, redactions: [], provenance: {} });
     if (url.includes("/api/connections")) return jsonResponse({ connections: [{ id: "c1", label: "Agent server", baseUrl: "https://agents.example.com" }] });
+    if (url.includes("/api/suites?enriched=1")) return jsonResponse({ suites: [{ id: "support", path: "suites/support.yaml", title: "Support", taskCount: 1 }] });
+    if (url.endsWith("/api/targets/preview")) return jsonResponse({ ok: true, capabilities: { transcript: true }, blockers: [], warnings: [] });
     if (url.includes("/api/targets")) return jsonResponse({ targets: [] });
     if (url.includes("/api/agent-profiles/p1")) return jsonResponse({ profile: { id: "p1" } });
     return jsonResponse({});
@@ -461,7 +463,8 @@ test("direct workflow client preserves bearer security and maps legacy routes", 
   assert.equal(client.mode, "direct");
   assert.equal(client.capabilities.profiles, true);
   assert.equal(client.capabilities.datasets, true);
-  assert.equal(client.capabilities.targetTrust, false);
+  assert.equal(client.capabilities.targetTrust, true);
+  assert.equal(client.capabilities.targetLiveTest, false);
   assert.equal(client.capabilities.privateRunners, false);
   assert.equal(client.capabilities.oauth, "direct-agent");
 
@@ -506,6 +509,12 @@ test("direct workflow client preserves bearer security and maps legacy routes", 
   assert.equal(calls.length, callsBefore);
   await client.transitionRegression("r1", { action: "assign", assigneeId: "local-owner", note: "taking it" });
   assert.deepEqual(JSON.parse(String(calls.at(-1)!.init.body)), { action: "note", owner: "local-owner", note: "taking it" });
+
+  const trust = await client.trustCheck("t1");
+  assert.equal(trust.status, "verified");
+  assert.equal(trust.capability?.transcript, true);
+  assert.match(calls.at(-1)!.url, /\/api\/targets\/preview$/);
+  assert.deepEqual(JSON.parse(String(calls.at(-1)!.init.body)), { suitePath: "suites/support.yaml", targetId: "t1" });
 });
 
 test("direct workflow client reports unsupported capabilities instead of mocking hosted features", async () => {
@@ -533,7 +542,6 @@ test("direct workflow client reports unsupported capabilities instead of mocking
   await expectUnsupported(() => client.createGrader({ name: "x" }));
   await expectUnsupported(() => client.qualifyGrader("g1"));
   await expectUnsupported(() => client.invalidateGrader("g1", "reason"));
-  await expectUnsupported(() => client.trustCheck("target-1"), /local policy/i);
   await expectUnsupported(() => client.pinDataset("d1", true), /immutable/i);
   await expectUnsupported(() => client.listCaptures(), /trial capture review/i);
   await expectUnsupported(() => client.publishCapture("c1", { confirm: true }));

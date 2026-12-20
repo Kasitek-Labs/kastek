@@ -388,6 +388,31 @@ export interface DirectCompareOutput {
 
 /* --------------------------------------------------------------- workflows */
 
+export interface WorkflowTarget {
+  id: string;
+  name: string;
+  kind: string;
+  config: JsonObject;
+  capabilities?: Record<string, unknown>;
+  path?: string;
+  sample?: boolean;
+  updatedAt?: string | null;
+  createdAt?: string;
+  raw: JsonObject;
+}
+
+export interface WorkflowTargetTestResult {
+  ok: boolean;
+  mode?: string;
+  actual?: string;
+  latencyMs?: number;
+  error?: string;
+  message?: string;
+  blockers?: string[];
+  capabilities?: Record<string, unknown>;
+  raw?: JsonObject;
+}
+
 export interface WorkflowSuiteCase {
   id: string;
   title: string;

@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "../../lib/useQuery";
 import { useWorkflow } from "../../state/workflow";
 import type { DatasetPreview, TrustCheckResult, WorkflowDataset, WorkflowGrader } from "../../lib/types";
@@ -707,15 +708,20 @@ function GradersTab() {
 /* ----------------------------------------------------------------- targets */
 
 function TargetsTab() {
-  const { client, sourceKey, epoch } = useWorkflow();
+  const { client, mode, sourceKey, epoch } = useWorkflow();
+  const base = mode === "direct" ? "/direct" : "";
   const targetsQuery = useQuery(["library-targets", sourceKey, epoch], (signal) => client.listTargets(signal));
+  const suitesQuery = useQuery(["library-trust-suites", sourceKey, epoch], (signal) => client.listSuites(signal), mode === "direct");
   const action = useAction();
   const [checks, setChecks] = useState<Record<string, TrustCheckResult>>({});
+  const [suiteId, setSuiteId] = useState("");
   const targets = targetsQuery.data ?? [];
+  const suites = suitesQuery.data ?? [];
+  const chosenSuiteId = suiteId || suites[0]?.id || "";
   const trustSupported = client.capabilities.targetTrust;
 
   const runTrust = async (targetId: string) => {
-    const result = await action.run(() => client.trustCheck(targetId));
+    const result = await action.run(() => client.trustCheck(targetId, chosenSuiteId ? { suiteId: chosenSuiteId } : undefined));
     if (result) setChecks((current) => ({ ...current, [targetId]: result }));
   };
 
@@ -725,15 +731,33 @@ function TargetsTab() {
       <section className="panel stack">
         <div className="panel-head">
           <h2>Targets & trust</h2>
-          <button type="button" className="btn btn-small" onClick={targetsQuery.reload}>
-            Refresh
-          </button>
+          <div className="chip-row" style={{ margin: 0 }}>
+            <Link to={`${base}/targets`} className="btn btn-small">
+              Open target setup
+            </Link>
+            <button type="button" className="btn btn-small" onClick={targetsQuery.reload}>
+              Refresh
+            </button>
+          </div>
         </div>
-        {!trustSupported ? (
+        {mode === "direct" ? (
           <Notice tone="info">
-            Hosted target trust checks are not available on direct self-hosted servers. Direct targets execute on the self-hosted server
-            with its local network policy and credentials; capability review happens in the Targets page.
+            Direct capability checks compile the selected suite against the target's declared capabilities on your self-hosted server. Target
+            credentials and network access remain local to that server; hosted target trust checks are not involved.
           </Notice>
+        ) : null}
+        {mode === "direct" ? (
+          <label className="field" style={{ maxWidth: 360 }}>
+            <span>Suite for capability check</span>
+            <select value={chosenSuiteId} onChange={(event) => setSuiteId(event.target.value)} aria-label="Suite for target capability check">
+              {suites.length === 0 ? <option value="">No suites available</option> : null}
+              {suites.map((suite) => (
+                <option key={suite.id} value={suite.id}>
+                  {suite.name} · {suite.cases.length} case(s)
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
         <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
         {targetsQuery.loading && targets.length === 0 ? <Loading label="Loading targets…" /> : null}
@@ -749,12 +773,21 @@ function TargetsTab() {
                   <strong>{String(target.name ?? id)}</strong>{" "}
                   <span className="kind-badge">{String(target.kind ?? "target")}</span>
                   <div className="muted small">
-                    <code>{id}</code> {config.url ? `· ${String(config.url)}` : config.variant ? `· sample ${String(config.variant)}` : ""}
+                    <code>{id}</code>{" "}
+                    {config.url
+                      ? `· ${String(config.url)}`
+                      : config.baseUrl
+                        ? `· ${String(config.baseUrl)}`
+                        : config.variant
+                          ? `· sample ${String(config.variant)}`
+                          : target.path
+                            ? `· ${String(target.path)}`
+                            : ""}
                   </div>
                 </div>
                 {trustSupported ? (
                   <button type="button" className="btn btn-small" onClick={() => runTrust(id)} disabled={action.busy}>
-                    Trust check
+                    {mode === "direct" ? "Capability check" : "Trust check"}
                   </button>
                 ) : null}
               </div>

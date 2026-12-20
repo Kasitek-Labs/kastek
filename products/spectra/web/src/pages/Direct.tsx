@@ -99,6 +99,8 @@ function DirectSummary({
 function DirectWorkspace({ connection, token }: DirectContextProps) {
   const handle = useDirectSession();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedTarget = searchParams.get("target") ?? "";
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
 
@@ -146,8 +148,12 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
     Boolean(selectedSuite),
   );
 
-  const [targetPath, setTargetPath] = useState("");
-  const chosenTarget = targets.find((target) => target.path === targetPath) ?? targets[0] ?? null;
+  const [targetPath, setTargetPath] = useState(requestedTarget);
+  useEffect(() => {
+    if (requestedTarget) setTargetPath(requestedTarget);
+  }, [requestedTarget]);
+  const chosenTarget =
+    targets.find((target) => target.path === targetPath || target.id === targetPath) ?? targets[0] ?? null;
   const planPreviewQuery = useQuery(
     ["direct-plan-preview", connection.id, selectedSuiteKey, detailQuery.data?.hash ?? ""],
     async (signal) => {

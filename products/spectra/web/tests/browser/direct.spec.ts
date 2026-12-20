@@ -487,6 +487,46 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await shot(page, "direct-10-plan-archived");
     });
 
+    await test.step("direct target authoring, capability check, use-in-run and delete", async () => {
+      await page.getByRole("link", { name: "Targets", exact: true }).click();
+      await page.waitForURL("**/direct/targets");
+      await page.getByRole("heading", { name: "Targets", level: 1 }).waitFor();
+      await page.getByRole("link", { name: "New target" }).click();
+      await page.waitForURL("**/direct/targets/new");
+      await page.getByRole("heading", { name: "Connect a target on your server" }).waitFor();
+      await page.getByLabel("Target ID").fill("support-http");
+      await page.getByLabel("Name", { exact: true }).fill("Browser HTTP target");
+      await page.getByLabel("Target type").selectOption("http-json");
+      await page.getByRole("textbox", { name: "Endpoint URL", exact: true }).fill("https://agent.example.test/respond");
+      await page.getByRole("button", { name: "Create target" }).click();
+      await page.waitForURL("**/direct/targets/support-http");
+      await page.getByRole("heading", { name: "Browser HTTP target" }).waitFor();
+      expect(await page.locator("body").innerText()).not.toContain("set-after-create-secret");
+      await page.getByLabel("Name", { exact: true }).fill("Browser HTTP target edited");
+      await page.getByLabel(/API key/).fill("set-after-create-secret");
+      await page.getByRole("button", { name: "Save target" }).click();
+      await page.getByText("Target updated.").waitFor();
+      expect(await page.locator("body").innerText()).not.toContain("set-after-create-secret");
+      await page.getByRole("button", { name: "Check target capabilities" }).click();
+      await page.getByText("Capability check passed").waitFor();
+      await shot(page, "direct-10a-target-authored");
+      await page.getByRole("link", { name: "Use in run" }).first().click();
+      await page.waitForURL("**/direct?target=*");
+      await expect(page.getByLabel("Direct target")).toHaveValue("targets/support-http.yaml");
+      await page.getByRole("link", { name: "Targets", exact: true }).click();
+      await page.waitForURL("**/direct/targets");
+      await page.getByRole("link", { name: /Browser HTTP target edited/ }).click();
+      await page.waitForURL("**/direct/targets/support-http");
+      await page.getByRole("button", { name: "Delete target" }).click();
+      const deleteTargetDialog = page.getByRole("dialog", { name: 'Delete target "Browser HTTP target edited"?' });
+      await deleteTargetDialog.waitFor();
+      await deleteTargetDialog.getByRole("button", { name: "Delete target" }).click();
+      await page.waitForURL("**/direct/targets");
+      await expect(page.getByText("Browser HTTP target edited")).toHaveCount(0);
+      await page.getByRole("link", { name: "Library", exact: true }).click();
+      await page.waitForURL("**/direct/library");
+    });
+
     await test.step("direct library dataset import, download, hosted-only graders, target capability notice", async () => {
       await page.getByRole("link", { name: "Library", exact: true }).click();
       await page.waitForURL("**/direct/library");
@@ -521,9 +561,10 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await shot(page, "direct-12-library-graders");
 
       await page.getByRole("tab", { name: /Targets/ }).click();
-      await page.getByText("Hosted target trust checks are not available on direct self-hosted servers.").waitFor();
+      await page.getByText(/Direct capability checks compile the selected suite/).waitFor();
       await page.getByText("fixture-wrong").first().waitFor();
-      await expect(page.getByRole("button", { name: "Trust check" })).toHaveCount(0);
+      await page.getByRole("button", { name: "Capability check" }).first().click();
+      await page.locator(".status-pill.status-verified").first().waitFor();
     });
 
     await test.step("direct triage transitions preserve underlying regression fields and record history", async () => {

@@ -42,6 +42,8 @@ import type {
   WorkflowProfile,
   WorkflowProfileDetail,
   WorkflowRegression,
+  WorkflowTarget,
+  WorkflowTargetTestResult,
 } from "./types";
 
 export type WorkflowMode = "managed" | "direct";
@@ -65,6 +67,7 @@ export interface WorkflowCapabilities {
   datasetPin: boolean;
   graders: boolean;
   targetTrust: boolean;
+  targetLiveTest: boolean;
   triage: boolean;
   regressionSync: boolean;
   captures: boolean;
@@ -195,8 +198,14 @@ export interface WorkflowClient {
   qualifyGrader(id: string, samples?: unknown[]): Promise<WorkflowGrader>;
   invalidateGrader(id: string, reason: string): Promise<WorkflowGrader>;
   recalibrateGrader(id: string, samples?: unknown[]): Promise<WorkflowGrader>;
-  trustCheck(targetId: string): Promise<TrustCheckResult>;
-  listTargets(signal?: AbortSignal): Promise<Array<Record<string, unknown>>>;
+  trustCheck(targetId: string, options?: { suiteId?: string }): Promise<TrustCheckResult>;
+  listTargets(signal?: AbortSignal): Promise<WorkflowTarget[]>;
+  targetPolicy(signal?: AbortSignal): Promise<{ allowHttpTargets: boolean; allowPrivateTargets: boolean } | null>;
+  getTarget(id: string, signal?: AbortSignal): Promise<WorkflowTarget>;
+  createTarget(input: { id?: string; name: string; kind: string; config: JsonObject }): Promise<WorkflowTarget>;
+  updateTarget(id: string, input: { name: string; kind: string; config: JsonObject }): Promise<WorkflowTarget>;
+  deleteTarget(id: string): Promise<void>;
+  testTarget(id: string, input?: { input?: string; suiteId?: string }, signal?: AbortSignal): Promise<WorkflowTargetTestResult>;
 
   listRegressions(filters?: { status?: string; runId?: string; caseId?: string; ownerId?: string; q?: string }, signal?: AbortSignal): Promise<WorkflowRegression[]>;
   getRegression(id: string, signal?: AbortSignal): Promise<WorkflowRegression>;
@@ -1251,7 +1260,62 @@ export function normalizeSuiteRevisions(raw: Record<string, unknown>, mode: Work
   }));
 }
 
-/* ------------------------------------------------------------ managed API */
+export function normalizeManagedTarget(raw: JsonObject): WorkflowTarget {
+  const source = rec(raw);
+  const id = str(source.id);
+  return {
+    id,
+    name: str(source.name, id),
+    kind: str(source.kind ?? "http-json"),
+    config: rec(source.config),
+    ...(Array.isArray(source.capabilities) ? { capabilities: { declared: source.capabilities } } : {}),
+    ...(source.sample === true ? { sample: true } : {}),
+    ...(source.createdAt ? { createdAt: str(source.createdAt) } : {}),
+    updatedAt: source.updatedAt ? str(source.updatedAt) : null,
+    raw: source,
+  };
+}
+
+export function normalizeDirectTarget(raw: JsonObject, config?: JsonObject): WorkflowTarget {
+  const source = rec(raw);
+  const id = str(source.id);
+  return {
+    id,
+    name: str(source.title ?? source.name, id),
+    kind: str(source.adapter ?? source.kind ?? "fixture"),
+    config: rec(config ?? source.config),
+    ...(source.capabilities && typeof source.capabilities === "object" && !Array.isArray(source.capabilities)
+      ? { capabilities: rec(source.capabilities) }
+      : {}),
+    ...(source.path ? { path: str(source.path) } : {}),
+    ...(source.internal === true ? { sample: true } : {}),
+    updatedAt: source.updatedAt ? str(source.updatedAt) : null,
+    raw: source,
+  };
+}
+
+function directTargetPayload(input: { id?: string; name: string; kind: string; config: JsonObject }): JsonObject {
+  const config = rec(input.config);
+  delete config.hasApiKey;
+  return {
+    ...config,
+    id: input.id?.trim() || str(config.id) || suiteSlug(input.name),
+    title: input.name.trim(),
+    adapter: input.kind,
+  };
+}
+
+function directTargetBlockerList(value: unknown): string[] {
+  return arr(value)
+    .map((item) => {
+      if (typeof item === "string") return item;
+      const entry = rec(item);
+      return str(entry.message ?? entry.code, "Capability blocker");
+    })
+    .filter(Boolean);
+}
+
+/* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API */
 
 export function createManagedWorkflowClient(workspaceId: string): WorkflowClient {
   return {
@@ -1266,6 +1330,7 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       datasetPin: true,
       graders: true,
       targetTrust: true,
+      targetLiveTest: true,
       triage: true,
       regressionSync: true,
       captures: true,
@@ -1584,7 +1649,38 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     },
     async listTargets(signal) {
       const result = await managedApi.targets(workspaceId, signal);
-      return result.targets.map((item) => rec(item));
+      return result.targets.map((item) => normalizeManagedTarget(rec(item)));
+    },
+    async targetPolicy(signal) {
+      const result = await managedApi.targets(workspaceId, signal);
+      return result.policy;
+    },
+    async getTarget(id, signal) {
+      const result = await managedApi.target(workspaceId, id, signal);
+      return normalizeManagedTarget(rec(result.target));
+    },
+    async createTarget(input) {
+      const result = await managedApi.createTarget(workspaceId, {
+        name: input.name.trim(),
+        kind: input.kind as "fixture" | "http-json",
+        config: input.config,
+      });
+      return normalizeManagedTarget(rec(result.target));
+    },
+    async updateTarget(id, input) {
+      const result = await managedApi.updateTarget(workspaceId, id, {
+        name: input.name.trim(),
+        kind: input.kind as "fixture" | "http-json",
+        config: input.config,
+      });
+      return normalizeManagedTarget(rec(result.target));
+    },
+    async deleteTarget(id) {
+      await managedApi.deleteTarget(workspaceId, id);
+    },
+    async testTarget(id, input = {}) {
+      const result = await managedApi.testTarget(workspaceId, id, input.input ?? "ping");
+      return { ...result, mode: "live_request" };
     },
 
     async listRegressions(filters = {}, signal) {
@@ -1730,7 +1826,8 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       datasets: true,
       datasetPin: false,
       graders: false,
-      targetTrust: false,
+      targetTrust: true,
+      targetLiveTest: false,
       triage: true,
       regressionSync: false,
       captures: false,
@@ -2156,15 +2253,89 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     async recalibrateGrader() {
       return unsupported("Grader recalibration is only available on hosted Spectra workspaces.");
     },
-    async trustCheck() {
-      return unsupported(
-        "Hosted target trust checks are not available on direct self-hosted servers.",
-        "Review target adapter capabilities in Targets; direct targets execute on the self-hosted server with its local policy.",
-      );
+    async trustCheck(targetId, options = {}) {
+      const result = await this.testTarget(targetId, { suiteId: options.suiteId });
+      return {
+        status: result.ok ? "verified" : "blocked",
+        ...(result.capabilities ? { capability: result.capabilities } : {}),
+        checks: [
+          {
+            name: "Suite capability preview",
+            ok: result.ok,
+            message: result.message ?? (result.ok ? "Target capabilities satisfy the selected suite" : "Target capabilities have blockers"),
+          },
+        ],
+        blockers: result.blockers ?? (result.ok ? [] : [result.message ?? "Capability blockers"]),
+        checkedAt: new Date().toISOString(),
+      };
     },
     async listTargets(signal) {
       const result = await directApi.targets(connection, token, directOptions(signal));
-      return arr(result.targets).map((item) => rec(item));
+      return arr(result.targets).map((item) => normalizeDirectTarget(rec(item)));
+    },
+    async targetPolicy() {
+      return null;
+    },
+    async getTarget(id, signal) {
+      const result = await directApi.target(connection, token, id, directOptions(signal));
+      return normalizeDirectTarget(rec(result.target), rec(result.config));
+    },
+    async createTarget(input) {
+      const payload = directTargetPayload(input);
+      const result = await directApi.createTarget(connection, token, { target: payload });
+      const entry = rec(result.target);
+      const createdId = str(entry.id, str(payload.id));
+      return normalizeDirectTarget({ ...entry, id: createdId, config: payload }, rec(payload));
+    },
+    async updateTarget(id, input) {
+      const payload = directTargetPayload({ ...input, id });
+      const result = await directApi.updateTarget(connection, token, id, { target: payload });
+      const entry = rec(result.target);
+      return normalizeDirectTarget({ ...entry, id, config: payload }, rec(payload));
+    },
+    async deleteTarget(id) {
+      await directApi.deleteTarget(connection, token, id);
+    },
+    async testTarget(id, input = {}, signal) {
+      const suites = await directApi.suites(connection, token, directOptions(signal));
+      const suite = input.suiteId
+        ? arr(suites.suites).find((item) => str(rec(item).id) === input.suiteId)
+        : arr(suites.suites)[0];
+      if (!suite) {
+        return { ok: false, mode: "capability", message: "Add a suite before checking target capabilities." };
+      }
+      const suitePath = str(rec(suite).path);
+      try {
+        const result = await directApi.previewTarget(
+          connection,
+          token,
+          { suitePath, targetId: id },
+          directOptions(signal),
+        );
+        const blockers = directTargetBlockerList(result.blockers);
+        const ok = Boolean(result.ok ?? result.ready) && blockers.length === 0;
+        return {
+          ok,
+          mode: "capability",
+          ...(ok
+            ? { message: `Capabilities satisfy suite ${str(rec(suite).title, str(rec(suite).id))}.` }
+            : { message: blockers.join(" ") || "Target capability blockers found.", blockers }),
+          capabilities: rec(result.capabilities),
+          raw: result,
+        };
+      } catch (caught) {
+        if (caught instanceof DirectError && caught.payload) {
+          const blockers = directTargetBlockerList(caught.payload.blockers ?? caught.payload.toolAssertionBlockers);
+          return {
+            ok: false,
+            mode: "capability",
+            message: blockers.join(" ") || caught.message,
+            blockers: blockers.length ? blockers : [caught.message],
+            raw: caught.payload,
+          };
+        }
+        throw caught;
+      }
     },
 
     async listRegressions(filters = {}, signal) {

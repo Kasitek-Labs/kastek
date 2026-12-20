@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSpectra } from "../state/session";
 import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
@@ -45,10 +45,15 @@ export function RunsPage() {
     return () => clearTimeout(timer);
   }, [hasActive, tick]);
 
+  const [searchParams] = useSearchParams();
+  const requestedTarget = searchParams.get("target") ?? "";
   const suites = suitesQuery.data?.suites ?? [];
   const targets = targetsQuery.data?.targets ?? [];
   const [suiteId, setSuiteId] = useState("");
-  const [targetId, setTargetId] = useState("");
+  const [targetId, setTargetId] = useState(requestedTarget);
+  useEffect(() => {
+    if (requestedTarget) setTargetId(requestedTarget);
+  }, [requestedTarget]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);

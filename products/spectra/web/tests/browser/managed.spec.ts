@@ -152,6 +152,33 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(afterAudit.body.events.some((event) => event.action === "suite.updated")).toBe(true);
   });
 
+  await test.step("managed targets: create fixture, test, use-in-run and persist", async () => {
+    await page.getByRole("link", { name: "Targets", exact: true }).click();
+    await page.waitForURL("**/targets");
+    await page.getByRole("heading", { name: "Targets", level: 1 }).waitFor();
+    await page.getByRole("link", { name: "New target" }).click();
+    await page.waitForURL("**/targets/new");
+    await page.getByRole("heading", { name: "Connect an HTTP agent" }).waitFor();
+    await page.getByLabel("Name", { exact: true }).fill("Browser fixture target");
+    await page.getByLabel("Target type").selectOption("fixture");
+    await page.getByLabel("Fixture variant").selectOption("good");
+    await page.getByRole("button", { name: "Create target" }).click();
+    await page.waitForURL(/\/targets\/[0-9a-f-]+$/);
+    await page.getByRole("heading", { name: "Browser fixture target" }).waitFor();
+    const createdTargetId = page.url().split("/").pop()!;
+    await page.getByRole("button", { name: "Test target" }).click();
+    await page.getByText("Reply received").waitFor();
+    await page.getByText(/Latency \d+ ms/).waitFor();
+    await shot(page, "managed-01e-target-authored");
+    await page.getByRole("link", { name: "Use in run", exact: true }).click();
+    await page.waitForURL("**/runs?target=*");
+    await expect(page.getByLabel("Run target")).toHaveValue(createdTargetId);
+    await page.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
+    await shot(page, "managed-01f-run-target-preselected");
+    await page.getByRole("link", { name: "Suites", exact: true }).click();
+    await page.waitForURL("**/suites");
+  });
+
   await test.step("agent profile create, validate, publish, diff, dirty guard, link, export, duplicate, archive", async () => {
     await page.getByRole("link", { name: "Agent profiles" }).click();
     await page.waitForURL("**/profiles");

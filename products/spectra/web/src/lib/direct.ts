@@ -344,6 +344,21 @@ export const directApi = {
     ),
   targets: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<{ targets: DirectTargetEntry[] }>(connection, token, "/api/targets?enriched=1", options),
+  target: (connection: DirectConnection, token: string, targetId: string, options?: DirectRequestOptions) =>
+    directRequest<{ target: DirectTargetEntry; config: Record<string, unknown> }>(
+      connection,
+      token,
+      `/api/targets/${encodeURIComponent(targetId)}`,
+      options,
+    ),
+  createTarget: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/targets", { method: "POST", body }),
+  updateTarget: (connection: DirectConnection, token: string, targetId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/targets/${encodeURIComponent(targetId)}`, { method: "PUT", body }),
+  deleteTarget: (connection: DirectConnection, token: string, targetId: string) =>
+    directRequest<{ ok: boolean }>(connection, token, `/api/targets/${encodeURIComponent(targetId)}`, { method: "DELETE" }),
+  previewTarget: (connection: DirectConnection, token: string, body: Record<string, unknown>, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/targets/preview", { ...options, method: "POST", body }),
   results: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<{ results: DirectResultEntry[] }>(connection, token, "/api/results?enriched=1", options),
   result: (connection: DirectConnection, token: string, bundle: string, options?: DirectRequestOptions) =>

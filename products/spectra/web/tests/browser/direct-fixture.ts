@@ -139,6 +139,7 @@ interface TargetRecord {
   path: string;
   adapter: string;
   capabilities: string[];
+  config: Record<string, unknown>;
   updatedAt: string;
 }
 
@@ -288,6 +289,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       path: "targets/fixture.yaml",
       adapter: "fixture",
       capabilities: ["text", "deterministic"],
+      config: {},
       updatedAt: timestamp,
     },
     {
@@ -296,6 +298,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       path: "targets/wrong-agent.yaml",
       adapter: "http-json",
       capabilities: ["text", "http"],
+      config: { baseUrl: "http://127.0.0.1:4399/agent", request: { method: "POST", path: "/" } },
       updatedAt: timestamp,
     },
   ];
@@ -872,6 +875,163 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
           capabilities: target.capabilities,
           updatedAt: target.updatedAt,
         })),
+      });
+      return;
+    }
+    if (method === "GET" && path.startsWith("/api/targets/")) {
+      const id = decodeURIComponent(path.slice("/api/targets/".length));
+      const target = targets.find((item) => item.id === id);
+      if (!target) {
+        sendJson(res, 404, { error: "Target not found" });
+        return;
+      }
+      const config = { ...target.config };
+      const hasApiKey = typeof config.apiKey === "string" && config.apiKey.length > 0;
+      delete config.apiKey;
+      sendJson(res, 200, {
+        target: {
+          id: target.id,
+          title: target.title,
+          path: target.path,
+          adapter: target.adapter,
+          capabilities: target.capabilities,
+          updatedAt: target.updatedAt,
+        },
+        config: { ...config, hasApiKey },
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/targets") {
+      const raw = (body.target && typeof body.target === "object" ? body.target : body) as Record<string, unknown>;
+      const id = String(raw.id ?? "");
+      const title = String(raw.title ?? "");
+      const adapter = String(raw.adapter ?? "");
+      if (!/^[a-z0-9][a-z0-9._-]{0,119}$/.test(id)) {
+        sendJson(res, 400, { error: "id must match ^[a-z0-9][a-z0-9._-]{0,119}$" });
+        return;
+      }
+      if (!title.trim()) {
+        sendJson(res, 400, { error: "title is required" });
+        return;
+      }
+      if (!["fixture", "http-json", "agent-server", "model-direct", "cli-process"].includes(adapter)) {
+        sendJson(res, 400, { error: "unsupported target adapter" });
+        return;
+      }
+      if (targets.some((item) => item.id === id)) {
+        sendJson(res, 409, { error: `target ${id} already exists` });
+        return;
+      }
+      const config: Record<string, unknown> = {};
+      if (raw.apiKey) config.apiKey = String(raw.apiKey);
+      if (raw.baseUrl) config.baseUrl = String(raw.baseUrl);
+      if (raw.agentId) config.agentId = String(raw.agentId);
+      if (raw.deploymentId) config.deploymentId = String(raw.deploymentId);
+      if (raw.model) config.model = String(raw.model);
+      if (raw.provider) config.provider = String(raw.provider);
+      if (raw.command) config.command = String(raw.command);
+      if (Array.isArray(raw.args)) config.args = raw.args.map(String);
+      if (raw.cwd) config.cwd = String(raw.cwd);
+      if (raw.request && typeof raw.request === "object") config.request = raw.request;
+      if (raw.response && typeof raw.response === "object") config.response = raw.response;
+      if (raw.headers && typeof raw.headers === "object") config.headers = raw.headers;
+      if (raw.timeoutMs !== undefined) config.timeoutMs = raw.timeoutMs;
+      const record: TargetRecord = {
+        id,
+        title: title.trim(),
+        path: `targets/${id}.yaml`,
+        adapter,
+        capabilities: adapter === "fixture" ? ["transcript", "toolCalls", "multiTurn", "mcpEndpoint", "approvals", "cost"] : ["transcript", "toolCalls", "multiTurn", "mcpEndpoint", "cost"],
+        config,
+        updatedAt: now(),
+      };
+      targets.push(record);
+      sendJson(res, 201, {
+        target: {
+          id: record.id,
+          title: record.title,
+          path: record.path,
+          adapter: record.adapter,
+          capabilities: record.capabilities,
+        },
+      });
+      return;
+    }
+    if (method === "PUT" && path.startsWith("/api/targets/")) {
+      const id = decodeURIComponent(path.slice("/api/targets/".length));
+      const record = targets.find((item) => item.id === id);
+      if (!record) {
+        sendJson(res, 404, { error: "Target not found" });
+        return;
+      }
+      const raw = (body.target && typeof body.target === "object" ? body.target : body) as Record<string, unknown>;
+      if (typeof raw.title !== "string" || !raw.title.trim()) {
+        sendJson(res, 400, { error: "title is required" });
+        return;
+      }
+      const adapter = String(raw.adapter ?? record.adapter);
+      const nextConfig: Record<string, unknown> = {};
+      const preservedKey = typeof record.config.apiKey === "string" ? record.config.apiKey : undefined;
+      if (raw.apiKey) nextConfig.apiKey = String(raw.apiKey);
+      else if (preservedKey) nextConfig.apiKey = preservedKey;
+      for (const key of ["baseUrl", "agentId", "deploymentId", "model", "provider", "command", "cwd", "timeoutMs"]) {
+        if (raw[key] !== undefined && raw[key] !== "") nextConfig[key] = raw[key];
+      }
+      if (Array.isArray(raw.args)) nextConfig.args = raw.args.map(String);
+      if (raw.request && typeof raw.request === "object") nextConfig.request = raw.request;
+      if (raw.response && typeof raw.response === "object") nextConfig.response = raw.response;
+      if (raw.headers && typeof raw.headers === "object") nextConfig.headers = raw.headers;
+      record.title = raw.title.trim();
+      record.adapter = adapter;
+      record.config = nextConfig;
+      record.updatedAt = now();
+      sendJson(res, 200, {
+        target: {
+          id: record.id,
+          title: record.title,
+          path: record.path,
+          adapter: record.adapter,
+          capabilities: record.capabilities,
+        },
+      });
+      return;
+    }
+    if (method === "DELETE" && path.startsWith("/api/targets/")) {
+      const id = decodeURIComponent(path.slice("/api/targets/".length));
+      const index = targets.findIndex((item) => item.id === id);
+      if (index < 0) {
+        sendJson(res, 404, { error: "Target not found" });
+        return;
+      }
+      if (id === "fixture-good" || id === "fixture-wrong") {
+        sendJson(res, 409, { error: "Sample fixture targets cannot be deleted in the browser fixture" });
+        return;
+      }
+      targets.splice(index, 1);
+      sendJson(res, 200, { ok: true, deleted: true, id });
+      return;
+    }
+    if (method === "POST" && path === "/api/targets/preview") {
+      const suitePath = String(body.suitePath ?? "");
+      const suite = suites.find((item) => item.path === suitePath) ?? suites[0];
+      const targetId = String(body.targetId ?? "");
+      const target = targets.find((item) => item.id === targetId) ?? targets[0];
+      if (!suite || !target) {
+        sendJson(res, 404, { error: "Suite or target not found" });
+        return;
+      }
+      const capabilities =
+        body.capabilities && typeof body.capabilities === "object"
+          ? body.capabilities
+          : { transcript: true, toolCalls: true, multiTurn: true, mcpEndpoint: true, approvals: true, cost: true };
+      sendJson(res, 200, {
+        ok: true,
+        ready: true,
+        target: { id: target.id, title: target.title, adapter: target.adapter, path: target.path },
+        capabilities,
+        blockers: [],
+        warnings: [],
+        toolAssertionBlockers: [],
       });
       return;
     }
