@@ -62,7 +62,9 @@ async function freshFixture(
   });
   await page.reload();
   const sheet = await openSimulation(page);
-  await sheet.getByLabel("Act as").selectOption("owner");
+  const actor = sheet.getByLabel("Act as");
+  if ((await actor.inputValue()) !== "owner") await actor.selectOption("owner");
+  await expect(actor).toHaveValue("owner");
   await sheet.getByLabel("Preset").selectOption(preset);
   await sheet.getByRole("button", { name: "Load preset" }).click();
   await expect(page.getByText("Preset loaded.").first()).toBeVisible();

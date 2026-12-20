@@ -262,11 +262,10 @@ test("Standalone email publish failure is retryable without duplicates", async (
   await stage(page, "Reviews");
   await expect(page).toHaveURL(/view=reviews/);
   await page
-    .locator(".editorial-row", { hasText: "Standalone summer note" })
-    .first()
-    .getByRole("button")
-    .first()
+    .locator(".editorial-row")
+    .getByRole("button", { name: /Standalone summer note/ })
     .click();
+  await expect(page.locator(".lab-content")).toContainText("awaiting internal review");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page
     .locator('[role="alertdialog"]')
@@ -292,14 +291,14 @@ test("Standalone email publish failure is retryable without duplicates", async (
     .first();
   await activity.getByRole("button", { name: "Send now" }).click();
   await page.locator('[role="alertdialog"]').getByRole("button", { name: "Launch" }).click();
-  await page.waitForTimeout(7000);
-  let state = await readLab(page);
-  const item = state.deliverables.find(
+  const item = (await readLab(page)).deliverables.find(
     (row: { title: string }) => row.title === "Standalone summer note",
   );
-  expect(state.delivery.attempts.every((a: { status: string }) => a.status === "failed")).toBe(
-    true,
-  );
+  const deliveryStates = async () =>
+    (await readLab(page)).delivery.attempts
+      .filter((attempt: { deliverableId: string }) => attempt.deliverableId === item.id)
+      .map((attempt: { status: string }) => attempt.status);
+  await expect.poll(deliveryStates, { timeout: 20000 }).toEqual(Array(17).fill("failed"));
 
   await page.getByRole("button", { name: "Simulation · owner" }).click();
   await page.locator(".marketing-sheet select").nth(1).selectOption("email");
@@ -307,8 +306,8 @@ test("Standalone email publish failure is retryable without duplicates", async (
   await page.keyboard.press("Escape");
   await activity.getByRole("button", { name: "Retry failed" }).click();
   await page.locator('[role="alertdialog"]').getByRole("button", { name: "Retry failed" }).click();
-  await page.waitForTimeout(9000);
-  state = await readLab(page);
+  await expect.poll(deliveryStates, { timeout: 20000 }).toEqual(Array(17).fill("delivered"));
+  const state = await readLab(page);
   const attempts = state.delivery.attempts.filter(
     (a: { deliverableId: string }) => a.deliverableId === item.id,
   );
@@ -340,6 +339,9 @@ test("Agency client scopes stay isolated and client sign-off is versioned", asyn
   ]);
 
   await page.goto("/agency/clients/labs/campaigns/camp_bfcm_2026?stage=Review");
+  const title = "VIP Early Access · WhatsApp Drop";
+  await page.locator(".editorial-row").getByRole("button", { name: new RegExp(title) }).click();
+  await expect(page.locator(".lab-content")).toContainText("awaiting internal review");
   await page
     .locator('.lab-content textarea[aria-label="Feedback"]')
     .fill("Internal note for the team");
@@ -350,6 +352,11 @@ test("Agency client scopes stay isolated and client sign-off is versioned", asyn
     .filter({ has: page.locator('option[value="client"]') })
     .selectOption("client");
   await page.locator('[role="alertdialog"]').getByRole("button", { name: "Change policy" }).click();
+  // New defaults leave the submitted internal → client workflow intact.
+  await expect(page.locator(".lab-content")).toContainText("awaiting internal review");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.locator(".lab-content")).toContainText("awaiting client review");
   await page.getByRole("button", { name: "Simulation · owner" }).click();
   await page.locator(".marketing-sheet select").first().selectOption("client");
   await page.keyboard.press("Escape");
@@ -360,6 +367,14 @@ test("Agency client scopes stay isolated and client sign-off is versioned", asyn
     .getByRole("button", { name: "Approve", exact: true })
     .click();
   await expect(page.locator(".lab-content")).toContainText("Approved");
+  const reviewed = (await readLab(page, "agency:labs")).deliverables.find(
+    (item: { title: string }) => item.title === title,
+  );
+  expect(reviewed.status).toBe("approved");
+  expect(reviewed.editorial.decisions.slice(-2)).toMatchObject([
+    { stage: "internal", version: reviewed.version },
+    { stage: "client", version: reviewed.version },
+  ]);
   await page.goto("/agency/clients/labs/campaigns/camp_bfcm_2026?stage=Audience");
   await expect(page.locator(".lab-content")).toContainText("Audience details restricted");
   await page.goto("/agency/clients/labs/campaigns/camp_bfcm_2026?stage=Launch");

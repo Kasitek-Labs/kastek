@@ -203,6 +203,8 @@ test("Mobile client reviewer requests changes and owner resubmission resets stag
       `/agency/clients/harbor/content?edit=${encodeURIComponent(item.id)}`,
   );
   await expect(page.getByLabel("Internal title")).toHaveValue(emailTitle);
+  await page.getByLabel("first_name source").selectOption({ label: "name" });
+  await page.getByLabel("first_name fallback").fill("there");
   await page.getByRole("button", { name: "Submit for review" }).click();
   await expect
     .poll(async () => {
