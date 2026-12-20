@@ -114,6 +114,11 @@ function ManagedShell() {
     else navigate(to);
   };
 
+  const signOut = () => {
+    setDirty(false);
+    void logout().then(() => navigate("/login"));
+  };
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -189,7 +194,10 @@ function ManagedShell() {
           <button
             type="button"
             className="btn btn-ghost btn-small"
-            onClick={() => guardedNavigate("/login")}
+            onClick={() => {
+              if (dirty) setPendingNav("__logout__");
+              else signOut();
+            }}
           >
             Sign out
           </button>
@@ -213,9 +221,8 @@ function ManagedShell() {
           onConfirm={() => {
             const to = pendingNav;
             setPendingNav(null);
-            if (to === "/login") {
-              setDirty(false);
-              void logout().then(() => navigate("/login"));
+            if (to === "/login" || to === "__logout__") {
+              signOut();
               return;
             }
             setDirty(false);
