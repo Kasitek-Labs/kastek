@@ -25,6 +25,18 @@ regexes = [
   '''isolated-diagnostic-secret-at-least-32-bytes''',
   '''test-admin-secret-32-characters-minimum''',
   '''(?:synthetic|different)-secret-with-at-least-32-bytes''',
+  '''live-idempotency-1''',
+  '''rotated-secret-5678''',
+  '''second-9012''',
+]
+condition = "AND"
+
+[[allowlists]]
+description = "Synthetic local Playwright harness config credentials"
+paths = ['''products/spectra/web/playwright(?:\.[a-z]+)?\.config\.ts$''']
+regexes = [
+  '''0123456789abcdef0123456789abcdef''',
+  '''ory-browser-session-secret-value-long-enough-1234''',
 ]
 condition = "AND"
 

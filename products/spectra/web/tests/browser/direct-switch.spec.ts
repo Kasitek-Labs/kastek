@@ -73,7 +73,9 @@ test("direct server switching keeps overlapping IDs isolated, guards edits and d
       await page.waitForURL("**/direct/profiles");
       await page.getByRole("link", { name: /Support agent/ }).first().click();
       await page.waitForURL("**/direct/profiles/support-agent");
+      await page.getByText(/published r\d+/).first().waitFor();
       const editor = page.getByLabel("Profile bundle draft (direct schema)");
+      await expect.poll(async () => (await editor.inputValue()).length, { timeout: 10_000 }).toBeGreaterThan(10);
       const draftB = JSON.parse(await editor.inputValue()) as Record<string, unknown>;
       expect(draftB.description).toBe("Answers support questions using workspace policy.");
       expect(await page.locator("body").innerText()).not.toContain("Edited on server A");
@@ -93,7 +95,9 @@ test("direct server switching keeps overlapping IDs isolated, guards edits and d
       await page.waitForURL("**/direct/profiles");
       await page.getByRole("link", { name: /Support agent/ }).first().click();
       await page.waitForURL("**/direct/profiles/support-agent");
+      await page.getByText(/published r\d+/).first().waitFor();
       const editor = page.getByLabel("Profile bundle draft (direct schema)");
+      await expect.poll(async () => (await editor.inputValue()).length, { timeout: 10_000 }).toBeGreaterThan(10);
       expect(JSON.parse(await editor.inputValue()).description).toBe("Edited on server A");
     });
 
