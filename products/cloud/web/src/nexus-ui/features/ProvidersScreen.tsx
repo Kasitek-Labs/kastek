@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   KeyRound,
   Pencil,
@@ -18,7 +19,6 @@ import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
 import { Badge, Button, Field, Modal, PasswordField } from "../primitives";
 import {
-  capabilityLabel,
   clearProviderModelCache,
   createProviderConnection,
   deleteProviderConnection,
@@ -28,7 +28,6 @@ import {
   fetchProviderConnectionDependencies,
   fetchProviderConnections,
   findCataloguePreset,
-  formatContextLength,
   providerErrorCode,
   providerErrorMessage,
   providerErrorStatus,
@@ -1256,20 +1255,14 @@ function ConnectionFormDialog({
   };
 
   const title = mode === "edit" ? `Edit ${connection?.name ?? "connection"}` : `Connect ${brand?.name ?? preset?.brandName ?? "provider"}`;
-  const description =
-    mode === "edit"
-      ? "Update this connection without affecting other providers. Credentials stay encrypted on the server."
-      : "Credentials are encrypted on the server and never returned to the browser.";
-
   return (
     <Modal
       open
       title={title}
-      description={description}
       onClose={() => {
         if (!saving) onClose();
       }}
-      size="lg"
+      size="md"
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
@@ -1279,14 +1272,14 @@ function ConnectionFormDialog({
             {testState.status === "testing" ? "Testing…" : "Test connection"}
           </Button>
           <Button variant="primary" onClick={() => void submit()} disabled={saving}>
-            {saving ? "Saving…" : mode === "edit" ? "Save changes" : "Connect provider"}
+            {saving ? "Saving…" : mode === "edit" ? "Save changes" : "Connect"}
           </Button>
         </>
       }
     >
       <div className="stack" style={{ gap: 12 }}>
         {mode === "connect" && presets.length > 1 ? (
-          <Field label="Protocol variant" hint="Each variant uses the same brand with a different wire protocol or adapter.">
+          <Field label="Protocol variant">
             <select
               className="select-input"
               aria-label="Protocol variant"
@@ -1301,23 +1294,6 @@ function ConnectionFormDialog({
               ))}
             </select>
           </Field>
-        ) : preset ? (
-          <div className="row wrap" style={{ gap: 8 }}>
-            <BrandTile brandId={preset.brandId} name={preset.brandName} size="sm" />
-            <span className="cell-title">{preset.displayName}</span>
-            <Badge tone="neutral">{preset.protocol}</Badge>
-            {preset.apiKeyOptional ? <Badge tone="info">Key optional</Badge> : null}
-            {preset.isCustom ? <Badge tone="info">Custom</Badge> : null}
-          </div>
-        ) : null}
-        {mode === "connect" && preset ? (
-          <div className="provider-capability-row">
-            <Badge tone="neutral">Tools: {capabilityLabel(preset.supportsTools)}</Badge>
-            <Badge tone="neutral">Structured: {capabilityLabel(preset.supportsStructuredOutput)}</Badge>
-            {preset.capabilities.contextWindow ? (
-              <Badge tone="neutral">{formatContextLength(preset.capabilities.contextWindow)}</Badge>
-            ) : null}
-          </div>
         ) : null}
 
         {isLocalOrCustom ? (
@@ -1330,7 +1306,7 @@ function ConnectionFormDialog({
           </div>
         ) : null}
 
-        <Field label="Connection name" hint="Shown in agent model pickers to distinguish accounts or endpoints.">
+        <Field label="Connection name">
           <input
             className="text-input"
             aria-label="Connection name"
@@ -1370,23 +1346,18 @@ function ConnectionFormDialog({
                     ? "Optional for this provider"
                     : "Paste the provider API key"
             }
-            hint={
-              mode === "edit" && destinationChanged
-                ? "Provider or endpoint changed. A fresh key or secret reference is required; the previous key stays with the old destination until saved."
-                : "Raw keys are never returned to the browser. Leave blank while editing to keep the saved key for the same destination."
-            }
+            hint={mode === "edit" && destinationChanged ? "Enter a new key for this endpoint." : undefined}
           />
         ) : null}
 
         <div>
           <button
             type="button"
-            className="chip-btn"
+            className="btn btn-ghost"
             aria-expanded={advancedOpen}
             onClick={() => setAdvancedOpen((value) => !value)}
           >
-            {advancedOpen ? "Hide advanced options" : "Show advanced options"}
-            {baseUrlField && !baseUrlField.required && !advancedOpen ? " (endpoint override)" : ""}
+            {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Advanced
           </button>
         </div>
         {advancedOpen ? (
@@ -1423,30 +1394,22 @@ function ConnectionFormDialog({
             {advancedExtraFields.map((field) =>
               renderExtraField(field, settings[field.key] ?? "", setSetting, `${idPrefix}-${field.key}`, saving, testState.status === "testing"),
             )}
-            {preset?.discovery ? (
-              <p className="field-hint">
-                Model discovery: {preset.discovery.supported ? "available after saving" : "not supported; manual model IDs are accepted"}.
-                Manual model IDs are always accepted.
-              </p>
+            {mode === "connect" && !hasDefaultBinding ? (
+              <Field
+                label="Default model"
+                optional
+              >
+                <input
+                  className="text-input"
+                  aria-label="Default model"
+                  value={model}
+                  onChange={(event) => setModel(event.target.value)}
+                  placeholder="Model ID"
+                  disabled={saving}
+                />
+              </Field>
             ) : null}
           </div>
-        ) : null}
-
-        {mode === "connect" && !hasDefaultBinding ? (
-          <Field
-            label="Default model"
-            optional
-            hint="Setting a workspace default lets new agents preselect this connection and model. You can set it later under Change default."
-          >
-            <input
-              className="text-input"
-              aria-label="Default model"
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
-              placeholder={preset?.apiKeyOptional ? "e.g. llama3.1:8b" : "e.g. gpt-4.1-mini"}
-              disabled={saving}
-            />
-          </Field>
         ) : null}
 
         {testState.status === "success" ? (
@@ -1454,8 +1417,7 @@ function ConnectionFormDialog({
             <CheckCircle2 size={16} />
             <div>
               Connection verified · {testState.result.models} model{testState.result.models === 1 ? "" : "s"}
-              {testState.result.truncated ? " (list truncated)" : ""} · {testState.result.latencyMs} ms. No billable
-              inference prompt was sent.
+              {testState.result.truncated ? " (list truncated)" : ""} · {testState.result.latencyMs} ms
             </div>
           </div>
         ) : testState.status === "error" ? (
