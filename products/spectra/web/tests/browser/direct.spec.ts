@@ -163,6 +163,9 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
 
       await expect(page.locator(".trial-card.trial-failed").getByText("Input", { exact: true })).toBeVisible();
       await expect(page.locator(".trial-card.trial-failed").getByText("Attempt 1")).toBeVisible();
+      await page.getByRole("heading", { name: "Manifest & checksums" }).waitFor();
+      await expect(page.locator("pre.code-block", { hasText: "summary.json" }).last()).toBeVisible();
+      await page.getByRole("heading", { name: "Linked regressions" }).waitFor();
       await page.getByPlaceholder("e.g. good agent baseline").fill("direct wrong baseline");
       await page.locator(".promote-row").getByRole("button", { name: "Promote to baseline" }).click();
       const bundlePromoteDialog = page.getByRole("dialog", { name: "Promote bundle to active baseline?" });

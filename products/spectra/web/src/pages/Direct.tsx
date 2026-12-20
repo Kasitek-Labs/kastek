@@ -532,6 +532,18 @@ export function DirectPage() {
 
 /* ------------------------------------------------------------------ results */
 
+function recLocal(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function arrLocal(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function strLocal(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
@@ -613,6 +625,32 @@ function DirectResults({ connection, token }: DirectContextProps) {
       }
     },
     Boolean(effectiveBundle),
+  );
+  const checksumFile = detailQuery.data?.files.find((file) => file.path === "checksums.sha256" || file.path.endsWith("/checksums.sha256"));
+  const checksumQuery = useQuery(
+    ["direct-result-checksums", connection.id, effectiveBundle],
+    async () => {
+      if (!checksumFile) return null;
+      const blob = await downloadDirectFile(connection, token, effectiveBundle, checksumFile.path);
+      return await blob.text();
+    },
+    Boolean(detailQuery.data && checksumFile),
+  );
+  const detailRunId = strLocal(recLocal(detailQuery.data?.summary).runId);
+  const bundleRegressionsQuery = useQuery(
+    ["direct-result-regressions", connection.id, detailRunId],
+    async (signal) => {
+      try {
+        const result = await directApi.regressions(connection, token, { signal });
+        return arrLocal(result.regressions).map(recLocal).filter((item) => {
+          const linkedRun = strLocal(item.candidateRunId ?? item.runId);
+          return linkedRun === detailRunId;
+        });
+      } catch (caught) {
+        throw handle(caught);
+      }
+    },
+    Boolean(detailRunId),
   );
   const [baselineBundle, setBaselineBundle] = useState("");
   const [candidateBundle, setCandidateBundle] = useState("");
@@ -935,6 +973,10 @@ function DirectResults({ connection, token }: DirectContextProps) {
                   onPromote={() => setConfirmBundlePromote(true)}
                   promoting={busy === "promote"}
                   onDownload={download}
+                  checksums={checksumQuery.data ?? null}
+                  checksumError={checksumQuery.error}
+                  onRetryChecksums={checksumQuery.reload}
+                  linkedRegressions={bundleRegressionsQuery.data ?? []}
                 />
               ) : null}
             </section>
@@ -966,6 +1008,10 @@ function DirectBundleDetail({
   onPromote,
   promoting,
   onDownload,
+  checksums,
+  checksumError,
+  onRetryChecksums,
+  linkedRegressions,
 }: {
   detail: DirectResultDetail;
   label: string;
@@ -973,6 +1019,10 @@ function DirectBundleDetail({
   onPromote: () => void;
   promoting: boolean;
   onDownload: (path: string) => void;
+  checksums: string | null;
+  checksumError: unknown;
+  onRetryChecksums: () => void;
+  linkedRegressions: Array<Record<string, unknown>>;
 }) {
   const summary = detail.summary as Record<string, unknown> | null;
   const canPromote = Boolean(summary && typeof summary.suiteId === "string" && typeof summary.runId === "string");
@@ -1086,6 +1136,39 @@ function DirectBundleDetail({
             );
           })}
         </div>
+      </div>
+      <div>
+        <h3>Manifest &amp; checksums</h3>
+        <div className="stack">
+          <details className="run-log" open>
+            <summary className="muted small">Bundle manifest</summary>
+            <pre className="code-block">{JSON.stringify(detail.manifest ?? {}, null, 2)}</pre>
+          </details>
+          <ErrorBanner error={checksumError} onRetry={onRetryChecksums} />
+          {checksums ? (
+            <pre className="code-block">{checksums}</pre>
+          ) : (
+            <p className="muted small">No checksums.sha256 file is listed in this bundle.</p>
+          )}
+        </div>
+      </div>
+      <div>
+        <h3>Linked regressions</h3>
+        {linkedRegressions.length === 0 ? (
+          <p className="muted small">No regression records reference this bundle yet.</p>
+        ) : (
+          <ul className="simple-list">
+            {linkedRegressions.map((regression) => (
+              <li key={String(regression.id ?? regression.taskId ?? "")}>
+                <Link to={`/direct/triage/${encodeURIComponent(String(regression.id ?? ""))}`}>
+                  <strong>{String(regression.title ?? regression.taskId ?? regression.id ?? "Regression")}</strong>
+                </Link>{" "}
+                <StatusPill status={String(regression.status ?? "open")} />
+                <span className="muted small"> · {String(regression.taskId ?? regression.caseId ?? "")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       <div>
         <h3>Export bundle files</h3>

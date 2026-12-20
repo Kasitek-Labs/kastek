@@ -1166,9 +1166,23 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
         startedAt: timestamp,
         completedAt: now(),
       };
+      const manifest = {
+        schemaVersion: "1.0",
+        runId: id,
+        suiteId: suite.id,
+        suiteHash: suite.hash,
+        targetId: target.id,
+        targetAdapter: target.adapter,
+        createdAt: timestamp,
+      };
+      const summaryText = JSON.stringify(summary, null, 2);
+      const trialsText = JSON.stringify(trials, null, 2);
+      const checksums = `${sha(summary)}  summary.json\n${sha(trials)}  trials.json\n`;
       const files = [
-        { path: "summary.json", size: JSON.stringify(summary).length, content: JSON.stringify(summary, null, 2) },
-        { path: "trials.json", size: JSON.stringify(trials).length, content: JSON.stringify(trials, null, 2) },
+        { path: "summary.json", size: summaryText.length, content: summaryText },
+        { path: "trials.json", size: trialsText.length, content: trialsText },
+        { path: "manifest.json", size: JSON.stringify(manifest).length, content: JSON.stringify(manifest, null, 2) },
+        { path: "checksums.sha256", size: checksums.length, content: checksums },
       ];
       results.unshift({ bundle, suiteTitle: suite.title, targetTitle: target.title, summary, trials, files });
       suiteRuns.push({ suiteId: suite.id, suiteHash: suite.hash, startedAt: timestamp });

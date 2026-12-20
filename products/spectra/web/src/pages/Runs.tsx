@@ -18,6 +18,10 @@ import {
 import { ConfirmDialog, downloadTextFile, JsonPreview } from "../components/workflow";
 import { newIdempotencyKey } from "./Overview";
 
+function rec(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
 export function graderSummary(grader: Grader | undefined): string {
   if (!grader) return "exact match (case-insensitive)";
   const suffix = grader.ignoreCase === false ? " (case-sensitive)" : " (case-insensitive)";
@@ -416,6 +420,11 @@ export function RunDetailPage() {
     (signal) => managedApi.artifacts(workspaceId, runId, signal),
     terminal,
   );
+  const runRegressionsQuery = useQuery(
+    ["run-regressions", workspaceId, epoch, runId],
+    (signal) => managedApi.regressions(workspaceId, { runId }, signal),
+    terminal,
+  );
   const targetsQuery = useQuery(["run-targets", workspaceId, epoch], (signal) => managedApi.targets(workspaceId, signal), canRun);
 
   const baselineHistoryQuery = useQuery(
@@ -772,6 +781,30 @@ export function RunDetailPage() {
               ))}
             </div>
           ) : null}
+          <div className="evidence-regressions">
+            <h3>Linked regressions</h3>
+            <ErrorBanner error={runRegressionsQuery.error} onRetry={runRegressionsQuery.reload} />
+            {(runRegressionsQuery.data?.regressions.length ?? 0) === 0 ? (
+              <p className="muted small">No regression records linked to this run yet. Sync from the run comparison on the regressions page.</p>
+            ) : (
+              <ul className="simple-list">
+                {runRegressionsQuery.data!.regressions.map((regression) => (
+                  <li key={String(regression.id)}>
+                    <span>
+                      <Link to={`/triage/${encodeURIComponent(String(regression.id))}`}>
+                        <strong>{String(regression.title ?? regression.caseId ?? regression.id)}</strong>
+                      </Link>{" "}
+                      <StatusPill status={String(regression.status ?? "open")} />{" "}
+                      <span className="muted small">
+                        {String(regression.caseId ?? "")} {regression.ownerId ? `· owner ${String(regression.ownerId)}` : ""}
+                      </span>
+                    </span>
+                    <span className="muted small">{formatDate(String(regression.updatedAt ?? regression.createdAt ?? ""))}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <div className="policy-strip">
             <strong>Retention &amp; privacy</strong>
             <span>
@@ -895,6 +928,40 @@ export function RunDetailPage() {
                 <p className="muted small">
                   {String(evidencePreview.schemaVersion ?? "spectra.evidence")} · immutable run evidence with provenance and grader fingerprints.
                 </p>
+                <dl className="meta-grid">
+                  <div>
+                    <dt>Schema</dt>
+                    <dd><code>{String(evidencePreview.schemaVersion ?? "—")}</code></dd>
+                  </div>
+                  <div>
+                    <dt>Run</dt>
+                    <dd>
+                      <code>{String(rec(evidencePreview.run).id ?? run.id)}</code> · {String(rec(evidencePreview.run).status ?? run.status)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Trials</dt>
+                    <dd>{Array.isArray(evidencePreview.trials) ? evidencePreview.trials.length : detail.trials.length}</dd>
+                  </div>
+                  <div>
+                    <dt>Engine</dt>
+                    <dd>
+                      {String(rec(evidencePreview.engine).name ?? "canonical")} {String(rec(evidencePreview.engine).version ?? "")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Comparison</dt>
+                    <dd>
+                      {evidencePreview.comparison
+                        ? `${String(rec(rec(evidencePreview.comparison).summary).regressed ?? 0)} regressed · compatible ${String(rec(evidencePreview.comparison).compatible ?? "—")}`
+                        : "not included"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Stored artifacts</dt>
+                    <dd>{artifactsQuery.data?.artifacts.length ?? 0} private object(s) with SHA-256 checksums</dd>
+                  </div>
+                </dl>
                 <JsonPreview value={evidencePreview} />
                 <div className="page-actions">
                   <button type="button" className="btn" onClick={() => { setEvidencePreview(null); setEvidencePreviewError(null); }}>

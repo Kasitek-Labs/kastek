@@ -371,6 +371,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     const evidencePreviewDialog = page.getByRole("dialog", { name: "Evidence report preview" });
     await evidencePreviewDialog.waitFor();
     await evidencePreviewDialog.getByText(/spectra.evidence.v1 · immutable/).waitFor();
+    await evidencePreviewDialog.getByText(/private object\(s\) with SHA-256 checksums/).waitFor();
     await evidencePreviewDialog.getByRole("button", { name: "Close", exact: true }).last().click();
     await shot(page, "managed-06-regression-compare");
 
@@ -459,6 +460,11 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(after.body.run.passedCases).toBe(before.body.run.passedCases);
     expect(after.body.run.status).toBe(before.body.run.status);
     expect(afterTrials).toEqual(beforeTrials);
+
+    await page.goto(`/runs/${brokenRunId}`);
+    await page.getByRole("heading", { name: "Linked regressions" }).waitFor();
+    await expect(page.locator(".evidence-regressions")).toContainText("States the refund window");
+    await expect(page.locator(".evidence-regressions")).toContainText("waived");
   });
 
   await test.step("capture redacted failing trial, draft/publish with confirmation, rerun captured case", async () => {
