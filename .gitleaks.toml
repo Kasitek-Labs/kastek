@@ -28,6 +28,7 @@ regexes = [
   '''live-idempotency-1''',
   '''rotated-secret-5678''',
   '''second-9012''',
+  '''subject/with/slash''',
 ]
 condition = "AND"
 
