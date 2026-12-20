@@ -91,6 +91,67 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
   const goodTargetName = "Sample agent (good)";
   const brokenTargetName = "Sample agent (broken variant)";
 
+  await test.step("managed suites: validate, publish revision, history, revert and stale edit conflict", async () => {
+    await page.getByRole("link", { name: "Suites", exact: true }).click();
+    await page.waitForURL("**/suites");
+    await page.getByRole("heading", { name: "Suites", level: 1 }).waitFor();
+    await page.getByText(context.suiteName).first().waitFor();
+    await shot(page, "managed-01a-suites-list");
+    await page.getByRole("link", { name: new RegExp(context.suiteName) }).click();
+    await page.waitForURL(new RegExp(`/suites/${context.suiteId}$`));
+    await page.getByRole("heading", { name: new RegExp(context.suiteName), level: 1 }).waitFor();
+    await page.getByRole("button", { name: "Validate", exact: true }).click();
+    await page.getByText("Validation passed · 3 planned trials").waitFor();
+    await shot(page, "managed-01b-suite-validated");
+
+    await page.getByLabel("Description", { exact: true }).fill("Managed browser suite revision");
+    await page.getByRole("button", { name: "Publish revision" }).click();
+    const publishDialog = page.getByRole("dialog", { name: "Publish suite revision?" });
+    await publishDialog.waitFor();
+    await publishDialog.getByRole("button", { name: "Publish revision" }).click();
+    await page.getByText("Suite published at version 2.").waitFor();
+    await page.getByRole("heading", { name: /v2/ }).waitFor();
+    await page.getByText("Revision history").waitFor();
+    const historyBefore = page.locator("section.panel", { hasText: "Revision history" });
+    expect(await historyBefore.locator("li").count()).toBe(2);
+
+    const v1Row = page.locator("section.panel", { hasText: "Revision history" }).locator("li", { hasText: "v1" }).last();
+    await v1Row.getByRole("button", { name: "Restore this revision" }).click();
+    const revertDialog = page.getByRole("dialog", { name: "Restore this revision?" });
+    await revertDialog.waitFor();
+    await revertDialog.getByRole("button", { name: "Restore revision" }).click();
+    await page.getByText(/Restored revision v1\./).waitFor();
+    await page.getByRole("heading", { name: /v3/ }).waitFor();
+    const historyAfter = page.locator("section.panel", { hasText: "Revision history" });
+    expect(await historyAfter.locator("li").count()).toBe(3);
+    expect(await historyAfter.innerText()).toContain("restored from v1");
+    await shot(page, "managed-01c-suite-reverted");
+
+    const current = await apiJson<{ suite: { version: number; cases: unknown[] } }>(
+      page,
+      `/api/workspaces/${context.workspaceId}/suites/${context.suiteId}`,
+    );
+    expect(current.body.suite.version).toBe(3);
+    const serverEdit = await apiJson(page, `/api/workspaces/${context.workspaceId}/suites/${context.suiteId}`, {
+      method: "PUT",
+      body: { expectedVersion: 3, description: "Edited by another tab", cases: current.body.suite.cases },
+    });
+    expect(serverEdit.status).toBe(200);
+    await page.getByLabel("Description", { exact: true }).fill("Stale browser edit");
+    await page.getByRole("button", { name: "Publish revision" }).click();
+    const staleDialog = page.getByRole("dialog", { name: "Publish suite revision?" });
+    await staleDialog.waitFor();
+    await staleDialog.getByRole("button", { name: "Publish revision" }).click();
+    await page.getByText(/Suite changed since it was loaded/).waitFor();
+    await shot(page, "managed-01d-suite-stale-edit");
+    await page.getByRole("button", { name: "Reload latest revision" }).click();
+    await page.getByRole("heading", { name: /v4/ }).waitFor();
+    await expect(page.getByLabel("Description", { exact: true })).toHaveValue("Edited by another tab");
+    const afterAudit = await apiJson<{ events: Array<{ action: string }> }>(page, `/api/workspaces/${context.workspaceId}/audit?limit=50`);
+    expect(afterAudit.body.events.some((event) => event.action === "suite.reverted")).toBe(true);
+    expect(afterAudit.body.events.some((event) => event.action === "suite.updated")).toBe(true);
+  });
+
   await test.step("agent profile create, validate, publish, diff, dirty guard, link, export, duplicate, archive", async () => {
     await page.getByRole("link", { name: "Agent profiles" }).click();
     await page.waitForURL("**/profiles");
@@ -490,6 +551,37 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.getByText("Runner revoked.").waitFor();
     await runnerRow.getByText(/revoked /).waitFor();
     await shot(page, "managed-15-connections");
+  });
+
+  await test.step("baselines page rollback requires a reason, audits the change and keeps history", async () => {
+    const history = await apiJson<{ active: { id: string; label: string } }>(
+      page,
+      `/api/workspaces/${context.workspaceId}/suites/${context.suiteId}/baselines/history`,
+    );
+    const goodBaselineId = history.body.active.id;
+    expect(history.body.active.label).toBe("browser good baseline");
+    const promoted = await apiJson(page, `/api/workspaces/${context.workspaceId}/suites/${context.suiteId}/baselines`, {
+      method: "POST",
+      body: { runId: brokenRunId, label: "browser broken baseline", expectedActiveId: goodBaselineId },
+    });
+    expect(promoted.status).toBe(201);
+
+    await page.getByRole("link", { name: "Baselines", exact: true }).click();
+    await page.waitForURL("**/baselines");
+    await page.getByRole("heading", { name: "Baselines", level: 1 }).waitFor();
+    await page.locator(".baseline-active").getByText("browser broken baseline").waitFor();
+    const goodRow = page.locator(".simple-list li", { hasText: "browser good baseline" }).first();
+    await goodRow.getByRole("button", { name: "Roll back to this baseline" }).click();
+    const rollbackDialog = page.getByRole("dialog", { name: "Roll back baseline?" });
+    await rollbackDialog.waitFor();
+    await expect(rollbackDialog.getByRole("button", { name: "Roll back baseline" })).toBeDisabled();
+    await rollbackDialog.getByLabel("Rollback reason").fill("Broken variant regressed a known case");
+    await rollbackDialog.getByRole("button", { name: "Roll back baseline" }).click();
+    await page.getByText(/Rolled back .*browser good baseline.*Prior evidence was preserved/).waitFor();
+    await page.locator(".baseline-active").getByText("browser good baseline").waitFor();
+    const auditText = await page.locator(".baseline-audit").first().innerText();
+    expect(auditText).toContain("Broken variant regressed a known case");
+    await shot(page, "managed-15a-baseline-rollback");
   });
 
   await test.step("settings/audit has recorded workflow activity", async () => {

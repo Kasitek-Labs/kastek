@@ -398,13 +398,24 @@ export function RunDetailPage() {
     setBusy("promote");
     setNotice(null);
     try {
-      const result = await managedApi.promoteRunBaseline(workspaceId, run.id, label.trim());
+      const result = await managedApi.promoteRunBaseline(
+        workspaceId,
+        run.id,
+        label.trim(),
+        detail.activeBaseline?.id ?? null,
+      );
       setNotice({ tone: "success", text: `Baseline saved: ${result.baseline.label}` });
       setLabel("");
       setCompareTick((value) => value + 1);
       runQuery.reload();
     } catch (caught) {
       setNotice({ tone: "error", text: errorMessage(caught) });
+      // A conflict means another request moved the active baseline. Reload so
+      // the user sees the new current baseline before retrying explicitly.
+      if (/Active baseline changed/i.test(errorMessage(caught))) {
+        setCompareTick((value) => value + 1);
+        runQuery.reload();
+      }
     } finally {
       setBusy(null);
     }

@@ -11,6 +11,8 @@ import type {
   SecretRecord,
   Suite,
   SuiteCase,
+  SuitePreviewResult,
+  WorkflowSuiteRevision,
   Target,
   TargetKind,
   Usage,
@@ -209,10 +211,22 @@ export const managedApi = {
     request<{ suite: Suite; baselines: Baseline[] }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { signal }),
   createSuite: (workspaceId: string, body: { name: string; description?: string; cases: SuiteCase[] }) =>
     request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites`, { method: "POST", body }),
-  updateSuite: (workspaceId: string, suiteId: string, body: { name?: string; description?: string; cases?: SuiteCase[] }) =>
-    request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "PUT", body }),
+  updateSuite: (
+    workspaceId: string,
+    suiteId: string,
+    body: { name?: string; description?: string; cases?: SuiteCase[]; expectedVersion?: number },
+  ) => request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "PUT", body }),
   deleteSuite: (workspaceId: string, suiteId: string) =>
     request<{ ok: boolean }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "DELETE" }),
+  previewSuite: (workspaceId: string, body: { name?: string; description?: string; cases: SuiteCase[] }) =>
+    request<SuitePreviewResult>(`/api/workspaces/${workspaceId}/suites/preview`, { method: "POST", body }),
+  suiteRevisions: (workspaceId: string, suiteId: string, signal?: AbortSignal) =>
+    request<{ suiteId: string; currentVersion: number; revisions: WorkflowSuiteRevision[] }>(
+      `/api/workspaces/${workspaceId}/suites/${suiteId}/revisions`,
+      { signal },
+    ),
+  revertSuite: (workspaceId: string, suiteId: string, revisionId: string) =>
+    request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites/${suiteId}/revert`, { method: "POST", body: { revisionId } }),
 
   targets: (workspaceId: string, signal?: AbortSignal) =>
     request<{ targets: Target[]; policy: { allowHttpTargets: boolean; allowPrivateTargets: boolean } }>(`/api/workspaces/${workspaceId}/targets`, { signal }),
@@ -251,10 +265,16 @@ export const managedApi = {
     ),
   baselines: (workspaceId: string, suiteId: string, signal?: AbortSignal) =>
     request<{ active: Baseline | null; baselines: Baseline[] }>(`/api/workspaces/${workspaceId}/suites/${suiteId}/baselines`, { signal }),
-  promoteBaseline: (workspaceId: string, suiteId: string, runId: string, label: string) =>
-    request<{ baseline: Baseline }>(`/api/workspaces/${workspaceId}/suites/${suiteId}/baselines`, { method: "POST", body: { runId, label } }),
-  promoteRunBaseline: (workspaceId: string, runId: string, label: string) =>
-    request<{ baseline: Baseline }>(`/api/workspaces/${workspaceId}/runs/${runId}/baseline`, { method: "POST", body: { label } }),
+  promoteBaseline: (workspaceId: string, suiteId: string, runId: string, label: string, expectedActiveId?: string | null) =>
+    request<{ baseline: Baseline }>(`/api/workspaces/${workspaceId}/suites/${suiteId}/baselines`, {
+      method: "POST",
+      body: { runId, label, ...(expectedActiveId !== undefined ? { expectedActiveId } : {}) },
+    }),
+  promoteRunBaseline: (workspaceId: string, runId: string, label: string, expectedActiveId?: string | null) =>
+    request<{ baseline: Baseline }>(`/api/workspaces/${workspaceId}/runs/${runId}/baseline`, {
+      method: "POST",
+      body: { label, ...(expectedActiveId !== undefined ? { expectedActiveId } : {}) },
+    }),
   artifacts: (workspaceId: string, runId: string, signal?: AbortSignal) =>
     request<{ artifacts: Artifact[] }>(`/api/workspaces/${workspaceId}/runs/${runId}/artifacts`, { signal }),
   createEvidence: (workspaceId: string, runId: string) =>

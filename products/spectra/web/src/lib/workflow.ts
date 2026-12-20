@@ -17,8 +17,15 @@ import type {
   ConnectionsOverview,
   DatasetPreview,
   DirectConnection,
+  Grader,
   JsonObject,
   PlanPreviewResult,
+  SuiteCase,
+  SuiteInput,
+  SuitePreviewResult,
+  WorkflowSuite,
+  WorkflowSuiteCase,
+  WorkflowSuiteRevision,
   PrivateRunnerRecord,
   ProfilePreflight,
   ProfileRevisionRecord,
@@ -68,6 +75,11 @@ export interface WorkflowCapabilities {
   oauth: "managed-replacement" | "direct-agent";
   preflightRequiresConnection: boolean;
   restoreProfileToDraft: boolean;
+  suiteEdit: boolean;
+  suiteMultiTurn: boolean;
+  suiteDelete: boolean;
+  suiteRevert: boolean;
+  suitePreview: boolean;
 }
 
 export interface WorkflowProfileFilters {
@@ -124,6 +136,15 @@ export interface WorkflowClient {
   preflightProfile(id: string, input?: { connectionId?: string }): Promise<ProfilePreflight>;
   exportProfile(id: string, fallbackName: string): Promise<{ blob: Blob; name: string }>;
   importProfile(payload: JsonObject, preview: boolean): Promise<Record<string, unknown>>;
+
+  listSuites(signal?: AbortSignal): Promise<WorkflowSuite[]>;
+  getSuite(id: string, signal?: AbortSignal): Promise<WorkflowSuite>;
+  previewSuite(input: SuiteInput): Promise<SuitePreviewResult>;
+  createSuite(input: SuiteInput): Promise<{ id: string }>;
+  updateSuite(id: string, input: SuiteInput, expected?: { expectedVersion?: number; expectedHash?: string }): Promise<{ id: string; hash?: string; version?: number | string }>;
+  deleteSuite(id: string): Promise<void>;
+  revertSuite(id: string, revisionId: string): Promise<{ id: string; version?: number }>;
+  suiteRevisions(id: string, signal?: AbortSignal): Promise<WorkflowSuiteRevision[]>;
 
   listPlanPresets(signal?: AbortSignal): Promise<WorkflowPreset[]>;
   listPlans(includeArchived?: boolean, signal?: AbortSignal): Promise<WorkflowPlan[]>;
@@ -838,6 +859,398 @@ function profileIdFrom(result: Record<string, unknown>): string {
   return str(rec(result.profile).id ?? rec(result.draft).id ?? result.id);
 }
 
+/* ------------------------------------------------------------------ suites */
+
+export function normalizeManagedGrader(raw: unknown): Grader {
+  const source = rec(raw);
+  const type = str(source.type, "equals");
+  if (type === "contains" || type === "regex") {
+    return {
+      type,
+      value: str(source.value),
+      ...(typeof source.ignoreCase === "boolean" ? { ignoreCase: source.ignoreCase } : {}),
+    };
+  }
+  return { type: "equals", ignoreCase: typeof source.ignoreCase === "boolean" ? source.ignoreCase : true };
+}
+
+function cleanManagedGrader(grader: Grader): Grader {
+  if (grader.type === "equals") return { type: "equals", ignoreCase: grader.ignoreCase !== false };
+  return {
+    type: grader.type,
+    value: grader.value ?? "",
+    ...(grader.ignoreCase === false ? { ignoreCase: false } : grader.ignoreCase === true ? { ignoreCase: true } : {}),
+  };
+}
+
+export function managedSuiteToWorkflowSuite(raw: JsonObject): WorkflowSuite {
+  const id = str(raw.id);
+  const cases: WorkflowSuiteCase[] = arr(raw.cases).map((item, index) => {
+    const entry = rec(item);
+    const caseId = str(entry.id, `case-${index + 1}`);
+    return {
+      id: caseId,
+      title: str(entry.title, caseId),
+      turns: [str(entry.input)],
+      expected: str(entry.expected),
+      grader: normalizeManagedGrader(entry.grader),
+      primaryGraderEditable: true,
+      rawTask: entry,
+    };
+  });
+  return {
+    id,
+    name: str(raw.name, id),
+    description: str(raw.description),
+    version: num(raw.version, 1),
+    cases,
+    caseCount: cases.length,
+    ...(raw.sample === true ? { sample: true } : {}),
+    ...(raw.createdAt ? { createdAt: str(raw.createdAt) } : {}),
+    updatedAt: raw.updatedAt ? str(raw.updatedAt) : null,
+    raw,
+  };
+}
+
+function canonicalTaskToWorkflowCase(task: JsonObject, index: number): WorkflowSuiteCase {
+  const id = str(task.id, `case-${index + 1}`);
+  const turns = arr(task.turns).map((turn) => (typeof turn === "string" ? turn : str(rec(turn).content)));
+  if (turns.length === 0) turns.push("");
+  const graders = arr(task.graders).map(rec);
+  const ref = rec(task.referenceSolution);
+  let expected = ref.finalOutput !== undefined ? str(ref.finalOutput) : "";
+  let primaryIndex = graders.findIndex(
+    (grader) => str(grader.type) === "text" && ["exact", "contains", "regex"].includes(str(grader.op)),
+  );
+  if (primaryIndex < 0) {
+    primaryIndex = graders.findIndex((grader) => ["equals", "contains", "regex"].includes(str(grader.type)));
+  }
+  let grader: Grader = { type: "equals", ignoreCase: true };
+  if (primaryIndex >= 0) {
+    const raw = graders[primaryIndex]!;
+    const rawType = str(raw.type);
+    if (rawType === "text") {
+      const op = str(raw.op);
+      if (op === "exact") {
+        grader = { type: "equals", ignoreCase: raw.caseSensitive === false };
+        if (!expected && typeof raw.value === "string") expected = raw.value;
+      } else if (op === "contains") {
+        grader = {
+          type: "contains",
+          value: str(raw.value),
+          ignoreCase: raw.caseSensitive === undefined ? true : raw.caseSensitive === false,
+        };
+        if (!expected && typeof raw.value === "string") expected = raw.value;
+      } else if (op === "regex") {
+        grader = { type: "regex", value: str(raw.value), ignoreCase: str(raw.flags).includes("i") };
+      }
+    } else if (rawType === "equals") {
+      grader = { type: "equals", ignoreCase: raw.ignoreCase !== false };
+      if (!expected && typeof raw.value === "string") expected = raw.value;
+    } else if (rawType === "contains") {
+      grader = { type: "contains", value: str(raw.value), ignoreCase: raw.ignoreCase !== false };
+      if (!expected && typeof raw.value === "string") expected = raw.value;
+    } else if (rawType === "regex") {
+      grader = { type: "regex", value: str(raw.value), ignoreCase: Boolean(raw.ignoreCase) };
+    }
+  }
+  const extraGraders = graders.filter((_, position) => position !== primaryIndex);
+  return {
+    id,
+    title: str(task.title, id),
+    turns,
+    expected,
+    grader,
+    primaryGraderEditable: primaryIndex >= 0,
+    ...(extraGraders.length ? { extraGraders } : {}),
+    rawTask: task,
+  };
+}
+
+export function canonicalSuiteToWorkflowSuite(
+  rawSuite: JsonObject,
+  meta: { id?: string; title?: string; path?: string; hash?: string; updatedAt?: string | null; tags?: string[] } = {},
+): WorkflowSuite {
+  const raw = rec(rawSuite);
+  const id = meta.id ?? str(raw.id);
+  const cases = arr(raw.tasks).map((task, index) => canonicalTaskToWorkflowCase(rec(task), index));
+  return {
+    id,
+    name: meta.title ?? str(raw.title, id),
+    description: str(raw.description),
+    version: str(raw.schemaVersion, "1.0"),
+    ...(meta.path ? { path: meta.path } : {}),
+    ...(meta.hash ? { hash: meta.hash } : {}),
+    suiteKind: str(raw.suiteKind, "capability"),
+    ...(meta.tags?.length ? { tags: meta.tags } : Array.isArray(raw.tags) ? { tags: raw.tags.map(String) } : {}),
+    cases,
+    caseCount: cases.length,
+    updatedAt: meta.updatedAt ?? null,
+    raw,
+  };
+}
+
+export function normalizeDirectSuiteEntry(raw: JsonObject): WorkflowSuite {
+  const id = str(raw.id);
+  return {
+    id,
+    name: str(raw.title, id),
+    description: "",
+    version: str(raw.suiteKind ?? "file"),
+    ...(raw.path ? { path: str(raw.path) } : {}),
+    ...(raw.suiteKind ? { suiteKind: str(raw.suiteKind) } : {}),
+    ...(Array.isArray(raw.tags) ? { tags: raw.tags.map(String) } : {}),
+    cases: [],
+    caseCount: num(raw.taskCount),
+    updatedAt: raw.updatedAt ? str(raw.updatedAt) : null,
+    raw,
+  };
+}
+
+function canonicalGraderForCase(entry: WorkflowSuiteCase): JsonObject {
+  const grader = entry.grader;
+  if (grader.type === "equals") {
+    return {
+      type: "text",
+      op: "exact",
+      value: entry.expected,
+      caseSensitive: grader.ignoreCase === false,
+    };
+  }
+  if (grader.type === "contains") {
+    return {
+      type: "text",
+      op: "contains",
+      value: grader.value ?? entry.expected,
+      caseSensitive: grader.ignoreCase === false,
+    };
+  }
+  const flags = grader.ignoreCase ? "i" : "";
+  return {
+    type: "text",
+    op: "regex",
+    value: grader.value ?? "",
+    ...(flags ? { flags } : {}),
+  };
+}
+
+export function workflowSuiteToCanonical(suite: WorkflowSuite): JsonObject {
+  const raw = rec(suite.raw);
+  const previousTasks = arr(raw.tasks).map(rec);
+  const byId = new Map(previousTasks.map((task) => [str(task.id), task]));
+  const tasks = suite.cases.map((entry, index) => {
+    const previous = byId.get(entry.id) ?? rec(entry.rawTask);
+    const previousTurns = arr(previous.turns);
+    const turns = entry.turns.map((content, index) => {
+      const oldTurn = index < previousTurns.length ? rec(previousTurns[index]) : null;
+      return oldTurn && Object.keys(oldTurn).length > 0 ? { ...oldTurn, content } : { role: "user", content };
+    });
+    if (turns.length === 0) turns.push({ role: "user", content: "" });
+    const graders: JsonObject[] = [];
+    if (entry.primaryGraderEditable !== false) graders.push(canonicalGraderForCase(entry));
+    graders.push(...(entry.extraGraders ?? []).map((grader) => ({ ...grader })));
+    const { id: _oldId, title: _oldTitle, turns: _oldTurns, graders: _oldGraders, ...rest } = previous;
+    return {
+      ...rest,
+      id: entry.id.trim() || `case-${index + 1}`,
+      title: entry.title.trim() || entry.id.trim() || "case",
+      turns,
+      graders,
+    };
+  });
+  const next: JsonObject = {
+    ...raw,
+    schemaVersion: str(raw.schemaVersion, "1.0"),
+    id: suite.id.trim() || "suite",
+    title: suite.name.trim() || suite.id.trim() || "suite",
+    suiteKind: suite.suiteKind || str(raw.suiteKind, "capability"),
+    tasks,
+  };
+  if (suite.description.trim()) next.description = suite.description.trim();
+  else delete next.description;
+  if (suite.tags?.length) next.tags = suite.tags;
+  return next;
+}
+
+export function workflowSuiteToManagedPayload(input: SuiteInput): {
+  name: string;
+  description: string;
+  cases: SuiteCase[];
+} {
+  return {
+    name: input.name.trim(),
+    description: (input.description ?? "").trim(),
+    cases: input.cases.map((entry, index) => {
+      const id = entry.id.trim() || `case-${index + 1}`;
+      const title = entry.title.trim() || id;
+      return {
+        id,
+        title,
+        input: entry.turns[0] ?? "",
+        expected: entry.expected,
+        grader: cleanManagedGrader(entry.grader),
+      };
+    }),
+  };
+}
+
+export function managedInputFromCanonicalSuite(raw: JsonObject): { input: SuiteInput; issues: Array<{ path: string; message: string }> } {
+  const source = rec(raw);
+  const issues: Array<{ path: string; message: string }> = [];
+  const id = str(source.id).trim();
+  const name = str(source.title).trim() || id;
+  if (!id) issues.push({ path: "id", message: "Suite id is required" });
+  if (!name) issues.push({ path: "title", message: "Suite title is required" });
+  const tasks = arr(source.tasks);
+  if (tasks.length === 0) issues.push({ path: "tasks", message: "Suite must contain at least one task" });
+  if (tasks.length > 500) issues.push({ path: "tasks", message: "Suite cannot exceed 500 cases on hosted workspaces" });
+  const cases: WorkflowSuiteCase[] = [];
+  tasks.forEach((item, index) => {
+    const task = rec(item);
+    const taskId = str(task.id, `case-${index + 1}`);
+    const base = `tasks[${index}]`;
+    const turns = arr(task.turns);
+    if (turns.length !== 1) {
+      issues.push({
+        path: `${base}.turns`,
+        message: `Task ${taskId} has ${turns.length} turns; hosted managed workspaces support single-turn cases. Use a direct self-hosted server for multi-turn suites.`,
+      });
+    }
+    const graders = arr(task.graders).map(rec);
+    const textGraders = graders.filter(
+      (grader) => str(grader.type) === "text" && ["exact", "contains", "regex"].includes(str(grader.op)),
+    );
+    const otherGraders = graders.filter((grader) => !textGraders.includes(grader));
+    if (textGraders.length === 0) {
+      issues.push({
+        path: `${base}.graders`,
+        message: `Task ${taskId} has no text grader (equals/contains/regex). Non-text graders are only supported on direct self-hosted servers.`,
+      });
+    }
+    if (otherGraders.length > 0) {
+      issues.push({
+        path: `${base}.graders`,
+        message: `Task ${taskId} has ${otherGraders.length} grader(s) that hosted managed workspaces cannot bind. Use a direct self-hosted server for advanced graders.`,
+      });
+    }
+    const primary = textGraders[0];
+    if (!primary) return;
+    const op = str(primary.op);
+    const ref = rec(task.referenceSolution);
+    let grader: Grader;
+    let expected = ref.finalOutput !== undefined ? str(ref.finalOutput) : "";
+    if (op === "exact") {
+      grader = { type: "equals", ignoreCase: primary.caseSensitive === false };
+      if (!expected && typeof primary.value === "string") expected = primary.value;
+    } else if (op === "contains") {
+      grader = {
+        type: "contains",
+        value: typeof primary.value === "string" ? primary.value : Array.isArray(primary.value) ? primary.value.map(String).join(" ") : "",
+        ignoreCase: primary.caseSensitive === undefined ? true : primary.caseSensitive === false,
+      };
+      if (!expected) expected = grader.value ?? "";
+    } else {
+      grader = { type: "regex", value: str(primary.value), ignoreCase: str(primary.flags).includes("i") };
+    }
+    const firstTurn = turns[0];
+    cases.push({
+      id: taskId,
+      title: str(task.title, taskId),
+      turns: [typeof firstTurn === "string" ? firstTurn : str(rec(firstTurn).content)],
+      expected,
+      grader,
+      primaryGraderEditable: true,
+    });
+  });
+  return {
+    input: {
+      id,
+      name,
+      description: str(source.description),
+      cases,
+    },
+    issues,
+  };
+}
+
+export function suiteSlug(value: string): string {
+  const slug = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+  return slug || "suite";
+}
+
+export function normalizeSuitePreview(raw: unknown): SuitePreviewResult {
+  const envelope = rec(raw);
+  const plan = rec(envelope.plan ?? envelope);
+  const manifest = arr(plan.manifest ?? envelope.manifest).map(rec);
+  const trialIds = Array.isArray(plan.trialIds ?? envelope.trialIds)
+    ? arr(plan.trialIds ?? envelope.trialIds).map(String)
+    : manifest.map((entry) => str(entry.trialId ?? `${str(entry.taskId)}:${str(entry.trial)}`));
+  const mapList = (value: unknown, fallback: string) =>
+    arr(value).map((item) => {
+      if (typeof item === "string") return { message: item };
+      const entry = rec(item);
+      return {
+        ...(entry.code ? { code: str(entry.code) } : {}),
+        message: str(entry.message ?? entry.code, fallback),
+      };
+    });
+  const issues = arr(plan.issues ?? envelope.issues).map((item) => {
+    if (typeof item === "string") return { message: item };
+    const entry = rec(item);
+    return {
+      ...(entry.path ? { path: str(entry.path) } : {}),
+      message: str(entry.message, "Invalid value"),
+    };
+  });
+  const blockers = mapList(plan.blockers ?? envelope.blockers, "Validation blocker");
+  const warnings = mapList(plan.warnings ?? envelope.warnings, "Validation warning");
+  const ok = Boolean(plan.ok ?? envelope.ok ?? (blockers.length === 0 && issues.length === 0));
+  return {
+    ok,
+    ...(plan.suiteHash ?? envelope.suiteHash ? { suiteHash: str(plan.suiteHash ?? envelope.suiteHash) } : {}),
+    ...(plan.digest ?? envelope.digest ? { digest: str(plan.digest ?? envelope.digest) } : {}),
+    trialIds,
+    blockers,
+    warnings,
+    issues,
+    ...(manifest.length ? { manifest } : {}),
+    raw: envelope,
+  };
+}
+
+export function normalizeSuiteRevisions(raw: Record<string, unknown>, mode: WorkflowMode): WorkflowSuiteRevision[] {
+  const revisions = arr(raw.revisions).map(rec);
+  if (mode === "direct") {
+    return revisions
+      .map((entry, index) => ({
+        id: str(entry.suiteHash, `revision-${index + 1}`),
+        action: "run",
+        hash: str(entry.suiteHash),
+        version: str(entry.suiteHash).slice(0, 12),
+        ...(entry.firstRunAt ? { createdAt: str(entry.firstRunAt) } : {}),
+        ...(entry.lastRunAt ? { lastRunAt: str(entry.lastRunAt) } : {}),
+        ...(entry.runCount !== undefined ? { runCount: num(entry.runCount) } : {}),
+      }))
+      .reverse();
+  }
+  return revisions.map((entry, index) => ({
+    id: str(entry.id, `revision-${index + 1}`),
+    version: entry.version !== undefined ? num(entry.version) : undefined,
+    action: str(entry.action, "updated"),
+    ...(entry.hash ? { hash: str(entry.hash) } : {}),
+    ...(entry.name ? { name: str(entry.name) } : {}),
+    ...(entry.description ? { description: str(entry.description) } : {}),
+    ...(entry.createdAt ? { createdAt: str(entry.createdAt) } : {}),
+    ...(entry.createdBy ? { createdBy: str(entry.createdBy) } : {}),
+    ...(entry.restoredFromVersion !== undefined ? { restoredFromVersion: num(entry.restoredFromVersion) } : {}),
+  }));
+}
+
 /* ------------------------------------------------------------ managed API */
 
 export function createManagedWorkflowClient(workspaceId: string): WorkflowClient {
@@ -863,6 +1276,11 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       oauth: "managed-replacement",
       preflightRequiresConnection: false,
       restoreProfileToDraft: true,
+      suiteEdit: true,
+      suiteMultiTurn: false,
+      suiteDelete: true,
+      suiteRevert: true,
+      suitePreview: true,
     },
     newProfileTemplate(id = "") {
       return {
@@ -955,6 +1373,41 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     },
     async importProfile(payload, preview) {
       return await managedApi.importProfile(workspaceId, { draft: payload, profile: payload }, preview);
+    },
+
+    async listSuites(signal) {
+      const result = await managedApi.suites(workspaceId, signal);
+      return result.suites.map((item) => managedSuiteToWorkflowSuite(rec(item)));
+    },
+    async getSuite(id, signal) {
+      const result = await managedApi.suite(workspaceId, id, signal);
+      return managedSuiteToWorkflowSuite(rec(result.suite));
+    },
+    async previewSuite(input) {
+      const result = await managedApi.previewSuite(workspaceId, workflowSuiteToManagedPayload(input));
+      return normalizeSuitePreview(result);
+    },
+    async createSuite(input) {
+      const result = await managedApi.createSuite(workspaceId, workflowSuiteToManagedPayload(input));
+      return { id: str(result.suite.id) };
+    },
+    async updateSuite(id, input, expected = {}) {
+      const result = await managedApi.updateSuite(workspaceId, id, {
+        ...workflowSuiteToManagedPayload(input),
+        ...(expected.expectedVersion !== undefined ? { expectedVersion: expected.expectedVersion } : {}),
+      });
+      return { id: str(result.suite.id) || id, version: num(result.suite.version, 1) };
+    },
+    async deleteSuite(id) {
+      await managedApi.deleteSuite(workspaceId, id);
+    },
+    async revertSuite(id, revisionId) {
+      const result = await managedApi.revertSuite(workspaceId, id, revisionId);
+      return { id: str(result.suite.id) || id, version: num(result.suite.version, 1) };
+    },
+    async suiteRevisions(id, signal) {
+      const result = await managedApi.suiteRevisions(workspaceId, id, signal);
+      return normalizeSuiteRevisions(result as unknown as Record<string, unknown>, "managed");
     },
 
     async listPlanPresets(signal) {
@@ -1288,6 +1741,11 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       oauth: "direct-agent",
       preflightRequiresConnection: true,
       restoreProfileToDraft: false,
+      suiteEdit: true,
+      suiteMultiTurn: true,
+      suiteDelete: false,
+      suiteRevert: false,
+      suitePreview: true,
     },
     newProfileTemplate(id = "") {
       const profileId = id || "support-agent";
@@ -1378,6 +1836,98 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       }
       const id = await client.createProfile({ draft: payload, publish: true });
       return { profile: { id }, createdRevision: true };
+    },
+
+    async listSuites(signal) {
+      const result = await directApi.suites(connection, token, directOptions(signal));
+      return arr(result.suites).map((item) => normalizeDirectSuiteEntry(rec(item)));
+    },
+    async getSuite(id, signal) {
+      const detail = await directApi.suite(connection, token, id, directOptions(signal));
+      return canonicalSuiteToWorkflowSuite(rec(detail.suite), {
+        id: str(rec(detail.suite).id) || id,
+        ...(detail.path ? { path: str(detail.path) } : {}),
+        ...(detail.hash ? { hash: str(detail.hash) } : {}),
+        updatedAt: detail.updatedAt ?? null,
+      });
+    },
+    async previewSuite(input) {
+      const suite = workflowSuiteToCanonical({
+        id: input.id?.trim() || suiteSlug(input.name),
+        name: input.name,
+        description: input.description ?? "",
+        version: "1.0",
+        ...(input.suiteKind ? { suiteKind: input.suiteKind } : {}),
+        ...(input.tags?.length ? { tags: input.tags } : {}),
+        ...(input.raw ? { raw: input.raw } : {}),
+        cases: input.cases,
+      });
+      try {
+        const result = await directApi.planSuite(connection, token, { suite });
+        return normalizeSuitePreview(result);
+      } catch (error) {
+        if (error instanceof DirectError && error.payload && (error.status === 400 || error.status === 409)) {
+          const preview = normalizeSuitePreview(error.payload);
+          if (preview.issues.length === 0 && !preview.ok) {
+            return { ...preview, issues: error.issues?.map((issue) => ({ ...(issue.path ? { path: issue.path } : {}), message: issue.message })) ?? [{ message: error.message }] };
+          }
+          return preview;
+        }
+        if (error instanceof DirectError && error.issues) {
+          const blockers = error.issues.map((issue) => ({ code: "VALIDATION", message: `${issue.path ? `${issue.path}: ` : ""}${issue.message}` }));
+          return { ok: false, trialIds: [], blockers, warnings: [], issues: error.issues };
+        }
+        throw error;
+      }
+    },
+    async createSuite(input) {
+      const id = (input.id?.trim() || suiteSlug(input.name)).trim();
+      const suite = workflowSuiteToCanonical({
+        id,
+        name: input.name,
+        description: input.description ?? "",
+        version: "1.0",
+        ...(input.suiteKind ? { suiteKind: input.suiteKind } : {}),
+        ...(input.tags?.length ? { tags: input.tags } : {}),
+        ...(input.raw ? { raw: input.raw } : {}),
+        cases: input.cases,
+      });
+      const result = await directApi.createSuite(connection, token, { suite });
+      return { id: str(rec(result.suite).id) || id };
+    },
+    async updateSuite(id, input, expected = {}) {
+      const suite = workflowSuiteToCanonical({
+        id,
+        name: input.name,
+        description: input.description ?? "",
+        version: "1.0",
+        ...(input.suiteKind ? { suiteKind: input.suiteKind } : {}),
+        ...(input.tags?.length ? { tags: input.tags } : {}),
+        ...(input.raw ? { raw: input.raw } : {}),
+        cases: input.cases,
+      });
+      const expectedHash = expected.expectedHash?.trim();
+      if (!expectedHash) {
+        throw new Error("Reload this suite before saving; the direct server requires the current file hash for stale-edit protection.");
+      }
+      const result = await directApi.updateSuite(connection, token, id, { suite, expectedHash });
+      return { id, hash: str(result.hash) };
+    },
+    async deleteSuite() {
+      return unsupported(
+        "Direct self-hosted servers do not expose suite deletion through the browser API.",
+        "Remove the suite file from the server workspace suites/ directory using server tooling.",
+      );
+    },
+    async revertSuite() {
+      return unsupported(
+        "Direct server revisions are derived from recorded runs and do not store suite snapshots.",
+        "Import the earlier suite JSON (Export from the desired revision or restore the file) to revert.",
+      );
+    },
+    async suiteRevisions(id, signal) {
+      const result = await directApi.suiteRevisions(connection, token, id, directOptions(signal));
+      return normalizeSuiteRevisions(result as unknown as Record<string, unknown>, "direct");
     },
 
     async listPlanPresets(signal) {

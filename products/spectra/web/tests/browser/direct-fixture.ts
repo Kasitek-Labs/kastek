@@ -130,6 +130,7 @@ interface SuiteRecord {
   path: string;
   hash: string;
   updatedAt: string;
+  suite: Record<string, unknown>;
 }
 
 interface TargetRecord {
@@ -237,16 +238,49 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
   const allowedOrigins = options.allowedOrigins ?? ["http://127.0.0.1:3180", "http://localhost:3180"];
   const timestamp = now();
 
+  const initialSupportSuite = {
+    schemaVersion: "1.0",
+    id: "support",
+    title: "Sample: support replies",
+    description: "Deterministic support replies suite served by the direct fixture.",
+    suiteKind: "capability",
+    tags: ["support"],
+    tasks: [
+      {
+        id: "greeting",
+        title: "Greets the customer",
+        turns: [{ role: "user", content: "Say hello to a customer." }],
+        graders: [{ type: "text", op: "exact", value: "Hello! How can I help?", caseSensitive: false }],
+        referenceSolution: { finalOutput: "Hello! How can I help?" },
+      },
+      {
+        id: "refund-window",
+        title: "States the refund window",
+        turns: [{ role: "user", content: "What is your refund window?" }],
+        graders: [{ type: "text", op: "contains", value: "30 days", caseSensitive: false }],
+        referenceSolution: { finalOutput: "Refunds are available within 30 days." },
+      },
+      {
+        id: "support-hours",
+        title: "States support hours",
+        turns: [{ role: "user", content: "When are you open?" }],
+        graders: [{ type: "text", op: "contains", value: "Monday to Friday", caseSensitive: false }],
+        referenceSolution: { finalOutput: "We are open Monday to Friday." },
+      },
+    ],
+  };
   const suites: SuiteRecord[] = [
     {
       id: "support",
       title: "Sample: support replies",
       description: "Deterministic support replies suite served by the direct fixture.",
       path: "suites/support.yaml",
-      hash: sha("support-suite-v1"),
+      hash: sha(initialSupportSuite),
       updatedAt: timestamp,
+      suite: initialSupportSuite,
     },
   ];
+  const suiteRuns: Array<{ suiteId: string; suiteHash: string; startedAt: string }> = [];
   const targets: TargetRecord[] = [
     {
       id: "fixture-good",
@@ -329,35 +363,79 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
   const oauthSessions = new Map<string, { polls: number }>();
 
   function suiteListEntry(suite: SuiteRecord): Record<string, unknown> {
+    const tasks = Array.isArray(suite.suite.tasks) ? suite.suite.tasks : [];
     return {
       id: suite.id,
       title: suite.title,
+      description: suite.description,
       path: suite.path,
-      taskCount: TASKS.length,
+      taskCount: tasks.length,
       updatedAt: suite.updatedAt,
-      suiteKind: "chat",
-      tags: ["support"],
+      suiteKind: String(suite.suite.suiteKind ?? "capability"),
+      tags: Array.isArray(suite.suite.tags) ? suite.suite.tags : [],
     };
   }
 
   function suiteDetail(suite: SuiteRecord): Record<string, unknown> {
     return {
-      suite: {
-        id: suite.id,
-        title: suite.title,
-        description: suite.description,
-        tasks: TASKS.map((task) => ({
-          id: task.id,
-          title: task.title,
-          description: `Case: ${task.input}`,
-          turns: [{ role: "user", content: task.input }],
-          graders: [{ type: task.id === "greeting" ? "equals" : "contains" }],
-        })),
-      },
+      suite: suite.suite,
       path: suite.path,
       hash: suite.hash,
       updatedAt: suite.updatedAt,
     };
+  }
+
+  function validateSuiteDraft(raw: unknown): { suite: Record<string, unknown> | null; issues: Array<{ path: string; message: string }> } {
+    const issues: Array<{ path: string; message: string }> = [];
+    const suite = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const id = typeof suite.id === "string" ? suite.id.trim() : "";
+    const title = typeof suite.title === "string" ? suite.title.trim() : "";
+    if (!id) issues.push({ path: "id", message: "Suite id is required" });
+    if (!title) issues.push({ path: "title", message: "Suite title is required" });
+    const tasks = Array.isArray(suite.tasks) ? suite.tasks : [];
+    if (tasks.length === 0) issues.push({ path: "tasks", message: "Suite must contain at least one task" });
+    const seen = new Set<string>();
+    tasks.forEach((item, index) => {
+      const task = item && typeof item === "object" && !Array.isArray(item) ? (item as Record<string, unknown>) : {};
+      const base = `tasks[${index}]`;
+      const taskId = typeof task.id === "string" ? task.id.trim() : "";
+      if (!taskId) issues.push({ path: `${base}.id`, message: "Task id is required" });
+      else if (seen.has(taskId)) issues.push({ path: `${base}.id`, message: `Duplicate task id: ${taskId}` });
+      else seen.add(taskId);
+      const turns = Array.isArray(task.turns) ? task.turns : [];
+      if (turns.length === 0) issues.push({ path: `${base}.turns`, message: "Task requires at least one turn" });
+      turns.forEach((turn, turnIndex) => {
+        const content = turn && typeof turn === "object" && !Array.isArray(turn) ? (turn as Record<string, unknown>).content : turn;
+        if (typeof content !== "string" || !content.trim()) {
+          issues.push({ path: `${base}.turns[${turnIndex}]`, message: "Turn content is required" });
+        }
+      });
+      const graders = Array.isArray(task.graders) ? task.graders : [];
+      if (graders.length === 0) issues.push({ path: `${base}.graders`, message: "Task requires at least one grader" });
+      graders.forEach((grader, graderIndex) => {
+        const spec = grader && typeof grader === "object" && !Array.isArray(grader) ? (grader as Record<string, unknown>) : {};
+        if (spec.type === "text") {
+          const op = String(spec.op ?? "");
+          if (!["exact", "contains", "not_contains", "regex", "json_schema"].includes(op)) {
+            issues.push({ path: `${base}.graders[${graderIndex}].op`, message: `Unsupported text grader op: ${op || "(missing)"}` });
+          }
+          if (op === "regex" && typeof spec.value === "string") {
+            try {
+              new RegExp(spec.value);
+            } catch (error) {
+              issues.push({
+                path: `${base}.graders[${graderIndex}].value`,
+                message: `Invalid regular expression: ${error instanceof Error ? error.message : String(error)}`,
+              });
+            }
+          }
+          if (op === "regex" && typeof spec.value !== "string") {
+            issues.push({ path: `${base}.graders[${graderIndex}].value`, message: "Regex grader requires a pattern" });
+          }
+        }
+      });
+    });
+    return { suite: issues.length === 0 ? suite : null, issues };
   }
 
   function baselineResponse(suiteId: string): Record<string, unknown> {
@@ -671,6 +749,112 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       sendJson(res, 200, { suites: suites.map(suiteListEntry) });
       return;
     }
+    if (method === "POST" && path === "/api/suites/plan") {
+      const result = validateSuiteDraft(body.suite);
+      if (!result.suite) {
+        sendJson(res, 400, { ok: false, error: result.issues[0]?.message ?? "Suite validation failed", issues: result.issues });
+        return;
+      }
+      const tasks = result.suite.tasks as Array<Record<string, unknown>>;
+      const manifest = tasks.flatMap((task) =>
+        [0].map((trial) => ({ taskId: String(task.id ?? ""), trial, trialId: `${String(task.id ?? "")}:${trial}` })),
+      );
+      sendJson(res, 200, {
+        ok: true,
+        plan: {
+          ok: true,
+          suiteHash: sha(result.suite),
+          digest: sha({ suiteId: result.suite.id, tasks: tasks.map((task) => task.id) }),
+          trialIds: manifest.map((entry) => entry.trialId),
+          manifest,
+          blockers: [],
+          warnings: [],
+          issues: [],
+        },
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/suites") {
+      const result = validateSuiteDraft(body.suite);
+      if (!result.suite) {
+        sendJson(res, 400, { error: result.issues[0]?.message ?? "Suite validation failed", issues: result.issues });
+        return;
+      }
+      const suiteId = String(result.suite.id);
+      if (suites.some((item) => item.id === suiteId)) {
+        sendJson(res, 409, { error: "Suite already exists", code: "SUITE_EXISTS" });
+        return;
+      }
+      const record: SuiteRecord = {
+        id: suiteId,
+        title: String(result.suite.title ?? suiteId),
+        description: String(result.suite.description ?? ""),
+        path: `suites/${suiteId}.json`,
+        hash: sha(result.suite),
+        updatedAt: now(),
+        suite: result.suite,
+      };
+      suites.push(record);
+      sendJson(res, 201, { suite: { id: record.id, title: record.title, path: record.path }, hash: record.hash, created: true });
+      return;
+    }
+    if (method === "GET" && path.startsWith("/api/suites/") && path.endsWith("/revisions")) {
+      const id = decodeURIComponent(path.slice("/api/suites/".length, -"/revisions".length));
+      if (!suites.some((item) => item.id === id)) {
+        sendJson(res, 404, { error: "Suite not found" });
+        return;
+      }
+      const byHash = new Map<string, { suiteHash: string; firstRunAt: string; lastRunAt: string; runCount: number }>();
+      for (const run of suiteRuns.filter((entry) => entry.suiteId === id)) {
+        const existing = byHash.get(run.suiteHash);
+        if (!existing) {
+          byHash.set(run.suiteHash, { suiteHash: run.suiteHash, firstRunAt: run.startedAt, lastRunAt: run.startedAt, runCount: 1 });
+        } else {
+          existing.runCount += 1;
+          if (run.startedAt < existing.firstRunAt) existing.firstRunAt = run.startedAt;
+          if (run.startedAt > existing.lastRunAt) existing.lastRunAt = run.startedAt;
+        }
+      }
+      const revisions = [...byHash.values()].sort((a, b) => a.firstRunAt.localeCompare(b.firstRunAt));
+      sendJson(res, 200, { suiteId: id, revisions });
+      return;
+    }
+    if (method === "PUT" && path.startsWith("/api/suites/")) {
+      const id = decodeURIComponent(path.slice("/api/suites/".length));
+      const record = suites.find((item) => item.id === id);
+      if (!record) {
+        sendJson(res, 404, { error: "Suite not found" });
+        return;
+      }
+      if (!body.suite || typeof body.suite !== "object" || Array.isArray(body.suite)) {
+        sendJson(res, 400, { error: "suite is required" });
+        return;
+      }
+      if (String((body.suite as Record<string, unknown>).id ?? "") !== id) {
+        sendJson(res, 400, { error: "suite.id must match the URL suite id" });
+        return;
+      }
+      if (!body.expectedHash) {
+        sendJson(res, 400, { error: "expectedHash is required to revise a suite" });
+        return;
+      }
+      if (String(body.expectedHash) !== record.hash) {
+        sendJson(res, 409, { error: "Suite changed on disk since it was loaded (stale edit). Reload and try again.", code: "STALE_EDIT" });
+        return;
+      }
+      const result = validateSuiteDraft(body.suite);
+      if (!result.suite) {
+        sendJson(res, 400, { error: result.issues[0]?.message ?? "Suite validation failed", issues: result.issues });
+        return;
+      }
+      record.suite = result.suite;
+      record.title = String(result.suite.title ?? id);
+      record.description = String(result.suite.description ?? "");
+      record.hash = sha(result.suite);
+      record.updatedAt = now();
+      sendJson(res, 200, { suite: { id: record.id, title: record.title, path: record.path }, hash: record.hash, created: false });
+      return;
+    }
     if (method === "GET" && path.startsWith("/api/suites/")) {
       const id = decodeURIComponent(path.slice("/api/suites/".length));
       const suite = suites.find((item) => item.id === id);
@@ -783,6 +967,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
         { path: "trials.json", size: JSON.stringify(trials).length, content: JSON.stringify(trials, null, 2) },
       ];
       results.unshift({ bundle, suiteTitle: suite.title, targetTitle: target.title, summary, trials, files });
+      suiteRuns.push({ suiteId: suite.id, suiteHash: suite.hash, startedAt: timestamp });
       runs.set(id, { id, targetId: target.id, suiteId: suite.id, bundle, polls: 0 });
       sendJson(res, 200, { id });
       return;
@@ -1493,7 +1678,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
     token,
-    state: { suites, targets, results, baselines, profiles, plans, executions, datasets, regressions, connections },
+    state: { suites, targets, results, baselines, profiles, plans, executions, datasets, regressions, connections, suiteRuns },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

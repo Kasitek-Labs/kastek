@@ -168,6 +168,107 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await shot(page, "direct-06-baselines");
     });
 
+    await test.step("direct suites: list, multi-turn editor, assertions, validation errors, preview, export, stale edit and publish", async () => {
+      await page.getByRole("link", { name: "Suites", exact: true }).click();
+      await page.waitForURL("**/direct/suites");
+      await page.getByRole("heading", { name: "Suites", exact: true }).waitFor();
+      await page.getByText("Sample: support replies").first().waitFor();
+      await shot(page, "direct-06a-suites-list");
+      await page.getByRole("link", { name: /Sample: support replies/ }).click();
+      await page.waitForURL("**/direct/suites/support");
+      await page.getByRole("heading", { name: /Sample: support replies/ }).waitFor();
+      await page.getByRole("button", { name: /States the refund window/ }).click();
+      await expect(page.getByLabel("Case id", { exact: true })).toHaveValue("refund-window");
+      await expect(page.getByLabel("Expected reply / reference")).toHaveValue("Refunds are available within 30 days.");
+      await expect(page.getByRole("textbox", { name: "Required substring", exact: true })).toHaveValue("30 days");
+      await page.getByText(/recorded run/).first().waitFor();
+      await page.getByRole("button", { name: "Validate", exact: true }).click();
+      await page.getByText(/Validation passed · 3 planned trials/).waitFor();
+      await shot(page, "direct-06b-suite-detail-validated");
+      const [supportDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Export", exact: true }).click(),
+      ]);
+      await saveDownload(supportDownload, "direct-suite-support-export.json");
+
+      await page.getByRole("link", { name: "← Suites" }).click();
+      await page.waitForURL("**/direct/suites");
+      await page.getByRole("link", { name: "New suite" }).click();
+      await page.waitForURL("**/direct/suites/new");
+      await page.getByRole("heading", { name: "New suite", level: 1 }).waitFor();
+      await page.getByLabel("Suite id").fill("refund-check");
+      await page.getByLabel("Suite name", { exact: true }).fill("Refund policy replies");
+      await page.getByLabel("Description", { exact: true }).fill("Created in the direct suite editor");
+      await page.getByLabel("Case id", { exact: true }).fill("refund-window-check");
+      await page.getByLabel("Test case title").fill("Refund window reply");
+      await page.getByLabel("User message · turn 1").fill("What is your refund window?");
+      await page.getByLabel("Expected reply / reference").fill("Refunds are available within 30 days.");
+      await page.getByRole("button", { name: "Add turn" }).click();
+      await page.getByRole("tab", { name: "Turn 2" }).click();
+      await page.getByLabel("User message · turn 2").fill("Does that include weekends?");
+      await page.getByPlaceholder("Add a text assertion, e.g. output contains 30 days").fill("calendar days");
+      await page.getByRole("button", { name: "Add assertion" }).click();
+      await page.locator(".assert-pill", { hasText: "calendar days" }).waitFor();
+
+      await page.getByLabel("Grader binding").selectOption("regex");
+      await page.getByRole("textbox", { name: "Regular expression", exact: true }).fill("[");
+      await page.getByRole("button", { name: "Validate", exact: true }).click();
+      await page.getByText("Server validation issues:").waitFor();
+      await page.getByText("Invalid regular expression").first().waitFor();
+      await page.locator(".validation-row.bad").first().waitFor();
+      await shot(page, "direct-06c-suite-validation-error");
+
+      await page.getByLabel("Grader binding").selectOption("contains");
+      await page.getByRole("textbox", { name: "Required substring", exact: true }).fill("30 days");
+      await page.getByRole("button", { name: "Validate", exact: true }).click();
+      await page.getByText(/Validation passed · 1 planned trial/).waitFor();
+      await page.getByRole("button", { name: "Create suite" }).click();
+      const createDialog = page.getByRole("dialog", { name: "Create suite?" });
+      await createDialog.waitFor();
+      await createDialog.getByRole("button", { name: "Create suite" }).click();
+      await page.waitForURL("**/direct/suites/refund-check");
+      await page.getByRole("heading", { name: "Refund policy replies" }).waitFor();
+
+      const [suiteDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Export", exact: true }).click(),
+      ]);
+      const suiteExportPath = await saveDownload(suiteDownload, "direct-suite-created-export.json");
+      const exportedSuite = JSON.parse(readFileSync(suiteExportPath, "utf8")) as {
+        schemaVersion?: string;
+        tasks?: Array<{ turns?: unknown[]; graders?: unknown[] }>;
+      };
+      expect(exportedSuite.schemaVersion).toBe("1.0");
+      expect(exportedSuite.tasks?.[0]?.turns?.length).toBe(2);
+      expect(exportedSuite.tasks?.[0]?.graders?.length).toBe(2);
+
+      await page.getByLabel("Description", { exact: true }).fill("Stale edit attempt");
+      const fixtureSuites = fixture.state.suites as Array<Record<string, unknown>>;
+      const createdRecord = fixtureSuites.find((item) => item.id === "refund-check");
+      expect(createdRecord).toBeTruthy();
+      createdRecord!.hash = "stale-hash-from-another-writer";
+      await page.getByRole("button", { name: "Publish revision" }).click();
+      const publishDialog = page.getByRole("dialog", { name: "Publish suite revision?" });
+      await publishDialog.waitFor();
+      await publishDialog.getByRole("button", { name: "Publish revision" }).click();
+      await page.getByText(/Suite changed on disk since it was loaded/).waitFor();
+      await shot(page, "direct-06d-suite-stale-edit");
+      await page.getByRole("button", { name: "Reload latest revision" }).click();
+      await expect(page.getByLabel("Description", { exact: true })).toHaveValue("Created in the direct suite editor");
+
+      await page.getByLabel("Description", { exact: true }).fill("Updated direct suite description");
+      await page.getByRole("button", { name: "Publish revision" }).click();
+      const publishDialog2 = page.getByRole("dialog", { name: "Publish suite revision?" });
+      await publishDialog2.waitFor();
+      await publishDialog2.getByRole("button", { name: "Publish revision" }).click();
+      await page.getByText(/Suite published · digest/).waitFor();
+      await shot(page, "direct-06e-suite-published");
+      const suitePageText = await page.locator("body").innerText();
+      expect(suitePageText).toContain("Direct server revisions are derived from recorded runs");
+      await page.getByRole("link", { name: "← Suites" }).click();
+      await page.getByText("Refund policy replies").first().waitFor();
+    });
+
     await test.step("direct profiles create, validate, publish, preflight, link, export, duplicate, archive and restore", async () => {
       await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
       await page.waitForURL("**/direct/profiles");

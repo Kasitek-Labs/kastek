@@ -388,6 +388,72 @@ export interface DirectCompareOutput {
 
 /* --------------------------------------------------------------- workflows */
 
+export interface WorkflowSuiteCase {
+  id: string;
+  title: string;
+  turns: string[];
+  expected: string;
+  grader: Grader;
+  /** False when the original task only had non-text graders that the text editor preserves verbatim. */
+  primaryGraderEditable?: boolean;
+  extraGraders?: JsonObject[];
+  rawTask?: JsonObject;
+}
+
+export interface WorkflowSuite {
+  id: string;
+  name: string;
+  description: string;
+  version: number | string;
+  hash?: string;
+  path?: string;
+  suiteKind?: string;
+  tags?: string[];
+  cases: WorkflowSuiteCase[];
+  caseCount?: number;
+  updatedAt?: string | null;
+  createdAt?: string;
+  sample?: boolean;
+  raw?: JsonObject;
+}
+
+export interface WorkflowSuiteRevision {
+  id: string;
+  version?: number | string;
+  action?: string;
+  hash?: string;
+  name?: string;
+  description?: string;
+  createdAt?: string;
+  lastRunAt?: string;
+  runCount?: number;
+  restoredFromVersion?: number;
+  createdBy?: string | null;
+}
+
+export interface SuiteInput {
+  id?: string;
+  name: string;
+  description?: string;
+  suiteKind?: string;
+  tags?: string[];
+  raw?: JsonObject;
+  cases: WorkflowSuiteCase[];
+}
+
+export interface SuitePreviewResult {
+  ok: boolean;
+  suiteHash?: string;
+  digest?: string;
+  trialIds: string[];
+  blockers: Array<{ code?: string; message: string }>;
+  warnings: Array<{ code?: string; message: string }>;
+  issues: Array<{ path?: string; message: string }>;
+  manifest?: Array<Record<string, unknown>>;
+  raw?: JsonObject;
+}
+
+
 export type JsonObject = Record<string, unknown>;
 
 export interface ProfileRevisionRecord {

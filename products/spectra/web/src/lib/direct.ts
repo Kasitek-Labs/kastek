@@ -23,10 +23,20 @@ export interface StorageLike {
 
 export class DirectError extends Error {
   code: string;
-  constructor(code: string, message: string) {
+  status?: number;
+  issues?: Array<{ path?: string; message: string }>;
+  payload?: Record<string, unknown>;
+  constructor(
+    code: string,
+    message: string,
+    detail: { status?: number; issues?: Array<{ path?: string; message: string }>; payload?: Record<string, unknown> } = {},
+  ) {
     super(message);
     this.name = "DirectError";
     this.code = code;
+    this.status = detail.status;
+    this.issues = detail.issues;
+    this.payload = detail.payload;
   }
 }
 
@@ -227,18 +237,38 @@ export async function directRequest<T>(
   if (!response.ok) {
     let code = `HTTP_${response.status}`;
     let message = `Self-hosted server returned ${response.status}`;
+    let issues: Array<{ path?: string; message: string }> | undefined;
+    let payload: Record<string, unknown> | undefined;
     try {
-      const body = (await response.json()) as { error?: string | { message?: string; code?: string } };
+      const body = (await response.json()) as {
+        error?: string | { message?: string; code?: string; issues?: Array<{ path?: string; message?: string } | string> };
+        code?: string;
+        issues?: Array<{ path?: string; message?: string } | string>;
+        [key: string]: unknown;
+      };
+      payload = body as Record<string, unknown>;
       if (typeof body.error === "string") message = body.error;
       else if (body.error?.message) message = body.error.message;
       if (body.error && typeof body.error === "object" && body.error.code) code = body.error.code;
+      else if (typeof body.code === "string") code = body.code;
+      const rawIssues = body.issues ?? (body.error && typeof body.error === "object" ? body.error.issues : undefined);
+      if (Array.isArray(rawIssues)) {
+        issues = rawIssues.map((issue) =>
+          typeof issue === "string"
+            ? { message: issue }
+            : { ...(issue?.path ? { path: String(issue.path) } : {}), message: String(issue?.message ?? "Invalid value") },
+        );
+      }
     } catch {
       // Keep generic message.
     }
     if (response.status === 401 || response.status === 403) {
-      throw new DirectError("unauthorized", "The self-hosted server rejected these credentials. Reconnect with a valid API token.");
+      throw new DirectError("unauthorized", "The self-hosted server rejected these credentials. Reconnect with a valid API token.", {
+        status: response.status,
+        ...(payload ? { payload } : {}),
+      });
     }
-    throw new DirectError(code, message);
+    throw new DirectError(code, message, { status: response.status, ...(issues ? { issues } : {}), ...(payload ? { payload } : {}) });
   }
   return (await response.json()) as T;
 }
@@ -299,6 +329,19 @@ export const directApi = {
     directRequest<{ suites: DirectSuiteEntry[] }>(connection, token, "/api/suites?enriched=1", options),
   suite: (connection: DirectConnection, token: string, suiteId: string, options?: DirectRequestOptions) =>
     directRequest<DirectSuiteDetail>(connection, token, `/api/suites/${encodeURIComponent(suiteId)}`, options),
+  createSuite: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/suites", { method: "POST", body }),
+  updateSuite: (connection: DirectConnection, token: string, suiteId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/suites/${encodeURIComponent(suiteId)}`, { method: "PUT", body }),
+  planSuite: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/suites/plan", { method: "POST", body }),
+  suiteRevisions: (connection: DirectConnection, token: string, suiteId: string, options?: DirectRequestOptions) =>
+    directRequest<{ suiteId: string; revisions: Array<Record<string, unknown>> }>(
+      connection,
+      token,
+      `/api/suites/${encodeURIComponent(suiteId)}/revisions`,
+      options,
+    ),
   targets: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<{ targets: DirectTargetEntry[] }>(connection, token, "/api/targets?enriched=1", options),
   results: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>

@@ -267,6 +267,7 @@ function DirectShell() {
     {
       label: "Authoring",
       items: [
+        { to: "/direct/suites", label: "Suites" },
         { to: "/direct/profiles", label: "Agent profiles" },
         { to: "/direct/plans", label: "Regression plans" },
         { to: "/direct/library", label: "Library" },
@@ -464,6 +465,8 @@ export function App() {
         <Route path="/direct" element={<DirectPage />} />
         <Route path="/direct/results" element={<DirectResultsPage />} />
         <Route path="/direct/baselines" element={<DirectBaselinesPage />} />
+        <Route path="/direct/suites" element={<SuitesPage />} />
+        <Route path="/direct/suites/:suiteId" element={<SuiteDetailPage />} />
         <Route path="/direct/profiles" element={<ProfilesPage />} />
         <Route path="/direct/profiles/:profileId" element={<ProfileDetailPage />} />
         <Route path="/direct/plans" element={<PlansPage />} />
