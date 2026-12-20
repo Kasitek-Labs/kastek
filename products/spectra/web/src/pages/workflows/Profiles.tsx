@@ -93,12 +93,14 @@ export function ProfilesPage() {
       return;
     }
     const draft: JsonObject = { ...parsed.value };
-    if (createId.trim()) {
-      if (mode === "managed") draft.id = createId.trim();
-      else if (!draft.id) draft.id = createId.trim();
-    }
+    if (createId.trim()) draft.id = createId.trim();
     const result = await action.run(
-      () => client.createProfile({ draft, ...(createId.trim() ? { id: createId.trim() } : {}), publish: createPublish }),
+      () =>
+        client.createProfile({
+          draft,
+          ...(createId.trim() ? { id: createId.trim() } : {}),
+          publish: mode === "managed" ? createPublish : true,
+        }),
       "Profile created.",
     );
     if (result?.id) {
@@ -392,7 +394,10 @@ export function ProfileDetailPage() {
   };
 
   const doDiscardDraft = async () => {
-    const ok = await action.run(() => client.discardProfileDraft(profileId), "Draft discarded.");
+    const ok = await action.run(async () => {
+      await client.discardProfileDraft(profileId);
+      return true;
+    }, "Draft discarded.");
     if (ok !== undefined) {
       setConfirmDiscardDraft(false);
       setValidation(null);
@@ -412,7 +417,10 @@ export function ProfileDetailPage() {
   };
 
   const doArchive = async (restore: boolean) => {
-    const ok = await action.run(() => client.archiveProfile(profileId, restore), restore ? "Profile restored." : "Profile archived.");
+    const ok = await action.run(async () => {
+      await client.archiveProfile(profileId, restore);
+      return true;
+    }, restore ? "Profile restored." : "Profile archived.");
     if (ok !== undefined) {
       setConfirmArchive(false);
       query.reload();
@@ -421,7 +429,10 @@ export function ProfileDetailPage() {
 
   const attachSuite = async (actionType: "attach" | "detach") => {
     if (!suiteId.trim()) return;
-    const ok = await action.run(() => client.attachProfileSuite(profileId, suiteId.trim(), actionType), actionType === "attach" ? "Suite linked." : "Suite unlinked.");
+    const ok = await action.run(async () => {
+      await client.attachProfileSuite(profileId, suiteId.trim(), actionType);
+      return true;
+    }, actionType === "attach" ? "Suite linked." : "Suite unlinked.");
     if (ok !== undefined) {
       setSuiteId("");
       query.reload();

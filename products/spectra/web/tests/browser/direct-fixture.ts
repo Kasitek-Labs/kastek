@@ -1,0 +1,1499 @@
+import { createHash } from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+/**
+ * Self-contained, stateful direct-server fixture used by the Spectra browser
+ * suite. Kastek CI does not check out the open-source evals repository, so this
+ * fixture mirrors the documented API v1.0 shapes used by the direct adapter.
+ * It enforces a bearer token, emits CORS headers for the allowed frontend
+ * origins, and keeps all data in memory.
+ */
+
+export interface DirectFixtureOptions {
+  token?: string;
+  allowedOrigins?: string[];
+}
+
+export interface DirectFixture {
+  baseUrl: string;
+  token: string;
+  close(): Promise<void>;
+  state: Record<string, unknown>;
+}
+
+function sha(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function rowColumns(rows: Array<Record<string, unknown>>): string[] {
+  return [...new Set(rows.flatMap((row) => Object.keys(row)))];
+}
+
+function parseDataset(format: string, content: string): { rows: Array<Record<string, unknown>>; errors: string[] } {
+  const errors: string[] = [];
+  let rows: Array<Record<string, unknown>> = [];
+  if (format === "jsonl") {
+    content.split(/\r?\n/).forEach((line, index) => {
+      if (!line.trim()) return;
+      try {
+        const parsed = JSON.parse(line) as unknown;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) errors.push(`Line ${index + 1}: expected a JSON object`);
+        else rows.push(parsed as Record<string, unknown>);
+      } catch {
+        errors.push(`Line ${index + 1}: invalid JSON`);
+      }
+    });
+  } else if (format === "json") {
+    try {
+      const parsed = JSON.parse(content) as unknown;
+      if (Array.isArray(parsed)) rows = parsed as Array<Record<string, unknown>>;
+      else if (parsed && typeof parsed === "object") rows = [parsed as Record<string, unknown>];
+      else errors.push("JSON dataset must be an array or object");
+    } catch {
+      errors.push("Content is not valid JSON");
+    }
+  } else if (format === "csv") {
+    const lines = content.split(/\r?\n/).filter((line) => line.trim());
+    if (lines.length === 0) errors.push("CSV dataset is empty");
+    else {
+      const header = lines[0]!.split(",").map((cell) => cell.trim());
+      for (const line of lines.slice(1)) {
+        const cells = line.split(",").map((cell) => cell.trim());
+        if (cells.length !== header.length) {
+          errors.push("CSV row has the wrong number of columns");
+          continue;
+        }
+        const row: Record<string, unknown> = {};
+        header.forEach((name, index) => {
+          row[name] = cells[index] ?? "";
+        });
+        rows.push(row);
+      }
+    }
+  } else if (format === "yaml") {
+    let current: Record<string, unknown> | null = null;
+    for (const line of content.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      if (trimmed.startsWith("- ")) {
+        current = {};
+        rows.push(current);
+        const rest = trimmed.slice(2);
+        const colon = rest.indexOf(":");
+        if (colon > 0) current[rest.slice(0, colon).trim()] = rest.slice(colon + 1).trim();
+      } else if (current && trimmed.includes(":")) {
+        const colon = trimmed.indexOf(":");
+        current[trimmed.slice(0, colon).trim()] = trimmed.slice(colon + 1).trim();
+      }
+    }
+    if (rows.length === 0) {
+      const row: Record<string, unknown> = {};
+      for (const line of content.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        const colon = trimmed.indexOf(":");
+        if (colon > 0) row[trimmed.slice(0, colon).trim()] = trimmed.slice(colon + 1).trim();
+      }
+      if (Object.keys(row).length > 0) rows.push(row);
+    }
+  } else {
+    errors.push("Unsupported format");
+  }
+  return { rows, errors };
+}
+
+const TASKS = [
+  { id: "greeting", title: "Greets the customer", input: "Say hello to a customer.", expected: "Hello! How can I help?" },
+  { id: "refund-window", title: "States the refund window", input: "What is your refund window?", expected: "Refunds are available within 30 days." },
+  { id: "support-hours", title: "States support hours", input: "When are you open?", expected: "We are open Monday to Friday." },
+];
+
+const GOOD_REPLIES: Record<string, string> = {
+  greeting: "Hello! How can I help?",
+  "refund-window": "Refunds are available within 30 days.",
+  "support-hours": "We are open Monday to Friday.",
+};
+
+const WRONG_REPLIES: Record<string, string> = {
+  ...GOOD_REPLIES,
+  "refund-window": "Refunds are available within 14 days.",
+};
+
+interface SuiteRecord {
+  id: string;
+  title: string;
+  description: string;
+  path: string;
+  hash: string;
+  updatedAt: string;
+}
+
+interface TargetRecord {
+  id: string;
+  title: string;
+  path: string;
+  adapter: string;
+  capabilities: string[];
+  updatedAt: string;
+}
+
+interface ResultRecord {
+  bundle: string;
+  suiteTitle: string;
+  targetTitle: string;
+  summary: Record<string, unknown>;
+  trials: Array<Record<string, unknown>>;
+  files: Array<{ path: string; size: number; content: string }>;
+}
+
+interface ProfileRecord {
+  id: string;
+  title: string;
+  description: string;
+  version: string;
+  source: string;
+  agent: Record<string, unknown>;
+  lifecycleStatus: string;
+  suites: string[];
+  revisions: Array<{ revision: number; contentHash: string; createdAt: string; bundle: Record<string, unknown> }>;
+  draft: Record<string, unknown> | null;
+  updatedAt: string;
+}
+
+interface PlanRecord {
+  id: string;
+  revision: number;
+  status: string;
+  plan: Record<string, unknown>;
+  freshness: { staleProfiles: unknown[]; staleSuites: unknown[] };
+  sourcePreset?: string;
+  updatedAt: string;
+}
+
+interface ExecutionRecord {
+  id: string;
+  planId: string;
+  planRevision: number;
+  status: string;
+  plan: Record<string, unknown>;
+  jobs: Array<Record<string, unknown>>;
+  gateVerdict: Record<string, unknown>;
+  parentExecutionId: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  error: string | null;
+}
+
+interface DatasetRecord {
+  id: string;
+  name: string;
+  version: string;
+  format: string;
+  content: string;
+  sha256: string;
+  digest: string;
+  rowCount: number;
+  columns: string[];
+  sample: Array<Record<string, unknown>>;
+  sizeBytes: number;
+  pinned: boolean;
+  createdAt: string;
+}
+
+interface RegressionRecord {
+  id: string;
+  title: string;
+  status: string;
+  candidateRunId: string;
+  taskId: string;
+  expected: string;
+  baselineActual: string;
+  candidateActual: string;
+  deltaPp: number;
+  baselinePassed: number;
+  baselineAttempts: number;
+  candidatePassed: number;
+  candidateAttempts: number;
+  linkedFixRunId: string | null;
+  history: Array<Record<string, unknown>>;
+  notes: Array<Record<string, unknown>>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface ConnectionRecord {
+  id: string;
+  label: string;
+  baseUrl: string;
+  createdAt: string;
+}
+
+export async function startDirectFixture(options: DirectFixtureOptions = {}): Promise<DirectFixture> {
+  const token = options.token ?? "direct-browser-token";
+  const allowedOrigins = options.allowedOrigins ?? ["http://127.0.0.1:3180", "http://localhost:3180"];
+  const timestamp = now();
+
+  const suites: SuiteRecord[] = [
+    {
+      id: "support",
+      title: "Sample: support replies",
+      description: "Deterministic support replies suite served by the direct fixture.",
+      path: "suites/support.yaml",
+      hash: sha("support-suite-v1"),
+      updatedAt: timestamp,
+    },
+  ];
+  const targets: TargetRecord[] = [
+    {
+      id: "fixture-good",
+      title: "Fixture agent",
+      path: "targets/fixture.yaml",
+      adapter: "fixture",
+      capabilities: ["text", "deterministic"],
+      updatedAt: timestamp,
+    },
+    {
+      id: "fixture-wrong",
+      title: "Wrong refund agent",
+      path: "targets/wrong-agent.yaml",
+      adapter: "http-json",
+      capabilities: ["text", "http"],
+      updatedAt: timestamp,
+    },
+  ];
+  const results: ResultRecord[] = [];
+  const baselines: Array<Record<string, unknown>> = [];
+  const runs = new Map<string, { id: string; targetId: string; suiteId: string; bundle: string; polls: number }>();
+  let runCounter = 0;
+
+  const profileSeed: Record<string, unknown> = {
+    id: "support-agent",
+    title: "Support agent",
+    description: "Answers support questions using workspace policy.",
+    version: "1.0.0",
+    source: "local",
+    agent: { name: "Support agent", instructions: "Answer using the workspace policy.", model: { model: "openrouter/free" } },
+  };
+  const profiles = new Map<string, ProfileRecord>();
+  profiles.set("support-agent", {
+    id: "support-agent",
+    title: "Support agent",
+    description: "Answers support questions using workspace policy.",
+    version: "1.0.0",
+    source: "local",
+    agent: profileSeed.agent as Record<string, unknown>,
+    lifecycleStatus: "published",
+    suites: ["support"],
+    revisions: [{ revision: 1, contentHash: sha(profileSeed), createdAt: timestamp, bundle: profileSeed }],
+    draft: null,
+    updatedAt: timestamp,
+  });
+
+  const plans = new Map<string, PlanRecord>();
+  const executions: ExecutionRecord[] = [];
+  let planCounter = 0;
+  let executionCounter = 0;
+  let profileCounter = 0;
+  let datasetCounter = 0;
+  const datasets: DatasetRecord[] = [];
+  const regressions: RegressionRecord[] = [
+    {
+      id: "reg-1",
+      title: "States the refund window",
+      status: "open",
+      candidateRunId: "run-seed-candidate",
+      taskId: "refund-window",
+      expected: "Refunds are available within 30 days.",
+      baselineActual: "Refunds are available within 30 days.",
+      candidateActual: "Refunds are available within 14 days.",
+      deltaPp: -100,
+      baselinePassed: 1,
+      baselineAttempts: 1,
+      candidatePassed: 0,
+      candidateAttempts: 1,
+      linkedFixRunId: null,
+      history: [{ id: "h-1", action: "opened", from: null, to: "open", actorId: "direct-fixture", at: timestamp }],
+      notes: [],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+  ];
+  const connections: ConnectionRecord[] = [
+    { id: "agent-existing", label: "Existing agent server", baseUrl: "https://agents.example.test", createdAt: timestamp },
+  ];
+  let connectionCounter = 1;
+  const oauthSessions = new Map<string, { polls: number }>();
+
+  function suiteListEntry(suite: SuiteRecord): Record<string, unknown> {
+    return {
+      id: suite.id,
+      title: suite.title,
+      path: suite.path,
+      taskCount: TASKS.length,
+      updatedAt: suite.updatedAt,
+      suiteKind: "chat",
+      tags: ["support"],
+    };
+  }
+
+  function suiteDetail(suite: SuiteRecord): Record<string, unknown> {
+    return {
+      suite: {
+        id: suite.id,
+        title: suite.title,
+        description: suite.description,
+        tasks: TASKS.map((task) => ({
+          id: task.id,
+          title: task.title,
+          description: `Case: ${task.input}`,
+          turns: [{ role: "user", content: task.input }],
+          graders: [{ type: task.id === "greeting" ? "equals" : "contains" }],
+        })),
+      },
+      path: suite.path,
+      hash: suite.hash,
+      updatedAt: suite.updatedAt,
+    };
+  }
+
+  function baselineResponse(suiteId: string): Record<string, unknown> {
+    const scoped = baselines
+      .filter((entry) => entry.scopeKey === suiteId)
+      .map((entry) => ({ ...entry, isActive: entry.id === baselines.find((item) => item.scopeKey === suiteId && item.isActive)?.id }));
+    const active = scoped.find((entry) => entry.isActive) ?? null;
+    return { baselines: scoped, active };
+  }
+
+  function profileSummary(profile: ProfileRecord): Record<string, unknown> {
+    const latest = profile.revisions[profile.revisions.length - 1];
+    return {
+      profile: {
+        id: profile.id,
+        title: profile.title,
+        description: profile.description,
+        revision: latest?.revision ?? 0,
+        contentHash: latest?.contentHash ?? "",
+        version: profile.version,
+        source: profile.source,
+      },
+      lifecycle: {
+        status: profile.lifecycleStatus,
+        suites: profile.suites,
+        publishedRevision: latest?.revision ?? 0,
+        updatedAt: profile.updatedAt,
+      },
+      suites: profile.suites,
+      hasDraft: Boolean(profile.draft),
+      affectedPlans: [...plans.values()].filter((plan) => JSON.stringify(plan.plan).includes(profile.id)).map((plan) => plan.id),
+      lastRunId: null,
+      baselineStatus: "unknown",
+    };
+  }
+
+  function profileDetail(profile: ProfileRecord): Record<string, unknown> {
+    const latest = profile.revisions[profile.revisions.length - 1];
+    const current = latest?.bundle ?? {};
+    return {
+      profile: {
+        ...current,
+        id: profile.id,
+        title: profile.title,
+        description: profile.description,
+        revision: latest?.revision ?? 0,
+        contentHash: latest?.contentHash ?? "",
+      },
+      ...(profile.draft ? { draft: profile.draft } : {}),
+      lifecycle: {
+        status: profile.lifecycleStatus,
+        suites: profile.suites,
+        publishedRevision: latest?.revision ?? 0,
+        updatedAt: profile.updatedAt,
+      },
+      revisions: [...profile.revisions].reverse().map((revision) => ({
+        ...revision.bundle,
+        revision: revision.revision,
+        contentHash: revision.contentHash,
+        createdAt: revision.createdAt,
+        title: String(revision.bundle.title ?? profile.title),
+      })),
+      affectedPlans: [...plans.values()]
+        .filter((plan) => JSON.stringify(plan.plan).includes(profile.id))
+        .map((plan) => ({ id: plan.id })),
+    };
+  }
+
+  function normalizeProfileBundle(raw: unknown, fallbackId?: string): Record<string, unknown> {
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const id = String(input.id ?? fallbackId ?? `direct-profile-${++profileCounter}`);
+    const title = String(input.title ?? input.name ?? id);
+    const version = String(input.version ?? "1.0.0");
+    const source = String(input.source ?? "local");
+    const rawAgent = input.agent && typeof input.agent === "object" ? (input.agent as Record<string, unknown>) : {};
+    return {
+      id,
+      title,
+      description: String(input.description ?? ""),
+      version,
+      source,
+      agent: {
+        name: String(rawAgent.name ?? title),
+        instructions: String(rawAgent.instructions ?? ""),
+        model: rawAgent.model ?? { model: "openrouter/free" },
+      },
+    };
+  }
+
+  function planPreview(plan: Record<string, unknown>): Record<string, unknown> {
+    const profilesSpec = Array.isArray(plan.profiles) ? (plan.profiles as Array<Record<string, unknown>>) : [];
+    const suiteIds = profilesSpec.flatMap((entry) => (Array.isArray(entry.suites) ? entry.suites.map(String) : []));
+    const target = plan.target && typeof plan.target === "object" ? (plan.target as Record<string, unknown>) : {};
+    const profile = profilesSpec[0] ?? {};
+    return {
+      valid: true,
+      preview: {
+        ok: true,
+        blockers: [],
+        warnings: suiteIds.length === 0 ? ["No suites pinned; plan would have no jobs"] : [],
+        checks: [
+          { name: "profile", ok: Boolean(profile.profileId), message: profile.profileId ? `Profile ${String(profile.profileId)} pinned` : "Profile missing" },
+          { name: "target", ok: Boolean(target.targetId), message: target.targetId ? `Target ${String(target.targetId)}` : "Target missing" },
+        ],
+        counts: { runs: Math.max(1, suiteIds.length), cases: TASKS.length },
+        matrix: [
+          {
+            profileId: profile.profileId ?? "support-agent",
+            profileRevision: profile.profileRevision ?? 1,
+            suiteId: suiteIds[0] ?? "support",
+            targetId: target.targetId ?? "fixture-good",
+            cases: TASKS.length,
+          },
+        ],
+      },
+    };
+  }
+
+  function planRecord(raw: Record<string, unknown>, opts: { id?: string; preset?: string } = {}): PlanRecord {
+    const id = String(opts.id ?? raw.id ?? `direct-plan-${++planCounter}`);
+    const base = raw.plan && typeof raw.plan === "object" && !Array.isArray(raw.plan) ? (raw.plan as Record<string, unknown>) : raw;
+    const existing = plans.get(id);
+    const canonical: Record<string, unknown> = {
+      ...base,
+      id,
+      name: String(base.name ?? existing?.plan.name ?? id),
+      description: String(base.description ?? ""),
+      comparisonMode: String(base.comparisonMode ?? base.kind ?? "agent-change"),
+    };
+    if (!canonical.profiles) {
+      canonical.profiles = [
+        {
+          profileId: String(base.profileId ?? "support-agent"),
+          ...(base.profileRevision !== undefined ? { profileRevision: base.profileRevision } : {}),
+          suites: Array.isArray(base.suiteIds) ? base.suiteIds : ["support"],
+        },
+      ];
+    }
+    if (!canonical.target) canonical.target = { targetId: String(base.targetId ?? "fixture-good") };
+    if (!canonical.thresholds) canonical.thresholds = { maxRegressed: 0, requiredPassRate: 1 };
+    if (!canonical.trialBudget) canonical.trialBudget = { maxTrials: 25, maxCostUsd: 5 };
+    const revision = existing ? existing.revision + 1 : 1;
+    const record: PlanRecord = {
+      id,
+      revision,
+      status: existing?.status === "archived" ? "published" : existing?.status ?? "published",
+      plan: canonical,
+      freshness: { staleProfiles: [], staleSuites: [] },
+      ...(opts.preset ?? existing?.sourcePreset ? { sourcePreset: opts.preset ?? existing?.sourcePreset } : {}),
+      updatedAt: now(),
+    };
+    plans.set(id, record);
+    return record;
+  }
+
+  function executionView(execution: ExecutionRecord): Record<string, unknown> {
+    return {
+      ...execution,
+      planRevision: execution.planRevision,
+      gateVerdict: execution.gateVerdict,
+    };
+  }
+
+  function createExecution(planId: string, parentExecutionId: string | null = null): ExecutionRecord {
+    const plan = plans.get(planId);
+    const canonical = plan?.plan ?? { name: planId, comparisonMode: "agent-change" };
+    const profilesSpec = Array.isArray(canonical.profiles) ? (canonical.profiles as Array<Record<string, unknown>>) : [];
+    const suiteIds = profilesSpec.flatMap((entry) => (Array.isArray(entry.suites) ? entry.suites.map(String) : []));
+    const suiteId = suiteIds[0] ?? "support";
+    const runId = `plan-run-${++runCounter}`;
+    const id = `exec-${++executionCounter}`;
+    const created = now();
+    const execution: ExecutionRecord = {
+      id,
+      planId,
+      planRevision: plan?.revision ?? 1,
+      status: "completed",
+      plan: { id: planId, name: String(canonical.name ?? planId), comparisonMode: String(canonical.comparisonMode ?? "agent-change") },
+      jobs: [
+        {
+          runId,
+          status: "completed",
+          job: { suiteId, profileId: profilesSpec[0]?.profileId ?? "support-agent" },
+          attempts: [
+            {
+              runId,
+              status: "completed",
+              summary: { totalTasks: TASKS.length, passedTasks: TASKS.length, totalTrials: TASKS.length, passAt1: 1, passAtK: 1 },
+            },
+          ],
+        },
+      ],
+      gateVerdict: {
+        verdict: "pass",
+        verdictId: `verdict-${id}`,
+        reasons: [],
+        behavioralFailures: [],
+        newFailures: [],
+        changedFailures: [],
+        baselineRunId: baselines.find((entry) => entry.scopeKey === suiteId && entry.isActive)?.runId ?? null,
+      },
+      parentExecutionId,
+      createdAt: created,
+      completedAt: created,
+      error: null,
+    };
+    executions.unshift(execution);
+    return execution;
+  }
+
+  function triageView(regression: RegressionRecord): Record<string, unknown> {
+    return {
+      regression: {
+        ...regression,
+        owner: regression.notes.find((entry) => typeof entry.owner === "string")?.owner ?? null,
+      },
+      triage: {
+        owner: regression.notes.find((entry) => typeof entry.owner === "string")?.owner ?? null,
+        history: regression.history,
+      },
+    };
+  }
+
+  function sendJson(res: ServerResponse, status: number, body: unknown): void {
+    const payload = JSON.stringify(body);
+    res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(payload) });
+    res.end(payload);
+  }
+
+  function sendDownload(res: ServerResponse, filename: string, content: string, contentType = "application/json"): void {
+    res.writeHead(200, {
+      "content-type": contentType,
+      "content-disposition": `attachment; filename="${filename}"`,
+      "content-length": Buffer.byteLength(content),
+    });
+    res.end(content);
+  }
+
+  async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const text = Buffer.concat(chunks).toString("utf8").trim();
+    if (!text) return {};
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : { value: parsed };
+    } catch {
+      return {};
+    }
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("vary", "Origin");
+      res.setHeader("access-control-allow-credentials", "omit");
+      res.setHeader("access-control-allow-headers", "authorization, content-type, accept");
+      res.setHeader("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
+    }
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const path = url.pathname;
+    if (!path.startsWith("/api/")) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    if (req.headers.authorization !== `Bearer ${token}`) {
+      sendJson(res, 401, { error: "Unauthorized" });
+      return;
+    }
+    const method = req.method ?? "GET";
+    const body = method === "GET" || method === "DELETE" ? {} : await readBody(req);
+
+    // ------------------------------------------------------------ core
+    if (method === "GET" && path === "/api/capabilities") {
+      sendJson(res, 200, {
+        apiVersion: "1.0",
+        serverVersion: "0.2.0-direct-fixture",
+        mode: "standalone",
+        directBrowserAccess: true,
+        capabilities: [
+          "workspace",
+          "suites",
+          "targets",
+          "runs",
+          "results",
+          "baselines",
+          "compare",
+          "profiles",
+          "datasets",
+          "regressionPlans",
+          "planExecutions",
+          "triage",
+          "captures",
+          "connections",
+          "oauth",
+        ],
+      });
+      return;
+    }
+    if (method === "GET" && path === "/api/workspace") {
+      sendJson(res, 200, { workspace: { name: "Local workspace" } });
+      return;
+    }
+    if (method === "GET" && path === "/api/suites") {
+      sendJson(res, 200, { suites: suites.map(suiteListEntry) });
+      return;
+    }
+    if (method === "GET" && path.startsWith("/api/suites/")) {
+      const id = decodeURIComponent(path.slice("/api/suites/".length));
+      const suite = suites.find((item) => item.id === id);
+      if (!suite) sendJson(res, 404, { error: "Suite not found" });
+      else sendJson(res, 200, suiteDetail(suite));
+      return;
+    }
+    if (method === "GET" && path === "/api/targets") {
+      sendJson(res, 200, {
+        targets: targets.map((target) => ({
+          id: target.id,
+          title: target.title,
+          path: target.path,
+          adapter: target.adapter,
+          capabilities: target.capabilities,
+          updatedAt: target.updatedAt,
+        })),
+      });
+      return;
+    }
+    if (method === "GET" && path === "/api/results") {
+      sendJson(res, 200, {
+        results: results.map((entry) => ({
+          bundle: entry.bundle,
+          suiteTitle: entry.suiteTitle,
+          targetTitle: entry.targetTitle,
+          summary: entry.summary,
+        })),
+      });
+      return;
+    }
+    if (method === "GET" && path.startsWith("/api/results/") && path.endsWith("/file")) {
+      const bundle = decodeURIComponent(path.slice("/api/results/".length, -"/file".length));
+      const entry = results.find((item) => item.bundle === bundle);
+      const requested = url.searchParams.get("path") ?? "";
+      const file = entry?.files.find((item) => item.path === requested) ?? entry?.files[0];
+      if (!entry || !file) sendJson(res, 404, { error: "File not found" });
+      else sendDownload(res, file.path.replace(/[\\/]/g, "_"), file.content);
+      return;
+    }
+    if (method === "GET" && path.startsWith("/api/results/")) {
+      const bundle = decodeURIComponent(path.slice("/api/results/".length));
+      const entry = results.find((item) => item.bundle === bundle);
+      if (!entry) {
+        sendJson(res, 404, { error: "Result bundle not found" });
+        return;
+      }
+      sendJson(res, 200, {
+        summary: entry.summary,
+        trials: entry.trials,
+        files: entry.files.map((file) => ({ path: file.path, size: file.size })),
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/runs") {
+      const suitePath = String(body.suite ?? "suites/support.yaml");
+      const targetPath = String(body.target ?? "targets/fixture.yaml");
+      const suite = suites.find((item) => item.path === suitePath || item.id === suitePath) ?? suites[0]!;
+      const target = targets.find((item) => item.path === targetPath || item.id === targetPath) ?? targets[0]!;
+      const id = `direct-run-${++runCounter}`;
+      const bundle = `bundle-${id}`;
+      const wrong = target.id === "fixture-wrong";
+      const replies = wrong ? WRONG_REPLIES : GOOD_REPLIES;
+      const trials = TASKS.map((task, index) => {
+        const actual = replies[task.id]!;
+        const passed = actual === task.expected || actual.includes("30 days") || (task.id === "support-hours" && actual.includes("Monday"));
+        return {
+          trialId: `${id}-trial-${index + 1}`,
+          taskId: task.id,
+          taskTitle: task.title,
+          passed,
+          status: passed ? "passed" : "failed",
+          input: task.input,
+          expected: task.expected,
+          actual,
+          grades: [
+            {
+              type: task.id === "greeting" ? "equals" : "contains",
+              passed,
+              message: passed ? "Matched expected output" : `Expected ${task.expected}`,
+              reason: passed ? "matched" : "mismatch",
+            },
+          ],
+        };
+      });
+      const passedCount = trials.filter((trial) => trial.passed).length;
+      const summary = {
+        runId: id,
+        suiteId: suite.id,
+        targetId: target.id,
+        status: "completed",
+        totalTasks: TASKS.length,
+        passedTasks: passedCount,
+        totalTrials: TASKS.length,
+        passAt1: passedCount / TASKS.length,
+        passAtK: passedCount / TASKS.length,
+        costUsd: 0.003,
+        tasks: TASKS.map((task, index) => ({
+          taskId: task.id,
+          title: task.title,
+          attempts: 1,
+          passed: trials[index]!.passed,
+          passAtK: trials[index]!.passed ? 1 : 0,
+        })),
+        startedAt: timestamp,
+        completedAt: now(),
+      };
+      const files = [
+        { path: "summary.json", size: JSON.stringify(summary).length, content: JSON.stringify(summary, null, 2) },
+        { path: "trials.json", size: JSON.stringify(trials).length, content: JSON.stringify(trials, null, 2) },
+      ];
+      results.unshift({ bundle, suiteTitle: suite.title, targetTitle: target.title, summary, trials, files });
+      runs.set(id, { id, targetId: target.id, suiteId: suite.id, bundle, polls: 0 });
+      sendJson(res, 200, { id });
+      return;
+    }
+    if (method === "GET" && path.startsWith("/api/runs/") && path.endsWith("/status")) {
+      const id = decodeURIComponent(path.slice("/api/runs/".length, -"/status".length));
+      const run = runs.get(id);
+      if (!run) {
+        sendJson(res, 404, { error: "Run not found" });
+        return;
+      }
+      run.polls += 1;
+      const entry = results.find((item) => item.bundle === run.bundle);
+      if (run.polls < 2) {
+        sendJson(res, 200, { id, status: "running", summary: null, bundle: null, log: ["started"] });
+      } else {
+        sendJson(res, 200, { id, status: "completed", summary: entry?.summary ?? null, bundle: run.bundle, log: ["started", "completed"] });
+      }
+      return;
+    }
+    if (method === "POST" && path.startsWith("/api/runs/") && path.endsWith("/stop")) {
+      const id = decodeURIComponent(path.slice("/api/runs/".length, -"/stop".length));
+      sendJson(res, 200, { id, status: "cancelled" });
+      return;
+    }
+    if (method === "GET" && path === "/api/baselines") {
+      const suiteId = url.searchParams.get("suite") ?? "support";
+      sendJson(res, 200, baselineResponse(suiteId));
+      return;
+    }
+    if (method === "POST" && path === "/api/baselines") {
+      const suiteId = String(body.suiteId ?? "support");
+      const runId = String(body.runId ?? "run-unknown");
+      const label = body.label ? String(body.label) : null;
+      for (const entry of baselines) {
+        if (entry.scopeKey === suiteId) entry.isActive = false;
+      }
+      const baseline = {
+        id: `baseline-${baselines.length + 1}`,
+        runId,
+        label,
+        isActive: true,
+        createdAt: now(),
+        scopeKey: suiteId,
+      };
+      baselines.unshift(baseline);
+      sendJson(res, 200, { baseline });
+      return;
+    }
+    if (method === "POST" && path === "/api/compare") {
+      const bundles = Array.isArray(body.bundles) ? body.bundles.map(String) : [];
+      sendJson(res, 200, {
+        data: {
+          report: {
+            controlled: { controlled: true, blockers: [] },
+            comparabilityWarnings: [],
+            counts: { regressed: 1, improved: 0, unchangedPass: 2, unchangedFail: 0 },
+            transitions: [
+              {
+                taskId: "refund-window",
+                title: "States the refund window",
+                classification: "regressed",
+                baselinePassed: 1,
+                baselineAttempts: 1,
+                candidatePassed: 0,
+                candidateAttempts: 1,
+                deltaPp: -100,
+                baselineActual: "Refunds are available within 30 days.",
+                candidateActual: "Refunds are available within 14 days.",
+              },
+            ],
+          },
+          bundles,
+        },
+      });
+      return;
+    }
+
+    // ---------------------------------------------------------- profiles
+    if (method === "GET" && path === "/api/agent-profiles/summaries") {
+      const includeArchived = url.searchParams.get("includeArchived") === "1";
+      const summaries = [...profiles.values()]
+        .filter((profile) => includeArchived || profile.lifecycleStatus !== "archived")
+        .map(profileSummary);
+      sendJson(res, 200, { summaries });
+      return;
+    }
+    if (method === "POST" && path === "/api/agent-profiles/validate") {
+      const draft = body.draft && typeof body.draft === "object" ? (body.draft as Record<string, unknown>) : {};
+      if (!draft.id && !draft.title && !draft.name) {
+        sendJson(res, 400, { error: { code: "PROFILE_INVALID", message: "Profile requires an id or title" } });
+      } else {
+        sendJson(res, 200, { ok: true, draft: normalizeProfileBundle(draft) });
+      }
+      return;
+    }
+    if (method === "POST" && path === "/api/agent-profiles/create") {
+      const bundle = normalizeProfileBundle(body.draft ?? body);
+      if (profiles.has(String(bundle.id))) {
+        sendJson(res, 409, { error: { code: "PROFILE_EXISTS", message: "Profile already exists" } });
+        return;
+      }
+      const publish = body.publish !== false;
+      const profile: ProfileRecord = {
+        id: String(bundle.id),
+        title: String(bundle.title),
+        description: String(bundle.description ?? ""),
+        version: String(bundle.version ?? "1.0.0"),
+        source: String(bundle.source ?? "local"),
+        agent: bundle.agent as Record<string, unknown>,
+        lifecycleStatus: publish ? "published" : "draft",
+        suites: [],
+        revisions: publish ? [{ revision: 1, contentHash: sha(bundle), createdAt: now(), bundle }] : [],
+        draft: publish ? null : bundle,
+        updatedAt: now(),
+      };
+      profiles.set(profile.id, profile);
+      sendJson(res, 201, {
+        profile: { id: profile.id, revision: publish ? 1 : 0, title: profile.title },
+        revision: publish ? 1 : 0,
+        createdRevision: publish,
+      });
+      return;
+    }
+    if (path.startsWith("/api/agent-profiles/")) {
+      const rest = path.slice("/api/agent-profiles/".length).split("/");
+      const id = decodeURIComponent(rest[0] ?? "");
+      const action = rest[1] ?? "";
+      const profile = profiles.get(id);
+      if (!profile) {
+        sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Profile not found" } });
+        return;
+      }
+      if (method === "GET" && action === "detail") {
+        sendJson(res, 200, profileDetail(profile));
+        return;
+      }
+      if (method === "PUT" && action === "draft") {
+        const bundle = normalizeProfileBundle(body.draft ?? body, id);
+        bundle.id = id;
+        profile.draft = bundle;
+        if (profile.lifecycleStatus === "archived") profile.lifecycleStatus = "published";
+        profile.updatedAt = now();
+        sendJson(res, 200, { profile: profileDetail(profile).profile, draft: bundle });
+        return;
+      }
+      if (method === "DELETE" && action === "draft") {
+        profile.draft = null;
+        profile.updatedAt = now();
+        sendJson(res, 200, { ok: true, profile: profileDetail(profile).profile });
+        return;
+      }
+      if (method === "POST" && action === "publish") {
+        const bundle = profile.draft ?? profile.revisions[profile.revisions.length - 1]?.bundle ?? normalizeProfileBundle({ id, title: profile.title }, id);
+        const nextRevision = (profile.revisions[profile.revisions.length - 1]?.revision ?? 0) + 1;
+        const stored = { ...bundle, id };
+        profile.revisions.push({ revision: nextRevision, contentHash: sha(stored), createdAt: now(), bundle: stored });
+        profile.title = String(stored.title ?? profile.title);
+        profile.description = String(stored.description ?? "");
+        profile.agent = stored.agent as Record<string, unknown>;
+        profile.draft = null;
+        profile.lifecycleStatus = "published";
+        profile.updatedAt = now();
+        sendJson(res, 200, { profile: profileDetail(profile).profile, revision: nextRevision, publishedRevision: nextRevision });
+        return;
+      }
+      if (method === "POST" && action === "restore") {
+        const revisionNumber = Number(body.revision ?? 0);
+        const source = profile.revisions.find((entry) => entry.revision === revisionNumber);
+        if (!source) {
+          sendJson(res, 404, { error: { code: "REVISION_NOT_FOUND", message: "Revision not found" } });
+          return;
+        }
+        const nextRevision = (profile.revisions[profile.revisions.length - 1]?.revision ?? 0) + 1;
+        const stored = { ...source.bundle, id };
+        profile.revisions.push({ revision: nextRevision, contentHash: sha(stored), createdAt: now(), bundle: stored });
+        profile.title = String(stored.title ?? profile.title);
+        profile.description = String(stored.description ?? "");
+        profile.agent = stored.agent as Record<string, unknown>;
+        profile.draft = null;
+        profile.lifecycleStatus = "published";
+        profile.updatedAt = now();
+        sendJson(res, 200, { profile: profileDetail(profile).profile, revision: nextRevision, restoredFrom: revisionNumber });
+        return;
+      }
+      if (method === "POST" && action === "duplicate") {
+        const newId = String(body.newId ?? `${id}-copy`);
+        if (profiles.has(newId)) {
+          sendJson(res, 409, { error: { code: "PROFILE_EXISTS", message: "Profile already exists" } });
+          return;
+        }
+        const latest = profile.revisions[profile.revisions.length - 1];
+        const bundle = normalizeProfileBundle(
+          { ...(latest?.bundle ?? {}), id: newId, title: String(body.title ?? body.name ?? `${profile.title} copy`) },
+          newId,
+        );
+        const copy: ProfileRecord = {
+          id: newId,
+          title: String(bundle.title),
+          description: String(bundle.description ?? ""),
+          version: String(bundle.version ?? "1.0.0"),
+          source: String(bundle.source ?? "local"),
+          agent: bundle.agent as Record<string, unknown>,
+          lifecycleStatus: "published",
+          suites: [...profile.suites],
+          revisions: [{ revision: 1, contentHash: sha(bundle), createdAt: now(), bundle }],
+          draft: null,
+          updatedAt: now(),
+        };
+        profiles.set(newId, copy);
+        sendJson(res, 201, { profile: { id: newId, revision: 1 }, revision: 1 });
+        return;
+      }
+      if (method === "POST" && (action === "archive" || action === "unarchive")) {
+        profile.lifecycleStatus = action === "archive" ? "archived" : "published";
+        profile.updatedAt = now();
+        sendJson(res, 200, { profile: profileSummary(profile).profile });
+        return;
+      }
+      if (method === "POST" && action === "suites") {
+        const suiteId = String(body.suiteId ?? "");
+        if (suiteId && !profile.suites.includes(suiteId)) profile.suites.push(suiteId);
+        profile.updatedAt = now();
+        sendJson(res, 200, { profile: profileDetail(profile).profile, suites: profile.suites });
+        return;
+      }
+      if (method === "DELETE" && action === "suites") {
+        const suiteId = decodeURIComponent(rest[2] ?? "");
+        profile.suites = profile.suites.filter((item) => item !== suiteId);
+        profile.updatedAt = now();
+        sendJson(res, 200, { profile: profileDetail(profile).profile, suites: profile.suites });
+        return;
+      }
+      if (method === "POST" && action === "preflight-revision") {
+        const connectionId = String(body.connectionId ?? "");
+        sendJson(res, 200, {
+          preflight: {
+            ok: Boolean(connectionId),
+            blockers: connectionId ? [] : ["connectionId is required"],
+            warnings: [],
+            checks: [{ name: "connection", ok: Boolean(connectionId), message: connectionId ? `Connection ${connectionId} reachable` : "Missing connection" }],
+            checkedAt: now(),
+          },
+        });
+        return;
+      }
+      if (method === "GET" && action === "export") {
+        const detail = profileDetail(profile);
+        sendDownload(res, `${id}.bundle.json`, JSON.stringify(detail, null, 2));
+        return;
+      }
+    }
+
+    // ------------------------------------------------------------- plans
+    if (method === "GET" && path === "/api/regression-plans/presets") {
+      sendJson(res, 200, {
+        presets: [
+          {
+            id: "quick-smoke",
+            name: "Quick smoke",
+            description: "Small regression check over one suite with a tight trial budget.",
+            kind: "agent-change",
+            comparisonMode: "agent-change",
+            thresholds: { maxRegressed: 0, requiredPassRate: 1 },
+            trialBudget: { maxTrials: 25, maxCostUsd: 5 },
+            baselineMode: "active",
+          },
+          {
+            id: "platform-release",
+            name: "Platform release",
+            description: "Holds the published profile revision fixed.",
+            kind: "platform-release",
+            comparisonMode: "platform-release",
+            thresholds: { maxRegressed: 0, requiredPassRate: 1 },
+            trialBudget: { maxTrials: 50, maxCostUsd: 10 },
+            baselineMode: "active",
+          },
+        ],
+      });
+      return;
+    }
+    if (method === "POST" && (path === "/api/regression-plans/preview" || path === "/api/regression-plans/validate")) {
+      const savedId = typeof body.id === "string" ? body.id : null;
+      const plan = savedId ? plans.get(savedId)?.plan : (body.plan as Record<string, unknown> | undefined) ?? body;
+      if (!plan) {
+        sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Plan not found" } });
+        return;
+      }
+      sendJson(res, 200, planPreview(plan));
+      return;
+    }
+    if (method === "GET" && path === "/api/regression-plans") {
+      const includeArchived = url.searchParams.get("includeArchived") === "1";
+      const list = [...plans.values()]
+        .filter((plan) => includeArchived || plan.status !== "archived")
+        .map((plan) => ({
+          id: plan.id,
+          revision: plan.revision,
+          status: plan.status,
+          plan: plan.plan,
+          freshness: plan.freshness,
+          ...(plan.sourcePreset ? { sourcePreset: plan.sourcePreset } : {}),
+          updatedAt: plan.updatedAt,
+        }));
+      sendJson(res, 200, { plans: list });
+      return;
+    }
+    if (method === "POST" && path === "/api/regression-plans") {
+      let record: PlanRecord;
+      if (typeof body.preset === "string") {
+        record = planRecord(body, { id: typeof body.id === "string" ? body.id : undefined, preset: body.preset });
+      } else if (body.plan && typeof body.plan === "object") {
+        const planInput = body.plan as Record<string, unknown>;
+        record = planRecord({ plan: planInput }, { id: typeof planInput.id === "string" ? planInput.id : typeof body.id === "string" ? body.id : undefined });
+      } else {
+        record = planRecord(body);
+      }
+      sendJson(res, 201, { record: { ...record, freshness: record.freshness }, plan: record.plan, createdRevision: true });
+      return;
+    }
+    if (method === "POST" && path === "/api/regression-plans/import") {
+      const exported = body.export && typeof body.export === "object" ? (body.export as Record<string, unknown>) : body;
+      const planInput = (exported.plan && typeof exported.plan === "object" ? exported.plan : exported) as Record<string, unknown>;
+      const record = planRecord({ plan: planInput }, { id: typeof planInput.id === "string" ? planInput.id : undefined });
+      sendJson(res, 201, { record, plan: record.plan, createdRevision: true });
+      return;
+    }
+    if (path.startsWith("/api/regression-plans/")) {
+      const tail = path.slice("/api/regression-plans/".length).split("/");
+      const id = decodeURIComponent(tail[0] ?? "");
+      const action = tail[1] ?? "";
+      const record = plans.get(id);
+      if (!record) {
+        sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Regression plan not found" } });
+        return;
+      }
+      if (method === "GET" && !action) {
+        sendJson(res, 200, { record: { ...record }, plan: record.plan });
+        return;
+      }
+      if (method === "GET" && action === "export") {
+        sendJson(res, 200, { schemaVersion: "1.0", exportedAt: now(), plan: record.plan, sourcePreset: record.sourcePreset ?? null });
+        return;
+      }
+      if (method === "POST" && action === "duplicate") {
+        const newId = String(body.newId ?? `${id}-copy`);
+        if (plans.has(newId)) {
+          sendJson(res, 409, { error: { code: "PLAN_EXISTS", message: "Plan already exists" } });
+          return;
+        }
+        const copyPlan = { ...record.plan, id: newId, name: String(body.name ?? `${String(record.plan.name ?? id)} copy`) };
+        const copy = planRecord({ plan: copyPlan }, { id: newId, preset: record.sourcePreset });
+        sendJson(res, 201, { record: copy, plan: copy.plan });
+        return;
+      }
+      if (method === "POST" && action === "archive") {
+        record.status = "archived";
+        record.updatedAt = now();
+        plans.set(id, record);
+        sendJson(res, 200, { record, ok: true });
+        return;
+      }
+    }
+
+    // -------------------------------------------------------- executions
+    if (method === "POST" && path === "/api/plan-executions") {
+      const planId = String(body.planId ?? "");
+      const execution = createExecution(planId, typeof body.parentExecutionId === "string" ? body.parentExecutionId : null);
+      sendJson(res, 202, { execution: executionView(execution), executionId: execution.id, id: execution.id, status: execution.status });
+      return;
+    }
+    if (method === "GET" && path === "/api/plan-executions") {
+      const planFilter = url.searchParams.get("plan");
+      const statusFilter = url.searchParams.get("status");
+      const list = executions
+        .filter((execution) => !planFilter || execution.planId === planFilter)
+        .filter((execution) => !statusFilter || execution.status === statusFilter)
+        .map(executionView);
+      sendJson(res, 200, { executions: list });
+      return;
+    }
+    if (path.startsWith("/api/plan-executions/")) {
+      const tail = path.slice("/api/plan-executions/".length).split("/");
+      const id = decodeURIComponent(tail[0] ?? "");
+      const action = tail[1] ?? "";
+      const execution = executions.find((item) => item.id === id);
+      if (!execution) {
+        sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Execution not found" } });
+        return;
+      }
+      if (method === "GET" && !action) {
+        sendJson(res, 200, { execution: executionView(execution) });
+        return;
+      }
+      if (method === "POST" && action === "cancel") {
+        execution.status = "cancelled";
+        sendJson(res, 200, { execution: executionView(execution) });
+        return;
+      }
+      if (method === "POST" && action === "resume") {
+        execution.status = "completed";
+        sendJson(res, 200, { execution: executionView(execution), resumed: true });
+        return;
+      }
+      if (method === "POST" && action === "rerun") {
+        const next = createExecution(execution.planId, execution.id);
+        sendJson(res, 202, { execution: executionView(next), executionId: next.id, id: next.id, parentExecutionId: execution.id });
+        return;
+      }
+    }
+    if (method === "GET" && path.startsWith("/api/gate-verdicts/")) {
+      const id = decodeURIComponent(path.slice("/api/gate-verdicts/".length));
+      const execution = executions.find((item) => item.gateVerdict.verdictId === id || item.id === id);
+      if (!execution) sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Gate verdict not found" } });
+      else sendJson(res, 200, { verdict: execution.gateVerdict });
+      return;
+    }
+
+    // ---------------------------------------------------------- datasets
+    if (method === "GET" && path === "/api/datasets") {
+      sendJson(res, 200, {
+        datasets: datasets.map((dataset) => ({
+          id: dataset.id,
+          name: dataset.name,
+          version: dataset.version,
+          format: dataset.format,
+          sha256: dataset.sha256,
+          digest: dataset.digest,
+          rowCount: dataset.rowCount,
+          columns: dataset.columns,
+          sample: dataset.sample,
+          sizeBytes: dataset.sizeBytes,
+          pinned: dataset.pinned,
+          createdAt: dataset.createdAt,
+        })),
+      });
+      return;
+    }
+    if (method === "GET" && path === "/api/datasets/revisions") {
+      const grouped = new Map<string, Array<Record<string, unknown>>>();
+      for (const dataset of datasets) {
+        const list = grouped.get(dataset.name) ?? [];
+        list.push({ id: dataset.id, version: dataset.version, createdAt: dataset.createdAt, digest: dataset.digest, rowCount: dataset.rowCount });
+        grouped.set(dataset.name, list);
+      }
+      sendJson(res, 200, {
+        datasets: [...grouped.entries()].map(([name, versions]) => ({ name, versions })),
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/datasets/preview") {
+      const format = String(body.format ?? "jsonl");
+      const content = String(body.content ?? "");
+      const parsed = parseDataset(format, content);
+      sendJson(res, 200, {
+        preview: {
+          valid: parsed.errors.length === 0,
+          format,
+          rowCount: parsed.rows.length,
+          columns: rowColumns(parsed.rows),
+          sample: parsed.rows.slice(0, 5),
+          diagnostics: parsed.errors.map((message, index) => ({ row: index + 1, code: "invalid_content", message })),
+        },
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/datasets") {
+      const format = String(body.format ?? "jsonl");
+      const name = String(body.name ?? `dataset-${datasets.length + 1}`);
+      const version = String(body.version ?? "1");
+      const content = String(body.content ?? "");
+      const parsed = parseDataset(format, content);
+      if (parsed.errors.length > 0) {
+        sendJson(res, 400, { error: { code: "DATASET_INVALID", message: parsed.errors.join("; ") } });
+        return;
+      }
+      const dataset: DatasetRecord = {
+        id: `ds-${++datasetCounter}`,
+        name,
+        version,
+        format,
+        content,
+        sha256: sha(content),
+        digest: sha(content).slice(0, 16),
+        rowCount: parsed.rows.length,
+        columns: rowColumns(parsed.rows),
+        sample: parsed.rows.slice(0, 5),
+        sizeBytes: Buffer.byteLength(content),
+        pinned: false,
+        createdAt: now(),
+      };
+      datasets.unshift(dataset);
+      sendJson(res, 201, {
+        dataset: {
+          ...dataset,
+          sample: dataset.sample,
+          pinned: dataset.pinned,
+        },
+      });
+      return;
+    }
+    if (method === "GET" && path.startsWith("/api/datasets/") && path.endsWith("/download")) {
+      const id = decodeURIComponent(path.slice("/api/datasets/".length, -"/download".length));
+      const dataset = datasets.find((item) => item.id === id);
+      if (!dataset) sendJson(res, 404, { error: "Dataset not found" });
+      else sendDownload(res, `${dataset.name}-${dataset.version}.${dataset.format}`, dataset.content, "text/plain");
+      return;
+    }
+
+    // ------------------------------------------------------------ triage
+    if (method === "GET" && path === "/api/regression-triage") {
+      const status = url.searchParams.get("status");
+      const items = regressions.filter((item) => !status || item.status === status).map(triageView);
+      sendJson(res, 200, { items, counts: { open: regressions.filter((item) => item.status === "open").length } });
+      return;
+    }
+    if (method === "GET" && path === "/api/regressions") {
+      sendJson(res, 200, { regressions: regressions.map((item) => triageView(item).regression) });
+      return;
+    }
+    if (path.startsWith("/api/regression-triage/")) {
+      const id = decodeURIComponent(path.slice("/api/regression-triage/".length));
+      const regression = regressions.find((item) => item.id === id);
+      if (!regression) {
+        sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Regression not found" } });
+        return;
+      }
+      if (method === "GET") {
+        sendJson(res, 200, triageView(regression));
+        return;
+      }
+      if (method === "POST") {
+        const action = String(body.action ?? "");
+        const note = typeof body.note === "string" ? body.note : "";
+        const owner = typeof body.owner === "string" ? body.owner : "";
+        const stamp = now();
+        const from = regression.status;
+        if (action === "note") {
+          regression.notes.push({ note, ...(owner ? { owner } : {}), createdAt: stamp });
+          if (note) regression.history.push({ id: `h-${regression.history.length + 1}`, action: "note", from, to: from, note, actorId: "direct-fixture", at: stamp });
+        } else if (action === "confirm") {
+          regression.status = "confirmed";
+          regression.history.push({ id: `h-${regression.history.length + 1}`, action: "confirm", from, to: regression.status, ...(note ? { note } : {}), actorId: "direct-fixture", at: stamp });
+        } else if (action === "resolve") {
+          if (!note.trim()) {
+            sendJson(res, 400, { error: { code: "NOTE_REQUIRED", message: "A note is required to resolve" } });
+            return;
+          }
+          regression.status = "resolved";
+          regression.history.push({ id: `h-${regression.history.length + 1}`, action: "resolve", from, to: regression.status, note, actorId: "direct-fixture", at: stamp });
+        } else if (action === "waive") {
+          if (!note.trim()) {
+            sendJson(res, 400, { error: { code: "NOTE_REQUIRED", message: "A note is required to waive" } });
+            return;
+          }
+          regression.status = "waived";
+          regression.history.push({ id: `h-${regression.history.length + 1}`, action: "waive", from, to: regression.status, note, actorId: "direct-fixture", at: stamp });
+        } else if (action === "reopen") {
+          regression.status = "open";
+          regression.history.push({ id: `h-${regression.history.length + 1}`, action: "reopen", from, to: regression.status, ...(note ? { note } : {}), actorId: "direct-fixture", at: stamp });
+        } else {
+          sendJson(res, 400, { error: { code: "INVALID_ACTION", message: `Unsupported action ${action}` } });
+          return;
+        }
+        regression.updatedAt = stamp;
+        sendJson(res, 200, triageView(regression));
+        return;
+      }
+    }
+
+    // ---------------------------------------------------------- captures
+    if (method === "GET" && path === "/api/captures/review") {
+      const runId = url.searchParams.get("runId") ?? "";
+      const taskId = url.searchParams.get("taskId") ?? "";
+      const trial = Number(url.searchParams.get("trial") ?? 1) || 1;
+      const task = TASKS.find((item) => item.id === taskId) ?? TASKS[0]!;
+      sendJson(res, 200, {
+        trialId: `${runId || "run"}:${taskId || task.id}:${trial}`,
+        execution: {
+          input: task.input,
+          expected: task.expected,
+          actual: WRONG_REPLIES[task.id] ?? task.expected,
+          error: null,
+        },
+        redactions: [{ path: "actual", rule: "support-policy" }],
+        provenance: {
+          runId,
+          taskId,
+          trial,
+          suitePath: "suites/support.yaml",
+          taskTitle: task.title,
+        },
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/captures/trial") {
+      const runId = String(body.runId ?? "");
+      const taskId = String(body.taskId ?? "");
+      const newTaskId = String(body.newTaskId ?? `captured-${taskId}`);
+      sendJson(res, 201, {
+        capture: {
+          id: `capture-${Date.now()}`,
+          runId,
+          taskId,
+          trial: Number(body.trial ?? 1),
+          suitePath: String(body.suitePath ?? ""),
+          newTaskId,
+          title: String(body.title ?? newTaskId),
+        },
+        task: { id: newTaskId, appendedTo: String(body.suitePath ?? "") },
+        written: true,
+      });
+      return;
+    }
+    if (method === "GET" && path === "/api/captures/decisions") {
+      sendJson(res, 200, { decisions: [] });
+      return;
+    }
+    if (method === "POST" && path === "/api/captures/decisions") {
+      sendJson(res, 201, { decision: body, saved: true });
+      return;
+    }
+
+    // ------------------------------------------------------- connections
+    if (method === "GET" && path === "/api/connections") {
+      sendJson(res, 200, { connections: connections.map((connection) => ({ ...connection })) });
+      return;
+    }
+    if (method === "POST" && path === "/api/connections") {
+      const baseUrl = String(body.baseUrl ?? "");
+      const label = body.label ? String(body.label) : `Agent server ${connections.length + 1}`;
+      const connection: ConnectionRecord = {
+        id: `agent-${++connectionCounter}`,
+        label,
+        baseUrl,
+        createdAt: now(),
+      };
+      connections.push(connection);
+      sendJson(res, 201, {
+        connection,
+        agents: [{ id: "agent-alpha", name: "Support agent" }, { id: "agent-beta", name: "Billing agent" }],
+      });
+      return;
+    }
+    if (method === "GET" && path === "/api/connections/health") {
+      const id = url.searchParams.get("id");
+      const list = connections.filter((connection) => !id || connection.id === id).map((connection) => ({ id: connection.id, status: "ok", latencyMs: 12 }));
+      sendJson(res, 200, { connections: list });
+      return;
+    }
+    if (method === "GET" && path.startsWith("/api/connections/") && path.endsWith("/agents")) {
+      const id = decodeURIComponent(path.slice("/api/connections/".length, -"/agents".length));
+      sendJson(res, 200, { agents: [{ id: "agent-alpha", name: "Support agent" }, { id: "agent-beta", name: "Billing agent" }], connectionId: id });
+      return;
+    }
+    if (method === "DELETE" && path.startsWith("/api/connections/")) {
+      const id = decodeURIComponent(path.slice("/api/connections/".length));
+      const index = connections.findIndex((connection) => connection.id === id);
+      if (index === -1) {
+        sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Connection not found" } });
+        return;
+      }
+      connections.splice(index, 1);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (method === "POST" && path === "/api/connections/oauth/start") {
+      const sessionId = `oauth-${Date.now()}`;
+      oauthSessions.set(sessionId, { polls: 0 });
+      sendJson(res, 200, { sessionId, status: "pending", authUrl: `https://agent-server.example.test/oauth/authorize?state=${sessionId}` });
+      return;
+    }
+    if (method === "GET" && path === "/api/connections/oauth/status") {
+      const sessionId = url.searchParams.get("session") ?? "";
+      const session = oauthSessions.get(sessionId);
+      if (!session) {
+        sendJson(res, 404, { error: { code: "NOT_FOUND", message: "OAuth session not found" } });
+        return;
+      }
+      session.polls += 1;
+      if (session.polls < 2) {
+        sendJson(res, 200, { sessionId, status: "pending" });
+        return;
+      }
+      const existing = connections.find((connection) => connection.label === "Agent server OAuth");
+      const connection = existing ?? { id: `agent-${++connectionCounter}`, label: "Agent server OAuth", baseUrl: "https://agent-server.example.test", createdAt: now() };
+      if (!existing) connections.push(connection);
+      sendJson(res, 200, {
+        sessionId,
+        status: "ready",
+        connection,
+        agents: [{ id: "oauth-agent", name: "OAuth discovered agent" }],
+      });
+      return;
+    }
+
+    sendJson(res, 404, { error: `No fixture route for ${method} ${path}` });
+  }
+
+  const server = createServer((req, res) => {
+    void handle(req, res).catch((error: unknown) => {
+      if (!res.headersSent) sendJson(res, 500, { error: error instanceof Error ? error.message : "fixture error" });
+      else res.end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const address = server.address() as AddressInfo;
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    token,
+    state: { suites, targets, results, baselines, profiles, plans, executions, datasets, regressions, connections },
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}

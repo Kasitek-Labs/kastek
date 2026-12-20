@@ -1,0 +1,579 @@
+import { expect, test, type Download, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { artifactPath, shot } from "./artifacts";
+import { startDirectFixture, type DirectFixture } from "./direct-fixture";
+
+async function saveDownload(download: Download, filename: string): Promise<string> {
+  const target = artifactPath(filename);
+  await download.saveAs(target);
+  return target;
+}
+
+async function connect(page: Page, fixture: DirectFixture, name: string): Promise<void> {
+  await page.goto("/servers");
+  await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
+  await page.getByLabel("Display name (optional)").fill(name);
+  await page.getByLabel("Server URL").fill(fixture.baseUrl);
+  await page.getByLabel("API token").fill(fixture.token);
+  await page.getByRole("button", { name: "Test connection and open workspace" }).click();
+  await page.waitForURL("**/direct");
+  await page.locator(".direct-name", { hasText: name }).waitFor();
+  await page.getByRole("heading", { name: "Local workspace" }).waitFor();
+}
+
+async function reconnectSaved(page: Page, fixture: DirectFixture, name: string): Promise<void> {
+  const row = page.locator(".connection-row", { hasText: name });
+  await row.getByRole("button", { name: "Reconnect…" }).click();
+  await row.getByLabel(`API token for ${name}`).fill(fixture.token);
+  await row.getByRole("button", { name: "Test & reconnect" }).click();
+  await page.waitForURL("**/direct");
+  await page.getByRole("heading", { name: "Local workspace" }).waitFor();
+}
+
+test("direct UI completes connect, reload reconnect, run, compare, baseline, authoring, triage, capture, library and connections journey", async ({ page }) => {
+  const fixture = await startDirectFixture();
+  const stamp = Date.now();
+  const connectionName = "Direct fixture server";
+  const profileId = `direct-browser-profile-${stamp}`;
+  const planId = `direct-browser-plan-${stamp}`;
+
+  try {
+    await test.step("reject a wrong token, connect to the fixture, verify no token storage", async () => {
+      await page.goto("/servers");
+      await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
+      await page.getByLabel("Display name (optional)").fill(connectionName);
+      await page.getByLabel("Server URL").fill(fixture.baseUrl);
+      await page.getByLabel("API token").fill("wrong-browser-token");
+      await page.getByRole("button", { name: "Test connection and open workspace" }).click();
+      await expect(page.getByRole("alert")).toContainText("rejected these credentials");
+      expect(page.url()).toContain("/servers");
+      await expect(page.getByText("No self-hosted servers saved yet.")).toBeVisible();
+
+      await page.getByLabel("API token").fill(fixture.token);
+      await page.getByRole("button", { name: "Test connection and open workspace" }).click();
+      await page.waitForURL("**/direct");
+      await page.locator(".direct-name", { hasText: connectionName }).waitFor();
+      await page.getByRole("heading", { name: "Local workspace" }).waitFor();
+      await page.getByText("Sample: support replies").first().waitFor();
+      await page.getByText("Greets the customer").waitFor();
+      await page.getByText("No active baseline for this suite yet.").waitFor();
+
+      const storageDump = await page.evaluate(() => {
+        const local = JSON.stringify({ ...localStorage });
+        const session = JSON.stringify({ ...sessionStorage });
+        return `${local}\n${session}\n${document.cookie}`;
+      });
+      expect(storageDump).not.toContain(fixture.token);
+      expect(storageDump).toContain("spectra.directConnections.v1");
+      await shot(page, "direct-01-workspace", ".direct-url, .target");
+
+      await page.keyboard.press("Control+k");
+      const palette = page.getByRole("dialog", { name: "Search Spectra" });
+      await palette.waitFor();
+      await palette.getByLabel("Search pages, profiles, plans, datasets, and regressions").fill("Capture review");
+      await palette.getByRole("option", { name: /Capture review/ }).first().click();
+      await page.waitForURL("**/direct/captures");
+      await page.getByRole("heading", { name: "Capture review" }).waitFor();
+      await page.getByRole("link", { name: "Workspace", exact: true }).click();
+      await page.waitForURL("**/direct");
+    });
+
+    await test.step("run suite on good target, promote baseline, reload and reconnect with saved metadata", async () => {
+      await page.getByRole("button", { name: "Run suite on this server" }).click();
+      const resultPanel = page.locator(".direct-run-result");
+      await resultPanel.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
+      await resultPanel.getByText("100%", { exact: true }).first().waitFor();
+      expect(await resultPanel.innerText()).toContain("3 task(s)");
+      await page.getByLabel("Baseline label on your server").fill("direct good baseline");
+      await page.getByRole("button", { name: "Promote to baseline" }).click();
+      await expect(page.getByText(/Baseline saved on your server for run/)).toBeVisible();
+      await page.locator(".suite-detail").getByText("direct good baseline").waitFor();
+      await shot(page, "direct-02-run-promoted");
+
+      await page.reload();
+      await page.waitForURL("**/servers");
+      await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
+      const row = page.locator(".connection-row", { hasText: connectionName });
+      await row.waitFor();
+      await row.locator(".direct-url", { hasText: fixture.baseUrl }).waitFor();
+      await row.getByRole("button", { name: "Reconnect…" }).waitFor();
+      await expect(page.getByText(/Direct workspace active/)).toHaveCount(0);
+      const afterReload = await page.evaluate(() => `${JSON.stringify({ ...localStorage })}\n${document.cookie}`);
+      expect(afterReload).not.toContain(fixture.token);
+      await shot(page, "direct-03-servers-reconnect", ".connection-list");
+
+      await reconnectSaved(page, fixture, connectionName);
+      await page.locator(".suite-detail").getByText("direct good baseline").waitFor();
+      await page.getByText(/Active baseline: .*direct good baseline/).waitFor();
+    });
+
+    await test.step("run wrong target, compare regressed case, download bundle, promote wrong baseline", async () => {
+      await page.getByLabel("Direct target").selectOption("targets/wrong-agent.yaml");
+      await page.getByRole("button", { name: "Run suite on this server" }).click();
+      const resultPanel = page.locator(".direct-run-result");
+      await resultPanel.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
+      await resultPanel.getByText("66.7%", { exact: true }).first().waitFor();
+      await page.getByRole("link", { name: "Open result bundle" }).click();
+      await page.waitForURL("**/direct/results?bundle=*");
+      await page.getByRole("heading", { name: "Results & compare" }).waitFor();
+
+      const options = await page
+        .getByLabel("Baseline bundle")
+        .locator("option")
+        .evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value));
+      const goodBundle = options.find((value) => value.includes("direct-run-1"));
+      const wrongBundle = options.find((value) => value.includes("direct-run-2"));
+      expect(goodBundle).toBeTruthy();
+      expect(wrongBundle).toBeTruthy();
+      await page.getByLabel("Baseline bundle").selectOption(goodBundle!);
+      await page.getByLabel("Candidate bundle").selectOption(wrongBundle!);
+      await page.getByRole("button", { name: "Compare on server" }).click();
+      const regressedRow = page.locator("tr.row-regressed");
+      await regressedRow.waitFor();
+      const regressedText = await regressedRow.innerText();
+      expect(regressedText).toContain("States the refund window");
+      expect(regressedText).toContain("refund-window");
+      expect(regressedText).toContain("regressed");
+      await expect(page.locator(".comparison-summary")).toContainText("1 regressed");
+      await page.locator(".trial-card.trial-failed").first().waitFor();
+      await expect(page.locator(".trial-card.trial-failed")).toHaveCount(1);
+      await shot(page, "direct-04-results-compare");
+
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.locator(".artifact-row").first().getByRole("button", { name: "Download" }).click(),
+      ]);
+      const summaryPath = await saveDownload(download, "direct-bundle-summary.json");
+      const summary = JSON.parse(readFileSync(summaryPath, "utf8")) as { runId?: string; status?: string; passedTasks?: number };
+      expect(summary.status).toBe("completed");
+      expect(summary.passedTasks).toBe(2);
+
+      await page.getByPlaceholder("e.g. good agent baseline").fill("direct wrong baseline");
+      await page.locator(".promote-row").getByRole("button", { name: "Promote to baseline" }).click();
+      await expect(page.getByText(/is now the active baseline for support on your server/)).toBeVisible();
+      await shot(page, "direct-05-results-bundle");
+    });
+
+    await test.step("baselines page shows active and superseded history", async () => {
+      await page.getByRole("link", { name: "Baselines", exact: true }).click();
+      await page.waitForURL("**/direct/baselines");
+      await page.getByRole("heading", { name: "Baselines on your server" }).waitFor();
+      await page.locator(".baseline-active").getByText("direct wrong baseline").waitFor();
+      const history = page.locator(".simple-list li");
+      await expect(history).toHaveCount(2);
+      const historyText = await page.locator(".simple-list").innerText();
+      expect(historyText).toContain("direct wrong baseline");
+      expect(historyText).toContain("direct good baseline");
+      expect(historyText).toContain("superseded");
+      await shot(page, "direct-06-baselines");
+    });
+
+    await test.step("direct profiles create, validate, publish, preflight, link, export, duplicate, archive and restore", async () => {
+      await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
+      await page.waitForURL("**/direct/profiles");
+      await page.getByRole("heading", { name: "Agent profiles & revisions" }).waitFor();
+      await page.getByText("Support agent").first().waitFor();
+
+      await page.getByRole("button", { name: "New profile" }).click();
+      const createDialog = page.getByRole("dialog", { name: "New agent profile" });
+      await createDialog.getByLabel("Profile ID (optional)").fill(profileId);
+      await createDialog
+        .getByLabel("Profile bundle (direct server schema)")
+        .fill(
+          JSON.stringify(
+            {
+              id: profileId,
+              title: "Direct Browser Agent",
+              description: "Direct browser journey profile",
+              version: "1.0.0",
+              source: "local",
+              agent: {
+                name: "Direct Browser Agent",
+                instructions: "Answer support questions using policy.",
+                model: { model: "openrouter/free" },
+              },
+            },
+            null,
+            2,
+          ),
+        );
+      await createDialog.getByRole("button", { name: "Create profile" }).click();
+      await page.waitForURL(new RegExp(`/direct/profiles/${profileId}$`));
+      await page.getByRole("heading", { name: "Direct Browser Agent" }).waitFor();
+      await page.getByText("published r1").waitFor();
+
+      await page.getByRole("button", { name: "Validate", exact: true }).click();
+      await page.getByText("Draft validation passed.").waitFor();
+
+      const editor = page.getByLabel("Profile bundle draft (direct schema)");
+      await editor.fill(
+        JSON.stringify(
+          {
+            id: profileId,
+            title: "Direct Browser Agent",
+            description: "Direct browser journey profile",
+            version: "1.0.0",
+            source: "local",
+            agent: {
+              name: "Direct Browser Agent",
+              instructions: "Answer support questions using policy. Be concise.",
+              model: { model: "openrouter/free" },
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      await page.getByRole("button", { name: "Save draft", exact: true }).click();
+      await page.getByText("Draft saved on the self-hosted server.").waitFor();
+      await page.getByRole("button", { name: "Publish revision" }).click();
+      await page.getByText("Published an immutable revision.").waitFor();
+      await page.getByText("published r2").waitFor();
+
+      await page.getByLabel("Connection ID").fill("agent-existing");
+      await page.getByRole("button", { name: "Run preflight" }).click();
+      await page.getByText("Preflight passed.").waitFor();
+      await page.getByLabel("Suite ID").fill("support");
+      await page.getByRole("button", { name: "Link", exact: true }).click();
+      await page.getByText("Suite linked.").waitFor();
+      await page.locator(".chip-row .chip", { hasText: "support" }).waitFor();
+
+      const [exportDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Export", exact: true }).click(),
+      ]);
+      const exportPath = await saveDownload(exportDownload, "direct-profile-export.json");
+      expect(readFileSync(exportPath, "utf8")).toContain("Direct Browser Agent");
+
+      await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+      const duplicateDialog = page.getByRole("dialog", { name: "Duplicate profile" });
+      await duplicateDialog.getByLabel("New profile ID").fill(`${profileId}-copy`);
+      await duplicateDialog.getByRole("button", { name: "Duplicate", exact: true }).click();
+      await page.waitForURL(new RegExp(`/direct/profiles/${profileId}-copy$`));
+      await page.getByRole("heading", { name: /Direct Browser Agent copy/ }).waitFor();
+      await page.getByRole("button", { name: "Archive", exact: true }).click();
+      const archiveDialog = page.getByRole("dialog", { name: "Archive profile?" });
+      await archiveDialog.getByRole("button", { name: "Archive", exact: true }).click();
+      await page.getByText("Profile archived.").waitFor();
+      await page.locator(".status-pill.status-archived").first().waitFor();
+      await page.getByRole("button", { name: "Unarchive", exact: true }).click();
+      await page.getByText("Profile restored.").waitFor();
+      await shot(page, "direct-07-profile-copy");
+
+      await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
+      await page.waitForURL("**/direct/profiles");
+      const originalRow = page.locator("tr").filter({ has: page.locator("code", { hasText: new RegExp(`^${profileId}$`) }) });
+      await originalRow.getByRole("link").click();
+      await page.waitForURL(new RegExp(`/direct/profiles/${profileId}$`));
+      await page.getByRole("heading", { name: "Direct Browser Agent" }).waitFor();
+
+      const r1Row = page.locator(".revision-row").filter({ has: page.getByText("r1", { exact: true }) });
+      await r1Row.getByRole("button", { name: "Restore as new revision" }).click();
+      await page.getByText("Revision r1 restored as a new revision.").waitFor();
+      await page.getByText("published r3").waitFor();
+      await page.locator(".revision-row").first().getByRole("button", { name: "Diff" }).click();
+      const diffDialog = page.getByRole("dialog", { name: /Diff r\d+ → current editor/ });
+      await diffDialog.waitFor();
+      await diffDialog.getByRole("button", { name: "Close" }).click();
+
+      // Unsaved direct editor changes must be guarded by the application ConfirmDialog.
+      await page.getByLabel("Profile bundle draft (direct schema)").fill(
+        JSON.stringify(
+          {
+            id: profileId,
+            title: "Direct Browser Agent",
+            description: "Unsaved direct edit",
+            version: "1.0.0",
+            source: "local",
+            agent: {
+              name: "Direct Browser Agent",
+              instructions: "This direct edit must not be saved.",
+              model: { model: "openrouter/free" },
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      await page.getByRole("link", { name: "Regression plans", exact: true }).click();
+      const guard = page.getByRole("dialog", { name: "Discard unsaved edits?" });
+      await guard.waitFor();
+      await guard.getByRole("button", { name: "Cancel" }).click();
+      expect(page.url()).toContain(`/direct/profiles/${profileId}`);
+      await page.getByRole("button", { name: "Reset local edits" }).click();
+      await page.locator(".revision-row").first().waitFor();
+      await shot(page, "direct-08-profile-detail");
+    });
+
+    await test.step("direct regression plan create from preset, preview, launch, execution detail, save revision, export and archive", async () => {
+      await page.getByRole("link", { name: "Regression plans", exact: true }).click();
+      await page.waitForURL("**/direct/plans");
+      await page.getByRole("heading", { name: "Regression plans" }).waitFor();
+      await page.getByText("Quick smoke").first().waitFor();
+      await page.getByRole("button", { name: "New plan" }).click();
+      const createDialog = page.getByRole("dialog", { name: "New regression plan" });
+      await createDialog.getByLabel("Preset").selectOption("quick-smoke");
+      await createDialog.getByLabel("Plan ID (optional)").fill(planId);
+      await createDialog.getByLabel("Name", { exact: true }).fill("Direct browser plan");
+      await createDialog.getByLabel("Description").fill("Direct browser journey plan");
+      await createDialog.getByLabel("Profile ID (optional)").fill(profileId);
+      await createDialog.getByLabel("Profile revision (agent-change plans)").fill("2");
+      await createDialog.getByLabel("Suite IDs (comma-separated)").fill("support");
+      await createDialog.getByLabel("Target ID (optional)").fill("fixture-good");
+      await createDialog.getByRole("button", { name: "Create plan" }).click();
+      await page.waitForURL(new RegExp(`/direct/plans/${planId}$`));
+      await page.getByRole("heading", { name: "Direct browser plan" }).waitFor();
+      await page.locator(".version-badge", { hasText: "r1" }).waitFor();
+
+      await page.getByRole("button", { name: "Preview saved revision" }).click();
+      await page.getByText("Plan is valid and ready to run.").waitFor();
+      const previewText = await page.locator(".workflow-grid aside").innerText();
+      expect(previewText).toContain(profileId);
+      expect(previewText).toContain("support");
+      expect(previewText).toContain("fixture-good");
+      await page.getByRole("button", { name: "Launch execution" }).click();
+      await page.getByText("Plan execution queued.").waitFor();
+      const executionDialog = page.getByRole("dialog", { name: /Execution exec-/ });
+      await executionDialog.waitFor();
+      await executionDialog.locator(".status-pill.status-completed").first().waitFor();
+      await executionDialog.locator(".status-pill.status-passing").first().waitFor();
+      await executionDialog.getByRole("link").count();
+      await shot(page, "direct-09-plan-execution");
+      await executionDialog.getByRole("button", { name: "Close" }).click();
+      await page.locator(".data-table tbody tr").first().waitFor();
+
+      const editor = page.getByLabel("Direct regression plan JSON");
+      const current = JSON.parse(await editor.inputValue()) as Record<string, unknown>;
+      await editor.fill(JSON.stringify({ ...current, description: "Updated direct plan description" }, null, 2));
+      await page.getByRole("button", { name: "Save as new revision" }).click();
+      const saveDialog = page.getByRole("dialog", { name: "Save as new plan revision?" });
+      await saveDialog.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByText("Plan revision saved on the direct server.").waitFor();
+      await page.locator(".version-badge", { hasText: "r2" }).waitFor();
+
+      const [planDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Export", exact: true }).click(),
+      ]);
+      const planPath = await saveDownload(planDownload, "direct-plan-export.json");
+      const exported = JSON.parse(readFileSync(planPath, "utf8")) as { plan?: { id?: string; description?: string } };
+      expect(exported.plan?.id).toBe(planId);
+      expect(exported.plan?.description).toBe("Updated direct plan description");
+
+      await page.getByRole("button", { name: "Archive", exact: true }).click();
+      const archiveDialog = page.getByRole("dialog", { name: "Archive regression plan?" });
+      await archiveDialog.getByRole("button", { name: "Archive", exact: true }).click();
+      await page.getByText("Plan archived.").waitFor();
+      await page.locator(".status-pill.status-archived").first().waitFor();
+      await shot(page, "direct-10-plan-archived");
+    });
+
+    await test.step("direct library dataset import, download, hosted-only graders, target capability notice", async () => {
+      await page.getByRole("link", { name: "Library", exact: true }).click();
+      await page.waitForURL("**/direct/library");
+      await page.getByRole("heading", { name: "Datasets & target capabilities" }).waitFor();
+      await page.getByLabel("Dataset name").fill("direct-browser-dataset");
+      await page.getByLabel("Version", { exact: true }).fill("1");
+      await page.getByLabel("Dataset content").fill(
+        [
+          '{"id":"order-status","input":"Where is my order?","expected":"Look up the order status"}',
+          '{"id":"refund-policy","input":"What is the refund window?","expected":"Within 30 days"}',
+        ].join("\n"),
+      );
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+      await page.getByText(/Preview valid: 2 rows/).waitFor();
+      await page.getByRole("button", { name: "Publish revision" }).click();
+      await page.getByText("Dataset revision published.").waitFor();
+      const datasetRow = page.locator(".data-table tbody tr", { hasText: "direct-browser-dataset" }).first();
+      await datasetRow.waitFor();
+      await expect(datasetRow.getByRole("button", { name: "Pin" })).toHaveCount(0);
+      const [datasetDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        datasetRow.getByRole("button", { name: "Download" }).click(),
+      ]);
+      const datasetPath = await saveDownload(datasetDownload, "direct-dataset.jsonl");
+      expect(readFileSync(datasetPath, "utf8")).toContain("order-status");
+      await page.getByText("Direct servers do not support dataset pinning").waitFor();
+      await shot(page, "direct-11-library-datasets");
+
+      await page.getByRole("tab", { name: /Graders/ }).click();
+      await page.getByText("Grader library is hosted-only.").waitFor();
+      await page.getByText("Deterministic grader types").waitFor();
+      await shot(page, "direct-12-library-graders");
+
+      await page.getByRole("tab", { name: /Targets/ }).click();
+      await page.getByText("Hosted target trust checks are not available on direct self-hosted servers.").waitFor();
+      await page.getByText("fixture-wrong").first().waitFor();
+      await expect(page.getByRole("button", { name: "Trust check" })).toHaveCount(0);
+    });
+
+    await test.step("direct triage transitions preserve underlying regression fields and record history", async () => {
+      await page.getByRole("link", { name: "Regressions & triage" }).click();
+      await page.waitForURL("**/direct/triage");
+      await page.getByRole("heading", { name: "Regressions & triage" }).waitFor();
+      await page.getByText("Direct self-hosted servers do not expose a hosted regression sync endpoint.").waitFor();
+      const row = page.locator(".data-table tbody tr", { hasText: "States the refund window" }).first();
+      await row.waitFor();
+      await row.getByRole("link").click();
+      await page.waitForURL(/\/direct\/triage\/reg-1$/);
+      await page.getByRole("heading", { name: "Record a transition" }).waitFor();
+
+      const apply = async (action: string) => {
+        await page.getByLabel("Action").selectOption(action);
+      };
+      const submit = async (action: string, message: string) => {
+        await apply(action);
+        await page.getByRole("button", { name: "Apply transition" }).click();
+        await page.getByText(message).waitFor();
+      };
+
+      await apply("assign");
+      await page.getByLabel("Assignee / owner ID").fill("direct-browser-owner");
+      await submit("assign", 'Transition "assign" recorded.');
+      await page.getByText("direct-browser-owner").first().waitFor();
+      await submit("confirm", 'Transition "confirm" recorded.');
+      await page.locator(".status-pill", { hasText: "confirmed" }).first().waitFor();
+      await apply("note");
+      await page.getByLabel("Note (optional)").fill("Reproduced in direct browser");
+      await submit("note", 'Transition "note" recorded.');
+      await page.getByText("Reproduced in direct browser").first().waitFor();
+
+      await apply("waive");
+      await expect(page.getByRole("button", { name: "Apply transition" })).toBeDisabled();
+      await page.locator("label.field", { hasText: /^Reason/ }).locator("textarea").fill("Accepted direct regression");
+      await submit("waive", 'Transition "waive" recorded.');
+      await page.getByText("This regression has a recorded waiver.").waitFor();
+      await page.getByText("Accepted direct regression").first().waitFor();
+      await shot(page, "direct-13-triage-waived");
+
+      const waived = (await (
+        await fetch(`${fixture.baseUrl}/api/regression-triage/reg-1`, { headers: { authorization: `Bearer ${fixture.token}` } })
+      ).json()) as {
+        regression: { status: string; candidateActual: string; baselineActual: string; expected: string };
+        triage: { history: Array<{ action: string }> };
+      };
+      expect(waived.regression.status).toBe("waived");
+      expect(waived.regression.candidateActual).toBe("Refunds are available within 14 days.");
+      expect(waived.regression.baselineActual).toBe("Refunds are available within 30 days.");
+      expect(waived.regression.expected).toBe("Refunds are available within 30 days.");
+      expect(waived.triage.history.map((entry) => entry.action)).toEqual(["opened", "note", "confirm", "note", "waive"]);
+
+      await submit("reopen", 'Transition "reopen" recorded.');
+      await apply("resolve");
+      await expect(page.getByRole("button", { name: "Apply transition" })).toBeDisabled();
+      await page.locator("label.field", { hasText: /^Reason/ }).locator("textarea").fill("Fixed in next direct revision");
+      await submit("resolve", 'Transition "resolve" recorded.');
+      await page.locator(".status-pill", { hasText: "resolved" }).first().waitFor();
+      const historyText = await page.locator(".data-table").last().innerText();
+      expect(historyText).toMatch(/assign|note/i);
+      expect(historyText).toMatch(/confirm/i);
+      expect(historyText).toMatch(/waive/i);
+      expect(historyText).toMatch(/resolve/i);
+      expect(historyText).toContain("Fixed in next direct revision");
+
+      const resolved = (await (
+        await fetch(`${fixture.baseUrl}/api/regression-triage/reg-1`, { headers: { authorization: `Bearer ${fixture.token}` } })
+      ).json()) as { regression: { status: string; candidateActual: string } };
+      expect(resolved.regression.status).toBe("resolved");
+      expect(resolved.regression.candidateActual).toBe("Refunds are available within 14 days.");
+    });
+
+    await test.step("direct capture review and capture-from-trial", async () => {
+      await page.getByRole("link", { name: "Capture review" }).click();
+      await page.waitForURL("**/direct/captures");
+      await page.getByRole("heading", { name: "Capture review" }).waitFor();
+      await page.getByText("Direct capture review is legacy.").waitFor();
+      await page.getByLabel("Run ID").fill("direct-run-2");
+      await page.getByLabel("Task / case ID").fill("refund-window");
+      await page.getByRole("button", { name: "Review capture" }).click();
+      await page.getByText(/Redactions applied \(1\)/).waitFor();
+      await page.getByText("actual (support-policy)").waitFor();
+      await page.getByText("Refunds are available within 14 days.").first().waitFor();
+      await page.locator(".actual-grid").getByText("Refunds are available within 30 days.").waitFor();
+      await shot(page, "direct-14-captures");
+
+      await page.getByLabel("Suite path (relative to server workspace)").fill("suites/support.yaml");
+      await page.getByLabel("New task ID").fill("captured-refund");
+      await page.getByLabel("Title (optional)").fill("Captured refund");
+      await page.getByLabel("Expected output (optional)").fill("Refunds are available within 30 days.");
+      await page.getByRole("button", { name: "Capture into suite" }).click();
+      await page.getByText("Capture result returned by the direct server.").waitFor();
+      await page.getByText("captured-refund").first().waitFor();
+    });
+
+    await test.step("direct connections: server, agent servers, health/agents, add, OAuth replacement, remove", async () => {
+      await page.getByRole("link", { name: "Connections", exact: true }).click();
+      await page.waitForURL("**/direct/connections");
+      await page.getByRole("heading", { name: "Server & agent connections" }).waitFor();
+      await page.getByRole("heading", { name: "Spectra server (direct)" }).waitFor();
+      await page.getByRole("heading", { name: "Agent server connections" }).waitFor();
+      await page.getByRole("heading", { name: "Connect with OAuth" }).waitFor();
+      await page.getByRole("heading", { name: "Agent targets (direct)" }).waitFor();
+      await page.getByText("Hosted-only connection types.").waitFor();
+      await page.getByText("Local workspace").first().waitFor();
+
+      const existingRow = page.locator(".revision-row", { hasText: "Existing agent server" });
+      await existingRow.waitFor();
+      await existingRow.locator("code", { hasText: "agent-existing" }).waitFor();
+      await existingRow.getByRole("button", { name: "Health" }).click();
+      await existingRow.locator("summary", { hasText: "Health result" }).waitFor();
+      await existingRow.getByRole("button", { name: "Agents" }).click();
+      await existingRow.getByText(/Agents \(2\): Support agent, Billing agent/).waitFor();
+
+      await page.getByRole("button", { name: "Add connection" }).click();
+      const connectDialog = page.getByRole("dialog", { name: "Add agent-server connection" });
+      await connectDialog.getByLabel("Base URL").fill("https://agents2.example.test");
+      await connectDialog.getByLabel("API key").fill("agent-secret-key");
+      await connectDialog.getByLabel("Label (optional)").fill("Direct agent server");
+      await connectDialog.getByRole("button", { name: "Connect agent server" }).click();
+      await page.getByText("Connected agent server and discovered agents.").waitFor();
+      await page.locator(".revision-row", { hasText: "Direct agent server" }).waitFor();
+
+      const oauthSection = page.locator("section.panel", { hasText: "Connect with OAuth" });
+      await oauthSection.getByLabel("Agent server base URL").fill("https://oauth-agent.example.test");
+      await oauthSection.getByLabel("Label (optional)").fill("Direct OAuth server");
+      await oauthSection.getByRole("button", { name: "Start OAuth" }).click();
+      await oauthSection.getByRole("link", { name: /agent-server\.example\.test\/oauth\/authorize/ }).waitFor();
+      await oauthSection.locator(".status-pill.status-ready").waitFor({ timeout: 20_000 });
+      await oauthSection.getByText(/Connected agent-/).waitFor();
+      await page.locator(".revision-row", { hasText: "Agent server OAuth" }).waitFor();
+
+      await existingRow.getByRole("button", { name: "Remove" }).click();
+      const removeDialog = page.getByRole("dialog", { name: "Remove Existing agent server?" });
+      await removeDialog.getByRole("button", { name: "Remove connection" }).click();
+      await page.getByText("Agent server connection removed.").waitFor();
+      await expect(page.locator(".revision-row", { hasText: "Existing agent server" })).toHaveCount(0);
+      await shot(page, "direct-15-connections", "input[type=\"password\"]");
+
+      const connectionsState = (await (
+        await fetch(`${fixture.baseUrl}/api/connections`, { headers: { authorization: `Bearer ${fixture.token}` } })
+      ).json()) as { connections: Array<{ label: string }> };
+      expect(connectionsState.connections.map((entry) => entry.label)).toEqual(["Direct agent server", "Agent server OAuth"]);
+    });
+
+    await test.step("direct connection details test, reload metadata, confirm forget", async () => {
+      await page.getByRole("link", { name: "Connection details" }).click();
+      await page.waitForURL("**/direct/connection");
+      await page.getByRole("heading", { name: connectionName }).waitFor();
+      await page.getByRole("heading", { name: "Saved non-secret metadata" }).waitFor();
+      await page.getByRole("button", { name: "Test connection" }).click();
+      await expect(page.getByText(/Connection OK · server 0\.2\.0-direct-fixture · API 1\.0 · \d+ capabilities/)).toBeVisible();
+      const pageText = await page.locator("body").innerText();
+      expect(pageText).not.toContain(fixture.token);
+      await shot(page, "direct-16-connection-meta", ".meta-grid");
+
+      await page.getByRole("button", { name: "Forget connection" }).click();
+      const dialog = page.getByRole("dialog", { name: `Forget "${connectionName}"?` });
+      await dialog.waitFor();
+      await dialog.getByRole("button", { name: "Forget connection" }).click();
+      await page.waitForURL("**/servers");
+      await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
+      await page.getByText("No self-hosted servers saved yet.").waitFor();
+      const storedAfterForget = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+      expect(storedAfterForget).not.toContain(connectionName);
+      expect(storedAfterForget).not.toContain(fixture.token);
+    });
+  } finally {
+    await fixture.close();
+  }
+});

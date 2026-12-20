@@ -124,6 +124,7 @@ export function PlansPage() {
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [profileId, setProfileId] = useState("");
+  const [profileRevision, setProfileRevision] = useState("");
   const [suiteIds, setSuiteIds] = useState("");
   const [targetId, setTargetId] = useState("");
   const [kind, setKind] = useState("");
@@ -148,6 +149,9 @@ export function PlansPage() {
           ...(newName.trim() ? { name: newName.trim() } : {}),
           ...(newDescription.trim() ? { description: newDescription.trim() } : {}),
           ...(profileId.trim() ? { profileId: profileId.trim() } : {}),
+          ...(profileRevision.trim() && Number.isInteger(Number(profileRevision)) && Number(profileRevision) > 0
+            ? { profileRevision: Number(profileRevision) }
+            : {}),
           ...(suiteIds.trim() ? { suiteIds: suiteIds.split(",").map((item) => item.trim()).filter(Boolean) } : {}),
           ...(targetId.trim() ? { targetId: targetId.trim() } : {}),
           ...(kind.trim() ? { kind: kind.trim() } : {}),
@@ -355,6 +359,18 @@ export function PlansPage() {
                 </div>
                 <div className="field-row">
                   <label className="field field-grow">
+                    <span>Profile revision (agent-change plans)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={profileRevision}
+                      onChange={(event) => setProfileRevision(event.target.value)}
+                      placeholder="1"
+                    />
+                    <small className="muted">Agent-change plans pin an explicit candidate revision; platform-release plans hold the latest published revision fixed.</small>
+                  </label>
+                  <label className="field field-grow">
                     <span>Target ID (optional)</span>
                     <input value={targetId} onChange={(event) => setTargetId(event.target.value)} />
                   </label>
@@ -511,7 +527,10 @@ export function PlanDetailPage() {
   };
 
   const archive = async () => {
-    const ok = await action.run(() => client.archivePlan(planId), "Plan archived.");
+    const ok = await action.run(async () => {
+      await client.archivePlan(planId);
+      return true;
+    }, "Plan archived.");
     if (ok !== undefined) {
       setConfirmArchive(false);
       planQuery.reload();

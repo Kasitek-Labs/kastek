@@ -12,6 +12,7 @@ import type {
   DirectSuiteDetail,
 } from "../lib/types";
 import { EmptyState, ErrorBanner, errorText, formatDate, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
+import { ConfirmDialog } from "../components/workflow";
 
 interface DirectContextProps {
   connection: DirectConnection;
@@ -947,6 +948,7 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
   const handle = useDirectSession();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const [confirmForget, setConfirmForget] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
 
   const test = async () => {
@@ -1044,17 +1046,28 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
           <button
             type="button"
             className="btn btn-danger"
-            onClick={() => {
-              if (!window.confirm(`Forget "${connection.name}"? Nothing on the server is deleted.`)) return;
-              forgetDirect(connection.id);
-              navigate("/servers");
-            }}
+            onClick={() => setConfirmForget(true)}
           >
             Forget connection
           </button>
         </div>
         <p className="muted small">Disconnecting wipes the in-memory token and leaves your server data and saved metadata untouched.</p>
       </section>
+      {confirmForget ? (
+        <ConfirmDialog
+          title={`Forget "${connection.name}"?`}
+          confirmLabel="Forget connection"
+          danger
+          onCancel={() => setConfirmForget(false)}
+          onConfirm={() => {
+            setConfirmForget(false);
+            forgetDirect(connection.id);
+            navigate("/servers");
+          }}
+        >
+          This removes the saved non-secret metadata from this browser. Nothing on the server is deleted.
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

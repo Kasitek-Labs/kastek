@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useSpectra } from "../state/session";
 import { Brand, errorText, formatDate, Notice } from "../components/ui";
+import { ConfirmDialog } from "../components/workflow";
 import { DirectError } from "../lib/direct";
 import type { DirectConnection } from "../lib/types";
 
@@ -12,6 +13,7 @@ function SavedConnectionRow({ connection }: { connection: DirectConnection }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmForget, setConfirmForget] = useState(false);
   const isActive = activeDirect?.id === connection.id && Boolean(activeDirectToken);
 
   const reconnect = async (event: FormEvent) => {
@@ -59,9 +61,7 @@ function SavedConnectionRow({ connection }: { connection: DirectConnection }) {
           <button
             type="button"
             className="btn btn-small btn-ghost"
-            onClick={() => {
-              if (window.confirm(`Forget saved connection "${connection.name}"? Server data is not deleted.`)) forgetDirect(connection.id);
-            }}
+            onClick={() => setConfirmForget(true)}
           >
             Forget
           </button>
@@ -85,6 +85,20 @@ function SavedConnectionRow({ connection }: { connection: DirectConnection }) {
           </button>
           <span className="muted small">Token stays in memory for this tab only.</span>
         </form>
+      ) : null}
+      {confirmForget ? (
+        <ConfirmDialog
+          title={`Forget saved connection "${connection.name}"?`}
+          confirmLabel="Forget connection"
+          danger
+          onCancel={() => setConfirmForget(false)}
+          onConfirm={() => {
+            setConfirmForget(false);
+            forgetDirect(connection.id);
+          }}
+        >
+          Server data is not deleted. Only saved non-secret metadata in this browser is removed.
+        </ConfirmDialog>
       ) : null}
     </li>
   );

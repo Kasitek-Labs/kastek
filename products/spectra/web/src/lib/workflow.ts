@@ -138,6 +138,7 @@ export interface WorkflowClient {
       name?: string;
       description?: string;
       profileId?: string;
+      profileRevision?: number;
       suiteIds?: string[];
       targetId?: string;
       kind?: string;
@@ -931,7 +932,10 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       await managedApi.publishProfile(workspaceId, id, note);
     },
     async duplicateProfile(id, body) {
-      const result = await managedApi.duplicateProfile(workspaceId, id, body);
+      const result = await managedApi.duplicateProfile(workspaceId, id, {
+        id: body.newId,
+        ...(body.name ? { name: body.name } : {}),
+      });
       return { id: profileIdFrom(result) || body.newId };
     },
     async archiveProfile(id, restore = false) {
@@ -983,6 +987,7 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       if (overrides.name) body.name = overrides.name;
       if (overrides.description) body.description = overrides.description;
       if (overrides.profileId) body.profileId = overrides.profileId;
+      if (overrides.profileRevision !== undefined) body.profileRevision = overrides.profileRevision;
       if (overrides.suiteIds?.length) body.suiteIds = overrides.suiteIds;
       if (overrides.targetId) body.targetId = overrides.targetId;
       if (overrides.kind) body.kind = overrides.kind;
@@ -1410,7 +1415,13 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       if (overrides.name) body.name = overrides.name;
       if (overrides.description) body.description = overrides.description;
       if (overrides.profileId && overrides.suiteIds?.length) {
-        body.profiles = [{ profileId: overrides.profileId, suites: overrides.suiteIds }];
+        body.profiles = [
+          {
+            profileId: overrides.profileId,
+            ...(overrides.profileRevision !== undefined ? { profileRevision: overrides.profileRevision } : {}),
+            suites: overrides.suiteIds,
+          },
+        ];
       }
       if (overrides.targetId) body.target = { targetId: overrides.targetId };
       if (overrides.extra) Object.assign(body, overrides.extra);

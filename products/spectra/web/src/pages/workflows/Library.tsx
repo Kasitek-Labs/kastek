@@ -75,7 +75,10 @@ function DatasetsTab() {
 
   const doPin = async () => {
     if (!confirmPin) return;
-    const ok = await action.run(() => client.pinDataset(confirmPin.dataset.id, confirmPin.pinned), confirmPin.pinned ? "Dataset pinned." : "Dataset unpinned.");
+    const ok = await action.run(async () => {
+      await client.pinDataset(confirmPin.dataset.id, confirmPin.pinned);
+      return true;
+    }, confirmPin.pinned ? "Dataset pinned." : "Dataset unpinned.");
     if (ok !== undefined) {
       setConfirmPin(null);
       listQuery.reload();

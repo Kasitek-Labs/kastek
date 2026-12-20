@@ -183,7 +183,10 @@ function ManagedConnections() {
 
   const doRevokeRunner = async () => {
     if (!revokeRunner) return;
-    const ok = await action.run(() => client.revokeRunner(revokeRunner.id, revokeReason.trim() || undefined), "Runner revoked.");
+    const ok = await action.run(async () => {
+      await client.revokeRunner(revokeRunner.id, revokeReason.trim() || undefined);
+      return true;
+    }, "Runner revoked.");
     if (ok !== undefined) {
       setRevokeRunner(null);
       setRevokeReason("");
@@ -700,6 +703,7 @@ function DirectConnections() {
     );
     if (result) {
       setConnectResult(result);
+      setConnectOpen(false);
       setBaseUrl("");
       setApiKey("");
       setLabel("");

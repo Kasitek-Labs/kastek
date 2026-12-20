@@ -5,6 +5,7 @@ import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import type { Grader, Suite, SuiteCase, Target } from "../lib/types";
 import { EmptyState, ErrorBanner, formatDate, Loading, Notice } from "../components/ui";
+import { ConfirmDialog } from "../components/workflow";
 import { newIdempotencyKey } from "./Overview";
 
 const blankCase = (index: number): SuiteCase => ({
@@ -396,8 +397,10 @@ export function SuiteDetailPage() {
   if (!data) return <EmptyState title="Suite not found">This suite does not exist in the active workspace.</EmptyState>;
   const { suite, baselines } = data;
 
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   const remove = async () => {
-    if (!window.confirm(`Delete suite "${suite.name}"? Existing runs keep their pinned snapshot.`)) return;
+    setConfirmDelete(false);
     setBusy(true);
     setNotice(null);
     try {
@@ -427,13 +430,25 @@ export function SuiteDetailPage() {
         </div>
         <div className="page-actions">
           {canEdit ? (
-            <button type="button" className="btn btn-danger btn-small" onClick={remove} disabled={busy}>
+            <button type="button" className="btn btn-danger btn-small" onClick={() => setConfirmDelete(true)} disabled={busy}>
               Delete suite
             </button>
           ) : null}
         </div>
       </header>
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+      {confirmDelete ? (
+        <ConfirmDialog
+          title={`Delete suite "${suite.name}"?`}
+          confirmLabel="Delete suite"
+          danger
+          busy={busy}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={remove}
+        >
+          Existing runs keep their pinned snapshot. This permanently removes the current suite definition.
+        </ConfirmDialog>
+      ) : null}
 
       <section className="panel">
         <div className="panel-head">
