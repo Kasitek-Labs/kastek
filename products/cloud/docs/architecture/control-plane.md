@@ -12,6 +12,7 @@ Nexus (formerly KasiTek Cloud) is the commercial control plane for Agent Servers
 | Agent Server connections (`hosts`) | Cloud API | External URL + encrypted credential, health, version, capabilities |
 | Managed deployments | Cloud API | Deployment records now; provisioning worker later |
 | Usage and audit | Cloud API | `cloud_control.usage_events` and `audit_events` |
+| Managed platform inference | Cloud API | Module in `products/cloud/api/src/inference`; fixed free OpenRouter route, scoped workspace grants, durable bounded accounting. See [Managed inference](../managed-inference.md). |
 | Billing and plans | `services/billing` | Cloud API verifies entitlements; never stores payment state |
 | Agent runtime and configuration | Agent Server (`Kasitek-Labs/agents`) | Reached over HTTP; never copied into this backend |
 | Commercial client | `products/cloud/web` | React/Vite app seeded from the Agents console UI |

@@ -555,7 +555,7 @@ export function parseTenantQuery(
 ): { product: BillingProduct; tenantId: string } {
   const query = jsonObject(value);
   const product = query.product;
-  if (product !== "growth" && product !== "agents" && product !== "agency")
-    bad("Product must be growth, agents, or agency");
+  if (product !== "growth" && product !== "agents" && product !== "agency" && product !== "spectra")
+    bad("Product must be growth, agents, agency, or spectra");
   return { product, tenantId: text(query.tenantId, "Tenant id", 256) };
 }

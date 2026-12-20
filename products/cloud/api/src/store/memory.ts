@@ -17,6 +17,18 @@ import type {
   HostPatch,
   HostRecord,
 } from "./types.js";
+import type {
+  CreateInferenceGrantInput,
+  InferenceAdmissionInput,
+  InferenceAdmissionResult,
+  InferenceFinalizationInput,
+  InferenceGrantRecord,
+  InferencePolicyPatch,
+  InferencePolicyRecord,
+  InferenceRequestRecord,
+  InferenceUsageCounters,
+  InferenceUsageSnapshot,
+} from "../inference/types.js";
 
 interface AccountRow extends CloudAccount {
   issuer: string;
@@ -46,6 +58,31 @@ export class MemoryCloudStore implements CloudStore {
   private readonly selections = new Map<string, string | null>();
   private readonly deployments = new Map<string, CloudDeployment>();
   private readonly auditEvents: AuditEventInput[] = [];
+  private readonly inferencePolicies = new Map<string, InferencePolicyRecord>();
+  private readonly inferenceGrants = new Map<string, InferenceGrantRecord>();
+  private readonly inferenceRequests = new Map<
+    string,
+    InferenceRequestRecord & {
+      workspaceId: string;
+      expiresAtMs: number;
+      createdAtMs: number;
+      reservedTokens: number;
+      maxOutputTokens: number;
+      estimatedInputTokens: number;
+    }
+  >();
+  private readonly inferenceDaily = new Map<
+    string,
+    {
+      requests: number;
+      completed: number;
+      failed: number;
+      cancelled: number;
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+    }
+  >();
 
   async ensureAccount(input: EnsureAccountInput): Promise<CloudAccount> {
     const key = `${input.issuer}\u0000${input.subject}`;
@@ -272,6 +309,321 @@ export class MemoryCloudStore implements CloudStore {
 
   async recordAudit(input: AuditEventInput): Promise<void> {
     this.auditEvents.push(input);
+  }
+
+  private inferenceDay(now: Date): string {
+    return now.toISOString().slice(0, 10);
+  }
+
+  private inferenceDailyRow(scope: "workspace" | "global", scopeId: string, day: string) {
+    const key = `${scope}:${scopeId}:${day}`;
+    let row = this.inferenceDaily.get(key);
+    if (!row) {
+      row = {
+        requests: 0,
+        completed: 0,
+        failed: 0,
+        cancelled: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+      };
+      this.inferenceDaily.set(key, row);
+    }
+    return row;
+  }
+
+  private inferenceCounters(
+    scope: "workspace" | "global",
+    scopeId: string,
+    now: Date,
+  ): InferenceUsageCounters {
+    const day = this.inferenceDay(now);
+    const daily = this.inferenceDaily.get(`${scope}:${scopeId}:${day}`);
+    const windowStartMs = Math.floor(now.getTime() / 60_000) * 60_000;
+    const windowEndMs = windowStartMs + 60_000;
+    let minuteRequests = 0;
+    let activeConcurrent = 0;
+    for (const request of this.inferenceRequests.values()) {
+      if (scope === "workspace" && request.workspaceId !== scopeId) continue;
+      if (request.createdAtMs >= windowStartMs && request.createdAtMs <= now.getTime()) {
+        minuteRequests += 1;
+      }
+      if (request.status === "reserved" && request.expiresAtMs > now.getTime()) {
+        activeConcurrent += 1;
+      }
+    }
+    return {
+      day,
+      windowStart: new Date(windowStartMs).toISOString(),
+      windowEnd: new Date(windowEndMs).toISOString(),
+      dailyRequests: daily?.requests ?? 0,
+      dailyTokens: daily?.totalTokens ?? 0,
+      minuteRequests,
+      activeConcurrent,
+    };
+  }
+
+  async getInferencePolicy(workspaceId: string): Promise<InferencePolicyRecord | null> {
+    return this.inferencePolicies.get(workspaceId) ?? null;
+  }
+
+  async setInferencePolicy(
+    workspaceId: string,
+    patch: InferencePolicyPatch,
+    accountId: string | null,
+  ): Promise<InferencePolicyRecord> {
+    const current = this.inferencePolicies.get(workspaceId) ?? {
+      workspaceId,
+      enabled: true,
+      overrides: {
+        dailyRequestLimit: null,
+        dailyTokenLimit: null,
+        requestsPerMinute: null,
+        maxConcurrent: null,
+      },
+      updatedAt: now(),
+    };
+    const overrides = { ...current.overrides };
+    if (patch.overrides) {
+      for (const key of ["dailyRequestLimit", "dailyTokenLimit", "requestsPerMinute", "maxConcurrent"] as const) {
+        if (key in patch.overrides && patch.overrides[key] !== undefined) {
+          overrides[key] = patch.overrides[key] ?? null;
+        }
+      }
+    }
+    const next: InferencePolicyRecord = {
+      workspaceId,
+      enabled: patch.enabled ?? current.enabled,
+      overrides,
+      updatedAt: now(),
+    };
+    void accountId;
+    this.inferencePolicies.set(workspaceId, next);
+    return next;
+  }
+
+  async listInferenceGrants(workspaceId: string): Promise<InferenceGrantRecord[]> {
+    return [...this.inferenceGrants.values()]
+      .filter((grant) => grant.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async createInferenceGrant(input: CreateInferenceGrantInput): Promise<InferenceGrantRecord> {
+    const grant: InferenceGrantRecord = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      label: input.label,
+      tokenHash: input.tokenHash,
+      tokenPrefix: input.tokenPrefix,
+      scope: "inference:invoke",
+      createdByAccountId: input.createdByAccountId,
+      createdAt: now(),
+      expiresAt: input.expiresAt,
+      revokedAt: null,
+      revokedByAccountId: null,
+      lastUsedAt: null,
+    };
+    this.inferenceGrants.set(grant.id, grant);
+    return grant;
+  }
+
+  async findInferenceGrantByTokenHash(tokenHash: string): Promise<InferenceGrantRecord | null> {
+    for (const grant of this.inferenceGrants.values()) {
+      if (grant.tokenHash === tokenHash) return grant;
+    }
+    return null;
+  }
+
+  async revokeInferenceGrant(
+    workspaceId: string,
+    grantId: string,
+    accountId: string | null,
+  ): Promise<InferenceGrantRecord | null> {
+    const grant = this.inferenceGrants.get(grantId);
+    if (!grant || grant.workspaceId !== workspaceId) return null;
+    if (!grant.revokedAt) {
+      grant.revokedAt = now();
+      grant.revokedByAccountId = accountId;
+    }
+    return grant;
+  }
+
+  async admitInferenceRequest(input: InferenceAdmissionInput): Promise<InferenceAdmissionResult> {
+    const nowMs = input.now.getTime();
+    for (const request of this.inferenceRequests.values()) {
+      if (request.status === "reserved" && request.expiresAtMs <= nowMs) {
+        request.status = "failed";
+        request.errorCode = "RESERVATION_EXPIRED";
+        request.completedAt = input.now.toISOString();
+        request.durationMs = Math.max(0, nowMs - request.createdAtMs);
+      }
+    }
+    const policy = this.inferencePolicies.get(input.workspaceId);
+    if (policy && !policy.enabled) {
+      return {
+        admitted: false,
+        code: "INFERENCE_NOT_ENTITLED",
+        message: "Managed inference is disabled for this workspace",
+      };
+    }
+    const day = this.inferenceDay(input.now);
+    const workspaceDaily = this.inferenceDaily.get(`workspace:${input.workspaceId}:${day}`);
+    const globalDaily = this.inferenceDaily.get(`global:global:${day}`);
+    const workspaceCounters = this.inferenceCounters("workspace", input.workspaceId, input.now);
+    const globalCounters = this.inferenceCounters("global", "global", input.now);
+
+    const deny = (code: InferenceAdmissionResult["code"], message: string, details: Record<string, number | string> = {}, retryAfterSeconds?: number): InferenceAdmissionResult => ({
+      admitted: false,
+      ...(code ? { code } : {}),
+      message,
+      ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      details,
+    });
+    if (workspaceCounters.dailyRequests >= input.workspaceLimits.dailyRequestLimit) {
+      return deny("DAILY_REQUEST_QUOTA_EXCEEDED", "Daily request allowance reached for this workspace", {
+        used: workspaceCounters.dailyRequests,
+        limit: input.workspaceLimits.dailyRequestLimit,
+      });
+    }
+    if (globalCounters.dailyRequests >= input.globalLimits.dailyRequestLimit) {
+      return deny("DAILY_REQUEST_QUOTA_EXCEEDED", "Platform daily request capacity reached", {
+        scope: "global",
+      });
+    }
+    const workspaceReservedTokens = [...this.inferenceRequests.values()]
+      .filter(
+        (request) =>
+          request.workspaceId === input.workspaceId &&
+          request.status === "reserved" &&
+          request.expiresAtMs > nowMs,
+      )
+      .reduce((total, request) => total + request.reservedTokens, 0);
+    const globalReservedTokens = [...this.inferenceRequests.values()]
+      .filter((request) => request.status === "reserved" && request.expiresAtMs > nowMs)
+      .reduce((total, request) => total + request.reservedTokens, 0);
+    if ((workspaceDaily?.totalTokens ?? 0) + workspaceReservedTokens + input.reservedTokens > input.workspaceLimits.dailyTokenLimit) {
+      return deny("DAILY_TOKEN_QUOTA_EXCEEDED", "Daily token allowance exceeded for this workspace", {
+        used: (workspaceDaily?.totalTokens ?? 0) + workspaceReservedTokens,
+        limit: input.workspaceLimits.dailyTokenLimit,
+        requested: input.reservedTokens,
+      });
+    }
+    if ((globalDaily?.totalTokens ?? 0) + globalReservedTokens + input.reservedTokens > input.globalLimits.dailyTokenLimit) {
+      return deny("DAILY_TOKEN_QUOTA_EXCEEDED", "Platform daily token capacity reached", {
+        scope: "global",
+      });
+    }
+    if (workspaceCounters.minuteRequests >= input.workspaceLimits.requestsPerMinute) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((Date.parse(workspaceCounters.windowEnd) - nowMs) / 1000));
+      return deny("RATE_LIMITED", "Request rate limit reached for this workspace", {
+        used: workspaceCounters.minuteRequests,
+        limit: input.workspaceLimits.requestsPerMinute,
+      }, retryAfterSeconds);
+    }
+    if (globalCounters.minuteRequests >= input.globalLimits.requestsPerMinute) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((Date.parse(globalCounters.windowEnd) - nowMs) / 1000));
+      return deny("RATE_LIMITED", "Platform request rate limit reached", { scope: "global" }, retryAfterSeconds);
+    }
+    if (workspaceCounters.activeConcurrent >= input.workspaceLimits.maxConcurrent) {
+      return deny("CONCURRENCY_LIMIT", "Concurrent request limit reached for this workspace", {
+        active: workspaceCounters.activeConcurrent,
+        limit: input.workspaceLimits.maxConcurrent,
+      }, 1);
+    }
+    if (globalCounters.activeConcurrent >= input.globalLimits.maxConcurrent) {
+      return deny("CONCURRENCY_LIMIT", "Platform concurrency limit reached", { scope: "global" }, 1);
+    }
+
+    const createdAt = input.now.toISOString();
+    const request = {
+      id: input.requestId,
+      workspaceId: input.workspaceId,
+      grantId: input.grantId,
+      status: "reserved" as const,
+      requestedModel: input.requestedModel,
+      actualModel: null,
+      stream: input.stream,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      upstreamStatus: null,
+      errorCode: null,
+      durationMs: null,
+      createdAt,
+      completedAt: null,
+      expiresAtMs: input.expiresAt.getTime(),
+      createdAtMs: input.now.getTime(),
+      reservedTokens: input.reservedTokens,
+      maxOutputTokens: input.maxOutputTokens,
+      estimatedInputTokens: input.estimatedInputTokens,
+    };
+    this.inferenceRequests.set(request.id, request);
+    this.inferenceDailyRow("workspace", input.workspaceId, day).requests += 1;
+    this.inferenceDailyRow("global", "global", day).requests += 1;
+    if (input.grantId) {
+      const grant = this.inferenceGrants.get(input.grantId);
+      if (grant) grant.lastUsedAt = createdAt;
+    }
+    return { admitted: true };
+  }
+
+  async finalizeInferenceRequest(input: InferenceFinalizationInput): Promise<void> {
+    const request = this.inferenceRequests.get(input.requestId);
+    if (!request || request.workspaceId !== input.workspaceId) return;
+    if (request.status !== "reserved") return;
+    const inputTokens = Math.max(0, Math.trunc(input.inputTokens) || 0);
+    const outputTokens = Math.max(0, Math.trunc(input.outputTokens) || 0);
+    const totalTokens = Math.max(0, Math.trunc(input.totalTokens) || 0, inputTokens + outputTokens);
+    request.status = input.status;
+    request.inputTokens = inputTokens;
+    request.outputTokens = outputTokens;
+    request.totalTokens = totalTokens;
+    request.actualModel = input.actualModel;
+    request.upstreamStatus = input.upstreamStatus;
+    request.errorCode = input.errorCode;
+    request.durationMs = Math.max(0, Math.trunc(input.durationMs) || 0);
+    request.completedAt = input.now.toISOString();
+    const day = this.inferenceDay(input.now);
+    for (const [scope, scopeId] of [
+      ["workspace", input.workspaceId],
+      ["global", "global"],
+    ] as const) {
+      const row = this.inferenceDailyRow(scope, scopeId, day);
+      row[input.status] += 1;
+      row.inputTokens += inputTokens;
+      row.outputTokens += outputTokens;
+      row.totalTokens += totalTokens;
+    }
+  }
+
+  async inferenceUsage(workspaceId: string, nowValue: Date = new Date()): Promise<InferenceUsageSnapshot> {
+    const recent = [...this.inferenceRequests.values()]
+      .filter((request) => request.workspaceId === workspaceId && request.status !== "reserved")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 10)
+      .map((request) => ({
+        id: request.id,
+        workspaceId: request.workspaceId,
+        grantId: request.grantId,
+        status: request.status as "completed" | "failed" | "cancelled",
+        requestedModel: request.requestedModel,
+        actualModel: request.actualModel,
+        stream: request.stream,
+        inputTokens: request.inputTokens,
+        outputTokens: request.outputTokens,
+        totalTokens: request.totalTokens,
+        upstreamStatus: request.upstreamStatus,
+        errorCode: request.errorCode,
+        durationMs: request.durationMs,
+        createdAt: request.createdAt,
+        completedAt: request.completedAt,
+      }));
+    return {
+      workspace: this.inferenceCounters("workspace", workspaceId, nowValue),
+      global: this.inferenceCounters("global", "global", nowValue),
+      recent,
+    };
   }
 
   async close(): Promise<void> {

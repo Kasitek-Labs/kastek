@@ -137,6 +137,8 @@ export interface Run {
   cancelledAt: string | null;
   error: string | null;
   baselineRunId: string | null;
+  executionMode?: "managed" | "private";
+  privateRunnerId?: string | null;
 }
 
 export interface Grade {
@@ -163,6 +165,7 @@ export interface Trial {
   error: string | null;
   startedAt: string | null;
   completedAt: string | null;
+  workerId?: string | null;
 }
 
 export interface Baseline {
@@ -385,3 +388,459 @@ export interface DirectCompareOutput {
     tasks?: Array<Record<string, unknown>>;
   };
 }
+
+/* --------------------------------------------------------------- workflows */
+
+export interface WorkflowBaseline {
+  id: string;
+  runId: string;
+  label: string;
+  active: boolean;
+  suiteId?: string;
+  scopeKey?: string;
+  note?: string | null;
+  reason?: string;
+  previousBaselineId?: string;
+  approvedBy?: string;
+  createdBy?: string | null;
+  createdAt?: string;
+  raw: JsonObject;
+}
+
+export interface WorkflowBaselineEvent {
+  id: string;
+  action: string;
+  reason?: string;
+  actor?: string;
+  baselineId?: string;
+  createdAt?: string;
+  raw: JsonObject;
+}
+
+export interface WorkflowBaselineHistory {
+  active: WorkflowBaseline | null;
+  baselines: WorkflowBaseline[];
+  events: WorkflowBaselineEvent[];
+  audit: AuditEvent[];
+}
+
+export interface BaselineResolution {
+  status: string;
+  runId?: string;
+  suiteId?: string;
+  scopeKey?: string;
+  reason?: string;
+  blockers: string[];
+  baseline?: JsonObject;
+  baselineRunId?: string;
+  suggestions?: Array<Record<string, unknown>>;
+  raw: JsonObject;
+}
+
+export interface WorkflowTarget {
+  id: string;
+  name: string;
+  kind: string;
+  config: JsonObject;
+  capabilities?: Record<string, unknown>;
+  path?: string;
+  sample?: boolean;
+  updatedAt?: string | null;
+  createdAt?: string;
+  raw: JsonObject;
+}
+
+export interface WorkflowTargetTestResult {
+  ok: boolean;
+  mode?: string;
+  actual?: string;
+  latencyMs?: number;
+  error?: string;
+  message?: string;
+  blockers?: string[];
+  capabilities?: Record<string, unknown>;
+  raw?: JsonObject;
+}
+
+export interface WorkflowSuiteCase {
+  id: string;
+  title: string;
+  turns: string[];
+  expected: string;
+  grader: Grader;
+  /** False when the original task only had non-text graders that the text editor preserves verbatim. */
+  primaryGraderEditable?: boolean;
+  extraGraders?: JsonObject[];
+  rawTask?: JsonObject;
+}
+
+export interface WorkflowSuite {
+  id: string;
+  name: string;
+  description: string;
+  version: number | string;
+  hash?: string;
+  path?: string;
+  suiteKind?: string;
+  tags?: string[];
+  cases: WorkflowSuiteCase[];
+  caseCount?: number;
+  updatedAt?: string | null;
+  createdAt?: string;
+  sample?: boolean;
+  raw?: JsonObject;
+}
+
+export interface WorkflowSuiteRevision {
+  id: string;
+  version?: number | string;
+  action?: string;
+  hash?: string;
+  name?: string;
+  description?: string;
+  createdAt?: string;
+  lastRunAt?: string;
+  runCount?: number;
+  restoredFromVersion?: number;
+  createdBy?: string | null;
+}
+
+export interface SuiteInput {
+  id?: string;
+  name: string;
+  description?: string;
+  suiteKind?: string;
+  tags?: string[];
+  raw?: JsonObject;
+  cases: WorkflowSuiteCase[];
+}
+
+export interface SuitePreviewResult {
+  ok: boolean;
+  suiteHash?: string;
+  digest?: string;
+  trialIds: string[];
+  blockers: Array<{ code?: string; message: string }>;
+  warnings: Array<{ code?: string; message: string }>;
+  issues: Array<{ path?: string; message: string }>;
+  manifest?: Array<Record<string, unknown>>;
+  raw?: JsonObject;
+}
+
+
+export type JsonObject = Record<string, unknown>;
+
+export interface ProfileRevisionRecord {
+  revision: number;
+  checksum?: string;
+  contentHash?: string;
+  publishedAt?: string;
+  createdAt?: string;
+  publishedBy?: string;
+  draft?: JsonObject;
+  immutable?: boolean;
+  title?: string;
+}
+
+export interface ProfilePreflight {
+  ok: boolean;
+  blockers: string[];
+  warnings: string[];
+  checks: Array<{ name?: string; ok?: boolean; message?: string }>;
+  checkedAt?: string;
+}
+
+export interface WorkflowProfile {
+  id: string;
+  name: string;
+  description: string;
+  lifecycle: string;
+  currentRevision: number;
+  latestChecksum: string | null;
+  hasUnpublishedChanges: boolean;
+  linkedSuiteIds: string[];
+  linkedSuites: Array<{ id: string; name?: string; version?: number }>;
+  draft: JsonObject;
+  updatedAt?: string;
+  baselineStatus?: string;
+  affectedPlans?: string[];
+  lastRunId?: string | null;
+  raw: JsonObject;
+}
+
+export interface WorkflowProfileDetail extends WorkflowProfile {
+  revisions: ProfileRevisionRecord[];
+  preflight?: ProfilePreflight | null;
+}
+
+export interface WorkflowPreset {
+  id: string;
+  name: string;
+  description?: string;
+  kind?: string;
+  comparisonMode?: string;
+  schedule?: string;
+  thresholds?: JsonObject;
+  trialBudget?: JsonObject;
+  baselineMode?: string;
+  plan?: JsonObject;
+  [key: string]: unknown;
+}
+
+export interface WorkflowFreshness {
+  stale: boolean;
+  changedInputs: string[];
+  staleProfiles?: Array<{ profileId: string; plannedRevision: number; latestRevision: number }>;
+  staleSuites?: Array<{ suiteId: string; plannedHash?: string; currentHash?: string }>;
+}
+
+export interface WorkflowPlan {
+  id: string;
+  name: string;
+  description: string;
+  kind: string;
+  comparisonMode: string;
+  status: string;
+  revision: number;
+  config: JsonObject;
+  freshness: WorkflowFreshness;
+  inputFingerprint?: string | null;
+  sourcePreset?: string | null;
+  updatedAt?: string;
+  raw: JsonObject;
+}
+
+export interface PlanPreviewResult {
+  valid: boolean;
+  blockers: string[];
+  warnings: string[];
+  checks: Array<{ name?: string; ok?: boolean; message?: string }>;
+  matrix?: Array<Record<string, unknown>>;
+  counts?: Record<string, number>;
+  missingSetup?: Array<{ code?: string; message?: string }>;
+  staleProfiles?: Array<{ profileId: string; plannedRevision: number; latestRevision: number }>;
+  staleSuites?: Array<{ suiteId: string; plannedHash?: string; currentHash?: string }>;
+  effectivePlan?: JsonObject | null;
+  raw?: JsonObject;
+}
+
+export interface WorkflowExecution {
+  id: string;
+  planId: string;
+  planRevision: number;
+  planName?: string;
+  kind?: string;
+  status: string;
+  verdict: string;
+  blockers: string[];
+  runIds: string[];
+  runs: Array<{ id: string; suiteId: string; status: string; passedCases?: number; totalCases?: number; passRate?: number | null }>;
+  progress?: { totalRuns?: number; completedRuns?: number; regressed?: number; minPassRate?: number | null };
+  parentExecutionId?: string | null;
+  createdAt?: string;
+  completedAt?: string | null;
+  error?: string | null;
+  raw: JsonObject;
+}
+
+export interface WorkflowDataset {
+  id: string;
+  name: string;
+  version: string;
+  format: string;
+  sha256: string;
+  rowCount: number;
+  columns: string[];
+  sample?: unknown[];
+  sizeBytes?: number;
+  pinned: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  raw: JsonObject;
+}
+
+export interface DatasetPreview {
+  valid: boolean;
+  format?: string;
+  rowCount: number;
+  columns: string[];
+  sample: unknown[];
+  errors: string[];
+  raw: JsonObject;
+}
+
+export interface WorkflowGrader {
+  id: string;
+  name: string;
+  description: string;
+  grader: { type: string; value?: string; ignoreCase?: boolean; trim?: boolean };
+  qualification: {
+    status: string;
+    method?: string | null;
+    calibratedAt?: string | null;
+    invalidatedAt?: string | null;
+    reason?: string | null;
+    sampleCount?: number;
+  };
+  qualificationSamples: Array<{ actual: string; expected: string; shouldPass: boolean }>;
+  history: Array<Record<string, unknown>>;
+  updatedAt?: string;
+  raw: JsonObject;
+}
+
+export interface TrustCheckResult {
+  status: string;
+  capability?: Record<string, unknown>;
+  checks: Array<{ name?: string; ok?: boolean; message?: string }>;
+  blockers: string[];
+  checkedAt?: string;
+}
+
+export interface WorkflowTool {
+  id: string;
+  name: string;
+  kind: string;
+  description?: string;
+  url?: string;
+  inputSchema: JsonObject;
+  config: JsonObject;
+  requiredGrants?: string[];
+  requiresApproval?: boolean;
+  timeoutMs?: number;
+  credentialNames: string[];
+  maskedCredentials: Record<string, string | null>;
+  hasCredentials: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  raw?: JsonObject;
+}
+
+export interface WorkflowWebSearchProvider {
+  id: string;
+  name: string;
+  defaultBaseUrl: string;
+  hasApiKey: boolean;
+  maskedKey: string | null;
+  baseUrl: string;
+}
+
+export interface WorkflowWebSearchSettings {
+  secretsConfigured: boolean;
+  providers: WorkflowWebSearchProvider[];
+}
+
+export interface WorkflowMcpConnection {
+  id: string;
+  name: string;
+  serverUrl: string;
+  transport: string;
+  authType: string;
+  catalogueId?: string;
+  includeTools?: string[];
+  risk?: string;
+  hasToken: boolean;
+  maskedToken: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  raw?: JsonObject;
+}
+
+export interface WorkflowRegression {
+  id: string;
+  runId?: string;
+  baselineRunId?: string;
+  suiteId?: string;
+  caseId?: string;
+  title?: string;
+  expected?: string;
+  baselineActual?: string | null;
+  candidateActual?: string | null;
+  explanation?: string;
+  status: string;
+  ownerId?: string | null;
+  notes?: Array<Record<string, unknown>>;
+  waiver?: Record<string, unknown> | null;
+  resolution?: Record<string, unknown> | null;
+  history?: Array<Record<string, unknown>>;
+  createdAt?: string;
+  updatedAt?: string;
+  raw: JsonObject;
+}
+
+export interface CapturePreview {
+  trialId?: string;
+  input: string;
+  expected: string;
+  actual: string | null;
+  error: string | null;
+  redactions: Array<{ path: string; rule: string }>;
+  provenance: Record<string, unknown>;
+}
+
+export interface WorkflowCapture {
+  id: string;
+  runId: string;
+  caseId: string;
+  title: string;
+  input: string;
+  expected: string;
+  actual: string | null;
+  error: string | null;
+  status: string;
+  redactions: Array<{ path: string; rule: string }>;
+  provenance: Record<string, unknown>;
+  destinationSuiteId?: string | null;
+  draftCase?: Record<string, unknown> | null;
+  publishedCase?: Record<string, unknown> | null;
+  lastRerunRunId?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  raw: JsonObject;
+}
+
+export interface ProviderConnectionRecord {
+  id: string;
+  name: string;
+  preset: string;
+  baseUrl: string;
+  model?: string;
+  authMode?: string;
+  secretRef?: string | null;
+  hasApiKey?: boolean;
+  maskedKey?: string | null;
+  status?: string;
+  lastTest?: Record<string, unknown> | null;
+  lastTestedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  raw: JsonObject;
+}
+
+export interface PrivateRunnerRecord {
+  id: string;
+  name: string;
+  status: string;
+  tokenExpiresAt?: string | null;
+  pairingExpiresAt?: string | null;
+  lastSeenAt?: string | null;
+  revokedAt?: string | null;
+  grantTtlSeconds?: number;
+  createdAt?: string;
+  raw: JsonObject;
+}
+
+export interface ConnectionsOverview {
+  spectraServer: {
+    id?: string;
+    name?: string;
+    apiBase?: string;
+    authMode?: string;
+    rbac?: Record<string, unknown>;
+  } | null;
+  agentTargets: Array<Record<string, unknown>>;
+  agentServers?: Array<Record<string, unknown>>;
+  providers: ProviderConnectionRecord[];
+  privateRunners: PrivateRunnerRecord[];
+  oauth: { supported: boolean; replacement?: string };
+}
+

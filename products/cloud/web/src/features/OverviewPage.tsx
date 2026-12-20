@@ -14,6 +14,7 @@ import type {
   CloudDeployment,
   CloudEntitlementSummary,
   CloudHost,
+  CloudInferenceStatus,
   CloudUsageSummary,
 } from "@kasitek-labs/contracts";
 import {
@@ -35,6 +36,7 @@ import {
   hostStatusLabel,
   hostStatusTone,
 } from "./common";
+import { PlatformInferenceSummary } from "./PlatformInferenceSummary";
 
 interface HostOverview {
   host: CloudHost;
@@ -50,6 +52,7 @@ interface OverviewData {
   deployments: CloudDeployment[];
   usage: CloudUsageSummary;
   entitlements: CloudEntitlementSummary;
+  inference: CloudInferenceStatus | null;
   hostOverview: HostOverview | null;
 }
 
@@ -301,11 +304,12 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
     setError(null);
     (async () => {
       try {
-        const [hostsResult, deploymentsResult, usageResult, entitlementsResult] = await Promise.all([
+        const [hostsResult, deploymentsResult, usageResult, entitlementsResult, inferenceResult] = await Promise.all([
           cloudApi.listHosts(workspaceId),
           cloudApi.listDeployments(workspaceId),
           cloudApi.usage(workspaceId),
           cloudApi.entitlements(workspaceId),
+          cloudApi.inferenceStatus(workspaceId).catch(() => null),
         ]);
         const overviewHost = pickOverviewHost(hostsResult.hosts, selectedHostId);
         const hostOverview = overviewHost
@@ -317,6 +321,7 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
           deployments: deploymentsResult.deployments,
           usage: usageResult.usage,
           entitlements: entitlementsResult.entitlements,
+          inference: inferenceResult?.inference ?? null,
           hostOverview,
         });
         setUpdatedAt(new Date());
@@ -418,6 +423,7 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
             <div>{warning ?? error}</div>
           </div>
         ) : null}
+        <PlatformInferenceSummary status={data.inference} />
         <OverviewDashboard
           title="Overview"
           scope={scope}
@@ -446,6 +452,7 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
       deployments={data.deployments}
       usage={data.usage}
       entitlements={data.entitlements}
+      inference={data.inference}
       workspaceName={activeWorkspace?.name ?? "Workspace"}
       updatedLabel={updatedLabel}
       loading={loading}
@@ -459,6 +466,7 @@ function CompactCloudOverview({
   deployments,
   usage,
   entitlements,
+  inference,
   workspaceName,
   updatedLabel,
   loading,
@@ -468,6 +476,7 @@ function CompactCloudOverview({
   deployments: CloudDeployment[];
   usage: CloudUsageSummary;
   entitlements: CloudEntitlementSummary;
+  inference: CloudInferenceStatus | null;
   workspaceName: string;
   updatedLabel: string;
   loading: boolean;
@@ -526,6 +535,8 @@ function CompactCloudOverview({
           </button>
         </div>
       </div>
+
+      <PlatformInferenceSummary status={inference} />
 
       <div className="ov-kpis">
         <article className="ov-kpi">

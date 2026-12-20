@@ -1,7 +1,7 @@
-// Central billing contracts shared by Growth, Agents, Agency, and the billing
-// service. Money is always a decimal string in minor units so JavaScript
+// Central billing contracts shared by Growth, Agents, Agency, Spectra, and the
+// billing service. Money is always a decimal string in minor units so JavaScript
 // consumers never lose integer precision through JSON.
-export type BillingProduct = "growth" | "agents" | "agency";
+export type BillingProduct = "growth" | "agents" | "agency" | "spectra";
 export type BillingSubscriptionStatus =
   | "trialing"
   | "active"

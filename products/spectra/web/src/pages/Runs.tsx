@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSpectra } from "../state/session";
-import { errorMessage, hasRole, managedApi } from "../lib/managed";
+import { errorMessage, hasRole, managedApi, streamRunEvents } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
-import type { CaseComparison, Grader, RunComparison, Trial } from "../lib/types";
+import type { Baseline, CaseComparison, Grader, RunComparison, RunEvent, SuitePreviewResult, Trial } from "../lib/types";
 import {
   EmptyState,
   ErrorBanner,
@@ -11,10 +11,22 @@ import {
   formatPercent,
   formatUsd,
   Loading,
+  Modal,
   Notice,
   StatusPill,
 } from "../components/ui";
+import { ConfirmDialog, downloadTextFile, JsonPreview } from "../components/workflow";
+import {
+  ComparisonInspect,
+  TrialInspectList,
+  inspectionComparisonFromManaged,
+  inspectionTrialFromManaged,
+} from "../components/run-inspection";
 import { newIdempotencyKey } from "./Overview";
+
+function rec(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
 
 export function graderSummary(grader: Grader | undefined): string {
   if (!grader) return "exact match (case-insensitive)";
@@ -43,10 +55,15 @@ export function RunsPage() {
     return () => clearTimeout(timer);
   }, [hasActive, tick]);
 
+  const [searchParams] = useSearchParams();
+  const requestedTarget = searchParams.get("target") ?? "";
   const suites = suitesQuery.data?.suites ?? [];
   const targets = targetsQuery.data?.targets ?? [];
   const [suiteId, setSuiteId] = useState("");
-  const [targetId, setTargetId] = useState("");
+  const [targetId, setTargetId] = useState(requestedTarget);
+  useEffect(() => {
+    if (requestedTarget) setTargetId(requestedTarget);
+  }, [requestedTarget]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -56,6 +73,16 @@ export function RunsPage() {
   const visibleRuns = useMemo(
     () => (statusFilter === "all" ? runs : runs.filter((run) => run.status === statusFilter)),
     [runs, statusFilter],
+  );
+  const previewQuery = useQuery(
+    ["run-plan-preview", workspaceId, chosenSuite?.id ?? "", chosenSuite?.version ?? 0],
+    (signal) =>
+      managedApi.previewSuite(
+        workspaceId,
+        { name: chosenSuite!.name, description: chosenSuite!.description, cases: chosenSuite!.cases },
+        signal,
+      ),
+    canRun && Boolean(chosenSuite),
   );
 
   const submit = async (event: FormEvent) => {
@@ -112,10 +139,38 @@ export function RunsPage() {
                 ))}
               </select>
             </label>
-            <button type="submit" className="btn btn-primary" disabled={busy || !chosenSuite || !chosenTarget}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy || !chosenSuite || !chosenTarget || (previewQuery.data ? !previewQuery.data.ok : false)}
+            >
               {busy ? "Submitting…" : "Run evaluation"}
             </button>
           </form>
+          <div className="run-plan-preview">
+            <h3>Compiled plan preview</h3>
+            {previewQuery.loading && !previewQuery.data ? <Loading label="Compiling canonical plan preview…" /> : null}
+            {previewQuery.error ? <ErrorBanner error={previewQuery.error} onRetry={previewQuery.reload} /> : null}
+            {previewQuery.data ? (
+              <>
+                <p className={previewQuery.data.ok ? "muted small" : "muted small"}>
+                  {previewQuery.data.ok
+                    ? `Ready: ${previewQuery.data.trialIds.length} planned trial(s)${previewQuery.data.digest ? ` · plan digest ${previewQuery.data.digest.slice(0, 16)}…` : ""}`
+                    : "Plan compilation found blockers. Resolve them in the suite before submitting."}
+                </p>
+                {previewQuery.data.blockers.length > 0 ? (
+                  <Notice tone="error">
+                    <strong>Blockers:</strong> {previewQuery.data.blockers.map((blocker) => blocker.message).join(" ")}
+                  </Notice>
+                ) : null}
+                {previewQuery.data.warnings.length > 0 ? (
+                  <Notice tone="warning">
+                    <strong>Warnings:</strong> {previewQuery.data.warnings.map((warning) => warning.message).join(" ")}
+                  </Notice>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         </section>
       ) : null}
 
@@ -186,140 +241,6 @@ export function RunsPage() {
   );
 }
 
-function comparisonTone(classification: string): string {
-  if (classification === "regressed") return "cmp-regressed";
-  if (classification === "improved") return "cmp-improved";
-  if (classification === "unchanged_pass") return "cmp-pass";
-  if (classification === "unchanged_fail") return "cmp-fail";
-  return "cmp-neutral";
-}
-
-function ComparisonView({
-  comparison,
-  onBaselineRun,
-}: {
-  comparison: RunComparison;
-  onBaselineRun?: (runId: string) => void;
-}) {
-  return (
-    <div className="comparison">
-      <div className="comparison-summary">
-        <span className="chip">total {comparison.summary.total}</span>
-        <span className="chip chip-regressed">{comparison.summary.regressed} regressed</span>
-        <span className="chip chip-improved">{comparison.summary.improved} improved</span>
-        <span className="chip">{comparison.summary.unchangedPass} unchanged pass</span>
-        <span className="chip">{comparison.summary.unchangedFail} unchanged fail</span>
-        {comparison.summary.added > 0 ? <span className="chip">{comparison.summary.added} added</span> : null}
-        {comparison.summary.removed > 0 ? <span className="chip">{comparison.summary.removed} removed</span> : null}
-      </div>
-      {!comparison.compatible ? (
-        <Notice tone="warning">
-          <strong>Incompatible comparison.</strong> {comparison.reasons.join(" ")}
-        </Notice>
-      ) : null}
-      {comparison.reasons.length > 0 && comparison.compatible ? (
-        <p className="muted small">Notes: {comparison.reasons.join(" ")}</p>
-      ) : null}
-      <div className="comparison-cases">
-        {comparison.cases.map((entry: CaseComparison) => (
-          <article key={entry.caseId} className={`compare-case ${comparisonTone(entry.classification)}`}>
-            <header>
-              <div>
-                <strong>{entry.title}</strong> <code className="muted">{entry.caseId}</code>
-              </div>
-              <span className={`classification ${comparisonTone(entry.classification)}`}>{entry.classification.replaceAll("_", " ")}</span>
-            </header>
-            <p className="compare-explanation">{entry.explanation}</p>
-            {entry.classification === "regressed" || entry.classification === "improved" ? (
-              <div className="actual-grid">
-                <div>
-                  <small>baseline reply ({entry.baselineStatus})</small>
-                  <pre>{entry.baselineActual ?? "(no reply)"}</pre>
-                </div>
-                <div>
-                  <small>candidate reply ({entry.candidateStatus})</small>
-                  <pre>{entry.candidateActual ?? "(no reply)"}</pre>
-                </div>
-              </div>
-            ) : null}
-            {entry.classification === "incompatible" && (entry.baselineActual || entry.candidateActual) ? (
-              <div className="actual-grid">
-                <div>
-                  <small>baseline reply</small>
-                  <pre>{entry.baselineActual ?? "(no reply)"}</pre>
-                </div>
-                <div>
-                  <small>candidate reply</small>
-                  <pre>{entry.candidateActual ?? "(no reply)"}</pre>
-                </div>
-              </div>
-            ) : null}
-            <footer className="compare-footer">
-              <span className="muted small">expected: {entry.expected}</span>
-              {onBaselineRun && entry.baselineStatus !== "missing" ? null : null}
-            </footer>
-          </article>
-        ))}
-      </div>
-      {onBaselineRun && comparison.baselineRunId ? (
-        <button type="button" className="btn btn-small" onClick={() => onBaselineRun(comparison.baselineRunId!)}>
-          Open baseline run
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-export { ComparisonView };
-
-function TrialCard({ trial, classification }: { trial: Trial; classification?: string }) {
-  const failed = trial.status === "failed" || trial.status === "error";
-  return (
-    <article className={`trial-card ${failed ? "trial-failed" : trial.status === "passed" ? "trial-passed" : ""}`}>
-      <header className="trial-head">
-        <div>
-          <strong>{trial.caseTitle}</strong> <code className="muted">{trial.caseId}</code>
-        </div>
-        <div className="trial-pills">
-          {classification === "regressed" ? <span className="classification cmp-regressed">regressed</span> : null}
-          {classification === "improved" ? <span className="classification cmp-improved">improved</span> : null}
-          <StatusPill status={trial.status} />
-        </div>
-      </header>
-      <dl className="trial-fields">
-        <div>
-          <dt>Input</dt>
-          <dd>{trial.input}</dd>
-        </div>
-        <div>
-          <dt>Expected</dt>
-          <dd>{trial.expected}</dd>
-        </div>
-        <div>
-          <dt>Actual</dt>
-          <dd>{trial.actual !== null ? trial.actual : trial.status === "error" ? "(execution error)" : "(no reply yet)"}</dd>
-        </div>
-      </dl>
-      {trial.grades.length > 0 ? (
-        <ul className="grade-list">
-          {trial.grades.map((grade, index) => (
-            <li key={index} className={grade.passed ? "grade pass" : "grade fail"}>
-              {grade.passed ? "Pass" : "Fail"} · {grade.message}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {trial.error ? <Notice tone="error">{trial.error}</Notice> : null}
-      <footer className="trial-meta muted small">
-        <span>Grader: {graderSummary(trial.grader)}</span>
-        <span>Attempt {trial.attempt}</span>
-        <span>Latency {trial.latencyMs !== null ? `${trial.latencyMs} ms` : "—"}</span>
-        <span>Cost {trial.costUsd !== null ? formatUsd(trial.costUsd) : "—"}</span>
-      </footer>
-    </article>
-  );
-}
-
 export function RunDetailPage() {
   const { runId = "" } = useParams();
   const { activeWorkspace, epoch } = useSpectra();
@@ -342,11 +263,23 @@ export function RunDetailPage() {
     return () => clearTimeout(timer);
   }, [active, pendingTrials, tick]);
 
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
+  const [rerunTarget, setRerunTarget] = useState("");
+  const [baselineRunId, setBaselineRunId] = useState("");
+  const [confirmPromote, setConfirmPromote] = useState(false);
+  const [confirmDeleteRun, setConfirmDeleteRun] = useState(false);
+  const [evidencePreview, setEvidencePreview] = useState<Record<string, unknown> | null>(null);
+  const [evidencePreviewError, setEvidencePreviewError] = useState<string | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+
   const baselineAvailable = Boolean(detail && (run?.baselineRunId || detail.activeBaseline));
   const terminal = Boolean(run && ["completed", "failed", "cancelled"].includes(run.status));
   const compareQuery = useQuery(
-    ["compare", workspaceId, epoch, runId, compareTick],
-    (signal) => managedApi.compare(workspaceId, runId, undefined, signal),
+    ["compare", workspaceId, epoch, runId, compareTick, baselineRunId],
+    (signal) => managedApi.compare(workspaceId, runId, baselineRunId || undefined, signal),
     terminal && baselineAvailable,
   );
   const eventsQuery = useQuery(
@@ -354,17 +287,27 @@ export function RunDetailPage() {
     (signal) => managedApi.runEvents(workspaceId, runId, 0, signal),
     Boolean(detail),
   );
+  const [streamEvents, setStreamEvents] = useState<RunEvent[]>([]);
+  const [streamStatus, setStreamStatus] = useState<"connecting" | "open" | "reconnecting" | "ended">("connecting");
+  const [streamReconnects, setStreamReconnects] = useState(0);
+  const lastEventSeqRef = useRef(0);
   const artifactsQuery = useQuery(
     ["run-artifacts", workspaceId, epoch, runId, compareTick],
     (signal) => managedApi.artifacts(workspaceId, runId, signal),
     terminal,
   );
+  const runRegressionsQuery = useQuery(
+    ["run-regressions", workspaceId, epoch, runId],
+    (signal) => managedApi.regressions(workspaceId, { runId }, signal),
+    terminal,
+  );
   const targetsQuery = useQuery(["run-targets", workspaceId, epoch], (signal) => managedApi.targets(workspaceId, signal), canRun);
 
-  const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
-  const [rerunTarget, setRerunTarget] = useState("");
+  const baselineHistoryQuery = useQuery(
+    ["run-baseline-history", workspaceId, epoch, run?.suiteId ?? ""],
+    (signal) => managedApi.baselineHistory(workspaceId, run!.suiteId, signal),
+    Boolean(run),
+  );
 
   // The component instance is reused when navigating between run ids (for
   // example after a rerun). Clear per-run interaction state so the new run does
@@ -374,9 +317,75 @@ export function RunDetailPage() {
     setBusy(null);
     setNotice(null);
     setRerunTarget("");
+    setBaselineRunId("");
+    setConfirmPromote(false);
+    setConfirmDeleteRun(false);
+    setEvidencePreview(null);
+    setEvidencePreviewError(null);
+    setPreviewBusy(false);
+    setCopyFeedback(null);
+    setStreamEvents([]);
+    setStreamReconnects(0);
+    setStreamStatus("connecting");
+    lastEventSeqRef.current = 0;
   }, [runId]);
 
+  const hasDetail = Boolean(detail);
+  useEffect(() => {
+    if (!hasDetail) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    let attempt = 0;
+    const connect = async () => {
+      while (!cancelled) {
+        setStreamStatus(attempt === 0 ? "connecting" : "reconnecting");
+        try {
+          const outcome = await streamRunEvents(workspaceId, runId, lastEventSeqRef.current, controller.signal, {
+            onEvent: (event) => {
+              if (cancelled) return;
+              lastEventSeqRef.current = Math.max(lastEventSeqRef.current, event.seq);
+              setStreamEvents((current) =>
+                current.some((item) => item.seq === event.seq)
+                  ? current
+                  : [...current, event].sort((left, right) => left.seq - right.seq),
+              );
+              setStreamStatus("open");
+              if (event.type.startsWith("run.") || event.type.startsWith("trial.")) setTick((value) => value + 1);
+            },
+            onEnd: () => {
+              if (!cancelled) setStreamStatus("ended");
+            },
+          });
+          if (cancelled || outcome === "ended") return;
+          attempt += 1;
+          setStreamReconnects(attempt);
+          setStreamStatus("reconnecting");
+        } catch (caught) {
+          if (cancelled || (caught instanceof DOMException && caught.name === "AbortError")) return;
+          attempt += 1;
+          setStreamReconnects(attempt);
+          setStreamStatus("reconnecting");
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(4000, 400 * attempt)));
+        if (!cancelled) setTick((value) => value + 1);
+      }
+    };
+    void connect();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [workspaceId, runId, epoch, hasDetail]);
+
+  const mergedEvents = useMemo(() => {
+    const bySeq = new Map<number, RunEvent>();
+    for (const event of eventsQuery.data?.events ?? []) bySeq.set(event.seq, event);
+    for (const event of streamEvents) bySeq.set(event.seq, event);
+    return Array.from(bySeq.values()).sort((left, right) => left.seq - right.seq);
+  }, [eventsQuery.data, streamEvents]);
+
   const comparison = compareQuery.data?.comparison ?? null;
+  const inspectionComparison = useMemo(() => (comparison ? inspectionComparisonFromManaged(comparison) : null), [comparison]);
   const classificationByCase = useMemo(() => {
     const map = new Map<string, string>();
     for (const entry of comparison?.cases ?? []) map.set(entry.caseId, entry.classification);
@@ -398,15 +407,27 @@ export function RunDetailPage() {
     setBusy("promote");
     setNotice(null);
     try {
-      const result = await managedApi.promoteRunBaseline(workspaceId, run.id, label.trim());
+      const result = await managedApi.promoteRunBaseline(
+        workspaceId,
+        run.id,
+        label.trim(),
+        detail.activeBaseline?.id ?? null,
+      );
       setNotice({ tone: "success", text: `Baseline saved: ${result.baseline.label}` });
       setLabel("");
       setCompareTick((value) => value + 1);
       runQuery.reload();
     } catch (caught) {
       setNotice({ tone: "error", text: errorMessage(caught) });
+      // A conflict means another request moved the active baseline. Reload so
+      // the user sees the new current baseline before retrying explicitly.
+      if (/Active baseline changed/i.test(errorMessage(caught))) {
+        setCompareTick((value) => value + 1);
+        runQuery.reload();
+      }
     } finally {
       setBusy(null);
+      setConfirmPromote(false);
     }
   };
 
@@ -447,6 +468,45 @@ export function RunDetailPage() {
       setNotice({ tone: "error", text: errorMessage(caught) });
     } finally {
       setBusy(null);
+    }
+  };
+
+  const deleteRun = async () => {
+    setBusy("delete");
+    setNotice(null);
+    try {
+      await managedApi.deleteRun(workspaceId, run.id);
+      setConfirmDeleteRun(false);
+      navigate("/runs");
+    } catch (caught) {
+      setNotice({ tone: "error", text: errorMessage(caught) });
+      setConfirmDeleteRun(false);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const previewEvidence = async () => {
+    setPreviewBusy(true);
+    setEvidencePreviewError(null);
+    try {
+      setEvidencePreview(await managedApi.evidenceJson(workspaceId, run.id));
+    } catch (caught) {
+      setEvidencePreviewError(errorMessage(caught));
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const cliCommand = `pnpm exec evals run <suite.yaml> --target <target.yaml> --baseline <baseline-bundle> --fail-on-regression --json`;
+  const copyCiCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(cliCommand);
+      setCopyFeedback("CI command copied.");
+      setNotice({ tone: "success", text: "Canonical CI command copied to the clipboard." });
+    } catch {
+      setCopyFeedback("Clipboard unavailable — select the command text manually.");
+      setNotice({ tone: "error", text: "Clipboard access was unavailable in this browser." });
     }
   };
 
@@ -491,6 +551,11 @@ export function RunDetailPage() {
               {busy === "cancel" ? "Cancelling…" : "Cancel run"}
             </button>
           ) : null}
+          {canEdit && terminal ? (
+            <button type="button" className="btn btn-danger btn-small" onClick={() => setConfirmDeleteRun(true)} disabled={busy === "delete"}>
+              {busy === "delete" ? "Deleting…" : "Delete run"}
+            </button>
+          ) : null}
         </div>
       </header>
 
@@ -511,6 +576,30 @@ export function RunDetailPage() {
         <p className="muted small">
           Reserved {run.reservedCases} case(s) and {formatUsd(run.reservedCostUsd)} while this run waits for a worker.
         </p>
+      ) : null}
+      {run.executionMode === "private" || run.privateRunnerId ? (
+        <section className="panel stack" data-testid="private-runner-boundary">
+          <div className="panel-head">
+            <h2>Private runner boundary</h2>
+            <span className="chip">runner {run.privateRunnerId ?? "unassigned"}</span>
+          </div>
+          <p className="muted small">
+            <strong>Inputs leaving the workspace:</strong> suite case prompts/inputs, expected outputs, grader definitions, plan IDs, target
+            name/kind/config and credential reference names for the {run.totalCases} trial(s) in this run.
+          </p>
+          <p className="muted small">
+            <strong>Stays local to the runner:</strong> target credential values and runner environment variables (
+            <code>SPECTRA_RUNNER_SECRET_*</code>). The hosted server never receives those values.
+          </p>
+          <p className="muted small">
+            <strong>Results returning:</strong> actual outputs, latency, cost and bounded error text. The hosted server recomputes grades,
+            pass/fail, verdicts and canonical trial fingerprints from those outputs.
+          </p>
+          <Notice tone="info">
+            No managed fallback: queued trials stay on this private runner until it reconnects, is reassigned by an operator, or is cleared
+            explicitly. Disconnecting or revoking a runner never sends these trials to managed workers.
+          </Notice>
+        </section>
       ) : null}
 
       <section className="stat-grid">
@@ -543,6 +632,9 @@ export function RunDetailPage() {
           <div className="panel-head">
             <h2>Baseline &amp; comparison</h2>
             <div className="page-actions">
+              <button type="button" className="btn btn-small" onClick={previewEvidence} disabled={previewBusy}>
+                {previewBusy ? "Loading…" : "Preview evidence report"}
+              </button>
               <button type="button" className="btn btn-small" onClick={downloadEvidence} disabled={busy === "evidence"}>
                 {busy === "evidence" ? "Exporting…" : "Download evidence"}
               </button>
@@ -554,6 +646,19 @@ export function RunDetailPage() {
             </div>
           </div>
           <ErrorBanner error={compareQuery.error} onRetry={compareQuery.reload} />
+          {baselineAvailable && (baselineHistoryQuery.data?.baselines.length ?? 0) > 1 ? (
+            <label className="field" style={{ maxWidth: 420 }}>
+              <span>Compare against baseline history</span>
+              <select aria-label="Compare baseline run" value={baselineRunId} onChange={(event) => setBaselineRunId(event.target.value)}>
+                <option value="">Active baseline{detail.activeBaseline ? ` · ${detail.activeBaseline.label}` : ""}</option>
+                {(baselineHistoryQuery.data?.baselines ?? []).map((baseline: Baseline) => (
+                  <option key={baseline.id} value={baseline.runId}>
+                    {baseline.label || "Unlabelled"} · run {baseline.runId.slice(0, 8)} · {formatDate(baseline.createdAt)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {!baselineAvailable ? (
             <EmptyState title="No baseline yet">
               Promote this completed run to baseline to compare future candidates against it.
@@ -571,7 +676,27 @@ export function RunDetailPage() {
                 )}
                 .
               </p>
-              <ComparisonView comparison={comparison} onBaselineRun={(id) => navigate(`/runs/${id}`)} />
+              {inspectionComparison ? (
+                <ComparisonInspect
+                  comparison={inspectionComparison}
+                  actions={
+                    <>
+                      {comparison?.baselineRunId ? (
+                        <button type="button" className="btn btn-small" onClick={() => navigate(`/runs/${comparison.baselineRunId}`)}>
+                          Open baseline run
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        onClick={() => downloadTextFile(`${run.id}-comparison.json`, `${JSON.stringify(comparison, null, 2)}\n`)}
+                      >
+                        Export comparison JSON
+                      </button>
+                    </>
+                  }
+                />
+              ) : null}
             </>
           ) : compareQuery.loading ? (
             <Loading label="Comparing runs…" />
@@ -589,7 +714,7 @@ export function RunDetailPage() {
                   maxLength={200}
                 />
               </label>
-              <button type="button" className="btn btn-primary" onClick={promote} disabled={busy === "promote"}>
+              <button type="button" className="btn btn-primary" onClick={() => setConfirmPromote(true)} disabled={busy === "promote"}>
                 {busy === "promote" ? "Saving…" : detail.activeBaseline?.runId === run.id ? "Update active baseline label" : "Promote run to baseline"}
               </button>
             </div>
@@ -626,6 +751,44 @@ export function RunDetailPage() {
               ))}
             </div>
           ) : null}
+          <div className="evidence-regressions">
+            <h3>Linked regressions</h3>
+            <ErrorBanner error={runRegressionsQuery.error} onRetry={runRegressionsQuery.reload} />
+            {(runRegressionsQuery.data?.regressions.length ?? 0) === 0 ? (
+              <p className="muted small">No regression records linked to this run yet. Sync from the run comparison on the regressions page.</p>
+            ) : (
+              <ul className="simple-list">
+                {runRegressionsQuery.data!.regressions.map((regression) => (
+                  <li key={String(regression.id)}>
+                    <span>
+                      <Link to={`/triage/${encodeURIComponent(String(regression.id))}`}>
+                        <strong>{String(regression.title ?? regression.caseId ?? regression.id)}</strong>
+                      </Link>{" "}
+                      <StatusPill status={String(regression.status ?? "open")} />{" "}
+                      <span className="muted small">
+                        {String(regression.caseId ?? "")} {regression.ownerId ? `· owner ${String(regression.ownerId)}` : ""}
+                      </span>
+                    </span>
+                    <span className="muted small">{formatDate(String(regression.updatedAt ?? regression.createdAt ?? ""))}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="policy-strip">
+            <strong>Retention &amp; privacy</strong>
+            <span>
+              Evidence stays in the private workspace store and can be pruned by workspace owners; runs referenced by baseline history are
+              retained. Comparisons and evidence exports never include workspace secret values.
+            </span>
+          </div>
+          <div className="ci-command">
+            <code>{cliCommand}</code>
+            <button type="button" className="btn btn-small" onClick={copyCiCommand}>
+              Copy CI command
+            </button>
+            {copyFeedback ? <span className="muted small">{copyFeedback}</span> : null}
+          </div>
         </section>
       ) : null}
 
@@ -663,24 +826,38 @@ export function RunDetailPage() {
             {detail.trials.filter((trial) => trial.status === "passed").length}/{detail.trials.length} passing
           </span>
         </div>
-        <div className="trial-list">
-          {detail.trials
+        <TrialInspectList
+          trials={detail.trials
             .slice()
             .sort((a, b) => a.position - b.position)
-            .map((trial) => (
-              <TrialCard key={trial.id} trial={trial} classification={classificationByCase.get(trial.caseId)} />
-            ))}
-        </div>
+            .map((trial) => inspectionTrialFromManaged(trial, graderSummary(trial.grader)))}
+          classificationsByCase={classificationByCase}
+        />
       </section>
 
-      <details className="panel events-panel">
+      <details className="panel events-panel" open>
         <summary>
-          <strong>Run events</strong> <span className="muted small">({eventsQuery.data?.events.length ?? 0})</span>
+          <strong>Run events</strong> <span className="muted small">({mergedEvents.length})</span>{" "}
+          <span className="chip" data-testid="run-stream-status">
+            {streamStatus === "open"
+              ? "live stream"
+              : streamStatus === "reconnecting"
+                ? `reconnecting (${streamReconnects})`
+                : streamStatus === "ended"
+                  ? "stream ended"
+                  : "connecting"}
+          </span>
+          {streamReconnects > 0 ? (
+            <span className="muted small">
+              {" "}
+              resumed after event {lastEventSeqRef.current} · {streamReconnects} reconnect(s)
+            </span>
+          ) : null}
         </summary>
-        {eventsQuery.data?.events.length ? (
+        {mergedEvents.length ? (
           <ol className="event-list">
-            {eventsQuery.data.events.map((event) => (
-              <li key={event.id}>
+            {mergedEvents.map((event) => (
+              <li key={event.seq} data-event-seq={event.seq}>
                 <span className="mono muted">{formatDate(event.createdAt)}</span> <strong>{event.type}</strong>{" "}
                 <span className="muted small">{JSON.stringify(event.payload)}</span>
               </li>
@@ -690,6 +867,99 @@ export function RunDetailPage() {
           <p className="muted small">No events recorded yet.</p>
         )}
       </details>
+
+      {confirmPromote ? (
+        <ConfirmDialog
+          title="Promote run to baseline?"
+          confirmLabel="Promote to baseline"
+          busy={busy === "promote"}
+          onCancel={() => setConfirmPromote(false)}
+          onConfirm={() => void promote()}
+        >
+          <p className="muted">
+            Make run <code>{run.id.slice(0, 8)}</code> the active baseline for <strong>{run.suiteSnapshot.name}</strong>
+            {label.trim() ? (
+              <>
+                {" "}
+                with label <strong>{label.trim()}</strong>
+              </>
+            ) : null}
+            . The current active baseline is conflict-checked; earlier baselines and evidence stay in history.
+          </p>
+        </ConfirmDialog>
+      ) : null}
+
+      {confirmDeleteRun ? (
+        <ConfirmDialog
+          title="Delete this run?"
+          confirmLabel="Delete run"
+          danger
+          busy={busy === "delete"}
+          onCancel={() => setConfirmDeleteRun(false)}
+          onConfirm={() => void deleteRun()}
+        >
+          This permanently removes the run, its trials and artifacts. Runs referenced by baseline history cannot be deleted until the
+          baseline is rolled back or removed.
+        </ConfirmDialog>
+      ) : null}
+
+      {evidencePreview || evidencePreviewError ? (
+        <Modal title="Evidence report preview" onClose={() => { setEvidencePreview(null); setEvidencePreviewError(null); }} wide>
+          <div className="stack">
+            {evidencePreviewError ? <Notice tone="error">{evidencePreviewError}</Notice> : null}
+            {evidencePreview ? (
+              <>
+                <p className="muted small">
+                  {String(evidencePreview.schemaVersion ?? "spectra.evidence")} · immutable run evidence with provenance and grader fingerprints.
+                </p>
+                <dl className="meta-grid">
+                  <div>
+                    <dt>Schema</dt>
+                    <dd><code>{String(evidencePreview.schemaVersion ?? "—")}</code></dd>
+                  </div>
+                  <div>
+                    <dt>Run</dt>
+                    <dd>
+                      <code>{String(rec(evidencePreview.run).id ?? run.id)}</code> · {String(rec(evidencePreview.run).status ?? run.status)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Trials</dt>
+                    <dd>{Array.isArray(evidencePreview.trials) ? evidencePreview.trials.length : detail.trials.length}</dd>
+                  </div>
+                  <div>
+                    <dt>Engine</dt>
+                    <dd>
+                      {String(rec(evidencePreview.engine).name ?? "canonical")} {String(rec(evidencePreview.engine).version ?? "")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Comparison</dt>
+                    <dd>
+                      {evidencePreview.comparison
+                        ? `${String(rec(rec(evidencePreview.comparison).summary).regressed ?? 0)} regressed · compatible ${String(rec(evidencePreview.comparison).compatible ?? "—")}`
+                        : "not included"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Stored artifacts</dt>
+                    <dd>{artifactsQuery.data?.artifacts.length ?? 0} private object(s) with SHA-256 checksums</dd>
+                  </div>
+                </dl>
+                <JsonPreview value={evidencePreview} />
+                <div className="page-actions">
+                  <button type="button" className="btn" onClick={() => { setEvidencePreview(null); setEvidencePreviewError(null); }}>
+                    Close
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => void downloadEvidence()} disabled={busy === "evidence"}>
+                    Download evidence
+                  </button>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

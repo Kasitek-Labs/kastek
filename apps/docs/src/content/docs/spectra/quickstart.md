@@ -1,0 +1,46 @@
+---
+title: Quickstart
+description: Sign in to Spectra, run the sample evaluation, save a baseline and evaluate your own agent with a regression plan.
+---
+
+# Quickstart
+
+New workspaces arrive with an editable sample suite and deterministic fixture agents, so you can evaluate an agent before connecting a provider or your own endpoint.
+
+## 1. Sign in and open a workspace
+
+1. Open Spectra and choose **Sign in**.
+2. Sign in with your KasiTek account, or connect a self-hosted Spectra server if you are evaluating an installation you run yourself.
+3. Select the workspace you want to use, or create a new workspace from the workspace picker.
+
+Workspace identity is shown in the sidebar. Switching workspace clears cached data, pending requests and subscriptions from the previous workspace.
+
+## 2. Run the sample evaluation
+
+1. Open **Suites** and choose the sample suite.
+2. Open **Runs** and start a run, or use a sample regression plan from **Regression plans**.
+3. Follow the execution until it is completed and a signed gate verdict is shown.
+4. Open the run to inspect each case, the expected and actual reply, grader reasons, timing and cost.
+5. Promote the completed run to a baseline from the baseline or evidence view.
+
+The sample is designed to pass on one fixture and regress on the intentionally broken variant. That gives you a known regression to inspect before you point Spectra at a real agent.
+
+## 3. Evaluate your own agent
+
+1. Open **Targets** and add the agent endpoint you are allowed to test. Map the request and reply, test the connection, then save it.
+2. Store any target credential as a workspace secret and reference it from the target. Do not paste secrets into prompts, case text or documentation.
+3. Open **Agent profiles**, create a profile for your agent, save the draft, validate it and publish an immutable revision.
+4. Open **Suites** to adjust cases, assertions and grader bindings, or import a dataset from **Library**.
+5. Open **Regression plans**, choose the profile revision, suite, dataset, target, baseline, graders, thresholds and trial budget, review the effective plan, then launch.
+6. Reload or return later to check progress. Open the completed execution to compare it with the baseline and see which cases changed.
+
+## 4. Check a self-hosted server instead
+
+If your data must stay on infrastructure you control, choose **Self-hosted servers** on the sign-in page or from the sidebar. Enter your server URL and authorize the connection, confirm the detected workspace and capabilities, then use the same hosted interface backed by your server. Hosted Spectra never calls your server; the browser talks to it directly.
+
+## Next steps
+
+- [Agent profiles](/spectra/agent-profiles/)
+- [Regression plans](/spectra/regression-plans/)
+- [Runs and baselines](/spectra/runs-and-baselines/)
+- [Regressions and captures](/spectra/regressions-and-captures/)

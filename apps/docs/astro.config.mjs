@@ -111,6 +111,31 @@ const sidebar = [
     ],
   },
   {
+    label: 'Get started',
+    items: [
+      { label: 'Overview', link: '/spectra/' },
+      { label: 'Quickstart', link: '/spectra/quickstart/' },
+    ],
+  },
+  {
+    label: 'Guides',
+    items: [
+      { label: 'Agent profiles', link: '/spectra/agent-profiles/' },
+      { label: 'Regression plans', link: '/spectra/regression-plans/' },
+      { label: 'Suites and cases', link: '/spectra/suites/' },
+      { label: 'Library', link: '/spectra/library/' },
+      { label: 'Runs and baselines', link: '/spectra/runs-and-baselines/' },
+      { label: 'Regressions, triage and captures', link: '/spectra/regressions-and-captures/' },
+      { label: 'Connections', link: '/spectra/connections/' },
+    ],
+  },
+  {
+    label: 'Reference',
+    items: [
+      { label: 'Troubleshooting', link: '/spectra/troubleshooting/' },
+    ],
+  },
+  {
     label: 'Platform',
     items: [
       { label: 'Overview', link: '/platform/' },

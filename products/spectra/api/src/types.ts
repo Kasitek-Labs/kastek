@@ -149,6 +149,22 @@ export interface RunRecord {
   cancelledAt: string | null;
   error: string | null;
   baselineRunId: string | null;
+  /** Managed runs are executed by hosted workers; private runs are leased only to the assigned runner. */
+  executionMode?: "managed" | "private";
+  privateRunnerId?: string | null;
+}
+
+/** Canonical engine output retained per trial for provenance and parity. */
+export interface CanonicalTrialEvidence {
+  engineVersion: string;
+  planId: string;
+  planDigest: string;
+  suiteHash: string;
+  trialFingerprint: string;
+  score: number;
+  passAtK: number | null;
+  verdict: "passed" | "failed" | "error";
+  trial: unknown;
 }
 
 export interface TrialRecord {
@@ -176,6 +192,7 @@ export interface TrialRecord {
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  canonical?: CanonicalTrialEvidence | null;
 }
 
 export interface RunEventRecord {
@@ -264,6 +281,14 @@ export interface RunComparison {
     removed: number;
   };
   cases: CaseComparison[];
+  canonical?: {
+    engineVersion: string;
+    fingerprint: string;
+    baselineSummary: unknown;
+    candidateSummary: unknown;
+    controlled: boolean;
+    blockers: string[];
+  };
 }
 
 export interface EnsureAccountInput {
@@ -305,6 +330,7 @@ export interface CreateRunInput {
   createdBy: string;
   createdByEmail: string;
   createdByName: string;
+  privateRunnerId?: string | null;
 }
 
 export interface CompleteTrialInput {
@@ -318,6 +344,7 @@ export interface CompleteTrialInput {
   costUsd: number;
   error: string | null;
   completedAt: string;
+  canonical?: CanonicalTrialEvidence;
 }
 
 export interface PromoteBaselineInput {
@@ -326,6 +353,18 @@ export interface PromoteBaselineInput {
   runId: string;
   label: string;
   createdBy: string;
+  /** When defined, the promotion fails with BASELINE_CONFLICT unless the current active baseline matches. */
+  expectedActiveBaselineId?: string | null;
+}
+
+/** Generic versioned catalog/workflow record persisted per workspace and collection. */
+export interface WorkflowRecord {
+  workspaceId: string;
+  collection: string;
+  id: string;
+  data: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AuditInput {

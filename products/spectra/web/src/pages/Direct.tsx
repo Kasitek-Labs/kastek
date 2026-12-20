@@ -12,6 +12,13 @@ import type {
   DirectSuiteDetail,
 } from "../lib/types";
 import { EmptyState, ErrorBanner, errorText, formatDate, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
+import { ConfirmDialog, downloadTextFile } from "../components/workflow";
+import {
+  ComparisonInspect,
+  TrialInspectList,
+  inspectionComparisonFromDirect,
+  inspectionTrialFromRaw,
+} from "../components/run-inspection";
 
 interface DirectContextProps {
   connection: DirectConnection;
@@ -98,6 +105,8 @@ function DirectSummary({
 function DirectWorkspace({ connection, token }: DirectContextProps) {
   const handle = useDirectSession();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedTarget = searchParams.get("target") ?? "";
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
 
@@ -145,8 +154,57 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
     Boolean(selectedSuite),
   );
 
-  const [targetPath, setTargetPath] = useState("");
-  const chosenTarget = targets.find((target) => target.path === targetPath) ?? targets[0] ?? null;
+  const [targetPath, setTargetPath] = useState(requestedTarget);
+  useEffect(() => {
+    if (requestedTarget) setTargetPath(requestedTarget);
+  }, [requestedTarget]);
+  const chosenTarget =
+    targets.find((target) => target.path === targetPath || target.id === targetPath) ?? targets[0] ?? null;
+  const planPreviewQuery = useQuery(
+    ["direct-plan-preview", connection.id, selectedSuiteKey, detailQuery.data?.hash ?? ""],
+    async (signal) => {
+      const detail = detailQuery.data;
+      if (!detail) return null;
+      try {
+        const result = await directApi.planSuite(connection, token, {
+          suite: detail.suite,
+          targetId: chosenTarget?.id,
+          signal,
+        } as Record<string, unknown>);
+        const plan = (result.plan && typeof result.plan === "object" ? result.plan : result) as Record<string, unknown>;
+        const manifest = Array.isArray(plan.manifest) ? plan.manifest : [];
+        return {
+          ok: Boolean(result.ok ?? plan.ok ?? true),
+          planned: manifest.length,
+          blockers: Array.isArray(plan.blockers)
+            ? plan.blockers.map((entry) => String((entry as Record<string, unknown>)?.message ?? (entry as Record<string, unknown>)?.code ?? entry))
+            : [],
+          warnings: Array.isArray(plan.warnings)
+            ? plan.warnings.map((entry) => String((entry as Record<string, unknown>)?.message ?? (entry as Record<string, unknown>)?.code ?? entry))
+            : [],
+          digest: typeof plan.digest === "string" ? plan.digest : null,
+        };
+      } catch (caught) {
+        if (caught instanceof DirectError && caught.payload && typeof caught.payload.plan === "object" && caught.payload.plan) {
+          const plan = caught.payload.plan as Record<string, unknown>;
+          const manifest = Array.isArray(plan.manifest) ? plan.manifest : [];
+          return {
+            ok: false,
+            planned: manifest.length,
+            blockers: Array.isArray(plan.blockers)
+              ? plan.blockers.map((entry) => String((entry as Record<string, unknown>)?.message ?? (entry as Record<string, unknown>)?.code ?? entry))
+              : [caught.message],
+            warnings: Array.isArray(plan.warnings)
+              ? plan.warnings.map((entry) => String((entry as Record<string, unknown>)?.message ?? (entry as Record<string, unknown>)?.code ?? entry))
+              : [],
+            digest: typeof plan.digest === "string" ? plan.digest : null,
+          };
+        }
+        throw handle(caught);
+      }
+    },
+    Boolean(detailQuery.data && chosenTarget),
+  );
   const [trials, setTrials] = useState("1");
   const [starting, setStarting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -160,6 +218,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
   const [runError, setRunError] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [promoting, setPromoting] = useState(false);
+  const [confirmPromote, setConfirmPromote] = useState(false);
 
   useEffect(() => {
     if (!runId) return;
@@ -246,6 +305,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
       setNotice({ tone: "error", text: errorText(handled) });
     } finally {
       setPromoting(false);
+      setConfirmPromote(false);
     }
   };
 
@@ -384,6 +444,30 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
               </div>
             </form>
           )}
+          <div className="run-plan-preview">
+            <h3>Compiled plan preview</h3>
+            {planPreviewQuery.loading && !planPreviewQuery.data ? <Loading label="Compiling plan preview on server…" /> : null}
+            {planPreviewQuery.error ? <ErrorBanner error={planPreviewQuery.error} onRetry={planPreviewQuery.reload} /> : null}
+            {planPreviewQuery.data ? (
+              <>
+                <p className="muted small">
+                  {planPreviewQuery.data.ok
+                    ? `Ready: ${planPreviewQuery.data.planned} planned trial(s)${planPreviewQuery.data.digest ? ` · plan digest ${planPreviewQuery.data.digest.slice(0, 16)}…` : ""}`
+                    : "Plan compilation found blockers on your server."}
+                </p>
+                {planPreviewQuery.data.blockers.length > 0 ? (
+                  <Notice tone="error">
+                    <strong>Blockers:</strong> {planPreviewQuery.data.blockers.join(" ")}
+                  </Notice>
+                ) : null}
+                {planPreviewQuery.data.warnings.length > 0 ? (
+                  <Notice tone="warning">
+                    <strong>Warnings:</strong> {planPreviewQuery.data.warnings.join(" ")}
+                  </Notice>
+                ) : null}
+              </>
+            ) : null}
+          </div>
           {runError ? <Notice tone="error">{runError}</Notice> : null}
           {runStatus ? (
             <div className="direct-run-result">
@@ -412,7 +496,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                     <span>Baseline label on your server</span>
                     <input type="text" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="e.g. good sample baseline" maxLength={200} />
                   </label>
-                  <button type="button" className="btn" onClick={promote} disabled={promoting}>
+                  <button type="button" className="btn" onClick={() => setConfirmPromote(true)} disabled={promoting}>
                     {promoting ? "Saving…" : "Promote to baseline"}
                   </button>
                 </div>
@@ -427,6 +511,21 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
           ) : null}
         </section>
       </div>
+      {confirmPromote && detail && summaryRunId ? (
+        <ConfirmDialog
+          title="Promote run to active baseline?"
+          confirmLabel="Promote to baseline"
+          busy={promoting}
+          onCancel={() => setConfirmPromote(false)}
+          onConfirm={() => void promote()}
+        >
+          <p className="muted">
+            Save run <code>{summaryRunId.slice(0, 8)}</code> as the active baseline for <strong>{detail.suite.title || detail.suite.id}</strong>{" "}
+            on your self-hosted server{label.trim() ? ` with label “${label.trim()}”` : ""}. Prior baseline records stay in history and nothing is
+            uploaded.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }
@@ -438,6 +537,18 @@ export function DirectPage() {
 }
 
 /* ------------------------------------------------------------------ results */
+
+function recLocal(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function arrLocal(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function strLocal(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
 
 function DirectResults({ connection, token }: DirectContextProps) {
   const handle = useDirectSession();
@@ -463,6 +574,32 @@ function DirectResults({ connection, token }: DirectContextProps) {
     },
     Boolean(effectiveBundle),
   );
+  const checksumFile = detailQuery.data?.files.find((file) => file.path === "checksums.sha256" || file.path.endsWith("/checksums.sha256"));
+  const checksumQuery = useQuery(
+    ["direct-result-checksums", connection.id, effectiveBundle],
+    async () => {
+      if (!checksumFile) return null;
+      const blob = await downloadDirectFile(connection, token, effectiveBundle, checksumFile.path);
+      return await blob.text();
+    },
+    Boolean(detailQuery.data && checksumFile),
+  );
+  const detailRunId = strLocal(recLocal(detailQuery.data?.summary).runId);
+  const bundleRegressionsQuery = useQuery(
+    ["direct-result-regressions", connection.id, detailRunId],
+    async (signal) => {
+      try {
+        const result = await directApi.regressions(connection, token, { signal });
+        return arrLocal(result.regressions).map(recLocal).filter((item) => {
+          const linkedRun = strLocal(item.candidateRunId ?? item.runId);
+          return linkedRun === detailRunId;
+        });
+      } catch (caught) {
+        throw handle(caught);
+      }
+    },
+    Boolean(detailRunId),
+  );
   const [baselineBundle, setBaselineBundle] = useState("");
   const [candidateBundle, setCandidateBundle] = useState("");
   const effectiveBaseline = baselineBundle || results.find((entry) => entry.bundle !== effectiveBundle)?.bundle || "";
@@ -473,6 +610,35 @@ function DirectResults({ connection, token }: DirectContextProps) {
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmBundlePromote, setConfirmBundlePromote] = useState(false);
+
+  useEffect(() => {
+    const bundle = searchParams.get("bundle");
+    if (bundle) setSelectedBundle(bundle);
+  }, [searchParams]);
+
+  const compareBaselineQuery = useQuery(
+    ["direct-compare-baseline", connection.id, effectiveBaseline],
+    async (signal) => {
+      try {
+        return await directApi.result(connection, token, effectiveBaseline, { signal });
+      } catch (caught) {
+        throw handle(caught);
+      }
+    },
+    Boolean(compareOutput && effectiveBaseline),
+  );
+  const compareCandidateQuery = useQuery(
+    ["direct-compare-candidate", connection.id, effectiveCandidate],
+    async (signal) => {
+      try {
+        return await directApi.result(connection, token, effectiveCandidate, { signal });
+      } catch (caught) {
+        throw handle(caught);
+      }
+    },
+    Boolean(compareOutput && effectiveCandidate),
+  );
 
   const runCompare = async () => {
     if (!effectiveBaseline || !effectiveCandidate) return;
@@ -510,6 +676,7 @@ function DirectResults({ connection, token }: DirectContextProps) {
       setNotice({ tone: "error", text: errorText(handled) });
     } finally {
       setBusy(null);
+      setConfirmBundlePromote(false);
     }
   };
 
@@ -531,7 +698,9 @@ function DirectResults({ connection, token }: DirectContextProps) {
   };
 
   const report = compareOutput?.data?.report ?? null;
-  const transitions = report?.transitions ?? [];
+  const compareBaselineTrials = compareBaselineQuery.data?.trials ?? [];
+  const compareCandidateTrials = compareCandidateQuery.data?.trials ?? detailQuery.data?.trials ?? [];
+  const directInspection = inspectionComparisonFromDirect(report, compareBaselineTrials, compareCandidateTrials);
 
   return (
     <div className="page">
@@ -590,87 +759,37 @@ function DirectResults({ connection, token }: DirectContextProps) {
             {effectiveBaseline === effectiveCandidate ? (
               <p className="muted small">Select two different bundles for a meaningful comparison.</p>
             ) : null}
-            {compareError ? <Notice tone="error">{compareError}</Notice> : null}
-            {compareOutput ? (
-              <div className="comparison">
-                {report ? (
-                  <>
-                    {report.controlled && report.controlled.controlled === false ? (
-                      <Notice tone="warning">
-                        <strong>Comparability warnings.</strong> {(report.controlled.blockers ?? []).join(" ") ||
-                          (report.comparabilityWarnings ?? []).join(" ")}
-                      </Notice>
-                    ) : null}
-                    {report.comparabilityWarnings?.length ? (
-                      <p className="muted small">Warnings: {report.comparabilityWarnings.join(" ")}</p>
-                    ) : null}
-                    <div className="comparison-summary">
-                      {Object.entries(report.counts ?? {})
-                        .filter(([, count]) => Number(count) > 0)
-                        .map(([classification, count]) => (
-                          <span
-                            key={classification}
-                            className={`chip ${
-                              classification.includes("regress") ? "chip-regressed" : classification === "improved" ? "chip-improved" : ""
-                            }`}
-                          >
-                            {String(count)} {classification.replaceAll("_", " ")}
-                          </span>
-                        ))}
-                    </div>
-                    <div className="table-wrap">
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th>Case</th>
-                            <th>Classification</th>
-                            <th>Baseline</th>
-                            <th>Candidate</th>
-                            <th>Delta (pp)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {transitions.map((transition) => (
-                            <tr key={transition.taskId} className={transition.classification.includes("regress") ? "row-regressed" : ""}>
-                              <td>
-                                <strong>{transition.title ?? transition.taskId}</strong>{" "}
-                                <code className="muted">{transition.taskId}</code>
-                              </td>
-                              <td>
-                                <span
-                                  className={`classification ${
-                                    transition.classification.includes("regress")
-                                      ? "cmp-regressed"
-                                      : transition.classification === "improved"
-                                        ? "cmp-improved"
-                                        : transition.classification === "unchanged_pass"
-                                          ? "cmp-pass"
-                                          : "cmp-neutral"
-                                  }`}
-                                >
-                                  {transition.classification.replaceAll("_", " ")}
-                                </span>
-                              </td>
-                              <td>
-                                {transition.baselinePassed}/{transition.baselineAttempts}
-                              </td>
-                              <td>
-                                {transition.candidatePassed}/{transition.candidateAttempts}
-                              </td>
-                              <td>{transition.deltaPp !== undefined ? transition.deltaPp : "—"}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                ) : (
-                  <details>
-                    <summary>Comparison output</summary>
-                    <pre className="code-block">{JSON.stringify(compareOutput, null, 2)}</pre>
-                  </details>
-                )}
-              </div>
+            {compareError ? (
+              <Notice tone="error">
+                {compareError}{" "}
+                <button type="button" className="btn btn-small" onClick={() => void runCompare()} disabled={comparing}>
+                  Retry comparison
+                </button>
+              </Notice>
+            ) : null}
+            {compareOutput && directInspection ? (
+              <ComparisonInspect
+                comparison={directInspection}
+                actions={
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() =>
+                      downloadTextFile(
+                        `${effectiveBaseline}-vs-${effectiveCandidate}-compare.json`,
+                        `${JSON.stringify(compareOutput, null, 2)}\n`,
+                      )
+                    }
+                  >
+                    Export comparison JSON
+                  </button>
+                }
+              />
+            ) : compareOutput ? (
+              <details>
+                <summary>Comparison output</summary>
+                <pre className="code-block">{JSON.stringify(compareOutput, null, 2)}</pre>
+              </details>
             ) : null}
           </section>
 
@@ -712,15 +831,33 @@ function DirectResults({ connection, token }: DirectContextProps) {
                   detail={detailQuery.data}
                   label={label}
                   onLabelChange={setLabel}
-                  onPromote={promote}
+                  onPromote={() => setConfirmBundlePromote(true)}
                   promoting={busy === "promote"}
                   onDownload={download}
+                  checksums={checksumQuery.data ?? null}
+                  checksumError={checksumQuery.error}
+                  onRetryChecksums={checksumQuery.reload}
+                  linkedRegressions={bundleRegressionsQuery.data ?? []}
                 />
               ) : null}
             </section>
           </div>
         </>
       )}
+      {confirmBundlePromote ? (
+        <ConfirmDialog
+          title="Promote bundle to active baseline?"
+          confirmLabel="Promote to baseline"
+          busy={busy === "promote"}
+          onCancel={() => setConfirmBundlePromote(false)}
+          onConfirm={() => void promote()}
+        >
+          <p className="muted">
+            Make bundle <code>{effectiveBundle || "(selected bundle)"}</code> the active baseline on your self-hosted server
+            {label.trim() ? ` with label “${label.trim()}”` : ""}. Existing baseline history stays on the server and nothing is uploaded.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }
@@ -732,6 +869,10 @@ function DirectBundleDetail({
   onPromote,
   promoting,
   onDownload,
+  checksums,
+  checksumError,
+  onRetryChecksums,
+  linkedRegressions,
 }: {
   detail: DirectResultDetail;
   label: string;
@@ -739,6 +880,10 @@ function DirectBundleDetail({
   onPromote: () => void;
   promoting: boolean;
   onDownload: (path: string) => void;
+  checksums: string | null;
+  checksumError: unknown;
+  onRetryChecksums: () => void;
+  linkedRegressions: Array<Record<string, unknown>>;
 }) {
   const summary = detail.summary as Record<string, unknown> | null;
   const canPromote = Boolean(summary && typeof summary.suiteId === "string" && typeof summary.runId === "string");
@@ -759,37 +904,40 @@ function DirectBundleDetail({
       <div>
         <h3>Trials ({detail.trials.length})</h3>
         {detail.trials.length === 0 ? <p className="muted small">No trial records in this bundle.</p> : null}
-        <div className="trial-list">
-          {detail.trials.map((trial, index) => {
-            const grades = Array.isArray(trial.grades) ? (trial.grades as Array<Record<string, unknown>>) : [];
-            const passed = trial.passed === true;
-            return (
-              <article key={String(trial.trialId ?? index)} className={`trial-card ${passed ? "trial-passed" : "trial-failed"}`}>
-                <header className="trial-head">
-                  <div>
-                    <strong>{String(trial.taskTitle ?? trial.taskId ?? `Trial ${index + 1}`)}</strong>{" "}
-                    <code className="muted">{String(trial.taskId ?? "")}</code>
-                  </div>
-                  <span className={`status-pill ${passed ? "status-passed" : "status-failed"}`}>{passed ? "passed" : String(trial.status ?? "failed")}</span>
-                </header>
-                {grades.length > 0 ? (
-                  <ul className="grade-list">
-                    {grades.map((grade, gradeIndex) => (
-                      <li key={gradeIndex} className={grade.passed ? "grade pass" : "grade fail"}>
-                        {grade.passed ? "Pass" : "Fail"} · {String(grade.message ?? grade.reason ?? grade.type ?? "grade")}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {trial.error ? <Notice tone="error">{String(trial.error)}</Notice> : null}
-                <details className="run-log">
-                  <summary className="muted small">Trial record</summary>
-                  <pre className="code-block">{JSON.stringify(trial, null, 2)}</pre>
-                </details>
-              </article>
-            );
-          })}
+        <TrialInspectList trials={detail.trials.map((trial, index) => inspectionTrialFromRaw(trial, index))} />
+      </div>
+      <div>
+        <h3>Manifest &amp; checksums</h3>
+        <div className="stack">
+          <details className="run-log" open>
+            <summary className="muted small">Bundle manifest</summary>
+            <pre className="code-block">{JSON.stringify(detail.manifest ?? {}, null, 2)}</pre>
+          </details>
+          <ErrorBanner error={checksumError} onRetry={onRetryChecksums} />
+          {checksums ? (
+            <pre className="code-block">{checksums}</pre>
+          ) : (
+            <p className="muted small">No checksums.sha256 file is listed in this bundle.</p>
+          )}
         </div>
+      </div>
+      <div>
+        <h3>Linked regressions</h3>
+        {linkedRegressions.length === 0 ? (
+          <p className="muted small">No regression records reference this bundle yet.</p>
+        ) : (
+          <ul className="simple-list">
+            {linkedRegressions.map((regression) => (
+              <li key={String(regression.id ?? regression.taskId ?? "")}>
+                <Link to={`/direct/triage/${encodeURIComponent(String(regression.id ?? ""))}`}>
+                  <strong>{String(regression.title ?? regression.taskId ?? regression.id ?? "Regression")}</strong>
+                </Link>{" "}
+                <StatusPill status={String(regression.status ?? "open")} />
+                <span className="muted small"> · {String(regression.taskId ?? regression.caseId ?? "")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       <div>
         <h3>Export bundle files</h3>
@@ -947,6 +1095,7 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
   const handle = useDirectSession();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const [confirmForget, setConfirmForget] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
 
   const test = async () => {
@@ -1044,17 +1193,28 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
           <button
             type="button"
             className="btn btn-danger"
-            onClick={() => {
-              if (!window.confirm(`Forget "${connection.name}"? Nothing on the server is deleted.`)) return;
-              forgetDirect(connection.id);
-              navigate("/servers");
-            }}
+            onClick={() => setConfirmForget(true)}
           >
             Forget connection
           </button>
         </div>
         <p className="muted small">Disconnecting wipes the in-memory token and leaves your server data and saved metadata untouched.</p>
       </section>
+      {confirmForget ? (
+        <ConfirmDialog
+          title={`Forget "${connection.name}"?`}
+          confirmLabel="Forget connection"
+          danger
+          onCancel={() => setConfirmForget(false)}
+          onConfirm={() => {
+            setConfirmForget(false);
+            forgetDirect(connection.id);
+            navigate("/servers");
+          }}
+        >
+          This removes the saved non-secret metadata from this browser. Nothing on the server is deleted.
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

@@ -1,0 +1,423 @@
+import type { ReactNode } from "react";
+import type { RunComparison, Trial } from "../lib/types";
+import { Notice, StatusPill } from "./ui";
+
+function rec(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function arr(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function str(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function errorMessage(value: unknown): string {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  const source = rec(value);
+  return str(source.message ?? source.code ?? JSON.stringify(value), String(value));
+}
+
+function formatTraceValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+export interface InspectionTrial {
+  id: string;
+  caseId: string;
+  title: string;
+  input?: string | null;
+  expected?: string | null;
+  actual?: string | null;
+  status: string;
+  passed?: boolean | null;
+  grades: Array<{ passed: boolean; message: string; status?: string }>;
+  error?: string | null;
+  attempt?: string | number | null;
+  latencyMs?: number | null;
+  costUsd?: number | null;
+  grader?: string | null;
+  messages: Array<{ role: string; content: string; name?: string }>;
+  toolCalls: Array<Record<string, unknown>>;
+  raw: Record<string, unknown>;
+}
+
+export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string): InspectionTrial {
+  return {
+    id: trial.id,
+    caseId: trial.caseId,
+    title: trial.caseTitle,
+    input: trial.input,
+    expected: trial.expected,
+    actual: trial.actual,
+    status: trial.status,
+    passed: trial.passed,
+    grades: trial.grades.map((grade) => ({ passed: grade.passed, message: grade.message })),
+    error: trial.error,
+    attempt: trial.attempt,
+    latencyMs: trial.latencyMs,
+    costUsd: trial.costUsd,
+    ...(graderLabel ? { grader: graderLabel } : {}),
+    messages: [],
+    toolCalls: [],
+    raw: trial as unknown as Record<string, unknown>,
+  };
+}
+
+export function inspectionTrialFromRaw(raw: Record<string, unknown>, index: number): InspectionTrial {
+  const execution = rec(raw.execution);
+  const metrics = { ...rec(raw.metrics), ...rec(execution.metrics) };
+  const grades = arr(raw.grades).map((item) => {
+    const grade = rec(item);
+    return {
+      passed: grade.passed === true,
+      message: str(grade.message ?? grade.reason ?? grade.label ?? grade.type, "grade"),
+      ...(grade.status ? { status: str(grade.status) } : {}),
+    };
+  });
+  const messagesRaw = Array.isArray(execution.transcript)
+    ? execution.transcript
+    : Array.isArray(raw.transcript)
+      ? raw.transcript
+      : Array.isArray(raw.turns)
+        ? raw.turns
+        : Array.isArray(raw.messages)
+          ? raw.messages
+          : [];
+  const messages = messagesRaw.map((item, position) => {
+    const message = rec(item);
+    if (typeof item === "string") return { role: "message", content: item };
+    return {
+      role: str(message.role ?? message.type, `Message ${position + 1}`),
+      content: formatTraceValue(message.content ?? message.text ?? message),
+      ...(message.name ? { name: str(message.name) } : {}),
+    };
+  });
+  const toolCalls = arr(execution.toolCalls ?? raw.toolCalls).map(rec);
+  let actual: string | null = null;
+  for (const candidate of [execution.finalOutput, raw.actual, raw.finalOutput, raw.output, raw.reply]) {
+    if (typeof candidate === "string" && candidate.length > 0) {
+      actual = candidate;
+      break;
+    }
+  }
+  const latency = metrics.latencyMs ?? metrics.latency ?? raw.latencyMs ?? raw.durationMs;
+  const cost = metrics.costUsd ?? raw.costUsd;
+  const turned = messages.length > 0 ? messages.length : metrics.turns ?? (Array.isArray(raw.turns) ? raw.turns.length : undefined);
+  return {
+    id: str(raw.trialId ?? raw.id, `trial-${index + 1}`),
+    caseId: str(raw.taskId ?? raw.caseId, str(raw.id)),
+    title: str(raw.taskTitle ?? raw.title ?? raw.taskId ?? raw.caseId, `Trial ${index + 1}`),
+    input: typeof raw.input === "string" ? raw.input : null,
+    expected: typeof raw.expected === "string" ? raw.expected : null,
+    actual,
+    status: str(raw.status, raw.passed === true ? "passed" : "failed"),
+    passed: raw.passed === true,
+    grades,
+    error: raw.error || execution.error ? errorMessage(raw.error || execution.error) : null,
+    attempt: (() => {
+      const candidate = raw.attempts ?? raw.attempt ?? raw.trial ?? 1;
+      return typeof candidate === "number" || typeof candidate === "string" ? candidate : 1;
+    })(),
+    latencyMs: typeof latency === "number" ? latency : latency !== undefined ? Number(latency) || null : null,
+    costUsd: typeof cost === "number" ? cost : cost !== undefined ? Number(cost) || null : null,
+    messages,
+    toolCalls,
+    raw: { ...raw, ...(turned !== undefined ? { turns: raw.turns ?? turned } : {}) },
+  };
+}
+
+export function TrialInspectCard({ trial, classification }: { trial: InspectionTrial; classification?: string }) {
+  const failed = trial.status === "failed" || trial.status === "error" || trial.passed === false;
+  const passed = trial.status === "passed" || trial.passed === true;
+  return (
+    <article className={`trial-card ${failed ? "trial-failed" : passed ? "trial-passed" : ""}`} data-trial-id={trial.id}>
+      <header className="trial-head">
+        <div>
+          <strong>{trial.title}</strong> <code className="muted">{trial.caseId}</code>
+        </div>
+        <div className="trial-pills">
+          {classification === "regressed" ? <span className="classification cmp-regressed">regressed</span> : null}
+          {classification === "improved" ? <span className="classification cmp-improved">improved</span> : null}
+          <StatusPill status={trial.status} />
+        </div>
+      </header>
+      <dl className="trial-fields">
+        {trial.input ? (
+          <div>
+            <dt>Input</dt>
+            <dd>{trial.input}</dd>
+          </div>
+        ) : null}
+        {trial.expected ? (
+          <div>
+            <dt>Expected</dt>
+            <dd>{trial.expected}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Actual</dt>
+          <dd>{trial.actual !== null && trial.actual !== undefined ? trial.actual : trial.status === "error" ? "(execution error)" : "(no reply yet)"}</dd>
+        </div>
+      </dl>
+      {trial.grades.length > 0 ? (
+        <ul className="grade-list">
+          {trial.grades.map((grade, index) => (
+            <li key={index} className={grade.passed ? "grade pass" : "grade fail"}>
+              {grade.passed ? "Pass" : "Fail"} · {grade.message}
+              {grade.status && !grade.passed ? ` (${grade.status})` : ""}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {trial.error ? <Notice tone="error">{trial.error}</Notice> : null}
+      <footer className="trial-meta muted small">
+        {trial.grader ? <span>Grader: {trial.grader}</span> : null}
+        {trial.attempt !== null && trial.attempt !== undefined ? <span>Attempt {String(trial.attempt)}</span> : null}
+        {trial.messages.length > 0 ? <span>Turns {trial.messages.length}</span> : null}
+        {trial.latencyMs !== null && trial.latencyMs !== undefined ? <span>Latency {trial.latencyMs} ms</span> : null}
+        {trial.costUsd !== null && trial.costUsd !== undefined ? <span>Cost ${Number(trial.costUsd).toFixed(4)}</span> : null}
+        {trial.toolCalls.length > 0 ? <span>Tool calls {trial.toolCalls.length}</span> : null}
+      </footer>
+      {trial.messages.length > 0 ? (
+        <details className="run-log">
+          <summary className="muted small">Transcript / turns ({trial.messages.length})</summary>
+          <div className="stack">
+            {trial.messages.map((message, index) => (
+              <div key={index} className="trace-turn">
+                <strong className="small">
+                  {message.role}
+                  {message.name ? ` · ${message.name}` : ""}
+                </strong>
+                <pre className="code-block">{message.content}</pre>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
+      {trial.toolCalls.length > 0 ? (
+        <details className="run-log">
+          <summary className="muted small">Tool calls ({trial.toolCalls.length})</summary>
+          <pre className="code-block">{formatTraceValue(trial.toolCalls)}</pre>
+        </details>
+      ) : null}
+      <details className="run-log">
+        <summary className="muted small">Trial record</summary>
+        <pre className="code-block">{JSON.stringify(trial.raw, null, 2)}</pre>
+      </details>
+    </article>
+  );
+}
+
+export interface InspectionComparisonCase {
+  caseId: string;
+  title: string;
+  expected?: string;
+  classification: string;
+  explanation?: string;
+  baselineActual?: string | null;
+  candidateActual?: string | null;
+  baselineStatus?: string;
+  candidateStatus?: string;
+  baselinePassed?: number;
+  baselineAttempts?: number;
+  candidatePassed?: number;
+  candidateAttempts?: number;
+  deltaPp?: number;
+}
+
+export interface InspectionComparison {
+  compatible: boolean;
+  reasons: string[];
+  counts: Array<{ label: string; count: number; tone?: string }>;
+  cases: InspectionComparisonCase[];
+}
+
+function comparisonTone(classification: string): string {
+  if (classification === "regressed") return "cmp-regressed";
+  if (classification === "improved") return "cmp-improved";
+  if (classification === "unchanged_pass") return "cmp-pass";
+  if (classification === "unchanged_fail") return "cmp-fail";
+  return "cmp-neutral";
+}
+
+function comparisonToneClass(classification: string): string {
+  if (classification.includes("regress") || classification === "regressed") return "chip-regressed";
+  if (classification === "improved") return "chip-improved";
+  return "";
+}
+
+export function inspectionComparisonFromManaged(comparison: RunComparison): InspectionComparison {
+  return {
+    compatible: comparison.compatible,
+    reasons: comparison.reasons,
+    counts: [
+      { label: "total", count: comparison.summary.total },
+      { label: "regressed", count: comparison.summary.regressed, tone: "regressed" },
+      { label: "improved", count: comparison.summary.improved, tone: "improved" },
+      { label: "unchanged pass", count: comparison.summary.unchangedPass },
+      { label: "unchanged fail", count: comparison.summary.unchangedFail },
+      ...(comparison.summary.added > 0 ? [{ label: "added", count: comparison.summary.added }] : []),
+      ...(comparison.summary.removed > 0 ? [{ label: "removed", count: comparison.summary.removed }] : []),
+    ],
+    cases: comparison.cases.map((entry) => ({
+      caseId: entry.caseId,
+      title: entry.title,
+      expected: entry.expected,
+      classification: entry.classification,
+      explanation: entry.explanation,
+      baselineActual: entry.baselineActual,
+      candidateActual: entry.candidateActual,
+      baselineStatus: entry.baselineStatus,
+      candidateStatus: entry.candidateStatus,
+    })),
+  };
+}
+
+function directActualFor(trials: Array<Record<string, unknown>>, taskId: string): string | null {
+  const match = trials.find((trial) => str(trial.taskId ?? trial.id) === taskId);
+  if (!match) return null;
+  const execution = rec(match.execution);
+  for (const candidate of [execution.finalOutput, match.actual, match.finalOutput, match.output, match.reply]) {
+    if (typeof candidate === "string" && candidate.length > 0) return candidate;
+  }
+  return null;
+}
+
+export function inspectionComparisonFromDirect(
+  report: Record<string, unknown> | null,
+  baselineTrials: Array<Record<string, unknown>>,
+  candidateTrials: Array<Record<string, unknown>>,
+): InspectionComparison | null {
+  if (!report) return null;
+  const controlled = rec(report.controlled);
+  const counts = Object.entries(rec(report.counts))
+    .filter(([, count]) => Number(count) > 0)
+    .map(([label, count]) => ({
+      label: label.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase(),
+      count: Number(count),
+    }));
+  return {
+    compatible: controlled.controlled !== false,
+    reasons: [
+      ...arr(controlled.blockers).map((item) => String(item)),
+      ...arr(report.comparabilityWarnings).map((item) => String(item)),
+    ],
+    counts,
+    cases: arr(report.transitions).map((item) => {
+      const transition = rec(item);
+      const taskId = str(transition.taskId);
+      return {
+        caseId: taskId,
+        title: str(transition.title, taskId),
+        classification: str(transition.classification, "unchanged_pass"),
+        ...(transition.baselineActual ? { baselineActual: str(transition.baselineActual) } : { baselineActual: directActualFor(baselineTrials, taskId) }),
+        ...(transition.candidateActual ? { candidateActual: str(transition.candidateActual) } : { candidateActual: directActualFor(candidateTrials, taskId) }),
+        ...(typeof transition.baselinePassed === "number" ? { baselinePassed: transition.baselinePassed } : {}),
+        ...(typeof transition.baselineAttempts === "number" ? { baselineAttempts: transition.baselineAttempts } : {}),
+        ...(typeof transition.candidatePassed === "number" ? { candidatePassed: transition.candidatePassed } : {}),
+        ...(typeof transition.candidateAttempts === "number" ? { candidateAttempts: transition.candidateAttempts } : {}),
+        ...(typeof transition.deltaPp === "number" ? { deltaPp: transition.deltaPp } : {}),
+      };
+    }),
+  };
+}
+
+export function ComparisonInspect({
+  comparison,
+  actions,
+  children,
+}: {
+  comparison: InspectionComparison;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="comparison">
+      <div className="comparison-summary">
+        {comparison.counts
+          .filter((entry) => entry.count > 0 || entry.label === "total")
+          .map((entry) => (
+            <span key={entry.label} className={`chip ${entry.tone ? comparisonToneClass(entry.tone) : ""}`}>
+              {entry.count} {entry.label}
+            </span>
+          ))}
+      </div>
+      {!comparison.compatible ? (
+        <Notice tone="warning">
+          <strong>Incompatible comparison.</strong> {comparison.reasons.join(" ")}
+        </Notice>
+      ) : comparison.reasons.length > 0 ? (
+        <p className="muted small">Notes: {comparison.reasons.join(" ")}</p>
+      ) : null}
+      <div className="comparison-cases">
+        {comparison.cases.map((entry) => (
+          <article key={entry.caseId} className={`compare-case ${comparisonTone(entry.classification)}`}>
+            <header>
+              <div>
+                <strong>{entry.title}</strong> <code className="muted">{entry.caseId}</code>
+              </div>
+              <span className={`classification ${comparisonTone(entry.classification)}`}>{entry.classification.replaceAll("_", " ")}</span>
+            </header>
+            {entry.explanation ? <p className="compare-explanation">{entry.explanation}</p> : null}
+            {entry.baselineActual !== undefined || entry.candidateActual !== undefined ? (
+              <div className="actual-grid">
+                <div>
+                  <small>
+                    baseline reply{entry.baselineStatus ? ` (${entry.baselineStatus})` : ""}
+                  </small>
+                  <pre>{entry.baselineActual ?? "(no reply)"}</pre>
+                </div>
+                <div>
+                  <small>
+                    candidate reply{entry.candidateStatus ? ` (${entry.candidateStatus})` : ""}
+                  </small>
+                  <pre>{entry.candidateActual ?? "(no reply)"}</pre>
+                </div>
+              </div>
+            ) : null}
+            <footer className="compare-footer">
+              {entry.expected ? <span className="muted small">expected: {entry.expected}</span> : null}
+              {entry.baselinePassed !== undefined && entry.baselineAttempts !== undefined ? (
+                <span className="muted small">
+                  baseline {entry.baselinePassed}/{entry.baselineAttempts}
+                  {entry.candidatePassed !== undefined && entry.candidateAttempts !== undefined
+                    ? ` · candidate ${entry.candidatePassed}/${entry.candidateAttempts}`
+                    : ""}
+                  {entry.deltaPp !== undefined ? ` · delta ${entry.deltaPp}pp` : ""}
+                </span>
+              ) : null}
+            </footer>
+          </article>
+        ))}
+      </div>
+      {children}
+      {actions ? <div className="page-actions">{actions}</div> : null}
+    </div>
+  );
+}
+
+export function TrialInspectList({
+  trials,
+  classificationsByCase,
+}: {
+  trials: InspectionTrial[];
+  classificationsByCase?: Map<string, string>;
+}) {
+  if (trials.length === 0) return <p className="muted small">No trial evidence recorded yet.</p>;
+  return (
+    <div className="trial-list">
+      {trials.map((trial) => (
+        <TrialInspectCard key={trial.id} trial={trial} classification={classificationsByCase?.get(trial.caseId)} />
+      ))}
+    </div>
+  );
+}

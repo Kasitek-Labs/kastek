@@ -18,6 +18,18 @@ import type {
   HostPatch,
   HostRecord,
 } from "./types.js";
+import type {
+  CreateInferenceGrantInput,
+  InferenceAdmissionInput,
+  InferenceAdmissionResult,
+  InferenceFinalizationInput,
+  InferenceGrantRecord,
+  InferencePolicyPatch,
+  InferencePolicyRecord,
+  InferenceRequestRecord,
+  InferenceUsageCounters,
+  InferenceUsageSnapshot,
+} from "../inference/types.js";
 
 interface AccountRow {
   id: string;
@@ -66,6 +78,100 @@ interface DeploymentRow {
 }
 
 type DeploymentRowStatus = CloudDeployment["status"];
+
+interface InferencePolicyRow {
+  workspace_id: string;
+  enabled: boolean;
+  daily_request_limit: number | null;
+  daily_token_limit: string | number | null;
+  requests_per_minute: number | null;
+  max_concurrent: number | null;
+  updated_at: Date | string;
+}
+
+interface InferenceGrantRow {
+  id: string;
+  workspace_id: string;
+  label: string;
+  token_hash: string;
+  token_prefix: string;
+  scope: "inference:invoke";
+  created_by_account_id: string | null;
+  created_at: Date | string;
+  expires_at: Date | string;
+  revoked_at: Date | string | null;
+  revoked_by_account_id: string | null;
+  last_used_at: Date | string | null;
+}
+
+interface InferenceRequestRow {
+  id: string;
+  workspace_id: string;
+  grant_id: string | null;
+  status: "reserved" | "completed" | "failed" | "cancelled";
+  requested_model: string;
+  actual_model: string | null;
+  stream: boolean;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  upstream_status: number | null;
+  error_code: string | null;
+  duration_ms: number | null;
+  created_at: Date | string;
+  completed_at: Date | string | null;
+}
+
+function mapInferencePolicy(row: InferencePolicyRow): InferencePolicyRecord {
+  return {
+    workspaceId: row.workspace_id,
+    enabled: Boolean(row.enabled),
+    overrides: {
+      dailyRequestLimit: row.daily_request_limit === null ? null : Number(row.daily_request_limit),
+      dailyTokenLimit: row.daily_token_limit === null ? null : Number(row.daily_token_limit),
+      requestsPerMinute: row.requests_per_minute === null ? null : Number(row.requests_per_minute),
+      maxConcurrent: row.max_concurrent === null ? null : Number(row.max_concurrent),
+    },
+    updatedAt: requiredTimestamp(row.updated_at),
+  };
+}
+
+function mapInferenceGrant(row: InferenceGrantRow): InferenceGrantRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    label: row.label,
+    tokenHash: row.token_hash,
+    tokenPrefix: row.token_prefix,
+    scope: row.scope,
+    createdByAccountId: row.created_by_account_id,
+    createdAt: requiredTimestamp(row.created_at),
+    expiresAt: requiredTimestamp(row.expires_at),
+    revokedAt: timestamp(row.revoked_at),
+    revokedByAccountId: row.revoked_by_account_id,
+    lastUsedAt: timestamp(row.last_used_at),
+  };
+}
+
+function mapInferenceRequest(row: InferenceRequestRow): InferenceRequestRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    grantId: row.grant_id,
+    status: row.status as InferenceRequestRecord["status"],
+    requestedModel: row.requested_model,
+    actualModel: row.actual_model,
+    stream: Boolean(row.stream),
+    inputTokens: Number(row.input_tokens),
+    outputTokens: Number(row.output_tokens),
+    totalTokens: Number(row.total_tokens),
+    upstreamStatus: row.upstream_status === null ? null : Number(row.upstream_status),
+    errorCode: row.error_code,
+    durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
+    createdAt: requiredTimestamp(row.created_at),
+    completedAt: timestamp(row.completed_at),
+  };
+}
 
 const timestamp = (value: Date | string | null): string | null =>
   value === null ? null : value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -457,6 +563,482 @@ export class PostgresCloudStore implements CloudStore {
 
   async entitlements(_workspaceId: string): Promise<CloudEntitlementSummary> {
     return fetchEntitlementsStub();
+  }
+
+  private async inferencePolicy(
+    exec: { query(text: string, values?: unknown[]): Promise<{ rows: InferencePolicyRow[] }> },
+    workspaceId: string,
+  ): Promise<InferencePolicyRecord | null> {
+    const result = await exec.query(
+      `SELECT workspace_id, enabled, daily_request_limit, daily_token_limit,
+              requests_per_minute, max_concurrent, updated_at
+       FROM cloud_control.inference_workspace_policies
+       WHERE workspace_id = $1`,
+      [workspaceId],
+    );
+    const row = result.rows[0];
+    return row ? mapInferencePolicy(row) : null;
+  }
+
+  async getInferencePolicy(workspaceId: string): Promise<InferencePolicyRecord | null> {
+    return this.inferencePolicy(this.pool, workspaceId);
+  }
+
+  async setInferencePolicy(
+    workspaceId: string,
+    patch: InferencePolicyPatch,
+    accountId: string | null,
+  ): Promise<InferencePolicyRecord> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const existing = await this.inferencePolicy(client, workspaceId);
+      const overrides = {
+        ...(existing?.overrides ?? {
+          dailyRequestLimit: null,
+          dailyTokenLimit: null,
+          requestsPerMinute: null,
+          maxConcurrent: null,
+        }),
+      };
+      if (patch.overrides) {
+        for (const key of ["dailyRequestLimit", "dailyTokenLimit", "requestsPerMinute", "maxConcurrent"] as const) {
+          if (key in patch.overrides && patch.overrides[key] !== undefined) {
+            overrides[key] = patch.overrides[key] ?? null;
+          }
+        }
+      }
+      const enabled = patch.enabled ?? existing?.enabled ?? true;
+      const result = await client.query<InferencePolicyRow>(
+        `INSERT INTO cloud_control.inference_workspace_policies(
+           workspace_id, enabled, daily_request_limit, daily_token_limit,
+           requests_per_minute, max_concurrent, updated_by_account_id, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+         ON CONFLICT (workspace_id) DO UPDATE SET
+           enabled = EXCLUDED.enabled,
+           daily_request_limit = EXCLUDED.daily_request_limit,
+           daily_token_limit = EXCLUDED.daily_token_limit,
+           requests_per_minute = EXCLUDED.requests_per_minute,
+           max_concurrent = EXCLUDED.max_concurrent,
+           updated_by_account_id = EXCLUDED.updated_by_account_id,
+           updated_at = now()
+         RETURNING workspace_id, enabled, daily_request_limit, daily_token_limit,
+                   requests_per_minute, max_concurrent, updated_at`,
+        [
+          workspaceId,
+          enabled,
+          overrides.dailyRequestLimit,
+          overrides.dailyTokenLimit,
+          overrides.requestsPerMinute,
+          overrides.maxConcurrent,
+          accountId,
+        ],
+      );
+      await client.query("COMMIT");
+      return mapInferencePolicy(result.rows[0]!);
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listInferenceGrants(workspaceId: string): Promise<InferenceGrantRecord[]> {
+    const rows = await this.query<InferenceGrantRow>(
+      `SELECT * FROM cloud_control.inference_grants
+       WHERE workspace_id = $1
+       ORDER BY created_at DESC, id DESC`,
+      [workspaceId],
+    );
+    return rows.map(mapInferenceGrant);
+  }
+
+  async createInferenceGrant(input: CreateInferenceGrantInput): Promise<InferenceGrantRecord> {
+    const rows = await this.query<InferenceGrantRow>(
+      `INSERT INTO cloud_control.inference_grants(
+         id, workspace_id, label, token_hash, token_prefix, scope,
+         created_by_account_id, expires_at
+       ) VALUES ($1, $2, $3, $4, $5, 'inference:invoke', $6, $7::timestamptz)
+       RETURNING *`,
+      [
+        randomUUID(),
+        input.workspaceId,
+        input.label,
+        input.tokenHash,
+        input.tokenPrefix,
+        input.createdByAccountId,
+        input.expiresAt,
+      ],
+    );
+    return mapInferenceGrant(rows[0]!);
+  }
+
+  async findInferenceGrantByTokenHash(tokenHash: string): Promise<InferenceGrantRecord | null> {
+    const rows = await this.query<InferenceGrantRow>(
+      `SELECT * FROM cloud_control.inference_grants WHERE token_hash = $1 LIMIT 1`,
+      [tokenHash],
+    );
+    return rows[0] ? mapInferenceGrant(rows[0]) : null;
+  }
+
+  async revokeInferenceGrant(
+    workspaceId: string,
+    grantId: string,
+    accountId: string | null,
+  ): Promise<InferenceGrantRecord | null> {
+    const rows = await this.query<InferenceGrantRow>(
+      `UPDATE cloud_control.inference_grants
+       SET revoked_at = COALESCE(revoked_at, now()),
+           revoked_by_account_id = COALESCE(revoked_by_account_id, $3)
+       WHERE workspace_id = $1 AND id = $2
+       RETURNING *`,
+      [workspaceId, grantId, accountId],
+    );
+    return rows[0] ? mapInferenceGrant(rows[0]) : null;
+  }
+
+  async admitInferenceRequest(input: InferenceAdmissionInput): Promise<InferenceAdmissionResult> {
+    const client = await this.pool.connect();
+    const nowIso = input.now.toISOString();
+    const day = nowIso.slice(0, 10);
+    const windowStartMs = Math.floor(input.now.getTime() / 60_000) * 60_000;
+    const windowStart = new Date(windowStartMs).toISOString();
+    const windowEnd = new Date(windowStartMs + 60_000).toISOString();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `SELECT id FROM cloud_control.inference_global_state WHERE id = 'global' FOR UPDATE`,
+      );
+      await client.query(
+        `INSERT INTO cloud_control.inference_workspace_policies(workspace_id)
+         VALUES ($1) ON CONFLICT (workspace_id) DO NOTHING`,
+        [input.workspaceId],
+      );
+      const policyResult = await client.query<{ enabled: boolean }>(
+        `SELECT enabled FROM cloud_control.inference_workspace_policies
+         WHERE workspace_id = $1 FOR UPDATE`,
+        [input.workspaceId],
+      );
+      if (policyResult.rows[0]?.enabled === false) {
+        await client.query("ROLLBACK");
+        return {
+          admitted: false,
+          code: "INFERENCE_NOT_ENTITLED",
+          message: "Managed inference is disabled for this workspace",
+        };
+      }
+      await client.query(
+        `UPDATE cloud_control.inference_requests
+         SET status = 'failed',
+             error_code = 'RESERVATION_EXPIRED',
+             completed_at = $1::timestamptz,
+             duration_ms = GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ($1::timestamptz - created_at)) * 1000)::int)
+         WHERE status = 'reserved' AND expires_at <= $1::timestamptz`,
+        [nowIso],
+      );
+      const workspaceDaily = await client.query<{ requests: number; total_tokens: string }>(
+        `SELECT requests, total_tokens FROM cloud_control.inference_daily_usage
+         WHERE scope = 'workspace' AND scope_id = $1 AND day = $2::date`,
+        [input.workspaceId, day],
+      );
+      const globalDaily = await client.query<{ requests: number; total_tokens: string }>(
+        `SELECT requests, total_tokens FROM cloud_control.inference_daily_usage
+         WHERE scope = 'global' AND scope_id = 'global' AND day = $1::date`,
+        [day],
+      );
+      const workspaceMinute = await client.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM cloud_control.inference_requests
+         WHERE workspace_id = $1 AND created_at >= $2::timestamptz AND created_at <= $3::timestamptz`,
+        [input.workspaceId, windowStart, nowIso],
+      );
+      const globalMinute = await client.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM cloud_control.inference_requests
+         WHERE created_at >= $1::timestamptz AND created_at <= $2::timestamptz`,
+        [windowStart, nowIso],
+      );
+      const workspaceConcurrent = await client.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM cloud_control.inference_requests
+         WHERE workspace_id = $1 AND status = 'reserved'`,
+        [input.workspaceId],
+      );
+      const globalConcurrent = await client.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM cloud_control.inference_requests
+         WHERE status = 'reserved'`,
+      );
+      const workspaceReserved = await client.query<{ total: string }>(
+        `SELECT COALESCE(SUM(reserved_tokens), 0)::text AS total FROM cloud_control.inference_requests
+         WHERE workspace_id = $1 AND status = 'reserved'`,
+        [input.workspaceId],
+      );
+      const globalReserved = await client.query<{ total: string }>(
+        `SELECT COALESCE(SUM(reserved_tokens), 0)::text AS total FROM cloud_control.inference_requests
+         WHERE status = 'reserved'`,
+      );
+      const deny = async (
+        code: NonNullable<InferenceAdmissionResult["code"]>,
+        message: string,
+        details: Record<string, number | string> = {},
+        retryAfterSeconds?: number,
+      ): Promise<InferenceAdmissionResult> => {
+        await client.query("ROLLBACK");
+        return {
+          admitted: false,
+          code,
+          message,
+          ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+          details,
+        };
+      };
+
+      const workspaceDailyRequests = Number(workspaceDaily.rows[0]?.requests ?? 0);
+      const globalDailyRequests = Number(globalDaily.rows[0]?.requests ?? 0);
+      const workspaceDailyTokens = Number(workspaceDaily.rows[0]?.total_tokens ?? 0);
+      const globalDailyTokens = Number(globalDaily.rows[0]?.total_tokens ?? 0);
+      const workspaceMinuteRequests = Number(workspaceMinute.rows[0]?.count ?? 0);
+      const globalMinuteRequests = Number(globalMinute.rows[0]?.count ?? 0);
+      const workspaceActive = Number(workspaceConcurrent.rows[0]?.count ?? 0);
+      const globalActive = Number(globalConcurrent.rows[0]?.count ?? 0);
+      const workspaceReservedTokens = Number(workspaceReserved.rows[0]?.total ?? 0);
+      const globalReservedTokens = Number(globalReserved.rows[0]?.total ?? 0);
+
+      if (workspaceDailyRequests >= input.workspaceLimits.dailyRequestLimit) {
+        return await deny("DAILY_REQUEST_QUOTA_EXCEEDED", "Daily request allowance reached for this workspace", {
+          used: workspaceDailyRequests,
+          limit: input.workspaceLimits.dailyRequestLimit,
+        });
+      }
+      if (globalDailyRequests >= input.globalLimits.dailyRequestLimit) {
+        return await deny("DAILY_REQUEST_QUOTA_EXCEEDED", "Platform daily request capacity reached", {
+          scope: "global",
+        });
+      }
+      if (workspaceDailyTokens + workspaceReservedTokens + input.reservedTokens > input.workspaceLimits.dailyTokenLimit) {
+        return await deny("DAILY_TOKEN_QUOTA_EXCEEDED", "Daily token allowance exceeded for this workspace", {
+          used: workspaceDailyTokens + workspaceReservedTokens,
+          limit: input.workspaceLimits.dailyTokenLimit,
+          requested: input.reservedTokens,
+        });
+      }
+      if (globalDailyTokens + globalReservedTokens + input.reservedTokens > input.globalLimits.dailyTokenLimit) {
+        return await deny("DAILY_TOKEN_QUOTA_EXCEEDED", "Platform daily token capacity reached", {
+          scope: "global",
+        });
+      }
+      if (workspaceMinuteRequests >= input.workspaceLimits.requestsPerMinute) {
+        return await deny(
+          "RATE_LIMITED",
+          "Request rate limit reached for this workspace",
+          { used: workspaceMinuteRequests, limit: input.workspaceLimits.requestsPerMinute },
+          Math.max(1, Math.ceil((Date.parse(windowEnd) - input.now.getTime()) / 1000)),
+        );
+      }
+      if (globalMinuteRequests >= input.globalLimits.requestsPerMinute) {
+        return await deny(
+          "RATE_LIMITED",
+          "Platform request rate limit reached",
+          { scope: "global" },
+          Math.max(1, Math.ceil((Date.parse(windowEnd) - input.now.getTime()) / 1000)),
+        );
+      }
+      if (workspaceActive >= input.workspaceLimits.maxConcurrent) {
+        return await deny("CONCURRENCY_LIMIT", "Concurrent request limit reached for this workspace", {
+          active: workspaceActive,
+          limit: input.workspaceLimits.maxConcurrent,
+        }, 1);
+      }
+      if (globalActive >= input.globalLimits.maxConcurrent) {
+        return await deny("CONCURRENCY_LIMIT", "Platform concurrency limit reached", { scope: "global" }, 1);
+      }
+
+      await client.query(
+        `INSERT INTO cloud_control.inference_requests(
+           id, workspace_id, grant_id, account_id, status, requested_model, stream,
+           estimated_input_tokens, max_output_tokens, reserved_tokens, created_at, expires_at
+         ) VALUES ($1, $2, $3, $4, 'reserved', $5, $6, $7, $8, $9, $10::timestamptz, $11::timestamptz)`,
+        [
+          input.requestId,
+          input.workspaceId,
+          input.grantId,
+          input.accountId,
+          input.requestedModel,
+          input.stream,
+          input.estimatedInputTokens,
+          input.maxOutputTokens,
+          input.reservedTokens,
+          nowIso,
+          input.expiresAt.toISOString(),
+        ],
+      );
+      for (const [scope, scopeId] of [
+        ["workspace", input.workspaceId],
+        ["global", "global"],
+      ] as const) {
+        await client.query(
+          `INSERT INTO cloud_control.inference_daily_usage(scope, scope_id, day, requests)
+           VALUES ($1, $2, $3::date, 1)
+           ON CONFLICT (scope, scope_id, day) DO UPDATE
+             SET requests = cloud_control.inference_daily_usage.requests + 1`,
+          [scope, scopeId, day],
+        );
+      }
+      if (input.grantId) {
+        await client.query(
+          `UPDATE cloud_control.inference_grants SET last_used_at = $2::timestamptz
+           WHERE id = $1 AND workspace_id = $3`,
+          [input.grantId, nowIso, input.workspaceId],
+        );
+      }
+      await client.query("COMMIT");
+      return { admitted: true };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async finalizeInferenceRequest(input: InferenceFinalizationInput): Promise<void> {
+    const client = await this.pool.connect();
+    const nowIso = input.now.toISOString();
+    const day = nowIso.slice(0, 10);
+    const inputTokens = Math.max(0, Math.trunc(input.inputTokens) || 0);
+    const outputTokens = Math.max(0, Math.trunc(input.outputTokens) || 0);
+    const totalTokens = Math.max(0, Math.trunc(input.totalTokens) || 0, inputTokens + outputTokens);
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `SELECT id FROM cloud_control.inference_global_state WHERE id = 'global' FOR UPDATE`,
+      );
+      const existing = await client.query<{ status: string }>(
+        `SELECT status FROM cloud_control.inference_requests
+         WHERE id = $1 AND workspace_id = $2 FOR UPDATE`,
+        [input.requestId, input.workspaceId],
+      );
+      if (!existing.rows[0] || existing.rows[0].status !== "reserved") {
+        await client.query("COMMIT");
+        return;
+      }
+      await client.query(
+        `UPDATE cloud_control.inference_requests
+         SET status = $3,
+             input_tokens = $4,
+             output_tokens = $5,
+             total_tokens = $6,
+             actual_model = $7,
+             upstream_status = $8,
+             error_code = $9,
+             duration_ms = $10,
+             completed_at = $11::timestamptz
+         WHERE id = $1 AND workspace_id = $2`,
+        [
+          input.requestId,
+          input.workspaceId,
+          input.status,
+          inputTokens,
+          outputTokens,
+          totalTokens,
+          input.actualModel,
+          input.upstreamStatus,
+          input.errorCode,
+          Math.max(0, Math.trunc(input.durationMs) || 0),
+          nowIso,
+        ],
+      );
+      const completedInc = input.status === "completed" ? 1 : 0;
+      const failedInc = input.status === "failed" ? 1 : 0;
+      const cancelledInc = input.status === "cancelled" ? 1 : 0;
+      for (const [scope, scopeId] of [
+        ["workspace", input.workspaceId],
+        ["global", "global"],
+      ] as const) {
+        await client.query(
+          `INSERT INTO cloud_control.inference_daily_usage(
+             scope, scope_id, day, completed, failed, cancelled,
+             input_tokens, output_tokens, total_tokens
+           ) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9)
+           ON CONFLICT (scope, scope_id, day) DO UPDATE SET
+             completed = cloud_control.inference_daily_usage.completed + EXCLUDED.completed,
+             failed = cloud_control.inference_daily_usage.failed + EXCLUDED.failed,
+             cancelled = cloud_control.inference_daily_usage.cancelled + EXCLUDED.cancelled,
+             input_tokens = cloud_control.inference_daily_usage.input_tokens + EXCLUDED.input_tokens,
+             output_tokens = cloud_control.inference_daily_usage.output_tokens + EXCLUDED.output_tokens,
+             total_tokens = cloud_control.inference_daily_usage.total_tokens + EXCLUDED.total_tokens`,
+          [
+            scope,
+            scopeId,
+            day,
+            completedInc,
+            failedInc,
+            cancelledInc,
+            inputTokens,
+            outputTokens,
+            totalTokens,
+          ],
+        );
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async inferenceCountersFor(
+    scope: "workspace" | "global",
+    scopeId: string,
+    now: Date,
+  ): Promise<InferenceUsageCounters> {
+    const nowIso = now.toISOString();
+    const day = nowIso.slice(0, 10);
+    const windowStartMs = Math.floor(now.getTime() / 60_000) * 60_000;
+    const windowStart = new Date(windowStartMs).toISOString();
+    const windowEnd = new Date(windowStartMs + 60_000).toISOString();
+    const dailyParams = scope === "workspace" ? [day, scopeId] : [day];
+    const daily = await this.query<{ requests: number; total_tokens: string }>(
+      scope === "workspace"
+        ? `SELECT requests, total_tokens FROM cloud_control.inference_daily_usage
+           WHERE scope = 'workspace' AND scope_id = $2 AND day = $1::date`
+        : `SELECT requests, total_tokens FROM cloud_control.inference_daily_usage
+           WHERE scope = 'global' AND scope_id = 'global' AND day = $1::date`,
+      dailyParams,
+    );
+    const minute = await this.query<{ count: number; active: number }>(
+      `SELECT
+         count(*) FILTER (WHERE created_at >= $1::timestamptz AND created_at <= $2::timestamptz)::int AS count,
+         count(*) FILTER (WHERE status = 'reserved' AND expires_at > $2::timestamptz)::int AS active
+       FROM cloud_control.inference_requests
+       WHERE ${scope === "workspace" ? "workspace_id = $3" : "true"}`,
+      scope === "workspace" ? [windowStart, nowIso, scopeId] : [windowStart, nowIso],
+    );
+    return {
+      day,
+      windowStart,
+      windowEnd,
+      dailyRequests: Number(daily[0]?.requests ?? 0),
+      dailyTokens: Number(daily[0]?.total_tokens ?? 0),
+      minuteRequests: Number(minute[0]?.count ?? 0),
+      activeConcurrent: Number(minute[0]?.active ?? 0),
+    };
+  }
+
+  async inferenceUsage(workspaceId: string, nowValue: Date = new Date()): Promise<InferenceUsageSnapshot> {
+    const workspace = await this.inferenceCountersFor("workspace", workspaceId, nowValue);
+    const global = await this.inferenceCountersFor("global", "global", nowValue);
+    const recentRows = await this.query<InferenceRequestRow>(
+      `SELECT id, workspace_id, grant_id, status, requested_model, actual_model, stream,
+              input_tokens, output_tokens, total_tokens, upstream_status, error_code,
+              duration_ms, created_at, completed_at
+       FROM cloud_control.inference_requests
+       WHERE workspace_id = $1 AND status <> 'reserved'
+       ORDER BY created_at DESC, id DESC
+       LIMIT 10`,
+      [workspaceId],
+    );
+    return { workspace, global, recent: recentRows.map(mapInferenceRequest) };
   }
 
   async recordAudit(input: AuditEventInput): Promise<void> {

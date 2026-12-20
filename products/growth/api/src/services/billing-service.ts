@@ -47,6 +47,7 @@ export function billingServiceConfig(
 
 async function request(
   config: BillingServiceConfig,
+  product: BillingProduct,
   method: string,
   path: string,
   body?: unknown,
@@ -54,7 +55,7 @@ async function request(
   const raw = body === undefined ? "" : JSON.stringify(body);
   const authority = createBillingAuthority({
     secret: config.secret,
-    product: "growth",
+    product,
     method,
     path,
     body: raw,
@@ -93,6 +94,7 @@ export async function ensureBillingAccount(
   pool: Pool,
   config: BillingServiceConfig,
   orgId: string,
+  product: BillingProduct = "growth",
 ): Promise<{ accountId: string; revision: string }> {
   const org = await pool.query<{
     name: string;
@@ -117,10 +119,11 @@ export async function ensureBillingAccount(
     );
   const response = await request(
     config,
+    product,
     "POST",
     "/internal/accounts/ensure",
     {
-      product: "growth",
+      product,
       tenantId: orgId,
       name: org.rows[0].name,
       billingEmail: email,
@@ -132,8 +135,12 @@ export async function ensureBillingAccount(
     accountId: string;
     revision: string;
   }>(response);
-  snapshots.delete(orgId);
+  snapshots.delete(snapshotCacheKey(product, orgId));
   return result;
+}
+
+function snapshotCacheKey(product: BillingProduct, orgId: string): string {
+  return `${product}:${orgId}`;
 }
 
 export async function getBillingSnapshot(
@@ -141,21 +148,16 @@ export async function getBillingSnapshot(
   config: BillingServiceConfig,
   orgId: string,
   force = false,
+  product: BillingProduct = "growth",
 ): Promise<BillingEntitlementSnapshot> {
-  const cached = snapshots.get(orgId);
+  const cacheKey = snapshotCacheKey(product, orgId);
+  const cached = snapshots.get(cacheKey);
   if (!force && cached && cached.expiresAt > Date.now()) return cached.snapshot;
-  let response = await request(
-    config,
-    "GET",
-    `/internal/entitlements?product=growth&tenantId=${encodeURIComponent(orgId)}`,
-  );
+  const path = `/internal/entitlements?product=${product}&tenantId=${encodeURIComponent(orgId)}`;
+  let response = await request(config, product, "GET", path);
   if (response.status === 404) {
-    await ensureBillingAccount(pool, config, orgId);
-    response = await request(
-      config,
-      "GET",
-      `/internal/entitlements?product=growth&tenantId=${encodeURIComponent(orgId)}`,
-    );
+    await ensureBillingAccount(pool, config, orgId, product);
+    response = await request(config, product, "GET", path);
   }
   const body = await json<{ snapshot: BillingEntitlementSnapshot; token: string }>(
     response,
@@ -164,10 +166,10 @@ export async function getBillingSnapshot(
   if (
     snapshot.accountId !== body.snapshot.accountId ||
     snapshot.tenantId !== orgId ||
-    snapshot.product !== "growth"
+    snapshot.product !== product
   )
     throw new ApiError(503, "service_unavailable", "Billing snapshot identity mismatch");
-  snapshots.set(orgId, {
+  snapshots.set(cacheKey, {
     snapshot,
     expiresAt: Math.min(Date.parse(snapshot.expiresAt), Date.now() + 60_000),
   });
@@ -175,7 +177,9 @@ export async function getBillingSnapshot(
 }
 
 export function invalidateBillingSnapshot(orgId: string): void {
-  snapshots.delete(orgId);
+  for (const key of snapshots.keys()) {
+    if (key.endsWith(`:${orgId}`)) snapshots.delete(key);
+  }
 }
 
 export async function billingPlans(
@@ -185,7 +189,7 @@ export async function billingPlans(
   const query = currency
     ? `?currency=${encodeURIComponent(currency.toUpperCase())}`
     : "";
-  const response = await request(config, "GET", `/internal/plans${query}`);
+  const response = await request(config, "growth", "GET", `/internal/plans${query}`);
   return (await json<{ plans: BillingPlanSummary[] }>(response)).plans;
 }
 
@@ -200,6 +204,7 @@ export async function billingPlan(
   return json<BillingPlanSummary>(
     await request(
       config,
+      "growth",
       "GET",
       `/internal/plans/${encodeURIComponent(planKey)}${query}`,
     ),
@@ -224,6 +229,7 @@ export async function serviceTrialEligibility(
   return json<Record<string, unknown>>(
     await request(
       config,
+      "growth",
       "GET",
       `/internal/trials/eligibility?product=growth&tenantId=${encodeURIComponent(orgId)}`,
     ),
@@ -235,12 +241,12 @@ export async function startServiceTrial(
   orgId: string,
 ): Promise<Record<string, unknown>> {
   const result = await json<Record<string, unknown>>(
-    await request(config, "POST", "/internal/trials", {
+    await request(config, "growth", "POST", "/internal/trials", {
       product: "growth",
       tenantId: orgId,
     }),
   );
-  snapshots.delete(orgId);
+  snapshots.delete(snapshotCacheKey("growth", orgId));
   return result;
 }
 
@@ -255,7 +261,7 @@ export async function createServiceCheckout(
   },
 ): Promise<BillingCheckoutResult> {
   return json<BillingCheckoutResult>(
-    await request(config, "POST", "/internal/checkout", {
+    await request(config, "growth", "POST", "/internal/checkout", {
       product: "growth",
       tenantId: input.orgId,
       planKey: input.planKey,
@@ -274,6 +280,7 @@ export async function verifyServiceCheckout(
   const result = await json<BillingCheckoutVerification>(
     await request(
       config,
+      "growth",
       "POST",
       `/internal/checkout/${encodeURIComponent(reference)}/verify`,
       { tenantId: orgId },
@@ -291,6 +298,7 @@ export async function cancelServiceSubscription(
   const result = await json<{ canceled: boolean; cancelAtPeriodEnd: boolean }>(
     await request(
       config,
+      "growth",
       "POST",
       `/internal/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`,
       { tenantId: orgId },
@@ -308,6 +316,7 @@ export async function reactivateServiceSubscription(
   const result = await json<{ reactivated: boolean }>(
     await request(
       config,
+      "growth",
       "POST",
       `/internal/subscriptions/${encodeURIComponent(subscriptionId)}/reactivate`,
       { tenantId: orgId },
@@ -324,6 +333,7 @@ export async function serviceAccount(
   return json<Record<string, unknown>>(
     await request(
       config,
+      "growth",
       "GET",
       `/internal/account?product=growth&tenantId=${encodeURIComponent(orgId)}`,
     ),
@@ -338,6 +348,7 @@ export async function serviceInvoices(
     await json<{ invoices: BillingInvoiceSummary[] }>(
       await request(
         config,
+        "growth",
         "GET",
         `/internal/invoices?product=growth&tenantId=${encodeURIComponent(orgId)}`,
       ),
@@ -352,6 +363,7 @@ export async function serviceCredits(
   return json<Record<string, unknown>>(
     await request(
       config,
+      "growth",
       "GET",
       `/internal/credits?product=growth&tenantId=${encodeURIComponent(orgId)}`,
     ),
@@ -368,7 +380,7 @@ export async function serviceUsage(
   if (from) query.set("from", from.toISOString());
   if (to) query.set("to", to.toISOString());
   return json<Record<string, unknown>>(
-    await request(config, "GET", `/internal/usage?${query}`),
+    await request(config, "growth", "GET", `/internal/usage?${query}`),
   );
 }
 
@@ -385,7 +397,7 @@ export async function recordServiceUsage(
   },
 ): Promise<void> {
   await json(
-    await request(config, "POST", "/internal/usage", {
+    await request(config, "growth", "POST", "/internal/usage", {
       product: "growth",
       tenantId: input.orgId,
       meterKey: input.meterKey,

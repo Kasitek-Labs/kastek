@@ -25,6 +25,7 @@ import type {
   WorkspaceLimits,
   WorkspaceMember,
   WorkspaceRole,
+  WorkflowRecord,
 } from "../types.js";
 
 export interface CreateInvitationInput {
@@ -34,6 +35,13 @@ export interface CreateInvitationInput {
   tokenHash: string;
   invitedBy: string;
   expiresAt: string;
+}
+
+export interface CoreMembershipInput {
+  orgId: string;
+  name: string;
+  role: WorkspaceRole;
+  limits?: Partial<WorkspaceLimits>;
 }
 
 export interface CreateArtifactInput {
@@ -59,6 +67,7 @@ export interface SpectraStore {
   addMember(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<void>;
   updateMemberRole(workspaceId: string, accountId: string, role: WorkspaceRole): Promise<boolean>;
   removeMember(workspaceId: string, accountId: string): Promise<boolean>;
+  syncCoreMemberships(accountId: string, memberships: CoreMembershipInput[]): Promise<void>;
   countOwners(workspaceId: string): Promise<number>;
   createInvitation(input: CreateInvitationInput): Promise<InvitationRecord>;
   listInvitations(workspaceId: string): Promise<InvitationRecord[]>;
@@ -89,6 +98,8 @@ export interface SpectraStore {
   listRuns(workspaceId: string, limit: number): Promise<RunRecord[]>;
   getTrials(runId: string): Promise<TrialRecord[]>;
   claimNextTrial(workerId: string, leaseMs: number): Promise<TrialRecord | null>;
+  claimRunnerTrial(workspaceId: string, runnerId: string, workerId: string, leaseMs: number): Promise<TrialRecord | null>;
+  assignRunRunner(workspaceId: string, runId: string, runnerId: string | null): Promise<RunRecord | null>;
   markDispatchAttempted(trialId: string, workerId: string): Promise<void>;
   heartbeatTrial(trialId: string, workerId: string, leaseMs: number): Promise<void>;
   completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }>;
@@ -96,11 +107,14 @@ export interface SpectraStore {
   cancelRun(workspaceId: string, runId: string): Promise<RunRecord | null>;
   cancelRunsByCreator(workspaceId: string, accountId: string): Promise<number>;
   setRunBaselineRef(runId: string, baselineRunId: string): Promise<void>;
+  /** Delete a terminal run that is not referenced by a baseline; returns its artifact storage keys for cleanup. */
+  deleteRun(workspaceId: string, runId: string): Promise<{ deleted: boolean; storageKeys: string[] }>;
 
   appendEvent(runId: string, type: string, payload?: Record<string, unknown>): Promise<RunEventRecord>;
   listEvents(runId: string, afterSeq: number): Promise<RunEventRecord[]>;
 
   promoteBaseline(input: PromoteBaselineInput): Promise<BaselineRecord>;
+  rollbackBaseline(workspaceId: string, suiteId: string, baselineId: string): Promise<BaselineRecord | null>;
   getActiveBaseline(workspaceId: string, suiteId: string): Promise<BaselineRecord | null>;
   getBaseline(workspaceId: string, baselineId: string): Promise<BaselineRecord | null>;
   listBaselines(workspaceId: string, suiteId: string): Promise<BaselineRecord[]>;
@@ -112,6 +126,11 @@ export interface SpectraStore {
   createArtifact(input: CreateArtifactInput): Promise<ArtifactRecord>;
   getArtifact(workspaceId: string, artifactId: string): Promise<ArtifactRecord | null>;
   listArtifacts(workspaceId: string, runId?: string | null): Promise<ArtifactRecord[]>;
+
+  listWorkflow(workspaceId: string, collection: string): Promise<WorkflowRecord[]>;
+  getWorkflow(workspaceId: string, collection: string, id: string): Promise<WorkflowRecord | null>;
+  putWorkflow(workspaceId: string, collection: string, id: string, data: Record<string, unknown>): Promise<WorkflowRecord>;
+  deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean>;
 
   close(): Promise<void>;
 }

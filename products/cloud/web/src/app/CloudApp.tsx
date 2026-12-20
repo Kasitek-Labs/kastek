@@ -41,7 +41,7 @@ import { UsagePage } from "../features/UsagePage";
 import { SettingsPage } from "../features/SettingsPage";
 
 const WORKSPACE_PATH = /^\/settings\/connections\/([^/]+)\/workspace(?:\/.*)?$/;
-const AUTH_PATHS = new Set(["/", "/get-started", "/login"]);
+const AUTH_PATHS = new Set(["/", "/pricing", "/get-started", "/login"]);
 
 export function CloudApp() {
   const {
@@ -144,8 +144,8 @@ export function CloudApp() {
     return <NexusLogin />;
   }
 
-  if (location.pathname === "/") {
-    return <CloudLanding />;
+  if (location.pathname === "/" || location.pathname === "/pricing") {
+    return <CloudLanding pricing={location.pathname === "/pricing"} />;
   }
 
   if (loading && !account) {

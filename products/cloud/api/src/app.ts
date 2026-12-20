@@ -11,6 +11,7 @@ import { registerHostProxyRoutes } from "./hosts/proxy.js";
 import { registerDeploymentRoutes } from "./deployments/routes.js";
 import { registerEntitlementRoutes } from "./entitlements/routes.js";
 import { registerUsageRoutes } from "./usage/routes.js";
+import { registerInferenceRoutes } from "./inference/routes.js";
 import { CloudHttpError } from "./http/errors.js";
 import { DuplicateResourceError, NotFoundError } from "./store/errors.js";
 import type { FetchLike } from "./hosts/verify.js";
@@ -87,6 +88,7 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
   registerDeploymentRoutes(app, { store, principalFor });
   registerEntitlementRoutes(app, { config, store, principalFor });
   registerUsageRoutes(app, { store, principalFor });
+  registerInferenceRoutes(app, { config, store, principalFor, fetchImpl });
 
   app.setErrorHandler((error: FastifyError | Error, request, reply) => {
     if (error instanceof ZodError) {
@@ -99,13 +101,39 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
       });
     }
     if (error instanceof CloudHttpError) {
-      return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
+      if (error.retryAfterSeconds !== undefined) {
+        reply.header("retry-after", String(error.retryAfterSeconds));
+      }
+      return reply.code(error.statusCode).send({
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details ? { details: error.details } : {}),
+        },
+      });
     }
     if (error instanceof DuplicateResourceError) {
       return reply.code(409).send({ error: { code: "DUPLICATE_RESOURCE", message: error.message } });
     }
     if (error instanceof NotFoundError) {
       return reply.code(404).send({ error: { code: "NOT_FOUND", message: error.message } });
+    }
+    const fastifyError = error as FastifyError;
+    if (typeof fastifyError.statusCode === "number" && fastifyError.statusCode >= 400 && fastifyError.statusCode < 500) {
+      const status = fastifyError.statusCode;
+      const code =
+        status === 413
+          ? "REQUEST_TOO_LARGE"
+          : status === 415
+            ? "UNSUPPORTED_MEDIA_TYPE"
+            : "INVALID_REQUEST";
+      const message =
+        status === 413
+          ? "Request body is too large"
+          : status === 415
+            ? "Request content type is not supported"
+            : "Request is invalid";
+      return reply.code(status).send({ error: { code, message } });
     }
     request.log.error({ err: error }, "Unhandled cloud API error");
     return reply.code(500).send({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } });

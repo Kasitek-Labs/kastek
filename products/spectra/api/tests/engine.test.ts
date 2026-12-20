@@ -97,7 +97,7 @@ test("HTTP target request/response mapping, redirects, errors and timeouts", asy
       lookupImpl: publicLookup,
       fetchImpl: (async () => new Response("secret stack trace", { status: 500 })) as typeof fetch,
     }),
-    (error: any) => error.code === "target_http_error" && /HTTP 500/.test(error.message) && !error.message.includes("secret"),
+    (error: any) => error.code === "target_http_error" && /HTTP target returned 500/.test(error.message) && !error.message.includes("secret"),
   );
   // Missing output path is a safe error.
   await assert.rejects(

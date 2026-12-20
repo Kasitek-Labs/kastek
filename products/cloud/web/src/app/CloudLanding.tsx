@@ -5,16 +5,16 @@ import { Link } from "react-router-dom";
 import "../styles/cloud-landing-fonts.css";
 import "../styles/cloud-landing.css";
 
-export function CloudLanding() {
+export function CloudLanding({ pricing = false }: { pricing?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = "Nexus by KasiTek — Build and operate AI agents";
+    document.title = pricing ? "Pricing — Nexus" : "Nexus by KasiTek — Build and operate AI agents";
     return () => {
       document.title = previousTitle;
     };
-  }, []);
+  }, [pricing]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -89,24 +89,26 @@ export function CloudLanding() {
     const observer = new ResizeObserver(paint);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, []);
+  }, [pricing]);
 
   return (
     <div className="cloud-landing">
       <main>
-        <section className="hero">
+        <section className={pricing ? "pricing-page" : "hero"}>
           <nav aria-label="Main">
-            <a className="brand" href="#" aria-label="Nexus home">
+            <a className="brand" href="/" aria-label="Nexus home">
               <img src="/nexus/svg/nexus-horizontal-on-light.svg" alt="Nexus" />
               <small>by KasiTek</small>
             </a>
             <div className="links">
-              <a href="#product">Overview</a>
+              <a href="/#product">Overview</a>
+              <a href="/pricing" aria-current={pricing ? "page" : undefined}>Pricing</a>
               <a href={docsHelpUrl("nexus", "overview")}>Docs</a>
               <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
               <Link className="action" to="/login">Sign in</Link>
             </div>
           </nav>
+          {pricing ? <Pricing /> : <>
           <div className="intro">
             <h1>Build and operate AI agents.</h1>
             <p>A platform for creating, deploying and managing AI agents across your applications and business systems.</p>
@@ -122,28 +124,70 @@ export function CloudLanding() {
           </div>
           <div className="land" />
           <canvas ref={canvasRef} aria-hidden="true" />
+          </>}
         </section>
-        <section id="product">
+        {!pricing && <section id="product">
           <div className="summary">
             <h2>Your agent workspace</h2>
             <p>Everything you need to configure, deploy and monitor your agents.</p>
           </div>
           <NexusPreview />
-        </section>
+        </section>}
       </main>
       <footer>
-        <a className="brand" href="#" aria-label="Nexus home">
+        <a className="brand" href="/" aria-label="Nexus home">
           <img src="/nexus/svg/nexus-horizontal-on-light.svg" alt="Nexus" />
           <small>by KasiTek</small>
         </a>
         <div className="links">
           <a href={docsHelpUrl("nexus", "overview")}>Docs</a>
           <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
+          <a href="/pricing">Pricing</a>
           <a href="https://kasitek.co.za/terms">Terms</a>
           <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
           <a href="mailto:contact@kasitek.co.za">Contact</a>
         </div>
       </footer>
+    </div>
+  );
+}
+
+const planRows = [
+  ["Local connections", "Unlimited", "Unlimited", "Unlimited"],
+  ["Remote connections", "1", "Unlimited*", "Unlimited*"],
+  ["Agent creation", "Unlimited", "Unlimited", "Unlimited"],
+  ["Team members", "1", "5", "Custom"],
+  ["Basic observability", "Included", "Included", "Included"],
+  ["Advanced governance", "—", "Included", "Included"],
+  ["Spectra integration", "Basic", "Advanced", "Custom"],
+  ["Managed hosting", "Paid separately", "Paid separately", "Custom"],
+];
+
+function Pricing() {
+  return (
+    <div className="nexus-plans">
+      <h1>Nexus pricing</h1>
+      <p>Run Nexus on your own infrastructure for free.</p>
+      <a className="action" href="https://github.com/Kasitek-Labs/agents">Start self-hosting ↗</a>
+      <h2>Console plans <span>Coming soon</span></h2>
+      <p>Preview the proposed features and limits. Paid plans are not yet available.</p>
+      <div className="plan-grid" role="region" aria-label="Compare upcoming Nexus plans" tabIndex={0}>
+        <table aria-label="Proposed console plans">
+          <thead>
+            <tr>{["Feature", "Free", "Pro", "Enterprise"].map(name => <th scope="col" key={name}>{name}</th>)}</tr>
+          </thead>
+          <tbody>
+            {planRows.map(([feature, ...values]) => (
+              <tr key={feature}>
+                <th scope="row">{feature}</th>
+                {values.map((value, index) => <td key={index}>{value}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <small>* Subject to reasonable usage limits. Remote connections use your own servers.
+        Infrastructure and model provider costs are separate.</small>
     </div>
   );
 }

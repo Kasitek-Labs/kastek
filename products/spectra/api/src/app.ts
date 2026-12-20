@@ -5,7 +5,7 @@ import { decodeSecretKey } from "./config.js";
 import type { SpectraStore } from "./store/types.js";
 import { createDevelopmentAuth, type PrincipalResolver } from "./accounts/session.js";
 import { createOryAuth, sanitizeReturnTo, type FetchLike } from "./accounts/ory.js";
-import { FileEvidenceStore, type EvidenceStore } from "./evidence.js";
+import { createEvidenceStore, type EvidenceStore } from "./evidence.js";
 import { TargetExecutionError } from "./engine.js";
 import { SpectraError } from "./errors.js";
 import { registerSpectraRoutes } from "./routes.js";
@@ -29,7 +29,7 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
   });
 
   const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
-  const evidenceStore = options.evidenceStore ?? new FileEvidenceStore(config.artifactDir, secretKey);
+  const evidenceStore = options.evidenceStore ?? createEvidenceStore(config, secretKey, fetchImpl);
   const oryAuth = config.authMode === "ory" ? createOryAuth({ config, store, fetchImpl }) : null;
   const principalFor: PrincipalResolver = oryAuth ? oryAuth.principalFor : createDevelopmentAuth(store);
   const frontendOrigin = config.frontendUrl ? new URL(config.frontendUrl).origin : null;
@@ -51,6 +51,21 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
     if (request.method === "OPTIONS") {
       return reply.code(204).send();
     }
+    const path = request.url.split("?")[0] ?? request.url;
+    if (config.maintenanceMode === "read_only" && !["GET", "HEAD", "OPTIONS"].includes(request.method) && path.startsWith("/api/") && !path.startsWith("/api/auth/")) {
+      reply.header("retry-after", "30");
+      return reply.code(503).send({ error: { code: "MAINTENANCE", message: "Spectra is in read-only maintenance mode; writes are temporarily disabled" } });
+    }
+    if (
+      config.maintenanceMode === "drain" &&
+      request.method === "POST" &&
+      (/^\/api\/workspaces\/[^/]+\/runs\/?$/.test(path) ||
+        /^\/api\/workspaces\/[^/]+\/plan-executions(\/|$)/.test(path) ||
+        path === "/api/runners/poll")
+    ) {
+      reply.header("retry-after", "30");
+      return reply.code(503).send({ error: { code: "MAINTENANCE", message: "Spectra is draining workers; new jobs are temporarily disabled" } });
+    }
     if (config.authMode === "ory" && !["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       const origin = request.headers.origin;
       const host = request.headers.host;
@@ -61,7 +76,7 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
     }
   });
 
-  app.get("/health", async () => ({ status: "ok", service: "spectra-api" }));
+  app.get("/health", async () => ({ status: "ok", service: "spectra-api", maintenanceMode: config.maintenanceMode }));
 
   if (oryAuth) {
     oryAuth.registerRoutes(app);
@@ -112,7 +127,15 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
       return reply.code(400).send({ error: { code: error.code, message: error.message } });
     }
     if ("statusCode" in error && typeof error.statusCode === "number" && error.statusCode >= 400 && error.statusCode < 500) {
-      return reply.code(error.statusCode).send({ error: { code: "BAD_REQUEST", message: error.message } });
+      const rawIssues = "issues" in error ? (error as { issues?: unknown }).issues : undefined;
+      const issues = Array.isArray(rawIssues)
+        ? rawIssues
+            .filter((issue): issue is { path?: unknown; message?: unknown } => Boolean(issue && typeof issue === "object"))
+            .map((issue) => ({ path: String(issue.path ?? ""), message: String(issue.message ?? "") }))
+        : undefined;
+      return reply
+        .code(error.statusCode)
+        .send({ error: { code: "BAD_REQUEST", message: error.message, ...(issues && issues.length ? { issues } : {}) } });
     }
     request.log.error({ err: error }, "Unhandled Spectra API error");
     return reply.code(500).send({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } });

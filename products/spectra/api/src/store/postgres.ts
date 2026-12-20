@@ -31,8 +31,9 @@ import type {
   WorkspaceLimits,
   WorkspaceMember,
   WorkspaceRole,
+  WorkflowRecord,
 } from "../types.js";
-import type { CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
+import type { CoreMembershipInput, CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
 
 type Row = Record<string, any>;
 
@@ -125,6 +126,8 @@ function mapRun(row: Row): RunRecord {
     cancelledAt: isoOrNull(row.cancelled_at),
     error: row.error,
     baselineRunId: row.baseline_run_id,
+    executionMode: row.private_runner_id ? "private" : "managed",
+    privateRunnerId: row.private_runner_id ?? null,
   };
 }
 
@@ -152,6 +155,18 @@ function mapTrial(row: Row): TrialRecord {
     error: row.error,
     startedAt: isoOrNull(row.started_at),
     completedAt: isoOrNull(row.completed_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+    ...(row.engine ? { canonical: row.engine } : {}),
+  };
+}
+
+function mapWorkflow(row: Row): WorkflowRecord {
+  return {
+    workspaceId: row.workspace_id,
+    collection: row.collection,
+    id: row.id,
+    data: row.data ?? {},
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
@@ -444,6 +459,53 @@ export class PostgresSpectraStore implements SpectraStore {
     return (result.rowCount ?? 0) > 0;
   }
 
+  async syncCoreMemberships(accountId: string, memberships: CoreMembershipInput[]): Promise<void> {
+    const previousRows = await this.pool.query<Row>(
+      "SELECT org_id, workspace_id FROM spectra.core_org_memberships WHERE account_id = $1",
+      [accountId],
+    );
+    const previous = new Map<string, string>(previousRows.rows.map((row) => [String(row.org_id), String(row.workspace_id)]));
+    const desired = new Map<string, string>();
+    const defaults: WorkspaceLimits = { maxCasesPerRun: 100, maxConcurrentRuns: 4, maxCostUsd: 25, maxRunsPerDay: 200 };
+    for (const membership of memberships) {
+      let orgRow = (await this.pool.query<Row>("SELECT workspace_id FROM spectra.core_organisations WHERE org_id = $1", [membership.orgId])).rows[0];
+      let workspaceId: string;
+      if (!orgRow) {
+        workspaceId = randomUUID();
+        await transaction(this.pool, async (client) => {
+          await client.query("INSERT INTO spectra.workspaces (id, name, slug, kind) VALUES ($1, $2, $3, 'team')", [workspaceId, membership.name.slice(0, 80), slugify(`core-${membership.name}`)]);
+          await client.query("INSERT INTO spectra.core_organisations (org_id, workspace_id, name) VALUES ($1, $2, $3)", [membership.orgId, workspaceId, membership.name.slice(0, 80)]);
+        });
+      } else {
+        workspaceId = String(orgRow.workspace_id);
+      }
+      const limits = { ...defaults, ...(membership.limits ?? {}) };
+      await this.pool.query(
+        `UPDATE spectra.workspaces SET name = $2,
+           max_cases_per_run = $3, max_concurrent_runs = $4, max_cost_usd = $5, max_runs_per_day = $6
+         WHERE id = $1`,
+        [workspaceId, membership.name.slice(0, 80), limits.maxCasesPerRun, limits.maxConcurrentRuns, limits.maxCostUsd, limits.maxRunsPerDay],
+      );
+      await this.pool.query(
+        `INSERT INTO spectra.workspace_members (workspace_id, account_id, role) VALUES ($1, $2, $3)
+         ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = EXCLUDED.role`,
+        [workspaceId, accountId, membership.role],
+      );
+      await this.pool.query(
+        `INSERT INTO spectra.core_org_memberships (org_id, account_id, workspace_id) VALUES ($1, $2, $3)
+         ON CONFLICT (org_id, account_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id`,
+        [membership.orgId, accountId, workspaceId],
+      );
+      desired.set(membership.orgId, workspaceId);
+    }
+    for (const [orgId, workspaceId] of previous) {
+      if (desired.get(orgId) === workspaceId) continue;
+      await this.pool.query("DELETE FROM spectra.workspace_members WHERE workspace_id = $1 AND account_id = $2", [workspaceId, accountId]);
+      await this.pool.query("DELETE FROM spectra.core_org_memberships WHERE org_id = $1 AND account_id = $2", [orgId, accountId]);
+      await this.cancelRunsByCreator(workspaceId, accountId);
+    }
+  }
+
   async countOwners(workspaceId: string): Promise<number> {
     const row = (
       await this.pool.query<Row>("SELECT COUNT(*)::int AS count FROM spectra.workspace_members WHERE workspace_id = $1 AND role = 'owner'", [workspaceId])
@@ -688,8 +750,8 @@ export class PostgresSpectraStore implements SpectraStore {
           await client.query<Row>(
             `INSERT INTO spectra.runs
               (id, workspace_id, suite_id, suite_version, suite_snapshot, target_id, target_snapshot, status,
-               idempotency_key, total_cases, reserved_cases, reserved_cost_usd, created_by, baseline_run_id)
-             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, 'queued', $8, $9, $9, $10, $11, $12)
+               idempotency_key, total_cases, reserved_cases, reserved_cost_usd, created_by, baseline_run_id, private_runner_id)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, 'queued', $8, $9, $9, $10, $11, $12, $13)
              RETURNING *`,
             [
               runId,
@@ -704,6 +766,7 @@ export class PostgresSpectraStore implements SpectraStore {
               reservedCostUsd,
               input.createdBy,
               activeBaseline?.run_id ?? null,
+              input.privateRunnerId ?? null,
             ],
           )
         ).rows[0]!;
@@ -770,7 +833,7 @@ export class PostgresSpectraStore implements SpectraStore {
           `WITH candidate AS (
              SELECT t.id FROM spectra.trials t
              JOIN spectra.runs r ON r.id = t.run_id
-             WHERE t.status = 'queued' AND r.status IN ('queued', 'running')
+             WHERE t.status = 'queued' AND r.status IN ('queued', 'running') AND r.private_runner_id IS NULL
              ORDER BY r.created_at ASC, t.position ASC
              FOR UPDATE OF t SKIP LOCKED
              LIMIT 1
@@ -805,6 +868,63 @@ export class PostgresSpectraStore implements SpectraStore {
       });
       return mapTrial(claimed);
     });
+  }
+
+  async claimRunnerTrial(workspaceId: string, runnerId: string, workerId: string, leaseMs: number): Promise<TrialRecord | null> {
+    return transaction(this.pool, async (client) => {
+      const claimed = (
+        await client.query<Row>(
+          `WITH candidate AS (
+             SELECT t.id FROM spectra.trials t
+             JOIN spectra.runs r ON r.id = t.run_id
+             WHERE t.status = 'queued' AND r.status IN ('queued', 'running')
+               AND r.workspace_id = $3 AND r.private_runner_id = $4
+             ORDER BY r.created_at ASC, t.position ASC
+             FOR UPDATE OF t SKIP LOCKED
+             LIMIT 1
+           )
+           UPDATE spectra.trials t SET
+             status = 'running',
+             attempt = t.attempt + 1,
+             worker_id = $1,
+             lease_expires_at = now() + ($2 * interval '1 millisecond'),
+             started_at = COALESCE(t.started_at, now()),
+             updated_at = now()
+           FROM candidate WHERE t.id = candidate.id
+           RETURNING t.*`,
+          [workerId, leaseMs, workspaceId, runnerId],
+        )
+      ).rows[0];
+      if (!claimed) return null;
+      const run = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [claimed.run_id])).rows[0];
+      if (!run) return null;
+      if (run.status === "queued") {
+        await client.query("UPDATE spectra.runs SET status = 'running', started_at = COALESCE(started_at, now()) WHERE id = $1", [run.id]);
+        await this.appendEventTx(client, run.id, "run.running", { executionMode: "private", runnerId });
+      }
+      await this.appendEventTx(client, run.id, "trial.claimed", {
+        trialId: claimed.id,
+        caseId: claimed.case_id,
+        workerId,
+        runnerId,
+        attempt: claimed.attempt,
+      });
+      return mapTrial(claimed);
+    });
+  }
+
+  async assignRunRunner(workspaceId: string, runId: string, runnerId: string | null): Promise<RunRecord | null> {
+    const updated = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.runs SET private_runner_id = $3,
+           error = error
+         WHERE workspace_id = $1 AND id = $2 RETURNING *`,
+        [workspaceId, runId, runnerId],
+      )
+    ).rows[0];
+    if (!updated) return null;
+    await this.appendEvent(runId, runnerId ? "run.runner_assigned" : "run.runner_cleared", { runnerId });
+    return mapRun(updated);
   }
 
   async markDispatchAttempted(trialId: string, workerId: string): Promise<void> {
@@ -894,7 +1014,8 @@ export class PostgresSpectraStore implements SpectraStore {
         await client.query<Row>(
           `UPDATE spectra.trials SET
              status = $2, actual = $3, grades = $4::jsonb, passed = $5, latency_ms = $6, cost_usd = $7,
-             error = $8, completed_at = $9, updated_at = $9, lease_expires_at = NULL
+             error = $8, completed_at = $9, updated_at = $9, lease_expires_at = NULL,
+             engine = COALESCE($10::jsonb, engine)
            WHERE id = $1 RETURNING *`,
           [
             input.trialId,
@@ -906,6 +1027,7 @@ export class PostgresSpectraStore implements SpectraStore {
             input.costUsd,
             input.error,
             input.completedAt,
+            input.canonical ? JSON.stringify(input.canonical) : null,
           ],
         )
       ).rows[0]!;
@@ -1020,6 +1142,22 @@ export class PostgresSpectraStore implements SpectraStore {
     return cancelled;
   }
 
+  async deleteRun(workspaceId: string, runId: string): Promise<{ deleted: boolean; storageKeys: string[] }> {
+    return transaction(this.pool, async (client) => {
+      const run = (await client.query<Row>("SELECT id, status FROM spectra.runs WHERE workspace_id = $1 AND id = $2 FOR UPDATE", [workspaceId, runId])).rows[0];
+      if (!run) return { deleted: false, storageKeys: [] };
+      if (run.status === "queued" || run.status === "running") {
+        throw conflict("RUN_ACTIVE", "Active runs cannot be deleted; cancel the run first");
+      }
+      const baseline = (await client.query<Row>("SELECT 1 FROM spectra.baselines WHERE workspace_id = $1 AND run_id = $2 LIMIT 1", [workspaceId, runId])).rows[0];
+      if (baseline) throw conflict("RUN_BASELINE_REFERENCE", "Runs referenced by baseline history cannot be deleted");
+      const artifacts = await client.query<Row>("DELETE FROM spectra.artifacts WHERE workspace_id = $1 AND run_id = $2 RETURNING storage_key", [workspaceId, runId]);
+      await client.query("UPDATE spectra.runs SET baseline_run_id = NULL WHERE workspace_id = $1 AND baseline_run_id = $2", [workspaceId, runId]);
+      await client.query("DELETE FROM spectra.runs WHERE workspace_id = $1 AND id = $2", [workspaceId, runId]);
+      return { deleted: true, storageKeys: artifacts.rows.map((row) => String(row.storage_key)) };
+    });
+  }
+
   async setRunBaselineRef(runId: string, baselineRunId: string): Promise<void> {
     await this.pool.query("UPDATE spectra.runs SET baseline_run_id = $2 WHERE id = $1", [runId, baselineRunId]);
   }
@@ -1030,6 +1168,20 @@ export class PostgresSpectraStore implements SpectraStore {
       if (!run) throw notFound("Run");
       if (run.status !== "completed") throw conflict("RUN_INCOMPLETE", "Only a completed run can be promoted to baseline");
       if (run.suite_id !== input.suiteId) throw badRequest("Run does not belong to this suite");
+      if (input.expectedActiveBaselineId !== undefined) {
+        const current = (
+          await client.query<Row>(
+            "SELECT id FROM spectra.baselines WHERE workspace_id = $1 AND suite_id = $2 AND active FOR UPDATE",
+            [input.workspaceId, input.suiteId],
+          )
+        ).rows[0];
+        if ((current?.id ?? null) !== input.expectedActiveBaselineId) {
+          throw conflict(
+            "BASELINE_CONFLICT",
+            `Active baseline changed while saving (current: ${current?.id ?? "none"}). Reload baselines before retrying.`,
+          );
+        }
+      }
       await client.query(
         "UPDATE spectra.baselines SET active = false WHERE workspace_id = $1 AND suite_id = $2 AND active",
         [input.workspaceId, input.suiteId],
@@ -1042,6 +1194,23 @@ export class PostgresSpectraStore implements SpectraStore {
         )
       ).rows[0]!;
       return mapBaseline(row);
+    });
+  }
+
+  async rollbackBaseline(workspaceId: string, suiteId: string, baselineId: string): Promise<BaselineRecord | null> {
+    return transaction(this.pool, async (client) => {
+      const target = (
+        await client.query<Row>(
+          "SELECT * FROM spectra.baselines WHERE workspace_id = $1 AND suite_id = $2 AND id = $3 FOR UPDATE",
+          [workspaceId, suiteId, baselineId],
+        )
+      ).rows[0];
+      if (!target) return null;
+      await client.query("UPDATE spectra.baselines SET active = false WHERE workspace_id = $1 AND suite_id = $2 AND active", [workspaceId, suiteId]);
+      const updated = (
+        await client.query<Row>("UPDATE spectra.baselines SET active = true WHERE id = $1 RETURNING *", [baselineId])
+      ).rows[0]!;
+      return mapBaseline(updated);
     });
   }
 
@@ -1147,6 +1316,46 @@ export class PostgresSpectraStore implements SpectraStore {
       ? await this.pool.query<Row>("SELECT * FROM spectra.artifacts WHERE workspace_id = $1 AND run_id = $2 ORDER BY created_at DESC", [workspaceId, runId])
       : await this.pool.query<Row>("SELECT * FROM spectra.artifacts WHERE workspace_id = $1 ORDER BY created_at DESC", [workspaceId]);
     return result.rows.map(mapArtifact);
+  }
+
+  async listWorkflow(workspaceId: string, collection: string): Promise<WorkflowRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.workflow_records WHERE workspace_id = $1 AND collection = $2 ORDER BY created_at ASC, id ASC",
+      [workspaceId, collection],
+    );
+    return result.rows.map(mapWorkflow);
+  }
+
+  async getWorkflow(workspaceId: string, collection: string, id: string): Promise<WorkflowRecord | null> {
+    const row = (
+      await this.pool.query<Row>(
+        "SELECT * FROM spectra.workflow_records WHERE workspace_id = $1 AND collection = $2 AND id = $3",
+        [workspaceId, collection, id],
+      )
+    ).rows[0];
+    return row ? mapWorkflow(row) : null;
+  }
+
+  async putWorkflow(workspaceId: string, collection: string, id: string, data: Record<string, unknown>): Promise<WorkflowRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.workflow_records (workspace_id, collection, id, data, created_at, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, now(), now())
+         ON CONFLICT (workspace_id, collection, id)
+         DO UPDATE SET data = EXCLUDED.data, updated_at = now()
+         RETURNING *`,
+        [workspaceId, collection, id, JSON.stringify(data)],
+      )
+    ).rows[0]!;
+    return mapWorkflow(row);
+  }
+
+  async deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean> {
+    const result = await this.pool.query(
+      "DELETE FROM spectra.workflow_records WHERE workspace_id = $1 AND collection = $2 AND id = $3",
+      [workspaceId, collection, id],
+    );
+    return (result.rowCount ?? 0) > 0;
   }
 
   async close(): Promise<void> {

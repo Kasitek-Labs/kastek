@@ -1,19 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, CheckCircle2, Plug, ShieldCheck } from "lucide-react";
-import type { ClientHostVerification, CloudHostCheckCategory, CloudHostRoutingMode } from "@kasitek-labs/contracts";
+import { AlertTriangle, CheckCircle2, CircleHelp, X } from "lucide-react";
+import type { ClientHostVerification, CloudHostCheckCategory } from "@kasitek-labs/contracts";
 import { Button, Field } from "@/nexus-ui";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
 import { getDeviceId, setDirectCredential } from "@/app/nexusTransport";
 import {
-  isLoopbackHost,
-  isPrivateHost,
   normalizeEndpointInput,
   testHostConnection,
   validateEndpointForRouting,
 } from "@/app/hostVerification";
-import { routingLabel } from "@/app/nav";
 import { useCloud } from "@/app/session";
 
 const categoryLabel: Record<CloudHostCheckCategory, string> = {
@@ -41,7 +38,6 @@ export function ConnectHostPage() {
   const [name, setName] = useState("");
   const [endpointUrl, setEndpointUrl] = useState("");
   const [credential, setCredential] = useState("");
-  const [routingMode, setRoutingMode] = useState<CloudHostRoutingMode>("direct");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ClientHostVerification | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -50,23 +46,10 @@ export function ConnectHostPage() {
   useEffect(() => {
     setTestResult(null);
     setError(null);
-  }, [endpointUrl, credential, routingMode]);
-
-  const localOrPrivate = useMemo(() => {
-    try {
-      const parsed = new URL(endpointUrl.trim());
-      return isLoopbackHost(parsed.hostname) || isPrivateHost(parsed.hostname);
-    } catch {
-      return false;
-    }
-  }, [endpointUrl]);
-
-  useEffect(() => {
-    if (localOrPrivate && routingMode === "proxy") setRoutingMode("direct");
-  }, [localOrPrivate, routingMode]);
+  }, [endpointUrl, credential]);
 
   const testConnection = async () => {
-    if (!activeWorkspace) return;
+    if (!credential.trim() || !activeWorkspace) return;
     if (!endpointUrl.trim()) {
       setError("Enter the Agent Server URL first.");
       return;
@@ -76,11 +59,11 @@ export function ConnectHostPage() {
     setTestResult(null);
     try {
       const normalized = normalizeEndpointInput(endpointUrl);
-      validateEndpointForRouting(normalized, routingMode);
+      validateEndpointForRouting(normalized, "direct");
       const result = await testHostConnection(activeWorkspace.id, {
         endpointUrl: normalized,
-        routingMode,
-        credential: credential.trim() || null,
+        routingMode: "direct",
+        credential: credential.trim(),
       });
       setTestResult(result);
     } catch (cause) {
@@ -110,18 +93,15 @@ export function ConnectHostPage() {
     setError(null);
     try {
       const normalized = normalizeEndpointInput(endpointUrl);
-      validateEndpointForRouting(normalized, routingMode);
+      validateEndpointForRouting(normalized, "direct");
       const result = await cloudApi.connectExternalHost(activeWorkspace.id, {
         name: name.trim(),
         endpointUrl: normalized,
-        routingMode,
+        routingMode: "direct",
         deviceId: getDeviceId(),
-        ...(routingMode === "proxy" && credential.trim() ? { credential: credential.trim() } : {}),
-        ...(routingMode === "direct" ? { clientVerification: testResult } : {}),
+        clientVerification: testResult,
       });
-      if (routingMode === "direct" && credential.trim()) {
-        setDirectCredential(activeWorkspace.id, result.host.id, credential);
-      }
+      setDirectCredential(activeWorkspace.id, result.host.id, credential.trim());
       navigate(`/settings/connections/${result.host.id}/workspace/overview`);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -139,99 +119,48 @@ export function ConnectHostPage() {
   })();
 
   return (
-    <div className="cloud-stack">
-      <div className="page-head">
-        <div className="page-title-block">
-          <div className="breadcrumbs">
-            <Link to="/settings">Settings</Link>
-            <span>/</span>
-            <Link to="/settings/connections">Connections</Link>
-          </div>
+    <div className="connect-page">
+      <div className="card connect-panel">
+        <header className="row-between">
           <h1 className="page-title">Connect Nexus server</h1>
-          <p className="page-subtitle">
-            Link an existing local or remote Nexus Agent Server. Test it before saving; nothing is created on the
-            server.
-          </p>
-        </div>
-        <div className="page-actions">
-          <a
-            href={docsHelpUrl("nexus", "connect-server")}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="btn btn-ghost"
-          >
-            Connection guide
-          </a>
-          <Link to="/settings/connections" className="btn btn-ghost">
-            <ArrowLeft size={15} />
-            Back
-          </Link>
-        </div>
-      </div>
-
-      <div className="card card-pad" style={{ maxWidth: 680 }}>
+          <div className="row">
+            <a className="btn btn-ghost" href={docsHelpUrl("nexus", "connect-server")}
+              target="_blank" rel="noreferrer noopener" aria-label="Connection guide" title="Connection guide">
+              <CircleHelp size={17} />
+            </a>
+            <Link className="btn btn-ghost" to="/settings/connections" aria-label="Back to connections" title="Back to connections">
+              <X size={17} />
+            </Link>
+          </div>
+        </header>
         <form className="cloud-form" onSubmit={connect}>
-          <Field label="Name" hint="Shown in workspace navigation.">
+          <Field label="Name">
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Local development server"
+              placeholder="Local Nexus"
               maxLength={80}
               autoFocus
             />
           </Field>
-          <Field
-            label="Server URL"
-            hint="Origin of the Agent Server, for example http://127.0.0.1:4300 or https://agents.example.com"
-          >
+          <Field label="Server URL">
             <input
               value={endpointUrl}
               onChange={(event) => setEndpointUrl(event.target.value)}
-              placeholder="http://127.0.0.1:4300"
+              placeholder="http://127.0.0.1:4301"
               inputMode="url"
             />
           </Field>
-          <Field label="Routing" hint="Browser-direct keeps traffic on this device; cloud proxy only supports public HTTPS servers.">
-            <select
-              value={routingMode}
-              onChange={(event) => setRoutingMode(event.target.value as CloudHostRoutingMode)}
-            >
-              <option value="direct">Browser-direct (recommended)</option>
-              <option value="proxy" disabled={localOrPrivate}>
-                Cloud proxy (public HTTPS only)
-              </option>
-            </select>
-          </Field>
-          <Field
-            label="Server API credential"
-            optional
-            hint={
-              routingMode === "direct"
-                ? "Kept in this browser tab's memory only. Never sent to hosted Nexus or stored in browser storage."
-                : "Encrypted and stored by hosted Nexus so this workspace can reach the remote server."
-            }
-          >
+          <Field label="API key" hint="Only kept in this tab until reload.">
             <input
               type="password"
+              required
               value={credential}
               onChange={(event) => setCredential(event.target.value)}
               placeholder="Bearer API key or login token"
               autoComplete="off"
             />
           </Field>
-
-          <div className="cloud-route-summary">
-            <span className="badge badge-neutral">{routingLabel(routingMode)}</span>
-            {verifiedOrigin ? <span className="mono faint">{verifiedOrigin}</span> : null}
-          </div>
-          <div className="callout callout-info">
-            <ShieldCheck size={16} />
-            <div>
-              {routingMode === "direct"
-                ? "Hosted Nexus saves the name, URL, routing mode, device scope and verified server identity. The credential stays in this browser tab and is requested again after reload."
-                : "Hosted Nexus saves the connection and encrypts the credential. The credential is only sent to this server URL, and local or private endpoints cannot use the proxy."}
-            </div>
-          </div>
 
           {testResult ? (
             <div className={`cloud-test-result ${testResult.ok ? "ok" : "fail"}`} role="status">
@@ -275,19 +204,13 @@ export function ConnectHostPage() {
               <div>{error}</div>
             </div>
           ) : null}
-          <div className="row-between">
-            <span className="faint" style={{ fontSize: 12 }}>
-              <Plug size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-              Uses the Agent Server /v1/capabilities contract
-            </span>
-            <div className="row">
-              <Button type="button" variant="secondary" onClick={() => void testConnection()} disabled={testing || submitting}>
-                {testing ? "Testing…" : "Test connection"}
-              </Button>
-              <Button variant="primary" type="submit" disabled={submitting || testing || !testResult?.ok}>
-                {submitting ? "Connecting…" : "Connect"}
-              </Button>
-            </div>
+          <div className="connect-actions">
+            <Button type="button" variant="secondary" onClick={() => void testConnection()} disabled={testing || submitting || !credential.trim()}>
+              {testing ? "Testing…" : "Test connection"}
+            </Button>
+            <Button variant="primary" type="submit" disabled={submitting || testing || !credential.trim() || !testResult?.ok}>
+              {submitting ? "Connecting…" : "Connect"}
+            </Button>
           </div>
         </form>
       </div>

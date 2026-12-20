@@ -5,6 +5,7 @@ import type { SpectraStore } from "../store/types.js";
 import type { SpectraAccount } from "../types.js";
 import { SpectraError } from "../errors.js";
 import type { PrincipalResolver } from "./session.js";
+import { createCoreClient } from "./core.js";
 
 export type FetchLike = typeof fetch;
 
@@ -144,6 +145,7 @@ export function createOryAuth(options: {
   const secret = config.sessionSecret;
   const frontendOrigin = config.frontendUrl ? new URL(config.frontendUrl).origin : null;
 
+  const coreClient = config.core ? createCoreClient(config.core, fetchImpl) : null;
   let discoveryCache: { value: Discovery; expiresAt: number } | null = null;
   let jwksCache: { value: Jwk[]; expiresAt: number } | null = null;
 
@@ -261,12 +263,20 @@ export function createOryAuth(options: {
   const principalFor: PrincipalResolver = async (request) => {
     const session = readSession(request);
     if (!session) throw new SpectraError(401, "UNAUTHORIZED", "Sign in required");
-    return store.ensureAccount({
+    const account = await store.ensureAccount({
       issuer: session.iss,
       subject: session.sub,
       email: session.email,
       displayName: session.name,
     });
+    // Re-resolve Core organisation membership and entitlements on every
+    // authenticated request when a service token is configured so revocation
+    // and downgrades take effect immediately during active sessions.
+    if (coreClient && config.core?.serviceToken) {
+      const organisations = await coreClient.listOrganisations({ issuer: session.iss, subject: session.sub, accessToken: null });
+      await store.syncCoreMemberships(account.id, organisations);
+    }
+    return account;
   };
 
   const redirectToFrontend = (reply: FastifyReply, path: string) => {
@@ -387,7 +397,7 @@ export function createOryAuth(options: {
         reply.header("set-cookie", clearTx);
         throw new SpectraError(401, "INVALID_CALLBACK", "Identity provider rejected the sign-in code");
       }
-      const tokenPayload = (await tokenResponse.json()) as { id_token?: unknown };
+      const tokenPayload = (await tokenResponse.json()) as { id_token?: unknown; access_token?: unknown };
       if (typeof tokenPayload.id_token !== "string") {
         reply.header("set-cookie", clearTx);
         throw new SpectraError(401, "INVALID_CALLBACK", "Identity provider did not return an identity token");
@@ -417,6 +427,19 @@ export function createOryAuth(options: {
         displayName,
       });
       await store.ensurePersonalWorkspace(account.id);
+      if (coreClient) {
+        try {
+          const organisations = await coreClient.listOrganisations({
+            issuer: discovery.issuer,
+            subject,
+            accessToken: typeof tokenPayload.access_token === "string" ? tokenPayload.access_token : null,
+          });
+          await store.syncCoreMemberships(account.id, organisations);
+        } catch (error) {
+          reply.header("set-cookie", clearTx);
+          throw error;
+        }
+      }
       const session: SessionPayload = {
         iss: discovery.issuer,
         sub: subject,

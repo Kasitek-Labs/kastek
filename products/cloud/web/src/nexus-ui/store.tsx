@@ -157,6 +157,7 @@ function asObject(value: unknown): Record<string, unknown> {
 function mapAgentConfig(config: Record<string, unknown>): {
   instructions: string;
   model: string;
+  connectionId: string | null;
   tools: string[];
   knowledge: string[];
   memoryBindingId: string;
@@ -168,6 +169,10 @@ function mapAgentConfig(config: Record<string, unknown>): {
       : typeof asObject(modelValue).model === "string"
         ? String(asObject(modelValue).model)
         : "";
+  const connectionId =
+    typeof asObject(modelValue).connectionId === "string" && asObject(modelValue).connectionId
+      ? String(asObject(modelValue).connectionId)
+      : null;
   const toolsRaw = Array.isArray(config.toolIds)
     ? config.toolIds
     : Array.isArray(config.tools)
@@ -185,6 +190,7 @@ function mapAgentConfig(config: Record<string, unknown>): {
   return {
     instructions: typeof config.instructions === "string" ? config.instructions : "",
     model,
+    connectionId,
     tools,
     knowledge,
     memoryBindingId: typeof config.memoryBindingId === "string" ? config.memoryBindingId : "",
@@ -237,6 +243,8 @@ function mapWorkspaceAgent(raw: Record<string, unknown>, detail?: Record<string,
       createdBy: "Workspace",
       summary: currentlyLive ? "Currently Live" : version.activated ? "Previously Live" : "Published candidate",
       evidence: currentlyLive ? "Live" : version.published ? "Published" : "Not deployed",
+      ...(typeof version.model === "string" ? { model: version.model } : {}),
+      ...(typeof version.connectionId === "string" ? { connectionId: version.connectionId } : {}),
     };
   });
   const versionIds: Record<number, string> = {};
@@ -274,6 +282,15 @@ function mapWorkspaceAgent(raw: Record<string, unknown>, detail?: Record<string,
     draftChanges: pendingChanges,
     updatedAt: formatRelative(typeof agent.updatedAt === "string" ? agent.updatedAt : null),
     model: config.model || "—",
+    connectionId: config.connectionId,
+    liveModel:
+      typeof liveObject.model === "string" && liveObject.model
+        ? liveObject.model
+        : null,
+    liveConnectionId:
+      typeof liveObject.connectionId === "string" && liveObject.connectionId
+        ? liveObject.connectionId
+        : null,
     instructions: config.instructions,
     tools: config.tools,
     knowledge: config.knowledge,
@@ -491,6 +508,10 @@ function mapActivityRuns(events: Array<Record<string, unknown>>, agents: AgentFi
     const agentId = typeof first.agentId === "string" ? first.agentId : "";
     const agent = agents.find((entry) => entry.id === agentId);
     const failed = items.some((item) => /failed|error/i.test(`${String(item.type ?? "")} ${String(item.summary ?? "")}`));
+    const providerResolved = items.find((item) => String(item.type ?? "") === "provider.resolved");
+    const resolvedData = asObject(providerResolved?.data);
+    const failedEvent = items.find((item) => /failed/i.test(String(item.type ?? "")));
+    const failedEventData = asObject(failedEvent?.data);
     const steps = items.map((item, index) => {
       const type = String(item.type ?? "step");
       const summary = String(item.summary ?? type);
@@ -539,6 +560,16 @@ function mapActivityRuns(events: Array<Record<string, unknown>>, agents: AgentFi
         ? "The run reported a failure. Review the events and recovery options in context."
         : "Run events recorded for this conversation.",
       steps,
+      ...(typeof resolvedData.model === "string" ? { model: resolvedData.model } : {}),
+      ...(typeof resolvedData.connectionId === "string" || resolvedData.connectionId === null
+        ? { connectionId: (resolvedData.connectionId as string | null) ?? null }
+        : {}),
+      ...(typeof resolvedData.credentialVersion === "number"
+        ? { credentialVersion: resolvedData.credentialVersion }
+        : {}),
+      ...(typeof failedEventData.failureCategory === "string"
+        ? { failureCategory: failedEventData.failureCategory }
+        : {}),
     });
   }
   return runs;
@@ -1107,6 +1138,7 @@ export function AgentsUiRuntimeProvider({
         const changes: string[] = [];
         if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
         if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
+        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model connection updated");
         if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
         if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
         if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
@@ -1118,6 +1150,7 @@ export function AgentsUiRuntimeProvider({
                   ...item,
                   instructions: draft.instructions,
                   model: draft.model,
+                  connectionId: draft.connectionId ?? null,
                   tools: draft.tools,
                   knowledge: draft.knowledge,
                   memoryBindingId: draft.memoryBindingId ?? null,
@@ -1134,10 +1167,13 @@ export function AgentsUiRuntimeProvider({
       if (!agent) return { ok: false, code: "NOT_FOUND", message: "Agent not found" };
       const baseConfig = options?.config ?? agent.rawConfig ?? {};
       const existingModel = asObject(baseConfig.model);
+      const nextModel: Record<string, unknown> = { ...existingModel, model: draft.model };
+      if (draft.connectionId) nextModel.connectionId = draft.connectionId;
+      else delete nextModel.connectionId;
       const nextConfig: Record<string, unknown> = {
         ...baseConfig,
         instructions: draft.instructions,
-        model: { ...existingModel, model: draft.model },
+        model: nextModel,
       };
       if (draft.tools.length > 0) nextConfig.toolIds = draft.tools;
       else delete nextConfig.toolIds;
@@ -1173,6 +1209,7 @@ export function AgentsUiRuntimeProvider({
         const changes: string[] = [];
         if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
         if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
+        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model connection updated");
         if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
         if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
         if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
@@ -1183,6 +1220,7 @@ export function AgentsUiRuntimeProvider({
                   ...item,
                   instructions: draft.instructions,
                   model: draft.model,
+                  connectionId: draft.connectionId || null,
                   tools: draft.tools,
                   knowledge: draft.knowledge,
                   memoryBindingId: draft.memoryBindingId ?? null,
@@ -1509,7 +1547,13 @@ export function AgentsUiRuntimeProvider({
   );
 
   const createAgent = useCallback(
-    async (input: { name: string; project: string | null; instructions: string; model: string }): Promise<AgentFixture> => {
+    async (input: {
+      name: string;
+      project: string | null;
+      instructions: string;
+      model: string;
+      connectionId?: string | null;
+    }): Promise<AgentFixture> => {
       if (runtimeMode === "fixture") {
         const id = `ag_${input.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")}_${Date.now().toString().slice(-4)}`;
         const agent: AgentFixture = {
@@ -1541,7 +1585,10 @@ export function AgentsUiRuntimeProvider({
       const project = input.project ? projects.find((entry) => entry.name === input.project) : undefined;
       const config: Record<string, unknown> = {
         instructions: input.instructions.trim() || "You are a helpful assistant.",
-        model: { model: input.model.trim() || "openai/gpt-4.1-mini" },
+        model: {
+          model: input.model.trim() || "openai/gpt-4.1-mini",
+          ...(input.connectionId ? { connectionId: input.connectionId } : {}),
+        },
         tools: [],
       };
       const created = await apiV1<Record<string, unknown>>("POST", "/v1/workspace/agents", {
@@ -1586,11 +1633,27 @@ export function AgentsUiRuntimeProvider({
         { mode: "fixture", content },
       );
       const testRun = asObject(response.testRun);
+      const providerRaw = asObject(testRun.provider);
+      const provider =
+        Object.keys(providerRaw).length > 0
+          ? {
+              ...(typeof providerRaw.model === "string" ? { model: providerRaw.model } : {}),
+              ...(typeof providerRaw.actualModel === "string" ? { actualModel: providerRaw.actualModel } : {}),
+              ...(typeof providerRaw.connectionId === "string" || providerRaw.connectionId === null
+                ? { connectionId: providerRaw.connectionId as string | null }
+                : {}),
+              ...(typeof providerRaw.presetId === "string" ? { presetId: providerRaw.presetId } : {}),
+              ...(typeof providerRaw.credentialVersion === "number"
+                ? { credentialVersion: providerRaw.credentialVersion }
+                : {}),
+            }
+          : undefined;
       return {
         output: typeof testRun.output === "string" ? testRun.output : "(no output returned)",
         status: String(testRun.status ?? "completed"),
         ...(typeof testRun.runId === "string" ? { runId: testRun.runId } : {}),
         ...(typeof testRun.id === "string" ? { testRunId: testRun.id } : {}),
+        ...(provider ? { provider } : {}),
       };
     },
     [loadAgentDetail, runtimeMode],

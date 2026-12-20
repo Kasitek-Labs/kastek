@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z, ZodError } from "zod";
+import {
+  createSpectraEvidenceV1,
+  evidenceChecksum,
+  migrateSpectraEvidenceV1ToV2,
+} from "@kasitek/evals-host";
 import type { SpectraConfig } from "./config.js";
-import { decryptSecret, encryptSecret, hashToken, randomToken } from "./crypto.js";
+import { decryptSecret, encryptSecret, hashToken, randomToken, sha256Hex } from "./crypto.js";
 import {
   TargetExecutionError,
   compareRunToBaseline,
   executeTarget,
+  previewHostedSuite,
   validateSuiteCases,
   validateTargetConfig,
   validateTargetUrl,
@@ -19,6 +25,16 @@ import type { SpectraStore } from "./store/types.js";
 import type { HttpTargetConfig, RunRecord, TargetKind, WorkspaceLimits, WorkspaceRole } from "./types.js";
 import { headerValue, requireWorkspace, type PrincipalResolver, type WorkspaceContext } from "./accounts/session.js";
 import { createRunEvidence } from "./worker.js";
+import { computeWorkspaceMetrics } from "./metrics.js";
+import { pruneExpiredRuns } from "./retention.js";
+import { registerProfileRoutes } from "./workflows/profiles.js";
+import { registerPlanRoutes } from "./workflows/plans.js";
+import { registerLibraryRoutes } from "./workflows/library.js";
+import { registerQualityRoutes } from "./workflows/quality.js";
+import { registerConnectionRoutes } from "./workflows/connections.js";
+import { registerRunnerRoutes } from "./workflows/runners.js";
+import { registerIntegrationRoutes } from "./workflows/integrations.js";
+import type { WorkflowDeps } from "./workflows/util.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES = z.enum(["owner", "editor", "runner", "viewer"]);
@@ -74,6 +90,40 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       targetId: targetId ?? null,
       ...(metadata ? { metadata } : {}),
     });
+
+  const suiteRevisionId = () => randomUUID();
+  const recordSuiteRevision = async (
+    workspaceId: string,
+    suite: { id: string; version: number; name: string; description: string; cases: unknown },
+    action: string,
+    accountId: string | null,
+    metadata: Record<string, unknown> = {},
+  ) => {
+    const snapshot = {
+      suiteId: suite.id,
+      version: suite.version,
+      name: suite.name,
+      description: suite.description,
+      cases: suite.cases,
+      hash: sha256Hex(JSON.stringify({ name: suite.name, description: suite.description, cases: suite.cases })),
+      action,
+      createdBy: accountId,
+      createdAt: new Date().toISOString(),
+      ...metadata,
+    };
+    await store.putWorkflow(workspaceId, "suite_revisions", suiteRevisionId(), snapshot);
+    return snapshot;
+  };
+  const ensureSuiteRevision = async (
+    workspaceId: string,
+    suite: { id: string; version: number; name: string; description: string; cases: unknown },
+    accountId: string | null,
+  ) => {
+    const existing = (await store.listWorkflow(workspaceId, "suite_revisions"))
+      .map((record) => record.data)
+      .filter((entry) => entry.suiteId === suite.id && entry.version === suite.version);
+    if (existing.length === 0) await recordSuiteRevision(workspaceId, suite, "snapshot", accountId);
+  };
 
   const canRead = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "viewer");
   const canRun = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "runner");
@@ -300,8 +350,81 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       cases,
       createdBy: ctx.account.id,
     });
+    await recordSuiteRevision(workspaceId, suite, "created", ctx.account.id);
     await audit(ctx, "suite.created", "suite", suite.id, { name: suite.name, cases: suite.cases.length });
     return reply.code(201).send({ suite });
+  });
+
+  app.post("/api/workspaces/:workspaceId/suites/preview", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    const body = z
+      .object({
+        name: z.string().max(120).optional(),
+        description: z.string().max(2000).optional(),
+        cases: z.array(z.unknown()).min(1).max(500),
+      })
+      .parse(request.body ?? {});
+    const preview = previewHostedSuite({ ...(body.name !== undefined ? { name: body.name } : {}), ...(body.description !== undefined ? { description: body.description } : {}), cases: body.cases });
+    return preview;
+  });
+
+  app.get("/api/workspaces/:workspaceId/suites/:suiteId/revisions", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    await canRead(request, workspaceId);
+    const suite = await store.getSuite(workspaceId, suiteId);
+    if (!suite) throw notFound("Suite");
+    const records: Array<Record<string, unknown>> = (await store.listWorkflow(workspaceId, "suite_revisions"))
+      .map((record) => ({ ...record.data, id: record.id }) as Record<string, unknown>)
+      .filter((entry) => entry.suiteId === suiteId);
+    const revisions: Array<Record<string, unknown>> = records
+      .filter((entry) => typeof entry.version === "number")
+      .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")) || Number(b.version) - Number(a.version));
+    if (revisions.length === 0) {
+      revisions.push({
+        id: "current",
+        suiteId,
+        version: suite.version,
+        name: suite.name,
+        description: suite.description,
+        cases: suite.cases,
+        hash: sha256Hex(JSON.stringify({ name: suite.name, description: suite.description, cases: suite.cases })),
+        action: "current",
+        createdAt: suite.updatedAt,
+      });
+    }
+    return { suiteId, currentVersion: suite.version, revisions };
+  });
+
+  app.post("/api/workspaces/:workspaceId/suites/:suiteId/revert", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    const ctx = await canEdit(request, workspaceId);
+    const body = z.object({ revisionId: z.string().min(1).max(120) }).parse(request.body ?? {});
+    const suite = await store.getSuite(workspaceId, suiteId);
+    if (!suite) throw notFound("Suite");
+    const records: Array<Record<string, unknown>> = (await store.listWorkflow(workspaceId, "suite_revisions"))
+      .map((record) => ({ ...record.data, id: record.id }) as Record<string, unknown>)
+      .filter((entry) => entry.suiteId === suiteId);
+    const target = records.find((entry) => entry.id === body.revisionId);
+    if (!target) throw notFound("Suite revision");
+    const cases = validateSuiteCases(target.cases);
+    await ensureSuiteRevision(workspaceId, suite, ctx.account.id);
+    const updated = await store.updateSuite(workspaceId, suiteId, {
+      name: typeof target.name === "string" ? target.name : suite.name,
+      description: typeof target.description === "string" ? target.description : suite.description,
+      cases,
+    });
+    if (!updated) throw notFound("Suite");
+    await recordSuiteRevision(workspaceId, updated, "reverted", ctx.account.id, {
+      restoredFromVersion: target.version,
+      restoredFromRevisionId: target.id,
+    });
+    await audit(ctx, "suite.reverted", "suite", suiteId, { version: updated.version, restoredFromVersion: target.version });
+    return { suite: updated };
   });
 
   app.get("/api/workspaces/:workspaceId/suites/:suiteId", async (request) => {
@@ -324,15 +447,23 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         name: z.string().trim().min(1).max(120).optional(),
         description: z.string().max(2000).optional(),
         cases: z.array(z.unknown()).min(1).max(500).optional(),
+        expectedVersion: z.number().int().positive().optional(),
       })
       .parse(request.body ?? {});
+    const existing = await store.getSuite(workspaceId, suiteId);
+    if (!existing) throw notFound("Suite");
+    if (body.expectedVersion !== undefined && existing.version !== body.expectedVersion) {
+      throw conflict("SUITE_STALE", "Suite changed since it was loaded. Reload the latest revision and try again.");
+    }
     const cases = body.cases ? validateSuiteCases(body.cases) : undefined;
+    await ensureSuiteRevision(workspaceId, existing, ctx.account.id);
     const updated = await store.updateSuite(workspaceId, suiteId, {
       ...(body.name !== undefined ? { name: body.name } : {}),
       ...(body.description !== undefined ? { description: body.description } : {}),
       ...(cases ? { cases } : {}),
     });
     if (!updated) throw notFound("Suite");
+    await recordSuiteRevision(workspaceId, updated, "updated", ctx.account.id);
     await audit(ctx, "suite.updated", "suite", suiteId, { version: updated.version });
     return { suite: updated };
   });
@@ -467,10 +598,19 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         suiteId: z.uuid(),
         targetId: z.uuid(),
         idempotencyKey: z.string().trim().min(1).max(120).optional(),
+        runnerId: z.string().trim().min(1).max(64).optional(),
       })
       .parse(request.body ?? {});
     const headerKey = headerValue(request.headers["idempotency-key"]);
     const idempotencyKey = (headerKey ?? body.idempotencyKey ?? null)?.trim().slice(0, 120) || null;
+    let privateRunnerId: string | null = null;
+    if (body.runnerId) {
+      const runner = await store.getWorkflow(workspaceId, "runners", body.runnerId);
+      if (!runner) throw notFound("Runner");
+      const data = runner.data as Record<string, unknown>;
+      if (data.revokedAt || data.status === "revoked") throw conflict("RUNNER_REVOKED", "Runner has been revoked");
+      privateRunnerId = body.runnerId;
+    }
     const result = await store.createRun({
       workspaceId,
       suiteId: body.suiteId,
@@ -479,12 +619,14 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       createdBy: ctx.account.id,
       createdByEmail: ctx.account.email,
       createdByName: ctx.account.displayName,
+      privateRunnerId,
     });
     if (result.created) {
       await audit(ctx, "run.submitted", "run", result.run.id, {
         suiteId: result.run.suiteId,
         targetId: result.run.targetId,
         totalCases: result.run.totalCases,
+        ...(privateRunnerId ? { executionMode: "private", runnerId: privateRunnerId } : {}),
       });
     }
     return reply.code(result.created ? 201 : 200).send({ run: result.run, created: result.created });
@@ -519,6 +661,26 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     if (!run) throw notFound("Run");
     await audit(ctx, "run.cancelled", "run", runId);
     return { run, trials: await store.getTrials(runId) };
+  });
+
+  app.delete("/api/workspaces/:workspaceId/runs/:runId", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    const ctx = await canEdit(request, workspaceId);
+    const result = await store.deleteRun(workspaceId, runId);
+    if (!result.deleted) throw notFound("Run");
+    let artifactCleanupFailures = 0;
+    for (const storageKey of result.storageKeys) {
+      try {
+        await evidenceStore.remove(storageKey);
+      } catch {
+        artifactCleanupFailures += 1;
+      }
+    }
+    const artifactsDeleted = result.storageKeys.length - artifactCleanupFailures;
+    await audit(ctx, "run.deleted", "run", runId, { artifactsDeleted, artifactCleanupFailures });
+    return { ok: true, deleted: true, runId, artifactsDeleted, artifactCleanupFailures };
   });
 
   app.get("/api/workspaces/:workspaceId/runs/:runId/events", async (request) => {
@@ -628,13 +790,20 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const workspaceId = idParam(params.workspaceId, "Workspace");
     const suiteId = idParam(params.suiteId, "Suite");
     const ctx = await canEdit(request, workspaceId);
-    const body = z.object({ runId: z.uuid(), label: z.string().trim().max(200).optional() }).parse(request.body ?? {});
+    const body = z
+      .object({
+        runId: z.uuid(),
+        label: z.string().trim().max(200).optional(),
+        expectedActiveId: z.uuid().nullable().optional(),
+      })
+      .parse(request.body ?? {});
     const baseline = await store.promoteBaseline({
       workspaceId,
       suiteId,
       runId: body.runId,
       label: body.label ?? "",
       createdBy: ctx.account.id,
+      ...(body.expectedActiveId !== undefined ? { expectedActiveBaselineId: body.expectedActiveId } : {}),
     });
     await audit(ctx, "baseline.promoted", "baseline", baseline.id, { suiteId, runId: body.runId, label: baseline.label });
     return reply.code(201).send({ baseline });
@@ -647,13 +816,16 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const ctx = await canEdit(request, workspaceId);
     const run = await store.getRun(workspaceId, runId);
     if (!run) throw notFound("Run");
-    const body = z.object({ label: z.string().trim().max(200).optional() }).parse(request.body ?? {});
+    const body = z
+      .object({ label: z.string().trim().max(200).optional(), expectedActiveId: z.uuid().nullable().optional() })
+      .parse(request.body ?? {});
     const baseline = await store.promoteBaseline({
       workspaceId,
       suiteId: run.suiteId,
       runId,
       label: body.label ?? "",
       createdBy: ctx.account.id,
+      ...(body.expectedActiveId !== undefined ? { expectedActiveBaselineId: body.expectedActiveId } : {}),
     });
     await audit(ctx, "baseline.promoted", "baseline", baseline.id, { suiteId: run.suiteId, runId, label: baseline.label });
     return reply.code(201).send({ baseline });
@@ -694,12 +866,30 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       const baselineRun = await store.getRun(workspaceId, run.baselineRunId);
       if (baselineRun) comparison = compareRunToBaseline(run, trials, baselineRun, await store.getTrials(baselineRun.id));
     }
-    const document = { schemaVersion: "spectra.evidence.v1", exportedAt: new Date().toISOString(), run, trials, events, comparison };
-    const body = JSON.stringify(document, null, 2);
+    const document = createSpectraEvidenceV1({
+      exportedAt: new Date().toISOString(),
+      run,
+      trials,
+      events,
+      comparison,
+    });
+    const raw = JSON.stringify(document, null, 2);
+    const query = request.query as Record<string, unknown>;
+    const wantV2 = query.format === "v2" || query.version === "2";
+    if (!wantV2) {
+      return reply
+        .header("content-type", "application/json; charset=utf-8")
+        .header("content-disposition", `attachment; filename="run-${runId}-evidence.json"`)
+        .send(raw);
+    }
+    const migrated = migrateSpectraEvidenceV1ToV2(raw, {
+      sourceChecksum: evidenceChecksum(raw),
+      migratedAt: new Date().toISOString(),
+    });
     return reply
       .header("content-type", "application/json; charset=utf-8")
-      .header("content-disposition", `attachment; filename="run-${runId}-evidence.json"`)
-      .send(body);
+      .header("content-disposition", `attachment; filename="run-${runId}-evidence-v2.json"`)
+      .send(JSON.stringify(migrated, null, 2));
   });
 
   app.get("/api/workspaces/:workspaceId/artifacts/:artifactId/download", async (request, reply) => {
@@ -723,12 +913,69 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     return { usage: await store.getUsage(workspaceId) };
   });
 
+  app.get("/api/workspaces/:workspaceId/metrics", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    return { metrics: await computeWorkspaceMetrics(store, workspaceId) };
+  });
+
+  app.post("/api/workspaces/:workspaceId/retention/prune", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    const ctx = await isOwner(request, workspaceId);
+    const body = z
+      .object({
+        olderThanDays: z.number().int().min(0).max(3650),
+        dryRun: z.boolean().optional(),
+      })
+      .parse(request.body ?? {});
+    const result = await pruneExpiredRuns({
+      store,
+      evidenceStore,
+      workspaceId,
+      olderThanDays: body.olderThanDays,
+      dryRun: body.dryRun ?? false,
+    });
+    if (!result.dryRun) {
+      await audit(ctx, "retention.pruned", "retention", workspaceId, {
+        cutoff: result.cutoff,
+        deletedRunIds: result.deletedRunIds,
+        deletedTrialCount: result.deletedTrialCount,
+        artifactsDeleted: result.artifactsDeleted,
+        artifactCleanupFailures: result.artifactCleanupFailures,
+        skippedRunIds: result.skippedRunIds,
+      });
+    }
+    return result;
+  });
+
   app.get("/api/workspaces/:workspaceId/audit", async (request) => {
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
     await canEdit(request, workspaceId);
     const query = request.query as Record<string, unknown>;
     return { events: await store.listAudit(workspaceId, parseLimit(query.limit, 50, 200)) };
   });
+
+  const workflowDeps: WorkflowDeps = {
+    config,
+    store,
+    evidenceStore,
+    secretKey,
+    policy,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+    audit,
+    canRead,
+    canRun,
+    canEdit,
+    isOwner,
+  };
+  registerProfileRoutes(app, workflowDeps);
+  registerPlanRoutes(app, workflowDeps);
+  registerLibraryRoutes(app, workflowDeps);
+  registerQualityRoutes(app, workflowDeps);
+  registerConnectionRoutes(app, workflowDeps);
+  registerRunnerRoutes(app, workflowDeps);
+  registerIntegrationRoutes(app, workflowDeps);
 }
 
 export { ZodError, SpectraError, badRequest, forbidden };

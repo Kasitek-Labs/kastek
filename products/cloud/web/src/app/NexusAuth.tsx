@@ -82,7 +82,7 @@ function safeReturnTo(value: string | null): string {
 
 export function NexusLogin() {
   const location = useLocation();
-  const { account, authConfig } = useCloud();
+  const { account } = useCloud();
   const params = new URLSearchParams(location.search);
   const returnTo = safeReturnTo(params.get("returnTo"));
   const loginHref = `/api/auth/login?returnTo=${encodeURIComponent(returnTo)}`;
@@ -99,12 +99,7 @@ export function NexusLogin() {
   return (
     <NexusAuthShell>
       <section className="nexus-auth-card">
-        <p className="nexus-auth-eyebrow">Sign in</p>
         <h1>Welcome to Nexus.</h1>
-        <p className="nexus-auth-description">
-          Use your KasiTek identity to open hosted Nexus. Each Agent Server keeps its own permissions and
-          credentials.
-        </p>
         {error ? (
           <p className="nexus-auth-error" role="alert">
             {error === "cancelled" ? "Sign-in was cancelled. Try again when you are ready." : "Sign-in did not complete."}
@@ -114,11 +109,6 @@ export function NexusLogin() {
           {account ? "Continue to workspace" : "Continue with KasiTek Identity"}
           <ArrowRight />
         </a>
-        <p className="nexus-auth-hint">
-          {authConfig?.mode === "development"
-            ? "Development mode: this continues with the local development account."
-            : "You will be taken to the KasiTek Identity sign-in page and returned to the page you requested."}
-        </p>
       </section>
     </NexusAuthShell>
   );

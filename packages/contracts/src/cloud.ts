@@ -121,6 +121,78 @@ export interface CloudEntitlementSummary {
   limits: Record<string, number | null>;
 }
 
+export interface CloudInferenceGrant {
+  id: string;
+  workspaceId: string;
+  label: string;
+  tokenPrefix: string;
+  scope: "inference:invoke";
+  status: "active" | "revoked" | "expired";
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface CloudInferenceLimits {
+  dailyRequestLimit: number;
+  dailyTokenLimit: number;
+  requestsPerMinute: number;
+  maxConcurrent: number;
+}
+
+export interface CloudInferencePolicy {
+  enabled: boolean;
+  overrides: {
+    dailyRequestLimit: number | null;
+    dailyTokenLimit: number | null;
+    requestsPerMinute: number | null;
+    maxConcurrent: number | null;
+  };
+  effective: CloudInferenceLimits;
+}
+
+export interface CloudInferenceAllowance {
+  day: string;
+  windowStart: string;
+  windowEnd: string;
+  requests: { used: number; limit: number; remaining: number };
+  tokens: { used: number; limit: number; remaining: number };
+  requestsPerMinute: { used: number; limit: number };
+  concurrency: { active: number; limit: number };
+}
+
+export interface CloudInferenceRequestSummary {
+  id: string;
+  status: "completed" | "failed" | "cancelled";
+  requestedModel: string;
+  actualModel: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  stream: boolean;
+  upstreamStatus: number | null;
+  errorCode: string | null;
+  durationMs: number | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface CloudInferenceStatus {
+  available: boolean;
+  configured: boolean;
+  enabled: boolean;
+  label: string;
+  model: { id: string; label: string; free: true; paidFallback: false };
+  endpoint: string;
+  entitlement: { plan: "free"; entitled: boolean };
+  allowance: CloudInferenceAllowance;
+  policy: CloudInferencePolicy;
+  grants: CloudInferenceGrant[];
+  lastRequest: CloudInferenceRequestSummary | null;
+  error: { code: string; message: string } | null;
+}
+
 export interface CloudSessionResponse {
   account: CloudAccount;
   workspaces: CloudWorkspace[];

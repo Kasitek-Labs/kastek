@@ -1,9 +1,9 @@
 export { buildSpectraApp } from "./app.js";
 export { loadSpectraConfig, decodeSecretKey } from "./config.js";
-export type { SpectraConfig, SpectraOryConfig } from "./config.js";
+export type { SpectraConfig, SpectraOryConfig, SpectraCoreConfig, SpectraObjectStorageConfig, SpectraMaintenanceMode } from "./config.js";
 export { createSpectraStore, MemorySpectraStore, PostgresSpectraStore, schemaDirectory } from "./store/index.js";
 export type { SpectraStore, CreateInvitationInput, CreateArtifactInput } from "./store/types.js";
-export { FileEvidenceStore } from "./evidence.js";
+export { FileEvidenceStore, S3EvidenceStore, createEvidenceStore } from "./evidence.js";
 export type { EvidenceStore } from "./evidence.js";
 export {
   createRunEvidence,
@@ -31,3 +31,7 @@ export { SpectraError } from "./errors.js";
 export { decryptSecret, encryptSecret, sha256Hex, hashToken, randomToken } from "./crypto.js";
 export * from "./types.js";
 export { SAMPLE_CASES, SAMPLE_TARGETS, SAMPLE_SUITE_NAME } from "./seed.js";
+export { computeWorkspaceMetrics } from "./metrics.js";
+export type { CohortMetrics, QueueDelayMetrics } from "./metrics.js";
+export { pruneExpiredRuns } from "./retention.js";
+export type { PruneRunsOptions, PruneRunsResult } from "./retention.js";

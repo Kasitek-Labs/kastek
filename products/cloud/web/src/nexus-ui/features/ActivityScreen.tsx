@@ -24,6 +24,8 @@ import { apiV1, errorMessage, notifyUnauthorized } from "../api";
 import { openConsoleStream } from "../stream";
 import type { RunFixture, RunStepFixture } from "../types";
 import { Badge, Button, EmptyState, cx } from "../primitives";
+import { useProviderConnectionNames } from "../providerConnections";
+import { ModelBindingSummary } from "./ModelBindingPicker";
 
 function readSessionFilter(key: string, fallback: string): string {
   try {
@@ -203,6 +205,7 @@ export function ActivityScreen() {
                     <th>Run</th>
                     <th className="hide-mobile">Agent</th>
                     <th>Status</th>
+                    <th className="hide-mobile">Model</th>
                     <th className="hide-mobile">Started</th>
                     <th className="hide-mobile">Duration</th>
                     <th className="hide-mobile" aria-label="Inspect" />
@@ -225,6 +228,11 @@ export function ActivityScreen() {
                           <Badge tone={run.status === "failed" ? "danger" : "success"}>
                             {run.status === "failed" ? "Failed" : "Completed"}
                           </Badge>
+                        </td>
+                        <td className="hide-mobile">
+                          <span className="mono cell-sub">
+                            {run.model ?? (agent?.liveVersion ? agent?.liveModel : agent?.model) ?? "—"}
+                          </span>
                         </td>
                         <td className="hide-mobile">{run.startedAt}</td>
                         <td className="hide-mobile mono">{run.duration}</td>
@@ -271,8 +279,56 @@ function stepIcon(step: RunStepFixture) {
 
 export function RunInspector({ runId }: { runId: string }) {
   const { runs, allAgents, allApplications, navigate, pushToast, runtimeMode, refresh } = useAgentsUi();
+  const connectionInfo = useProviderConnectionNames(runtimeMode);
   const [retryQueued, setRetryQueued] = useState(false);
   const [streamState, setStreamState] = useState<"idle" | "connecting" | "open" | "reconnecting" | "closed">("idle");
+  const [runDiagnostics, setRunDiagnostics] = useState<{
+    model?: string;
+    connectionId?: string | null;
+    presetId?: string;
+    credentialVersion?: number | null;
+    failureCategory?: string | null;
+  }>({});
+
+  useEffect(() => {
+    if (runtimeMode !== "live") return;
+    const controller = new AbortController();
+    let active = true;
+    void apiV1<{ events?: Array<Record<string, unknown>> }>(
+      "GET",
+      `/v1/runs/${encodeURIComponent(runId)}/events`,
+      undefined,
+      { signal: controller.signal },
+    )
+      .then((payload) => {
+        if (!active) return;
+        const events = payload.events ?? [];
+        const resolved = events.find((event) => String(event.type ?? "") === "provider.resolved");
+        const resolvedData =
+          resolved && resolved.data && typeof resolved.data === "object" && !Array.isArray(resolved.data)
+            ? (resolved.data as Record<string, unknown>)
+            : {};
+        const failed = [...events].reverse().find((event) => String(event.type ?? "") === "run.failed");
+        const failedData =
+          failed && failed.data && typeof failed.data === "object" && !Array.isArray(failed.data)
+            ? (failed.data as Record<string, unknown>)
+            : {};
+        const next: typeof runDiagnostics = {};
+        if (typeof resolvedData.model === "string") next.model = resolvedData.model;
+        if (typeof resolvedData.connectionId === "string" || resolvedData.connectionId === null) {
+          next.connectionId = (resolvedData.connectionId as string | null) ?? null;
+        }
+        if (typeof resolvedData.presetId === "string") next.presetId = resolvedData.presetId;
+        if (typeof resolvedData.credentialVersion === "number") next.credentialVersion = resolvedData.credentialVersion;
+        if (typeof failedData.failureCategory === "string") next.failureCategory = failedData.failureCategory;
+        setRunDiagnostics(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [runId, runtimeMode]);
 
   useEffect(() => {
     if (runtimeMode !== "live") return;
@@ -507,6 +563,46 @@ export function RunInspector({ runId }: { runId: string }) {
                   {agent?.liveVersion ? `Live v${agent.liveVersion}` : "Draft"}
                 </span>
               </div>
+              <div className="kv-row">
+                <span className="kv-key">Actual model</span>
+                <span className="kv-val">
+                  {run.model || runDiagnostics.model ? (
+                    <ModelBindingSummary
+                      model={run.model ?? runDiagnostics.model}
+                      connectionId={
+                        runDiagnostics.connectionId !== undefined
+                          ? runDiagnostics.connectionId
+                          : run.connectionId
+                      }
+                      names={connectionInfo.names}
+                      fallback="—"
+                    />
+                  ) : runtimeMode === "fixture" ? (
+                    <span className="mono">{agent?.model ?? "—"}</span>
+                  ) : (
+                    <span className="muted">Not reported for this run</span>
+                  )}
+                </span>
+              </div>
+              {runDiagnostics.presetId || runDiagnostics.credentialVersion !== undefined ? (
+                <div className="kv-row">
+                  <span className="kv-key">Provider</span>
+                  <span className="kv-val">
+                    {runDiagnostics.presetId ? <span className="mono">{runDiagnostics.presetId}</span> : null}
+                    {runDiagnostics.credentialVersion !== undefined && runDiagnostics.credentialVersion !== null ? (
+                      <span className="cell-sub">
+                        {runDiagnostics.presetId ? " · " : ""}credential v{runDiagnostics.credentialVersion}
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+              ) : null}
+              {runDiagnostics.failureCategory || run.failureCategory ? (
+                <div className="kv-row">
+                  <span className="kv-key">Failure category</span>
+                  <span className="kv-val mono">{runDiagnostics.failureCategory ?? run.failureCategory}</span>
+                </div>
+              ) : null}
               <div className="kv-row">
                 <span className="kv-key">Run ID</span>
                 <span className="kv-val mono">{run.id}</span>

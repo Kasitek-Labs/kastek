@@ -4,6 +4,9 @@ import type {
   CloudHost,
   CloudHostAgent,
   CloudHostCheckCategory,
+  CloudInferenceGrant,
+  CloudInferencePolicy,
+  CloudInferenceStatus,
   CloudSessionResponse,
   CloudUsageSummary,
   CloudWorkspace,
@@ -19,6 +22,8 @@ export class CloudApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly details?: Record<string, unknown>,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "CloudApiError";
@@ -53,11 +58,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     // Non-JSON error bodies fall through to the HTTP status message.
   }
   if (!response.ok) {
-    const error = payload as { error?: { code?: string; message?: string } } | null;
+    const error = payload as {
+      error?: { code?: string; message?: string; details?: Record<string, unknown> };
+    } | null;
+    const retryAfter = Number(response.headers.get("retry-after"));
     throw new CloudApiError(
       response.status,
       error?.error?.code ?? "REQUEST_FAILED",
       error?.error?.message ?? `Request failed (HTTP ${response.status})`,
+      error?.error?.details,
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
     );
   }
   return payload as T;
@@ -128,6 +138,35 @@ export const cloudApi = {
   usage: (workspaceId: string) => request<{ usage: CloudUsageSummary }>(`${workspacePath(workspaceId)}/usage`),
   entitlements: (workspaceId: string) =>
     request<{ entitlements: CloudEntitlementSummary }>(`${workspacePath(workspaceId)}/entitlements`),
+  inferenceStatus: (workspaceId: string) =>
+    request<{ inference: CloudInferenceStatus }>(`${workspacePath(workspaceId)}/inference`),
+  createInferenceGrant: (
+    workspaceId: string,
+    input: { label?: string; expiresInDays?: number } = {},
+  ) =>
+    request<{ grant: CloudInferenceGrant; token: string }>(`${workspacePath(workspaceId)}/inference/grants`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  revokeInferenceGrant: (workspaceId: string, grantId: string) =>
+    request<{ grant: CloudInferenceGrant }>(
+      `${workspacePath(workspaceId)}/inference/grants/${encodeURIComponent(grantId)}/revoke`,
+      { method: "POST", body: "{}" },
+    ),
+  updateInferencePolicy: (
+    workspaceId: string,
+    input: {
+      enabled?: boolean;
+      dailyRequestLimit?: number | null;
+      dailyTokenLimit?: number | null;
+      requestsPerMinute?: number | null;
+      maxConcurrent?: number | null;
+    },
+  ) =>
+    request<{ policy: CloudInferencePolicy }>(`${workspacePath(workspaceId)}/inference/policy`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
 };
 
 export function errorMessage(error: unknown): string {

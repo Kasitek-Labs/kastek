@@ -29,8 +29,9 @@ import type {
   WorkspaceLimits,
   WorkspaceMember,
   WorkspaceRole,
+  WorkflowRecord,
 } from "../types.js";
-import type { CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
+import type { CoreMembershipInput, CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
 
 const nowIso = () => new Date().toISOString();
 
@@ -67,6 +68,7 @@ export class MemorySpectraStore implements SpectraStore {
   private usageId = 0;
   private readonly artifacts = new Map<string, ArtifactRecord>();
   private audit: Array<AuditRecord & { workspaceId: string }> = [];
+  private workflows = new Map<string, WorkflowRecord>();
   private auditId = 0;
 
   async ensureAccount(input: EnsureAccountInput): Promise<SpectraAccount> {
@@ -235,6 +237,46 @@ export class MemorySpectraStore implements SpectraStore {
 
   async removeMember(workspaceId: string, accountId: string): Promise<boolean> {
     return this.members.delete(this.memberKey(workspaceId, accountId));
+  }
+
+  private readonly coreOrgs = new Map<string, { workspaceId: string }>();
+  private readonly coreMemberOrgs = new Map<string, Map<string, string>>();
+
+  async syncCoreMemberships(accountId: string, memberships: CoreMembershipInput[]): Promise<void> {
+    const previous = this.coreMemberOrgs.get(accountId) ?? new Map<string, string>();
+    const desired = new Map<string, string>();
+    for (const membership of memberships) {
+      let mapping = this.coreOrgs.get(membership.orgId);
+      if (!mapping) {
+        const id = randomUUID();
+        const workspace = {
+          id,
+          name: membership.name,
+          slug: slugify(`core-${membership.name}`),
+          kind: "team" as const,
+          personalAccountId: null,
+          limits: { ...defaultLimits(), ...(membership.limits ?? {}) },
+          createdAt: nowIso(),
+        };
+        this.workspaces.set(id, workspace);
+        this.seedSampleWorkspace(id, accountId);
+        mapping = { workspaceId: id };
+        this.coreOrgs.set(membership.orgId, mapping);
+      }
+      const workspace = this.workspaces.get(mapping.workspaceId);
+      if (workspace) {
+        workspace.name = membership.name.slice(0, 80);
+        workspace.limits = { ...defaultLimits(), ...(membership.limits ?? {}) };
+      }
+      await this.addMember(mapping.workspaceId, accountId, membership.role);
+      desired.set(membership.orgId, mapping.workspaceId);
+    }
+    for (const [orgId, workspaceId] of previous) {
+      if (desired.get(orgId) === workspaceId) continue;
+      await this.removeMember(workspaceId, accountId);
+      await this.cancelRunsByCreator(workspaceId, accountId);
+    }
+    this.coreMemberOrgs.set(accountId, desired);
   }
 
   async countOwners(workspaceId: string): Promise<number> {
@@ -481,6 +523,8 @@ export class MemorySpectraStore implements SpectraStore {
       cancelledAt: null,
       error: null,
       baselineRunId: activeBaseline?.runId ?? null,
+      executionMode: input.privateRunnerId ? "private" : "managed",
+      privateRunnerId: input.privateRunnerId ?? null,
     };
     this.runs.set(run.id, run);
     suite.cases.forEach((item, index) => {
@@ -545,7 +589,7 @@ export class MemorySpectraStore implements SpectraStore {
       .filter((trial) => {
         if (trial.status !== "queued") return false;
         const run = this.runs.get(trial.runId);
-        return run && (run.status === "queued" || run.status === "running");
+        return run && (run.status === "queued" || run.status === "running") && !run.privateRunnerId;
       })
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.position - b.position);
     const trial = candidates[0];
@@ -565,6 +609,42 @@ export class MemorySpectraStore implements SpectraStore {
     trial.updatedAt = timestamp;
     await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, attempt: trial.attempt });
     return clone(trial);
+  }
+
+  async claimRunnerTrial(workspaceId: string, runnerId: string, workerId: string, leaseMs: number): Promise<TrialRecord | null> {
+    const candidates = [...this.trials.values()]
+      .filter((trial) => {
+        if (trial.status !== "queued") return false;
+        const run = this.runs.get(trial.runId);
+        return Boolean(run && run.workspaceId === workspaceId && run.privateRunnerId === runnerId && (run.status === "queued" || run.status === "running"));
+      })
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.position - b.position);
+    const trial = candidates[0];
+    if (!trial) return null;
+    const run = this.runs.get(trial.runId)!;
+    const timestamp = nowIso();
+    if (run.status === "queued") {
+      run.status = "running";
+      run.startedAt = timestamp;
+      await this.appendEvent(run.id, "run.running", { executionMode: "private", runnerId });
+    }
+    trial.status = "running";
+    trial.attempt += 1;
+    trial.workerId = workerId;
+    trial.leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
+    trial.startedAt ??= timestamp;
+    trial.updatedAt = timestamp;
+    await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, runnerId, attempt: trial.attempt });
+    return clone(trial);
+  }
+
+  async assignRunRunner(workspaceId: string, runId: string, runnerId: string | null): Promise<RunRecord | null> {
+    const run = this.runs.get(runId);
+    if (!run || run.workspaceId !== workspaceId) return null;
+    run.privateRunnerId = runnerId;
+    run.executionMode = runnerId ? "private" : "managed";
+    await this.appendEvent(runId, runnerId ? "run.runner_assigned" : "run.runner_cleared", { runnerId });
+    return clone(run);
   }
 
   async markDispatchAttempted(trialId: string, workerId: string): Promise<void> {
@@ -597,8 +677,15 @@ export class MemorySpectraStore implements SpectraStore {
     trial.completedAt = input.completedAt;
     trial.updatedAt = input.completedAt;
     trial.leaseExpiresAt = null;
+    if (input.canonical) trial.canonical = clone(input.canonical);
     this.recordTrialUsage(run, trial);
-    await this.appendEvent(run.id, "trial.completed", { trialId: trial.id, caseId: trial.caseId, status: trial.status, passed: trial.passed });
+    await this.appendEvent(run.id, "trial.completed", {
+      trialId: trial.id,
+      caseId: trial.caseId,
+      status: trial.status,
+      passed: trial.passed,
+      ...(input.canonical ? { engineVersion: input.canonical.engineVersion, trialFingerprint: input.canonical.trialFingerprint } : {}),
+    });
     await this.recomputeRun(run);
     return { trial: clone(trial), run: clone(run) };
   }
@@ -722,6 +809,35 @@ export class MemorySpectraStore implements SpectraStore {
     if (run) run.baselineRunId = baselineRunId;
   }
 
+  async deleteRun(workspaceId: string, runId: string): Promise<{ deleted: boolean; storageKeys: string[] }> {
+    const run = this.runs.get(runId);
+    if (!run || run.workspaceId !== workspaceId) return { deleted: false, storageKeys: [] };
+    if (run.status === "queued" || run.status === "running") {
+      throw conflict("RUN_ACTIVE", "Active runs cannot be deleted; cancel the run first");
+    }
+    for (const baseline of this.baselines.values()) {
+      if (baseline.workspaceId === workspaceId && baseline.runId === runId) {
+        throw conflict("RUN_BASELINE_REFERENCE", "Runs referenced by baseline history cannot be deleted");
+      }
+    }
+    const storageKeys: string[] = [];
+    for (const [artifactId, artifact] of [...this.artifacts.entries()]) {
+      if (artifact.workspaceId === workspaceId && artifact.runId === runId) {
+        storageKeys.push(artifact.storageKey);
+        this.artifacts.delete(artifactId);
+      }
+    }
+    for (const [trialId, trial] of [...this.trials.entries()]) {
+      if (trial.runId === runId) this.trials.delete(trialId);
+    }
+    this.events.delete(runId);
+    for (const other of this.runs.values()) {
+      if (other.workspaceId === workspaceId && other.baselineRunId === runId) other.baselineRunId = null;
+    }
+    this.runs.delete(runId);
+    return { deleted: true, storageKeys };
+  }
+
   async appendEvent(runId: string, type: string, payload: Record<string, unknown> = {}): Promise<RunEventRecord> {
     const run = this.runs.get(runId);
     if (!run) throw notFound("Run");
@@ -750,6 +866,15 @@ export class MemorySpectraStore implements SpectraStore {
     if (!run) throw notFound("Run");
     if (run.status !== "completed") throw conflict("RUN_INCOMPLETE", "Only a completed run can be promoted to baseline");
     if (run.suiteId !== input.suiteId) throw badRequest("Run does not belong to this suite");
+    if (input.expectedActiveBaselineId !== undefined) {
+      const current = await this.getActiveBaseline(input.workspaceId, input.suiteId);
+      if ((current?.id ?? null) !== input.expectedActiveBaselineId) {
+        throw conflict(
+          "BASELINE_CONFLICT",
+          `Active baseline changed while saving (current: ${current?.id ?? "none"}). Reload baselines before retrying.`,
+        );
+      }
+    }
     for (const baseline of this.baselines.values()) {
       if (baseline.workspaceId === input.workspaceId && baseline.suiteId === input.suiteId && baseline.active) baseline.active = false;
     }
@@ -769,9 +894,18 @@ export class MemorySpectraStore implements SpectraStore {
 
   async getActiveBaseline(workspaceId: string, suiteId: string): Promise<BaselineRecord | null> {
     for (const baseline of this.baselines.values()) {
-      if (baseline.workspaceId === workspaceId && baseline.suiteId === suiteId && baseline.active) return baseline;
+      if (baseline.workspaceId === workspaceId && baseline.suiteId === suiteId && baseline.active) return clone(baseline);
     }
     return null;
+  }
+
+  async rollbackBaseline(workspaceId: string, suiteId: string, baselineId: string): Promise<BaselineRecord | null> {
+    const target = this.baselines.get(baselineId);
+    if (!target || target.workspaceId !== workspaceId || target.suiteId !== suiteId) return null;
+    for (const baseline of this.baselines.values()) {
+      if (baseline.workspaceId === workspaceId && baseline.suiteId === suiteId) baseline.active = baseline.id === baselineId;
+    }
+    return clone(target);
   }
 
   async getBaseline(workspaceId: string, baselineId: string): Promise<BaselineRecord | null> {
@@ -864,6 +998,42 @@ export class MemorySpectraStore implements SpectraStore {
 
   async listArtifacts(workspaceId: string, runId?: string | null): Promise<ArtifactRecord[]> {
     return [...this.artifacts.values()].filter((artifact) => artifact.workspaceId === workspaceId && (runId === undefined || runId === null || artifact.runId === runId));
+  }
+
+  private workflowKey(workspaceId: string, collection: string, id: string): string {
+    return `${workspaceId}:${collection}:${id}`;
+  }
+
+  async listWorkflow(workspaceId: string, collection: string): Promise<WorkflowRecord[]> {
+    return [...this.workflows.values()]
+      .filter((record) => record.workspaceId === workspaceId && record.collection === collection)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map((record) => clone(record));
+  }
+
+  async getWorkflow(workspaceId: string, collection: string, id: string): Promise<WorkflowRecord | null> {
+    const record = this.workflows.get(this.workflowKey(workspaceId, collection, id));
+    return record ? clone(record) : null;
+  }
+
+  async putWorkflow(workspaceId: string, collection: string, id: string, data: Record<string, unknown>): Promise<WorkflowRecord> {
+    const key = this.workflowKey(workspaceId, collection, id);
+    const existing = this.workflows.get(key);
+    const timestamp = nowIso();
+    const record: WorkflowRecord = {
+      workspaceId,
+      collection,
+      id,
+      data: clone(data),
+      createdAt: existing?.createdAt ?? timestamp,
+      updatedAt: timestamp,
+    };
+    this.workflows.set(key, record);
+    return clone(record);
+  }
+
+  async deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean> {
+    return this.workflows.delete(this.workflowKey(workspaceId, collection, id));
   }
 
   async close(): Promise<void> {

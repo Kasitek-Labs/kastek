@@ -79,7 +79,7 @@ function planMap(
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     throw new Error(`${name} must be an object`);
   const result: Partial<Record<BillingProduct, string>> = {};
-  for (const product of ["growth", "agents", "agency"] as const) {
+  for (const product of ["growth", "agents", "agency", "spectra"] as const) {
     const key = (parsed as Record<string, unknown>)[product];
     if (key === undefined) continue;
     if (typeof key !== "string" || !/^[a-z0-9._-]{1,80}$/.test(key))

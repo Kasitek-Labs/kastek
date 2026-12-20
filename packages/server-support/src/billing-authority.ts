@@ -107,7 +107,7 @@ export async function verifyBillingAuthority(
   if (
     claims.issuer !== "kasitek-product" ||
     claims.audience !== BILLING_AUTHORITY_AUDIENCE ||
-    !["growth", "agents", "agency"].includes(claims.product) ||
+    !["growth", "agents", "agency", "spectra"].includes(claims.product) ||
     (input.product != null && claims.product !== input.product) ||
     claims.method !== input.method.toUpperCase() ||
     claims.path !== input.path.split("?")[0] ||
@@ -151,7 +151,7 @@ export function verifySignedBillingSnapshot(
   ) as BillingEntitlementSnapshot;
   if (
     snapshot.version !== 1 ||
-    !["growth", "agents", "agency"].includes(snapshot.product) ||
+    !["growth", "agents", "agency", "spectra"].includes(snapshot.product) ||
     typeof snapshot.accountId !== "string" ||
     typeof snapshot.tenantId !== "string" ||
     typeof snapshot.expiresAt !== "string" ||

@@ -5,6 +5,7 @@ import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import type { WorkspaceLimits, WorkspaceRole } from "../lib/types";
 import { CopyField, EmptyState, ErrorBanner, formatDate, formatUsd, Loading, Notice, RolePill } from "../components/ui";
+import { ConfirmDialog } from "../components/workflow";
 
 type Tab = "workspace" | "members" | "secrets" | "audit" | "account";
 
@@ -343,6 +344,7 @@ function MembersTab({
   const [acceptToken, setAcceptToken] = useState(initialToken);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; email: string } | null>(null);
 
   const invite = async (event: FormEvent) => {
     event.preventDefault();
@@ -390,7 +392,7 @@ function MembersTab({
   };
 
   const remove = async (memberId: string, memberEmail: string) => {
-    if (!window.confirm(`Remove ${memberEmail} from this workspace? Their queued and running runs will be cancelled.`)) return;
+    setRemoveTarget(null);
     setBusy(`remove-${memberId}`);
     setNotice(null);
     try {
@@ -482,7 +484,7 @@ function MembersTab({
                           type="button"
                           className="btn btn-danger btn-small"
                           disabled={busy === `remove-${member.accountId}`}
-                          onClick={() => remove(member.accountId, member.email)}
+                          onClick={() => setRemoveTarget({ id: member.accountId, email: member.email })}
                         >
                           Remove
                         </button>
@@ -566,6 +568,18 @@ function MembersTab({
           )}
         </section>
       ) : null}
+      {removeTarget ? (
+        <ConfirmDialog
+          title={`Remove ${removeTarget.email}?`}
+          confirmLabel="Remove member"
+          danger
+          busy={busy === `remove-${removeTarget.id}`}
+          onCancel={() => setRemoveTarget(null)}
+          onConfirm={() => remove(removeTarget.id, removeTarget.email)}
+        >
+          They lose access to this workspace immediately. Their queued and running runs will be cancelled.
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }
@@ -575,6 +589,7 @@ function SecretsTab({ workspaceId, epoch }: { workspaceId: string; epoch: number
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   const save = async (event: FormEvent) => {
@@ -641,15 +656,7 @@ function SecretsTab({ workspaceId, epoch }: { workspaceId: string; epoch: number
                 <button
                   type="button"
                   className="btn btn-danger btn-small"
-                  onClick={async () => {
-                    if (!window.confirm(`Delete secret "${secret.name}"? Targets referencing it will fail until updated.`)) return;
-                    try {
-                      await managedApi.deleteSecret(workspaceId, secret.name);
-                      query.reload();
-                    } catch (caught) {
-                      setNotice({ tone: "error", text: errorMessage(caught) });
-                    }
-                  }}
+                  onClick={() => setDeleteTarget(secret.name)}
                 >
                   Delete
                 </button>
@@ -658,6 +665,26 @@ function SecretsTab({ workspaceId, epoch }: { workspaceId: string; epoch: number
           </ul>
         )}
       </section>
+      {deleteTarget ? (
+        <ConfirmDialog
+          title={`Delete secret "${deleteTarget}"?`}
+          confirmLabel="Delete secret"
+          danger
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={async () => {
+            const secretName = deleteTarget;
+            setDeleteTarget(null);
+            try {
+              await managedApi.deleteSecret(workspaceId, secretName);
+              query.reload();
+            } catch (caught) {
+              setNotice({ tone: "error", text: errorMessage(caught) });
+            }
+          }}
+        >
+          Targets referencing it will fail until updated. Stored secret values cannot be recovered.
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

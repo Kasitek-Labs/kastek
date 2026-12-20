@@ -23,10 +23,20 @@ export interface StorageLike {
 
 export class DirectError extends Error {
   code: string;
-  constructor(code: string, message: string) {
+  status?: number;
+  issues?: Array<{ path?: string; message: string }>;
+  payload?: Record<string, unknown>;
+  constructor(
+    code: string,
+    message: string,
+    detail: { status?: number; issues?: Array<{ path?: string; message: string }>; payload?: Record<string, unknown> } = {},
+  ) {
     super(message);
     this.name = "DirectError";
     this.code = code;
+    this.status = detail.status;
+    this.issues = detail.issues;
+    this.payload = detail.payload;
   }
 }
 
@@ -219,26 +229,53 @@ export async function directRequest<T>(
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
+    const detail = error instanceof Error ? `${error.name} ${error.message}`.toLowerCase() : "";
+    if (/local network|private network|permission|blocked/.test(detail)) {
+      throw new DirectError(
+        "local_network_denied",
+        "The browser blocked local network access to this self-hosted server. Allow local network access for this page in site settings (or use HTTPS), then retry the connection.",
+      );
+    }
     throw new DirectError(
       "network",
-      "Could not reach the self-hosted server. Check the URL, that it is running, and its EVALS_CORS_ORIGINS setting.",
+      "Could not reach the self-hosted server. Check that it is running, that this page is allowed in EVALS_CORS_ORIGINS, and allow local network permission if the browser prompted for it, then retry.",
     );
   }
   if (!response.ok) {
     let code = `HTTP_${response.status}`;
     let message = `Self-hosted server returned ${response.status}`;
+    let issues: Array<{ path?: string; message: string }> | undefined;
+    let payload: Record<string, unknown> | undefined;
     try {
-      const body = (await response.json()) as { error?: string | { message?: string; code?: string } };
+      const body = (await response.json()) as {
+        error?: string | { message?: string; code?: string; issues?: Array<{ path?: string; message?: string } | string> };
+        code?: string;
+        issues?: Array<{ path?: string; message?: string } | string>;
+        [key: string]: unknown;
+      };
+      payload = body as Record<string, unknown>;
       if (typeof body.error === "string") message = body.error;
       else if (body.error?.message) message = body.error.message;
       if (body.error && typeof body.error === "object" && body.error.code) code = body.error.code;
+      else if (typeof body.code === "string") code = body.code;
+      const rawIssues = body.issues ?? (body.error && typeof body.error === "object" ? body.error.issues : undefined);
+      if (Array.isArray(rawIssues)) {
+        issues = rawIssues.map((issue) =>
+          typeof issue === "string"
+            ? { message: issue }
+            : { ...(issue?.path ? { path: String(issue.path) } : {}), message: String(issue?.message ?? "Invalid value") },
+        );
+      }
     } catch {
       // Keep generic message.
     }
     if (response.status === 401 || response.status === 403) {
-      throw new DirectError("unauthorized", "The self-hosted server rejected these credentials. Reconnect with a valid API token.");
+      throw new DirectError("unauthorized", "The self-hosted server rejected these credentials. Reconnect with a valid API token.", {
+        status: response.status,
+        ...(payload ? { payload } : {}),
+      });
     }
-    throw new DirectError(code, message);
+    throw new DirectError(code, message, { status: response.status, ...(issues ? { issues } : {}), ...(payload ? { payload } : {}) });
   }
   return (await response.json()) as T;
 }
@@ -299,8 +336,36 @@ export const directApi = {
     directRequest<{ suites: DirectSuiteEntry[] }>(connection, token, "/api/suites?enriched=1", options),
   suite: (connection: DirectConnection, token: string, suiteId: string, options?: DirectRequestOptions) =>
     directRequest<DirectSuiteDetail>(connection, token, `/api/suites/${encodeURIComponent(suiteId)}`, options),
+  createSuite: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/suites", { method: "POST", body }),
+  updateSuite: (connection: DirectConnection, token: string, suiteId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/suites/${encodeURIComponent(suiteId)}`, { method: "PUT", body }),
+  planSuite: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/suites/plan", { method: "POST", body }),
+  suiteRevisions: (connection: DirectConnection, token: string, suiteId: string, options?: DirectRequestOptions) =>
+    directRequest<{ suiteId: string; revisions: Array<Record<string, unknown>> }>(
+      connection,
+      token,
+      `/api/suites/${encodeURIComponent(suiteId)}/revisions`,
+      options,
+    ),
   targets: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<{ targets: DirectTargetEntry[] }>(connection, token, "/api/targets?enriched=1", options),
+  target: (connection: DirectConnection, token: string, targetId: string, options?: DirectRequestOptions) =>
+    directRequest<{ target: DirectTargetEntry; config: Record<string, unknown> }>(
+      connection,
+      token,
+      `/api/targets/${encodeURIComponent(targetId)}`,
+      options,
+    ),
+  createTarget: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/targets", { method: "POST", body }),
+  updateTarget: (connection: DirectConnection, token: string, targetId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/targets/${encodeURIComponent(targetId)}`, { method: "PUT", body }),
+  deleteTarget: (connection: DirectConnection, token: string, targetId: string) =>
+    directRequest<{ ok: boolean }>(connection, token, `/api/targets/${encodeURIComponent(targetId)}`, { method: "DELETE" }),
+  previewTarget: (connection: DirectConnection, token: string, body: Record<string, unknown>, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/targets/preview", { ...options, method: "POST", body }),
   results: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<{ results: DirectResultEntry[] }>(connection, token, "/api/results?enriched=1", options),
   result: (connection: DirectConnection, token: string, bundle: string, options?: DirectRequestOptions) =>
@@ -326,24 +391,248 @@ export const directApi = {
     ),
   promoteBaseline: (connection: DirectConnection, token: string, input: { suiteId: string; runId: string; label?: string }) =>
     directRequest<{ baseline: DirectBaseline }>(connection, token, "/api/baselines", { method: "POST", body: input }),
+  baselineHistory: (connection: DirectConnection, token: string, scopeKey: string, options?: DirectRequestOptions) =>
+    directRequest<{ scopeKey: string; active?: DirectBaseline | null; baselines?: DirectBaseline[]; history?: DirectBaseline[]; events?: Array<Record<string, unknown>> }>(
+      connection,
+      token,
+      `/api/baselines/history?scopeKey=${encodeURIComponent(scopeKey)}`,
+      options,
+    ),
+  resolveBaseline: (connection: DirectConnection, token: string, input: { runId: string }, options?: DirectRequestOptions) =>
+    directRequest<{ resolution: Record<string, unknown> }>(
+      connection,
+      token,
+      `/api/baselines/resolve?runId=${encodeURIComponent(input.runId)}`,
+      options,
+    ),
+  approveBaseline: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/baselines/approve", { method: "POST", body }),
+  rollbackBaseline: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/baselines/rollback", { method: "POST", body }),
   compare: (connection: DirectConnection, token: string, bundles: [string, string], options?: DirectRequestOptions) =>
     directRequest<DirectCompareOutput>(connection, token, "/api/compare", { ...options, method: "POST", body: { bundles } }),
+
+  /* --------------------------------------------------------------- profiles */
+  profileSummaries: (connection: DirectConnection, token: string, includeArchived: boolean, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/agent-profiles/summaries${includeArchived ? "?includeArchived=1" : ""}`,
+      options,
+    ),
+  profileDetail: (connection: DirectConnection, token: string, profileId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/agent-profiles/${encodeURIComponent(profileId)}/detail`, options),
+  createProfile: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/agent-profiles/create", { method: "POST", body }),
+  validateProfile: (connection: DirectConnection, token: string, draft: unknown) =>
+    directRequest<Record<string, any>>(connection, token, "/api/agent-profiles/validate", { method: "POST", body: { draft } }),
+  saveProfileDraft: (connection: DirectConnection, token: string, profileId: string, draft: unknown) =>
+    directRequest<Record<string, any>>(connection, token, `/api/agent-profiles/${encodeURIComponent(profileId)}/draft`, {
+      method: "PUT",
+      body: { draft },
+    }),
+  discardProfileDraft: (connection: DirectConnection, token: string, profileId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/agent-profiles/${encodeURIComponent(profileId)}/draft`, { method: "DELETE" }),
+  publishProfile: (connection: DirectConnection, token: string, profileId: string, note?: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/agent-profiles/${encodeURIComponent(profileId)}/publish`, {
+      method: "POST",
+      body: note ? { note } : {},
+    }),
+  restoreProfileRevision: (connection: DirectConnection, token: string, profileId: string, revision: number) =>
+    directRequest<Record<string, any>>(connection, token, `/api/agent-profiles/${encodeURIComponent(profileId)}/restore`, {
+      method: "POST",
+      body: { revision },
+    }),
+  duplicateProfile: (connection: DirectConnection, token: string, profileId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/agent-profiles/${encodeURIComponent(profileId)}/duplicate`, { method: "POST", body }),
+  archiveProfile: (connection: DirectConnection, token: string, profileId: string, restore: boolean) =>
+    directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/agent-profiles/${encodeURIComponent(profileId)}/${restore ? "unarchive" : "archive"}`,
+      { method: "POST", body: {} },
+    ),
+  attachProfileSuite: (connection: DirectConnection, token: string, profileId: string, suiteId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/agent-profiles/${encodeURIComponent(profileId)}/suites`, {
+      method: "POST",
+      body: { suiteId },
+    }),
+  detachProfileSuite: (connection: DirectConnection, token: string, profileId: string, suiteId: string) =>
+    directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/agent-profiles/${encodeURIComponent(profileId)}/suites/${encodeURIComponent(suiteId)}`,
+      { method: "DELETE" },
+    ),
+  preflightProfile: (connection: DirectConnection, token: string, profileId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/agent-profiles/${encodeURIComponent(profileId)}/preflight-revision`, {
+      method: "POST",
+      body,
+    }),
+
+  /* ------------------------------------------------------------------ plans */
+  planPresets: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/regression-plans/presets", options),
+  plans: (connection: DirectConnection, token: string, includeArchived: boolean, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/regression-plans${includeArchived ? "?includeArchived=1" : ""}`,
+      options,
+    ),
+  plan: (connection: DirectConnection, token: string, planId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/regression-plans/${encodeURIComponent(planId)}`, options),
+  previewPlan: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/regression-plans/preview", { method: "POST", body }),
+  validatePlan: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/regression-plans/validate", { method: "POST", body }),
+  createPlan: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/regression-plans", { method: "POST", body }),
+  exportPlan: (connection: DirectConnection, token: string, planId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/regression-plans/${encodeURIComponent(planId)}/export`, options),
+  importPlan: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/regression-plans/import", { method: "POST", body }),
+  duplicatePlan: (connection: DirectConnection, token: string, planId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/regression-plans/${encodeURIComponent(planId)}/duplicate`, { method: "POST", body }),
+  archivePlan: (connection: DirectConnection, token: string, planId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/regression-plans/${encodeURIComponent(planId)}/archive`, { method: "POST", body: {} }),
+  planExecutions: (connection: DirectConnection, token: string, filters: { plan?: string; status?: string; limit?: number }, options?: DirectRequestOptions) => {
+    const params = new URLSearchParams();
+    if (filters.plan) params.set("plan", filters.plan);
+    if (filters.status) params.set("status", filters.status);
+    if (filters.limit) params.set("limit", String(filters.limit));
+    const query = params.toString();
+    return directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/plan-executions${query ? `?${query}` : ""}`,
+      options,
+    );
+  },
+  launchPlanExecution: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/plan-executions", { method: "POST", body }),
+  planExecution: (connection: DirectConnection, token: string, executionId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/plan-executions/${encodeURIComponent(executionId)}`, options),
+  cancelPlanExecution: (connection: DirectConnection, token: string, executionId: string, reason?: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/plan-executions/${encodeURIComponent(executionId)}/cancel`, {
+      method: "POST",
+      body: reason ? { reason } : {},
+    }),
+  resumePlanExecution: (connection: DirectConnection, token: string, executionId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/plan-executions/${encodeURIComponent(executionId)}/resume`, { method: "POST", body: {} }),
+  rerunPlanExecution: (connection: DirectConnection, token: string, executionId: string, body: Record<string, unknown> = {}) =>
+    directRequest<Record<string, any>>(connection, token, `/api/plan-executions/${encodeURIComponent(executionId)}/rerun`, {
+      method: "POST",
+      body,
+    }),
+  gateVerdict: (connection: DirectConnection, token: string, verdictId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/gate-verdicts/${encodeURIComponent(verdictId)}`, options),
+
+  /* ---------------------------------------------------------------- library */
+  datasets: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/datasets", options),
+  datasetRevisions: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/datasets/revisions", options),
+  previewDataset: (connection: DirectConnection, token: string, input: { format: string; content: string }) =>
+    directRequest<Record<string, any>>(connection, token, "/api/datasets/preview", { method: "POST", body: input }),
+  createDataset: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/datasets", { method: "POST", body: input }),
+
+  /* ------------------------------------------------------------ triage */
+  triageQueue: (connection: DirectConnection, token: string, status?: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/regression-triage${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      options,
+    ),
+  triageDetail: (connection: DirectConnection, token: string, regressionId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/regression-triage/${encodeURIComponent(regressionId)}`, options),
+  updateTriage: (connection: DirectConnection, token: string, regressionId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/regression-triage/${encodeURIComponent(regressionId)}`, {
+      method: "POST",
+      body,
+    }),
+  regressions: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/regressions", options),
+
+  /* ----------------------------------------------------------- captures */
+  captureReview: (connection: DirectConnection, token: string, input: { runId: string; taskId: string; trial?: number }, options?: DirectRequestOptions) => {
+    const params = new URLSearchParams({ runId: input.runId, taskId: input.taskId, trial: String(input.trial ?? 1) });
+    return directRequest<Record<string, any>>(connection, token, `/api/captures/review?${params.toString()}`, options);
+  },
+  captureFromTrial: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/captures/trial", { method: "POST", body: input }),
+  captureDecisions: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/captures/decisions", options),
+  setCaptureDecision: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/captures/decisions", { method: "POST", body: input }),
+
+  /* ---------------------------------------------------------- connections */
+  connections: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/connections", options),
+  connectAgentServer: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/connections", { method: "POST", body: input }),
+  removeAgentConnection: (connection: DirectConnection, token: string, connectionId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/connections/${encodeURIComponent(connectionId)}`, { method: "DELETE" }),
+  connectionHealth: (connection: DirectConnection, token: string, connectionId?: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/connections/health${connectionId ? `?id=${encodeURIComponent(connectionId)}` : ""}`,
+      options,
+    ),
+  connectionAgents: (connection: DirectConnection, token: string, connectionId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/connections/${encodeURIComponent(connectionId)}/agents`, options),
+  startOauth: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/connections/oauth/start", { method: "POST", body: input }),
+  oauthStatus: (connection: DirectConnection, token: string, sessionId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/connections/oauth/status?session=${encodeURIComponent(sessionId)}`, options),
+  settingsTools: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/tools", options),
+  createSettingTool: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/tools", { method: "POST", body: input }),
+  updateSettingTool: (connection: DirectConnection, token: string, toolId: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/tools/${encodeURIComponent(toolId)}`, { method: "PUT", body: input }),
+  deleteSettingTool: (connection: DirectConnection, token: string, toolId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/tools/${encodeURIComponent(toolId)}`, { method: "DELETE" }),
+  webSearchSettings: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/web-search", options),
+  saveWebSearch: (connection: DirectConnection, token: string, provider: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/web-search/${encodeURIComponent(provider)}`, { method: "PUT", body: input }),
+  deleteWebSearch: (connection: DirectConnection, token: string, provider: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/web-search/${encodeURIComponent(provider)}`, { method: "DELETE" }),
+  testWebSearch: (connection: DirectConnection, token: string, provider: string, input: Record<string, unknown> = {}) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/web-search/${encodeURIComponent(provider)}/test`, { method: "POST", body: input }),
+  mcpConnections: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/mcp-connections", options),
+  createMcpConnection: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/mcp-connections", { method: "POST", body: input }),
+  updateMcpConnection: (connection: DirectConnection, token: string, connectionId: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/mcp-connections/${encodeURIComponent(connectionId)}`, { method: "PUT", body: input }),
+  deleteMcpConnection: (connection: DirectConnection, token: string, connectionId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/mcp-connections/${encodeURIComponent(connectionId)}`, { method: "DELETE" }),
+  testMcpConnection: (connection: DirectConnection, token: string, connectionId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/mcp-connections/${encodeURIComponent(connectionId)}/test`, { method: "POST", body: {} }),
+  startMcpOauth: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/mcp-connections/oauth/start", { method: "POST", body: input }),
 };
 
-export async function downloadDirectFile(connection: DirectConnection, token: string, bundle: string, path: string): Promise<Blob> {
-  const fetchImpl = fetch;
+async function directBlobResponse(
+  connection: DirectConnection,
+  token: string,
+  path: string,
+  fallbackName: string,
+): Promise<{ blob: Blob; name: string }> {
   const cleanToken = sanitizeToken(token);
   let response: Response;
   try {
-    response = await fetchImpl(
-      `${connection.baseUrl}/api/results/${encodeURIComponent(bundle)}/file?path=${encodeURIComponent(path)}`,
-      {
-        headers: cleanToken ? { authorization: `Bearer ${cleanToken}` } : undefined,
-        credentials: "omit",
-        redirect: "error",
-        cache: "no-store",
-      },
-    );
+    response = await fetch(`${connection.baseUrl}${path}`, {
+      headers: cleanToken ? { authorization: `Bearer ${cleanToken}` } : undefined,
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+    });
   } catch {
     throw new DirectError("network", "Could not download from the self-hosted server");
   }
@@ -353,5 +642,27 @@ export async function downloadDirectFile(connection: DirectConnection, token: st
     }
     throw new DirectError(`HTTP_${response.status}`, `Self-hosted server returned ${response.status}`);
   }
-  return await response.blob();
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const name = match?.[1]?.replace(/[^a-zA-Z0-9._-]/g, "_") ?? fallbackName;
+  return { blob: await response.blob(), name };
+}
+
+export async function directDownloadBlob(
+  connection: DirectConnection,
+  token: string,
+  path: string,
+  fallbackName: string,
+): Promise<{ blob: Blob; name: string }> {
+  return await directBlobResponse(connection, token, path, fallbackName);
+}
+
+export async function downloadDirectFile(connection: DirectConnection, token: string, bundle: string, path: string): Promise<Blob> {
+  const { blob } = await directBlobResponse(
+    connection,
+    token,
+    `/api/results/${encodeURIComponent(bundle)}/file?path=${encodeURIComponent(path)}`,
+    "artifact",
+  );
+  return blob;
 }
