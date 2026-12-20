@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const webDir = path.dirname(fileURLToPath(import.meta.url));
 const apiDir = path.resolve(webDir, "../api");
 const artifactsDir = process.env.SPECTRA_BROWSER_ARTIFACTS || "/tmp/opencode/spectra-browser-artifacts";
+mkdirSync(path.dirname(artifactsDir), { recursive: true });
 const apiArtifactDir = mkdtempSync(path.join(path.dirname(artifactsDir), "spectra-ory-api-"));
 const certDir = "/tmp/opencode/spectra-ory-test/certs";
 mkdirSync(artifactsDir, { recursive: true });
