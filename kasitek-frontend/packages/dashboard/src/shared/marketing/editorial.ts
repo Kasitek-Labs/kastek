@@ -1,3 +1,4 @@
+import { handoffError } from "./channel-capabilities";
 import type {
   ChannelFormat,
   MarketingDeliverable as Item,
@@ -318,6 +319,8 @@ export function submissionError(
   if (!item.title.trim()) return "Add an internal title.";
   if (!item.body.trim()) return "Add content before review.";
   if (!item.channelLabel.trim()) return "Select a destination.";
+  const invalidHandoff = handoffError(item);
+  if (invalidHandoff) return invalidHandoff;
   if (item.scheduledDate && !/^([01]\d|2[0-3]):[0-5]\d$/.test(item.scheduledTime))
     return "Choose a valid time.";
   if (item.destinationUrl && !/^https?:\/\/[^\s/]+/i.test(item.destinationUrl))
@@ -338,7 +341,6 @@ export function submissionError(
     (!item.headline?.trim() || !e?.targeting?.trim() || !item.destinationUrl)
   )
     return "Add a headline, audience and destination.";
-  if (item.format === "landing_page" && !item.destinationUrl) return "Enter the landing page URL.";
   if (item.format === "blog" && (!e?.author?.trim() || !e.slug?.match(/^[a-z0-9-]+$/)))
     return "Add an author and a lowercase, hyphenated slug.";
   if (item.format === "social" && Array.isArray(e?.targets)) {

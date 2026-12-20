@@ -1,3 +1,10 @@
+import { ArticleBody, ArticleEditor, ChannelGuide, ReuseOptions } from "./channel-tools";
+import {
+  reuseFields,
+  sourceFields,
+  destinationReady,
+  type ReuseField,
+} from "./channel-capabilities";
 import { defaultConfig } from "./delivery-engine";
 import { directPreview } from "./direct-preview";
 import { EmailSections, RecipientFields } from "./direct-fields";
@@ -112,21 +119,15 @@ type Props = {
   onOpenPublish?: () => void;
   onDraftCreated?: (id: string) => void;
 };
-function textPreview(text: string) {
-  return text.split("\n").map((line, i) =>
-    line.startsWith("## ") ? (
-      <h3 key={i} className="font-semibold text-lg">
-        {line.slice(3)}
-      </h3>
-    ) : (
-      <p key={i}>
-        {line.split("**").map((t, j) => (j % 2 ? <strong key={j}>{t}</strong> : t))}
-        {!line && <br />}
-      </p>
-    ),
-  );
-}
-export function Preview({ item, brandName, sampleBody }: { item: Item; brandName: string; sampleBody?: string }) {
+export function Preview({
+  item,
+  brandName,
+  sampleBody,
+}: {
+  item: Item;
+  brandName: string;
+  sampleBody?: string;
+}) {
   const { media, library, campaigns, series, workspaceTimeZone, state } = useMarketingStore();
   const [slide, setSlide] = React.useState(0);
   const [emailView, setEmailView] = React.useState<"mobile" | "desktop">("mobile");
@@ -183,20 +184,18 @@ export function Preview({ item, brandName, sampleBody }: { item: Item; brandName
         ]
       : [];
   const adAttempts = state.delivery.attempts.filter(
-    (a) =>
-      a.deliverableId === item.id &&
-      ["exported", "completed", "published"].includes(a.status),
+    (a) => a.deliverableId === item.id && ["exported", "completed", "published"].includes(a.status),
   );
   const adReceipt = adAttempts.find((a) => a.providerRef)?.providerRef;
   const landingChecks = [
     {
       label: "Destination URL",
-      ok: !!item.destinationUrl && /^https?:\/\/[^\s/]+/i.test(item.destinationUrl),
+      ok: destinationReady(item.destinationUrl),
     },
     { label: "Headline", ok: !!item.headline?.trim() },
     { label: "Body copy", ok: !!item.body.trim() },
     { label: "Call to action", ok: !!item.ctaLabel?.trim() },
-    { label: "Media", ok: attachments.length > 0 || !!item.thumbnail },
+    { label: "Media (optional)", ok: attachments.length > 0 || !!item.thumbnail },
   ];
   return (
     <div className="lab-glass-card min-w-0 space-y-3 [overflow-wrap:anywhere]">
@@ -267,8 +266,7 @@ export function Preview({ item, brandName, sampleBody }: { item: Item; brandName
               </div>
               {unresolvedWhatsapp.length > 0 && (
                 <p role="alert" className="text-amber-700 dark:text-amber-300">
-                  Missing fallback for{" "}
-                  {unresolvedWhatsapp.map((key) => `{{${key}}}`).join(", ")}
+                  Missing fallback for {unresolvedWhatsapp.map((key) => `{{${key}}}`).join(", ")}
                 </p>
               )}
               {whatsappConfig && Object.keys(whatsappConfig.fields).length > 0 && (
@@ -306,21 +304,19 @@ export function Preview({ item, brandName, sampleBody }: { item: Item; brandName
             <h3 className="font-semibold">{item.headline}</h3>
           )}
           {item.format === "email" && <small>{item.editorial?.preheader}</small>}
-          {item.format === "blog" && item.headline && <h3 className="font-semibold">{item.headline}</h3>}
+          {item.format === "blog" && item.headline && (
+            <h3 className="font-semibold">{item.headline}</h3>
+          )}
           {url && (
             <div
               className={
-                isInstagram
-                  ? instagramFrame + " overflow-hidden rounded-lg border bg-muted"
-                  : ""
+                isInstagram ? instagramFrame + " overflow-hidden rounded-lg border bg-muted" : ""
               }
             >
               {url.startsWith("data:video") ? (
                 <video
                   controls
-                  className={
-                    isInstagram ? "h-full w-full object-cover" : "max-h-64 w-full"
-                  }
+                  className={isInstagram ? "h-full w-full object-cover" : "max-h-64 w-full"}
                   src={url}
                 />
               ) : (
@@ -373,11 +369,13 @@ export function Preview({ item, brandName, sampleBody }: { item: Item; brandName
                 : "whitespace-pre-wrap"
             }
           >
-            {item.format === "blog"
-              ? textPreview(item.body)
-              : item.format === "whatsapp"
-                ? whatsappBody || "—"
-                : (sampleBody ?? item.body) || "—"}
+            {item.format === "blog" ? (
+              <ArticleBody body={item.body} />
+            ) : item.format === "whatsapp" ? (
+              whatsappBody || "—"
+            ) : (
+              (sampleBody ?? item.body) || "—"
+            )}
           </div>
           {item.format === "whatsapp" && (
             <div className="space-y-1 border-t pt-2 text-xs">
@@ -411,8 +409,7 @@ export function Preview({ item, brandName, sampleBody }: { item: Item; brandName
           )}
           {isLinkedIn && (
             <p className="rounded-lg border bg-background/60 p-2 text-xs text-muted-foreground">
-              Formatting preserves line breaks · posting as{" "}
-              {item.editorial?.account || brandName}
+              Formatting preserves line breaks · posting as {item.editorial?.account || brandName}
             </p>
           )}
           {item.format === "email" && (
@@ -427,10 +424,29 @@ export function Preview({ item, brandName, sampleBody }: { item: Item; brandName
               </span>
               <p>Sponsored · {item.editorial?.targeting || "No targeting set"}</p>
               {attachments.length > 1 && (
-                <p>
-                  Creative variations · {attachments.length} assets ·{" "}
-                  {attachments.length > 1 ? "A/B ready" : "Single creative"}
-                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {attachments.map((id) => {
+                    const asset = media.find((m) => m.id === id);
+                    const src = asset && assetUrl(asset, library);
+                    return (
+                      asset && (
+                        <figure key={id} className="min-w-0">
+                          {src &&
+                            (asset.kind === "Video" ? (
+                              <video controls src={src} className="w-full" />
+                            ) : (
+                              <img
+                                src={src}
+                                alt={mediaAltText(library, id) || asset.name}
+                                className="w-full"
+                              />
+                            ))}
+                          <figcaption className="truncate">{asset.name}</figcaption>
+                        </figure>
+                      )
+                    );
+                  })}
+                </div>
               )}
               {adReceipt ? (
                 <p className="font-mono text-foreground">Paused export receipt · {adReceipt}</p>
@@ -492,11 +508,11 @@ export function Preview({ item, brandName, sampleBody }: { item: Item; brandName
 }
 export function SharedComposer(props: Props) {
   const { actor, library, mutate } = useMarketingStore();
-  const { editingDeliverable: original, campaign, variant, templateId } = props;
+  const { editingDeliverable: original, campaign, variant: source, templateId } = props;
   const key = JSON.stringify([
     actor,
     original?.id,
-    variant?.id,
+    source?.id,
     campaign?.id,
     templateId,
     props.initialDate,
@@ -508,6 +524,17 @@ export function SharedComposer(props: Props) {
   const [format, setFormat] = React.useState(
     original?.format ?? recovered?.format ?? template?.format ?? props.initialFormat,
   );
+  const [selected, setSelected] = React.useState<readonly ReuseField[]>(reuseFields);
+  const picked = source && sourceFields(source, selected, format ?? "social");
+  const variant =
+    source && picked
+      ? {
+          ...source,
+          ...picked,
+          editorial: { ideaId: source.editorial?.ideaId ?? source.id, mediaIds: picked.mediaIds },
+          seriesId: undefined,
+        }
+      : undefined;
   const socialFormat =
     original?.format === "social" ||
     format === "social" ||
@@ -580,12 +607,8 @@ export function SharedComposer(props: Props) {
             </Button>
           )}
         </div>
-        {variant && (
-          <p className="text-sm text-muted-foreground">
-            Copy and links carry over. Choose a new account, schedule, targeting and review. Media
-            is omitted for WhatsApp.
-          </p>
-        )}
+        {source && <ReuseOptions source={source} selected={selected} change={setSelected} />}
+        <ChannelGuide />
         <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))]">
           {ALL_FORMATS.map((f) => (
             <button
@@ -609,6 +632,7 @@ export function SharedComposer(props: Props) {
     <Editor
       key={key}
       {...props}
+      variant={variant}
       storageKey={key}
       format={format}
       onCancel={props.onCancel ?? (() => setFormat(null))}
@@ -630,7 +654,23 @@ function Editor({
   onDone,
   onCancel,
 }: Props & { storageKey: string; format: ChannelFormat }) {
-  const { state, actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone, deliverables, linkItemToCampaign, unlinkItemFromCampaign, copyItemToCampaign } = useMarketingStore();
+  const {
+    state,
+    actor,
+    library,
+    media,
+    campaigns,
+    series,
+    connections,
+    mutate,
+    templates,
+    now,
+    workspaceTimeZone,
+    deliverables,
+    linkItemToCampaign,
+    unlinkItemFromCampaign,
+    copyItemToCampaign,
+  } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const [compareOpen, setCompareOpen] = React.useState(false);
   const recovered = library.autosaves?.[storageKey];
@@ -639,8 +679,7 @@ function Editor({
     const template = library.templates.find((t) => t.id === templateId);
     const linkedSeries = series.find((s) => s.id === initialSeriesId);
     const active =
-      campaign ??
-      campaigns.find((c) => c.id === (variant?.campaignId ?? linkedSeries?.campaignId));
+      campaign ?? campaigns.find((c) => c.id === (variant?.campaignId ?? linkedSeries?.campaignId));
     const seedDate = initialDate ?? linkedSeries?.nextDate ?? "";
     const socialConns = connections.filter((c) => c.kind === "Social");
     const defaultSocialDests =
@@ -681,7 +720,7 @@ function Editor({
       body: variant?.body ?? template?.body ?? "",
       headline: variant?.headline ?? template?.headline,
       ctaLabel: variant?.ctaLabel,
-      destinationUrl: variant?.destinationUrl ?? active?.brief.landingUrl,
+      destinationUrl: variant ? variant.destinationUrl : active?.brief.landingUrl,
       scheduledDate: seedDate,
       scheduledDayLabel: dayLabel(seedDate),
       scheduledTime: linkedSeries?.scheduledTime ?? "09:00",
@@ -703,7 +742,7 @@ function Editor({
   const [sampleId, setSampleId] = React.useState("");
   const config = item.editorial?.directConfig ?? state.delivery.config[item.id] ?? defaultConfig();
   const preview = directPreview(state, item, config);
-  const sample = preview?.samples.find(row => row.id === sampleId) ?? preview?.samples[0];
+  const sample = preview?.samples.find((row) => row.id === sampleId) ?? preview?.samples[0];
   const e = item.editorial!;
   const active = campaigns.find((c) => c.id === item.campaignId);
   const itemSeries = series.find((s) => s.id === item.seriesId);
@@ -755,7 +794,8 @@ function Editor({
     toast.success("Copied to " + name + " as a new draft");
   }
   function save(status: "draft" | "needs_review" | "approved") {
-    const problem = submissionError(item, templates) ??
+    const problem =
+      submissionError(item, templates) ??
       (preview?.missing.length ? "Add missing fallback values before review." : undefined);
     if (status !== "draft" && problem) {
       setError(problem);
@@ -806,7 +846,8 @@ function Editor({
           throw Error("Content changed. Reload before saving.");
         Object.assign(current, updated, { comments: current.comments });
       } else draft.deliverables.unshift(updated);
-      if (updated.editorial?.directConfig) draft.delivery.config[updated.id] = updated.editorial.directConfig;
+      if (updated.editorial?.directConfig)
+        draft.delivery.config[updated.id] = updated.editorial.directConfig;
       delete draft.library.autosaves?.[storageKey];
     });
     if (ok) {
@@ -1012,9 +1053,14 @@ function Editor({
                   patch({
                     templateName: ev.target.value,
                     body: template?.body ?? "",
-                    editorial: { ...e, directConfig: {
-                      ...config, language: template?.language ?? "English (ZA)", fields: {},
-                    } },
+                    editorial: {
+                      ...e,
+                      directConfig: {
+                        ...config,
+                        language: template?.language ?? "English (ZA)",
+                        fields: {},
+                      },
+                    },
                   });
                 }}
               >
@@ -1051,7 +1097,19 @@ function Editor({
           )}
           {format === "ad" && (
             <>
-              {field("Placement", e.placement, (placement) => fields({ placement }))}
+              <label className="grid gap-2 text-sm">
+                Placement
+                <select
+                  className="rounded-md border bg-background p-2"
+                  value={e.placement ?? ""}
+                  onChange={(event) => fields({ placement: event.target.value })}
+                >
+                  <option value="">Choose placement</option>
+                  {Array.from(new Set(["Feed", "Story", "Reel", e.placement])).map(
+                    (value) => value && <option key={value}>{value}</option>,
+                  )}
+                </select>
+              </label>
               {field("Targeting", e.targeting, (targeting) => fields({ targeting }))}
             </>
           )}
@@ -1085,35 +1143,33 @@ function Editor({
             Insert offer
           </Button>
         )}
-        {format === "blog" && (
-          <div className="flex gap-2">
-            {["## Heading", "**Bold**"].map((t) => (
-              <Button
-                variant="outline"
-                size="sm"
-                key={t}
-                onClick={() => patch({ body: item.body + "\n" + t })}
-              >
-                {t.replaceAll(/[*#]/g, "")}
-              </Button>
-            ))}
-          </div>
+        {format === "blog" ? (
+          <ArticleEditor body={item.body} change={(body) => patch({ body })} />
+        ) : format === "email" ? (
+          <EmailSections body={item.body} change={(body) => patch({ body })} />
+        ) : (
+          <label className="grid gap-2 text-sm">
+            {format === "social" ? "Caption" : "Body"}
+            <Textarea
+              rows={6}
+              className="min-h-32"
+              value={item.body}
+              onChange={(ev) => patch({ body: ev.target.value })}
+            />
+          </label>
         )}
-        {format === "email" ? (
-          <EmailSections body={item.body} change={body => patch({ body })} />
-        ) : <label className="grid gap-2 text-sm">
-          {format === "social" ? "Caption" : "Body"}
-          <Textarea
-            rows={6}
-            className="min-h-32"
-            value={item.body}
-            onChange={(ev) => patch({ body: ev.target.value })}
-          />
-        </label>}
         {preview && (
-          <RecipientFields item={item} config={config} preview={preview}
-            selected={sample?.id ?? ""} select={id => { setSampleId(id); setTested(false); }}
-            change={directConfig => fields({ directConfig })} />
+          <RecipientFields
+            item={item}
+            config={config}
+            preview={preview}
+            selected={sample?.id ?? ""}
+            select={(id) => {
+              setSampleId(id);
+              setTested(false);
+            }}
+            change={(directConfig) => fields({ directConfig })}
+          />
         )}
         {format !== "whatsapp" && (
           <div className="space-y-2">
@@ -1179,15 +1235,24 @@ function Editor({
               variant="outline"
               size="sm"
               onClick={() => {
-                const message = submissionError(item, templates) ??
-                  (!sample ? "No eligible recipients." : preview?.missing.length ? "Add missing fallback values." : undefined);
+                const message =
+                  submissionError(item, templates) ??
+                  (!sample
+                    ? "No eligible recipients."
+                    : preview?.missing.length
+                      ? "Add missing fallback values."
+                      : undefined);
                 setError(message ?? "");
                 setTested(!message);
               }}
             >
               Test preview
             </Button>
-            {tested && sample && <small role="status">Simulated test · {sample.name} · {sample.body}</small>}
+            {tested && sample && (
+              <small role="status">
+                Simulated test · {sample.name} · {sample.body}
+              </small>
+            )}
           </div>
         )}
         {error && (

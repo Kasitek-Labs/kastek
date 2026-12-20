@@ -10,15 +10,74 @@ type Capability = {
 };
 
 export const capabilities = {
-  instagram: { account: "Instagram profile", formats: "Feed, Carousel, Reel, Story", requirements: "Connected account and caption", media: "Placement-specific media", preview: "Crop and cover", outcome: "Post per account" },
-  facebook: { account: "Facebook Page", formats: "Page post, Link card", requirements: "Connected Page and copy", media: "Optional image or link", preview: "Page and card", outcome: "Post per Page" },
-  linkedin: { account: "LinkedIn account", formats: "Post, Document", requirements: "Connected account and copy", media: "Ordered pages for documents", preview: "Text and pages", outcome: "Post per account" },
-  email: { account: "Email sender", formats: "Broadcast", requirements: "Sender, reply address, subject and eligible recipients", media: "Optional images", preview: "Mobile and desktop", outcome: "Delivery per recipient" },
-  whatsapp: { account: "WhatsApp Business", formats: "Template", requirements: "Approved template and eligible recipients", media: "Template fields", preview: "Recipient and buttons", outcome: "Delivery per recipient" },
-  blog: { account: "Blog", formats: "Article", requirements: "Author, slug and article", media: "Optional article images", preview: "Article and search result", outcome: "Article publication" },
-  landing_page: { account: "Landing page", formats: "Handoff", requirements: "Valid destination and manual verification", media: "Optional cover", preview: "Destination checklist", outcome: "Manual completion" },
-  ad: { account: "Ad account", formats: "Creative", requirements: "Placement, headline, audience and link", media: "Optional variations", preview: "Placement comparison", outcome: "Paused export only" },
-} satisfies Record<Exclude<ChannelFormat, "social"> | "instagram" | "facebook" | "linkedin", Capability>;
+  instagram: {
+    account: "Instagram profile",
+    formats: "Feed, Carousel, Reel, Story",
+    requirements: "Connected account and caption",
+    media: "Placement-specific media",
+    preview: "Crop and cover",
+    outcome: "Post per account",
+  },
+  facebook: {
+    account: "Facebook Page",
+    formats: "Page post, Link card",
+    requirements: "Connected Page and copy",
+    media: "Optional image or link",
+    preview: "Page and card",
+    outcome: "Post per Page",
+  },
+  linkedin: {
+    account: "LinkedIn account",
+    formats: "Post, Document",
+    requirements: "Connected account and copy",
+    media: "Ordered pages for documents",
+    preview: "Text and pages",
+    outcome: "Post per account",
+  },
+  email: {
+    account: "Email sender",
+    formats: "Broadcast",
+    requirements: "Sender, reply address, subject and eligible recipients",
+    media: "Optional images",
+    preview: "Mobile and desktop",
+    outcome: "Delivery per recipient",
+  },
+  whatsapp: {
+    account: "WhatsApp Business",
+    formats: "Template",
+    requirements: "Approved template and eligible recipients",
+    media: "Template fields",
+    preview: "Recipient and buttons",
+    outcome: "Delivery per recipient",
+  },
+  blog: {
+    account: "Blog",
+    formats: "Article",
+    requirements: "Author, slug and article",
+    media: "Optional article images",
+    preview: "Article and search result",
+    outcome: "Article publication",
+  },
+  landing_page: {
+    account: "Landing page",
+    formats: "Handoff",
+    requirements: "Valid destination and manual verification",
+    media: "Optional cover",
+    preview: "Destination checklist",
+    outcome: "Manual completion",
+  },
+  ad: {
+    account: "Ad account",
+    formats: "Creative",
+    requirements: "Placement, headline, audience and link",
+    media: "Optional variations",
+    preview: "Placement comparison",
+    outcome: "Paused export only",
+  },
+} satisfies Record<
+  Exclude<ChannelFormat, "social"> | "instagram" | "facebook" | "linkedin",
+  Capability
+>;
 
 export function destinationReady(value?: string) {
   if (!value || /\s/.test(value)) return false;
@@ -45,6 +104,9 @@ export function sourceFields(source: Item, selected: readonly ReuseField[], form
     headline: selected.includes("Headline") ? source.headline : undefined,
     ctaLabel: selected.includes("Call to action") ? source.ctaLabel : undefined,
     destinationUrl: selected.includes("Link") ? source.destinationUrl : undefined,
-    mediaIds: format !== "whatsapp" && selected.includes("Media") ? [...(source.editorial?.mediaIds ?? [])] : [],
+    mediaIds:
+      format !== "whatsapp" && selected.includes("Media")
+        ? [...(source.editorial?.mediaIds ?? [])]
+        : [],
   };
 }

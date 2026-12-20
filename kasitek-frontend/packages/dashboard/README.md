@@ -138,6 +138,12 @@ Agency:
 
 ## Content Studio
 
+- Repurpose offers a choice of copy, headline, CTA, link and compatible media.
+  Drafts share an idea ID. Reviews, schedules and recipient configuration start fresh.
+- Email and WhatsApp preview eligible sample recipients and missing substitutions.
+  Blog formatting works on selected text. Landing handoffs need manual completion
+  before receiving a receipt. Ad exports stay paused. Delivery is simulated.
+
 - Content Studio shares one scoped marketing store and route surface across
   Ripple (`/growth/content`), Vessel (`/agency/clients/:clientId/content`),
   normal Demo and Demo Lab. Older direct records keep their IDs, comments,
@@ -148,7 +154,7 @@ Agency:
   (Harbor Atelier), with deterministic accounts, media, content, reviews and
   simulated delivery attempts. Normal Demo and standalone hosts never expose
   the preset, role, clock or account simulation controls.
-- Social drafts store explicit Instagram/Facebook account targets with bounded
+- Social drafts store explicit Instagram/Facebook/LinkedIn account targets with bounded
   external identity. Previews, review summaries and scheduled attempts derive
   from that target list; expired, renamed or disconnected accounts block
   scheduling until resolved. Simulated receipts are labelled and no real

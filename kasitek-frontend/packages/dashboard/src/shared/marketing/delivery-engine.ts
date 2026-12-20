@@ -167,7 +167,7 @@ function checks(s: LabState, item: Item, at: number, destinationId?: string) {
   if (c?.status === "completed") list.push("Campaign completed");
   if (!["approved", "preloaded", "scheduled", "paused", "published"].includes(item.status))
     list.push("Approval required");
-  const error = handoffError(item) ?? submissionError(item, s.templates);
+  const error = submissionError(item, s.templates);
   if (error) list.push(error);
   if (item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, c))
     list.push("Approval expired");
