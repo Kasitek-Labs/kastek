@@ -5097,29 +5097,48 @@ button.ov-agent:hover {
   padding-top: 4px;
 }
 
-.provider-catalogue-grid {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.provider-picker {
+  margin-top: 12px;
+  max-width: 480px;
 }
 
-.provider-brand-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  border-radius: var(--radius-md);
-  padding: 14px;
+.provider-picker .search-field {
   min-width: 0;
+  max-width: none;
 }
 
-.provider-brand-description {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--muted);
+.provider-picker .search-field input {
+  width: 100%;
+  padding-right: 32px;
 }
+
+.provider-picker .search-field svg:last-child {
+  left: auto;
+  right: 10px;
+}
+
+.provider-options {
+  margin-top: 5px;
+  max-height: min(320px, 40dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 4px;
+}
+
+.provider-options > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.provider-options [aria-disabled="false"] { cursor: pointer; }
+.provider-options [aria-selected="true"],
+.provider-options [role="option"]:hover { background: var(--surface-2); }
 
 .provider-brand-tile {
   display: inline-grid;
@@ -5148,18 +5167,6 @@ button.ov-agent:hover {
 .provider-brand-amber { background: linear-gradient(150deg, #b36d15, #824d0b); }
 .provider-brand-rose { background: linear-gradient(150deg, #b54a5b, #822f3d); }
 .provider-brand-slate { background: linear-gradient(150deg, #5b6474, #3c4350); }
-
-.provider-variant-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--ink-2);
-  font-size: 11px;
-  font-family: var(--font-mono);
-}
 
 .provider-model-list {
   display: flex;
@@ -5240,15 +5247,8 @@ button.ov-agent:hover {
   margin-bottom: 0;
 }
 
-@media (max-width: 1080px) {
-  .provider-catalogue-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 760px) {
-  .provider-connection-grid,
-  .provider-catalogue-grid {
+  .provider-connection-grid {
     grid-template-columns: 1fr;
   }
 }

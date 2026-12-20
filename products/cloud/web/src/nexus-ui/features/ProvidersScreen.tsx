@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   KeyRound,
   Pencil,
   Plus,
@@ -199,6 +200,14 @@ export function ProvidersPanel() {
   const [legacyError, setLegacyError] = useState<string | null>(null);
   const [legacyDialogOpen, setLegacyDialogOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const providerListId = useId();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const closePicker = () => {
+    setPickerOpen(false);
+    setCatalogueSearch("");
+    setHighlight(0);
+  };
   const [catalogueSearch, setCatalogueSearch] = useState("");
   const [cardStatus, setCardStatus] = useState<Record<string, { tone: "success" | "danger"; message: string }>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -290,6 +299,7 @@ export function ProvidersPanel() {
     if (!catalogue) return [];
     const query = catalogueSearch.trim().toLowerCase();
     return catalogue.brands.filter((brand) => {
+      if (!brand.presetIds.some(id => presetById.has(id))) return false;
       if (!query) return true;
       const presets = brand.presetIds
         .map((id) => catalogue.presets.find((preset) => preset.id === id))
@@ -303,7 +313,12 @@ export function ProvidersPanel() {
         .toLowerCase();
       return haystack.includes(query);
     });
-  }, [catalogue, catalogueSearch]);
+  }, [catalogue, catalogueSearch, presetById]);
+
+  const activeIndex = Math.min(highlight, filteredBrands.length - 1);
+  useEffect(() => {
+    if (pickerOpen) document.getElementById(providerListId + activeIndex)?.scrollIntoView({ block: "nearest" });
+  }, [pickerOpen, activeIndex, providerListId, catalogueSearch]);
 
   const refreshAll = () => setReloadTick((value) => value + 1);
 
@@ -312,7 +327,11 @@ export function ProvidersPanel() {
       pushToast("Only workspace admins can connect model providers.", "info");
       return;
     }
-    const primary = brand.primaryPresetId;
+    closePicker();
+    const primary = presetById.has(brand.primaryPresetId)
+      ? brand.primaryPresetId
+      : brand.presetIds.find(id => presetById.has(id));
+    if (!primary) return;
     setFormDialog({ kind: "connect", brandId: brand.id, presetId: primary });
   };
 
@@ -878,102 +897,76 @@ export function ProvidersPanel() {
           ) : null}
 
           <section className="card card-pad">
-            <div className="card-head">
-              <h2 className="card-title">Provider catalogue</h2>
-            </div>
+            <h2 className="card-title">Model providers</h2>
             {!canManage ? <p className="muted">Only admins can manage providers.</p> : null}
-            <div className="row wrap" style={{ marginBottom: 14 }}>
-              <div className="search-field" style={{ maxWidth: 420 }}>
-                <Search size={14} aria-hidden="true" />
+            <div className="provider-picker">
+              <div className="search-field">
+                <Search aria-hidden="true" />
                 <input
                   className="search-input"
-                  type="search"
-                  name="provider-catalogue-search"
+                  role="combobox"
                   aria-label="Search provider catalogue"
+                  aria-expanded={pickerOpen}
+                  aria-controls={pickerOpen ? providerListId : undefined}
+                  aria-autocomplete="list"
+                  aria-activedescendant={pickerOpen && activeIndex >= 0 ? providerListId + activeIndex : undefined}
+                  name="provider-catalogue-search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
                   data-1p-ignore="true"
                   data-lpignore="true"
+                  placeholder="Search or select a provider"
                   value={catalogueSearch}
+                  onFocus={() => setPickerOpen(true)}
+                  onClick={() => setPickerOpen(true)}
+                  onBlur={closePicker}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
-                    // Browsers can autofill the saved server URL despite autocomplete="off".
                     setCatalogueSearch(/^\s*https?:\/\//i.test(value) ? "" : value);
+                    setHighlight(0);
+                    setPickerOpen(true);
                   }}
-                  placeholder="Search providers"
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "Escape") closePicker();
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault();
+                      setPickerOpen(true);
+                      const count = filteredBrands.length;
+                      const down = event.key === "ArrowDown";
+                      if (count) setHighlight(pickerOpen
+                        ? (activeIndex + (down ? 1 : -1) + count) % count
+                        : down ? 0 : count - 1);
+                    }
+                    if (event.key === "Enter" && pickerOpen) {
+                      event.preventDefault();
+                      if (canManage && filteredBrands[activeIndex]) openFormForBrand(filteredBrands[activeIndex]);
+                    }
+                  }}
                 />
+                <ChevronDown aria-hidden="true" />
               </div>
-              <span className="cell-sub">
-                {filteredBrands.length} of {catalogue?.brands.length ?? 0} providers
-              </span>
+              {pickerOpen && (
+                <div id={providerListId} role="listbox" aria-label="Providers" className="provider-options">
+                  {filteredBrands.length === 0 && <div role="status" className="muted">No matching providers</div>}
+                  {filteredBrands.map((brand, index) => (
+                    <div
+                      key={brand.id}
+                      id={providerListId + index}
+                      role="option"
+                      aria-selected={index === activeIndex}
+                      aria-disabled={!canManage}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => canManage && openFormForBrand(brand)}
+                    >
+                      <BrandTile brandId={brand.id} name={brand.name} size="sm" />
+                      {brand.name}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-            {filteredBrands.length === 0 ? (
-              <p className="muted" style={{ fontSize: 12.5 }}>
-                No providers match “{catalogueSearch}”.
-              </p>
-            ) : (
-              <div className="provider-catalogue-grid">
-                {filteredBrands.map((brand) => {
-                  const brandPresets = brand.presetIds
-                    .map((id) => presetById.get(id))
-                    .filter((preset): preset is ProviderCataloguePreset => Boolean(preset));
-                  const primary = presetById.get(brand.primaryPresetId) ?? brandPresets[0];
-                  if (!primary) return null;
-                  const connectedCount = connections.filter((connection) => connection.brandId === brand.id).length;
-                  return (
-                    <article key={brand.id} className="provider-brand-card">
-                      <div className="row" style={{ gap: 10, alignItems: "flex-start", minWidth: 0 }}>
-                        <BrandTile brandId={brand.id} name={brand.name} />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div className="row-between" style={{ gap: 8, alignItems: "flex-start" }}>
-                            <div className="cell-title">{brand.name}</div>
-                            {connectedCount > 0 ? (
-                              <Badge tone="success">{connectedCount} connected</Badge>
-                            ) : null}
-                          </div>
-                          <p className="provider-brand-description">{brand.description || primary.description}</p>
-                        </div>
-                      </div>
-                      <div className="provider-capability-row">
-                        {brandPresets.map((preset) => (
-                          <span key={preset.id} className="provider-variant-chip" title={preset.protocol}>
-                            {preset.variantName || preset.protocol}
-                          </span>
-                        ))}
-                        {primary.capabilities.known ? (
-                          <>
-                            <Badge tone="neutral">Tools: {capabilityLabel(primary.supportsTools)}</Badge>
-                            <Badge tone="neutral">
-                              Structured: {capabilityLabel(primary.supportsStructuredOutput)}
-                            </Badge>
-                          </>
-                        ) : (
-                          <Badge tone="neutral">Capabilities unknown</Badge>
-                        )}
-                        {primary.capabilities.contextWindow ? (
-                          <Badge tone="neutral">{formatContextLength(primary.capabilities.contextWindow)}</Badge>
-                        ) : null}
-                        {primary.apiKeyOptional ? <Badge tone="info">Key optional</Badge> : null}
-                      </div>
-                      <div className="row wrap" style={{ marginTop: "auto" }}>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          disabled={!canManage}
-                          onClick={() => openFormForBrand(brand)}
-                        >
-                          <Plus size={13} /> Connect
-                        </Button>
-                        {brandPresets.length > 1 ? (
-                          <span className="cell-sub">{brandPresets.length} protocol variants</span>
-                        ) : null}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
           </section>
         </>
       )}
