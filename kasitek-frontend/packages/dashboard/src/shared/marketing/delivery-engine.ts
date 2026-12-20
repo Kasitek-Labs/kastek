@@ -1,3 +1,4 @@
+import { handoffError } from "./channel-capabilities";
 import type { LabState } from "./lab-state";
 import { localInstantInZone, resolveTimeZone, wallTimeInZone } from "../lib/timezone";
 import type {
@@ -166,7 +167,7 @@ function checks(s: LabState, item: Item, at: number, destinationId?: string) {
   if (c?.status === "completed") list.push("Campaign completed");
   if (!["approved", "preloaded", "scheduled", "paused", "published"].includes(item.status))
     list.push("Approval required");
-  const error = submissionError(item, s.templates);
+  const error = handoffError(item) ?? submissionError(item, s.templates);
   if (error) list.push(error);
   if (item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, c))
     list.push("Approval expired");
@@ -472,12 +473,15 @@ export function recover(s: LabState, ids: string[], action: Recovery, newTime?: 
       transition(s, a, "cancelled", "Cancelled by owner", s.actor);
     if (action === "Confirm delivery" && a.status === "unknown") {
       a.costMinor = unitCost(item);
-      a.providerRef = makeReceipt(s, item, a);
+      if (item.format !== "landing_page") a.providerRef = makeReceipt(s, item, a);
       transition(s, a, "accepted", "Reconciled as accepted", s.actor);
     }
     if (action === "Confirm failed" && a.status === "unknown")
       transition(s, a, "failed", "No provider receipt", s.actor);
     if (action === "Mark completed" && a.status === "manual") {
+      if (item.format !== "landing_page" || handoffError(item) ||
+          a.version !== item.version || a.fingerprint !== fingerprint(s, item))
+        throw Error("Landing page changed. Review the destination again.");
       a.providerRef = makeReceipt(s, item, a);
       transition(s, a, "completed", "Manually verified", s.actor);
     }
@@ -599,15 +603,19 @@ export function processDue(s: LabState) {
       continue;
     }
     if (a.status === "accepted") {
+      if (item.format === "landing_page") {
+        delete a.providerRef;
+        transition(s, a, "manual", "Awaiting manual verification");
+        changed.add(item);
+        continue;
+      }
       a.providerRef = makeReceipt(s, item, a);
       transition(
         s,
         a,
         isDirect(item.format)
           ? "delivered"
-          : item.format === "landing_page"
-            ? "manual"
-            : item.format === "ad"
+          : item.format === "ad"
               ? "exported"
               : "published",
         item.format === "ad"
@@ -648,7 +656,7 @@ export function processDue(s: LabState) {
           );
         else {
           a.costMinor = unitCost(item);
-          a.providerRef = makeReceipt(s, item, a);
+          if (item.format !== "landing_page") a.providerRef = makeReceipt(s, item, a);
           transition(s, a, "accepted", "Simulated provider acceptance");
         }
       }
