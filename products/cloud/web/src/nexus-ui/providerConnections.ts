@@ -36,6 +36,7 @@ export interface ProviderCataloguePreset {
   credentialRequirement: "required" | "optional";
   isCustom: boolean;
   hiddenVariant: boolean;
+  managedInference?: boolean;
   auth: { header: string; scheme: string };
   configurableFields: ProviderCatalogueField[];
   discovery: {
@@ -145,6 +146,7 @@ export interface ProviderCapabilitiesState {
   catalogue: ProviderCatalogue | null;
   canManage: boolean;
   localEndpointsApproved: boolean;
+  managedInference?: { configured: boolean; presetId: string; model: string };
   error?: string;
 }
 
@@ -228,14 +230,25 @@ export async function fetchProviderCapabilities(signal?: AbortSignal): Promise<P
       supported?: boolean;
       canManage?: boolean;
       localEndpointsApproved?: boolean;
+      managedInference?: { configured?: boolean; presetId?: string; model?: string };
     };
   }>("GET", "/v1/capabilities", undefined, { signal });
   const supported = payload.providerConnections?.supported === true;
+  const managed = payload.providerConnections?.managedInference;
   return {
     supported,
     catalogue: payload.providerCatalogue ?? null,
     canManage: payload.providerConnections?.canManage === true,
     localEndpointsApproved: payload.providerConnections?.localEndpointsApproved === true,
+    ...(managed
+      ? {
+          managedInference: {
+            configured: managed.configured === true,
+            presetId: managed.presetId ?? "kasitek-auto",
+            model: managed.model ?? "openrouter/free",
+          },
+        }
+      : {}),
   };
 }
 

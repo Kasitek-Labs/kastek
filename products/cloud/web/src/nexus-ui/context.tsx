@@ -91,6 +91,7 @@ export interface PlaygroundRunResult {
   testRunId?: string;
   provider?: {
     model?: string;
+    actualModel?: string;
     connectionId?: string | null;
     presetId?: string;
     credentialVersion?: number | null;

@@ -733,6 +733,7 @@ function AgentPlayground({
     testRunId?: string;
     provider?: {
       model?: string;
+      actualModel?: string;
       connectionId?: string | null;
       presetId?: string;
       credentialVersion?: number | null;
@@ -744,6 +745,7 @@ function AgentPlayground({
   const connectionNames = connectionInfo.names;
   const [actualProvider, setActualProvider] = useState<{
     model?: string;
+    actualModel?: string;
     connectionId?: string | null;
     presetId?: string;
     credentialVersion?: number | null;
@@ -929,6 +931,30 @@ function AgentPlayground({
                 ),
               );
             }
+          } else if (type === "provider.served") {
+            const servedModel =
+              typeof frameData.actualModel === "string"
+                ? frameData.actualModel
+                : typeof frameData.model === "string"
+                  ? frameData.model
+                  : undefined;
+            if (servedModel) {
+              setActualProvider((current) => ({
+                ...(current ?? { connectionId: null }),
+                model: servedModel,
+                actualModel: servedModel,
+              }));
+              setMessages((current) =>
+                current.map((message) =>
+                  message.id === assistantId
+                    ? {
+                        ...message,
+                        trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · served ${servedModel}`,
+                      }
+                    : message,
+                ),
+              );
+            }
           } else if (type === "run.completed") {
             setRunning(false);
             activeRunRef.current = null;
@@ -1006,7 +1032,7 @@ function AgentPlayground({
             id: `a${Date.now()}`,
             role: "assistant",
             content: result.output,
-            trace: `Draft test · Draft v${agent.draftVersion}${result.provider?.model ? ` · ${result.provider.model}` : ""}${result.runId ? ` · run ${result.runId.slice(0, 8)}` : ""} · ${result.status}`,
+            trace: `Draft test · Draft v${agent.draftVersion}${result.provider?.actualModel ? ` · ${result.provider.actualModel}` : result.provider?.model ? ` · ${result.provider.model}` : ""}${result.runId ? ` · run ${result.runId.slice(0, 8)}` : ""} · ${result.status}`,
           },
         ]);
       }
@@ -1171,11 +1197,14 @@ function AgentPlayground({
                   <span className="kv-key">Actual model</span>
                   <span className="kv-val">
                     <ModelBindingSummary
-                      model={actualProvider.model}
+                      model={actualProvider.actualModel ?? actualProvider.model}
                       connectionId={actualProvider.connectionId}
                       names={connectionNames}
                       fallback="—"
                     />
+                    {actualProvider.actualModel && actualProvider.model && actualProvider.actualModel !== actualProvider.model ? (
+                      <span className="cell-sub"> · requested {actualProvider.model}</span>
+                    ) : null}
                     {typeof actualProvider.credentialVersion === "number" ? (
                       <span className="cell-sub"> · credential v{actualProvider.credentialVersion}</span>
                     ) : null}

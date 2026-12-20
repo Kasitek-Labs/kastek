@@ -40,6 +40,7 @@ import {
 } from "@/app/nexusTransport";
 import { verifyDirectHost } from "@/app/hostVerification";
 import { ProductSwitcher } from "@/app/ProductSwitcher";
+import { PlatformInferenceBridge } from "@/app/platformInference";
 import { useCloud } from "@/app/session";
 import { hostStatusTone } from "./common";
 
@@ -230,31 +231,33 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
   }
 
   return (
-    <AgentsUiRuntimeProvider
-      key={`${host.id}:${attempt}`}
-      mode="live"
-      authMode="host"
-      routeMode="history"
-      basePath={basePathFor(host.id)}
-      initialRoute="/overview"
-      themeKey="kasitek-cloud:theme"
-    >
-      <HostWorkspaceBody
-        host={host}
-        hosts={hosts}
-        onRetry={() => setAttempt((value) => value + 1)}
-        onReauthorise={
-          host.routingMode === "direct"
-            ? () => {
-                if (activeWorkspace) clearDirectCredential(activeWorkspace.id, host.id);
-                setCredentialInput("");
-                setCredentialError(null);
-                setAttempt((value) => value + 1);
-              }
-            : undefined
-        }
-      />
-    </AgentsUiRuntimeProvider>
+    <PlatformInferenceBridge host={host}>
+      <AgentsUiRuntimeProvider
+        key={`${host.id}:${attempt}`}
+        mode="live"
+        authMode="host"
+        routeMode="history"
+        basePath={basePathFor(host.id)}
+        initialRoute="/overview"
+        themeKey="kasitek-cloud:theme"
+      >
+        <HostWorkspaceBody
+          host={host}
+          hosts={hosts}
+          onRetry={() => setAttempt((value) => value + 1)}
+          onReauthorise={
+            host.routingMode === "direct"
+              ? () => {
+                  if (activeWorkspace) clearDirectCredential(activeWorkspace.id, host.id);
+                  setCredentialInput("");
+                  setCredentialError(null);
+                  setAttempt((value) => value + 1);
+                }
+              : undefined
+          }
+        />
+      </AgentsUiRuntimeProvider>
+    </PlatformInferenceBridge>
   );
 }
 

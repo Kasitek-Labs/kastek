@@ -13,6 +13,16 @@ import type {
   CloudWorkspaceRole,
   CloudDeploymentStatus,
 } from "@kasitek-labs/contracts";
+import type {
+  CreateInferenceGrantInput,
+  InferenceAdmissionInput,
+  InferenceAdmissionResult,
+  InferenceFinalizationInput,
+  InferenceGrantRecord,
+  InferencePolicyPatch,
+  InferencePolicyRecord,
+  InferenceUsageSnapshot,
+} from "../inference/types.js";
 
 export interface EnsureAccountInput {
   issuer: string;
@@ -92,6 +102,23 @@ export interface CloudStore {
   createDeployment(input: CreateDeploymentInput): Promise<CloudDeployment>;
   usageSummary(workspaceId: string): Promise<CloudUsageSummary>;
   entitlements(workspaceId: string): Promise<CloudEntitlementSummary>;
+  getInferencePolicy(workspaceId: string): Promise<InferencePolicyRecord | null>;
+  setInferencePolicy(
+    workspaceId: string,
+    patch: InferencePolicyPatch,
+    accountId: string | null,
+  ): Promise<InferencePolicyRecord>;
+  listInferenceGrants(workspaceId: string): Promise<InferenceGrantRecord[]>;
+  createInferenceGrant(input: CreateInferenceGrantInput): Promise<InferenceGrantRecord>;
+  findInferenceGrantByTokenHash(tokenHash: string): Promise<InferenceGrantRecord | null>;
+  revokeInferenceGrant(
+    workspaceId: string,
+    grantId: string,
+    accountId: string | null,
+  ): Promise<InferenceGrantRecord | null>;
+  admitInferenceRequest(input: InferenceAdmissionInput): Promise<InferenceAdmissionResult>;
+  finalizeInferenceRequest(input: InferenceFinalizationInput): Promise<void>;
+  inferenceUsage(workspaceId: string, now?: Date): Promise<InferenceUsageSnapshot>;
   recordAudit(input: AuditEventInput): Promise<void>;
   close(): Promise<void>;
 }

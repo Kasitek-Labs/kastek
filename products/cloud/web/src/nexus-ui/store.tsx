@@ -1638,6 +1638,7 @@ export function AgentsUiRuntimeProvider({
         Object.keys(providerRaw).length > 0
           ? {
               ...(typeof providerRaw.model === "string" ? { model: providerRaw.model } : {}),
+              ...(typeof providerRaw.actualModel === "string" ? { actualModel: providerRaw.actualModel } : {}),
               ...(typeof providerRaw.connectionId === "string" || providerRaw.connectionId === null
                 ? { connectionId: providerRaw.connectionId as string | null }
                 : {}),

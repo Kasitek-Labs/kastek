@@ -21,6 +21,10 @@ import {
   type ProviderConnectionModel,
   type ProviderDefaultBinding,
 } from "../providerConnections";
+import { inferenceFailureLabel, usePlatformInference } from "../platformInference";
+
+const MANAGED_INFERENCE_PRESET = "kasitek-auto";
+const MANAGED_INFERENCE_MODEL = "openrouter/free";
 
 export interface ModelBindingValue {
   connectionId?: string | null;
@@ -54,6 +58,8 @@ export function ModelBindingPicker({
 }) {
   const idPrefix = useId();
   const epoch = useTransportEpoch();
+  const platform = usePlatformInference();
+  const platformTick = platform?.serverTick ?? 0;
   const [reloadKey, setReloadKey] = useState(0);
   const [catalogueState, setCatalogueState] = useState<"loading" | "ready" | "unsupported" | "error">("loading");
   const [catalogue, setCatalogue] = useState<ProviderCatalogue | null>(null);
@@ -137,11 +143,12 @@ export function ModelBindingPicker({
       active = false;
       controller.abort();
     };
-  }, [epoch, reloadKey]);
+  }, [epoch, reloadKey, platformTick]);
 
   const connectionId = typeof value.connectionId === "string" ? value.connectionId.trim() : "";
   const selectedConnection = findConnection(connections, connectionId);
   const selectedPreset = findCataloguePreset(catalogue, selectedConnection?.presetId);
+  const managedSelected = selectedConnection?.presetId === MANAGED_INFERENCE_PRESET;
   const activeConnections = connections.filter((connection) => connection.status === "active");
   const selectedMissing = Boolean(connectionId) && !connectionsLoading && catalogueState === "ready" && !selectedConnection;
 
@@ -158,9 +165,15 @@ export function ModelBindingPicker({
     onChangeRef.current({ connectionId: defaultConnection.id, model: defaultBinding.model });
   }, [allowUnbound, catalogueState, connectionId, connections, connectionsLoading, defaultBinding, disabled, value.model]);
 
+  useEffect(() => {
+    if (managedSelected && connectionId && value.model !== MANAGED_INFERENCE_MODEL) {
+      onChangeRef.current({ connectionId, model: MANAGED_INFERENCE_MODEL });
+    }
+  }, [connectionId, managedSelected, value.model]);
+
   // Load discoverable models for the selected connection.
   useEffect(() => {
-    if (catalogueState !== "ready" || !connectionId) {
+    if (catalogueState !== "ready" || !connectionId || managedSelected) {
       setModels([]);
       setModelsError(null);
       setModelsUnsupported(false);
@@ -216,7 +229,7 @@ export function ModelBindingPicker({
       active = false;
       controller.abort();
     };
-  }, [catalogueState, connectionId, epoch, refreshTick]);
+  }, [catalogueState, connectionId, epoch, refreshTick, managedSelected]);
 
   // Changing connection clears search and manual mode, and resets the cache on refresh.
   useEffect(() => {
@@ -328,20 +341,70 @@ export function ModelBindingPicker({
       allowUnbound && (value.model === "deterministic" || value.model === "scripted" || !value.model);
     return (
       <div className="stack" style={{ gap: 10 }}>
+        {platform?.status ? (
+          <div className="muted-box stack" style={{ gap: 8 }}>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <Badge tone={platform.status.available ? "info" : "warning"}>KasiTek Auto (Free)</Badge>
+              {platform.status.available ? (
+                <Badge tone="success">No BYOK required</Badge>
+              ) : (
+                <span className="cell-sub">{inferenceFailureLabel(platform.status.error?.code)}</span>
+              )}
+            </div>
+            {platform.status.available ? (
+              <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
+                Requests {platform.status.allowance.requests.used}/{platform.status.allowance.requests.limit} today ·
+                Tokens {platform.status.allowance.tokens.used}/{platform.status.allowance.tokens.limit} today ·{" "}
+                <span className="mono">{platform.status.model.id}</span>
+                {platform.status.lastRequest?.actualModel
+                  ? ` · last served ${platform.status.lastRequest.actualModel}`
+                  : ""}
+              </p>
+            ) : (
+              <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
+                {platform.status.error?.message ?? "Unavailable"}
+                {platform.status.error?.code ? ` (${platform.status.error.code})` : ""}
+              </p>
+            )}
+            {platform.actionError || platform.error ? (
+              <div className="callout callout-warning" role="alert">
+                <AlertTriangle size={15} />
+                <div>{platform.actionError ?? platform.error}</div>
+              </div>
+            ) : null}
+            {serverCanManage && onNavigate ? (
+              <div className="row wrap">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => onNavigate("/settings/providers")}
+                  disabled={disabled}
+                >
+                  {platform.status.available ? "Set up KasiTek Auto" : "Review platform inference"}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="muted-box stack" style={{ gap: 8 }}>
           <div className="row" style={{ gap: 8 }}>
             <Server size={16} color="var(--muted)" />
-            <div className="cell-title">No model connections yet</div>
+            <div className="cell-title">Connect your own provider</div>
           </div>
           <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
             {serverCanManage
-              ? "Connect a provider in Settings → Model providers, then choose its connection and model here."
+              ? "Use your own provider key in Settings → Model providers, then choose its connection and model here."
               : "Ask a workspace admin to connect a model provider in Settings → Model providers."}
           </p>
           {serverCanManage && onNavigate ? (
             <div>
-              <Button size="sm" variant="primary" onClick={() => onNavigate("/settings/providers")} disabled={disabled}>
-                Open model providers
+              <Button
+                size="sm"
+                variant={platform?.status?.available ? "secondary" : "primary"}
+                onClick={() => onNavigate("/settings/providers")}
+                disabled={disabled}
+              >
+                Connect BYOK provider
               </Button>
             </div>
           ) : null}
@@ -378,7 +441,9 @@ export function ModelBindingPicker({
         label="Model connection"
         hint={
           selectedConnection
-            ? `${selectedConnection.displayName} · ${endpointHost(selectedConnection.baseUrl)}`
+            ? `${selectedConnection.displayName} · ${
+                managedSelected ? "KasiTek Cloud" : endpointHost(selectedConnection.baseUrl)
+              }`
             : allowUnbound
               ? "Choose a connection, or keep this agent on the legacy unbound model."
               : "Select where this agent sends model requests."
@@ -404,7 +469,10 @@ export function ModelBindingPicker({
               value.model && value.model !== "deterministic" && value.model !== "scripted" ? value.model : "";
             onChange({
               connectionId: nextId,
-              model: preferred || keepCurrent,
+              model:
+                nextConnection?.presetId === MANAGED_INFERENCE_PRESET
+                  ? MANAGED_INFERENCE_MODEL
+                  : preferred || keepCurrent,
             });
           }}
           style={{ width: "100%" }}
@@ -487,6 +555,77 @@ export function ModelBindingPicker({
             </Field>
           ) : null}
         </>
+      ) : managedSelected ? (
+        <div className="stack" style={{ gap: 10 }}>
+          <Field label="Model" hint="Fixed free model. Paid model overrides are rejected.">
+            <input
+              className="text-input mono"
+              aria-label="Model"
+              value={MANAGED_INFERENCE_MODEL}
+              readOnly
+              disabled
+            />
+          </Field>
+          {platform?.status ? (
+            <>
+              <div className="provider-capability-row">
+                <Badge tone={platform.status.available ? "success" : "warning"}>
+                  {platform.status.available ? "Free" : inferenceFailureLabel(platform.status.error?.code)}
+                </Badge>
+                <Badge tone="neutral">
+                  Requests {platform.status.allowance.requests.used}/{platform.status.allowance.requests.limit}
+                </Badge>
+                <Badge tone="neutral">
+                  Tokens {platform.status.allowance.tokens.used}/{platform.status.allowance.tokens.limit}
+                </Badge>
+                {platform.status.lastRequest?.actualModel ? (
+                  <Badge tone="info">Served: {platform.status.lastRequest.actualModel}</Badge>
+                ) : null}
+              </div>
+              {platform.status.lastRequest &&
+              (platform.status.lastRequest.status !== "completed" || platform.status.lastRequest.errorCode) ? (
+                <div className="callout callout-warning" role="alert">
+                  <AlertTriangle size={15} />
+                  <div>
+                    {inferenceFailureLabel(
+                      platform.status.lastRequest.errorCode ?? platform.status.lastRequest.status,
+                    )}
+                    {platform.status.lastRequest.errorCode
+                      ? ` (${platform.status.lastRequest.errorCode})`
+                      : ""}
+                  </div>
+                </div>
+              ) : null}
+              {!platform.status.available && platform.status.error ? (
+                <div className="callout callout-warning" role="alert">
+                  <AlertTriangle size={15} />
+                  <div>
+                    {platform.status.error.message}
+                    {platform.status.error.code ? ` (${platform.status.error.code})` : ""}
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {platform?.error || platform?.actionError ? (
+            <div className="callout callout-warning" role="alert">
+              <AlertTriangle size={15} />
+              <div>{platform.actionError ?? platform.error}</div>
+            </div>
+          ) : null}
+          <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
+            Prompts and tool results route through KasiTek Cloud to OpenRouter{" "}
+            <span className="mono">{MANAGED_INFERENCE_MODEL}</span>. Other providers and BYOK connections remain
+            available.
+          </p>
+          {serverCanManage && onNavigate ? (
+            <div>
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("/settings/providers")} disabled={disabled}>
+                Model providers
+              </Button>
+            </div>
+          ) : null}
+        </div>
       ) : (
         <>
           {manualVisible ? (

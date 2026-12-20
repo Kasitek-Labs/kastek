@@ -49,6 +49,8 @@ import {
   type ProviderDefaultBinding,
 } from "../providerConnections";
 import { BrandTile, ModelBindingPicker } from "./ModelBindingPicker";
+import { PlatformInferenceCard } from "./PlatformInferenceCard";
+import { usePlatformInference } from "../platformInference";
 
 // ---------------------------------------------------------------------------
 // Fixture catalogue for the prototype fixture mode only. Live mode always
@@ -171,6 +173,8 @@ const FIXTURE_CONNECTIONS: ProviderConnection[] = [
 export function ProvidersPanel() {
   const { role, pushToast, runtimeMode, isAdmin, navigate } = useAgentsUi();
   const epoch = useTransportEpoch();
+  const platform = usePlatformInference();
+  const platformTick = platform?.serverTick ?? 0;
   const canManage = runtimeMode === "fixture" ? role !== "member" : isAdmin;
 
   const [loading, setLoading] = useState(true);
@@ -275,7 +279,7 @@ export function ProvidersPanel() {
       active = false;
       controller.abort();
     };
-  }, [epoch, reloadTick, runtimeMode]);
+  }, [epoch, reloadTick, runtimeMode, platformTick]);
 
   // Close dialogs and clear action state when the connection/server changes.
   useEffect(() => {
@@ -303,6 +307,7 @@ export function ProvidersPanel() {
     const query = catalogueSearch.trim().toLowerCase();
     return catalogue.brands.filter((brand) => {
       if (!brand.presetIds.some(id => presetById.has(id))) return false;
+      if (brand.id === "kasitek" || brand.presetIds.some((id) => presetById.get(id)?.managedInference)) return false;
       if (!query) return true;
       const presets = brand.presetIds
         .map((id) => catalogue.presets.find((preset) => preset.id === id))
@@ -904,6 +909,16 @@ export function ProvidersPanel() {
               </div>
             </>}
           </section>
+          {runtimeMode === "live" ? (
+            <PlatformInferenceCard
+              connections={connections}
+              canManageServer={canManage}
+              onChanged={refreshAll}
+              onAddByok={() => {
+                if (canManage) setPickerOpen(true);
+              }}
+            />
+          ) : null}
           <Modal open={pickerOpen && canManage} title="Choose a provider" onClose={closePicker}>
             <div className="provider-picker">
               <div className="search-field">
