@@ -280,6 +280,7 @@ export interface WorkflowClient {
   createRunner(input: Record<string, unknown>): Promise<Record<string, unknown>>;
   runnerPairingToken(id: string, input?: Record<string, unknown>): Promise<Record<string, unknown>>;
   revokeRunner(id: string, reason?: string): Promise<void>;
+  runnerJobs(id: string): Promise<Array<Record<string, unknown>>>;
   assignRunRunner(runId: string, runnerId: string | null): Promise<Run>;
 }
 
@@ -2090,6 +2091,10 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     async revokeRunner(id, reason) {
       await managedApi.revokeRunner(workspaceId, id, reason);
     },
+    async runnerJobs(id) {
+      const result = await managedApi.runnerJobs(workspaceId, id);
+      return arr(result.jobs).map((item) => rec(item));
+    },
     async assignRunRunner(runId, runnerId) {
       const result = await managedApi.assignRunRunner(workspaceId, runId, runnerId);
       return result.run;
@@ -2912,6 +2917,9 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     },
     async revokeRunner() {
       return unsupported("Private runners are only available on hosted Spectra workspaces.");
+    },
+    async runnerJobs() {
+      return unsupported("Private runner jobs are only available on hosted Spectra workspaces.");
     },
     async assignRunRunner() {
       return unsupported("Private runners are only available on hosted Spectra workspaces.");

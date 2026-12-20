@@ -137,6 +137,8 @@ export interface Run {
   cancelledAt: string | null;
   error: string | null;
   baselineRunId: string | null;
+  executionMode?: "managed" | "private";
+  privateRunnerId?: string | null;
 }
 
 export interface Grade {
@@ -163,6 +165,7 @@ export interface Trial {
   error: string | null;
   startedAt: string | null;
   completedAt: string | null;
+  workerId?: string | null;
 }
 
 export interface Baseline {

@@ -391,3 +391,80 @@ test("runner result uploads reject forged fingerprints and cross-run trials", as
   });
   assert.equal(mismatched.statusCode, 404);
 });
+
+test("partial private run loses remaining trials after disconnect/revoke without managed fallback and can be reassigned", async () => {
+  const a = await createTestApp({}, {});
+  const origin = "https://partial-private.test";
+  const fetchImpl = makeFetch({ [origin]: a.app });
+  const owner = await workspace(a.app, "partial@example.com");
+  const suite = (await a.app.inject({ method: "GET", url: `${owner.base}/suites`, headers: owner.headers })).json().suites[0];
+  const targets = (await a.app.inject({ method: "GET", url: `${owner.base}/targets`, headers: owner.headers })).json().targets as any[];
+  const goodId = targets.find((target) => target.config.variant === "good").id;
+  const runnerA = await createRunner(a.app, owner.base, owner.headers, { id: "partial-a", name: "Partial runner A" });
+  const dataDirA = await mkdtemp(join(tmpdir(), "spectra-runner-partial-a-"));
+  const stateA = await pairPrivateRunner({ serverUrl: origin, dataDir: dataDirA, pairingToken: runnerA.pairingToken, fetchImpl });
+  const run = (await a.app.inject({ method: "POST", url: `${owner.base}/runs`, headers: owner.headers, payload: { suiteId: suite.id, targetId: goodId, runnerId: "partial-a" } })).json().run;
+  assert.equal(run.executionMode, "private");
+
+  // Runner A claims and uploads only the first trial, then disconnects before revoke.
+  const first = await runPrivateRunnerOnce({ serverUrl: origin, dataDir: dataDirA, fetchImpl, policy, lookupImpl: async () => [{ address: "203.0.113.10", family: 4 }] });
+  assert.equal(first.processed, true);
+  const partial = (await a.app.inject({ method: "GET", url: `${owner.base}/runs/${run.id}`, headers: owner.headers })).json();
+  assert.equal(partial.run.status === "completed", false);
+  assert.equal(partial.trials.filter((trial: any) => trial.status === "passed").length, 1);
+  assert.equal(partial.trials.filter((trial: any) => trial.status === "queued").length, suite.cases.length - 1);
+
+  // Job inspection reports outbound inputs vs returned results explicitly.
+  const jobsA = (await a.app.inject({ method: "GET", url: `${owner.base}/runners/partial-a/jobs`, headers: owner.headers })).json().jobs as any[];
+  const returnedJob = jobsA.find((job) => job.status === "passed");
+  assert.ok(returnedJob);
+  assert.equal(typeof returnedJob.outbound.input, "string");
+  assert.equal(typeof returnedJob.outbound.expected, "string");
+  assert.equal(returnedJob.outbound.credentialMode, "none");
+  assert.equal(returnedJob.returned.passed, true);
+  assert.equal(typeof returnedJob.returned.actual, "string");
+  assert.match(returnedJob.returned.canonicalFingerprint, /^[a-f0-9]{64}$/);
+  assert.ok(jobsA.filter((job) => job.status === "queued").every((job) => job.returned === null));
+
+  // No managed worker can pick up the remaining private trials while offline.
+  assert.equal(await runWorkerOnce({ store: a.store, policy, evidenceStore: a.evidenceStore, workerId: "managed-fallback" }), false);
+  const afterNoFallback = (await a.app.inject({ method: "GET", url: `${owner.base}/runs/${run.id}`, headers: owner.headers })).json();
+  assert.equal(afterNoFallback.trials.filter((trial: any) => trial.status === "queued").length, suite.cases.length - 1);
+
+  // Revocation immediately rejects polls and further result uploads from the old grant.
+  const revoked = await a.app.inject({ method: "POST", url: `${owner.base}/runners/partial-a/revoke`, headers: owner.headers, payload: { reason: "Disconnected mid-run" } });
+  assert.equal(revoked.json().runner.status, "revoked");
+  const rejectedPoll = await a.app.inject({ method: "POST", url: "/api/runners/poll", headers: { authorization: `Bearer ${stateA.grantToken}` }, payload: { runnerId: "partial-a" } });
+  assert.equal(rejectedPoll.statusCode, 401);
+  const queuedTrial = afterNoFallback.trials.find((trial: any) => trial.status === "queued");
+  const rejectedResult = await a.app.inject({
+    method: "POST",
+    url: `/api/runners/jobs/${queuedTrial.id}/result`,
+    headers: { authorization: `Bearer ${stateA.grantToken}` },
+    payload: { runId: run.id, actual: queuedTrial.expected },
+  });
+  assert.equal(rejectedResult.statusCode, 401);
+  assert.equal((await a.app.inject({ method: "POST", url: `${owner.base}/runs/${run.id}/runner`, headers: owner.headers, payload: { runnerId: "partial-a" } })).statusCode, 409);
+  assert.equal(await runWorkerOnce({ store: a.store, policy, evidenceStore: a.evidenceStore, workerId: "managed-fallback-2" }), false);
+
+  // A newly paired runner can take over the queued remainder; the earlier result is retained.
+  const runnerB = await createRunner(a.app, owner.base, owner.headers, { id: "partial-b", name: "Partial runner B" });
+  const dataDirB = await mkdtemp(join(tmpdir(), "spectra-runner-partial-b-"));
+  await pairPrivateRunner({ serverUrl: origin, dataDir: dataDirB, pairingToken: runnerB.pairingToken, fetchImpl });
+  const reassigned = await a.app.inject({ method: "POST", url: `${owner.base}/runs/${run.id}/runner`, headers: owner.headers, payload: { runnerId: "partial-b" } });
+  assert.equal(reassigned.statusCode, 200);
+  assert.equal(reassigned.json().run.privateRunnerId, "partial-b");
+  let processed = 0;
+  for (let index = 0; index < 6; index += 1) {
+    const result = await runPrivateRunnerOnce({ serverUrl: origin, dataDir: dataDirB, fetchImpl, policy, lookupImpl: async () => [{ address: "203.0.113.10", family: 4 }] });
+    if (result.processed) processed += 1;
+    if (processed === suite.cases.length - 1) break;
+  }
+  assert.equal(processed, suite.cases.length - 1);
+  const completed = (await a.app.inject({ method: "GET", url: `${owner.base}/runs/${run.id}`, headers: owner.headers })).json();
+  assert.equal(completed.run.status, "completed");
+  assert.equal(completed.trials.length, suite.cases.length);
+  const firstTrialId = returnedJob.trialId;
+  assert.equal(completed.trials.find((trial: any) => trial.id === firstTrialId).workerId, "runner:partial-a");
+  assert.ok(completed.trials.filter((trial: any) => trial.id !== firstTrialId).every((trial: any) => trial.workerId === "runner:partial-b"));
+});

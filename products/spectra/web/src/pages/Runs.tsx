@@ -577,6 +577,30 @@ export function RunDetailPage() {
           Reserved {run.reservedCases} case(s) and {formatUsd(run.reservedCostUsd)} while this run waits for a worker.
         </p>
       ) : null}
+      {run.executionMode === "private" || run.privateRunnerId ? (
+        <section className="panel stack" data-testid="private-runner-boundary">
+          <div className="panel-head">
+            <h2>Private runner boundary</h2>
+            <span className="chip">runner {run.privateRunnerId ?? "unassigned"}</span>
+          </div>
+          <p className="muted small">
+            <strong>Inputs leaving the workspace:</strong> suite case prompts/inputs, expected outputs, grader definitions, plan IDs, target
+            name/kind/config and credential reference names for the {run.totalCases} trial(s) in this run.
+          </p>
+          <p className="muted small">
+            <strong>Stays local to the runner:</strong> target credential values and runner environment variables (
+            <code>SPECTRA_RUNNER_SECRET_*</code>). The hosted server never receives those values.
+          </p>
+          <p className="muted small">
+            <strong>Results returning:</strong> actual outputs, latency, cost and bounded error text. The hosted server recomputes grades,
+            pass/fail, verdicts and canonical trial fingerprints from those outputs.
+          </p>
+          <Notice tone="info">
+            No managed fallback: queued trials stay on this private runner until it reconnects, is reassigned by an operator, or is cleared
+            explicitly. Disconnecting or revoking a runner never sends these trials to managed workers.
+          </Notice>
+        </section>
+      ) : null}
 
       <section className="stat-grid">
         <div className="stat-card">

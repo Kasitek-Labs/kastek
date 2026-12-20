@@ -457,15 +457,42 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: WorkflowDeps): 
     const runs = (await deps.store.listRuns(workspaceId, 200)).filter((run) => run.privateRunnerId === runnerId);
     const jobs: Array<Record<string, unknown>> = [];
     for (const run of runs) {
+      const target = asRecord(run.targetSnapshot);
+      const credentialMode = target.kind === "http-json" ? "runner-local" : "none";
       for (const trial of await deps.store.getTrials(run.id)) {
+        const terminal = ["passed", "failed", "error", "cancelled"].includes(trial.status);
+        const canonical = asRecord((trial as unknown as Record<string, unknown>).canonical);
         jobs.push({
           runId: run.id,
           trialId: trial.id,
           caseId: trial.caseId,
+          caseTitle: trial.caseTitle,
           status: trial.status,
           attempt: trial.attempt,
           workerId: trial.workerId,
           leaseExpiresAt: trial.leaseExpiresAt,
+          outbound: {
+            input: trial.input,
+            expected: trial.expected,
+            grader: trial.grader,
+            targetId: run.targetId,
+            targetName: typeof target.name === "string" ? target.name : run.targetId,
+            targetKind: typeof target.kind === "string" ? target.kind : "unknown",
+            credentialMode,
+            planId: `run:${run.id}:${trial.caseId}:1`,
+          },
+          returned: terminal
+            ? {
+                actual: trial.actual,
+                passed: trial.passed,
+                grades: trial.grades,
+                latencyMs: trial.latencyMs,
+                costUsd: trial.costUsd,
+                completedAt: trial.completedAt,
+                workerId: trial.workerId,
+                canonicalFingerprint: typeof canonical.trialFingerprint === "string" ? canonical.trialFingerprint : null,
+              }
+            : null,
         });
       }
     }

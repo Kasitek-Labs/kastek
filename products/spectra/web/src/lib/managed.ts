@@ -749,6 +749,8 @@ export const managedApi = {
     request<Record<string, any>>(`/api/workspaces/${workspaceId}/runners`, { method: "POST", body: input }),
   runnerPairingToken: (workspaceId: string, runnerId: string, body: Record<string, unknown> = {}) =>
     request<Record<string, any>>(`/api/workspaces/${workspaceId}/runners/${encodeURIComponent(runnerId)}/pairing-token`, { method: "POST", body }),
+  runnerJobs: (workspaceId: string, runnerId: string, signal?: AbortSignal) =>
+    request<{ jobs: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/runners/${encodeURIComponent(runnerId)}/jobs`, { signal }),
   revokeRunner: (workspaceId: string, runnerId: string, reason?: string) =>
     request<{ runner: Record<string, any> }>(`/api/workspaces/${workspaceId}/runners/${encodeURIComponent(runnerId)}/revoke`, {
       method: "POST",

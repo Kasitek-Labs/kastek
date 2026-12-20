@@ -67,6 +67,12 @@ function ManagedConnections() {
   const [revokeReason, setRevokeReason] = useState("");
   const [assignRunId, setAssignRunId] = useState("");
   const [assignRunnerId, setAssignRunnerId] = useState("");
+  const [runnerJobs, setRunnerJobs] = useState<Record<string, Array<Record<string, unknown>>>>({});
+
+  const loadRunnerJobs = async (runnerId: string) => {
+    const result = await action.run(() => client.runnerJobs(runnerId));
+    if (result) setRunnerJobs((current) => ({ ...current, [runnerId]: result }));
+  };
 
   const openCreateProvider = () => {
     const first = presets[0] ?? { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", authMode: "secret-ref", defaultModel: "gpt-4.1-mini" };
@@ -450,6 +456,14 @@ function ManagedConnections() {
                     <td>{runner.grantTtlSeconds ?? "—"}s</td>
                     <td>
                       <div className="chip-row" style={{ margin: 0 }}>
+                        <button
+                          type="button"
+                          className="btn btn-small btn-ghost"
+                          onClick={() => void loadRunnerJobs(runner.id)}
+                          disabled={action.busy}
+                        >
+                          Inputs &amp; results
+                        </button>
                         {canEdit && runner.status !== "revoked" ? (
                           <>
                             <button type="button" className="btn btn-small" onClick={() => issuePairing(runner)} disabled={action.busy}>
@@ -468,6 +482,57 @@ function ManagedConnections() {
             </table>
           </div>
         ) : null}
+
+        {Object.entries(runnerJobs).map(([runnerId, jobs]) => {
+          const runner = runners.find((item) => item.id === runnerId);
+          return (
+            <div className="panel stack" key={runnerId} data-testid={`runner-boundary-${runnerId}`} style={{ background: "var(--bg-elevated)" }}>
+              <div className="panel-head">
+                <h3>Execution boundary — {runner?.name ?? runnerId}</h3>
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => void loadRunnerJobs(runnerId)}>
+                  Refresh jobs
+                </button>
+              </div>
+              <p className="muted small">
+                <strong>Leaves the workspace:</strong> case prompts/inputs, expected outputs, grader definitions, plan IDs, target name/kind/config and
+                credential reference names. <strong>Stays local to the runner:</strong> target credential values (<code>SPECTRA_RUNNER_SECRET_&lt;REF&gt;</code>).
+                <strong> Returns to the workspace:</strong> actual output, latency, cost and bounded error text; the hosted server recomputes grades,
+                pass/fail, verdicts and canonical fingerprints.
+              </p>
+              {jobs.length === 0 ? <p className="muted small">No runner jobs have been dispatched or queued for this runner.</p> : null}
+              {jobs.map((job) => {
+                const outbound = (job.outbound ?? {}) as Record<string, unknown>;
+                const returned = (job.returned ?? null) as Record<string, unknown> | null;
+                return (
+                  <div className="revision-row" key={String(job.trialId)}>
+                    <div>
+                      <strong>{String(job.caseTitle ?? job.caseId ?? "case")}</strong> <code className="muted">{String(job.caseId ?? "")}</code>{" "}
+                      <StatusPill status={String(job.status ?? "queued")} />
+                      <div className="muted small">
+                        run <code>{String(job.runId ?? "")}</code> · trial <code>{String(job.trialId ?? "")}</code> · worker{" "}
+                        <code>{String(job.workerId ?? "unclaimed")}</code>
+                      </div>
+                      <div className="small" data-testid="runner-job-outbound">
+                        <strong>Leaving:</strong> input “{String(outbound.input ?? "")}” · expected “{String(outbound.expected ?? "")}” · credential mode{" "}
+                        <code>{String(outbound.credentialMode ?? "none")}</code> · target {String(outbound.targetName ?? outbound.targetId ?? "—")}
+                      </div>
+                      {returned ? (
+                        <div className="small" data-testid="runner-job-returned">
+                          <strong>Returned:</strong> actual “{String(returned.actual ?? "")}” · passed{" "}
+                          <code>{String(returned.passed ?? false)}</code> · latency {String(returned.latencyMs ?? "—")}ms · cost $
+                          {String(returned.costUsd ?? 0)} · fingerprint{" "}
+                          <code>{String(returned.canonicalFingerprint ?? "pending").slice(0, 16)}…</code>
+                        </div>
+                      ) : (
+                        <div className="muted small">Awaiting result from the runner. No managed fallback will execute this trial.</div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
 
         {canRun ? (
           <div className="panel stack" style={{ background: "var(--bg-elevated)" }}>
