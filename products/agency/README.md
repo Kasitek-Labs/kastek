@@ -94,6 +94,16 @@ URL settings. Deployment itself is outside this UI migration.
 
 Focused proxy verification: `pnpm --dir products/agency/web test:server`.
 
+## Marketing availability
+
+Agency does not include live marketing campaigns, content reviews, audience snapshots, scheduling,
+delivery jobs, outcomes or insights. The Tenant API registers explicit matching routes for
+`/api/marketing` and `/api/marketing/*` that return `501 capability_unavailable` without touching
+PostgreSQL or proxying Growth. The shared dashboard renders an explicit unavailable state on
+Agency marketing routes in real mode and does not call Growth or seeded marketing records. Any
+future Agency live marketing capability needs a separate approved contract covering its data model,
+tenant/client ownership, billing, approvals, delivery receipts and attribution.
+
 ## Shared agent execution
 
 Authorized staff can open **Assistant** from a client detail page. Agency owns the session,

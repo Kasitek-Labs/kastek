@@ -1039,6 +1039,15 @@ export async function invalidateMarketingForCreativeChange(
   postId: string,
 ): Promise<{ staleReviews: number; heldOccurrences: number; heldJobs: number; snapshotHash: string }> {
   const creative = await loadCreativeSnapshot(db, orgId, postId);
+  const marketingTables = (
+    await db.query(
+      `SELECT to_regclass('"MarketingReview"') IS NOT NULL AND to_regclass('"MarketingOccurrence"') IS NOT NULL AS present`,
+    )
+  ).rows[0]?.present;
+  if (!marketingTables) {
+    // Social-only fixtures/deployments without Phase 5 tables keep editable draft behavior.
+    return { staleReviews: 0, heldOccurrences: 0, heldJobs: 0, snapshotHash: creative.snapshotHash };
+  }
   const staleRows = (
     await db.query(
       `UPDATE "MarketingReview" SET status='STALE',"staleAt"=COALESCE("staleAt",NOW()),
