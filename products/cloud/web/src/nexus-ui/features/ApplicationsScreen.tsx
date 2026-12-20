@@ -1,46 +1,72 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   ChevronRight,
+  Copy,
   KeyRound,
   Plug,
   Plus,
+  RefreshCw,
+  Search,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
 import type { ApplicationFixture } from "../types";
 import { Badge, Button, EmptyState, Field, Modal, PasswordField, cx } from "../primitives";
+import { ToolIcon } from "../ToolIcon";
+import { endpointHost, useTransportEpoch } from "../providerConnections";
+import {
+  FALLBACK_MCP_CATALOGUE,
+  mcpStatusLabel,
+  mcpStatusTone,
+  normalizeMcpConnection,
+  suggestConnectionName,
+  type McpCatalogueItem,
+  type McpConnectionRecord,
+} from "../toolBindings";
 
-interface CatalogApplication {
-  id: string;
-  name: string;
-  description: string;
-  auth: string;
-  kind: ApplicationFixture["kind"];
-  permissions: string[];
+type ToolsTab = "connected" | "http" | "apps";
+
+interface DiscoverySummary {
+  added: string[];
+  changed: string[];
+  removed: string[];
+  unchangedCount: number;
+  acceptedCount: number;
+  hasPending: boolean;
 }
 
-const catalog: CatalogApplication[] = [
-  {
-    id: "catalog_hubspot",
-    name: "HubSpot CRM",
-    description: "Read contacts, companies and deal notes for renewal and campaign workflows.",
-    auth: "OAuth · managed connection",
-    kind: "CRM",
-    permissions: ["Read contacts", "Read deals", "Draft notes"],
-  },
-  {
-    id: "catalog_slack",
-    name: "Slack",
-    description: "Send approved notifications and summaries to workspace channels.",
-    auth: "OAuth · managed connection",
-    kind: "Productivity",
-    permissions: ["Read channel list", "Send approved message"],
-  },
-];
+function summarizeDiscovery(payload: unknown): DiscoverySummary {
+  const root = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  const pending = root.pending && typeof root.pending === "object" ? (root.pending as Record<string, unknown>) : null;
+  const accepted = root.accepted && typeof root.accepted === "object" ? (root.accepted as Record<string, unknown>) : null;
+  const diff = (root.diff ?? pending?.diff) as Record<string, unknown> | undefined;
+  const names = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value
+          .map((entry) =>
+            entry && typeof entry === "object" && typeof (entry as Record<string, unknown>).name === "string"
+              ? String((entry as Record<string, unknown>).name)
+              : typeof entry === "string"
+                ? entry
+                : "",
+          )
+          .filter(Boolean)
+      : [];
+  const acceptedTools = accepted && Array.isArray(accepted.tools) ? accepted.tools.length : 0;
+  return {
+    added: names(diff?.added),
+    changed: names(diff?.changed),
+    removed: names(diff?.removed),
+    unchangedCount: Array.isArray(diff?.unchanged) ? diff.unchanged.length : 0,
+    acceptedCount: acceptedTools,
+    hasPending: Boolean(pending),
+  };
+}
 
 function credentialLabel(status: ApplicationFixture["credentialStatus"]): string {
   if (status === "connected") return "Connected";
@@ -55,13 +81,42 @@ function credentialTone(status: ApplicationFixture["credentialStatus"]) {
 }
 
 export function ApplicationsScreen() {
-  const { applications, navigate, role, pushToast, connectApplication, fixtureMode, runtimeMode, isAdmin, refresh } = useAgentsUi();
+  const { applications, navigate, role, pushToast, fixtureMode, runtimeMode, isAdmin, refresh } = useAgentsUi();
+  const epoch = useTransportEpoch();
+  const [tab, setTab] = useState<ToolsTab>("connected");
   const [filter, setFilter] = useState<"all" | "attention" | "connected">("all");
-  const [connectOpen, setConnectOpen] = useState(false);
-  const [connectBusy, setConnectBusy] = useState(false);
-  const [connectError, setConnectError] = useState("");
-  const [catalogChoice, setCatalogChoice] = useState(catalog[0]?.id ?? "");
   const canManage = runtimeMode === "fixture" ? role !== "member" : isAdmin;
+
+  // MCP catalogue + connections
+  const [catalogue, setCatalogue] = useState<McpCatalogueItem[]>([...FALLBACK_MCP_CATALOGUE]);
+  const [mcpConnections, setMcpConnections] = useState<McpConnectionRecord[]>([]);
+  const [mcpLoading, setMcpLoading] = useState(runtimeMode === "live");
+  const [mcpError, setMcpError] = useState<string | null>(null);
+  const [mcpBusyId, setMcpBusyId] = useState<string | null>(null);
+
+  // Picker modal state
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState("");
+  const pickerInputRef = useRef<HTMLInputElement>(null);
+
+  // Catalogue connection modal state
+  const [selectedCatalogue, setSelectedCatalogue] = useState<McpCatalogueItem | null>(null);
+  const [catName, setCatName] = useState("");
+  const [catAuthType, setCatAuthType] = useState<"oauth" | "bearer">("oauth");
+  const [catToken, setCatToken] = useState("");
+  const [catClientId, setCatClientId] = useState("");
+  const [catClientSecret, setCatClientSecret] = useState("");
+  const [catScope, setCatScope] = useState("");
+  const [catRequireApproval, setCatRequireApproval] = useState(false);
+  const [catError, setCatError] = useState<string | null>(null);
+  const [catSubmitting, setCatSubmitting] = useState(false);
+
+  // Remove connection modal state
+  const [removeTarget, setRemoveTarget] = useState<McpConnectionRecord | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+
+  // Manifests state
   const [manifests, setManifests] = useState<Array<Record<string, unknown>>>([]);
   const [manifestError, setManifestError] = useState<string | null>(null);
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -69,11 +124,12 @@ export function ApplicationsScreen() {
   const [manifestValidation, setManifestValidation] = useState<string | null>(null);
   const [manifestErrors, setManifestErrors] = useState<Array<{ path?: string; message?: string; code?: string }>>([]);
   const [manifestBusy, setManifestBusy] = useState(false);
-  const [mcpConnections, setMcpConnections] = useState<Array<Record<string, unknown>>>([]);
-  const [mcpError, setMcpError] = useState<string | null>(null);
-  const [mcpBusyId, setMcpBusyId] = useState<string | null>(null);
+
+  // Discovery modal state
   const [mcpDiscovery, setMcpDiscovery] = useState<{ id: string; name: string; payload: unknown } | null>(null);
   const [mcpDiscoveryError, setMcpDiscoveryError] = useState<string | null>(null);
+
+  // Custom MCP create modal state
   const [mcpCreateOpen, setMcpCreateOpen] = useState(false);
   const [mcpForm, setMcpForm] = useState({
     name: "",
@@ -89,12 +145,16 @@ export function ApplicationsScreen() {
   });
   const [mcpFormError, setMcpFormError] = useState<string | null>(null);
   const [mcpCreating, setMcpCreating] = useState(false);
-  const [mcpOauthTarget, setMcpOauthTarget] = useState<{ id: string; name: string } | null>(null);
+
+  // OAuth client modal state
+  const [mcpOauthTarget, setMcpOauthTarget] = useState<McpConnectionRecord | null>(null);
   const [mcpOauthClientId, setMcpOauthClientId] = useState("");
   const [mcpOauthClientSecret, setMcpOauthClientSecret] = useState("");
   const [mcpOauthScope, setMcpOauthScope] = useState("");
   const [mcpOauthError, setMcpOauthError] = useState<string | null>(null);
   const [mcpOauthBusy, setMcpOauthBusy] = useState(false);
+
+  // HTTP connection modal state
   const [httpOpen, setHttpOpen] = useState(false);
   const [httpName, setHttpName] = useState("");
   const [httpBaseUrl, setHttpBaseUrl] = useState("");
@@ -102,6 +162,23 @@ export function ApplicationsScreen() {
   const [httpSecretRefId, setHttpSecretRefId] = useState("");
   const [httpError, setHttpError] = useState<string | null>(null);
   const [httpBusy, setHttpBusy] = useState(false);
+
+  const loadCatalogue = async () => {
+    if (runtimeMode !== "live") {
+      setCatalogue([...FALLBACK_MCP_CATALOGUE]);
+      return;
+    }
+    try {
+      const payload = await apiV1<{ entries?: McpCatalogueItem[] }>("GET", "/v1/mcp/catalogue");
+      if (Array.isArray(payload.entries) && payload.entries.length > 0) {
+        setCatalogue(payload.entries);
+      } else {
+        setCatalogue([...FALLBACK_MCP_CATALOGUE]);
+      }
+    } catch {
+      setCatalogue([...FALLBACK_MCP_CATALOGUE]);
+    }
+  };
 
   const loadManifests = async () => {
     if (runtimeMode !== "live") return;
@@ -115,13 +192,143 @@ export function ApplicationsScreen() {
   };
 
   const loadMcpConnections = async () => {
-    if (runtimeMode !== "live") return;
+    if (runtimeMode !== "live") {
+      setMcpLoading(false);
+      return;
+    }
     try {
       const payload = await apiV1<{ connections?: Array<Record<string, unknown>> }>("GET", "/v1/mcp/connections");
-      setMcpConnections(payload.connections ?? []);
+      setMcpConnections((payload.connections ?? []).map(normalizeMcpConnection));
       setMcpError(null);
     } catch (error) {
       setMcpError(errorMessage(error));
+    } finally {
+      setMcpLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (runtimeMode !== "live") {
+      setMcpLoading(false);
+      return;
+    }
+    setMcpLoading(true);
+    void loadCatalogue();
+    void loadManifests();
+    void loadMcpConnections();
+  }, [runtimeMode, epoch]);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const id = window.setTimeout(() => pickerInputRef.current?.focus(), 0);
+    return () => window.clearTimeout(id);
+  }, [pickerOpen]);
+
+  const filteredCatalogue = useMemo(() => {
+    const query = pickerSearch.trim().toLowerCase();
+    if (!query) return catalogue;
+    return catalogue.filter((entry) =>
+      [entry.name, entry.category, entry.description, entry.id].join(" ").toLowerCase().includes(query),
+    );
+  }, [catalogue, pickerSearch]);
+
+  const showCustomCards = useMemo(() => {
+    const query = pickerSearch.trim().toLowerCase();
+    if (!query) return { mcp: true, http: true };
+    return {
+      mcp: "custom mcp server".includes(query),
+      http: "http connection api".includes(query),
+    };
+  }, [pickerSearch]);
+
+  const openConnectPicker = () => {
+    if (!canManage) {
+      pushToast("Owner or admin access is required to connect a tool.", "info");
+      return;
+    }
+    setPickerSearch("");
+    setPickerOpen(true);
+  };
+
+  const openCatalogueForm = (entry: McpCatalogueItem) => {
+    setPickerOpen(false);
+    setSelectedCatalogue(entry);
+    setCatName(suggestConnectionName(entry.name, mcpConnections.map((item) => item.name)));
+    setCatAuthType("oauth");
+    setCatToken("");
+    setCatClientId("");
+    setCatClientSecret("");
+    setCatScope(entry.scopes?.join(" ") ?? "");
+    setCatRequireApproval(entry.risk === "high");
+    setCatError(null);
+  };
+
+  const submitCatalogueConnection = async () => {
+    if (!selectedCatalogue || catSubmitting) return;
+    const name = catName.trim();
+    if (!name) {
+      setCatError("Connection name is required.");
+      return;
+    }
+    if (catAuthType === "bearer" && !catToken.trim()) {
+      setCatError("Bearer token is required.");
+      return;
+    }
+    setCatSubmitting(true);
+    setCatError(null);
+    try {
+      const created = await apiV1<{ connection?: Record<string, unknown> }>("POST", "/v1/mcp/connections", {
+        catalogueId: selectedCatalogue.id,
+        name,
+        serverUrl: selectedCatalogue.serverUrl,
+        transport: "streamable_http",
+        authType: catAuthType,
+        ...(catRequireApproval ? { risk: "high" } : {}),
+        ...(catAuthType === "bearer" ? { token: catToken.trim() } : {}),
+        ...(catAuthType === "oauth" && catClientId.trim() ? { clientId: catClientId.trim() } : {}),
+        ...(catAuthType === "oauth" && catClientSecret ? { clientSecret: catClientSecret } : {}),
+        ...(catAuthType === "oauth" && catScope.trim() ? { scope: catScope.trim() } : {}),
+      });
+      const entry = selectedCatalogue;
+      const shouldStartOAuth =
+        catAuthType === "oauth" && (entry.registration === "auto" || Boolean(catClientId.trim()));
+      const createdRecord = created.connection ? normalizeMcpConnection(created.connection) : null;
+      await loadMcpConnections();
+      setSelectedCatalogue(null);
+      setTab("connected");
+
+      if (shouldStartOAuth && createdRecord?.id) {
+        try {
+          const result = await apiV1<{ status?: string; authorizationUrl?: string }>(
+            "POST",
+            `/v1/mcp/connections/${encodeURIComponent(createdRecord.id)}/oauth/start`,
+            {},
+          );
+          if (result.authorizationUrl) {
+            const popup = window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
+            if (!popup) window.location.href = result.authorizationUrl;
+            pushToast(`OAuth opened for “${name}”. Complete authorization to discover tools.`);
+          } else {
+            pushToast(`“${name}” connected.`);
+          }
+          await loadMcpConnections();
+        } catch (oauthError) {
+          pushToast(
+            `“${name}” saved, but OAuth couldn’t start: ${errorMessage(oauthError)}`,
+            "info",
+          );
+        }
+      } else {
+        pushToast(
+          catAuthType === "oauth"
+            ? `“${name}” added. Configure OAuth client or click Connect OAuth.`
+            : `“${name}” connected.`,
+        );
+      }
+    } catch (error) {
+      setCatError(errorMessage(error));
+    } finally {
+      setCatSubmitting(false);
     }
   };
 
@@ -141,7 +348,7 @@ export function ApplicationsScreen() {
         serverUrl,
         transport: mcpForm.transport,
         authType: mcpForm.authType,
-        requiresApproval: mcpForm.requiresApproval,
+        ...(mcpForm.requiresApproval ? { risk: "high" } : {}),
         ...(mcpForm.description.trim() ? { description: mcpForm.description.trim() } : {}),
         ...(mcpForm.authType === "bearer" && mcpForm.token.trim() ? { token: mcpForm.token.trim() } : {}),
         ...(mcpForm.authType === "oauth" && mcpForm.clientId.trim() ? { clientId: mcpForm.clientId.trim() } : {}),
@@ -150,6 +357,7 @@ export function ApplicationsScreen() {
       });
       await loadMcpConnections();
       setMcpCreateOpen(false);
+      setTab("connected");
       setMcpForm({
         name: "",
         description: "",
@@ -162,7 +370,7 @@ export function ApplicationsScreen() {
         scope: "",
         requiresApproval: false,
       });
-      pushToast(`MCP connection “${name}” created. Discover tools to stage its catalog.`);
+      pushToast(`“${name}” created. Discover tools to stage its catalog.`);
     } catch (error) {
       setMcpFormError(errorMessage(error));
     } finally {
@@ -170,21 +378,20 @@ export function ApplicationsScreen() {
     }
   };
 
-  const startMcpOAuth = async (connection: Record<string, unknown>) => {
-    const id = String(connection.id ?? "");
-    if (!id || mcpBusyId) return;
-    setMcpBusyId(id);
+  const startMcpOAuth = async (connection: McpConnectionRecord) => {
+    if (!connection.id || mcpBusyId) return;
+    setMcpBusyId(connection.id);
     setMcpError(null);
     try {
       const result = await apiV1<{ status?: string; authorizationUrl?: string }>(
         "POST",
-        `/v1/mcp/connections/${encodeURIComponent(id)}/oauth/start`,
+        `/v1/mcp/connections/${encodeURIComponent(connection.id)}/oauth/start`,
         {},
       );
       if (result.authorizationUrl) {
         const popup = window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
         if (!popup) window.location.href = result.authorizationUrl;
-        pushToast("OAuth authorization opened. Complete consent with the MCP provider.");
+        pushToast(`OAuth opened for “${connection.name}”.`);
       } else {
         pushToast(`OAuth status: ${result.status ?? "started"}.`);
       }
@@ -197,20 +404,36 @@ export function ApplicationsScreen() {
     }
   };
 
-  const disconnectMcpOAuth = async (connection: Record<string, unknown>) => {
-    const id = String(connection.id ?? "");
-    if (!id || mcpBusyId) return;
-    setMcpBusyId(id);
+  const disconnectMcpOAuth = async (connection: McpConnectionRecord) => {
+    if (!connection.id || mcpBusyId) return;
+    setMcpBusyId(connection.id);
     setMcpError(null);
     try {
-      await apiV1("POST", `/v1/mcp/connections/${encodeURIComponent(id)}/oauth/disconnect`, {});
+      await apiV1("POST", `/v1/mcp/connections/${encodeURIComponent(connection.id)}/oauth/disconnect`, {});
       await loadMcpConnections();
-      pushToast("MCP OAuth connection disconnected. Reconnect to restore credentials.");
+      pushToast(`“${connection.name}” disconnected.`);
     } catch (error) {
       setMcpError(errorMessage(error));
       pushToast(errorMessage(error), "danger");
     } finally {
       setMcpBusyId(null);
+    }
+  };
+
+  const confirmRemoveMcp = async () => {
+    if (!removeTarget || removing) return;
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      await apiV1("DELETE", `/v1/mcp/connections/${encodeURIComponent(removeTarget.id)}`);
+      const removedName = removeTarget.name;
+      setRemoveTarget(null);
+      await loadMcpConnections();
+      pushToast(`“${removedName}” removed.`);
+    } catch (error) {
+      setRemoveError(errorMessage(error));
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -233,6 +456,7 @@ export function ApplicationsScreen() {
       });
       await refresh();
       setHttpOpen(false);
+      setTab("http");
       setHttpName("");
       setHttpBaseUrl("");
       setHttpHealthPath("/health");
@@ -264,7 +488,7 @@ export function ApplicationsScreen() {
       setMcpOauthClientId("");
       setMcpOauthClientSecret("");
       setMcpOauthScope("");
-      pushToast(`OAuth client updated for “${mcpOauthTarget.name}”. Stored tokens remain until reauthorization.`);
+      pushToast(`OAuth client updated for “${mcpOauthTarget.name}”.`);
     } catch (error) {
       setMcpOauthError(errorMessage(error));
     } finally {
@@ -272,21 +496,14 @@ export function ApplicationsScreen() {
     }
   };
 
-  useEffect(() => {
-    if (runtimeMode !== "live") return;
-    void loadManifests();
-    void loadMcpConnections();
-  }, [runtimeMode]);
-
-  const discoverMcp = async (connection: Record<string, unknown>) => {
-    const id = String(connection.id ?? "");
-    if (!id || mcpBusyId) return;
-    setMcpBusyId(id);
+  const discoverMcp = async (connection: McpConnectionRecord) => {
+    if (!connection.id || mcpBusyId) return;
+    setMcpBusyId(connection.id);
     setMcpDiscoveryError(null);
     try {
-      await apiV1("POST", `/v1/mcp/connections/${encodeURIComponent(id)}/discover`, {});
-      const state = await apiV1<unknown>("GET", `/v1/mcp/connections/${encodeURIComponent(id)}/discovery`);
-      setMcpDiscovery({ id, name: String(connection.name ?? id), payload: state });
+      await apiV1("POST", `/v1/mcp/connections/${encodeURIComponent(connection.id)}/discover`, {});
+      const state = await apiV1<unknown>("GET", `/v1/mcp/connections/${encodeURIComponent(connection.id)}/discovery`);
+      setMcpDiscovery({ id: connection.id, name: connection.name, payload: state });
       await loadMcpConnections();
     } catch (error) {
       setMcpDiscoveryError(errorMessage(error));
@@ -312,7 +529,7 @@ export function ApplicationsScreen() {
       );
       setMcpDiscovery({ ...mcpDiscovery, payload: state });
       await loadMcpConnections();
-      pushToast(decision === "accept" ? "MCP discovery accepted. New tools are staged for agent versions." : "Pending MCP discovery rejected.");
+      pushToast(decision === "accept" ? "Tools accepted and ready to link to agents." : "Pending discovery rejected.");
     } catch (error) {
       setMcpDiscoveryError(errorMessage(error));
     } finally {
@@ -378,7 +595,7 @@ export function ApplicationsScreen() {
   };
 
   const attentionCount = applications.filter((application) => application.credentialStatus !== "connected").length;
-  const filtered = useMemo(
+  const filteredHttp = useMemo(
     () =>
       applications.filter((application) => {
         if (filter === "attention") return application.credentialStatus !== "connected";
@@ -388,289 +605,194 @@ export function ApplicationsScreen() {
     [applications, filter],
   );
 
-  const openConnect = () => {
-    if (!canManage) {
-      pushToast("Owner or admin access is required to connect an application.", "info");
-      return;
-    }
-    setCatalogChoice(catalog[0]?.id ?? "");
-    setConnectError("");
-    setConnectOpen(true);
-  };
-
-  const submitConnect = async () => {
-    const selected = catalog.find((item) => item.id === catalogChoice);
-    if (!selected || connectBusy) return;
-    setConnectBusy(true);
-    setConnectError("");
-    try {
-      const created = await connectApplication({
-        name: selected.name,
-        description: selected.description,
-        auth: selected.auth,
-        kind: selected.kind,
-        permissions: selected.permissions,
-      });
-      setConnectOpen(false);
-      pushToast(`${created.name} connected. Attach it to an agent from Configure.`);
-      navigate(`/applications/${created.id}`);
-    } catch (error) {
-      setConnectError(errorMessage(error));
-    } finally {
-      setConnectBusy(false);
-    }
-  };
+  const discoverySummary = useMemo(
+    () => (mcpDiscovery ? summarizeDiscovery(mcpDiscovery.payload) : null),
+    [mcpDiscovery],
+  );
 
   return (
     <>
       <div className="page-head">
         <div className="page-title-block">
-          <h1 className="page-title">Applications</h1>
-          <p className="page-subtitle">
-            Shared business systems and their managed credentials. See each permission and which agents depend on it
-            before changing a connection.
-          </p>
+          <h1 className="page-title">Tools</h1>
         </div>
         <div className="page-actions">
-          {runtimeMode === "live" ? (
-            <Button
-              variant="secondary"
-              disabled={!canManage}
-              title={!canManage ? "Workspace admin access is required to create HTTP connections" : undefined}
-              onClick={() => {
-                setHttpError(null);
-                setHttpOpen(true);
-              }}
-            >
-              New HTTP connection
-            </Button>
-          ) : null}
           <Button
             variant="primary"
-            onClick={openConnect}
+            onClick={openConnectPicker}
             disabled={!canManage}
             title={!canManage ? "Owner or admin access is required" : undefined}
           >
-            <Plus size={15} /> Connect application
+            <Plus size={15} /> Connect tool
           </Button>
         </div>
       </div>
 
-      {runtimeMode === "live" ? (
-        <section className="card card-pad" style={{ marginBottom: 16 }}>
-          <div className="row-between wrap" style={{ alignItems: "flex-start", marginBottom: 12 }}>
-            <div>
-              <h2 className="card-title">Registered applications</h2>
-              <p className="card-subtitle">Versioned application manifests with declared tools, schemas and events.</p>
-            </div>
-            <div className="row wrap">
-              <Button size="sm" variant="ghost" onClick={() => void loadManifests()}>Refresh</Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!canManage}
-                title={!canManage ? "Workspace admin access is required to register manifests" : undefined}
-                onClick={() => {
-                  setManifestText("");
-                  setManifestErrors([]);
-                  setManifestValidation(null);
-                  setRegisterOpen(true);
-                }}
-              >
-                Register manifest
-              </Button>
-            </div>
-          </div>
-          {manifestError ? (
-            <div className="callout callout-warning" style={{ marginBottom: 12 }}>
+      <div className="subtabs" role="tablist" aria-label="Tool sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "connected"}
+          className={cx("pill-filter", tab === "connected" && "active")}
+          onClick={() => setTab("connected")}
+        >
+          Connected{mcpConnections.length > 0 ? <span className="faint"> {mcpConnections.length}</span> : null}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "http"}
+          className={cx("pill-filter", tab === "http" && "active")}
+          onClick={() => setTab("http")}
+        >
+          HTTP{applications.length > 0 ? <span className="faint"> {applications.length}</span> : null}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "apps"}
+          className={cx("pill-filter", tab === "apps" && "active")}
+          onClick={() => setTab("apps")}
+        >
+          Apps{manifests.length > 0 ? <span className="faint"> {manifests.length}</span> : null}
+        </button>
+      </div>
+
+      {tab === "connected" ? (
+        <div className="stack">
+          {mcpError ? (
+            <div className="callout callout-warning" role="alert">
               <AlertTriangle size={16} />
-              <div>Application manifests could not be loaded: {manifestError}</div>
+              <div>{mcpError}</div>
             </div>
-          ) : manifests.length === 0 ? (
-            <p className="muted" style={{ fontSize: 12.5 }}>No application manifests registered yet.</p>
+          ) : null}
+
+          {mcpLoading && mcpConnections.length === 0 ? (
+            <div className="empty-state" role="status">
+              <h3>Loading tools…</h3>
+            </div>
+          ) : mcpConnections.length === 0 ? (
+            <div className="card">
+              <EmptyState
+                icon={<Plug size={20} />}
+                title="No tools connected"
+                description="Connect services like Linear, GitHub, or Slack, then link them to agents."
+                action={
+                  <Button variant="primary" onClick={openConnectPicker} disabled={!canManage}>
+                    <Plus size={15} /> Connect tool
+                  </Button>
+                }
+              />
+            </div>
           ) : (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Application</th><th>Version</th><th>Tools</th><th>Status</th><th aria-label="Actions" /></tr></thead>
-                <tbody>
-                  {manifests.map((manifest) => {
-                    const manifestBody = (manifest.manifest ?? {}) as Record<string, unknown>;
-                    const tools = Array.isArray(manifestBody.tools) ? manifestBody.tools.length : 0;
-                    const enabled = manifest.enabled !== false;
-                    return (
-                      <tr key={String(manifest.id)}>
-                        <td>
-                          <div className="cell-title">{String(manifestBody.title ?? manifestBody.name ?? manifest.name ?? "Application")}</div>
-                          <div className="cell-sub">{String(manifestBody.description ?? manifestBody.name ?? "")}</div>
-                        </td>
-                        <td className="mono">{String(manifest.version ?? manifestBody.version ?? "—")}</td>
-                        <td>{tools} tools</td>
-                        <td><Badge tone={enabled ? "success" : "neutral"}>{enabled ? "Enabled" : "Disabled"}</Badge></td>
-                        <td style={{ textAlign: "right" }}>
-                          {enabled ? (
+            <div className="provider-connection-grid">
+              {mcpConnections.map((connection) => {
+                const isBusy = mcpBusyId === connection.id;
+                const host = endpointHost(connection.serverUrl);
+                const subParts = [host];
+                if (connection.toolCount > 0) {
+                  subParts.push(`${connection.toolCount} tool${connection.toolCount === 1 ? "" : "s"}`);
+                }
+                return (
+                  <article key={connection.id} className="provider-connection-card">
+                    <div className="provider-connection-head">
+                      <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                        <span className="provider-brand-tile" aria-hidden="true">
+                          <ToolIcon
+                            id={connection.catalogueId}
+                            name={connection.name}
+                            iconData={connection.iconData}
+                            size={20}
+                          />
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="cell-title">{connection.name}</div>
+                          <div className="cell-sub">{subParts.join(" · ")}</div>
+                        </div>
+                      </div>
+                      <div className="provider-badge-row">
+                        <Badge tone={mcpStatusTone(connection.status)}>{mcpStatusLabel(connection.status)}</Badge>
+                      </div>
+                    </div>
+
+                    {connection.lastError ? (
+                      <div className="callout callout-warning" style={{ marginTop: 10 }}>
+                        <AlertTriangle size={15} />
+                        <div>{connection.lastError}</div>
+                      </div>
+                    ) : null}
+
+                    {canManage ? (
+                      <div className="row wrap provider-connection-actions">
+                        {connection.authType === "oauth" ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant={connection.status === "connected" ? "secondary" : "primary"}
+                              disabled={Boolean(mcpBusyId)}
+                              onClick={() => void startMcpOAuth(connection)}
+                            >
+                              {connection.status === "connected" ? "Reconnect" : "Connect OAuth"}
+                            </Button>
                             <Button
                               size="sm"
                               variant="ghost"
-                              disabled={!canManage || manifestBusy}
+                              disabled={Boolean(mcpBusyId)}
                               onClick={() => {
-                                setManifestBusy(true);
-                                void apiV1("POST", `/v1/applications/${encodeURIComponent(String(manifest.id))}/disable`, {})
-                                  .then(async () => {
-                                    await loadManifests();
-                                    pushToast("Application manifest disabled.");
-                                  })
-                                  .catch((error) => pushToast(errorMessage(error), "danger"))
-                                  .finally(() => setManifestBusy(false));
+                                setMcpOauthTarget(connection);
+                                setMcpOauthClientId("");
+                                setMcpOauthClientSecret("");
+                                setMcpOauthScope("");
+                                setMcpOauthError(null);
                               }}
                             >
-                              Disable
+                              <KeyRound size={13} /> OAuth client
                             </Button>
-                          ) : (
-                            <span className="faint" style={{ fontSize: 12 }}>Disabled</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      {runtimeMode === "live" ? (
-        <section className="card card-pad" style={{ marginBottom: 16 }}>
-          <div className="row-between wrap" style={{ alignItems: "flex-start", marginBottom: 12 }}>
-            <div>
-              <h2 className="card-title">MCP connections</h2>
-              <p className="card-subtitle">
-                Discover MCP tools and review changes before accepting them into the catalog.
-              </p>
-            </div>
-            <div className="row wrap">
-              <Button size="sm" variant="ghost" onClick={() => void loadMcpConnections()}>Refresh</Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!canManage}
-                title={!canManage ? "Workspace admin access is required to create MCP connections" : undefined}
-                onClick={() => {
-                  setMcpFormError(null);
-                  setMcpCreateOpen(true);
-                }}
-              >
-                New MCP connection
-              </Button>
-            </div>
-          </div>
-          {mcpError ? (
-            <div className="callout callout-warning" style={{ marginBottom: 12 }}>
-              <AlertTriangle size={16} />
-              <div>MCP connections could not be loaded: {mcpError}</div>
-            </div>
-          ) : mcpConnections.length === 0 ? (
-            <p className="muted" style={{ fontSize: 12.5 }}>No MCP connections configured. Create one through the API to discover its tools.</p>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Connection</th><th>Status</th><th>Tools</th><th aria-label="Actions" /></tr></thead>
-                <tbody>
-                  {mcpConnections.map((connection) => {
-                    const id = String(connection.id ?? "");
-                    return (
-                      <tr key={id}>
-                        <td>
-                          <div className="cell-title">{String(connection.name ?? "MCP connection")}</div>
-                          <div className="cell-sub mono">{id}</div>
-                        </td>
-                        <td>
-                          <Badge tone={connection.status === "connected" ? "success" : connection.status === "needs_auth" ? "warning" : "danger"}>
-                            {String(connection.status ?? "unknown")}
-                          </Badge>
-                        </td>
-                        <td>{String(connection.tool_count ?? connection.toolCount ?? "—")}</td>
-                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                          {connection.authType === "oauth" ? (
-                            <>
+                            {connection.status === "connected" ? (
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                disabled={!canManage}
-                                onClick={() => {
-                                  setMcpOauthTarget({ id: String(connection.id ?? ""), name: String(connection.name ?? "MCP connection") });
-                                  setMcpOauthClientId("");
-                                  setMcpOauthClientSecret("");
-                                  setMcpOauthScope("");
-                                  setMcpOauthError(null);
-                                }}
-                              >
-                                OAuth client
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={!canManage || Boolean(mcpBusyId)}
-                                onClick={() => void startMcpOAuth(connection)}
-                              >
-                                Connect OAuth
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={!canManage || Boolean(mcpBusyId)}
+                                disabled={Boolean(mcpBusyId)}
                                 onClick={() => void disconnectMcpOAuth(connection)}
                               >
                                 Disconnect
                               </Button>
-                            </>
-                          ) : null}
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={!canManage || Boolean(mcpBusyId)}
-                            onClick={() => void discoverMcp(connection)}
-                          >
-                            {mcpBusyId === id ? "Discovering…" : "Discover tools"}
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                            ) : null}
+                          </>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={Boolean(mcpBusyId)}
+                          onClick={() => void discoverMcp(connection)}
+                        >
+                          <RefreshCw size={13} /> {isBusy ? "Discovering…" : "Discover tools"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={Boolean(mcpBusyId)}
+                          onClick={() => {
+                            setRemoveError(null);
+                            setRemoveTarget(connection);
+                          }}
+                        >
+                          <Trash2 size={13} /> Remove
+                        </Button>
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
             </div>
           )}
-        </section>
-      ) : null}
-
-      {attentionCount > 0 ? (
-        <div className="callout callout-warning" style={{ marginBottom: 16 }}>
-          <AlertTriangle size={16} />
-          <div>
-            <strong>
-              {attentionCount} application{attentionCount === 1 ? "" : "s"} need attention.
-            </strong>{" "}
-            Expired credentials block runs and deployments that depend on them, without changing any agent version.
-          </div>
         </div>
       ) : null}
 
-      {fixtureMode === "empty" || applications.length === 0 ? (
-        <EmptyState
-          icon={<Plug size={20} />}
-          title="No applications connected"
-          description="Connect a business system once, then attach its tools to any agent. Credentials are stored on the server and never shown to the model."
-          action={
-            <Button variant="primary" onClick={openConnect} disabled={!canManage}>
-              <Plus size={15} /> Connect application
-            </Button>
-          }
-        />
-      ) : (
-        <>
-          <div className="filters-bar">
-            <div className="subtabs" style={{ marginBottom: 0 }} aria-label="Filter applications">
+      {tab === "http" ? (
+        <div className="stack">
+          <div className="row-between wrap">
+            <div className="subtabs" style={{ marginBottom: 0 }} aria-label="Filter HTTP connections">
               <button
                 type="button"
                 className={cx("pill-filter", filter === "all" && "active")}
@@ -693,13 +815,61 @@ export function ApplicationsScreen() {
                 Connected <span className="faint">{applications.length - attentionCount}</span>
               </button>
             </div>
+            {runtimeMode === "live" ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!canManage}
+                title={!canManage ? "Workspace admin access is required to create HTTP connections" : undefined}
+                onClick={() => {
+                  setHttpError(null);
+                  setHttpOpen(true);
+                }}
+              >
+                <Plus size={14} /> New HTTP connection
+              </Button>
+            ) : null}
           </div>
 
-          {filtered.length === 0 ? (
+          {attentionCount > 0 ? (
+            <div className="callout callout-warning">
+              <AlertTriangle size={16} />
+              <div>
+                <strong>
+                  {attentionCount} connection{attentionCount === 1 ? "" : "s"} need attention.
+                </strong>{" "}
+                Reconnect to unblock runs and deployments.
+              </div>
+            </div>
+          ) : null}
+
+          {fixtureMode === "empty" || applications.length === 0 ? (
+            <div className="card">
+              <EmptyState
+                icon={<Plug size={20} />}
+                title="No HTTP connections"
+                description="Connect an internal or external HTTP API for tools to call."
+                action={
+                  runtimeMode === "live" ? (
+                    <Button
+                      variant="secondary"
+                      disabled={!canManage}
+                      onClick={() => {
+                        setHttpError(null);
+                        setHttpOpen(true);
+                      }}
+                    >
+                      <Plus size={15} /> New HTTP connection
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : filteredHttp.length === 0 ? (
             <EmptyState
               icon={<Plug size={20} />}
-              title="No applications match this filter"
-              description="Clear the filter to see every connected application."
+              title="No connections match this filter"
+              description="Try another filter."
               action={
                 <Button variant="secondary" onClick={() => setFilter("all")}>
                   Clear filter
@@ -711,7 +881,7 @@ export function ApplicationsScreen() {
               <table>
                 <thead>
                   <tr>
-                    <th>Application</th>
+                    <th>Connection</th>
                     <th className="hide-mobile">Kind</th>
                     <th>Credential</th>
                     <th className="hide-mobile">Used by</th>
@@ -720,16 +890,16 @@ export function ApplicationsScreen() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((application) => (
+                  {filteredHttp.map((application) => (
                     <tr
                       key={application.id}
                       className="clickable"
-                      onClick={() => navigate(`/applications/${application.id}`)}
+                      onClick={() => navigate(`/tools/${application.id}`)}
                     >
                       <td>
                         <div className="agent-name-cell">
                           <span className="agent-icon" aria-hidden="true">
-                            <Plug size={15} />
+                            <ToolIcon id="http" size={16} />
                           </span>
                           <div>
                             <div className="cell-title">{application.name}</div>
@@ -759,7 +929,7 @@ export function ApplicationsScreen() {
                           variant="ghost"
                           onClick={(event) => {
                             event.stopPropagation();
-                            navigate(`/applications/${application.id}`);
+                            navigate(`/tools/${application.id}`);
                           }}
                         >
                           Open <ChevronRight size={14} />
@@ -771,90 +941,333 @@ export function ApplicationsScreen() {
               </table>
             </div>
           )}
-        </>
-      )}
-
-      <div className="callout callout-info" style={{ marginTop: 18 }}>
-        <ShieldCheck size={16} />
-        <div>
-          <strong>Credentials stay on the server.</strong> Agents request permissions at execution time, and any
-          write or external action is checked by policy and approval rules before it runs.
         </div>
-      </div>
+      ) : null}
 
-      <Modal
-        open={connectOpen}
-        title="Connect an application"
-        description="Choose a business system. You can review permission scopes before approving access."
-        onClose={() => setConnectOpen(false)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setConnectOpen(false)} disabled={connectBusy}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={() => void submitConnect()} disabled={!catalogChoice || connectBusy}>
-              {connectBusy ? "Connecting…" : "Connect securely"}
-            </Button>
-          </>
-        }
-      >
-        {connectError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{connectError}</div>
+      {tab === "apps" ? (
+        <section className="card card-pad">
+          <div className="row-between wrap" style={{ alignItems: "flex-start", marginBottom: 12 }}>
+            <h2 className="card-title">Registered applications</h2>
+            {runtimeMode === "live" ? (
+              <div className="row wrap">
+                <Button size="sm" variant="ghost" onClick={() => void loadManifests()}>
+                  Refresh
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!canManage}
+                  title={!canManage ? "Workspace admin access is required to register manifests" : undefined}
+                  onClick={() => {
+                    setManifestText("");
+                    setManifestErrors([]);
+                    setManifestValidation(null);
+                    setRegisterOpen(true);
+                  }}
+                >
+                  Register manifest
+                </Button>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-        <div className="stack" role="radiogroup" aria-label="Application catalog">
-          {catalog.map((item) => {
-            const selected = catalogChoice === item.id;
-            return (
-              <label
-                key={item.id}
-                className="muted-box row"
-                style={{
-                  alignItems: "flex-start",
-                  cursor: "pointer",
-                  borderColor: selected ? "var(--accent)" : undefined,
+          {manifestError ? (
+            <div className="callout callout-warning" style={{ marginBottom: 12 }}>
+              <AlertTriangle size={16} />
+              <div>Application manifests could not be loaded: {manifestError}</div>
+            </div>
+          ) : manifests.length === 0 ? (
+            <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
+              No application manifests registered yet.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Application</th>
+                    <th>Version</th>
+                    <th>Tools</th>
+                    <th>Status</th>
+                    <th aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {manifests.map((manifest) => {
+                    const manifestBody = (manifest.manifest ?? {}) as Record<string, unknown>;
+                    const tools = Array.isArray(manifestBody.tools) ? manifestBody.tools.length : 0;
+                    const enabled = manifest.enabled !== false;
+                    return (
+                      <tr key={String(manifest.id)}>
+                        <td>
+                          <div className="cell-title">
+                            {String(manifestBody.title ?? manifestBody.name ?? manifest.name ?? "Application")}
+                          </div>
+                          <div className="cell-sub">{String(manifestBody.description ?? manifestBody.name ?? "")}</div>
+                        </td>
+                        <td className="mono">{String(manifest.version ?? manifestBody.version ?? "—")}</td>
+                        <td>{tools} tools</td>
+                        <td>
+                          <Badge tone={enabled ? "success" : "neutral"}>{enabled ? "Enabled" : "Disabled"}</Badge>
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          {enabled ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={!canManage || manifestBusy}
+                              onClick={() => {
+                                setManifestBusy(true);
+                                void apiV1(
+                                  "POST",
+                                  `/v1/applications/${encodeURIComponent(String(manifest.id))}/disable`,
+                                  {},
+                                )
+                                  .then(async () => {
+                                    await loadManifests();
+                                    pushToast("Application manifest disabled.");
+                                  })
+                                  .catch((error) => pushToast(errorMessage(error), "danger"))
+                                  .finally(() => setManifestBusy(false));
+                              }}
+                            >
+                              Disable
+                            </Button>
+                          ) : (
+                            <span className="faint" style={{ fontSize: 12 }}>
+                              Disabled
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      <Modal open={pickerOpen && canManage} title="Connect tool" onClose={() => setPickerOpen(false)} size="lg">
+        <div className="provider-picker">
+          <div className="search-field">
+            <Search aria-hidden="true" />
+            <input
+              ref={pickerInputRef}
+              className="search-input"
+              type="search"
+              placeholder="Search tools"
+              aria-label="Search tools"
+              value={pickerSearch}
+              onChange={(event) => setPickerSearch(event.target.value)}
+            />
+          </div>
+          <div className="provider-picker-grid" role="list" aria-label="Tools catalogue">
+            {filteredCatalogue.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className="provider-pick-card"
+                style={{ width: "100%", textAlign: "left" }}
+                onClick={() => openCatalogueForm(entry)}
+              >
+                <ToolIcon id={entry.id} name={entry.name} size={22} />
+                <span className="provider-pick-name">{entry.name}</span>
+              </button>
+            ))}
+            {showCustomCards.mcp ? (
+              <button
+                type="button"
+                className="provider-pick-card"
+                style={{ width: "100%", textAlign: "left" }}
+                onClick={() => {
+                  setPickerOpen(false);
+                  setMcpFormError(null);
+                  setMcpCreateOpen(true);
                 }}
               >
-                <input
-                  type="radio"
-                  name="catalog-application"
-                  checked={selected}
-                  onChange={() => setCatalogChoice(item.id)}
-                  style={{ marginTop: 3 }}
-                />
-                <span style={{ minWidth: 0 }}>
-                  <span className="cell-title" style={{ display: "block" }}>{item.name}</span>
-                  <span className="cell-sub" style={{ display: "block", marginBottom: 6 }}>{item.description}</span>
-                  <span className="row wrap" style={{ gap: 6 }}>
-                    <Badge tone="neutral">{item.kind}</Badge>
-                    <Badge tone="info">{item.auth}</Badge>
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        <div className="callout callout-info" style={{ marginTop: 8 }}>
-          <ShieldCheck size={16} />
-          <div>
-            The connection is shared across the workspace. No agent version changes when an application is connected.
+                <ToolIcon id="custom-mcp" size={22} />
+                <span className="provider-pick-name">Custom MCP</span>
+              </button>
+            ) : null}
+            {showCustomCards.http ? (
+              <button
+                type="button"
+                className="provider-pick-card"
+                style={{ width: "100%", textAlign: "left" }}
+                onClick={() => {
+                  setPickerOpen(false);
+                  setHttpError(null);
+                  setHttpOpen(true);
+                }}
+              >
+                <ToolIcon id="http" size={22} />
+                <span className="provider-pick-name">HTTP connection</span>
+              </button>
+            ) : null}
+            {filteredCatalogue.length === 0 && !showCustomCards.mcp && !showCustomCards.http ? (
+              <div role="status" className="provider-picker-empty muted">
+                No matching tools
+              </div>
+            ) : null}
           </div>
         </div>
       </Modal>
 
       <Modal
+        open={selectedCatalogue !== null}
+        title={selectedCatalogue ? `Connect ${selectedCatalogue.name}` : "Connect tool"}
+        description={selectedCatalogue?.description}
+        onClose={() => {
+          if (catSubmitting) return;
+          setSelectedCatalogue(null);
+        }}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setSelectedCatalogue(null)} disabled={catSubmitting}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={() => void submitCatalogueConnection()} disabled={catSubmitting}>
+              {catSubmitting
+                ? "Connecting…"
+                : catAuthType === "oauth"
+                  ? "Save & connect"
+                  : "Connect"}
+            </Button>
+          </>
+        }
+      >
+        {catError ? (
+          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
+            <AlertTriangle size={16} />
+            <div>{catError}</div>
+          </div>
+        ) : null}
+        {selectedCatalogue ? (
+          <div className="stack" style={{ gap: 12 }}>
+            <Field
+              label="Connection name"
+              hint={`Use a unique name to connect multiple accounts (e.g. "${selectedCatalogue.name} — Support").`}
+            >
+              <input
+                className="text-input"
+                value={catName}
+                onChange={(event) => setCatName(event.target.value)}
+                placeholder={`${selectedCatalogue.name} — Workspace`}
+                autoFocus
+              />
+            </Field>
+            <Field label="Authentication">
+              <select
+                className="select-input"
+                style={{ width: "100%" }}
+                value={catAuthType}
+                onChange={(event) => setCatAuthType(event.target.value as "oauth" | "bearer")}
+              >
+                <option value="oauth">OAuth 2.1</option>
+                <option value="bearer">Bearer token</option>
+              </select>
+            </Field>
+            {catAuthType === "oauth" && selectedCatalogue.requiresSetup ? (
+              <>
+                {selectedCatalogue.setupNote ? (
+                  <div className="callout callout-info">
+                    <ShieldCheck size={16} />
+                    <div>{selectedCatalogue.setupNote}</div>
+                  </div>
+                ) : null}
+                <div className="section-grid">
+                  <Field label="OAuth client ID" optional>
+                    <input
+                      className="text-input"
+                      value={catClientId}
+                      onChange={(event) => setCatClientId(event.target.value)}
+                      placeholder="client_id"
+                    />
+                  </Field>
+                  <PasswordField
+                    id="catalogue-oauth-secret"
+                    label="OAuth client secret"
+                    value={catClientSecret}
+                    onChange={setCatClientSecret}
+                    autoComplete="new-password"
+                    placeholder="client secret"
+                  />
+                </div>
+                <Field label="Scope" optional>
+                  <input
+                    className="text-input"
+                    value={catScope}
+                    onChange={(event) => setCatScope(event.target.value)}
+                    placeholder="e.g. tools:read"
+                  />
+                </Field>
+              </>
+            ) : null}
+            {catAuthType === "bearer" ? (
+              <PasswordField
+                id="catalogue-bearer-token"
+                label="Bearer token"
+                value={catToken}
+                onChange={setCatToken}
+                autoComplete="off"
+                placeholder="Paste token"
+              />
+            ) : null}
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={catRequireApproval}
+                onChange={(event) => setCatRequireApproval(event.target.checked)}
+              />
+              <span>Require approval for tool calls</span>
+            </label>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={removeTarget !== null}
+        title={removeTarget ? `Remove ${removeTarget.name}?` : "Remove connection"}
+        description="Agents linked to this connection will lose access to its tools."
+        onClose={() => {
+          if (removing) return;
+          setRemoveTarget(null);
+        }}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRemoveTarget(null)} disabled={removing}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => void confirmRemoveMcp()} disabled={removing}>
+              {removing ? "Removing…" : "Remove"}
+            </Button>
+          </>
+        }
+      >
+        {removeError ? (
+          <div className="callout callout-danger" role="alert">
+            <AlertTriangle size={16} />
+            <div>{removeError}</div>
+          </div>
+        ) : (
+          <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+            Stored credentials for <strong style={{ color: "var(--ink)" }}>{removeTarget?.name}</strong> will be deleted from this Agent Server.
+          </p>
+        )}
+      </Modal>
+
+      <Modal
         open={mcpCreateOpen}
-        title="New MCP connection"
-        description="Register a remote MCP server. Bearer tokens and OAuth client secrets are encrypted server-side and never returned to the browser."
+        title="Custom MCP connection"
+        description="Secrets are encrypted on this Agent Server."
         onClose={() => setMcpCreateOpen(false)}
         size="lg"
         footer={
           <>
             <Button variant="secondary" onClick={() => setMcpCreateOpen(false)} disabled={mcpCreating}>Cancel</Button>
             <Button variant="primary" onClick={() => void createMcpConnection()} disabled={mcpCreating}>
-              {mcpCreating ? "Creating…" : "Create MCP connection"}
+              {mcpCreating ? "Creating…" : "Create connection"}
             </Button>
           </>
         }
@@ -922,13 +1335,12 @@ export function ApplicationsScreen() {
             value={mcpForm.token}
             onChange={(value) => setMcpForm({ ...mcpForm, token: value })}
             autoComplete="off"
-            placeholder="Paste the bearer token"
-            hint="Encrypted server-side. Rotate it later from the connection detail page."
+            placeholder="Bearer token"
           />
         ) : null}
         {mcpForm.authType === "oauth" ? (
           <div className="section-grid">
-            <Field label="OAuth client ID" optional hint="Pre-registered client; can also be set after creation.">
+            <Field label="OAuth client ID" optional>
               <input
                 className="text-input"
                 value={mcpForm.clientId}
@@ -936,7 +1348,7 @@ export function ApplicationsScreen() {
                 placeholder="client id"
               />
             </Field>
-            <Field label="OAuth client secret" optional hint="Encrypted server-side and never returned.">
+            <Field label="OAuth client secret" optional>
               <input
                 className="text-input"
                 type="password"
@@ -969,7 +1381,7 @@ export function ApplicationsScreen() {
       <Modal
         open={mcpOauthTarget !== null}
         title={mcpOauthTarget ? `OAuth client · ${mcpOauthTarget.name}` : "MCP OAuth client"}
-        description="Set a pre-registered OAuth client ID/secret and scope for this MCP connection. The client secret is encrypted server-side and never returned; changing the client clears discovery metadata and requires reauthorization."
+        description="Changing the client requires reauthorization."
         onClose={() => {
           if (mcpOauthBusy) return;
           setMcpOauthTarget(null);
@@ -991,7 +1403,25 @@ export function ApplicationsScreen() {
             <div>{mcpOauthError}</div>
           </div>
         ) : null}
-        <Field label="Client ID" optional hint="Required when setting a new client; leave blank to keep the existing ID while replacing its secret.">
+        {mcpOauthTarget?.oauthCallbackUrl ? (
+          <Field label="Callback URL" hint="Register this redirect URI with your OAuth app.">
+            <div className="row" style={{ gap: 8 }}>
+              <input className="text-input mono" value={mcpOauthTarget.oauthCallbackUrl} readOnly />
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(mcpOauthTarget.oauthCallbackUrl!)
+                    .then(() => pushToast("Callback URL copied."));
+                }}
+              >
+                <Copy size={13} /> Copy
+              </Button>
+            </div>
+          </Field>
+        ) : null}
+        <Field label="Client ID" optional>
           <input
             className="text-input"
             value={mcpOauthClientId}
@@ -1006,10 +1436,9 @@ export function ApplicationsScreen() {
           value={mcpOauthClientSecret}
           onChange={setMcpOauthClientSecret}
           autoComplete="new-password"
-          placeholder="Only enter to set or replace the secret"
-          hint="Encrypted server-side; never shown again."
+          placeholder="New secret"
         />
-        <Field label="Scope" optional hint="Leave blank to clear the configured scope override.">
+        <Field label="Scope" optional>
           <input
             className="text-input"
             value={mcpOauthScope}
@@ -1021,8 +1450,8 @@ export function ApplicationsScreen() {
 
       <Modal
         open={mcpDiscovery !== null}
-        title={mcpDiscovery ? `MCP discovery · ${mcpDiscovery.name}` : "MCP discovery"}
-        description="Review added, changed and removed tools. Accepting updates the catalog snapshot; existing agent versions are unaffected until redeployed."
+        title={mcpDiscovery ? `Discovery · ${mcpDiscovery.name}` : "MCP discovery"}
+        description="Accepting updates the catalog available to agents."
         onClose={() => setMcpDiscovery(null)}
         size="lg"
         footer={
@@ -1030,12 +1459,24 @@ export function ApplicationsScreen() {
             <Button variant="secondary" onClick={() => setMcpDiscovery(null)} disabled={Boolean(mcpBusyId)}>
               Close
             </Button>
-            <Button variant="secondary" onClick={() => void decideMcpDiscovery("reject")} disabled={!canManage || Boolean(mcpBusyId)}>
-              Reject pending
-            </Button>
-            <Button variant="primary" onClick={() => void decideMcpDiscovery("accept")} disabled={!canManage || Boolean(mcpBusyId)}>
-              {mcpBusyId ? "Working…" : "Accept all"}
-            </Button>
+            {discoverySummary?.hasPending ? (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => void decideMcpDiscovery("reject")}
+                  disabled={!canManage || Boolean(mcpBusyId)}
+                >
+                  Reject pending
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => void decideMcpDiscovery("accept")}
+                  disabled={!canManage || Boolean(mcpBusyId)}
+                >
+                  {mcpBusyId ? "Working…" : "Accept all"}
+                </Button>
+              </>
+            ) : null}
           </>
         }
       >
@@ -1045,17 +1486,50 @@ export function ApplicationsScreen() {
             <div>{mcpDiscoveryError}</div>
           </div>
         ) : null}
-        <div className="callout callout-info" style={{ marginBottom: 12 }}>
-          <ShieldCheck size={16} />
-          <div>Review the tool snapshot diff before accepting. Removing a tool blocks deployment of versions that bind it.</div>
-        </div>
-        <pre className="code-block" style={{ marginTop: 0 }}>{JSON.stringify(mcpDiscovery?.payload ?? {}, null, 2)}</pre>
+        {discoverySummary ? (
+          <div className="stack" style={{ gap: 10 }}>
+            <div className="provider-capability-row">
+              <Badge tone="success">{discoverySummary.added.length} added</Badge>
+              <Badge tone="info">{discoverySummary.changed.length} changed</Badge>
+              <Badge tone={discoverySummary.removed.length > 0 ? "warning" : "neutral"}>
+                {discoverySummary.removed.length} removed
+              </Badge>
+              <Badge tone="neutral">{discoverySummary.unchangedCount} unchanged</Badge>
+              {discoverySummary.acceptedCount > 0 ? (
+                <Badge tone="neutral">{discoverySummary.acceptedCount} accepted</Badge>
+              ) : null}
+            </div>
+            {discoverySummary.added.length > 0 ? (
+              <div className="cell-sub">
+                <strong>Added:</strong> <span className="mono">{discoverySummary.added.join(", ")}</span>
+              </div>
+            ) : null}
+            {discoverySummary.changed.length > 0 ? (
+              <div className="cell-sub">
+                <strong>Changed:</strong> <span className="mono">{discoverySummary.changed.join(", ")}</span>
+              </div>
+            ) : null}
+            {discoverySummary.removed.length > 0 ? (
+              <div className="cell-sub">
+                <strong>Removed:</strong> <span className="mono">{discoverySummary.removed.join(", ")}</span>
+              </div>
+            ) : null}
+            <details className="muted-box">
+              <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600 }}>
+                Raw discovery JSON
+              </summary>
+              <pre className="code-block" style={{ marginTop: 8 }}>
+                {JSON.stringify(mcpDiscovery?.payload ?? {}, null, 2)}
+              </pre>
+            </details>
+          </div>
+        ) : null}
       </Modal>
 
       <Modal
         open={httpOpen}
-        title="New managed HTTP connection"
-        description="Register a scoped outbound HTTP service with an optional health check and secret reference. Tokens stay server-side."
+        title="New HTTP connection"
+        description="Secrets stay server-side."
         onClose={() => setHttpOpen(false)}
         size="lg"
         footer={
@@ -1080,10 +1554,10 @@ export function ApplicationsScreen() {
           <Field label="Base URL">
             <input className="text-input" value={httpBaseUrl} onChange={(event) => setHttpBaseUrl(event.target.value)} placeholder="https://billing.example.com" />
           </Field>
-          <Field label="Health path" optional hint="Defaults to /health; used by Test connection.">
+          <Field label="Health path" optional>
             <input className="text-input" value={httpHealthPath} onChange={(event) => setHttpHealthPath(event.target.value)} placeholder="/health" />
           </Field>
-          <Field label="Secret reference ID" optional hint="Optional secret_refs ID bound as bearer auth; rotate later from connection detail.">
+          <Field label="Secret reference ID" optional>
             <input className="text-input" value={httpSecretRefId} onChange={(event) => setHttpSecretRefId(event.target.value)} placeholder="secret ref ID" />
           </Field>
         </div>
@@ -1092,7 +1566,7 @@ export function ApplicationsScreen() {
       <Modal
         open={registerOpen}
         title="Register application manifest"
-        description="Paste a versioned application manifest JSON. Validate first, then register an immutable digest."
+        description="Validate, then register an immutable digest."
         onClose={() => setRegisterOpen(false)}
         size="lg"
         footer={
@@ -1128,7 +1602,7 @@ export function ApplicationsScreen() {
             </div>
           </div>
         ) : null}
-        <Field label="Manifest (JSON)" hint="Declares application identity, tools, client tools, components, events and schemas.">
+        <Field label="Manifest (JSON)">
           <textarea
             className="textarea-input"
             style={{ minHeight: 320, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -1222,10 +1696,10 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
       <EmptyState
         icon={<Plug size={20} />}
         title="Application not found"
-        description="This application may have been disconnected, or fixture data may be switched to Empty."
+        description="It may have been disconnected."
         action={
-          <Button variant="secondary" onClick={() => navigate("/applications")}>
-            <ArrowLeft size={15} /> Back to Applications
+          <Button variant="secondary" onClick={() => navigate("/tools")}>
+            <ArrowLeft size={15} /> Back to Tools
           </Button>
         }
       />
@@ -1259,7 +1733,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
       await loadConnection();
       await refresh();
       pushToast(
-        `${application.name} credential rotated to version ${result.credentialVersion ?? credentialVersion + 1}. Staged validation passed.`,
+        `${application.name} credential rotated to v${result.credentialVersion ?? credentialVersion + 1}.`,
       );
     } catch (error) {
       setCredentialError(errorMessage(error));
@@ -1279,7 +1753,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
       setRevokeReason("");
       await loadConnection();
       await refresh();
-      pushToast(`${application.name} credential revoked. Dependent tools will report needs_auth until reconnected.`);
+      pushToast(`${application.name} credential revoked.`);
     } catch (error) {
       setRevokeError(errorMessage(error));
     } finally {
@@ -1341,10 +1815,10 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
       await refresh();
       if (result.deleted) {
         pushToast(`HTTP connection “${application.name}” deleted.`);
-        navigate("/applications");
+        navigate("/tools");
       } else {
         pushToast(
-          `HTTP connection disabled because ${result.references ?? 0} tool${result.references === 1 ? "" : "s"} still reference it.`,
+          `HTTP connection disabled (${result.references ?? 0} tools reference it).`,
         );
       }
     } catch (error) {
@@ -1357,8 +1831,8 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
   return (
     <>
       <div className="breadcrumbs">
-        <button type="button" onClick={() => navigate("/applications")}>
-          Applications
+        <button type="button" onClick={() => navigate("/tools")}>
+          Tools
         </button>
         <ChevronRight size={13} />
         <span>{application.name}</span>
@@ -1404,8 +1878,8 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
               {testing ? "Testing…" : "Test connection"}
             </Button>
           ) : null}
-          <Button variant="secondary" onClick={() => navigate("/applications")}>
-            <ArrowLeft size={14} /> All applications
+          <Button variant="secondary" onClick={() => navigate("/tools")}>
+            <ArrowLeft size={14} /> All tools
           </Button>
         </div>
       </div>
@@ -1427,10 +1901,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
         <div className="callout callout-danger" style={{ marginBottom: 16 }}>
           <AlertTriangle size={16} />
           <div>
-            <strong>Credential needs attention.</strong> Connected tools can fail until this connection is reconnected.
-            {affectedAgents.length > 0
-              ? ` Agents using it: ${affectedAgents.map((agent) => agent.name).join(", ")}.`
-              : ""}
+            <strong>Credential needs attention.</strong> Reconnect to restore access.
           </div>
         </div>
       ) : null}
@@ -1440,7 +1911,6 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
           <div className="card-head">
             <div>
               <h2 className="card-title">Connection details</h2>
-              <p className="card-subtitle">Workspace-shared credential and health metadata.</p>
             </div>
             <Plug size={18} color="var(--muted)" />
           </div>
@@ -1474,9 +1944,6 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
           <div className="card-head">
             <div>
               <h2 className="card-title">Credential controls</h2>
-              <p className="card-subtitle">
-                Rotation stages the new credential and validates it before switching atomically.
-              </p>
             </div>
             <ShieldCheck size={18} color="var(--muted)" />
           </div>
@@ -1527,10 +1994,6 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
             >
               Revoke credential
             </Button>
-            <p className="field-hint">
-              Revoking keeps the connection record but clears stored secrets; dependent tools fail closed until a new
-              credential is supplied.
-            </p>
           </div>
         </section>
       </div>
@@ -1539,11 +2002,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
         <section className="card card-pad" style={{ marginBottom: 16 }}>
           <div className="card-head">
             <div>
-              <h2 className="card-title">Managed HTTP connection settings</h2>
-              <p className="card-subtitle">
-                Optimistic-revision updates and deletion. Deleting a connection still referenced by tools disables it
-                instead; the response reports the reference count.
-              </p>
+              <h2 className="card-title">HTTP connection settings</h2>
             </div>
             <div className="row wrap">
               <Button size="sm" variant="secondary" onClick={openHttpEdit}>Edit</Button>
@@ -1584,9 +2043,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
         <section className="card card-pad">
           <h2 className="card-title" style={{ marginBottom: 10 }}>Affected agents</h2>
           {affectedAgents.length === 0 ? (
-            <p className="muted" style={{ fontSize: 12.5 }}>
-              No agents reference this connection yet. Attach its tools from an agent&apos;s Configure tab.
-            </p>
+            <p className="muted" style={{ fontSize: 12.5 }}>No agents use this connection yet.</p>
           ) : (
             <div className="stack" style={{ gap: 8 }}>
               {affectedAgents.map((agent) => (
@@ -1604,13 +2061,6 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
                   <ChevronRight size={14} />
                 </button>
               ))}
-              <div className="callout callout-info" style={{ marginTop: 4 }}>
-                <ShieldCheck size={16} />
-                <div>
-                  Rotating or revoking a credential does not change agent config hashes or deployed versions. The next
-                  tool call uses the connection&apos;s current credential state.
-                </div>
-              </div>
             </div>
           )}
         </section>
@@ -1621,7 +2071,6 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
           <div className="card-head">
             <div>
               <h2 className="card-title">Rotation history</h2>
-              <p className="card-subtitle">Staged and failed rotations stay audited; secret values are never shown.</p>
             </div>
             <Button size="sm" variant="ghost" onClick={() => void loadConnection()}>
               Refresh
@@ -1709,7 +2158,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
       <Modal
         open={httpEditOpen}
         title={`Edit HTTP connection · ${application.name}`}
-        description="Updates require the current revision. Renaming or changing the base URL marks health unavailable until retested."
+        description="Changing the base URL requires a health recheck."
         onClose={() => {
           if (!httpEditBusy) setHttpEditOpen(false);
         }}
@@ -1736,10 +2185,10 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
           <Field label="Base URL">
             <input className="text-input" value={httpEditBaseUrl} onChange={(event) => setHttpEditBaseUrl(event.target.value)} disabled={httpEditBusy} />
           </Field>
-          <Field label="Health path" hint="Must start with /.">
+          <Field label="Health path">
             <input className="text-input" value={httpEditHealthPath} onChange={(event) => setHttpEditHealthPath(event.target.value)} disabled={httpEditBusy} />
           </Field>
-          <Field label="Replace secret reference ID" optional hint="Leave blank to keep the existing binding. Bind a different secret_refs ID to rotate.">
+          <Field label="Replace secret reference ID" optional>
             <input className="text-input" value={httpEditSecretRefId} onChange={(event) => setHttpEditSecretRefId(event.target.value)} placeholder="secret ref ID" disabled={httpEditBusy} />
           </Field>
         </div>
@@ -1748,7 +2197,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
       <Modal
         open={httpDeleteOpen}
         title={`Delete HTTP connection · ${application.name}?`}
-        description="If any tool still references this connection, it is disabled instead of deleted and dependencies remain auditable."
+        description="Referenced connections are disabled instead of deleted."
         onClose={() => {
           if (!httpDeleteBusy) setHttpDeleteOpen(false);
         }}
@@ -1768,19 +2217,12 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
             <div>{httpDeleteError}</div>
           </div>
         ) : null}
-        <div className="callout callout-warning">
-          <AlertTriangle size={16} />
-          <div>
-            This action is audited as <span className="mono">http_connection.delete</span> or{" "}
-            <span className="mono">http_connection.disable</span> when references exist.
-          </div>
-        </div>
       </Modal>
 
       <Modal
         open={revokeOpen}
         title={`Revoke credential for ${application.name}?`}
-        description="Stored secrets are cleared and dependent tools fail closed until reconnected. This cannot be undone from the browser."
+        description="Stored secrets are cleared. This cannot be undone."
         onClose={() => {
           if (revokeBusy) return;
           setRevokeOpen(false);
@@ -1807,11 +2249,10 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
         <div className="callout callout-warning" style={{ marginBottom: 12 }}>
           <AlertTriangle size={16} />
           <div>
-            <strong>Live impact.</strong> Any agent tool bound to <span className="mono">{application.id}</span> will
-            fail closed with an authentication/credential error until the connection has a new credential.
+            <strong>Live impact.</strong> Bound tools will fail until reconnected.
           </div>
         </div>
-        <Field label="Reason" optional hint="Recorded in the audit log.">
+        <Field label="Reason" optional>
           <input
             className="text-input"
             value={revokeReason}
@@ -1910,11 +2351,11 @@ function CredentialDialog({
       description={
         isLive
           ? liveKind === "mcp"
-            ? "OAuth MCP connections require reauthorization; bearer connections can rotate their token here. Staged validation runs before switching."
-            : "The new credential is validated against the provider and switched atomically. It is stored server-side and never shown to agents."
+            ? "OAuth MCP servers require reauthorization."
+            : "Validated before switching."
           : usesToken
-            ? "Paste a fresh credential from the provider. It is stored server-side and never shown to agents."
-            : "Review the permissions and affected agents before reconnecting."
+            ? "Stored server-side."
+            : "Review permissions before reconnecting."
       }
       onClose={() => {
         setToken("");
@@ -1953,33 +2394,13 @@ function CredentialDialog({
           <div className="callout callout-info" style={{ marginBottom: 12 }}>
             <KeyRound size={16} />
             <div>
-              Connection <span className="mono">{application.id}</span> · current credential version{" "}
-              <strong>v{credentialVersion ?? 0}</strong>. The expected version is sent with the rotation so concurrent
-              rotations cannot silently overwrite each other.
+              <span className="mono">{application.id}</span> · credential <strong>v{credentialVersion ?? 0}</strong>
             </div>
           </div>
           {liveKind === "mcp" ? (
             <div className="callout callout-warning" style={{ marginBottom: 12 }}>
               <AlertTriangle size={16} />
-              <div>
-                Bearer token rotation is supported here. OAuth MCP servers must be reauthorized; the server returns
-                <span className="mono"> OAUTH_REAUTHORIZATION_REQUIRED</span> if token replacement is not allowed.
-              </div>
-            </div>
-          ) : null}
-          {liveKind === "provider" ? (
-            <div className="callout callout-info" style={{ marginBottom: 12 }}>
-              <KeyRound size={16} />
-              <div>The provider key is tested against the configured base URL and model before the switch is committed.</div>
-            </div>
-          ) : null}
-          {mode === "reconnect" && liveKind ? (
-            <div className="callout callout-warning" style={{ marginBottom: 12 }}>
-              <AlertTriangle size={16} />
-              <div>
-                To reconnect this connection, enter a fresh credential below. To clear the credential and mark it
-                revoked, close this dialog and use <strong>Revoke credential</strong>.
-              </div>
+              <div>Bearer tokens can rotate here. OAuth servers require reauthorization.</div>
             </div>
           ) : null}
           <PasswordField
@@ -2000,14 +2421,11 @@ function CredentialDialog({
                   : "Paste the new credential"
             }
             error={tokenError || undefined}
-            hint="Shown only while you enter it. After rotation, the raw value is never returned to the browser."
           />
           {affectedAgents.length > 0 ? (
             <div className="muted-box">
               <div className="field-label" style={{ marginBottom: 4 }}>Affected agents</div>
-              <div className="cell-sub">
-                {affectedAgents.join(", ")} · config hashes and deployed versions stay unchanged.
-              </div>
+              <div className="cell-sub">{affectedAgents.join(", ")}</div>
             </div>
           ) : null}
         </>
@@ -2046,15 +2464,11 @@ function CredentialDialog({
               autoComplete="off"
               placeholder="Paste the token from the provider"
               error={tokenError || undefined}
-              hint="Shown only while you paste. Stored server-side after rotation."
             />
           ) : (
             <div className="callout callout-info">
               <ShieldCheck size={16} />
-              <div>
-                Your browser will be sent to the provider to approve the connection. The token is never stored in this
-                page.
-              </div>
+              <div>You will be sent to the provider to approve access.</div>
             </div>
           )}
           <div className="muted-box" style={{ marginTop: 12 }}>
@@ -2068,10 +2482,7 @@ function CredentialDialog({
         <>
           <div className="callout callout-info" style={{ marginBottom: 12 }}>
             <ShieldCheck size={16} />
-            <div>
-              You will be sent to the provider to approve access. Resulting permissions and affected agents are listed
-              before you continue.
-            </div>
+            <div>You will be sent to the provider to approve access.</div>
           </div>
           <div className="muted-box">
             <div className="field-label" style={{ marginBottom: 4 }}>Affected agents</div>

@@ -52,6 +52,7 @@ export interface SaveDraftInput {
   model: string;
   connectionId?: string | null;
   tools: string[];
+  builtinTools?: string[];
   knowledge: string[];
   memoryBindingId?: string | null;
 }
@@ -181,6 +182,8 @@ export interface AgentsUiStore {
     instructions: string;
     model: string;
     connectionId?: string | null;
+    toolIds?: string[];
+    builtinTools?: string[];
   }) => Promise<AgentFixture>;
   runDraftTest: (agentId: string, draftId: string | null, content: string) => Promise<PlaygroundRunResult>;
   decideApproval: (id: string, decision: "approved" | "rejected", response?: Record<string, unknown>) => Promise<ActionResult>;

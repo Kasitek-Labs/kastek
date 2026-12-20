@@ -546,15 +546,6 @@ export function brandInitials(name: string): string {
   return `${words[0]![0] ?? ""}${words[1]![0] ?? ""}`.toUpperCase();
 }
 
-export function brandToneClass(brandId: string): string {
-  const palette = ["mint", "violet", "blue", "amber", "rose", "slate"];
-  let hash = 0;
-  for (let index = 0; index < brandId.length; index += 1) {
-    hash = (hash * 31 + brandId.charCodeAt(index)) >>> 0;
-  }
-  return `provider-brand-${palette[hash % palette.length]}`;
-}
-
 export function endpointHost(baseUrl: string): string {
   try {
     return new URL(baseUrl).host;

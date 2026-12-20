@@ -25,6 +25,8 @@ import type { AgentFixture } from "../types";
 import { Badge, Button, Field, Modal } from "../primitives";
 import { useProviderConnectionNames } from "../providerConnections";
 import { ModelBindingPicker, ModelBindingSummary } from "./ModelBindingPicker";
+import { ToolBindingPicker, useWorkspaceToolCatalog } from "./ToolBindingPicker";
+import { resolveToolLabel } from "../toolBindings";
 import { agentStatusMeta, statusTone } from "./AgentsDirectory";
 
 type AgentTab = "playground" | "configure" | "activity" | "versions";
@@ -86,6 +88,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     model: string;
     connectionId: string;
     tools: string[];
+    builtinTools: string[];
     knowledge: string[];
     memoryBindingId: string;
   } | null>(null);
@@ -136,6 +139,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
           model: mapped.model,
           connectionId: mapped.connectionId ?? "",
           tools: [...mapped.tools],
+          builtinTools: [...(mapped.builtinTools ?? [])],
           knowledge: [...mapped.knowledge],
           memoryBindingId: mapped.memoryBindingId ?? "",
         });
@@ -163,6 +167,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
       model: agent.model,
       connectionId: agent.connectionId ?? "",
       tools: [...agent.tools],
+      builtinTools: [...(agent.builtinTools ?? [])],
       knowledge: [...agent.knowledge],
       memoryBindingId: agent.memoryBindingId ?? "",
     });
@@ -183,14 +188,13 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
       return (
         <div className="empty-state" role="status">
           <h3>Loading agent…</h3>
-          <p>Fetching agent configuration and versions.</p>
         </div>
       );
     }
     return (
       <div className="empty-state">
         <h3>{detailError ? "Agent unavailable" : "Agent not found"}</h3>
-        <p>{detailError ?? "The agent may have been removed or you may not have access to it."}</p>
+        <p>{detailError ?? "It may have been removed or is unavailable."}</p>
         <div className="empty-actions">
           <Button variant="secondary" onClick={() => navigate("/agents")}>
             <ArrowLeft size={15} /> Back to agents
@@ -269,15 +273,6 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     }, 650);
   };
 
-  const toggleTool = (tool: string) => {
-    if (!configDraft) return;
-    updateConfig({
-      tools: configDraft.tools.includes(tool)
-        ? configDraft.tools.filter((item) => item !== tool)
-        : [...configDraft.tools, tool],
-    });
-  };
-
   const reloadLatestDraft = async () => {
     setSaveState("saving");
     setSaveError(null);
@@ -288,12 +283,13 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         model: mapped.model,
         connectionId: mapped.connectionId ?? "",
         tools: [...mapped.tools],
+        builtinTools: [...(mapped.builtinTools ?? [])],
         knowledge: [...mapped.knowledge],
         memoryBindingId: mapped.memoryBindingId ?? "",
       });
       setConflict(null);
       setSaveState("idle");
-      pushToast("Reloaded the latest saved draft.");
+      pushToast("Draft reloaded.");
     } catch (error) {
       setSaveState("error");
       setSaveError(errorMessage(error));
@@ -326,7 +322,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     const result = await saveAgentDraft(agent.id, nextFields, { config });
     applySaveResult(result);
     if (result.ok) {
-      pushToast("Advanced definition saved to draft.");
+      pushToast("Saved to draft.");
       return null;
     }
     return result.message;
@@ -375,7 +371,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
                 const action = agent.paused ? resumeAgent(agent.id) : pauseAgent(agent.id);
                 void action.then((result) => {
                   if (result.ok) {
-                    pushToast(agent.paused ? "Live resumed for new sessions." : "Live paused. New dispatches wait until resumed.");
+                    pushToast(agent.paused ? "Live resumed." : "Live paused.");
                   } else {
                     pushToast(result.message, "danger");
                   }
@@ -493,7 +489,6 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
             runtimeMode={runtimeMode}
             knowledgeOptions={knowledgeOptions}
             onChange={updateConfig}
-            onToggleTool={toggleTool}
             onNavigate={navigate}
             onDiscard={() => {
               setDestructiveError(null);
@@ -562,7 +557,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
             setDeploying(false);
             if (result.ok) {
               setDeployOpen(false);
-              pushToast(`${agent.name} Live is now v${result.version}. Previous conversations stay pinned.`);
+              pushToast(`${agent.name} Live is now v${result.version}.`);
             } else {
               setDeployError(
                 `${result.message}${result.code ? ` (${result.code})` : ""}${result.requestId ? ` · request ${result.requestId}` : ""}`,
@@ -575,7 +570,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
       <Modal
         open={rollbackVersion !== null}
         title={`Roll back Live to v${rollbackVersion ?? ""}?`}
-        description="Only this agent's Live version changes. Draft work, other agents and history are preserved."
+        description="Draft and history are unchanged."
         onClose={() => {
           if (rollbackBusy) return;
           setRollbackVersion(null);
@@ -598,7 +593,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
                   setRollbackBusy(false);
                   if (result.ok) {
                     setRollbackVersion(null);
-                    pushToast(`${agent.name} Live is now v${result.version}. Existing conversations stay pinned.`);
+                    pushToast(`${agent.name} Live is now v${result.version}.`);
                   } else {
                     setRollbackError(
                       `${result.message}${result.code ? ` (${result.code})` : ""}${result.requestId ? ` · request ${result.requestId}` : ""}`,
@@ -629,8 +624,8 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         title={destructiveAction === "delete" ? `Delete ${agent.name}?` : `Discard draft for ${agent.name}?`}
         description={
           destructiveAction === "delete"
-            ? "This permanently removes this draft-only agent. Agents with deployment history cannot be deleted."
-            : "Draft edits are discarded and restored from the current Live version (or the initial version for a never-deployed agent). Live is unchanged."
+            ? "Permanently removes this draft-only agent."
+            : "Restores the current Live version. Live is unchanged."
         }
         onClose={() => {
           if (destructiveBusy) return;
@@ -677,6 +672,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
                       model: mapped.model,
                       connectionId: mapped.connectionId ?? "",
                       tools: [...mapped.tools],
+                      builtinTools: [...(mapped.builtinTools ?? [])],
                       knowledge: [...mapped.knowledge],
                       memoryBindingId: mapped.memoryBindingId ?? "",
                     });
@@ -707,8 +703,8 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         ) : null}
         <p className="muted" style={{ fontSize: 13 }}>
           {destructiveAction === "delete"
-            ? "Only draft-only agents can be deleted. This cannot be undone."
-            : `Draft v${agent.draftVersion} will be replaced. Existing sessions and other agents are unaffected.`}
+            ? "Cannot be undone."
+            : `Replaces Draft v${agent.draftVersion}.`}
         </p>
       </Modal>
     </>
@@ -742,6 +738,8 @@ function AgentPlayground({
 }) {
   const { pushToast } = useAgentsUi();
   const connectionInfo = useProviderConnectionNames(runtimeMode);
+  const toolCatalog = useWorkspaceToolCatalog(runtimeMode);
+  const attachedToolIds = [...agent.tools, ...(agent.builtinTools ?? [])];
   const connectionNames = connectionInfo.names;
   const [actualProvider, setActualProvider] = useState<{
     model?: string;
@@ -1050,16 +1048,14 @@ function AgentPlayground({
         <div className="callout callout-danger">
           <AlertTriangle size={16} />
           <div>
-            <strong>Live v{agent.liveVersion} streamed session.</strong> Messages use the real Live deployment and its
-            approvals/policies. Writes still require approval; this conversation is pinned to Live v{agent.liveVersion}.
+            <strong>Live v{agent.liveVersion} session.</strong> Uses the real deployment and policies.
           </div>
         </div>
       ) : (
         <div className="callout callout-warning">
           <ShieldCheck size={16} />
           <div>
-            <strong>Playground defaults to Draft v{agent.draftVersion} in safe test mode.</strong> Writes and external
-            actions are simulated. Nothing here changes Live traffic.
+            <strong>Draft v{agent.draftVersion} · test mode.</strong> Writes are simulated.
             {agent.blocker ? ` ${agent.blocker}` : ""}
           </div>
         </div>
@@ -1068,7 +1064,7 @@ function AgentPlayground({
       {!canTest ? (
         <div className="callout callout-info">
           <ShieldCheck size={16} />
-          <div>Your role can inspect this Playground but needs test access to run prompts against the draft.</div>
+          <div>Test access required to run prompts.</div>
         </div>
       ) : null}
 
@@ -1078,7 +1074,6 @@ function AgentPlayground({
             <div className="card-head">
               <div>
                 <h2 className="card-title">Test target</h2>
-                <p className="card-subtitle">The exact version and tools used by this conversation.</p>
               </div>
             </div>
             <div className="segmented" role="group" aria-label="Test mode">
@@ -1092,9 +1087,9 @@ function AgentPlayground({
                 disabled={!agent.liveVersion || (runtimeMode === "live" && !canInvoke)}
                 title={
                   !agent.liveVersion
-                    ? "Deploy this agent before starting a Live conversation"
+                    ? "Deploy this agent first"
                     : runtimeMode === "live" && !canInvoke
-                      ? "Invoke access is required for Live Playground sessions"
+                      ? "Invoke access required"
                       : undefined
                 }
               >
@@ -1105,8 +1100,8 @@ function AgentPlayground({
               <div className="callout callout-info" style={{ marginTop: 10, padding: 10 }}>
                 <div style={{ fontSize: 12.5 }}>
                   {runtimeMode === "live"
-                    ? `Live v${agent.liveVersion} uses the real deployment. Switch to Draft for safe simulated tests.`
-                    : `You are inspecting Live v${agent.liveVersion}. New edits still target the Draft candidate.`}
+                    ? `Live v${agent.liveVersion} uses the real deployment.`
+                    : `Inspecting Live v${agent.liveVersion}. Edits target Draft.`}
                 </div>
               </div>
             ) : null}
@@ -1160,8 +1155,7 @@ function AgentPlayground({
                   </Button>
                 ) : null}
                 <div className="field-hint" style={{ marginTop: 6 }}>
-                  The subject identifies whose permitted memory this Live conversation may recall. Leave both fields
-                  empty for agents without managed memory. Temporary sessions perform no memory operations.
+                  Leave empty for agents without managed memory.
                 </div>
               </div>
             ) : null}
@@ -1211,21 +1205,21 @@ function AgentPlayground({
                   </span>
                 </div>
               ) : null}
-              <div className="kv-row"><span className="kv-key">Tools</span><span className="kv-val">{agent.tools.length} attached</span></div>
+              <div className="kv-row"><span className="kv-key">Tools</span><span className="kv-val">{attachedToolIds.length} attached</span></div>
               <div className="kv-row"><span className="kv-key">Knowledge</span><span className="kv-val">{agent.knowledge.length} collections</span></div>
               <div className="kv-row"><span className="kv-key">Side effects</span><span className="kv-val">Simulated · approval required</span></div>
             </div>
           </section>
           <section className="card card-pad">
             <h2 className="card-title" style={{ marginBottom: 8 }}>Attached tools</h2>
-            {agent.tools.length === 0 ? (
+            {attachedToolIds.length === 0 ? (
               <p className="muted" style={{ fontSize: 12.5 }}>No tools attached to this draft yet.</p>
             ) : (
               <ul className="plain-list">
-                {agent.tools.map((tool) => (
-                  <li key={tool} className="row" style={{ fontSize: 12.5 }}>
+                {attachedToolIds.map((toolId) => (
+                  <li key={toolId} className="row" style={{ fontSize: 12.5 }}>
                     <Wrench size={13} color="var(--muted)" />
-                    <span className="mono">{tool}</span>
+                    <span>{resolveToolLabel(toolId, toolCatalog.tools, toolCatalog.mcpConnections)}</span>
                   </li>
                 ))}
               </ul>
@@ -1383,7 +1377,6 @@ function AgentConfigure({
   knowledgeOptions,
   onChange,
   onNavigate,
-  onToggleTool,
   onDiscard,
   onDelete,
   onSaveAdvanced,
@@ -1391,16 +1384,15 @@ function AgentConfigure({
   onMoveProject,
 }: {
   agent: AgentFixture;
-  draft: { instructions: string; model: string; connectionId: string; tools: string[]; knowledge: string[]; memoryBindingId: string };
+  draft: { instructions: string; model: string; connectionId: string; tools: string[]; builtinTools: string[]; knowledge: string[]; memoryBindingId: string };
   saveState: "idle" | "saving" | "saved" | "error";
   canEdit: boolean;
   runtimeMode: "fixture" | "live";
   knowledgeOptions: Array<{ id: string; label: string }>;
   onChange: (
-    next: Partial<{ instructions: string; model: string; connectionId: string; tools: string[]; knowledge: string[]; memoryBindingId: string }>,
+    next: Partial<{ instructions: string; model: string; connectionId: string; tools: string[]; builtinTools: string[]; knowledge: string[]; memoryBindingId: string }>,
   ) => void;
   onNavigate: (path: string) => void;
-  onToggleTool: (tool: string) => void;
   onDiscard: () => void;
   onDelete: () => void;
   onSaveAdvanced: (text: string) => Promise<string | null>;
@@ -1461,25 +1453,12 @@ function AgentConfigure({
     setAdvancedText(JSON.stringify(agent.rawConfig ?? {}, null, 2));
     setDelegationText(JSON.stringify({ delegates: agent.rawConfig?.delegates ?? [], handoffs: agent.rawConfig?.handoffs ?? [] }, null, 2));
   }, [agent.rawConfig, agent.draftVersion]);
-  const fixtureTools = [
-    "crm.search_campaigns",
-    "analytics.read",
-    "analytics.search_queries",
-    "approval.request",
-    "content.draft",
-    "helpdesk.search",
-    "helpdesk.apply_macro",
-  ];
-  const availableTools =
-    runtimeMode === "fixture"
-      ? fixtureTools
-      : Array.from(new Set([...agent.tools, ...draft.tools]));
   return (
     <div className="stack">
       <div className="row-between">
         <div>
           <h2 className="card-title">Configuration</h2>
-          <p className="card-subtitle">Edits autosave to Draft v{agent.draftVersion}. They do not change Live until deployed.</p>
+          <p className="card-subtitle">Autosaves to Draft v{agent.draftVersion}. Deploy to change Live.</p>
         </div>
         <div className="row wrap">
           {canEdit && (agent.status === "live_with_changes" || agent.liveVersion === null) ? (
@@ -1506,7 +1485,7 @@ function AgentConfigure({
       {!canEdit ? (
         <div className="callout callout-info">
           <ShieldCheck size={16} />
-          <div>Your current role can view configuration but cannot edit this agent.</div>
+          <div>View only.</div>
         </div>
       ) : null}
       <div className="section-grid" style={{ gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 0.85fr)" }}>
@@ -1514,7 +1493,7 @@ function AgentConfigure({
           <h3 className="card-title" style={{ marginBottom: 12 }}>Role and model</h3>
           <Field
             label="Instructions"
-            hint="The role prompt. Write what the agent should do and what requires approval."
+            hint="Role prompt."
             error={!draft.instructions.trim() ? "Instructions cannot be empty." : undefined}
           >
             <textarea
@@ -1540,7 +1519,7 @@ function AgentConfigure({
           <Field
             label="Project group"
             optional
-            hint="Projects are optional filters. Agents with deployment history cannot be moved; ungrouping is always safe for draft-only agents."
+            hint="Optional. Agents with deployment history cannot be moved."
             error={moveError ?? undefined}
           >
             <div className="row wrap">
@@ -1582,7 +1561,7 @@ function AgentConfigure({
             optional
             hint={
               memoryBindingsError ??
-              "Approved store, category versions and retrieval policy from Memory settings. Leave empty to keep this agent without managed memory."
+              "Leave empty for no managed memory."
             }
           >
             <div className="row wrap">
@@ -1609,36 +1588,28 @@ function AgentConfigure({
           <div className="muted-box">
             <div className="row" style={{ fontSize: 12.5 }}>
               <Sparkles size={15} color="var(--accent)" />
-              <span>Playground tests use Draft v{agent.draftVersion} and simulated writes by default.</span>
+              <span>Playground tests use Draft v{agent.draftVersion} with simulated writes.</span>
             </div>
           </div>
         </section>
         <div className="stack">
           <section className="card card-pad">
             <h3 className="card-title" style={{ marginBottom: 10 }}>Tools</h3>
-            <p className="card-subtitle" style={{ marginBottom: 8 }}>Selected tools can be used during a run. Permission checks still apply.</p>
-            {availableTools.length === 0 ? (
-              <p className="muted" style={{ fontSize: 12.5 }}>No tools are attached to this draft.</p>
-            ) : (
-              availableTools.map((tool) => (
-                <label key={tool} className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={draft.tools.includes(tool)}
-                    onChange={() => onToggleTool(tool)}
-                    disabled={!canEdit}
-                  />
-                  <span className="mono">{tool}</span>
-                </label>
-              ))
-            )}
+            <ToolBindingPicker
+              toolIds={draft.tools}
+              builtinTools={draft.builtinTools}
+              onChange={({ toolIds, builtinTools }) => onChange({ tools: toolIds, builtinTools })}
+              disabled={!canEdit}
+              runtimeMode={runtimeMode}
+              onNavigate={onNavigate}
+            />
           </section>
           <section className="card card-pad">
             <h3 className="card-title" style={{ marginBottom: 10 }}>Knowledge</h3>
-            <p className="card-subtitle" style={{ marginBottom: 8 }}>Collections are searched before the model answers.</p>
+            <p className="card-subtitle" style={{ marginBottom: 8 }}>Searched before the model answers.</p>
             {knowledgeOptions.length === 0 ? (
               <p className="muted" style={{ fontSize: 12.5 }}>
-                No knowledge collections in this workspace yet. Create collections under Knowledge first.
+                No collections yet.
               </p>
             ) : (
               knowledgeOptions.map((collection) => (
@@ -1668,8 +1639,7 @@ function AgentConfigure({
           Advanced definition (JSON)
         </summary>
         <p className="field-hint" style={{ margin: "8px 0" }}>
-          Edit the full agent definition. Unsupported fields are preserved on round-trip; saving still targets the Draft
-          and never changes Live until deployed.
+          Saves to Draft only.
         </p>
         <textarea
           className="textarea-input"
@@ -1713,8 +1683,7 @@ function AgentConfigure({
           Delegation (delegates &amp; handoffs)
         </summary>
         <p className="field-hint" style={{ margin: "8px 0" }}>
-          Delegates are subagent targets this agent may call; handoffs declare transfer targets. Saving updates the Draft
-          only (revision-checked) and preserves all other configuration fields.
+          Saves to Draft only.
         </p>
         <textarea
           className="textarea-input"
@@ -1796,7 +1765,6 @@ function AgentActivity({
       <div className="card-head">
         <div>
           <h2 className="card-title">Agent activity</h2>
-          <p className="card-subtitle">Recent conversations and runs for this agent.</p>
         </div>
         <Button variant="secondary" size="sm" onClick={onOpenActivity}>Open activity inspector</Button>
       </div>
@@ -1845,8 +1813,7 @@ function AgentVersions({
       <div className="callout callout-info">
         <History size={16} />
         <div>
-          Versions are immutable once deployed. Rolling back changes only this agent&apos;s Live target; existing
-          conversations stay pinned.
+          Versions are immutable. Rollbacks change only this agent&apos;s Live version.
         </div>
       </div>
       <div className="table-wrap">
@@ -1931,8 +1898,8 @@ function DeployDialog({
       title={isDraftOnly ? `Deploy ${agent.name}` : `Review & deploy v${agent.draftVersion}`}
       description={
         isDraftOnly
-          ? "This creates the first Live version for this agent. It does not affect any other agent."
-          : `This activates v${agent.draftVersion} for ${agent.name}. Live v${agent.liveVersion} remains available for rollback.`
+          ? "Creates the first Live version."
+          : `Activates v${agent.draftVersion}. Live v${agent.liveVersion} remains for rollback.`
       }
       onClose={onClose}
       size="lg"
@@ -1983,10 +1950,10 @@ function DeployDialog({
           </div>
           <div className="cell-sub">
             {runtimeMode === "fixture"
-              ? "Reviewed 12 min ago · deterministic suite"
+              ? "Deterministic suite"
               : agent.testStale
-                ? "Draft changed since the last test · server rechecks gates at deploy"
-                : "Server re-validates preflight, MCP and release gates at deploy"}
+                ? "Draft changed since last test."
+                : "Server rechecks release gates at deploy."}
           </div>
         </div>
       </div>
@@ -2007,8 +1974,7 @@ function DeployDialog({
       <div className="callout callout-info">
         <ShieldCheck size={16} />
         <div>
-          <strong>Impact is limited to {agent.name}.</strong> Other agents and their Live versions are untouched.
-          Existing conversations remain pinned to the version they started on.
+          <strong>Only {agent.name} changes.</strong> Existing conversations stay pinned.
         </div>
       </div>
     </Modal>
@@ -2020,6 +1986,7 @@ function mapRawConfigFields(config: Record<string, unknown>): {
   model: string;
   connectionId: string;
   tools: string[];
+  builtinTools: string[];
   knowledge: string[];
   memoryBindingId: string;
 } {
@@ -2047,6 +2014,9 @@ function mapRawConfigFields(config: Record<string, unknown>): {
       return "";
     })
     .filter(Boolean);
+  const builtinTools = Array.isArray(config.builtinTools)
+    ? config.builtinTools.filter((entry): entry is string => typeof entry === "string")
+    : [];
   const knowledge = Array.isArray(config.knowledgeBaseIds)
     ? config.knowledgeBaseIds.filter((entry): entry is string => typeof entry === "string")
     : [];
@@ -2055,6 +2025,7 @@ function mapRawConfigFields(config: Record<string, unknown>): {
     model,
     connectionId,
     tools,
+    builtinTools,
     knowledge,
     memoryBindingId: typeof config.memoryBindingId === "string" ? config.memoryBindingId : "",
   };

@@ -1,15 +1,16 @@
 import {
   Activity,
   BarChart3,
-  Blocks,
   BookOpen,
   Brain,
   CodeXml,
+  Cpu,
   House,
   ListChecks,
   Settings,
   ShieldCheck,
   Workflow,
+  Wrench,
   Bot,
 } from "lucide-react";
 import type { ShellIcon, ShellNavGroup } from "./shell";
@@ -52,11 +53,15 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroupDef[] = [
     label: "Workspace",
     items: [
       {
-        id: "applications",
-        label: "Applications",
-        path: "/applications",
-        icon: Blocks,
-        match: (path) => path === "/applications" || path.startsWith("/applications/"),
+        id: "tools",
+        label: "Tools",
+        path: "/tools",
+        icon: Wrench,
+        match: (path) =>
+          path === "/tools" ||
+          path.startsWith("/tools/") ||
+          path === "/applications" ||
+          path.startsWith("/applications/"),
       },
       { id: "knowledge", label: "Knowledge", path: "/knowledge", icon: BookOpen, match: (path) => path.startsWith("/knowledge") },
       {
@@ -95,6 +100,16 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroupDef[] = [
     label: "Manage",
     items: [
       {
+        id: "providers",
+        label: "Providers",
+        path: "/providers",
+        icon: Cpu,
+        match: (path) =>
+          path === "/providers" ||
+          path.startsWith("/providers/") ||
+          path === "/settings/providers",
+      },
+      {
         id: "developers",
         label: "Developers",
         path: "/developers/quickstart",
@@ -106,7 +121,7 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroupDef[] = [
         label: "Settings",
         path: "/settings/account",
         icon: Settings,
-        match: (path) => path.startsWith("/settings"),
+        match: (path) => path.startsWith("/settings") && !path.startsWith("/settings/providers"),
       },
     ],
   },
@@ -144,8 +159,11 @@ export function workspaceRouteTitle(route: string): string {
       return segments[1] ? "Agent" : "Agents";
     case "approvals":
       return "Approvals";
+    case "providers":
+      return "Providers";
+    case "tools":
     case "applications":
-      return segments[1] ? "Application" : "Applications";
+      return segments[1] ? "Tool" : "Tools";
     case "knowledge":
       return "Knowledge";
     case "workflows":

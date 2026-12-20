@@ -29,6 +29,7 @@ export interface AgentFixture {
   liveConnectionId?: string | null;
   instructions: string;
   tools: string[];
+  builtinTools?: string[];
   knowledge: string[];
   capabilities: string[];
   liveDeployedAt: string | null;

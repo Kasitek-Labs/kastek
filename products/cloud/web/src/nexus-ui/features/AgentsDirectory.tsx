@@ -5,13 +5,13 @@ import {
   Clock3,
   Plus,
   Search,
-  Sparkles,
 } from "lucide-react";
 import { useAgentsUi } from "../context";
 import { errorMessage } from "../api";
 import type { AgentFixture, AgentStatus } from "../types";
 import { Badge, Button, EmptyState, Field, Modal } from "../primitives";
 import { ModelBindingPicker } from "./ModelBindingPicker";
+import { ToolBindingPicker } from "./ToolBindingPicker";
 
 export function agentStatusMeta(agent: AgentFixture, role: string) {
   switch (agent.status) {
@@ -65,6 +65,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
   } = useAgentsUi();
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [dialogOpen, setDialogOpen] = useState(autoOpenCreate);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -72,6 +73,8 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
   const [instructions, setInstructions] = useState("");
   const [model, setModel] = useState(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
   const [connectionId, setConnectionId] = useState("");
+  const [toolIds, setToolIds] = useState<string[]>([]);
+  const [builtinTools, setBuiltinTools] = useState<string[]>([]);
   const [formError, setFormError] = useState("");
 
   const projectNames = useMemo(() => {
@@ -83,6 +86,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return agents.filter((agent) => {
+      if (statusFilter !== "all" && agent.status !== statusFilter) return false;
       if (projectFilter === "ungrouped" && agent.project !== null) return false;
       if (projectFilter !== "all" && projectFilter !== "ungrouped" && agent.project !== projectFilter) return false;
       if (!q) return true;
@@ -93,7 +97,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
         (agent.project ?? "").toLowerCase().includes(q)
       );
     });
-  }, [agents, projectFilter, query]);
+  }, [agents, projectFilter, statusFilter, query]);
 
   const canCreate = runtimeMode === "fixture" ? role !== "member" : permissions.author;
 
@@ -107,6 +111,8 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
     setInstructions("");
     setModel(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
     setConnectionId("");
+    setToolIds([]);
+    setBuiltinTools([]);
     setFormError("");
     setDialogOpen(true);
   };
@@ -118,6 +124,8 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
     setInstructions("");
     setModel(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
     setConnectionId("");
+    setToolIds([]);
+    setBuiltinTools([]);
     setFormError("");
     setDialogOpen(true);
   }, [autoOpenCreate]);
@@ -147,6 +155,8 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
           "You are a helpful assistant. Ground answers in approved tools and ask before taking external actions.",
         model,
         connectionId: connectionId || null,
+        toolIds,
+        builtinTools,
       });
       setDialogOpen(false);
       pushToast(`${agent.name} created as a draft. Test it before deploying.`);
@@ -170,51 +180,17 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
   if (agents.length === 0 && (fixtureMode === "empty" || runtimeMode === "live")) {
     return (
       <>
-        <div className="page-head">
-          <div className="page-title-block">
-            <h1 className="page-title">Agents</h1>
-            <p className="page-subtitle">
-              Create, test and deploy agents without setting up environments or entering technical identifiers.
-            </p>
-          </div>
-        </div>
-        <div className="card card-pad">
-          <div className="row" style={{ gap: 10 }}>
-            <div className="empty-icon" style={{ margin: 0 }}>
-              <Sparkles size={20} />
-            </div>
-            <div>
-              <h2 className="card-title">Get your first agent live</h2>
-              <p className="card-subtitle">Three short steps. You can test everything before it serves real traffic.</p>
-            </div>
-          </div>
-          <div className="onboarding-steps">
-            <div className="onboarding-step">
-              <div className="step-num">1</div>
-              <h4>Connect a model provider</h4>
-              <p>Connect one or more provider accounts or local endpoints in Settings → Model providers.</p>
-              <div style={{ marginTop: 10 }}>
-                <Button size="sm" variant="secondary" onClick={() => navigate("/settings/providers")}>
-                  Open model providers
-                </Button>
-              </div>
-            </div>
-            <div className="onboarding-step">
-              <div className="step-num">2</div>
-              <h4>Create an agent</h4>
-              <p>Give it a name and instructions. A project group is optional.</p>
-              <div style={{ marginTop: 10 }}>
-                <Button size="sm" variant="primary" onClick={openNewAgent}>
-                  <Plus size={14} /> New agent
-                </Button>
-              </div>
-            </div>
-            <div className="onboarding-step">
-              <div className="step-num">3</div>
-              <h4>Test, then deploy</h4>
-              <p>Try a conversation in the Playground, review changes and deploy when ready.</p>
-            </div>
-          </div>
+        <div className="agents-empty">
+          <div className="empty-icon"><Bot size={22} aria-hidden="true" /></div>
+          <h1 className="page-title">{canCreate ? "Create your first agent" : "No agents yet"}</h1>
+          {canCreate && (
+            <>
+              <p>Build, test and deploy an AI agent.</p>
+              <Button variant="primary" onClick={openNewAgent}>
+                <Plus size={16} /> Create agent
+              </Button>
+            </>
+          )}
         </div>
         <NewAgentDialog
           open={dialogOpen}
@@ -230,6 +206,10 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
           setModel={setModel}
           connectionId={connectionId}
           setConnectionId={setConnectionId}
+          toolIds={toolIds}
+          setToolIds={setToolIds}
+          builtinTools={builtinTools}
+          setBuiltinTools={setBuiltinTools}
           runtimeMode={runtimeMode}
           onNavigate={navigate}
           formError={formError}
@@ -245,9 +225,6 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Agents</h1>
-          <p className="page-subtitle">
-            One inventory for agents created in the console, through the SDK or by a connected product such as Growth.
-          </p>
         </div>
         <div className="page-actions">
           <Button
@@ -272,48 +249,35 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
             aria-label="Search agents"
           />
         </div>
-        <div className="subtabs" style={{ marginBottom: 0 }}>
-          <button
-            type="button"
-            className={`pill-filter ${projectFilter === "all" ? "active" : ""}`}
-            onClick={() => setProjectFilter("all")}
-          >
-            All agents <span className="faint">{agents.length}</span>
-          </button>
-          {projectNames.map((projectName) => {
-            const count = agents.filter((agent) => agent.project === projectName).length;
-            return (
-              <button
-                key={projectName}
-                type="button"
-                className={`pill-filter ${projectFilter === projectName ? "active" : ""}`}
-                onClick={() => setProjectFilter(projectName)}
-              >
-                {projectName} <span className="faint">{count}</span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            className={`pill-filter ${projectFilter === "ungrouped" ? "active" : ""}`}
-            onClick={() => setProjectFilter("ungrouped")}
-          >
-            Ungrouped <span className="faint">{agents.filter((agent) => agent.project === null).length}</span>
-          </button>
-        </div>
+        <select className="select-input" aria-label="Project" value={projectFilter}
+          onChange={(event) => setProjectFilter(event.target.value)}>
+          <option value="all">All projects</option>
+          {projectNames.map((item) => <option key={item} value={item}>{item}</option>)}
+          <option value="ungrouped">Ungrouped</option>
+        </select>
+        <select className="select-input" aria-label="Status" value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}>
+          <option value="all">All statuses</option>
+          <option value="draft">Draft</option>
+          <option value="live">Live</option>
+          <option value="live_with_changes">Live with changes</option>
+          <option value="paused">Paused</option>
+          <option value="blocked">Blocked</option>
+        </select>
       </div>
 
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Search size={20} />}
           title="No agents match this view"
-          description="Try a different search, clear the project filter, or create a new agent."
+          description="Try another search or clear the filters."
           action={
             <Button
               variant="secondary"
               onClick={() => {
                 setQuery("");
                 setProjectFilter("all");
+                setStatusFilter("all");
               }}
             >
               Clear filters
@@ -426,6 +390,10 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
         setModel={setModel}
         connectionId={connectionId}
         setConnectionId={setConnectionId}
+        toolIds={toolIds}
+        setToolIds={setToolIds}
+        builtinTools={builtinTools}
+        setBuiltinTools={setBuiltinTools}
         runtimeMode={runtimeMode}
         onNavigate={navigate}
         formError={formError}
@@ -450,6 +418,10 @@ function NewAgentDialog({
   setModel,
   connectionId,
   setConnectionId,
+  toolIds,
+  setToolIds,
+  builtinTools,
+  setBuiltinTools,
   runtimeMode,
   onNavigate,
   formError,
@@ -469,6 +441,10 @@ function NewAgentDialog({
   setModel: (value: string) => void;
   connectionId: string;
   setConnectionId: (value: string) => void;
+  toolIds: string[];
+  setToolIds: (value: string[]) => void;
+  builtinTools: string[];
+  setBuiltinTools: (value: string[]) => void;
   runtimeMode: "fixture" | "live";
   onNavigate: (path: string) => void;
   formError: string;
@@ -527,6 +503,20 @@ function NewAgentDialog({
         allowUnbound={false}
         onNavigate={onNavigate}
       />
+      <Field label="Tools" optional>
+        <ToolBindingPicker
+          compact
+          toolIds={toolIds}
+          builtinTools={builtinTools}
+          onChange={(next) => {
+            setToolIds(next.toolIds);
+            setBuiltinTools(next.builtinTools);
+          }}
+          runtimeMode={runtimeMode}
+          disabled={submitting}
+          onNavigate={onNavigate}
+        />
+      </Field>
     </Modal>
   );
 }

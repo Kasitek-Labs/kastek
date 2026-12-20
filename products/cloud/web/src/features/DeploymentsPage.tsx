@@ -61,7 +61,6 @@ export function DeploymentsPage() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Deployments</h1>
-          <p className="page-subtitle">KasiTek-managed Agent Server deployments.</p>
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={load}>
@@ -117,7 +116,7 @@ export function DeploymentsPage() {
       <Modal
         open={open}
         title="New deployment"
-        description="Request a KasiTek-managed Agent Server deployment."
+        description="Managed Agent Server."
         onClose={() => setOpen(false)}
         size="sm"
         footer={

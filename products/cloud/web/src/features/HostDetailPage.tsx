@@ -287,8 +287,7 @@ export function HostDetailPage() {
         <div className="callout callout-warning">
           <AlertTriangle size={16} />
           <div>
-            This browser-direct connection needs its server API credential again. Credentials stay in memory only
-            and are never stored by hosted Nexus.
+            Re-enter the server API credential for this browser.
           </div>
         </div>
       ) : null}
@@ -311,16 +310,16 @@ export function HostDetailPage() {
               <EmptyState
                 icon={<Server size={20} />}
                 title="No endpoint assigned"
-                description="Managed deployments receive an endpoint when provisioning completes."
+                description="Provisioning not complete."
               />
             ) : agents === null ? (
               <EmptyState
                 icon={<Server size={20} />}
                 title="Agents not loaded"
-                description="Load agents from the Agent Server's /v1/workspace/agents endpoint."
+                description="Click Load agents."
               />
             ) : agents.length === 0 ? (
-              <EmptyState icon={<Server size={20} />} title="No agents yet" description="The server returned no agents." />
+              <EmptyState icon={<Server size={20} />} title="No agents yet" description="Nothing returned." />
             ) : (
               agents.map((agent) => (
                 <div key={agent.id} className="list-row">
@@ -344,8 +343,8 @@ export function HostDetailPage() {
             </h2>
             <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
               {host.routingMode === "direct"
-                ? "The API credential is held only in this tab's memory and is never sent to hosted Nexus. Re-enter it after reload or to reconnect."
-                : "The credential is verified against this server URL, then stored encrypted for this workspace."}
+                ? "Held in this tab's memory only."
+                : "Stored encrypted for this workspace."}
             </p>
             <div className="cloud-form">
               <Field label="Server API credential">
@@ -471,8 +470,7 @@ export function HostDetailPage() {
               </div>
             </div>
             <p className="muted" style={{ marginBottom: 0, fontSize: 12 }}>
-              Disconnecting forgets this browser's credential and last selection. The saved link and server data
-              remain intact.
+              Clears this browser's credential and selection. Server data is unchanged.
             </p>
           </div>
         </div>
@@ -481,7 +479,7 @@ export function HostDetailPage() {
       <Modal
         open={confirmDisconnect}
         title={`Disconnect ${host.name} from this browser?`}
-        description="Clears this browser's credential and saved selection. The connection stays saved for you to reconnect later."
+        description="Clears this browser's credential and selection."
         onClose={() => setConfirmDisconnect(false)}
         size="sm"
         footer={
@@ -495,13 +493,13 @@ export function HostDetailPage() {
           </>
         }
       >
-        <p className="muted">Agents, conversations and data on the Agent Server are not changed.</p>
+        <p className="muted">Server data is unchanged.</p>
       </Modal>
 
       <Modal
         open={confirmDelete}
         title={`Remove ${host.name}?`}
-        description="Removes this saved connection from Nexus. It does not stop or delete the Agent Server, its agents or data."
+        description="Does not stop or delete the Agent Server or its data."
         onClose={() => setConfirmDelete(false)}
         size="sm"
         footer={
@@ -516,8 +514,7 @@ export function HostDetailPage() {
         }
       >
         <p className="muted">
-          Any credential stored by hosted Nexus for this link is removed with this connection record. Browser-direct
-          credentials are forgotten from this tab.
+          Stored credentials for this link are removed.
         </p>
       </Modal>
     </div>

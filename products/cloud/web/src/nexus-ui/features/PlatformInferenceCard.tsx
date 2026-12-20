@@ -1,20 +1,8 @@
 import { useState } from "react";
-import { AlertTriangle, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { Badge, Button, Modal } from "../primitives";
-import { errorMessage } from "../api";
 import type { ProviderConnection } from "../providerConnections";
 import { inferenceFailureLabel, usePlatformInference } from "../platformInference";
-
-function describeError(error: unknown): string {
-  const record = error && typeof error === "object" ? (error as { code?: unknown; retryAfterSeconds?: unknown }) : null;
-  const code = typeof record?.code === "string" ? record.code : null;
-  const base = errorMessage(error);
-  const retry =
-    typeof record?.retryAfterSeconds === "number" && record.retryAfterSeconds > 0
-      ? ` Retry in ${record.retryAfterSeconds}s.`
-      : "";
-  return `${base}${code && !base.includes(code) ? ` (${code})` : ""}${retry}`;
-}
 
 const MANAGED_PRESET = "kasitek-auto";
 
@@ -28,12 +16,10 @@ export function PlatformInferenceCard({
   connections,
   canManageServer,
   onChanged,
-  onAddByok,
 }: {
   connections: ProviderConnection[];
   canManageServer: boolean;
   onChanged: () => void;
-  onAddByok: () => void;
 }) {
   const platform = usePlatformInference();
   const [consentOpen, setConsentOpen] = useState(false);
@@ -55,13 +41,13 @@ export function PlatformInferenceCard({
   const runEnable = async (makeDefault: boolean) => {
     setLocalError(null);
     try {
-      await platform.enableKasiTekAuto({
+      await platform.enableNexusDefault({
         makeDefault,
-        label: hostKind === "managed" ? "Nexus hosted auto" : "Nexus self-hosted opt-in",
+        label: hostKind === "managed" ? "Nexus Default" : "Nexus Default (self-hosted)",
       });
       onChanged();
-    } catch (cause) {
-      setLocalError(describeError(cause));
+    } catch {
+      setLocalError("Couldn’t update Nexus Default. Try again.");
     }
   };
 
@@ -71,21 +57,20 @@ export function PlatformInferenceCard({
     try {
       await platform.revokeGrant(grantId);
       platform.notifyServerChanged();
-    } catch (cause) {
-      setLocalError(describeError(cause));
+    } catch {
+      setLocalError("Couldn’t update Nexus Default. Try again.");
     } finally {
       setPendingAction(null);
     }
   };
 
   return (
-    <section className="card card-pad" aria-label="KasiTek Auto managed inference">
+    <section className="card card-pad" aria-label="Nexus Default">
       <div className="card-head">
         <div>
-          <h2 className="card-title">KasiTek Auto (Free)</h2>
+          <h2 className="card-title">Nexus Default</h2>
           <p className="card-subtitle">
-            Hosted free model. Prompts and tool results route through KasiTek Cloud to OpenRouter{" "}
-            <span className="mono">{status?.model.id ?? "openrouter/free"}</span>. No paid fallback.
+            Free · <span className="mono">{status?.model.id ?? "openrouter/free"}</span>
           </p>
         </div>
         <div className="provider-badge-row">
@@ -100,7 +85,7 @@ export function PlatformInferenceCard({
 
       {loading && !status ? (
         <p className="muted" role="status" style={{ fontSize: 12.5 }}>
-          Loading platform allowance…
+          Loading…
         </p>
       ) : null}
 
@@ -108,7 +93,7 @@ export function PlatformInferenceCard({
         <div className="callout callout-warning" role="alert">
           <AlertTriangle size={16} />
           <div className="stack" style={{ gap: 8 }}>
-            <div>Platform inference status unavailable: {error}</div>
+            <div>Couldn’t load Nexus Default.</div>
             <div>
               <Button size="sm" variant="secondary" onClick={() => void platform.refresh()}>
                 <RefreshCw size={13} /> Retry
@@ -120,65 +105,47 @@ export function PlatformInferenceCard({
 
       {status ? (
         <>
-          {!status.available ? (
+          {!status.available && status.configured ? (
             <div className="callout callout-warning" role="alert" style={{ marginBottom: 12 }}>
               <AlertTriangle size={16} />
-              <div>
-                <strong>{inferenceFailureLabel(status.error?.code)}.</strong>{" "}
-                {status.error?.message ? `${status.error.message}.` : null} Connect your own provider key to use Nexus.
-                {status.error?.code ? <span className="mono"> ({status.error.code})</span> : null}
+              <div>{inferenceFailureLabel(status.error?.code)}</div>
+            </div>
+          ) : null}
+
+          {status.available || connectionActive ? (
+            <div className="provider-allowance-grid">
+              <div className="provider-allowance-item">
+                <span className="kv-key">Requests today</span>
+                <span className="kv-val">
+                  {formatCount(status.allowance.requests.used)} / {formatCount(status.allowance.requests.limit)}
+                </span>
+              </div>
+              <div className="provider-allowance-item">
+                <span className="kv-key">Tokens today</span>
+                <span className="kv-val">
+                  {formatCount(status.allowance.tokens.used)} / {formatCount(status.allowance.tokens.limit)}
+                </span>
+              </div>
+              {lastRequest?.actualModel ? (
+                <div className="provider-allowance-item">
+                  <span className="kv-key">Last model</span>
+                  <span className="kv-val mono">{lastRequest.actualModel}</span>
+                </div>
+              ) : null}
+              <div className="provider-allowance-item">
+                <span className="kv-key">Rate</span>
+                <span className="kv-val">
+                  {status.allowance.requestsPerMinute.used} / {status.allowance.requestsPerMinute.limit} per min ·{" "}
+                  {status.allowance.concurrency.active} / {status.allowance.concurrency.limit} active
+                </span>
               </div>
             </div>
           ) : null}
 
-          <div className="provider-capability-row" style={{ marginBottom: 10 }}>
-            <Badge tone="neutral">Model: {status.model.id}</Badge>
-            <Badge tone="success">Free</Badge>
-            <Badge tone="neutral">No paid fallback</Badge>
-          </div>
-
-          <div className="kv-list provider-connection-meta">
-            <div className="kv-row">
-              <span className="kv-key">Requests today</span>
-              <span className="kv-val">
-                {formatCount(status.allowance.requests.used)} / {formatCount(status.allowance.requests.limit)}
-                <span className="cell-sub"> · {formatCount(status.allowance.requests.remaining)} remaining</span>
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Tokens today</span>
-              <span className="kv-val">
-                {formatCount(status.allowance.tokens.used)} / {formatCount(status.allowance.tokens.limit)}
-                <span className="cell-sub"> · {formatCount(status.allowance.tokens.remaining)} remaining</span>
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Last served model</span>
-              <span className="kv-val mono">
-                {lastRequest?.actualModel ?? "—"}
-                {lastRequest?.actualModel ? (
-                  <span className="cell-sub"> · requested {lastRequest.requestedModel}</span>
-                ) : (
-                  <span className="cell-sub"> · shown after the next response</span>
-                )}
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Rate / concurrency</span>
-              <span className="kv-val">
-                {status.allowance.requestsPerMinute.used} / {status.allowance.requestsPerMinute.limit} per minute ·{" "}
-                {status.allowance.concurrency.active} / {status.allowance.concurrency.limit} active
-              </span>
-            </div>
-          </div>
-
-          {failureCode ? (
+          {status.available && failureCode ? (
             <div className="callout callout-warning" role="alert" style={{ marginTop: 10 }}>
               <AlertTriangle size={16} />
-              <div>
-                {inferenceFailureLabel(failureCode)}
-                {lastRequest?.errorCode ? <span className="mono"> ({lastRequest.errorCode})</span> : null}
-              </div>
+              <div>{inferenceFailureLabel(failureCode)}</div>
             </div>
           ) : null}
 
@@ -188,7 +155,7 @@ export function PlatformInferenceCard({
               <div>{actionError}</div>
             </div>
           ) : null}
-          {localError ? (
+          {localError && !actionError ? (
             <div className="callout callout-danger" role="alert" style={{ marginTop: 10 }}>
               <AlertTriangle size={16} />
               <div>{localError}</div>
@@ -196,7 +163,7 @@ export function PlatformInferenceCard({
           ) : null}
 
           {status.available && !connectionActive ? (
-            <div className="row wrap" style={{ marginTop: 12 }}>
+            <div className="row wrap" style={{ marginTop: 12, alignItems: "center" }}>
               <Button
                 variant="primary"
                 size="sm"
@@ -210,10 +177,7 @@ export function PlatformInferenceCard({
                   }
                 }}
               >
-                {busy ? "Enabling…" : "Enable KasiTek Auto"}
-              </Button>
-              <Button variant="secondary" size="sm" disabled={!canManageServer} onClick={onAddByok}>
-                Connect your own provider
+                {busy ? "Enabling…" : "Enable Nexus Default"}
               </Button>
               {!canManageCloud ? <span className="cell-sub">Workspace owner or admin required.</span> : null}
               {!canManageServer ? <span className="cell-sub">Agent Server admin required.</span> : null}
@@ -223,12 +187,9 @@ export function PlatformInferenceCard({
           {connectionActive ? (
             <>
               {activeGrants.length === 0 ? (
-                <div className="callout callout-warning" role="alert" style={{ marginTop: 10 }}>
+                <div className="callout callout-warning" role="alert" style={{ marginTop: 12 }}>
                   <AlertTriangle size={16} />
-                  <div>
-                    No active grant. KasiTek Auto requests will fail until you create a new grant or reconnect the
-                    model provider.
-                  </div>
+                  <div>No active grant.</div>
                 </div>
               ) : (
                 <div className="stack" style={{ gap: 6, marginTop: 12 }}>
@@ -236,9 +197,8 @@ export function PlatformInferenceCard({
                   {status.grants.slice(0, 5).map((grant) => (
                     <div key={grant.id} className="row-between wrap" style={{ gap: 8 }}>
                       <span className="cell-sub">
-                        <span className="mono">{grant.tokenPrefix}…</span> · {grant.label} ·{" "}
-                        {grant.status === "active" ? "Active" : grant.status}
-                        {grant.lastUsedAt ? ` · last used ${new Date(grant.lastUsedAt).toLocaleString()}` : ""}
+                        <span className="mono">{grant.tokenPrefix}…</span> · {grant.label}
+                        {grant.status === "active" ? "" : ` · ${grant.status}`}
                       </span>
                       {grant.status === "active" && canManageCloud ? (
                         <Button
@@ -255,43 +215,19 @@ export function PlatformInferenceCard({
                 </div>
               )}
               <div className="row wrap" style={{ marginTop: 12 }}>
-                <Button variant="secondary" size="sm" disabled={!canManageServer} onClick={onAddByok}>
-                  Connect your own provider
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void platform.refresh()}
-                >
-                  <RefreshCw size={13} /> Refresh allowance
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => void platform.refresh()}>
+                  <RefreshCw size={13} /> Refresh
                 </Button>
               </div>
             </>
-          ) : null}
-
-          {!connectionActive ? (
-            <div className="row wrap" style={{ marginTop: 10 }}>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => void platform.refresh()}
-              >
-                <RefreshCw size={13} /> Refresh allowance
-              </Button>
-              <span className="cell-sub">
-                <ShieldCheck size={12} aria-hidden="true" /> Scoped revocable workspace grant. BYOK stays available.
-              </span>
-            </div>
           ) : null}
         </>
       ) : null}
 
       <Modal
         open={consentOpen}
-        title="Enable KasiTek Auto (Free)"
-        description="Explicit self-hosted opt-in"
+        title="Enable Nexus Default"
+        description="Self-hosted opt-in"
         onClose={() => {
           if (busy) return;
           setConsentOpen(false);
@@ -309,15 +245,15 @@ export function PlatformInferenceCard({
                 void runEnable(connections.length === 0);
               }}
             >
-              {busy ? "Enabling…" : "Enable KasiTek Auto"}
+              {busy ? "Enabling…" : "Enable Nexus Default"}
             </Button>
           </>
         }
       >
         <div className="stack" style={{ gap: 10 }}>
           <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-            Prompts, tool calls and tool results from this Agent Server are sent to KasiTek Cloud and routed to
-            OpenRouter&apos;s <span className="mono">openrouter/free</span> model. No paid fallback is used.
+            Prompts and tool results are sent to KasiTek Cloud and routed to OpenRouter&apos;s{" "}
+            <span className="mono">openrouter/free</span> model.
           </p>
           <label className="row" style={{ gap: 8, alignItems: "flex-start", fontSize: 13 }}>
             <input
@@ -325,14 +261,10 @@ export function PlatformInferenceCard({
               checked={consentAccepted}
               onChange={(event) => setConsentAccepted(event.target.checked)}
             />
-            <span>
-              I understand prompt routing and want a scoped, revocable workspace grant stored on this server. The
-              upstream provider key is never sent to the server or browser.
-            </span>
+            <span>I understand prompt routing and want a revocable workspace grant stored on this server.</span>
           </label>
           <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-            Existing agents, workspace defaults and BYOK providers are not changed. New drafts use KasiTek Auto by
-            default only when this workspace has no existing agents or provider configuration.
+            Existing agents, workspace defaults and connected providers are not changed.
           </p>
         </div>
       </Modal>

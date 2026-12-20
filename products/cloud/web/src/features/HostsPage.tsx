@@ -51,7 +51,6 @@ export function HostsPage() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">Agent Server connections for this workspace.</p>
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={load}>
@@ -74,7 +73,7 @@ export function HostsPage() {
           <EmptyState
             icon={<Server size={22} />}
             title="No connections yet"
-            description="Connect a self-hosted KasiTek Agent Server endpoint."
+            description="Connect an Agent Server."
             action={
               <Link to="/settings/connections/connect" className="btn btn-primary">
                 <Plus size={15} />

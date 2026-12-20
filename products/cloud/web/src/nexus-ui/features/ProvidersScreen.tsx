@@ -51,6 +51,7 @@ import {
 import { BrandTile, ModelBindingPicker } from "./ModelBindingPicker";
 import { PlatformInferenceCard } from "./PlatformInferenceCard";
 import { usePlatformInference } from "../platformInference";
+import { ProviderIcon } from "../ProviderIcon";
 
 // ---------------------------------------------------------------------------
 // Fixture catalogue for the prototype fixture mode only. Live mode always
@@ -169,6 +170,21 @@ const FIXTURE_CONNECTIONS: ProviderConnection[] = [
 // ---------------------------------------------------------------------------
 // Panel
 // ---------------------------------------------------------------------------
+
+export function ProvidersScreen() {
+  return (
+    <>
+      <div className="page-head">
+        <div className="page-title-block">
+          <h1 className="page-title">Providers</h1>
+        </div>
+      </div>
+      <div className="stack">
+        <ProvidersPanel />
+      </div>
+    </>
+  );
+}
 
 export function ProvidersPanel() {
   const { role, pushToast, runtimeMode, isAdmin, navigate } = useAgentsUi();
@@ -307,7 +323,7 @@ export function ProvidersPanel() {
     const query = catalogueSearch.trim().toLowerCase();
     return catalogue.brands.filter((brand) => {
       if (!brand.presetIds.some(id => presetById.has(id))) return false;
-      if (brand.id === "kasitek" || brand.presetIds.some((id) => presetById.get(id)?.managedInference)) return false;
+      if (brand.id === "kasitek" || brand.id === "nexus" || brand.presetIds.some((id) => presetById.get(id)?.managedInference)) return false;
       if (!query) return true;
       const presets = brand.presetIds
         .map((id) => catalogue.presets.find((preset) => preset.id === id))
@@ -914,12 +930,9 @@ export function ProvidersPanel() {
               connections={connections}
               canManageServer={canManage}
               onChanged={refreshAll}
-              onAddByok={() => {
-                if (canManage) setPickerOpen(true);
-              }}
             />
           ) : null}
-          <Modal open={pickerOpen && canManage} title="Choose a provider" onClose={closePicker}>
+          <Modal open={pickerOpen && canManage} title="Connect provider" onClose={closePicker} size="lg">
             <div className="provider-picker">
               <div className="search-field">
                 <Search aria-hidden="true" />
@@ -950,7 +963,7 @@ export function ProvidersPanel() {
                     if (event.nativeEvent.isComposing) return;
                     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                       event.preventDefault();
-                        const count = filteredBrands.length;
+                      const count = filteredBrands.length;
                       const down = event.key === "ArrowDown";
                       if (count) setHighlight((activeIndex + (down ? 1 : -1) + count) % count);
                     }
@@ -961,24 +974,27 @@ export function ProvidersPanel() {
                   }}
                 />
               </div>
-                <div id={providerListId} role="listbox" aria-label="Providers" className="provider-options">
-                  {filteredBrands.length === 0 && <div role="status" className="muted">No matching providers</div>}
-                  {filteredBrands.map((brand, index) => (
-                    <div
-                      key={brand.id}
-                      id={providerListId + index}
-                      role="option"
-                      aria-selected={index === activeIndex}
-                      aria-disabled={!canManage}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => canManage && openFormForBrand(brand)}
-                    >
-                      <BrandTile brandId={brand.id} name={brand.name} size="sm" />
-                      {brand.name}
-                      <ChevronRight size={15} aria-hidden="true" style={{ marginLeft: "auto" }} />
-                    </div>
-                  ))}
-                </div>
+              <div id={providerListId} role="listbox" aria-label="Providers" className="provider-picker-grid">
+                {filteredBrands.length === 0 ? (
+                  <div role="status" className="provider-picker-empty muted">No matching providers</div>
+                ) : null}
+                {filteredBrands.map((brand, index) => (
+                  <div
+                    key={brand.id}
+                    id={providerListId + index}
+                    role="option"
+                    aria-selected={index === activeIndex}
+                    aria-disabled={!canManage}
+                    className="provider-pick-card"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setHighlight(index)}
+                    onClick={() => canManage && openFormForBrand(brand)}
+                  >
+                    <ProviderIcon brandId={brand.id} name={brand.name} size={24} />
+                    <span className="provider-pick-name">{brand.name}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           </Modal>
         </>
@@ -2046,7 +2062,7 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
         providers: payload.providers ?? webSearch?.providers ?? [],
       });
       setWebApiKey("");
-      pushToast("Web search settings saved.");
+      pushToast("Web search saved.");
     } catch (error) {
       setWebError(errorMessage(error));
     } finally {
@@ -2058,13 +2074,13 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
     if (webBusy) return;
     setWebBusy(true);
     setWebError(null);
-    setWebStatus("Testing web search provider…");
+    setWebStatus("Testing…");
     try {
       const result = await apiV1<{ resultCount?: number }>("POST", "/v1/web-search/test", {
         provider: webProvider,
         ...(webApiKey.trim() ? { apiKey: webApiKey.trim() } : {}),
       });
-      setWebStatus(`Connection succeeded · ${Number(result.resultCount ?? 0)} sample results returned.`);
+      setWebStatus(`Connected · ${Number(result.resultCount ?? 0)} results`);
     } catch (error) {
       setWebStatus("");
       setWebError(errorMessage(error));
@@ -2076,23 +2092,16 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
   return (
     <section className="card card-pad">
       <div className="card-head">
-        <div>
-          <h2 className="card-title">Web search provider</h2>
-          <p className="card-subtitle">
-            Optional built-in web_search / web_fetch tools. Keys stay server-side; free-text search still follows
-            agent governance and approval policies.
-          </p>
-        </div>
-        <ShieldCheck size={18} color="var(--muted)" />
+        <h2 className="card-title">Web search</h2>
       </div>
       {!canManage ? (
         <div className="callout callout-info">
           <ShieldCheck size={16} />
-          <div>Workspace admins manage web search provider credentials.</div>
+          <div>Workspace admins manage web search.</div>
         </div>
       ) : !webSearch ? (
         <p className="muted" style={{ fontSize: 12.5 }}>
-          {webError ? `Web search settings unavailable: ${webError}` : "Loading web search settings…"}
+          {webError ? `Web search unavailable: ${webError}` : "Loading…"}
         </p>
       ) : (
         <>
@@ -2116,7 +2125,7 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
               >
                 {webSearch.providers.map((provider) => (
                   <option key={provider.id} value={provider.id}>
-                    {provider.name}{provider.hasApiKey ? " · key saved" : " · key required"}
+                    {provider.name}
                   </option>
                 ))}
               </select>
@@ -2130,14 +2139,14 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
                   onChange={(event) => setWebEnabled(event.target.checked)}
                   disabled={webBusy}
                 />
-                Enable web search for agents that select it
+                Enabled
               </label>
             </div>
           </div>
           <PasswordField
             key={webProvider}
             id="web-search-api-key"
-            label="Provider API key"
+            label="API key"
             value={webApiKey}
             onChange={(value) => {
               setWebApiKey(value);
@@ -2146,17 +2155,16 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
             autoComplete="off"
             placeholder={
               webSearch.providers.find((provider) => provider.id === webProvider)?.hasApiKey
-                ? "Key saved — enter a new key to replace it"
-                : "Paste the web search provider key"
+                ? "Saved — enter a new key to replace it"
+                : "Paste API key"
             }
-            hint="Leave blank to keep an existing saved key. Raw keys are never returned to the browser."
           />
           <div className="row wrap">
             <Button variant="primary" onClick={() => void saveWebSearch()} disabled={webBusy}>
-              {webBusy ? "Working…" : "Save web search"}
+              {webBusy ? "Working…" : "Save"}
             </Button>
             <Button variant="secondary" onClick={() => void testWebSearch()} disabled={webBusy}>
-              Test connection
+              Test
             </Button>
           </div>
         </>

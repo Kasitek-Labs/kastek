@@ -30,6 +30,7 @@ import {
   openHostTarget,
   pickOverviewHost,
 } from "./nav";
+import { directCredentialForHost } from "./hostVerification";
 import { useCloud } from "./session";
 import { OverviewPage } from "../features/OverviewPage";
 import { HostsPage } from "../features/HostsPage";
@@ -191,7 +192,6 @@ export function CloudApp() {
             <AlertTriangle size={16} />
             <div>
               <strong>Nexus API unavailable</strong>
-              <div className="muted">Start the control plane with `pnpm dev:cloud-api` and retry.</div>
             </div>
           </div>
           <div style={{ marginTop: 16 }}>
@@ -223,7 +223,7 @@ export function CloudApp() {
     workspaces,
     hosts,
     activeHost: overviewHost,
-    cloudScope: !overviewHost,
+    cloudScope: true,
     onSelectWorkspace: selectWorkspace,
     onSelectCloud: () => navigate("/overview"),
     onSelectHost: (host) => openHostTarget(host, navigate),
@@ -231,7 +231,7 @@ export function CloudApp() {
     onManageConnections: () => navigate("/settings/connections"),
   });
   const headerActions =
-    location.pathname === "/overview" && overviewHost ? (
+    overviewHost && (overviewHost.routingMode !== "direct" || directCredentialForHost(overviewHost)) ? (
       <Link
         to={`/settings/connections/${overviewHost.id}/workspace/overview`}
         className="btn btn-primary btn-sm"
@@ -259,7 +259,7 @@ export function CloudApp() {
       headerActions={headerActions}
       onSearch={() => setPaletteOpen(true)}
       searchLabel="Search Nexus…"
-      navLabel="Nexus navigation"
+      navLabel="Workspace navigation"
       overlay={
         paletteOpen ? (
           <CommandPalette

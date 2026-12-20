@@ -111,7 +111,7 @@ export function CloudLanding({ pricing = false }: { pricing?: boolean }) {
           {pricing ? <Pricing /> : <>
           <div className="intro">
             <h1>Build and operate AI agents.</h1>
-            <p>A platform for creating, deploying and managing AI agents across your applications and business systems.</p>
+            <p>Create, deploy and manage AI agents.</p>
             <div className="buttons">
               <Link className="action" to="/get-started">
                 Get started
@@ -129,7 +129,6 @@ export function CloudLanding({ pricing = false }: { pricing?: boolean }) {
         {!pricing && <section id="product">
           <div className="summary">
             <h2>Your agent workspace</h2>
-            <p>Everything you need to configure, deploy and monitor your agents.</p>
           </div>
           <NexusPreview />
         </section>}
@@ -170,7 +169,7 @@ function Pricing() {
       <p>Run Nexus on your own infrastructure for free.</p>
       <a className="action" href="https://github.com/Kasitek-Labs/agents">Start self-hosting ↗</a>
       <h2>Console plans <span>Coming soon</span></h2>
-      <p>Preview the proposed features and limits. Paid plans are not yet available.</p>
+      <p>Proposed features and limits.</p>
       <div className="plan-grid" role="region" aria-label="Compare upcoming Nexus plans" tabIndex={0}>
         <table aria-label="Proposed console plans">
           <thead>
@@ -186,8 +185,7 @@ function Pricing() {
           </tbody>
         </table>
       </div>
-      <small>* Subject to reasonable usage limits. Remote connections use your own servers.
-        Infrastructure and model provider costs are separate.</small>
+      <small>* Subject to reasonable usage limits. Remote connections use your own servers.</small>
     </div>
   );
 }

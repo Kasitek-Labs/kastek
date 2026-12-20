@@ -14,7 +14,6 @@ import type {
   CloudDeployment,
   CloudEntitlementSummary,
   CloudHost,
-  CloudInferenceStatus,
   CloudUsageSummary,
 } from "@kasitek-labs/contracts";
 import {
@@ -27,7 +26,7 @@ import {
 } from "@/nexus-ui";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
-import { fetchHostJson } from "@/app/hostVerification";
+import { directCredentialForHost, fetchHostJson } from "@/app/hostVerification";
 import { hostDescription, pickOverviewHost } from "@/app/nav";
 import { useCloud } from "@/app/session";
 import {
@@ -36,7 +35,6 @@ import {
   hostStatusLabel,
   hostStatusTone,
 } from "./common";
-import { PlatformInferenceSummary } from "./PlatformInferenceSummary";
 
 interface HostOverview {
   host: CloudHost;
@@ -52,7 +50,6 @@ interface OverviewData {
   deployments: CloudDeployment[];
   usage: CloudUsageSummary;
   entitlements: CloudEntitlementSummary;
-  inference: CloudInferenceStatus | null;
   hostOverview: HostOverview | null;
 }
 
@@ -252,8 +249,10 @@ function parseGatewayUsage(payload: unknown): OverviewUsageView | null {
   return next;
 }
 
-async function fetchHostOverview(workspaceId: string, host: CloudHost): Promise<HostOverview> {
-  void workspaceId;
+async function fetchHostOverview(host: CloudHost): Promise<HostOverview> {
+  if (host.routingMode === "direct" && !directCredentialForHost(host)) {
+    return { host, agents: [], runs: [], pendingApprovals: 0, usage: null, warning: null };
+  }
   const [agentsResult, activityResult, approvalsResult, usageResult] = await Promise.allSettled([
     fetchHostJson(host, "/v1/workspace/agents"),
     fetchHostJson(host, "/v1/activity"),
@@ -275,7 +274,7 @@ async function fetchHostOverview(workspaceId: string, host: CloudHost): Promise<
     runs,
     pendingApprovals,
     usage,
-    warning: missing.length > 0 ? `Agent Server ${missing.join(" and ")} data unavailable` : null,
+    warning: missing.length > 0 ? `Couldn’t load ${missing.join(" or ")}.` : null,
   };
 }
 
@@ -304,16 +303,15 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
     setError(null);
     (async () => {
       try {
-        const [hostsResult, deploymentsResult, usageResult, entitlementsResult, inferenceResult] = await Promise.all([
+        const [hostsResult, deploymentsResult, usageResult, entitlementsResult] = await Promise.all([
           cloudApi.listHosts(workspaceId),
           cloudApi.listDeployments(workspaceId),
           cloudApi.usage(workspaceId),
           cloudApi.entitlements(workspaceId),
-          cloudApi.inferenceStatus(workspaceId).catch(() => null),
         ]);
         const overviewHost = pickOverviewHost(hostsResult.hosts, selectedHostId);
         const hostOverview = overviewHost
-          ? await fetchHostOverview(workspaceId, overviewHost)
+          ? await fetchHostOverview(overviewHost)
           : null;
         if (cancelled) return;
         setData({
@@ -321,7 +319,6 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
           deployments: deploymentsResult.deployments,
           usage: usageResult.usage,
           entitlements: entitlementsResult.entitlements,
-          inference: inferenceResult?.inference ?? null,
           hostOverview,
         });
         setUpdatedAt(new Date());
@@ -386,6 +383,15 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
   if (data.hostOverview) {
     const { host, agents, runs, pendingApprovals, usage, warning } = data.hostOverview;
     const hostBase = `/settings/connections/${host.id}/workspace`;
+    if (host.routingMode === "direct" && !directCredentialForHost(host)) {
+      return (
+        <div className="card card-pad cloud-credential-prompt">
+          <h1 className="page-title">{host.name}</h1>
+          <span className="cell-sub mono">{host.endpointUrl}</span>
+          <Link className="btn btn-primary" to={hostBase + "/overview"}>Reconnect server</Link>
+        </div>
+      );
+    }
     const endpoint = host.endpointUrl?.replace(/^https?:\/\//, "");
     const scope = (
       <span className="ov-scope-inner">
@@ -421,9 +427,9 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
           <div className="callout callout-warning">
             <AlertTriangle size={16} />
             <div>{warning ?? error}</div>
+            <button className="btn btn-secondary btn-sm" onClick={refreshOverview} disabled={loading}>Retry</button>
           </div>
         ) : null}
-        <PlatformInferenceSummary status={data.inference} />
         <OverviewDashboard
           title="Overview"
           scope={scope}
@@ -452,7 +458,6 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
       deployments={data.deployments}
       usage={data.usage}
       entitlements={data.entitlements}
-      inference={data.inference}
       workspaceName={activeWorkspace?.name ?? "Workspace"}
       updatedLabel={updatedLabel}
       loading={loading}
@@ -466,7 +471,6 @@ function CompactCloudOverview({
   deployments,
   usage,
   entitlements,
-  inference,
   workspaceName,
   updatedLabel,
   loading,
@@ -476,7 +480,6 @@ function CompactCloudOverview({
   deployments: CloudDeployment[];
   usage: CloudUsageSummary;
   entitlements: CloudEntitlementSummary;
-  inference: CloudInferenceStatus | null;
   workspaceName: string;
   updatedLabel: string;
   loading: boolean;
@@ -536,7 +539,6 @@ function CompactCloudOverview({
         </div>
       </div>
 
-      <PlatformInferenceSummary status={inference} />
 
       <div className="ov-kpis">
         <article className="ov-kpi">

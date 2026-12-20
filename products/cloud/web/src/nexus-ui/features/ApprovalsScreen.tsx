@@ -101,10 +101,6 @@ export function ApprovalsScreen() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Approvals</h1>
-          <p className="page-subtitle">
-            Pending human decisions stay in one visible queue. Review the requested action and its impact before
-            approving; every decision is final and recorded.
-          </p>
         </div>
         {pending.length > 0 ? (
           <div className="page-actions">
@@ -118,7 +114,7 @@ export function ApprovalsScreen() {
       {!canDecide ? (
         <div className="callout callout-info" style={{ marginBottom: 14 }}>
           <ShieldCheck size={16} />
-          <div>Your current role can inspect approvals but cannot approve or reject them.</div>
+          <div>View only.</div>
         </div>
       ) : null}
 
@@ -154,7 +150,7 @@ export function ApprovalsScreen() {
         <EmptyState
           icon={<ShieldCheck size={20} />}
           title="No pending approvals"
-          description="When an agent requests a human input or waits at an approval-gated step, the request appears here with its initiator, agent and impact."
+          description="Requests appear here when an agent needs approval."
           action={
             <Button variant="primary" onClick={() => navigate("/agents")}>
               Open Agents
@@ -164,12 +160,8 @@ export function ApprovalsScreen() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<CheckCircle2 size={20} />}
-          title={filter === "pending" ? "Nothing waiting for you" : "No resolved approvals yet"}
-          description={
-            filter === "pending"
-              ? "Every pending human input has been decided. You can review earlier decisions at any time."
-              : "Decisions you make will stay available here with who requested them and what they affected."
-          }
+          title={filter === "pending" ? "Nothing waiting" : "No resolved approvals"}
+          description={filter === "pending" ? "All caught up." : "Decisions will appear here."}
           action={
             <Button variant="secondary" onClick={() => setFilter("all")}>
               View all approvals
@@ -291,9 +283,7 @@ export function ApprovalsScreen() {
                   <div className="callout callout-info" style={{ marginTop: 14 }}>
                     <Info size={16} />
                     <div>
-                      {approval.status === "approved"
-                        ? "Approved. This request can continue, and duplicate decisions are ignored."
-                        : "Rejected. The waiting step stops and no external action runs."}
+                      {approval.status === "approved" ? "Approved." : "Rejected."}
                     </div>
                   </div>
                 )}
@@ -314,7 +304,7 @@ export function ApprovalsScreen() {
                 : "Reject this request?"
             : "Decision"
         }
-        description="This decision is final and recorded in the audit log."
+        description="Final and recorded in the audit log."
         onClose={() => {
           if (decisionBusy) return;
           setDecisionTarget(null);
@@ -393,7 +383,7 @@ export function ApprovalsScreen() {
             ) : null}
             {decisionTarget.approval.kind === "interaction" && (decisionTarget.approval.fields?.length ?? 0) > 0 ? (
               <p className="field-hint" style={{ marginBottom: 10 }}>
-                The run is waiting for these fields. Submission commits this response once.
+                Waiting for these fields.
               </p>
             ) : null}
             {decisionTarget.approval.kind === "interaction" && (decisionTarget.approval.fields?.length ?? 0) > 0 ? (
@@ -426,10 +416,10 @@ export function ApprovalsScreen() {
               )}
               <div>
                 {decisionTarget.approval.kind === "interaction"
-                  ? "Submitting commits this human input once. Duplicate submissions from another device are ignored or rejected as stale."
+                  ? "Submitted once."
                   : decisionTarget.decision === "approved"
-                    ? "Approval lets the waiting workflow step continue with the impact above. It does not approve any other step."
-                    : "Rejection stops this request. The agent may continue with a safe fallback, but the external action will not run."}
+                    ? "Continues this step only."
+                    : "Stops this request."}
               </div>
             </div>
           </>
@@ -584,9 +574,6 @@ function ApprovalPolicyCard() {
             <Badge tone={orgPolicy ? "success" : "neutral"}>{orgPolicy ? modeLabel[String(orgPolicy.mode)] ?? String(orgPolicy.mode) : "Server default"}</Badge>
             {orgPolicy?.locked === true ? <Badge tone="warning">Locked for agents</Badge> : null}
           </div>
-          <p className="card-subtitle">
-            Organization-wide default used by the server when evaluating tool and workflow approval requirements.
-          </p>
         </div>
         <div className="row wrap">
           <Button size="sm" variant="ghost" onClick={() => setExpanded((value) => !value)}>
@@ -612,7 +599,7 @@ function ApprovalPolicyCard() {
             </div>
           ) : null}
           <div className="section-grid" style={{ marginTop: 12 }}>
-            <Field label="Mode" hint="Policy precedence: session → agent → organization → server default.">
+            <Field label="Mode">
               <select
                 className="select-input"
                 style={{ width: "100%" }}
@@ -635,14 +622,13 @@ function ApprovalPolicyCard() {
                   disabled={!isAdmin || saving}
                   onChange={(event) => setLocked(event.target.checked)}
                 />
-                Prevent agent/session policies from weakening this organization policy
+                Lock against agent and session overrides
               </label>
-              <span className="field-hint">Locked organization policy wins over agent and session overrides.</span>
             </div>
           </div>
           <Field
             label="Rules (JSON array)"
-            hint='Each rule needs id, match and action (ask/deny/auto). Example: [{"id":"deny-destructive","match":{"risk":"destructive"},"action":"deny"}]'
+            hint='[{"id":"deny-destructive","match":{"risk":"destructive"},"action":"deny"}]'
           >
             <textarea
               className="textarea-input"
@@ -667,10 +653,6 @@ function ApprovalPolicyCard() {
           </div>
           <div className="muted-box" style={{ marginTop: 14 }}>
             <div className="cell-title" style={{ marginBottom: 8 }}>Agent-scoped policy override</div>
-            <p className="field-hint" style={{ marginBottom: 10 }}>
-              Precedence: session → agent → organization → server default. A locked organization policy still wins over
-              agent overrides.
-            </p>
             {agentError ? (
               <div className="callout callout-danger" role="alert" style={{ marginBottom: 10 }}>
                 <AlertTriangle size={16} />
@@ -732,8 +714,8 @@ function ApprovalPolicyCard() {
         <div className="row wrap" style={{ marginTop: 10 }}>
           <span className="field-hint">
             {orgPolicy
-              ? `${Array.isArray(orgPolicy.rules) ? orgPolicy.rules.length : 0} custom rule(s) · ${agentPolicies.length} agent-scoped override(s).`
-              : "No organization policy row exists yet; the server default applies."}
+              ? `${Array.isArray(orgPolicy.rules) ? orgPolicy.rules.length : 0} rules · ${agentPolicies.length} agent overrides`
+              : "Using server default."}
           </span>
         </div>
       )}

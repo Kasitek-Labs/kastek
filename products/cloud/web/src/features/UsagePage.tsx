@@ -44,7 +44,6 @@ export function UsagePage() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Usage</h1>
-          <p className="page-subtitle">Metered usage and plan entitlements for this workspace.</p>
         </div>
       </div>
 

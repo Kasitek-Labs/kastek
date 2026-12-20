@@ -108,15 +108,15 @@ export function buildCloudServerContext({
   onConnect,
   onManageConnections,
 }: CloudServerContextOptions): ShellServerContext {
-  const options = [
-    {
-      id: "cloud",
-      label: "Nexus overview",
-      description: workspace?.name ?? "Workspace summary",
-      icon: <NexusMark size={14} />,
-      active: !activeHost || cloudScope,
-      onSelect: onSelectCloud,
-    },
+  const workspaceOption = {
+    id: "workspace",
+    label: "Workspace overview",
+    description: workspace?.name ?? "Deployments, usage & settings",
+    icon: <NexusMark size={14} />,
+    active: cloudScope || !activeHost,
+    onSelect: onSelectCloud,
+  };
+  const serverOptions = [
     ...hosts.map((host) => ({
       id: host.id,
       label: host.name,
@@ -156,11 +156,13 @@ export function buildCloudServerContext({
     icon: activeHost && !cloudScope ? <Server size={13} /> : <NexusMark size={13} />,
     label: activeHost && !cloudScope ? activeHost.name : (workspace?.name ?? "Nexus"),
     tone: activeHost && !cloudScope ? hostStatusTone(activeHost.status) : undefined,
-    optionsLabel: "Agent Servers",
-    options,
+    groups: [
+      { label: "Workspace", options: [workspaceOption] },
+      { label: "Agent Servers", options: serverOptions },
+    ],
     children: (
       <>
-        {workspaces.length > 0 ? (
+        {workspaces.length > 1 ? (
           <ShellOptionRow label="Workspace">
             <select
               className="cloud-shell-select"
@@ -176,7 +178,7 @@ export function buildCloudServerContext({
             </select>
           </ShellOptionRow>
         ) : null}
-        {workspace ? (
+        {workspaces.length > 1 && workspace ? (
           <div className="cloud-shell-context">
             <span className="cloud-shell-context-role">{workspace.role}</span>
             <span className="mono">{workspace.slug}</span>

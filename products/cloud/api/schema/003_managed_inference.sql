@@ -1,4 +1,4 @@
--- KasiTek hosted platform inference (managed "KasiTek Auto (Free)").
+-- KasiTek hosted platform inference (managed "Nexus Default").
 -- The upstream OpenRouter key never enters these tables. Only scoped,
 -- revocable workspace grant token hashes are stored here, together with
 -- redacted request accounting and bounded quota state.

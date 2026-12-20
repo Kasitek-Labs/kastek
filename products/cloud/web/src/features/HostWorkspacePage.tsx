@@ -2,12 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
-  BarChart3,
   Bell,
   Bot,
-  House,
   Plus,
-  Rocket,
   Server,
   Settings,
 } from "lucide-react";
@@ -157,7 +154,7 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
           <EmptyState
             icon={<Bot size={22} />}
             title="Workspace not ready"
-            description="This managed deployment has no endpoint yet. Open the workspace once provisioning completes."
+            description="No endpoint yet."
             action={
               <Button variant="primary" onClick={() => setAttempt((value) => value + 1)}>
                 Check again
@@ -174,20 +171,14 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
       <WorkspaceFallback host={host} hostId={host.id} hosts={hosts}>
         <div className="card card-pad cloud-credential-prompt">
           <h1 className="page-title">Reconnect to {host.name}</h1>
-          <p className="page-subtitle">
-            Browser-direct connections keep the server API credential in this tab only. Enter it again to
-            reconnect to <span className="mono">{host.endpointUrl}</span>.
-          </p>
+          <span className="cell-sub mono">{host.endpointUrl}</span>
           <form className="cloud-form" onSubmit={submitDirectCredential}>
-            <Field
-              label="Server API credential"
-              hint="Held in memory for this tab. Never sent to hosted Nexus or stored in browser storage."
-            >
+            <Field label="API key">
               <input
                 type="password"
                 value={credentialInput}
                 onChange={(event) => setCredentialInput(event.target.value)}
-                placeholder="Bearer API key or login token"
+                placeholder="Paste your key or token"
                 autoComplete="off"
                 autoFocus
               />
@@ -198,24 +189,9 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
                 <div>{credentialError}</div>
               </div>
             ) : null}
-            <div className="row-between">
-              <span className="faint" style={{ fontSize: 12 }}>
-                Routing: Browser-direct
-              </span>
-              <div className="row">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => clearDirectCredential(activeWorkspace.id, host.id)}
-                  disabled={credentialBusy}
-                >
-                  Clear
-                </Button>
-                <Button variant="primary" type="submit" disabled={credentialBusy || !credentialInput.trim()}>
-                  {credentialBusy ? "Connecting…" : "Reconnect"}
-                </Button>
-              </div>
-            </div>
+            <Button variant="primary" type="submit" disabled={credentialBusy || !credentialInput.trim()}>
+              {credentialBusy ? "Connecting…" : "Reconnect"}
+            </Button>
           </form>
         </div>
       </WorkspaceFallback>
@@ -309,10 +285,8 @@ function WorkspaceFallback({
   const displayName = cloud.account?.displayName || cloud.account?.email || "Workspace owner";
 
   const navGroups: ShellNavGroup[] = buildHostNavGroups({
-    host,
     path,
     navigateHost: (next) => navigate(`${basePath}${next}`),
-    navigateCloud: navigate,
   });
   const server = buildHostServerContext({
     host,
@@ -345,7 +319,7 @@ function WorkspaceFallback({
       productSwitcher={<ProductSwitcher />}
       onSearch={() => setPaletteOpen(true)}
       searchLabel="Search workspace…"
-      navLabel="Workspace navigation"
+      navLabel="Agent Server navigation"
       overlay={
         paletteOpen ? (
           <CommandPalette
@@ -362,67 +336,19 @@ function WorkspaceFallback({
 }
 
 function buildHostNavGroups({
-  host,
   path,
   navigateHost,
-  navigateCloud,
   pendingApprovals,
 }: {
-  host: CloudHost | null;
   path: string;
   navigateHost: (next: string) => void;
-  navigateCloud: (to: string) => void;
   pendingApprovals?: number;
 }): ShellNavGroup[] {
-  const workspaceGroups = buildWorkspaceNavGroups(path, navigateHost, { pendingApprovals }).map(
-    (group, index) =>
-      index === 0
-        ? { ...group, id: "agent-server", label: "Agent Server" }
-        : { ...group, id: group.id ?? `group-${index}` },
+  return buildWorkspaceNavGroups(path, navigateHost, { pendingApprovals }).map((group, index) =>
+    index === 0
+      ? { ...group, id: "agent-server", label: "Agent Server" }
+      : { ...group, id: group.id ?? `group-${index}` },
   );
-  const hostLabel = host?.name ?? "Agent Server";
-  return [
-    ...workspaceGroups,
-    {
-      id: "cloud",
-      label: "Nexus",
-      collapsible: false,
-      items: [
-        {
-          id: "cloud-overview",
-          label: "Nexus overview",
-          icon: House,
-          active: false,
-          title: `${hostLabel} · Nexus overview`,
-          onSelect: () => navigateCloud("/overview"),
-        },
-        {
-          id: "cloud-deployments",
-          label: "Deployments",
-          icon: Rocket,
-          active: false,
-          title: "Nexus deployments",
-          onSelect: () => navigateCloud("/deployments"),
-        },
-        {
-          id: "cloud-usage",
-          label: "Nexus usage",
-          icon: BarChart3,
-          active: false,
-          title: "Nexus usage",
-          onSelect: () => navigateCloud("/usage"),
-        },
-        {
-          id: "cloud-settings",
-          label: "Nexus settings",
-          icon: Settings,
-          active: false,
-          title: "Nexus settings",
-          onSelect: () => navigateCloud("/settings"),
-        },
-      ],
-    },
-  ];
 }
 
 function buildHostServerContext({
@@ -442,15 +368,15 @@ function buildHostServerContext({
   onSelectWorkspace: (workspaceId: string) => void;
   onNavigate: (to: string) => void;
 }): ShellServerContext {
-  const options = [
-    {
-      id: "cloud",
-      label: "Nexus overview",
-      description: "Workspace summary",
-      icon: <NexusMark size={14} />,
-      active: false,
-      onSelect: () => onNavigate("/overview"),
-    },
+  const workspaceOption = {
+    id: "workspace",
+    label: "Workspace overview",
+    description: workspace?.name ?? "Deployments, usage & settings",
+    icon: <NexusMark size={14} />,
+    active: false,
+    onSelect: () => onNavigate("/overview"),
+  };
+  const serverOptions = [
     ...hosts.map((item) => ({
       id: item.id,
       label: item.name,
@@ -483,11 +409,13 @@ function buildHostServerContext({
     label: host?.name ?? "Agent Server",
     meta: host?.endpointUrl?.replace(/^https?:\/\//, ""),
     tone: host ? hostStatusTone(host.status) : "neutral",
-    optionsLabel: "Agent Servers",
-    options,
+    groups: [
+      { label: "Workspace", options: [workspaceOption] },
+      { label: "Agent Servers", options: serverOptions },
+    ],
     children: (
       <>
-        {workspaces.length > 0 ? (
+        {workspaces.length > 1 ? (
           <ShellOptionRow label="Workspace">
             <select
               className="cloud-shell-select"
@@ -503,7 +431,7 @@ function buildHostServerContext({
             </select>
           </ShellOptionRow>
         ) : null}
-        {workspace ? (
+        {workspaces.length > 1 && workspace ? (
           <div className="cloud-shell-context">
             <span className="cloud-shell-context-role">{workspace.role}</span>
             <span className="mono">{workspace.slug}</span>
@@ -596,13 +524,11 @@ function HostWorkspaceBody({
   const navGroups = useMemo<ShellNavGroup[]>(
     () =>
       buildHostNavGroups({
-        host,
         path,
         navigateHost: (next) => navigate(next),
-        navigateCloud: reactNavigate,
         pendingApprovals,
       }),
-    [host, navigate, path, pendingApprovals, reactNavigate],
+    [navigate, path, pendingApprovals],
   );
 
   const server = useMemo<ShellServerContext>(
@@ -693,7 +619,7 @@ function HostWorkspaceBody({
       }
       onSearch={() => setPaletteOpen(true)}
       searchLabel="Search workspace…"
-      navLabel="Workspace navigation"
+      navLabel="Agent Server navigation"
       toast={toast ? { message: toast.message, tone: toast.tone } : null}
       onDismissToast={dismissToast}
       overlay={

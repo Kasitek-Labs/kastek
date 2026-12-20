@@ -10,8 +10,8 @@ function baseStatus(overrides: Partial<CloudInferenceStatus> = {}): CloudInferen
     available: true,
     configured: true,
     enabled: true,
-    label: "KasiTek Auto (Free)",
-    model: { id: "openrouter/free", label: "KasiTek Auto (Free)", free: true, paidFallback: false },
+    label: "Nexus Default",
+    model: { id: "openrouter/free", label: "Nexus Default", free: true, paidFallback: false },
     endpoint: "http://127.0.0.1:4160/v1/inference",
     entitlement: { plan: "free", entitled: true },
     allowance: {
@@ -59,7 +59,7 @@ test("platform inference status labels describe configuration and availability e
   );
 });
 
-test("platform inference errors include codes and retry timing without leaking secrets", () => {
+test("platform inference errors preserve retry timing and hide internal details", () => {
   const quota = new CloudApiError(
     429,
     "DAILY_REQUEST_QUOTA_EXCEEDED",
@@ -68,10 +68,10 @@ test("platform inference errors include codes and retry timing without leaking s
     12,
   );
   const text = platformInferenceError(quota);
-  assert.match(text, /DAILY_REQUEST_QUOTA_EXCEEDED/);
+  assert.equal(text, "Daily request allowance reached. Retry in 12s.");
   assert.match(text, /Retry in 12s/);
   const generic = Object.assign(new Error("Connection refused"), { code: "MANAGED_INFERENCE_NOT_CONFIGURED" });
-  assert.match(platformInferenceError(generic), /MANAGED_INFERENCE_NOT_CONFIGURED/);
+  assert.equal(platformInferenceError(generic), "Request failed");
 });
 
 test("platform inference failure labels cover quota, config, grant and cancellation errors", () => {
@@ -79,9 +79,9 @@ test("platform inference failure labels cover quota, config, grant and cancellat
   assert.equal(inferenceFailureLabel("DAILY_TOKEN_QUOTA_EXCEEDED"), "Daily token allowance reached");
   assert.equal(inferenceFailureLabel("RATE_LIMITED"), "Request rate limit reached");
   assert.equal(inferenceFailureLabel("CONCURRENCY_LIMIT"), "Concurrent request limit reached");
-  assert.equal(inferenceFailureLabel("INFERENCE_NOT_CONFIGURED"), "Platform inference is not configured");
+  assert.equal(inferenceFailureLabel("INFERENCE_NOT_CONFIGURED"), "Nexus Default is unavailable");
   assert.equal(inferenceFailureLabel("GRANT_REVOKED"), "Workspace grant revoked");
   assert.equal(inferenceFailureLabel("UPSTREAM_RATE_LIMITED"), "Free model upstream is rate limited");
   assert.equal(inferenceFailureLabel("CLIENT_CANCELLED"), "Request was cancelled");
-  assert.equal(inferenceFailureLabel("SOMETHING_NEW"), "Request failed (SOMETHING_NEW)");
+  assert.equal(inferenceFailureLabel("SOMETHING_NEW"), "Request failed");
 });

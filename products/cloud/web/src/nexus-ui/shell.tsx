@@ -79,6 +79,11 @@ export interface ShellServerOption {
   onSelect: () => void;
 }
 
+export interface ShellServerOptionGroup {
+  label?: string;
+  options: ShellServerOption[];
+}
+
 export interface ShellServerContext {
   icon?: ReactNode;
   label: string;
@@ -86,6 +91,7 @@ export interface ShellServerContext {
   tone?: Tone;
   optionsLabel?: string;
   options?: ShellServerOption[];
+  groups?: ShellServerOptionGroup[];
   /** Extra popover content rendered under the server options. */
   children?: ReactNode;
 }
@@ -422,7 +428,10 @@ function ServerSwitcher({ server }: { server: ShellServerContext }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const interactive = Boolean(server.options?.length || server.children);
+  const optionGroups: ShellServerOptionGroup[] =
+    server.groups?.filter((group) => group.options.length > 0) ??
+    (server.options?.length ? [{ label: server.optionsLabel, options: server.options }] : []);
+  const interactive = Boolean(optionGroups.length || server.children);
 
   useEffect(() => {
     if (!open) return;
@@ -474,11 +483,11 @@ function ServerSwitcher({ server }: { server: ShellServerContext }) {
       </button>
       {open ? (
         <div id={panelId} className="shell-popover" role="dialog" aria-label="Workspace context">
-          {server.options?.length ? (
-            <div className="shell-popover-section">
-              {server.optionsLabel ? <div className="shell-popover-label">{server.optionsLabel}</div> : null}
+          {optionGroups.map((group, groupIndex) => (
+            <div key={group.label ?? groupIndex} className="shell-popover-section">
+              {group.label ? <div className="shell-popover-label">{group.label}</div> : null}
               <div className="shell-popover-list">
-                {server.options.map((option) => (
+                {group.options.map((option) => (
                   <button
                     key={option.id}
                     type="button"
@@ -505,7 +514,7 @@ function ServerSwitcher({ server }: { server: ShellServerContext }) {
                 ))}
               </div>
             </div>
-          ) : null}
+          ))}
           {server.children ? <div className="shell-popover-section shell-popover-custom">{server.children}</div> : null}
         </div>
       ) : null}
