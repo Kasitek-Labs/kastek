@@ -1,8 +1,20 @@
 import * as React from "react";
 import {useLocation} from "react-router";
 import {toast} from "sonner";
+import {ApiClientError,LiveCapabilityUnavailableError,setLiveApiMode} from "../api";
+import {useOptionalRealAuth} from "../auth/real-auth";
 import {useDemoStore} from "../store/demo-store";
 import {resolveTimeZone} from "../lib/timezone";
+import {
+ createAgencyLiveMarketingAdapter,
+ createGrowthLiveMarketingAdapter,
+ emptyLiveLabState,
+ mapPublishJobsToAttempts,
+ mapSocialPostToDeliverable,
+ type LiveWorkspaceSnapshot,
+ type MarketingBackendAdapter,
+ type ReconciledInsightSummary,
+} from "./live-adapter";
 import {campaignPlaybooks} from "./marketing-fixtures";
 import {defaultDestinations,parseLab,seedLab,syncConnectionsToState,type LabState} from "./lab-state";
 import {defaultConfig,enqueue,processDue,wallTime,type Attempt} from "./delivery-engine";
@@ -40,8 +52,19 @@ import type {Actor} from "./lab-state";
 export type NewDeliverableInput = Pick<MarketingDeliverable,"campaignId"|"title"|"format"|"channelLabel"|"body"> & Partial<MarketingDeliverable>;
 export type SaveStatus = "idle" | "saving" | "saved" | "failed" | "conflict";
 export type ChangeResult = { ok: boolean; error?: string; id?: string };
+export type LiveMediaUploadResult = ChangeResult & {
+ asset?: SharedMediaAsset;
+ meta?: ContentMediaMeta;
+ url?: string;
+};
+export type LiveSaveDraftResult = ChangeResult & {
+ revision?: string;
+ deliverable?: MarketingDeliverable;
+};
 type Change=(draft:LabState)=>void;
 type Write=(label:string,change:Change)=>boolean;
+const EMPTY_LIVE_INSIGHTS: Record<string, ReconciledInsightSummary> = {};
+const EMPTY_LIVE_ERRORS: string[] = [];
 
 export function readScopeSnapshot(scopeKey:string):LabState{
  try{
@@ -653,20 +676,692 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
    }else d.library.archived=d.library.archived.filter((id)=>id!==mediaId);
   });
  },
+ isLiveMode: false as boolean,
+ liveLoading: false as boolean,
+ liveAdapter: undefined as MarketingBackendAdapter | undefined,
+ liveInsights: EMPTY_LIVE_INSIGHTS,
+ livePartialErrors: EMPTY_LIVE_ERRORS,
+ uploadLiveMedia: undefined as ((file: File) => Promise<LiveMediaUploadResult>) | undefined,
+ savePostDraftLive: undefined as ((item: MarketingDeliverable, opts?: { idempotencyKey?: string; expectedRevision?: string }) => Promise<LiveSaveDraftResult>) | undefined,
  };
  },[state,viewState,effectiveActor,scopeKey,workspaceTimeZone,problem,generation,replace,mutate,simulate,agentAction,activeCampaignId,saveStatus,saveError,savedAt,commitSocial,retrySave,overwriteConflict,reloadLatest])
 }
 
-const Context=React.createContext<ReturnType<typeof useLab>|null>(null);
+type MarketingStoreValue = ReturnType<typeof useLab>;
+
+function useLiveMarketingStore(
+ product: "growth" | "agency",
+ scopeKey: string,
+ workspaceTimeZone: string,
+ enforcedActor: Actor | null = null,
+ loadEnabled = true,
+): MarketingStoreValue {
+ const actor: Actor = enforcedActor ?? "owner";
+ const adapter = React.useMemo<MarketingBackendAdapter>(
+  () =>
+   product === "agency"
+    ? createAgencyLiveMarketingAdapter()
+    : createGrowthLiveMarketingAdapter(),
+  [product],
+ );
+ const [state, setState] = React.useState<LabState>(() =>
+  emptyLiveLabState(scopeKey, workspaceTimeZone, actor),
+ );
+ const stateRef = React.useRef<LabState>(state);
+ stateRef.current = state;
+ const revisionsRef = React.useRef<Record<string, string>>({});
+ const idempotencyKeysRef = React.useRef<Record<string, string>>({});
+ const lastDirtyItemRef = React.useRef<MarketingDeliverable | null>(null);
+ const saveRequestIdRef = React.useRef(0);
+ const mountedRef = React.useRef(true);
+ React.useEffect(() => {
+  mountedRef.current = true;
+  return () => {
+   mountedRef.current = false;
+  };
+ }, []);
+
+ const [activeCampaignId, setActiveCampaignId] = React.useState("");
+ const [problem, setProblem] = React.useState("");
+ const [generation, setGeneration] = React.useState(0);
+ const [saveStatus, setSaveStatus] = React.useState<SaveStatus>("idle");
+ const [saveError, setSaveError] = React.useState("");
+ const [savedAt, setSavedAt] = React.useState<number | null>(null);
+ const [liveLoading, setLiveLoading] = React.useState(loadEnabled);
+ const [liveInsights, setLiveInsights] = React.useState<Record<string, ReconciledInsightSummary>>(
+  EMPTY_LIVE_INSIGHTS,
+ );
+ const [livePartialErrors, setLivePartialErrors] = React.useState<string[]>(EMPTY_LIVE_ERRORS);
+
+ const applySnapshot = React.useCallback(
+  (snapshot: LiveWorkspaceSnapshot, nextActor: Actor) => {
+   const next = emptyLiveLabState(scopeKey, workspaceTimeZone, nextActor);
+   next.socialAccounts = snapshot.accounts;
+   next.connections = snapshot.connections;
+   next.deliverables = snapshot.deliverables;
+   next.delivery.attempts = snapshot.attempts;
+   next.templates = snapshot.templates;
+   next.media = snapshot.media;
+   next.mediaMeta = snapshot.mediaMeta;
+   next.insightsDisconnected = snapshot.partialErrors.some((entry) =>
+    entry.startsWith("Insights:"),
+   );
+   next.insightsRefreshedAt = Object.keys(snapshot.insights).length ? next.now : 0;
+   revisionsRef.current = { ...snapshot.revisions };
+   stateRef.current = next;
+   setState(next);
+   setLiveInsights(snapshot.insights);
+   setLivePartialErrors(snapshot.partialErrors);
+   setActiveCampaignId(next.campaigns[0]?.id ?? "");
+  },
+  [scopeKey, workspaceTimeZone],
+ );
+
+ const loadLiveSnapshot = React.useCallback(async () => {
+  setLiveApiMode(true);
+  setLiveLoading(true);
+  try {
+   const snapshot = await adapter.loadWorkspaceSnapshot();
+   if (!mountedRef.current) return;
+   applySnapshot(snapshot, actor);
+   setProblem("");
+   setSaveError("");
+   setSaveStatus("idle");
+   setGeneration((n) => n + 1);
+  } catch (error) {
+   if (!mountedRef.current) return;
+   const message =
+    error instanceof LiveCapabilityUnavailableError || error instanceof ApiClientError
+     ? error.message
+     : error instanceof Error
+       ? error.message
+       : "Could not load live marketing data.";
+   // LI03: Never populate seeded fixtures on live API failure.
+   setProblem(message);
+   setSaveError(message);
+  } finally {
+   if (mountedRef.current) setLiveLoading(false);
+  }
+ }, [adapter, actor, applySnapshot]);
+
+ React.useEffect(() => {
+  if (!loadEnabled) {
+   setLiveLoading(false);
+   return;
+  }
+  void loadLiveSnapshot();
+ }, [loadEnabled, loadLiveSnapshot]);
+
+ const applyLocal = React.useCallback(
+  (change: Change): boolean => {
+   try {
+    const next = structuredClone(stateRef.current);
+    next.now = Date.now();
+    next.actor = actor;
+    if (next.workspaceMeta) next.workspaceMeta.timezone = workspaceTimeZone;
+    change(next);
+    next.revision += 1;
+    stateRef.current = next;
+    setState(next);
+    return true;
+   } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not update workspace.";
+    toast.error(message);
+    return false;
+   }
+  },
+  [actor, workspaceTimeZone],
+ );
+
+ const savePostDraftLive = React.useCallback(
+  async (
+   item: MarketingDeliverable,
+   opts?: { idempotencyKey?: string; expectedRevision?: string },
+  ): Promise<LiveSaveDraftResult> => {
+   if (!socialCanEdit(actor)) {
+    const error = "Review access only.";
+    setSaveError(error);
+    return { ok: false, error };
+   }
+   setLiveApiMode(true);
+   lastDirtyItemRef.current = structuredClone(item);
+   const requestId = ++saveRequestIdRef.current;
+   setSaveStatus("saving");
+   setSaveError("");
+
+   const expectedRevision = opts?.expectedRevision ?? revisionsRef.current[item.id];
+   const idempotencyKey =
+    opts?.idempotencyKey ??
+    (!expectedRevision
+     ? (idempotencyKeysRef.current[item.id] ??= crypto.randomUUID())
+     : undefined);
+
+   try {
+    const result = await adapter.savePostDraft(item, {
+     idempotencyKey,
+     expectedRevision,
+    });
+    if (result.revision) {
+     revisionsRef.current[result.deliverable.id] = result.revision;
+    }
+    delete idempotencyKeysRef.current[item.id];
+    if (!mountedRef.current) {
+     return { ok: true, id: result.deliverable.id, revision: result.revision, deliverable: result.deliverable };
+    }
+    if (requestId === saveRequestIdRef.current) {
+     applyLocal((draft) => {
+      const idx = draft.deliverables.findIndex(
+       (entry) => entry.id === item.id || entry.id === result.deliverable.id,
+      );
+      const savedCopy = structuredClone(result.deliverable);
+      syncSocialDestinations(draft, savedCopy);
+      if (idx >= 0) draft.deliverables[idx] = savedCopy;
+      else draft.deliverables.unshift(savedCopy);
+      draft.itemMeta[savedCopy.id] = {
+       updatedAt: draft.now,
+       updatedBy: socialActorLabel(draft, draft.actor),
+      };
+     });
+     lastDirtyItemRef.current = null;
+     setSavedAt(Date.now());
+     setSaveStatus("saved");
+     setSaveError("");
+     setProblem("");
+    }
+    return {
+     ok: true,
+     id: result.deliverable.id,
+     revision: result.revision,
+     deliverable: result.deliverable,
+    };
+   } catch (error) {
+    const message =
+     error instanceof ApiClientError || error instanceof LiveCapabilityUnavailableError
+      ? error.message
+      : error instanceof Error
+        ? error.message
+        : "Could not save changes.";
+    if (mountedRef.current && requestId === saveRequestIdRef.current) {
+     // LI04: On 409 conflict or save error, keep user's in-progress draft edits intact.
+     if (error instanceof ApiClientError && error.status === 409) {
+      setSaveStatus("conflict");
+     } else {
+      setSaveStatus("failed");
+     }
+     setSaveError(message);
+     setProblem(message);
+    }
+    return { ok: false, error: message };
+   }
+  },
+  [actor, adapter, applyLocal],
+ );
+
+ const uploadLiveMedia = React.useCallback(
+  async (file: File): Promise<LiveMediaUploadResult> => {
+   if (!socialCanEdit(actor)) {
+    const error = "Review access only.";
+    setSaveError(error);
+    return { ok: false, error };
+   }
+   setLiveApiMode(true);
+   try {
+    const uploaded = await adapter.uploadMedia(file);
+    if (!mountedRef.current) {
+     return { ok: true, id: uploaded.asset.id, ...uploaded };
+    }
+    applyLocal((draft) => {
+     draft.media.unshift(uploaded.asset);
+     draft.mediaMeta[uploaded.asset.id] = uploaded.meta;
+    });
+    return { ok: true, id: uploaded.asset.id, ...uploaded };
+   } catch (error) {
+    const message =
+     error instanceof ApiClientError || error instanceof LiveCapabilityUnavailableError
+      ? error.message
+      : error instanceof Error
+        ? error.message
+        : "Could not upload media.";
+    // LI05: Preserve user's draft copy when upload fails (413/415/403/etc).
+    if (mountedRef.current) {
+     setProblem(message);
+     setSaveError(message);
+    }
+    toast.error(message);
+    return { ok: false, error: message };
+   }
+  },
+  [actor, adapter, applyLocal],
+ );
+
+ const reloadLatest = React.useCallback(() => {
+  void loadLiveSnapshot();
+ }, [loadLiveSnapshot]);
+
+ const retrySave = React.useCallback(() => {
+  const dirty = lastDirtyItemRef.current;
+  if (dirty) {
+   void savePostDraftLive(dirty);
+  } else {
+   void loadLiveSnapshot();
+  }
+ }, [loadLiveSnapshot, savePostDraftLive]);
+
+ const overwriteConflict = React.useCallback(() => {
+  const dirty = lastDirtyItemRef.current;
+  if (!dirty) return;
+  void (async () => {
+   try {
+    const latest = await adapter.loadWorkspaceSnapshot();
+    if (!mountedRef.current) return;
+    const latestRevision = latest.revisions[dirty.id];
+    if (latestRevision) {
+     revisionsRef.current[dirty.id] = latestRevision;
+     await savePostDraftLive(dirty, { expectedRevision: latestRevision });
+    } else {
+     await savePostDraftLive(dirty);
+    }
+   } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not overwrite conflict.";
+    if (mountedRef.current) {
+     setSaveStatus("conflict");
+     setSaveError(message);
+     setProblem(message);
+    }
+   }
+  })();
+ }, [adapter, savePostDraftLive]);
+
+ const mutate: Write = React.useCallback(
+  (_label, change) => applyLocal(change),
+  [applyLocal],
+ );
+ const simulate: Write = React.useCallback(() => {
+  const message = "Simulation actions are unavailable in live mode.";
+  setProblem(message);
+  toast.error(message);
+  return false;
+ }, []);
+ const agentAction: Write = React.useCallback(
+  (_label, change) => applyLocal(change),
+  [applyLocal],
+ );
+ const replace = React.useCallback(() => {
+  void loadLiveSnapshot();
+ }, [loadLiveSnapshot]);
+
+ const viewState = React.useMemo<LabState>(() => {
+  const next = state.actor === actor ? state : { ...state, actor };
+  if (next.workspaceMeta && next.workspaceMeta.timezone !== workspaceTimeZone) {
+   return { ...next, workspaceMeta: { ...next.workspaceMeta, timezone: workspaceTimeZone } };
+  }
+  return next;
+ }, [actor, state, workspaceTimeZone]);
+
+ return React.useMemo<MarketingStoreValue>(() => {
+  function patch<T extends { id: string }>(list: T[], id: string, fields: Partial<T>) {
+   const row = list.find((entry) => entry.id === id);
+   if (!row) throw Error("Record no longer available.");
+   Object.assign(row, fields, { id });
+  }
+  function updateDeliverable(id: string, fields: Partial<MarketingDeliverable>) {
+   let updated: MarketingDeliverable | undefined;
+   const ok = applyLocal((draft) => {
+    const row = draft.deliverables.find((entry) => entry.id === id);
+    if (!row) throw Error("Record no longer available.");
+    Object.assign(row, fields, { id });
+    updated = structuredClone(row);
+   });
+   if (ok && updated) {
+    void savePostDraftLive(updated);
+   }
+   return ok;
+  }
+  return {
+   ...viewState,
+   state: viewState,
+   scopeKey,
+   workspaceTimeZone,
+   problem,
+   generation,
+   replace,
+   mutate,
+   simulate,
+   agentAction,
+   playbooks: [],
+   activeCampaignId,
+   setActiveCampaignId,
+   updateCampaign: (id: string, fields: Partial<MarketingCampaign>) =>
+    mutate("Updated campaign", (draft) => patch(draft.campaigns, id, fields)),
+   createCampaign: (campaign: MarketingCampaign) =>
+    mutate("Created " + campaign.name, (draft) => {
+     draft.campaigns.unshift(campaign);
+    }),
+   linkItemToCampaign: (
+    itemId: string,
+    campaignId: string,
+    phaseKey?: MarketingDeliverable["phaseKey"],
+   ): ChangeResult => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    const item = stateRef.current.deliverables.find((entry) => entry.id === itemId);
+    if (!item) return { ok: false, error: "Content is not available in this workspace." };
+    const updated = { ...structuredClone(item), campaignId, phaseKey };
+    updateDeliverable(itemId, { campaignId, phaseKey });
+    return { ok: true, id: updated.id };
+   },
+   unlinkItemFromCampaign: (itemId: string): ChangeResult => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
+    const item = stateRef.current.deliverables.find((entry) => entry.id === itemId);
+    if (!item) return { ok: false, error: "Content is not available in this workspace." };
+    updateDeliverable(itemId, { campaignId: null, phaseKey: undefined });
+    return { ok: true, id: item.id };
+   },
+   copyItemToCampaign: (): ChangeResult => ({
+    ok: false,
+    error: "Copying content to a campaign is unavailable in live mode.",
+   }),
+   updateCampaignBrief: (id: string, fields: Partial<CampaignBrief>) =>
+    mutate("Edited brief", (draft) => {
+     const campaign = draft.campaigns.find((entry) => entry.id === id);
+     if (campaign) Object.assign(campaign.brief, fields);
+    }),
+   toggleGate: (id: string) =>
+    mutate("Changed checkpoint", (draft) => {
+     const gate = draft.gates.find((entry) => entry.id === id);
+     if (gate) gate.done = !gate.done;
+    }),
+   addGate: (input) =>
+    mutate("Added " + input.title, (draft) => {
+     draft.gates.push({ id: crypto.randomUUID(), done: false, blocking: true, ...input });
+    }),
+   updateGate: (id: string, fields: Partial<OperationalGate>) =>
+    mutate("Edited task", (draft) => patch(draft.gates, id, fields)),
+   removeGate: (id: string) =>
+    mutate("Removed task", (draft) => {
+     draft.gates = draft.gates.filter((entry) => entry.id !== id);
+    }),
+   addRecurringSchedule: (input) =>
+    mutate("Added " + input.title, (draft) => {
+     draft.schedules.push({ id: crypto.randomUUID(), active: true, ...input });
+    }),
+   toggleScheduleActive: (id: string) =>
+    mutate("Changed recurrence", (draft) => {
+     const schedule = draft.schedules.find((entry) => entry.id === id);
+     if (schedule) schedule.active = !schedule.active;
+    }),
+   updateSchedule: (id: string, fields: Partial<RecurringScheduleItem>) =>
+    mutate("Edited schedule", (draft) => patch(draft.schedules, id, fields)),
+   createSeries: (input) =>
+    mutate("Created series · " + input.name, (draft) => {
+     draft.series.unshift({
+      id: crypto.randomUUID(),
+      createdAt: new Date(draft.now).toISOString(),
+      ...input,
+     });
+    }),
+   updateSeries: (id: string, fields: Partial<EditorialSeries>) =>
+    mutate("Updated series", (draft) => patch(draft.series, id, fields)),
+   toggleSeries: (id: string) =>
+    mutate("Changed series", (draft) => {
+     const series = draft.series.find((entry) => entry.id === id);
+     if (series) series.active = !series.active;
+    }),
+   updateCommitment: (id: string, fields: Partial<AgencyCommitment>) =>
+    mutate("Updated commitment", (draft) => patch(draft.commitments, id, fields)),
+   updateConnection: () => {
+    toast.error("Manage connections from the Connections page.");
+    return false;
+   },
+   setInsightsDisconnected: () => {
+    toast.error("Simulation actions are unavailable in live mode.");
+    return false;
+   },
+   refreshInsights: () => {
+    void (async () => {
+     try {
+      const next = await adapter.loadWorkspaceInsights();
+      if (mountedRef.current) setLiveInsights(next);
+     } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not refresh insights.";
+      if (mountedRef.current) setProblem(message);
+      toast.error(message);
+     }
+    })();
+    return true;
+   },
+   signOffClientReport: () => false,
+   setDestinationHealth: () => false,
+   pauseCampaign: () => false,
+   resumeCampaign: () => false,
+   closeCampaign: () => false,
+   updateLibrary: (library: Library) =>
+    mutate("Updated library", (draft) => {
+     draft.library = library;
+    }),
+   updateMedia: (id: string, fields: Partial<SharedMediaAsset>) =>
+    mutate("Edited media", (draft) => patch(draft.media, id, fields)),
+   createDeliverable: (input: NewDeliverableInput) => {
+    const id = input.id ?? crypto.randomUUID();
+    const baseItem: MarketingDeliverable = {
+     scheduledDate: "",
+     scheduledDayLabel: "Unscheduled",
+     scheduledTime: "",
+     status: "draft",
+     owner: viewState.actor,
+     version: 1,
+     comments: [],
+     ...input,
+     id,
+    };
+    const ok = applyLocal((draft) => {
+     draft.deliverables.unshift(baseItem);
+    });
+    if (ok) void savePostDraftLive(baseItem);
+    return ok ? baseItem : undefined;
+   },
+   updateDeliverable,
+   addComment: (id: string, author: string, role: string, body: string) =>
+    mutate("Added feedback", (draft) => {
+     draft.deliverables
+      .find((entry) => entry.id === id)
+      ?.comments.push({
+       id: crypto.randomUUID(),
+       author,
+       role,
+       body,
+       createdAt: new Date(draft.now).toISOString(),
+      });
+    }),
+   saveStatus,
+   saveError,
+   savedAt,
+   retrySave,
+   overwriteConflict,
+   reloadLatest,
+   createDraft: (context?: { date?: string; seriesId?: string; campaignId?: string }) =>
+    newSocialCreative(
+     { ...stateRef.current, workspaceMeta: viewState.workspaceMeta },
+     viewState.actor,
+     context,
+    ),
+   saveItem: (item: MarketingDeliverable, options?: { label?: string; log?: boolean }): ChangeResult => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Review access only." };
+    const copy = structuredClone(item);
+    copy.editorial = { ...(copy.editorial ?? {}) };
+    lastDirtyItemRef.current = structuredClone(copy);
+    const ok = applyLocal((draft) => {
+     syncSocialDestinations(draft, copy);
+     const index = draft.deliverables.findIndex((entry) => entry.id === copy.id);
+     if (index >= 0) draft.deliverables[index] = copy;
+     else draft.deliverables.unshift(copy);
+     draft.itemMeta[copy.id] = {
+      updatedAt: draft.now,
+      updatedBy: socialActorLabel(draft, draft.actor),
+     };
+    });
+    if (ok && options?.log === true) {
+     void savePostDraftLive(copy);
+    }
+    return { ok, id: copy.id };
+   },
+   requestReview: (id: string): ChangeResult => {
+    const item = stateRef.current.deliverables.find((entry) => entry.id === id);
+    if (!item) return { ok: false, error: "Content not found." };
+    const ok = updateDeliverable(id, { status: "needs_review" });
+    return { ok, id };
+   },
+   approve: (id: string): ChangeResult => {
+    const item = stateRef.current.deliverables.find((entry) => entry.id === id);
+    if (!item) return { ok: false, error: "Content not found." };
+    const ok = updateDeliverable(id, { status: "approved" });
+    return { ok, id };
+   },
+   requestChanges: (id: string, reason: string): ChangeResult => {
+    if (!reason.trim()) return { ok: false, error: "Add a reason for changes." };
+    const item = stateRef.current.deliverables.find((entry) => entry.id === id);
+    if (!item) return { ok: false, error: "Content not found." };
+    const ok = updateDeliverable(id, { status: "changes_requested" });
+    return { ok, id };
+   },
+   schedule: (id: string): ChangeResult => {
+    if (viewState.actor !== "owner") {
+     return { ok: false, error: "Owner permission required to schedule." };
+    }
+    const item = stateRef.current.deliverables.find((entry) => entry.id === id);
+    if (!item) return { ok: false, error: "Content not found." };
+    void (async () => {
+     try {
+      const res = await adapter.submitPublishBatch(id, crypto.randomUUID());
+      if (!mountedRef.current) return;
+      if (res.post.updatedAt) revisionsRef.current[res.post.id] = res.post.updatedAt;
+      applyLocal((draft) => {
+       const mapped = mapSocialPostToDeliverable(res.post, draft.socialAccounts);
+       const idx = draft.deliverables.findIndex((entry) => entry.id === mapped.id);
+       if (idx >= 0) draft.deliverables[idx] = mapped;
+       else draft.deliverables.unshift(mapped);
+       const newAttempts = mapPublishJobsToAttempts(res.post.publishJobs ?? [], res.post);
+       draft.delivery.attempts = [
+        ...draft.delivery.attempts.filter((a) => a.deliverableId !== res.post.id),
+        ...newAttempts,
+       ];
+      });
+     } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not submit publish batch.";
+      if (mountedRef.current) {
+       setProblem(message);
+       setSaveError(message);
+      }
+      toast.error(message);
+     }
+    })();
+    return { ok: true, id };
+   },
+   reconnectAccount: (): ChangeResult => ({
+    ok: false,
+    error: "Reconnect accounts from the Connections page.",
+   }),
+   simulateExternalRename: (): ChangeResult => ({
+    ok: false,
+    error: "Simulation actions are unavailable in live mode.",
+   }),
+   confirmAccountIdentity: (): ChangeResult => ({
+    ok: false,
+    error: "Account identity confirmation is managed via Connections in live mode.",
+   }),
+   addMedia: (asset: SharedMediaAsset, meta: ContentMediaMeta, fileData?: string): ChangeResult => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Review access only." };
+    const ok = applyLocal((draft) => {
+     draft.media.unshift(asset);
+     draft.mediaMeta[asset.id] = meta;
+     if (fileData) draft.library.files[asset.id] = fileData;
+    });
+    return { ok, id: asset.id };
+   },
+   updateMediaMeta: (mediaId: string, metaPatch: Partial<ContentMediaMeta>): ChangeResult => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Review access only." };
+    const ok = applyLocal((draft) => {
+     draft.mediaMeta[mediaId] = { ...(draft.mediaMeta[mediaId] ?? {}), ...metaPatch };
+    });
+    return { ok, id: mediaId };
+   },
+   archiveMedia: (mediaId: string, archive: boolean): ChangeResult => {
+    if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Review access only." };
+    const ok = applyLocal((draft) => {
+     if (archive) {
+      if (!draft.library.archived.includes(mediaId)) draft.library.archived.push(mediaId);
+     } else {
+      draft.library.archived = draft.library.archived.filter((id) => id !== mediaId);
+     }
+    });
+    return { ok, id: mediaId };
+   },
+   isLiveMode: true,
+   liveLoading,
+   liveAdapter: adapter,
+   liveInsights,
+   livePartialErrors,
+   uploadLiveMedia,
+   savePostDraftLive,
+  };
+ }, [
+  activeCampaignId,
+  adapter,
+  agentAction,
+  applyLocal,
+  generation,
+  liveInsights,
+  liveLoading,
+  livePartialErrors,
+  mutate,
+  overwriteConflict,
+  problem,
+  reloadLatest,
+  replace,
+  retrySave,
+  saveError,
+  savePostDraftLive,
+  saveStatus,
+  savedAt,
+  scopeKey,
+  simulate,
+  uploadLiveMedia,
+  viewState,
+  workspaceTimeZone,
+ ]);
+}
+
+const Context=React.createContext<MarketingStoreValue|null>(null);
 function Scope({scopeKey,workspaceTimeZone,enforcedActor,children}:{scopeKey:string;workspaceTimeZone:string;enforcedActor:Actor|null;children:React.ReactNode}){
  const value=useLab(scopeKey,workspaceTimeZone,enforcedActor);
  return <Context.Provider value={value}><React.Fragment key={value.generation}>{children}</React.Fragment></Context.Provider>
 }
+function LiveScope({product,scopeKey,workspaceTimeZone,enforcedActor,loadEnabled,children}:{product:"growth"|"agency";scopeKey:string;workspaceTimeZone:string;enforcedActor:Actor|null;loadEnabled:boolean;children:React.ReactNode}){
+ const value=useLiveMarketingStore(product,scopeKey,workspaceTimeZone,enforcedActor,loadEnabled);
+ return <Context.Provider value={value}><React.Fragment key={value.generation}>{children}</React.Fragment></Context.Provider>
+}
 export function MarketingStoreProvider({children}:{children:React.ReactNode}){
  const {activeOrg,sim,session,account,activeMembership}=useDemoStore();
+ const realAuth=useOptionalRealAuth();
+ const isRealMode=realAuth?.mode==="real";
  const {pathname}=useLocation();
+ React.useLayoutEffect(()=>{
+  setLiveApiMode(isRealMode);
+ },[isRealMode]);
  const client=pathname.match(/^\/agency\/clients\/([^/]+)/)?.[1];
  const agency = pathname === "/agency" || pathname.startsWith("/agency/");
+ if(isRealMode && realAuth){
+  const product: "growth" | "agency" = realAuth.product === "agency" ? "agency" : "growth";
+  const activeRealWorkspace = realAuth.workspaces.find((w) => w.id === realAuth.activeWorkspaceId);
+  const liveScopeKey = "kasitek-live:" + product + ":" + (realAuth.activeWorkspaceId ?? "none");
+  const liveTimeZone = resolveTimeZone(activeRealWorkspace?.timezone ?? activeOrg.timezone);
+  const loadEnabled = !realAuth.loading && Boolean(realAuth.user);
+  let liveActor: Actor = "client";
+  if (!realAuth.user) liveActor = "client";
+  else if (activeRealWorkspace?.role === "reviewer") liveActor = "client";
+  else if (activeRealWorkspace?.role === "member") liveActor = "editor";
+  else if (activeRealWorkspace) liveActor = "owner";
+  return <LiveScope key={liveScopeKey} product={product} scopeKey={liveScopeKey} workspaceTimeZone={liveTimeZone} enforcedActor={liveActor} loadEnabled={loadEnabled}>{children}</LiveScope>;
+ }
  const scopeKey = "kasitek-lab:marketing:" + (agency
    ? "agency:" + (client ?? "portfolio")
    : "growth:" + activeOrg.id);

@@ -1274,7 +1274,7 @@ function CalendarContent({
 }
 
 export function ContentList({ campaignId, calendar = false, brandName, onQuickDone, onOpenPublish, embedded = false }: Props) {
-  const { campaigns, deliverables, series, actor, library } = useMarketingStore();
+  const { campaigns, deliverables, series, actor, library, liveLoading } = useMarketingStore();
   const { params, setParams, open, create, edit, draftSeries } = useContentActions();
   const campaign = campaigns.find((c) => c.id === campaignId);
   const items = deliverables.filter(
@@ -1326,7 +1326,16 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
   const shell = (node: React.ReactNode) =>
     embedded ? <>{node}</> : <div className="cs-page cs-embedded">{node}</div>;
 
-  if (missingEdit || missingVariant || missingSeries || missingTemplate)
+  if (missingEdit || missingVariant || missingSeries || missingTemplate) {
+    if (liveLoading) {
+      return shell(
+        <div className="cs-view">
+          <p className="cs-muted" role="status">
+            Loading content…
+          </p>
+        </div>,
+      );
+    }
     return shell(
       <div className="cs-view">
         <div className="cs-unavailable" role="alert">
@@ -1340,6 +1349,7 @@ export function ContentList({ campaignId, calendar = false, brandName, onQuickDo
         </div>
       </div>,
     );
+  }
   if (
     campaign?.mode === "quick_send" &&
     items.length === 1 &&
@@ -1431,7 +1441,17 @@ function ViewHead({
   );
 }
 
-function SimulatedDeliveryQueue({ state, timezone, onOpen }: { state: LabState; timezone: string; onOpen: (item: Item) => void }) {
+function SimulatedDeliveryQueue({
+  state,
+  timezone,
+  onOpen,
+  isLiveMode = false,
+}: {
+  state: LabState;
+  timezone: string;
+  onOpen: (item: Item) => void;
+  isLiveMode?: boolean;
+}) {
   const priority = (status: string) =>
     status === "failed" || status === "unknown"
       ? 0
@@ -1509,7 +1529,9 @@ function SimulatedDeliveryQueue({ state, timezone, onOpen }: { state: LabState; 
             <div className="cs-hint">
               {lastHistory.reason}
               {attempt.providerRef
-                ? ` · ${attempt.providerRef} (simulated receipt, not provider-confirmed)`
+                ? isLiveMode
+                  ? ` · ${attempt.providerRef}`
+                  : ` · ${attempt.providerRef} (simulated receipt, not provider-confirmed)`
                 : ""}
             </div>
           ) : null}
@@ -1541,7 +1563,9 @@ function SimulatedDeliveryQueue({ state, timezone, onOpen }: { state: LabState; 
         {history.length ? (
           <div className="cs-publish-list">{history.map(renderAttempt)}</div>
         ) : (
-          <p className="cs-muted">No simulated deliveries yet.</p>
+          <p className="cs-muted">
+            {isLiveMode ? "No deliveries yet." : "No simulated deliveries yet."}
+          </p>
         )}
       </section>
     </>
@@ -1789,10 +1813,16 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
         timezone={timezone}
       />
       <p className="cs-muted">
-        Simulated delivery queue · {timezone} · all receipts are simulated, not
-        provider-confirmed
+        {store.isLiveMode
+          ? `Live delivery queue · ${timezone}`
+          : `Simulated delivery queue · ${timezone} · all receipts are simulated, not provider-confirmed`}
       </p>
-      <SimulatedDeliveryQueue state={state} timezone={timezone} onOpen={openItem} />
+      <SimulatedDeliveryQueue
+        state={state}
+        timezone={timezone}
+        onOpen={openItem}
+        isLiveMode={store.isLiveMode}
+      />
       <ContentPublishQueue context={context} />
     </div>
   );

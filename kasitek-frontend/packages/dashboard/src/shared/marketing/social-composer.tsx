@@ -144,6 +144,8 @@ export function SocialComposer({
   const item = itemId
     ? state.deliverables.find((entry) => entry.id === itemId)
     : state.deliverables.find((entry) => entry.id === newItem?.id) ?? newItem;
+  const itemRef = React.useRef(item);
+  itemRef.current = item;
   const [previewAccountId, setPreviewAccountId] = React.useState<string | undefined>(
     () => item?.editorial?.targets?.[0]?.accountId,
   );
@@ -216,7 +218,7 @@ export function SocialComposer({
     next.editorial = { ...(next.editorial ?? {}) };
     mutator(next);
     const result = store.saveItem(next);
-    if (result.ok && !itemId) onDraftCreated?.(next.id);
+    if (result.ok && !itemId && !store.isLiveMode) onDraftCreated?.(next.id);
   }
 
   function updateTarget(accountId: string, mutator: (target: CreativeTarget, draft: Item) => void) {
@@ -303,9 +305,33 @@ export function SocialComposer({
     setNotice({ tone: "success", text: `Applied template · ${template.name}` });
   }
 
+  async function uploadLiveFile(file: File) {
+    setUpload({ name: file.name, progress: 35, status: "uploading" });
+    const result = await store.uploadLiveMedia!(file);
+    if (!result.ok || !result.asset) {
+      setUpload({ name: file.name, progress: 55, status: "failed" });
+      setNotice({ tone: "error", text: result.error ?? "Upload failed." });
+      return;
+    }
+    if (!readOnly) {
+      const latest = itemRef.current;
+      if (latest) {
+        const next = structuredClone(latest);
+        next.editorial = { ...(next.editorial ?? {}) };
+        next.editorial.mediaIds = [...(next.editorial.mediaIds ?? []), result.asset.id];
+        store.saveItem(next);
+      }
+    }
+    setUpload({ name: file.name, progress: 100, status: "done" });
+  }
+
   function beginUpload(file: File, isRetry = false) {
     uploadFile.current = file;
     if (uploadTimer.current !== null) window.clearInterval(uploadTimer.current);
+    if (store.isLiveMode && store.uploadLiveMedia) {
+      void uploadLiveFile(file);
+      return;
+    }
     setUpload({ name: file.name, progress: 8, status: "uploading" });
     const shouldFail = !isRetry && file.name.toLowerCase().includes("fail");
     let progress = 8;
@@ -374,8 +400,22 @@ export function SocialComposer({
     }
   }
 
-  function saveDraft() {
+  async function saveDraft() {
     if (readOnly) return;
+    if (store.isLiveMode && store.savePostDraftLive) {
+      const current = itemRef.current ?? item!;
+      store.saveItem(current);
+      const result = await store.savePostDraftLive(current);
+      if (!result.ok) {
+        setNotice({ tone: "error", text: result.error ?? "Could not save draft." });
+        return;
+      }
+      const savedId = result.id ?? current.id;
+      if (!itemId || savedId !== itemId) onDraftCreated?.(savedId);
+      setNotice({ tone: "success", text: "Draft saved" });
+      toast.success("Draft saved");
+      return;
+    }
     const result = store.saveItem(item!, {
       label: "Saved draft · " + (item!.title || "Untitled draft"),
       log: true,
