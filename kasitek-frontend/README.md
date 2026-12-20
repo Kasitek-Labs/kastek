@@ -247,7 +247,15 @@ Key routes:
 - `/growth/campaigns` and `/growth/campaigns/:id?stage=...` — portfolio,
   creation, plan, audience, content, review, launch, rules and results.
 - `/growth/content?view=...` — independent series, calendar, content,
-  reviews, library and the unified publishing queue.
+  reviews, library and the unified publishing queue. Vessel client workspaces
+  use staged Internal → client review: stages are snapshotted at submission,
+  internal notes and draft history stay hidden from client reviewers, and the
+  assigned client can approve or request changes on mobile. Publishing
+  separates scheduled, processing, accepted, confirmed, failed, uncertain,
+  held and cancelled work with per-target next actions and receipt details;
+  bulk actions preview impact and link unresolved items. The cross-client
+  agency calendar restricts clients by permission, separates tentative and
+  confirmed schedules and computes the next future item.
 - `/growth/contacts` — contacts, reusable segments, imports and the linked
   marketing timeline. `/growth/sales` holds fictional products, promo codes,
   orders, refunds and stock. `/growth/bookings` links campaign bookings,
@@ -257,6 +265,8 @@ Key routes:
 - `/growth/analytics` — objective definitions, current and prior period
   comparisons, confirmed/inferred/unattributed outcomes, client-safe reports
   and reconciled JSON exports.
+- `/agency/calendar` — cross-client calendar scoped to accessible clients,
+  with the assigned client only for reviewers.
 - `/agency/clients/:clientId/...` — the same campaigns, content, templates,
   analytics and settings surfaces, scoped to that client workspace.
 

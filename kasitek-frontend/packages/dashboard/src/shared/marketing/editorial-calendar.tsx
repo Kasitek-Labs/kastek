@@ -66,6 +66,7 @@ export function EditorialCalendar({
   const [campaignFilter, setCampaignFilter] = useState("");
   const [channelFilter, setChannelFilter] = useState<ChannelFormat | "">("");
   const [statusFilter, setStatusFilter] = useState<DeliverableStatus | "">("");
+  const [ownerFilter, setOwnerFilter] = useState("");
 
   // Series move modal state
   const [seriesMove, setSeriesMove] = useState<{
@@ -98,6 +99,7 @@ export function EditorialCalendar({
     if (campaignFilter && item.campaignId !== campaignFilter) return false;
     if (channelFilter && item.format !== channelFilter) return false;
     if (statusFilter && item.status !== statusFilter) return false;
+    if (ownerFilter && item.owner !== ownerFilter) return false;
     return true;
   });
 
@@ -123,6 +125,10 @@ export function EditorialCalendar({
     return contacts(b).some((id) => ids.has(id));
   }
 
+  const scheduleConfirmed = (item: Item) =>
+    !!item.scheduledDate &&
+    ["approved", "scheduled", "preloaded", "live", "published"].includes(item.status);
+  const ownerOptions = [...new Set(items.map((item) => item.owner))].sort();
   const movable = visibleItems.filter((i) => canEdit(i) && selected.includes(i.id));
 
   function computeSeriesImpact(rows: Item[], day: string, at: string | undefined, scope: "single" | "future") {
@@ -291,6 +297,19 @@ export function EditorialCalendar({
             {st.label}
           </span>
           <span className="text-muted-foreground">· {scopeTag(item)}</span>
+          {item.scheduledDate ? (
+            <span
+              data-schedule-state={scheduleConfirmed(item) ? "confirmed" : "tentative"}
+              className={
+                "rounded px-1 text-[9.5px] font-medium " +
+                (scheduleConfirmed(item)
+                  ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                  : "bg-amber-500/15 text-amber-800 dark:text-amber-300")
+              }
+            >
+              {scheduleConfirmed(item) ? "Confirmed" : "Tentative"}
+            </span>
+          ) : null}
         </span>
       </button>
     );
@@ -416,11 +435,25 @@ export function EditorialCalendar({
             </option>
           ))}
         </select>
+        <select
+          aria-label="Filter by owner"
+          className="h-8 rounded-md border bg-background px-2 text-xs"
+          value={ownerFilter}
+          onChange={(e) => setOwnerFilter(e.target.value)}
+        >
+          <option value="">All owners</option>
+          {ownerOptions.map((owner) => (
+            <option key={owner} value={owner}>
+              {owner}
+            </option>
+          ))}
+        </select>
         {(scopeFilter !== "all" ||
           seriesFilter ||
           campaignFilter ||
           channelFilter ||
-          statusFilter) && (
+          statusFilter ||
+          ownerFilter) && (
           <Button
             size="sm"
             variant="ghost"
@@ -430,6 +463,7 @@ export function EditorialCalendar({
               setCampaignFilter("");
               setChannelFilter("");
               setStatusFilter("");
+              setOwnerFilter("");
             }}
           >
             Reset filters
@@ -478,10 +512,17 @@ export function EditorialCalendar({
 
       {mode !== "List" && (
         <>
-          <div className="editorial-day">
-            <strong className="text-xs">Unscheduled</strong>
-            {visibleItems.filter((i) => !i.scheduledDate).map(chip)}
-          </div>
+          <details className="editorial-day" open>
+            <summary className="cursor-pointer text-xs font-semibold">
+              Unscheduled ({visibleItems.filter((i) => !i.scheduledDate).length})
+            </summary>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {visibleItems.filter((i) => !i.scheduledDate).map(chip)}
+              {!visibleItems.some((i) => !i.scheduledDate) ? (
+                <span className="text-[11px] text-muted-foreground">None unscheduled</span>
+              ) : null}
+            </div>
+          </details>
           <div className="editorial-grid cs-calendar">
             {days.map((day) => (
               <div
@@ -592,6 +633,14 @@ export function EditorialCalendar({
             <LabPill tone={STATUS_META[item.status].tone}>
               {STATUS_META[item.status].label}
             </LabPill>
+            {item.scheduledDate ? (
+              <span
+                data-schedule-state={scheduleConfirmed(item) ? "confirmed" : "tentative"}
+                className="text-[10px] font-medium text-muted-foreground"
+              >
+                {scheduleConfirmed(item) ? "Confirmed" : "Tentative"}
+              </span>
+            ) : null}
             {state.deliverables.some((other) => overlap(item, other)) && (
               <strong className="text-xs text-amber-700 dark:text-amber-300">
                 Timing conflict

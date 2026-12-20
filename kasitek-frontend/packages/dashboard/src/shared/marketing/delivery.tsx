@@ -34,6 +34,7 @@ import {
   variables,
   wallTime,
   zoneFor,
+  type Attempt,
   type Recovery,
   type SendConfig,
 } from "./delivery-engine";
@@ -650,6 +651,17 @@ export function Activity({
     ["Retry failed", attempts.filter((a) => a.status === "failed")],
     ["Cancel", attempts.filter((a) => stoppable(a) || ["failed", "held"].includes(a.status))],
   ];
+  function nextActionLabel(attempt: { status: string }) {
+    if (attempt.status === "failed") return "Retry this confirmed failed target";
+    if (attempt.status === "unknown") return "Reconcile the provider receipt before retrying";
+    if (attempt.status === "held") return "Resolve the blocker, then resume";
+    if (attempt.status === "queued" || attempt.status === "processing")
+      return "Awaiting simulated send";
+    if (attempt.status === "accepted") return "Awaiting simulated confirmation";
+    if (completed(attempt as Attempt)) return "None";
+    if (attempt.status === "cancelled" || attempt.status === "skipped") return "No further action";
+    return "Review readiness";
+  }
   return (
     <section className={card + (highlight ? " ring-1 ring-primary" : "")}>
       <div className={row}>
@@ -796,6 +808,10 @@ export function Activity({
                         {destAttempt.history.at(-1)?.reason ? (
                           <span>· {destAttempt.history.at(-1)?.reason}</span>
                         ) : null}
+                        <span className="basis-full">
+                          Last attempt: {destAttempt.history.at(-1)?.status ?? destAttempt.status} ·
+                          Next action: {nextActionLabel(destAttempt)}
+                        </span>
                       </div>
                     ) : null}
                   </div>
@@ -1027,6 +1043,10 @@ export function Activity({
                     </summary>
                     <p className={quiet}>
                       v{a.version} · {date(a.due, zone)} {zone}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Last attempt: {a.history.at(-1)?.status ?? a.status} · Next action:{" "}
+                      {nextActionLabel(a)}
                     </p>
                     <div className="my-1 flex flex-wrap gap-1.5">
                       <LabPill tone={approvalExpired ? "danger" : "neutral"}>

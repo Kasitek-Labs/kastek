@@ -21,7 +21,7 @@ import { SharedComposer, ChannelFormatIcon } from "./shared-composer";
 import { EditorialLibrary } from "./editorial-library";
 import { EditorialCalendar } from "./editorial-calendar";
 import { ReviewQueue, History } from "./editorial-reviews";
-import { assetUrl, canEdit, dayLabel } from "./editorial";
+import { assetUrl, canEdit, currentReviewStage, dayLabel, reviewStageLabel } from "./editorial";
 import { dayAt, type LabState } from "./lab-state";
 import { availableTimeZones, resolveTimeZone } from "../lib/timezone";
 import { AgencyCommitmentsSection } from "./agency-commitments";
@@ -284,8 +284,9 @@ function ContentCard({
   const parentSeries = state.series.find((series) => series.id === item.seriesId);
   const attempts = state.delivery.attempts.filter((attempt) => attempt.deliverableId === item.id);
   const variants = variantsForIdea(item, items);
-  const versions = variants.filter((entry) => entry.id !== item.id);
   const agents = useAgentsStore();
+  const { actor } = useMarketingStore();
+  const versions = actor === "client" ? [] : variants.filter((entry) => entry.id !== item.id);
   return (
     <article
       className={"cs-card content-card" + (selected ? " is-selected" : "")}
@@ -1431,7 +1432,19 @@ function ViewHead({
 }
 
 function SimulatedDeliveryQueue({ state, timezone, onOpen }: { state: LabState; timezone: string; onOpen: (item: Item) => void }) {
-  const attempts = [...state.delivery.attempts].sort((a, b) => b.due - a.due);
+  const priority = (status: string) =>
+    status === "failed" || status === "unknown"
+      ? 0
+      : status === "held"
+        ? 1
+        : status === "processing"
+          ? 2
+          : status === "queued"
+            ? 3
+            : 4;
+  const attempts = [...state.delivery.attempts].sort(
+    (a, b) => priority(a.status) - priority(b.status) || b.due - a.due,
+  );
   const upcoming = attempts.filter((attempt) =>
     ["queued", "processing", "held"].includes(attempt.status),
   );
@@ -1443,12 +1456,16 @@ function SimulatedDeliveryQueue({ state, timezone, onOpen }: { state: LabState; 
     const lastHistory = attempt.history.at(-1);
     const label =
       attempt.status === "queued"
-        ? "Queued"
+        ? "Scheduled"
         : attempt.status === "processing"
           ? "Processing"
-          : ["published", "delivered", "accepted", "completed"].includes(attempt.status)
-            ? "Published"
-            : attempt.status;
+          : attempt.status === "accepted"
+            ? "Accepted"
+            : ["published", "delivered", "completed", "exported"].includes(attempt.status)
+              ? "Confirmed"
+              : attempt.status === "unknown"
+                ? "Uncertain"
+                : attempt.status;
     return (
       <article key={attempt.id} className="cs-publish-row">
         <div className="min-w-0 flex-1">
@@ -1463,9 +1480,9 @@ function SimulatedDeliveryQueue({ state, timezone, onOpen }: { state: LabState; 
             <span
               className={
                 "cs-pill " +
-                (label === "Published"
+                (label === "Confirmed"
                   ? "cs-pill-success"
-                  : label === "Queued" || label === "Processing"
+                  : ["Scheduled", "Processing", "Accepted"].includes(label)
                     ? "cs-pill-info"
                     : "cs-pill-warning")
               }
@@ -1636,12 +1653,19 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
       timeZone: "UTC",
     }).format(new Date(Date.UTC(year, month - 1, 1)));
   })();
-  const reviewable = socialCanReview(state);
+  const reviewable = deliverables.some((item) => socialCanReview(state, item));
   const reviewer = state.workspaceMeta?.reviewerName || "Reviewer";
-  const reviewContext =
-    state.library.policy === "client"
-      ? `Client review · ${reviewer}`
-      : `Internal review · ${reviewer}`;
+  const clientReviewPolicy =
+    state.library.policy === "client" ||
+    (state.library.policy === "internal_client" &&
+      deliverables.some(
+        (item) =>
+          item.status === "needs_review" &&
+          currentReviewStage(state.library.policy, item) === "client",
+      ));
+  const reviewContext = clientReviewPolicy
+    ? `Client review · ${reviewer}`
+    : `Internal review · ${reviewer}`;
 
   const body = incompatible ? (
     <div className="cs-view">
@@ -1718,6 +1742,16 @@ export function ContentWorkspace({ context }: { context: MarketingWorkspaceConte
         </div>
       </div>
       <ReviewQueue />
+    </div>
+  ) : actor === "client" && (view === "library" || view === "publish") ? (
+    <div className="cs-view">
+      <div className="cs-denied" role="alert">
+        <h2>Access denied</h2>
+        <p>Client reviewers can preview and approve submitted content only.</p>
+        <Button asChild variant="default" size="sm">
+          <Link to={href("reviews")}>Go to Reviews</Link>
+        </Button>
+      </div>
     </div>
   ) : view === "library" ? (
     actor === "client" ? (

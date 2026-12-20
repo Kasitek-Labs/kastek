@@ -871,7 +871,7 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
         return data.deliverables.find((item) => item.id === "del_bf_vip_wa")?.status ?? null;
       }),
     )
-    .toBe("approved");
+    .toBe("needs_review");
 
   expect(requests.external).toEqual([]);
   expect(requests.api).toEqual([]);

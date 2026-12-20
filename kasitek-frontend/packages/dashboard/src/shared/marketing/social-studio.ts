@@ -1,5 +1,7 @@
 import {
   assetUrl,
+  canReviewItem,
+  currentReviewStage,
   dayLabel,
   defaultTargetCrop,
   defaultTargetFormat,
@@ -413,10 +415,16 @@ export function socialActorLabel(state: Pick<LabState, "workspaceMeta">, actor: 
   return state.workspaceMeta?.reviewerName ?? "Reviewer";
 }
 
-export function socialCanReview(state: Pick<LabState, "library" | "actor">) {
+export function socialCanReview(
+  state: Pick<LabState, "library" | "actor">,
+  item?: Item,
+) {
   const policy = state.library.policy;
-  if (policy === "client") return state.actor === "client";
+  if (item) return canReviewItem(policy, state.actor, item);
   if (policy === "solo") return state.actor === "owner";
+  if (policy === "client") return state.actor === "client";
+  if (policy === "internal_client")
+    return state.actor === "owner" || state.actor === "reviewer" || state.actor === "client";
   return state.actor === "owner" || state.actor === "reviewer";
 }
 

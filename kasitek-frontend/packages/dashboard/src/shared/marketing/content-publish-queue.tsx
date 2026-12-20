@@ -28,27 +28,9 @@ import type {
   MarketingWorkspaceContext,
 } from "./marketing-types";
 
-export type QueueState =
-  | "draft"
-  | "scheduled"
-  | "processing"
-  | "published"
-  | "failed"
-  | "held"
-  | "cancelled";
-
-const QUEUE_STATE_META: Record<
-  QueueState,
-  { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }
-> = {
-  draft: { label: "Draft", tone: "neutral" },
-  scheduled: { label: "Scheduled", tone: "info" },
-  processing: { label: "Processing", tone: "warning" },
-  published: { label: "Published", tone: "success" },
-  failed: { label: "Failed", tone: "danger" },
-  held: { label: "Held", tone: "warning" },
-  cancelled: { label: "Cancelled", tone: "neutral" },
-};
+import { QUEUE_STATE_META, queueStateFor, type QueueState } from "./queue-state";
+export { QUEUE_STATE_META, queueStateFor };
+export type { QueueState };
 
 export const PUBLISH_FILTER_KEYS = [
   "source",
@@ -64,22 +46,6 @@ export const PUBLISH_FILTER_KEYS = [
   "q",
   "attention",
 ] as const;
-
-export function queueStateFor(item: Item, attempts: Attempt[]): QueueState {
-  if (attempts.length) {
-    if (attempts.some((a) => ["failed", "unknown"].includes(a.status))) return "failed";
-    if (attempts.some((a) => a.status === "held")) return "held";
-    if (attempts.some((a) => ["processing", "accepted", "manual"].includes(a.status)))
-      return "processing";
-    if (attempts.some((a) => a.status === "queued")) return "scheduled";
-    if (attempts.some((a) => completed(a))) return "published";
-    if (attempts.every((a) => ["cancelled", "skipped"].includes(a.status))) return "cancelled";
-  }
-  if (["published", "live"].includes(item.status)) return "published";
-  if (item.status === "paused") return "held";
-  if (["approved", "preloaded", "scheduled"].includes(item.status)) return "scheduled";
-  return "draft";
-}
 
 function sourceMatches(item: Item, source: string) {
   if (!source) return true;
@@ -128,6 +94,12 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
   const [params, setParams] = useSearchParams();
   const { confirm } = useConfirmationDialog();
   const [selected, setSelected] = React.useState<string[]>([]);
+  const [bulkResult, setBulkResult] = React.useState<{
+    action: Recovery;
+    changed: number;
+    skipped: number;
+    failed: { id: string; title: string; error: string }[];
+  } | null>(null);
   const [rescheduleAt, setRescheduleAt] = React.useState(() =>
     wallTime(now + 60 * 60 * 1000, workspaceTimeZone),
   );
@@ -198,11 +170,30 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
   const focusItem = focusId
     ? scopedItems.find((item) => item.id === focusId)
     : undefined;
+  function queuePriority(item: Item) {
+    const attempts = attemptsFor(item);
+    const stateKey = queueStateFor(item, attempts);
+    if (stateKey === "failed" || stateKey === "uncertain") return 0;
+    if (stateKey === "held") return 1;
+    if (["draft", "needs_review", "changes_requested"].includes(item.status)) return 7;
+    const issues = batchPreview(state, item).issues.filter(
+      (issue) => issue !== "Already published" && issue !== "Approval expired",
+    );
+    if (issues.length) return 1;
+    if (stateKey === "processing") return 2;
+    if (stateKey === "scheduled") return 3;
+    if (stateKey === "accepted") return 4;
+    if (stateKey === "confirmed") return 5;
+    if (stateKey === "cancelled") return 6;
+    return 7;
+  }
   const displayed = focusItem
     ? [focusItem]
     : focusId
       ? filtered
       : filtered.slice().sort((a, b) => {
+          const priority = queuePriority(a) - queuePriority(b);
+          if (priority) return priority;
           const aKey = a.scheduledDate ? a.scheduledDate + "T" + a.scheduledTime : "9999";
           const bKey = b.scheduledDate ? b.scheduledDate + "T" + b.scheduledTime : "9999";
           return aKey.localeCompare(bKey) || a.title.localeCompare(b.title);
@@ -286,14 +277,18 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
       }))
     )
       return;
-    const result = { changed: 0, skipped: 0, failed: [] as string[] };
+    const result = {
+      changed: 0,
+      skipped: 0,
+      failed: [] as { id: string; title: string; error: string }[],
+    };
     const ok = mutate(`${action} selected publishing work`, (draft) => {
       requireOwner(draft);
       if (draft.revision !== state.revision) throw Error("Queue changed. Review again.");
       for (const { item, attempt } of targets) {
         const current = draft.delivery.attempts.find((a) => a.id === attempt.id);
         if (!current) {
-          result.failed.push(`${item.title} · target unavailable`);
+          result.failed.push({ id: item.id, title: item.title, error: "target unavailable" });
           continue;
         }
         const beforeStatus = current.status;
@@ -303,21 +298,29 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
           if (current.status !== beforeStatus || current.due !== beforeDue) result.changed++;
           else result.skipped++;
         } catch (error) {
-          result.failed.push(
-            `${item.title} · ${error instanceof Error ? error.message : "Could not update"}`,
-          );
+          result.failed.push({
+            id: item.id,
+            title: item.title,
+            error: error instanceof Error ? error.message : "Could not update",
+          });
         }
       }
       if (!result.changed) {
-        throw Error(result.failed[0] ?? "No eligible work could be updated.");
+        throw Error(result.failed[0]?.error ?? "No eligible work could be updated.");
       }
     });
     if (!ok) return;
     setSelected([]);
     const skippedTotal = Math.max(0, skipped + result.skipped);
+    setBulkResult({
+      action,
+      changed: result.changed,
+      skipped: skippedTotal,
+      failed: result.failed,
+    });
     if (result.failed.length) {
       toast.warning(
-        `${result.changed} updated · ${skippedTotal} skipped · ${result.failed.length} failed`,
+        `${result.changed} updated · ${skippedTotal} skipped · ${result.failed.length} unresolved`,
       );
     } else if (skippedTotal) {
       toast.success(`${result.changed} updated · ${skippedTotal} skipped`);
@@ -538,6 +541,39 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
           </p>
         </section>
       )}
+
+      {bulkResult ? (
+        <section className="lab-glass-card space-y-2 text-xs" role="status" aria-label="Bulk action result">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-foreground">
+              {bulkResult.action} result · {bulkResult.changed} updated · {bulkResult.skipped} skipped ·{" "}
+              {bulkResult.failed.length} unresolved
+            </strong>
+            <Button size="sm" variant="ghost" onClick={() => setBulkResult(null)}>
+              Dismiss
+            </Button>
+          </div>
+          {bulkResult.failed.length ? (
+            <div className="space-y-1">
+              {bulkResult.failed.map((failure, index) => (
+                <div key={`${failure.id}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 p-2">
+                  <span>
+                    <strong className="text-foreground">{failure.title}</strong> · {failure.error}
+                  </span>
+                  <Link
+                    className="font-medium text-primary underline"
+                    to={`${context.contentHref}?view=publish&item=${encodeURIComponent(failure.id)}&status=failed`}
+                  >
+                    Open unresolved item
+                  </Link>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-muted-foreground">All eligible selected work updated once.</p>
+          )}
+        </section>
+      ) : null}
 
       {displayed.map((item) => (
         <Activity

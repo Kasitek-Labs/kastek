@@ -14,8 +14,9 @@ export const whatsappTemplates = [
   "product_launch",
 ];
 
-export type ReviewPolicy = "solo" | "internal" | "client";
-type Decision = { version: number; actor: string; at: string; reason: string; result: string };
+export type ReviewPolicy = "solo" | "internal" | "client" | "internal_client";
+export type ReviewStage = "internal" | "client";
+type Decision = { version: number; actor: string; at: string; reason: string; result: string; stage?: ReviewStage };
 
 export type TargetOverrideKey = "caption" | "mediaIds" | "crop" | "link" | "format" | "time";
 export type TargetOverride = {
@@ -105,6 +106,7 @@ export type EditorialFields = {
   reviewer?: string;
   due?: string;
   reviewKey?: string;
+  reviewStages?: ReviewStage[];
   history?: Revision[];
   decisions?: Decision[];
 };
@@ -175,6 +177,59 @@ export function assetUrl(asset: SharedMediaAsset, library: Library) {
     (examples[asset.id] ? "/media/content/" + examples[asset.id] + ".jpg" : undefined)
   );
 }
+export function reviewStagesForPolicy(policy: ReviewPolicy): ReviewStage[] {
+  if (policy === "internal_client") return ["internal", "client"];
+  if (policy === "internal") return ["internal"];
+  if (policy === "client") return ["client"];
+  return [];
+}
+
+export function reviewStagesForItem(policy: ReviewPolicy, item: Item): ReviewStage[] {
+  return Array.isArray(item.editorial?.reviewStages)
+    ? item.editorial!.reviewStages!
+    : reviewStagesForPolicy(policy);
+}
+
+export function currentReviewStage(
+  policy: ReviewPolicy,
+  item: Item,
+): ReviewStage | "solo" | null {
+  const stages = reviewStagesForItem(policy, item);
+  if (!stages.length) return policy === "solo" ? "solo" : null;
+  const decisions = item.editorial?.decisions ?? [];
+  for (const stage of stages) {
+    const approved = decisions.some(
+      (decision) =>
+        decision.version === item.version &&
+        decision.result === "Approved" &&
+        (decision.stage === stage ||
+          (!decision.stage && stages.length === 1)),
+    );
+    if (!approved) return stage;
+  }
+  return null;
+}
+
+export function canReviewItem(
+  policy: ReviewPolicy,
+  actor: "owner" | "editor" | "reviewer" | "client",
+  item: Item,
+) {
+  if (item.status !== "needs_review") return false;
+  const stage = currentReviewStage(policy, item);
+  if (stage === "internal") return actor === "owner" || actor === "reviewer";
+  if (stage === "client") return actor === "client";
+  if (stage === "solo") return actor === "owner";
+  return false;
+}
+
+export function reviewStageLabel(stage: ReviewStage | "solo" | null) {
+  if (stage === "internal") return "Internal review";
+  if (stage === "client") return "Client review";
+  if (stage === "solo") return "Owner approval";
+  return "Approved";
+}
+
 export function revision(item: Item): Revision {
   const {
     version,

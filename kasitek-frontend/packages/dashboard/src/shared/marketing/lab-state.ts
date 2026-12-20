@@ -1,7 +1,7 @@
 import {growthContacts,type GrowthContact,growthTemplates,type GrowthTemplate} from "../../products/growth/data/growth-data";
 import {resolveTimeZone} from "../lib/timezone";
 import {seedDelivery, type DeliveryState} from "./delivery-engine";
-import {emptyLibrary, type Library} from "./editorial";
+import {emptyLibrary, reviewKey, reviewStagesForPolicy, type Library} from "./editorial";
 import {seedAutomationRules, type AutomationRule, type FollowUpTask, type InboxAssignment, type RuleRun} from "./automation";
 import {evaluateNode, seedSegments, type MarketingSegment} from "./segments";
 import {orderFromOutcome, promoCodeByValue, promoCodeCheck, productById, seedCommerceProducts, seedPromoCodes, type CommerceOrder, type CommerceProduct, type PromoCode} from "./commerce";
@@ -177,7 +177,7 @@ export function seedLab(now=Date.now(), scopeKey="growth:labs"):LabState{
  contacts:seeded?growthContacts:[],templates:growthTemplates,schema:1,revision:0,now,offset:0,actor:"owner",
  campaigns:seeded?initialCampaigns:[],deliverables:seeded?initialDeliverables:[],
  gates:seeded?initialGates:[],schedules:seeded?initialSchedules:[],media:seeded?initialSharedMedia:[],
- library:{...emptyLibrary,policy:"internal",brand:{},files:{},archived:[],notes:[]},
+ library:{...emptyLibrary,policy:scopeKey.includes("agency:")?"internal_client":"internal",brand:{},files:{},archived:[],notes:[]},
  delivery,
  series:seeded?seedSeries(now, scopeKey):[], commitments:seeded?seedCommitments(scopeKey,now):[],
  connections, socialAccounts, mediaMeta:{}, itemMeta:{}, workspaceMeta:{...workspaceInfo,timezone:"Africa/Johannesburg"},
@@ -310,6 +310,14 @@ export function normalizeLab(state:LabState, scopeKey="growth:labs"):LabState{
   }
   if(!item.seriesId)item.seriesId=seriesForTitle(item.title)||undefined;
   if(!Array.isArray(item.comments))item.comments=[];
+  if(["needs_review","changes_requested"].includes(item.status)&&!item.editorial?.reviewStages){
+   item.editorial??={};
+   item.editorial.reviewStages=reviewStagesForPolicy(state.library?.policy??"internal");
+   if(item.editorial.reviewKey){
+    const campaign=state.campaigns.find((entry)=>entry.id===item.campaignId);
+    item.editorial.reviewKey=reviewKey(item,campaign);
+   }
+  }
   state.itemMeta[item.id]??={updatedAt:state.now,updatedBy:item.owner||account};
  }
  for(const accountRecord of state.socialAccounts){

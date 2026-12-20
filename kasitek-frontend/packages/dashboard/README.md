@@ -96,7 +96,13 @@ Growth:
   independent editorial series, calendar moves, versioned content, review
   queue, media/templates/brand kit, unified publishing queue, bulk actions and
   Needs attention. Idea variants can be compared side by side with linked or
-  independent edits. Non-social format editors remain available.
+  independent edits. Non-social format editors remain available. Review policy
+  supports Solo, Internal, Client and staged Internal → client; Vessel projects
+  snapshot required stages on submission, keep pending stages when defaults
+  change, hide internal notes and draft history from client reviewers, and let
+  the assigned client approve, request changes and trigger a fresh staged
+  resubmission on mobile. Permission changes apply to links, search, bulk
+  actions, notifications and exports.
 - `/growth/contacts` — contacts, CSV import, saved segments with nested
   all/any/exclusions, fixed/dynamic recalculation previews and linked marketing
   timelines.
@@ -124,6 +130,9 @@ Agency:
 - `/agency/clients/:clientId/campaigns`, `/content`, `/templates`, `/analytics`,
   `/settings` — client-scoped marketing workspace. Signed-in client reviewers
   are read-only, see only their assigned client and use client-safe reporting.
+- `/agency/calendar` — cross-client calendar filtered to accessible clients
+  (assigned client only for reviewers), with tentative/confirmed schedules and
+  the next upcoming future item.
 - `/agency/onboarding`, `/agency/clients`, `/agency/members`, `/agency/settings`
   and billing cover setup, roster, team, connections and subscription.
 
@@ -144,6 +153,15 @@ Agency:
   from that target list; expired, renamed or disconnected accounts block
   scheduling until resolved. Simulated receipts are labelled and no real
   publishing API is called.
+- The calendar keeps one filter row (scope, series, campaign, channel, state,
+  owner), visual tentative/confirmed cards, a collapsible unscheduled tray,
+  keyboard/touch bulk moves, collision/series move previews and timezone-aware
+  edition moves. Publishing separates blocked/failed/uncertain work first and
+  labels Scheduled, Processing, Accepted, Confirmed, Failed, Uncertain, Held
+  and Cancelled with per-target last attempt, next action and receipt details.
+  Bulk actions preview affected/skipped/irreversible counts, recheck the
+  revision, apply once and link unresolved items. Retainer commitments count
+  one distinct approved creative once regardless of destination count.
 - `kasitek-lab:content-studio:v1:*` remains untouched legacy browser data and
   is never imported into the shared store or cleared by marketing reset.
   Malformed scoped marketing records show an unavailable state without
@@ -319,8 +337,14 @@ name-only resume, empty campaign actions, linking/copy/unlink, cross-client
 isolation, phased prerequisites and ongoing missed occurrences; campaign
 operations coverage covers direct audience snapshots and dynamic growth, rule
 previews and unavailable channels, pause/offer/close impact, and reconciled
-period results across Overview, Results and Analytics. Browser specs assert
-that no request leaves localhost and that no `/api/` requests occur.
+period results across Overview, Results and Analytics. Phase 3 browser coverage
+covers staged Vessel internal → client review snapshots, private notes,
+client-safe history, mobile request changes and resubmission, tentative vs
+confirmed calendar cards, the collapsible unscheduled tray, reviewer-scoped
+cross-client calendar future dates and publish queue uncertain/reconciliation
+next actions. Unit tests cover the marketing permission matrix, staged review
+helpers, client-safe notifications and queue state separation. Browser specs
+assert that no request leaves localhost and that no `/api/` requests occur.
 
 ## Agents release impact
 

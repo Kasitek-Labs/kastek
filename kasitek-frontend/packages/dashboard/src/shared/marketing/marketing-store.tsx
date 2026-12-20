@@ -6,7 +6,7 @@ import {resolveTimeZone} from "../lib/timezone";
 import {campaignPlaybooks} from "./marketing-fixtures";
 import {defaultDestinations,parseLab,seedLab,syncConnectionsToState,type LabState} from "./lab-state";
 import {defaultConfig,enqueue,processDue,wallTime,type Attempt} from "./delivery-engine";
-import {reviewKey,revision,type Library} from "./editorial";
+import {reviewKey,reviewStagesForPolicy,revision,type Library} from "./editorial";
 import {reviewContent} from "./editorial-reviews";
 import {
  socialAccountLabel,
@@ -505,15 +505,17 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
    pushRevision(target);
    target.version+=1;
    target.status="needs_review";
+   target.editorial??={};
+   target.editorial.reviewStages=reviewStagesForPolicy(d.library.policy);
    if(target.editorial){delete target.editorial.reviewKey;delete target.editorial.decisions;}
    d.itemMeta[id]={updatedAt:d.now,updatedBy:socialActorLabel(d,d.actor)};
   });
  },
  approve:(id:string):ChangeResult=>{
   const current={...ref.current.data,actor:viewState.actor,workspaceMeta:viewState.workspaceMeta};
-  if(!socialCanReview(current))return {ok:false,error:"Review permission required."};
   const item=current.deliverables.find((entry)=>entry.id===id);
   if(!item)return {ok:false,error:"Content not found."};
+  if(!socialCanReview(current,item))return {ok:false,error:"Review permission required."};
   if(item.status!=="needs_review")return {ok:false,error:"Submit a revision first."};
   if(socialReviewNeedsRefresh(current,item))return {ok:false,error:"Content changed. Resubmit for review."};
   const blockers=socialContentBlockers(current,item);
@@ -526,9 +528,9 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
  },
  requestChanges:(id:string,reason:string):ChangeResult=>{
   const current={...ref.current.data,actor:viewState.actor,workspaceMeta:viewState.workspaceMeta};
-  if(!socialCanReview(current))return {ok:false,error:"Review permission required."};
   const item=current.deliverables.find((entry)=>entry.id===id);
   if(!item)return {ok:false,error:"Content not found."};
+  if(!socialCanReview(current,item))return {ok:false,error:"Review permission required."};
   if(!reason.trim())return {ok:false,error:"Add a reason for changes."};
   if(item.status!=="needs_review")return {ok:false,error:"Submit a revision first."};
   return commitSocial("Requested changes · "+(item.title||"Untitled draft"),(d)=>{

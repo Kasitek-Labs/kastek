@@ -91,6 +91,7 @@ export function RequireSession({ host }: { host: "growth" | "agency" | "demo" })
         membership.userId === account.id && membership.role === "reviewer" && membership.clientId,
     );
     if (reviewerGrant?.clientId) {
+      if (location.pathname === "/agency/calendar") return <Outlet />;
       return <Navigate to={`/agency/clients/${reviewerGrant.clientId}/overview`} replace />;
     }
   }

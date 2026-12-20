@@ -5,6 +5,7 @@ import {
   FACEBOOK_FORMATS,
   INSTAGRAM_FORMATS,
   TARGET_CROPS,
+  currentReviewStage,
   defaultTargetCrop,
   defaultTargetFormat,
   type CreativeTarget,
@@ -166,7 +167,7 @@ export function SocialComposer({
     !["draft", "needs_review", "changes_requested", "approved"].includes(item.status);
   const targets = item.editorial?.targets ?? [];
   const resolved = resolvedTargets(state, item);
-  const reviewRole = canReviewRole(state);
+  const reviewRole = canReviewRole(state, item);
   const stale = reviewNeedsRefresh(state, item);
   const blockers = contentBlockers(state, item);
   const scheduleIssues = allScheduleBlockers(state, item);
@@ -1722,8 +1723,9 @@ export function SocialComposer({
           ) : null}
           {item.status === "needs_review" && !reviewRole ? (
             <p className="cs-hint">
-              Awaiting review by {state.workspaceMeta?.reviewerName ?? "Reviewer"}. Switch role to reviewer to
-              approve or request changes.
+              {currentReviewStage(state.library.policy, item) === "client"
+                ? `Awaiting review by ${state.workspaceMeta?.reviewerName ?? "Reviewer"}. Switch role to reviewer to approve or request changes.`
+                : "Awaiting internal review by an owner or internal reviewer."}
             </p>
           ) : null}
           {item.status === "approved" && state.actor !== "owner" ? (

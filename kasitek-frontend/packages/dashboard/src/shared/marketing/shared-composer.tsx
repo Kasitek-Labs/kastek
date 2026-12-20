@@ -79,6 +79,7 @@ import {
   dayLabel,
   editPatch,
   reviewKey,
+  reviewStagesForPolicy,
   submissionError,
   whatsappTemplates,
   type EditorialFields,
@@ -796,6 +797,10 @@ function Editor({
       if (!["owner", "editor"].includes(draft.actor)) throw Error("Editing unavailable");
       if (status === "approved" && (draft.actor !== "owner" || draft.library.policy !== "solo"))
         throw Error("Review required");
+      if (status === "needs_review") {
+        updated.editorial!.reviewStages = reviewStagesForPolicy(draft.library.policy);
+        delete updated.editorial!.decisions;
+      }
       const campaign = active ? draft.campaigns.find((c) => c.id === active.id) : undefined;
       if (campaign && updated.scheduledDate) {
         applyScheduleDates(campaign, updated.scheduledDate, updated.phaseKey);
