@@ -1,3 +1,6 @@
+import { defaultConfig } from "./delivery-engine";
+import { directPreview } from "./direct-preview";
+import { EmailSections, RecipientFields } from "./direct-fields";
 import * as React from "react";
 import {
   ArrowLeft,
@@ -123,7 +126,7 @@ function textPreview(text: string) {
     ),
   );
 }
-export function Preview({ item, brandName }: { item: Item; brandName: string }) {
+export function Preview({ item, brandName, sampleBody }: { item: Item; brandName: string; sampleBody?: string }) {
   const { media, library, campaigns, series, workspaceTimeZone, state } = useMarketingStore();
   const [slide, setSlide] = React.useState(0);
   const [emailView, setEmailView] = React.useState<"mobile" | "desktop">("mobile");
@@ -167,25 +170,10 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
       : placement === "Carousel"
         ? "aspect-[4/5]"
         : "aspect-square";
-  const whatsappConfig = state.delivery.config[item.id];
+  const whatsappConfig = item.editorial?.directConfig ?? state.delivery.config[item.id];
   const whatsappLanguage = whatsappConfig?.language ?? "English (ZA)";
   const whatsappSender = whatsappConfig?.sender ?? "Business +27 00 000 0000";
-  const sampleValues: Record<string, string> = {
-    name: "Sam",
-    phone: "+27 82 000 0000",
-    email: "sam@example.test",
-    city: "Cape Town",
-  };
-  const whatsappBody =
-    item.format === "whatsapp"
-      ? item.body.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
-          const rule = whatsappConfig?.fields?.[key];
-          if (rule?.field === "literal") return rule.fallback || `{{${key}}}`;
-          if (rule?.fallback) return rule.fallback;
-          if (rule?.field && sampleValues[rule.field]) return sampleValues[rule.field];
-          return sampleValues[key] ?? `{{${key}}}`;
-        })
-      : item.body;
+  const whatsappBody = sampleBody ?? item.body;
   const unresolvedWhatsapp =
     item.format === "whatsapp"
       ? [
@@ -389,7 +377,7 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
               ? textPreview(item.body)
               : item.format === "whatsapp"
                 ? whatsappBody || "—"
-                : item.body || "—"}
+                : (sampleBody ?? item.body) || "—"}
           </div>
           {item.format === "whatsapp" && (
             <div className="space-y-1 border-t pt-2 text-xs">
@@ -642,7 +630,7 @@ function Editor({
   onDone,
   onCancel,
 }: Props & { storageKey: string; format: ChannelFormat }) {
-  const { actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone, deliverables, linkItemToCampaign, unlinkItemFromCampaign, copyItemToCampaign } = useMarketingStore();
+  const { state, actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone, deliverables, linkItemToCampaign, unlinkItemFromCampaign, copyItemToCampaign } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const [compareOpen, setCompareOpen] = React.useState(false);
   const recovered = library.autosaves?.[storageKey];
@@ -712,6 +700,10 @@ function Editor({
   const [error, setError] = React.useState("");
   const [saved, setSaved] = React.useState(recovered ? "Recovered draft" : "");
   const [tested, setTested] = React.useState(false);
+  const [sampleId, setSampleId] = React.useState("");
+  const config = item.editorial?.directConfig ?? state.delivery.config[item.id] ?? defaultConfig();
+  const preview = directPreview(state, item, config);
+  const sample = preview?.samples.find(row => row.id === sampleId) ?? preview?.samples[0];
   const e = item.editorial!;
   const active = campaigns.find((c) => c.id === item.campaignId);
   const itemSeries = series.find((s) => s.id === item.seriesId);
@@ -763,7 +755,8 @@ function Editor({
     toast.success("Copied to " + name + " as a new draft");
   }
   function save(status: "draft" | "needs_review" | "approved") {
-    const problem = submissionError(item, templates);
+    const problem = submissionError(item, templates) ??
+      (preview?.missing.length ? "Add missing fallback values before review." : undefined);
     if (status !== "draft" && problem) {
       setError(problem);
       return;
@@ -813,6 +806,7 @@ function Editor({
           throw Error("Content changed. Reload before saving.");
         Object.assign(current, updated, { comments: current.comments });
       } else draft.deliverables.unshift(updated);
+      if (updated.editorial?.directConfig) draft.delivery.config[updated.id] = updated.editorial.directConfig;
       delete draft.library.autosaves?.[storageKey];
     });
     if (ok) {
@@ -1015,7 +1009,13 @@ function Editor({
                   const template = templates.find(
                     (t) => t.name === ev.target.value && t.status === "APPROVED",
                   );
-                  patch({ templateName: ev.target.value, body: template?.body ?? item.body });
+                  patch({
+                    templateName: ev.target.value,
+                    body: template?.body ?? "",
+                    editorial: { ...e, directConfig: {
+                      ...config, language: template?.language ?? "English (ZA)", fields: {},
+                    } },
+                  });
                 }}
               >
                 <option value="">Choose template</option>
@@ -1099,7 +1099,9 @@ function Editor({
             ))}
           </div>
         )}
-        <label className="grid gap-2 text-sm">
+        {format === "email" ? (
+          <EmailSections body={item.body} change={body => patch({ body })} />
+        ) : <label className="grid gap-2 text-sm">
           {format === "social" ? "Caption" : "Body"}
           <Textarea
             rows={6}
@@ -1107,7 +1109,12 @@ function Editor({
             value={item.body}
             onChange={(ev) => patch({ body: ev.target.value })}
           />
-        </label>
+        </label>}
+        {preview && (
+          <RecipientFields item={item} config={config} preview={preview}
+            selected={sample?.id ?? ""} select={id => { setSampleId(id); setTested(false); }}
+            change={directConfig => fields({ directConfig })} />
+        )}
         {format !== "whatsapp" && (
           <div className="space-y-2">
             <label className="editorial-select">
@@ -1172,14 +1179,15 @@ function Editor({
               variant="outline"
               size="sm"
               onClick={() => {
-                const message = submissionError(item, templates);
+                const message = submissionError(item, templates) ??
+                  (!sample ? "No eligible recipients." : preview?.missing.length ? "Add missing fallback values." : undefined);
                 setError(message ?? "");
                 setTested(!message);
               }}
             >
-              Send test
+              Test preview
             </Button>
-            {tested && <small>Test sent · {item.body.replaceAll("{{name}}", "Sam")}</small>}
+            {tested && sample && <small role="status">Simulated test · {sample.name} · {sample.body}</small>}
           </div>
         )}
         {error && (
@@ -1218,7 +1226,7 @@ function Editor({
           )}
         </div>
       </div>
-      <Preview item={item} brandName={brandName} />
+      <Preview item={item} brandName={brandName} sampleBody={sample?.body} />
       <Dialog open={compareOpen} onOpenChange={setCompareOpen}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>

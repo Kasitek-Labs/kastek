@@ -1,0 +1,75 @@
+import { useState } from "react";
+import { Textarea } from "@kasitek-labs/ui/textarea";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { mapping, variables, type SendConfig } from "./delivery-engine";
+import type { MarketingDeliverable } from "./marketing-types";
+import type { directPreview } from "./direct-preview";
+
+export function RecipientFields({ item, config, change, preview, selected, select }: {
+  item: MarketingDeliverable;
+  config: SendConfig;
+  change: (next: SendConfig) => void;
+  preview: NonNullable<ReturnType<typeof directPreview>>;
+  selected: string;
+  select: (id: string) => void;
+}) {
+  return (
+    <section className="grid min-w-0 gap-3 rounded-lg border p-3 text-sm" aria-label="Recipient preview">
+      {variables(item).map(key => {
+        const value = mapping(config, key);
+        const update = (partial: Partial<typeof value>) =>
+          change({ ...config, fields: { ...config.fields, [key]: { ...value, ...partial } } });
+        return <div className="grid min-w-0 gap-2 sm:grid-cols-2" key={key}>
+          <label className="grid gap-1 break-all">{'{{' + key + '}}'}
+            <select aria-label={key + " source"} value={value.field}
+              onChange={ev => update({ field: ev.target.value as typeof value.field })}>
+              {["name", "email", "phone", "city", "literal"].map(field =>
+                <option key={field} value={field}>{field === "literal" ? "Fixed text" : field}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1">{value.field === "literal" ? "Fixed text" : "Fallback"}
+            <Input aria-label={key + " fallback"} value={value.fallback}
+              onChange={ev => update({ fallback: ev.target.value })} />
+          </label>
+        </div>;
+      })}
+      <label className="grid gap-1">Preview recipient
+        <select value={selected} disabled={!preview.samples.length} onChange={ev => select(ev.target.value)}>
+          {!preview.samples.length && <option value="">No eligible recipients</option>}
+          {preview.samples.map(sample => <option value={sample.id} key={sample.id}>{sample.name}</option>)}
+        </select>
+      </label>
+      <details>
+        <summary className="cursor-pointer">{preview.samples.length} eligible · {preview.total - preview.samples.length} excluded · {preview.reviewed ? "Reviewed audience" : "Audience estimate"}</summary>
+        {[...preview.reasons].map(([reason, count]) => <p key={reason}>{reason} · {count}</p>)}
+      </details>
+      {preview.missing.length > 0 && <p role="alert" className="text-destructive">Missing values · {preview.missing.join(", ")}</p>}
+    </section>
+  );
+}
+
+export function EmailSections({body, change}: {body: string; change: (next: string) => void}) {
+  const [draft, setDraft] = useState(() => body.split("\n\n"));
+  const sections = draft.join("\n\n") === body ? draft : body.split("\n\n");
+  function update(next: string[]) {
+    setDraft(next);
+    change(next.join("\n\n"));
+  }
+  return <div className="grid gap-2">
+    {sections.map((section,index) =>
+      <div key={index} className="grid gap-1">
+        <label>{index ? "Section " + (index + 1) : "Body"}
+          <Textarea className="min-h-24" value={section}
+            onChange={ev => update(sections.map((part,i) => i === index ? ev.target.value : part))} />
+        </label>
+        {index > 0 && !section && <Button size="sm" variant="ghost" onClick={() => update(sections.filter((_, i) => i !== index))}>Remove empty section</Button>}
+        {index > 0 && <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => {
+          const next = [...sections];
+          [next[index - 1], next[index]] = [section, sections[index - 1]];
+          update(next);
+        }}>Move up</Button>}
+      </div>)}
+    <Button size="sm" variant="outline" className="justify-self-start" onClick={() => update([...sections, ""])}>Add section</Button>
+  </div>;
+}
