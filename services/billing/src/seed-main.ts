@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { createPool, transaction } from "./db.js";
 
-type ProductKey = "growth" | "agents" | "agency";
+type ProductKey = "growth" | "agents" | "agency" | "spectra";
 
 const CAPABILITIES: Array<{
   key: string;
@@ -67,6 +67,12 @@ const CAPABILITIES: Array<{
   { key: "limit.agency_workspaces", product: "agency", name: "Client workspaces", description: "Active client workspaces.", kind: "limit", unit: "workspaces", valueType: "integer", displayGroup: "Limits", displayOrder: 10, implementationStatus: "product_pending" },
   { key: "limit.agency_staff", product: "agency", name: "Partner staff seats", description: "Partner staff seats.", kind: "limit", unit: "seats", valueType: "integer", displayGroup: "Limits", displayOrder: 20, implementationStatus: "product_pending" },
   { key: "limit.agency_agent_commands", product: "agency", name: "Monthly agent commands", description: "Accepted agent commands per month.", kind: "limit", unit: "commands", valueType: "integer", displayGroup: "Limits", displayOrder: 30, implementationStatus: "implemented" },
+  // Spectra
+  { key: "feature.spectra.access", product: "spectra", name: "Hosted Spectra", description: "Open hosted evaluation workspaces, regression plans, baselines and evidence.", kind: "feature", valueType: "boolean", displayGroup: "Features", displayOrder: 10, implementationStatus: "implemented" },
+  { key: "limit.spectra.max_cases_per_run", product: "spectra", name: "Cases per run", description: "Maximum cases executed in a single regression run.", kind: "limit", unit: "cases", valueType: "integer", displayGroup: "Limits", displayOrder: 10, implementationStatus: "implemented" },
+  { key: "limit.spectra.max_concurrent_runs", product: "spectra", name: "Concurrent runs", description: "Maximum active runs per workspace.", kind: "limit", unit: "runs", valueType: "integer", displayGroup: "Limits", displayOrder: 20, implementationStatus: "implemented" },
+  { key: "limit.spectra.max_cost_usd", product: "spectra", name: "Run cost ceiling", description: "Maximum model and execution cost per run, in USD.", kind: "limit", unit: "usd", valueType: "decimal", displayGroup: "Limits", displayOrder: 30, implementationStatus: "implemented" },
+  { key: "limit.spectra.max_runs_per_day", product: "spectra", name: "Daily runs", description: "Maximum regression runs started per day.", kind: "limit", unit: "runs", valueType: "integer", displayGroup: "Limits", displayOrder: 40, implementationStatus: "implemented" },
 ];
 
 const DISPLAY_ONLY_LIMITS = new Set([
@@ -335,6 +341,38 @@ export const PLANS: SeedPlan[] = [
       { key: "limit.agency_workspaces", value: 10, enforcement: "display_only" },
       { key: "limit.agency_staff", value: 5, enforcement: "display_only" },
       { key: "limit.agency_agent_commands", value: 100_000 },
+    ],
+  },
+  {
+    product: "spectra",
+    key: "spectra-free",
+    name: "Spectra Pilot",
+    description: "Hosted evaluation workspaces with bounded trial runs and evidence.",
+    amountMinor: 0,
+    active: true,
+    credits: 0,
+    entitlements: [
+      { key: "feature.spectra.access", value: true },
+      { key: "limit.spectra.max_cases_per_run", value: 25 },
+      { key: "limit.spectra.max_concurrent_runs", value: 1 },
+      { key: "limit.spectra.max_cost_usd", value: 1 },
+      { key: "limit.spectra.max_runs_per_day", value: 20 },
+    ],
+  },
+  {
+    product: "spectra",
+    key: "spectra-team",
+    name: "Spectra Team",
+    description: "Higher run volume, concurrency and cost ceilings for evaluation teams.",
+    amountMinor: 99_900,
+    active: false,
+    credits: 0,
+    entitlements: [
+      { key: "feature.spectra.access", value: true },
+      { key: "limit.spectra.max_cases_per_run", value: 100 },
+      { key: "limit.spectra.max_concurrent_runs", value: 4 },
+      { key: "limit.spectra.max_cost_usd", value: 5 },
+      { key: "limit.spectra.max_runs_per_day", value: 250 },
     ],
   },
 ];

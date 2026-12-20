@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "../../lib/useQuery";
 import { PlanBuilder } from "./PlanBuilder";
@@ -509,16 +509,50 @@ export function PlanDetailPage() {
     Boolean(selectedExecutionId),
   );
   const selectedExecution = selectedExecutionQuery.data;
+  const executionLookupRetries = useRef(0);
+
+  useEffect(() => {
+    executionLookupRetries.current = 0;
+  }, [selectedExecutionId]);
+
+  useEffect(() => {
+    if (selectedExecution) {
+      executionLookupRetries.current = 0;
+      return;
+    }
+    if (!selectedExecutionId || !selectedExecutionQuery.error) return;
+    const message = selectedExecutionQuery.error instanceof Error
+      ? selectedExecutionQuery.error.message
+      : String(selectedExecutionQuery.error);
+    // A freshly queued execution becomes readable once the server worker has
+    // persisted it; retry the initial lookup briefly instead of giving up.
+    if (!/not found/i.test(message) || executionLookupRetries.current >= 20) return;
+    const timer = setTimeout(() => {
+      executionLookupRetries.current += 1;
+      selectedExecutionQuery.reload();
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [selectedExecutionId, selectedExecution, selectedExecutionQuery.error]);
 
   useEffect(() => {
     if (!selectedExecution) return;
-    if (selectedExecution.status !== "queued" && selectedExecution.status !== "running") return;
+    const active = selectedExecution.status === "queued" || selectedExecution.status === "running";
+    // A fast local server can finish before its signed gate verdict is readable.
+    // Keep polling until that verdict arrives so the dialog never sticks on a
+    // temporary "incomplete" label after the execution itself completed.
+    const awaitingGateVerdict = Boolean(selectedExecution.raw?.gateVerdictId && !selectedExecution.raw?.gateVerdict);
+    if (!active && !awaitingGateVerdict) return;
     const timer = setInterval(() => {
       selectedExecutionQuery.reload();
       execQuery.reload();
-    }, 3000);
+    }, 1000);
     return () => clearInterval(timer);
-  }, [selectedExecution?.status, selectedExecution?.id]);
+  }, [
+    selectedExecution?.status,
+    selectedExecution?.id,
+    selectedExecution?.raw?.gateVerdictId,
+    selectedExecution?.raw?.gateVerdict,
+  ]);
 
   const parsedEditor = parseJsonObject(editorText);
   const runners = runnersQuery.data?.runners ?? [];

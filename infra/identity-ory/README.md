@@ -109,6 +109,29 @@ Secrets are never committed. Set `HYDRA_CLIENT_SECRET_<CLIENT_ID>` per client, o
 script generate one on creation and print it once. The script updates existing clients
 idempotently.
 
+## Product organisation resolution
+
+Products that separate their own workspaces from Core organisations call
+`GET {CORE_API_URL}/v1/identities/{issuer}/{subject}/organisations` with
+`Authorization: Bearer <CORE_IDENTITY_SERVICE_TOKEN>`. Core resolves the linked
+`ExternalIdentity` and returns that user's organisation memberships with
+organisation roles mapped to product roles (`OWNER` → `owner`, `ADMIN` →
+`editor`, `MEMBER` → `viewer`). Core does not store product grants itself: for
+each organisation it reads the signed central billing snapshot for the
+requested product (`product=spectra`) and maps `feature.spectra.access` plus
+`limit.spectra.*` into `entitlements.spectra`. Products fail closed: an
+organisation is only accessible when that entitlement is explicitly enabled,
+and missing, inactive, disabled or malformed billing snapshots yield no
+entitlement. Unlinked identities receive an empty organisation list; the
+product still provisions its personal workspace from the Ory identity. Unset
+`CORE_IDENTITY_SERVICE_TOKEN` disables the endpoint (HTTP 503); missing or
+wrong bearer tokens are rejected with HTTP 401.
+
+Spectra configures `SPECTRA_CORE_API_URL=http://localhost:4000` and
+`SPECTRA_CORE_SERVICE_TOKEN=<same token>` when running against local Core.
+Membership and entitlement changes take effect on the next Spectra session/API
+request without waiting for re-login.
+
 ## Email delivery
 
 Kratos uses HTTP courier delivery; Railway blocks SMTP.

@@ -169,7 +169,7 @@ function productHeaders(
   method: string,
   path: string,
   body?: unknown,
-  product: "growth" | "agents" | "agency" = "growth",
+  product: "growth" | "agents" | "agency" | "spectra" = "growth",
 ): Record<string, string> {
   const raw = body === undefined ? "" : JSON.stringify(body);
   return {
@@ -231,7 +231,7 @@ before(async () => {
     KASITEK_ADMIN_SERVICE_SECRET: ADMIN_SECRET,
     BILLING_ADMIN_AUDIENCE: "billing",
     BILLING_RETURN_ORIGINS: "http://localhost:3000",
-    BILLING_FREE_PLANS_JSON: '{"growth":"growth-free","agents":"agents-free","agency":"agency-free"}',
+    BILLING_FREE_PLANS_JSON: '{"growth":"growth-free","agents":"agents-free","agency":"agency-free","spectra":"spectra-free"}',
     BILLING_TRIAL_PLANS_JSON: '{"growth":"growth-mid"}',
     BILLING_TRIAL_DAYS: "14",
     PAYSTACK_MODE: "test",
@@ -871,10 +871,11 @@ test("VAT-exclusive plan charges gross and splits the invoice", { skip }, async 
   assert.equal(invoice.totalMinor, "40250");
 });
 
-test("Agents and Agency free plans are assigned and entitled", { skip }, async () => {
+test("Agents, Agency and Spectra free plans are assigned and entitled", { skip }, async () => {
   for (const [product, tenantId, feature] of [
     ["agents", "agents-org", "agents.feature.manage"],
     ["agency", "agency-workspace", "agency.feature.agents"],
+    ["spectra", "spectra-org", "feature.spectra.access"],
   ] as const) {
     const body = {
       product,

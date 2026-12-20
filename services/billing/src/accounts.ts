@@ -82,7 +82,7 @@ export async function ensureAccount(
   config: BillingConfig,
 ): Promise<BillingAccountEnsureResult> {
   const product = input.product;
-  if (!["growth", "agents", "agency"].includes(product))
+  if (!["growth", "agents", "agency", "spectra"].includes(product))
     bad("Product is invalid");
   const tenantId = text(input.tenantId, "Tenant id", 256);
   const name = text(input.name, "Account name", 200);

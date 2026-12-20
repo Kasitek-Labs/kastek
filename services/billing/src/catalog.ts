@@ -1135,8 +1135,8 @@ export function parsePlanEntitlements(
 }
 
 export function parseProduct(value: unknown): BillingProduct {
-  if (value !== "growth" && value !== "agents" && value !== "agency")
-    bad("Product must be growth, agents, or agency");
+  if (value !== "growth" && value !== "agents" && value !== "agency" && value !== "spectra")
+    bad("Product must be growth, agents, agency, or spectra");
   return value;
 }
 
