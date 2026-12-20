@@ -1831,6 +1831,7 @@ model SocialChannelConnection {
   lastSyncedAt DateTime?
 
   posts       SocialPost[]
+  variants    SocialPostVariant[]
   publishJobs SocialPublishJob[]
   batchItems  SocialPublishBatchItem[]
 
@@ -1937,6 +1938,10 @@ model SocialPostVariant {
   postId String
   post   SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
 
+  channelConnectionId String?
+  channelConnection   SocialChannelConnection? @relation(fields: [channelConnectionId], references: [id], onDelete: SetNull)
+  format              String?
+
   platform    SocialPlatform
   content     String              @db.Text
   status      SocialVariantStatus @default(DRAFT)
@@ -1949,7 +1954,11 @@ model SocialPostVariant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([postId, platform])
+  // Uniqueness is enforced by the coalesced functional unique index
+  // "SocialPostVariant_post_target_key" in SQL migration
+  // 20261220210000_social_variant_account_targets.
+  @@index([postId, platform])
+  @@index([channelConnectionId])
   @@index([platform, status])
 }
 

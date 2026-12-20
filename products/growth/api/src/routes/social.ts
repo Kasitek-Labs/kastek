@@ -67,6 +67,8 @@ const postSchema = {
         required: ["platform", "content"],
         properties: {
           platform: { type: "string" },
+          channelConnectionId: string,
+          format: string,
           content: { type: "string" },
           status: string,
           aiGenerated: { type: ["boolean", "null"] },

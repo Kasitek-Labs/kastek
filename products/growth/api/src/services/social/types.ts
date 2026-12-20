@@ -30,6 +30,8 @@ export interface SocialPostRow {
 export interface SocialPostVariant {
   id: string;
   post_id: string;
+  channel_connection_id: string | null;
+  format: string | null;
   platform: string;
   content: string;
   status: string;
@@ -80,6 +82,8 @@ export interface SocialPost extends SocialPostRow {
 }
 export interface SocialVariantInput {
   platform: string;
+  channelConnectionId?: string | null;
+  format?: string | null;
   content: string;
   status?: string | null;
   aiGenerated?: boolean | null;

@@ -11,9 +11,11 @@ import {
 } from "../src/services/social/posts.js";
 import {
   claimPublishJob,
+  changePublishJobState,
   executeSocialPublishJob,
   deleteSocialPostFromPlatform,
   processTiktokWebhookEvents,
+  recoverStalledSocialPublishJobs,
   removeThreadsConnectionData,
   threadsDataDeletionStatus,
 } from "../src/services/social/publishing.js";
@@ -221,6 +223,12 @@ test("provider publishing fixtures preserve multi-stage calls, trusted uploads, 
     }),
     { status: 504, code: "gateway_timeout" },
   );
+  await assert.rejects(
+    providerJson("https://synthetic.example", {}, "fallback", {
+      fetch: async () => new Response("rate limited", { status: 429 }),
+    }),
+    { status: 429, code: "rate_limited" },
+  );
   assert.equal(numericValue(1.5), null);
   assert.equal(
     numericValue({ likes: 9223372036854775807n, comments: 1 }),
@@ -245,7 +253,10 @@ test(
       await pool.query(`CREATE TYPE "SocialPlatform" AS ENUM('FACEBOOK','INSTAGRAM','THREADS','TIKTOK','BLUESKY','LINKEDIN','X');CREATE TYPE "SocialChannelStatus" AS ENUM('CONNECTED','DISCONNECTED','NEEDS_REAUTH');CREATE TYPE "SocialPostStatus" AS ENUM('DRAFT','SCHEDULED','PROCESSING','PUBLISHED','FAILED');CREATE TYPE "SocialVariantStatus" AS ENUM('DRAFT','APPROVED','NEEDS_EDITS');CREATE TYPE "SocialPublishJobStatus" AS ENUM('PENDING','QUEUED','PROCESSING','PUBLISHED','FAILED','CANCELED');CREATE TYPE "ContentMediaProcessingStatus" AS ENUM('READY','FAILED');CREATE TYPE "ContentMediaScanStatus" AS ENUM('CLEAN','PENDING');
  CREATE TABLE "SocialChannelConnection"(id text PRIMARY KEY,"userId" text,"orgId" text,platform "SocialPlatform",status "SocialChannelStatus","displayName" text,handle text,"externalAccountId" text,"accessToken" text,"refreshToken" text,metadata jsonb,"lastSyncedAt" timestamp,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW(),"agentReviewRevision" bigint DEFAULT 1);
  CREATE TABLE "SocialPost"(id text PRIMARY KEY,"userId" text,"orgId" text,"primaryChannelId" text,title text,prompt text,content text,channels "SocialPlatform"[],status "SocialPostStatus","scheduledFor" timestamp,"publishedAt" timestamp,metadata jsonb,"createdAt" timestamp,"updatedAt" timestamp,"agentReviewRevision" bigint DEFAULT 1);
- CREATE TABLE "SocialPostVariant"(id text PRIMARY KEY,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,platform "SocialPlatform",content text,status "SocialVariantStatus","aiGenerated" boolean,metadata jsonb,"createdAt" timestamp,"updatedAt" timestamp);
+ CREATE TABLE "SocialPostVariant"(id text PRIMARY KEY,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,"channelConnectionId" text REFERENCES "SocialChannelConnection"(id) ON DELETE SET NULL,format text,platform "SocialPlatform",content text,status "SocialVariantStatus","aiGenerated" boolean,metadata jsonb,"createdAt" timestamp,"updatedAt" timestamp);
+ CREATE UNIQUE INDEX "SocialPostVariant_post_target_key" ON "SocialPostVariant"("postId",platform,COALESCE("channelConnectionId",''),COALESCE(format,''));
+ CREATE INDEX "SocialPostVariant_postId_platform_idx" ON "SocialPostVariant"("postId",platform);
+ CREATE INDEX "SocialPostVariant_channelConnectionId_idx" ON "SocialPostVariant"("channelConnectionId");
  CREATE TABLE "SocialPublishJob"(id text PRIMARY KEY,"userId" text,"orgId" text,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,"variantId" text,"channelConnectionId" text,platform "SocialPlatform",status "SocialPublishJobStatus","scheduledFor" timestamp,"publishedAt" timestamp,"externalPostId" text,"errorMessage" text,metadata jsonb,"deliverySnapshot" jsonb,"createdAt" timestamp,"updatedAt" timestamp);
  CREATE TABLE "ContentMediaAsset"(id text PRIMARY KEY,"orgId" text,kind text,"mimeType" text,"fileName" text,"byteSize" bigint,width integer,height integer,"durationMs" integer,"processingStatus" "ContentMediaProcessingStatus","scanStatus" "ContentMediaScanStatus");
  CREATE TABLE "SocialPostMedia"(id text PRIMARY KEY,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,"assetId" text,"sortOrder" integer,"altText" text,metadata jsonb);
@@ -465,6 +476,148 @@ test(
           .channel_connection_id,
         null,
       );
+
+      // LI07: concurrent submit idempotency & no duplicate external call after PUBLISHED.
+      const [idemA, idemB] = await Promise.all([
+        createSocialPostIdempotent(
+          pool,
+          "user",
+          "org",
+          { content: "idempotent publish", channels: ["X"], channelSelections: { X: "x" } },
+          "li07-submit",
+        ),
+        createSocialPostIdempotent(
+          pool,
+          "user",
+          "org",
+          { content: "idempotent publish", channels: ["X"], channelSelections: { X: "x" } },
+          "li07-submit",
+        ),
+      ]);
+      assert.equal(idemA.id, idemB.id);
+      let submitCalls = 0;
+      assert.equal(await claimPublishJob(pool, idemA.publishJobs[0]!.id, ["PENDING"]), true);
+      const firstPublish = await executeSocialPublishJob(pool, idemA.publishJobs[0]!.id, {
+        config,
+        fetch: async () => {
+          submitCalls++;
+          return response({ data: { id: "li07-x-1", text: "idempotent publish" } });
+        },
+      });
+      assert.equal(firstPublish.externalPostId, "li07-x-1");
+      const replayPublish = await executeSocialPublishJob(pool, idemA.publishJobs[0]!.id, {
+        config,
+        fetch: async () => {
+          submitCalls++;
+          throw Error("unexpected duplicate provider call");
+        },
+      });
+      assert.equal(replayPublish.externalPostId, "li07-x-1");
+      assert.equal(submitCalls, 1);
+
+      // LI07: stalled PROCESSING job recovery marks outcome UNKNOWN and blocks blind retry.
+      const stalled = await createSocialPostIdempotent(
+        pool,
+        "user",
+        "org",
+        { content: "stalled worker", channels: ["X"], channelSelections: { X: "x" } },
+        "li07-stalled",
+      );
+      const stalledJobId = stalled.publishJobs[0]!.id;
+      await claimPublishJob(pool, stalledJobId, ["PENDING"]);
+      await pool.query(
+        `UPDATE "SocialPublishJob" SET "updatedAt" = NOW() - INTERVAL '20 minutes' WHERE id = $1`,
+        [stalledJobId],
+      );
+      assert.equal(await recoverStalledSocialPublishJobs(pool, 10), 1);
+      const recovered = (await getSocialPost(pool, "org", stalled.id))!;
+      assert.equal(recovered.status, "PROCESSING");
+      assert.equal(recovered.publishJobs[0]!.status, "FAILED");
+      assert.equal(
+        (recovered.publishJobs[0]!.metadata as { _kasitek_outcome: string })._kasitek_outcome,
+        "UNKNOWN",
+      );
+      assert.equal(await claimPublishJob(pool, stalledJobId, ["PENDING", "QUEUED", "FAILED"]), false);
+      await assert.rejects(
+        changePublishJobState(pool, "org", stalledJobId, "retry"),
+        { status: 409 },
+      );
+      await assert.rejects(
+        executeSocialPublishJob(pool, stalledJobId, {
+          config,
+          fetch: async () => {
+            throw Error("must not blindly retry UNKNOWN job");
+          },
+        }),
+        { status: 409 },
+      );
+
+      // LI07: UNKNOWN outcome from transport timeout also blocks blind retry.
+      assert.equal(
+        await claimPublishJob(pool, unknown.publishJobs[0]!.id, ["PENDING", "QUEUED", "FAILED"]),
+        false,
+      );
+      await assert.rejects(
+        changePublishJobState(pool, "org", unknown.publishJobs[0]!.id, "retry"),
+        { status: 409 },
+      );
+
+      // LI07: rate-limit (429) fails without duplicate receipt or UNKNOWN lock, allowing safe retry.
+      const rateLimited = await createSocialPostIdempotent(
+        pool,
+        "user",
+        "org",
+        { content: "rate limit test", channels: ["X"], channelSelections: { X: "x" } },
+        "li07-429",
+      );
+      const rlJobId = rateLimited.publishJobs[0]!.id;
+      await claimPublishJob(pool, rlJobId, ["PENDING"]);
+      await assert.rejects(
+        executeSocialPublishJob(pool, rlJobId, {
+          config,
+          fetch: async () => new Response("too many requests", { status: 429 }),
+        }),
+        { status: 429, code: "rate_limited" },
+      );
+      const after429 = (await getSocialPost(pool, "org", rateLimited.id))!.publishJobs[0]!;
+      assert.equal(after429.status, "FAILED");
+      assert.equal(after429.external_post_id, null);
+      assert.equal(
+        (after429.metadata as { _kasitek_outcome?: string } | null)?._kasitek_outcome,
+        undefined,
+      );
+      assert.equal(await claimPublishJob(pool, rlJobId, ["FAILED"]), true);
+      const retried429 = await executeSocialPublishJob(pool, rlJobId, {
+        config,
+        fetch: async () => response({ data: { id: "li07-429-ok", text: "rate limit test" } }),
+      });
+      assert.equal(retried429.status, "PUBLISHED");
+      assert.equal(retried429.externalPostId, "li07-429-ok");
+
+      // LI07: revoked access mid-flight fails without creating a receipt.
+      const revoked = await createSocialPostIdempotent(
+        pool,
+        "user",
+        "org",
+        { content: "revoked mid-flight", channels: ["X"], channelSelections: { X: "x" } },
+        "li07-revoked",
+      );
+      const revokedJobId = revoked.publishJobs[0]!.id;
+      await claimPublishJob(pool, revokedJobId, ["PENDING"]);
+      await pool.query(`UPDATE "SocialChannelConnection" SET status='DISCONNECTED' WHERE id='x'`);
+      await assert.rejects(
+        executeSocialPublishJob(pool, revokedJobId, {
+          config,
+          fetch: async () => {
+            throw Error("provider must not be called when connection is disconnected");
+          },
+        }),
+        /Connect a x account before publishing/,
+      );
+      const afterRevoked = (await getSocialPost(pool, "org", revoked.id))!.publishJobs[0]!;
+      assert.equal(afterRevoked.status, "FAILED");
+      assert.equal(afterRevoked.external_post_id, null);
+      await pool.query(`UPDATE "SocialChannelConnection" SET status='CONNECTED' WHERE id='x'`);
     } finally {
       await pool.end();
       await admin.query(`DROP SCHEMA "${schema}" CASCADE`);

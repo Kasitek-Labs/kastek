@@ -17,6 +17,7 @@ import { delegatedSocialAuthority } from "../operations/delegation.js";
 type Row = Record<string, any>;
 export interface PublishBatchTarget {
   platform: string;
+  format?: string | null;
   accountName: string;
   handle: string | null;
   state: string;
@@ -208,6 +209,8 @@ export function postSnapshotHash(
         variants: post.variants.map((v) => ({
           id: v.id,
           platform: v.platform,
+          channelConnectionId: v.channel_connection_id ?? null,
+          format: v.format ?? null,
           content: v.content,
           status: v.status,
         })),
@@ -310,24 +313,27 @@ export async function preflightInternal(
     await syncPermissionInventory(pool, ctx.organizationId);
   }
   const post = await requirePost(pool, ctx, id);
+  const variantById = new Map(post.variants.map((v) => [v.id, v]));
   const jobs = post.publishJobs
     .filter((job) => post.channels.includes(job.platform))
-    .sort((a, b) =>
-      a.platform < b.platform
-        ? -1
-        : a.platform > b.platform
-          ? 1
-          : a.id < b.id
-            ? -1
-            : a.id > b.id
-              ? 1
-              : 0,
-    );
+    .sort((a, b) => {
+      const va = a.variant_id ? variantById.get(a.variant_id) : undefined;
+      const vb = b.variant_id ? variantById.get(b.variant_id) : undefined;
+      const ka = `${a.platform}\0${a.channel_connection_id ?? ""}\0${va?.format ?? ""}\0${a.id}`;
+      const kb = `${b.platform}\0${b.channel_connection_id ?? ""}\0${vb?.format ?? ""}\0${b.id}`;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
   if (!jobs.length)
     throw bad("Content post has no configured publishing targets");
   if (
     post.channels.some(
       (platform) => !jobs.some((job) => job.platform === platform),
+    ) ||
+    post.variants.some(
+      (variant) =>
+        post.channels.includes(variant.platform) &&
+        (variant.channel_connection_id !== null || variant.format !== null) &&
+        !jobs.some((job) => job.variant_id === variant.id),
     )
   )
     throw bad(
@@ -375,9 +381,8 @@ export async function preflightInternal(
       [state, reasonCode, message] = tuple;
       status = "BLOCKED";
     };
-    const content =
-      post.variants.find((v) => v.id === job.variant_id)?.content ??
-      post.content;
+    const variant = job.variant_id ? variantById.get(job.variant_id) : undefined;
+    const content = variant?.content ?? post.content;
     if (job.status === "PUBLISHED" && job.external_post_id !== null) {
       state = "ALREADY_PUBLISHED";
       status = "PUBLISHED";
@@ -442,6 +447,7 @@ export async function preflightInternal(
     return {
       jobId: job.id,
       channelConnectionId: job.channel_connection_id,
+      ...(variant?.format ? { format: variant.format } : {}),
       accountRevision: channel?.updated_at?.toISOString() ?? null,
       externalAccountId: channel?.external_account_id ?? null,
       platform: job.platform,
@@ -509,8 +515,10 @@ export function batchTargetView(row: Row): PublishBatchTarget {
       : row.retryable
         ? "This target can be retried"
         : undefined);
+  const format = typeof metadata(row.metadata).format === "string" ? metadata(row.metadata).format as string : undefined;
   return {
     platform: row.platform,
+    ...(format ? { format } : {}),
     accountName: row.display_name ?? "Connected account",
     handle: row.handle,
     state,
@@ -627,7 +635,7 @@ export async function publishBatch(
   ctx: RequestContext,
   id: string,
   expectedSnapshotHash?: string | null,
-  options: import("../services/social/posts.js").PostMutationOptions & { platform?: string } = {},
+  options: import("../services/social/posts.js").PostMutationOptions & { platform?: string; channelConnectionId?: string; jobId?: string } = {},
 ): Promise<Row> {
   const key = idempotency(ctx, "batch content publishing");
   await syncOrgConnections(pool, ctx.organizationId);
@@ -640,8 +648,13 @@ export async function publishBatch(
     plan = await preflightInternal(pool, ctx, id, { syncConnections: false });
     if (expectedSnapshotHash != null && expectedSnapshotHash !== plan.snapshotHash)
       throw conflict("The approved content changed before publishing; review and approve the updated batch");
-    if (options.platform) {
-      plan.targets = plan.targets.filter(target => target.platform === options.platform);
+    if (options.platform || options.channelConnectionId || options.jobId) {
+      plan.targets = plan.targets.filter(
+        (target) =>
+          (!options.platform || target.platform === options.platform) &&
+          (!options.channelConnectionId || target.channelConnectionId === options.channelConnectionId) &&
+          (!options.jobId || target.jobId === options.jobId),
+      );
       if (!plan.targets.length) throw bad("The selected platform is not configured for this post");
       plan.status = plan.targets.every(target => ["READY", "ALREADY_PUBLISHED"].includes(target.state)) ? "READY" : "BLOCKED";
     }
@@ -653,12 +666,20 @@ export async function publishBatch(
     ).rows[0];
     if (existing) {
       const row = (await tx.query(SQL.publish_batch[2], [existing.id])).rows[0];
-      const selection = (await tx.query<{ metadata: { requestedPlatform?: string | null } | null }>('SELECT metadata FROM "SocialPublishBatch" WHERE id=$1', [existing.id])).rows[0]?.metadata?.requestedPlatform ?? null;
+      const existingMeta = (await tx.query<{ metadata: { requestedPlatform?: string | null; requestedChannelConnectionId?: string | null; requestedJobId?: string | null } | null }>('SELECT metadata FROM "SocialPublishBatch" WHERE id=$1', [existing.id])).rows[0]?.metadata;
+      const selection = existingMeta?.requestedPlatform ?? null;
+      const selectionChannel = existingMeta?.requestedChannelConnectionId ?? null;
+      const selectionJob = existingMeta?.requestedJobId ?? null;
       if (row.post_id !== id || row.snapshot_hash !== plan.snapshotHash)
         throw conflict(
           "This idempotency key was already used for a different content revision",
         );
-      if (selection !== (options.platform ?? null)) throw conflict("This idempotency key was already used for different publishing destinations");
+      if (
+        selection !== (options.platform ?? null) ||
+        selectionChannel !== (options.channelConnectionId ?? null) ||
+        selectionJob !== (options.jobId ?? null)
+      )
+        throw conflict("This idempotency key was already used for different publishing destinations");
       return existing.id as string;
     }
     const batchId = createId(),
@@ -678,7 +699,7 @@ export async function publishBatch(
         (t) => !["READY", "ALREADY_PUBLISHED", "UNKNOWN"].includes(t.state),
       ).length,
     ]);
-    await tx.query('UPDATE "SocialPublishBatch" SET metadata=COALESCE(metadata,\'{}\'::jsonb)||$2::jsonb WHERE id=$1', [batchId, canonicalJson({ requestedPlatform: options.platform ?? null })]);
+    await tx.query('UPDATE "SocialPublishBatch" SET metadata=COALESCE(metadata,\'{}\'::jsonb)||$2::jsonb WHERE id=$1', [batchId, canonicalJson({ requestedPlatform: options.platform ?? null, ...(options.channelConnectionId ? { requestedChannelConnectionId: options.channelConnectionId } : {}), ...(options.jobId ? { requestedJobId: options.jobId } : {}) })]);
     for (const t of plan.targets) {
       const status =
         t.state === "ALREADY_PUBLISHED"
@@ -703,7 +724,7 @@ export async function publishBatch(
         blocked
           ? "This destination was not queued because another selected destination failed preflight"
           : (t.message ?? null),
-        canonicalJson({ requiredCapability: t.requiredCapability }),
+        canonicalJson({ requiredCapability: t.requiredCapability, ...(t.format ? { format: t.format } : {}) }),
       ]);
       if (allowed && t.state === "READY")
         await tx.query(SQL.publish_batch[5], [

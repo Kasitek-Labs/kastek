@@ -21,6 +21,8 @@ import {
   platformCapabilities,
 } from "../src/services/social/channels.js";
 import { parseOptionalDatetime, validatePostSchedule } from "../src/services/social/common.js";
+import { postSnapshotHash } from "../src/capabilities/content-batch.js";
+import type { SocialPost } from "../src/services/social/types.js";
 installPgTimestampParsers();
 test("social schedule validation retains RFC3339 calendar and fraction boundaries", () => {
   assert.equal(
@@ -79,7 +81,10 @@ test(
       await pool.query(`CREATE TYPE "SocialPlatform" AS ENUM('FACEBOOK','INSTAGRAM','THREADS','TIKTOK','BLUESKY','LINKEDIN','X');CREATE TYPE "SocialChannelStatus" AS ENUM('CONNECTED','DISCONNECTED','NEEDS_REAUTH');CREATE TYPE "SocialPostStatus" AS ENUM('DRAFT','SCHEDULED','PROCESSING','PUBLISHED','FAILED');CREATE TYPE "SocialVariantStatus" AS ENUM('DRAFT','APPROVED','NEEDS_EDITS');CREATE TYPE "SocialPublishJobStatus" AS ENUM('PENDING','QUEUED','PROCESSING','PUBLISHED','FAILED','CANCELED');CREATE TYPE "ContentMediaProcessingStatus" AS ENUM('READY','FAILED');CREATE TYPE "ContentMediaScanStatus" AS ENUM('CLEAN','PENDING');
  CREATE TABLE "SocialChannelConnection"(id text PRIMARY KEY,"userId" text,"orgId" text,platform "SocialPlatform",status "SocialChannelStatus","displayName" text,handle text,"externalAccountId" text,metadata jsonb,"lastSyncedAt" timestamp,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW(),"agentReviewRevision" bigint DEFAULT 1);
  CREATE TABLE "SocialPost"(id text PRIMARY KEY,"userId" text,"orgId" text,"primaryChannelId" text,title text,prompt text,content text,channels "SocialPlatform"[],status "SocialPostStatus","scheduledFor" timestamp,"publishedAt" timestamp,metadata jsonb,"createdAt" timestamp,"updatedAt" timestamp,"agentReviewRevision" bigint DEFAULT 1);
- CREATE TABLE "SocialPostVariant"(id text PRIMARY KEY,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,platform "SocialPlatform",content text,status "SocialVariantStatus","aiGenerated" boolean,metadata jsonb,"createdAt" timestamp,"updatedAt" timestamp);
+ CREATE TABLE "SocialPostVariant"(id text PRIMARY KEY,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,"channelConnectionId" text REFERENCES "SocialChannelConnection"(id) ON DELETE SET NULL,format text,platform "SocialPlatform",content text,status "SocialVariantStatus","aiGenerated" boolean,metadata jsonb,"createdAt" timestamp,"updatedAt" timestamp);
+ CREATE UNIQUE INDEX "SocialPostVariant_post_target_key" ON "SocialPostVariant"("postId",platform,COALESCE("channelConnectionId",''),COALESCE(format,''));
+ CREATE INDEX "SocialPostVariant_postId_platform_idx" ON "SocialPostVariant"("postId",platform);
+ CREATE INDEX "SocialPostVariant_channelConnectionId_idx" ON "SocialPostVariant"("channelConnectionId");
  CREATE TABLE "SocialPublishJob"(id text PRIMARY KEY,"userId" text,"orgId" text,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,"variantId" text,"channelConnectionId" text,platform "SocialPlatform",status "SocialPublishJobStatus","scheduledFor" timestamp,"publishedAt" timestamp,"externalPostId" text,"errorMessage" text,metadata jsonb,"deliverySnapshot" jsonb,"createdAt" timestamp,"updatedAt" timestamp);
  CREATE TABLE "ContentMediaAsset"(id text PRIMARY KEY,"orgId" text,kind text,"mimeType" text,"fileName" text,"byteSize" bigint,width integer,height integer,"durationMs" integer,"processingStatus" "ContentMediaProcessingStatus","scanStatus" "ContentMediaScanStatus");
  CREATE TABLE "SocialPostMedia"(id text PRIMARY KEY,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,"assetId" text,"sortOrder" integer,"altText" text,metadata jsonb);
@@ -265,6 +270,8 @@ test(
         assert.equal(wirePost.publishJobs[0].postId, wirePost.id);
         assert.equal(wirePost.publishJobs[0].channelConnectionId, null);
         assert.equal(wirePost.variants[0].postId, wirePost.id);
+        assert.equal(wirePost.variants[0].channelConnectionId, null);
+        assert.equal(wirePost.variants[0].format, null);
         assert.equal(wirePost.media[0].assetId, "asset");
         assert.equal(wirePost.media[0].altText, "Saved alternative text");
         assert.equal(wirePost.media[0].mimeType, "image/png");
@@ -279,6 +286,168 @@ test(
         assert.ok(Number.isFinite(Date.parse(edited.json().post.updatedAt)));
         const listed = await app.inject({ url: "/api/social/posts", headers });
         assert.deepEqual(listed.json().posts.find((post: { id: string }) => post.id === wirePost.id), edited.json().post);
+
+        // LI04: second-session PATCH with stale If-Match returns 409 without overwriting.
+        const staleEdit = await app.inject({
+          method: "PATCH",
+          url: `/api/social/posts/${wirePost.id}`,
+          headers: { ...headers, "if-match": wirePost.updatedAt },
+          payload: { content: "Stale session overwrite attempt." },
+        });
+        assert.equal(staleEdit.statusCode, 409, staleEdit.body);
+        assert.equal(staleEdit.json().code, "conflict");
+        const afterStale = await app.inject({ url: `/api/social/posts/${wirePost.id}`, headers });
+        assert.equal(afterStale.json().post.content, "Edited using the returned revision.");
+
+        // LI04: private draft with channels: [] creates 0 variants and 0 SocialPublishJob rows.
+        const privateDraftResp = await app.inject({
+          method: "POST",
+          url: "/api/social/posts",
+          headers,
+          payload: { title: "Private brainstorm", content: "Internal note only", channels: [], status: "DRAFT" },
+        });
+        assert.equal(privateDraftResp.statusCode, 201, privateDraftResp.body);
+        const privateDraft = privateDraftResp.json().post;
+        assert.deepEqual(privateDraft.channels, []);
+        assert.equal(privateDraft.variants.length, 0);
+        assert.equal(privateDraft.publishJobs.length, 0);
+        const titleOnlyDraft = await createSocialPostIdempotent(pool, "user", "org", {
+          title: "Untitled idea",
+          channels: [],
+          status: "DRAFT",
+        }, "title-only-private");
+        assert.equal(titleOnlyDraft.variants.length, 0);
+        assert.equal(titleOnlyDraft.publishJobs.length, 0);
+        await assert.rejects(
+          createSocialPostIdempotent(pool, "user", "org", {
+            content: "Cannot schedule empty channels",
+            channels: [],
+            status: "SCHEDULED",
+            scheduledFor: "2030-01-01T12:00:00Z",
+          }),
+          /At least one publishing channel is required/,
+        );
+
+        // LI02: multiple same-network accounts & multiple formats on one SocialPost.
+        await pool.query(
+          `INSERT INTO "SocialChannelConnection"(id,"userId","orgId",platform,status,"displayName",metadata)
+           VALUES ('ig-one','user','org','INSTAGRAM','CONNECTED','IG Brand','{}'),
+                  ('ig-two','user','org','INSTAGRAM','CONNECTED','IG Events','{}'),
+                  ('foreign-ig','foreign-user','foreign-org','INSTAGRAM','CONNECTED','Foreign IG','{}')`,
+        );
+        const multiAccountResp = await app.inject({
+          method: "POST",
+          url: "/api/social/posts",
+          headers,
+          payload: {
+            content: "Shared caption",
+            channels: ["INSTAGRAM"],
+            status: "DRAFT",
+            variants: [
+              { platform: "INSTAGRAM", channelConnectionId: "ig-one", content: "Brand copy" },
+              { platform: "INSTAGRAM", channelConnectionId: "ig-two", content: "Events copy" },
+            ],
+          },
+        });
+        assert.equal(multiAccountResp.statusCode, 201, multiAccountResp.body);
+        const multiAccount = multiAccountResp.json().post;
+        assert.equal(multiAccount.variants.length, 2);
+        assert.equal(multiAccount.publishJobs.length, 2);
+        assert.deepEqual(
+          multiAccount.variants.map((v: { channelConnectionId: string; content: string }) => [v.channelConnectionId, v.content]).sort(),
+          [["ig-one", "Brand copy"], ["ig-two", "Events copy"]],
+        );
+        assert.deepEqual(
+          multiAccount.publishJobs.map((j: { channelConnectionId: string }) => j.channelConnectionId).sort(),
+          ["ig-one", "ig-two"],
+        );
+
+        const multiFormat = await createSocialPostIdempotent(pool, "user", "org", {
+          content: "Launch",
+          channels: ["INSTAGRAM"],
+          status: "DRAFT",
+          variants: [
+            { platform: "INSTAGRAM", channelConnectionId: "ig-one", format: "Feed", content: "Feed caption" },
+            { platform: "INSTAGRAM", channelConnectionId: "ig-one", format: "Story", content: "Story caption" },
+          ],
+        }, "ig-multi-format");
+        assert.equal(multiFormat.variants.length, 2);
+        assert.equal(multiFormat.publishJobs.length, 2);
+        assert.deepEqual(
+          multiFormat.variants.map((v) => [v.channel_connection_id, v.format, v.content]).sort(),
+          [["ig-one", "Feed", "Feed caption"], ["ig-one", "Story", "Story caption"]],
+        );
+        assert.deepEqual(
+          multiFormat.publishJobs.map((j) => (j.deliverySnapshot as { format?: string }).format).sort(),
+          ["Feed", "Story"],
+        );
+        // Title-only PATCH preserves both format variants and their distinct copy/jobs.
+        const patchedMultiFormat = await updateSocialPost(pool, "user", "org", multiFormat.id, {
+          title: "Launch v2",
+        });
+        assert.equal(patchedMultiFormat.variants.length, 2);
+        assert.equal(patchedMultiFormat.publishJobs.length, 2);
+        assert.deepEqual(
+          patchedMultiFormat.variants.map((v) => [v.channel_connection_id, v.format, v.content]).sort(),
+          [["ig-one", "Feed", "Feed caption"], ["ig-one", "Story", "Story caption"]],
+        );
+        assert.deepEqual(
+          patchedMultiFormat.publishJobs.map((j) => j.id).sort(),
+          multiFormat.publishJobs.map((j) => j.id).sort(),
+        );
+        // Snapshot hash distinguishes same-platform variants by account and format.
+        const baseHash = postSnapshotHash(
+          multiFormat as unknown as SocialPost,
+          multiFormat.publishJobs.map((j) => ({
+            jobId: j.id,
+            platform: j.platform,
+            channelConnectionId: j.channel_connection_id,
+          })),
+        );
+        const changedFormatPost = {
+          ...multiFormat,
+          variants: multiFormat.variants.map((v, idx) => idx === 0 ? { ...v, format: "Reel" } : v),
+        } as unknown as SocialPost;
+        assert.notEqual(
+          postSnapshotHash(
+            changedFormatPost,
+            multiFormat.publishJobs.map((j) => ({
+              jobId: j.id,
+              platform: j.platform,
+              channelConnectionId: j.channel_connection_id,
+            })),
+          ),
+          baseHash,
+        );
+
+        // Cross-org and wrong-platform channelConnectionId on variant rejected.
+        await assert.rejects(
+          createSocialPostIdempotent(pool, "user", "org", {
+            content: "Cross-org variant",
+            channels: ["INSTAGRAM"],
+            variants: [{ platform: "INSTAGRAM", channelConnectionId: "foreign-ig", content: "nope" }],
+          }),
+          /Selected channel was not found/,
+        );
+        await assert.rejects(
+          createSocialPostIdempotent(pool, "user", "org", {
+            content: "Wrong-platform variant",
+            channels: ["INSTAGRAM"],
+            variants: [{ platform: "INSTAGRAM", channelConnectionId: "channel", content: "nope" }],
+          }),
+          /Selected channel does not match instagram/,
+        );
+        await assert.rejects(
+          createSocialPostIdempotent(pool, "user", "org", {
+            content: "Duplicate target",
+            channels: ["INSTAGRAM"],
+            variants: [
+              { platform: "INSTAGRAM", channelConnectionId: "ig-one", format: "Feed", content: "one" },
+              { platform: "INSTAGRAM", channelConnectionId: "ig-one", format: "Feed", content: "two" },
+            ],
+          }),
+          /Duplicate variant target/,
+        );
       } finally {
         await app.close();
       }
