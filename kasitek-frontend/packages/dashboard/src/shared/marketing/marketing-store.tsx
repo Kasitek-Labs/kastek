@@ -5,7 +5,7 @@ import {useDemoStore} from "../store/demo-store";
 import {resolveTimeZone} from "../lib/timezone";
 import {campaignPlaybooks} from "./marketing-fixtures";
 import {defaultDestinations,parseLab,seedLab,syncConnectionsToState,type LabState} from "./lab-state";
-import {defaultConfig,enqueue,processDue,type Attempt} from "./delivery-engine";
+import {defaultConfig,enqueue,processDue,wallTime,type Attempt} from "./delivery-engine";
 import {reviewKey,revision,type Library} from "./editorial";
 import {reviewContent} from "./editorial-reviews";
 import {
@@ -39,7 +39,7 @@ import type {Actor} from "./lab-state";
 
 export type NewDeliverableInput = Pick<MarketingDeliverable,"campaignId"|"title"|"format"|"channelLabel"|"body"> & Partial<MarketingDeliverable>;
 export type SaveStatus = "idle" | "saving" | "saved" | "failed" | "conflict";
-export type ChangeResult = { ok: boolean; error?: string };
+export type ChangeResult = { ok: boolean; error?: string; id?: string };
 type Change=(draft:LabState)=>void;
 type Write=(label:string,change:Change)=>boolean;
 
@@ -278,9 +278,97 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
  function updateDeliverable(id:string,fields:Partial<MarketingDeliverable>){
  return mutate("Updated content · "+(fields.title??state.deliverables.find(x=>x.id===id)?.title??id),d=>patch(d.deliverables,id,fields))
  }
+ const ACTIVE_ATTEMPT_STATUSES=["queued","processing","accepted","held","unknown","failed"];
+ function contentHasActiveWork(d:LabState,item:MarketingDeliverable){
+  if(["scheduled","preloaded","live","published"].includes(item.status))return true;
+  return d.delivery.attempts.some((attempt)=>attempt.deliverableId===item.id&&ACTIVE_ATTEMPT_STATUSES.includes(attempt.status));
+ }
+ function linkItemToCampaign(itemId:string,campaignId:string,phaseKey?:MarketingDeliverable["phaseKey"]):ChangeResult{
+  const current=ref.current.data;
+  if(!socialCanEdit(viewState.actor))return {ok:false,error:"Editing access required."};
+  const item=current.deliverables.find((entry)=>entry.id===itemId);
+  const campaign=current.campaigns.find((entry)=>entry.id===campaignId);
+  if(!item)return {ok:false,error:"Content is not available in this workspace."};
+  if(!campaign)return {ok:false,error:"Campaign is not available in this workspace."};
+  if(item.campaignId===campaignId)return {ok:true,id:item.id};
+  if(item.campaignId)return {ok:false,error:"Content is already linked to "+((current.campaigns.find((entry)=>entry.id===item.campaignId)?.name)??"another campaign")+". Copy it to this campaign instead."};
+  if(contentHasActiveWork(current,item))return {ok:false,error:"Content has active delivery or scheduling work. Resolve that work before linking it to a campaign."};
+  return commitSocial("Linked content · "+(item.title||"Untitled draft"),(d)=>{
+   const target=d.deliverables.find((entry)=>entry.id===itemId)!;
+   const parent=d.campaigns.find((entry)=>entry.id===campaignId)!;
+   target.campaignId=parent.id;
+   target.phaseKey=phaseKey??parent.phases.find((phase)=>phase.key===target.phaseKey)?.key??parent.phases[0]?.key;
+   d.itemMeta[itemId]={updatedAt:d.now,updatedBy:socialActorLabel(d,d.actor)};
+  });
+ }
+ function unlinkItemFromCampaign(itemId:string):ChangeResult{
+  const current=ref.current.data;
+  if(!socialCanEdit(viewState.actor))return {ok:false,error:"Editing access required."};
+  const item=current.deliverables.find((entry)=>entry.id===itemId);
+  if(!item)return {ok:false,error:"Content is not available in this workspace."};
+  if(!item.campaignId)return {ok:true,id:item.id};
+  if(contentHasActiveWork(current,item))return {ok:false,error:"Content has active delivery or scheduling work. Resolve that work before unlinking it."};
+  return commitSocial("Unlinked content · "+(item.title||"Untitled draft"),(d)=>{
+   const target=d.deliverables.find((entry)=>entry.id===itemId)!;
+   target.campaignId=null;
+   target.phaseKey=undefined;
+   d.itemMeta[itemId]={updatedAt:d.now,updatedBy:socialActorLabel(d,d.actor)};
+  });
+ }
+ function copyItemToCampaign(itemId:string,campaignId:string,phaseKey?:MarketingDeliverable["phaseKey"]):ChangeResult{
+  const current=ref.current.data;
+  if(!socialCanEdit(viewState.actor))return {ok:false,error:"Editing access required."};
+  const item=current.deliverables.find((entry)=>entry.id===itemId);
+  const campaign=current.campaigns.find((entry)=>entry.id===campaignId);
+  if(!item)return {ok:false,error:"Content is not available in this workspace."};
+  if(!campaign)return {ok:false,error:"Campaign is not available in this workspace."};
+  const id=crypto.randomUUID();
+  let copied:MarketingDeliverable|undefined;
+  const result=commitSocial("Copied content · "+(item.title||"Untitled draft"),(d)=>{
+   const source=d.deliverables.find((entry)=>entry.id===itemId)!;
+   const parent=d.campaigns.find((entry)=>entry.id===campaignId)!;
+   const {reviewKey:_reviewKey,decisions:_decisions,history:_history,...editorialRest}=source.editorial??{};
+   const copy:MarketingDeliverable={
+    id,
+    campaignId:parent.id,
+    phaseKey:phaseKey??parent.phases[0]?.key,
+    title:source.title?source.title+" · Copy":"Untitled draft",
+    format:source.format,
+    channelLabel:source.channelLabel,
+    body:source.body,
+    headline:source.headline,
+    thumbnail:source.thumbnail,
+    ctaLabel:source.ctaLabel,
+    destinationUrl:source.destinationUrl,
+    utmTag:source.utmTag,
+    owner:source.owner,
+    seriesId:source.seriesId,
+    version:1,
+    comments:[],
+    status:"draft",
+    scheduledDate:"",
+    scheduledTime:"",
+    scheduledDayLabel:"Unscheduled",
+    editorial:{
+     ...structuredClone(editorialRest),
+     targets:source.editorial?.targets?structuredClone(source.editorial.targets):undefined,
+     reviewKey:undefined,
+     decisions:undefined,
+     history:undefined,
+    },
+    destinations:source.destinations?structuredClone(source.destinations):undefined,
+   };
+   if(copy.format==="social")syncSocialDestinations(d,copy);
+   d.deliverables.unshift(copy);
+   d.itemMeta[id]={updatedAt:d.now,updatedBy:socialActorLabel(d,d.actor)};
+   copied=copy;
+  });
+  return result.ok&&copied?{ok:true,id}:{ok:result.ok,error:result.error??"Could not copy content."};
+ }
  return {...viewState,state:viewState,scopeKey,workspaceTimeZone,problem,generation,replace,mutate,simulate,agentAction,
  playbooks:campaignPlaybooks,activeCampaignId,setActiveCampaignId,updateCampaign,
  createCampaign:(campaign:MarketingCampaign)=>mutate("Created "+campaign.name,d=>{d.campaigns.unshift(campaign)}),
+ linkItemToCampaign,unlinkItemFromCampaign,copyItemToCampaign,
  updateCampaignBrief:(id:string,fields:Partial<CampaignBrief>)=>mutate("Edited brief",d=>{const c=d.campaigns.find(c=>c.id===id);if(c)Object.assign(c.brief,fields)}),
  toggleGate:(id:string)=>mutate("Changed checkpoint",d=>{const g=d.gates.find(g=>g.id===id);if(g)g.done=!g.done}),
  addGate:(input:Omit<OperationalGate,"id"|"done"|"blocking">&Partial<OperationalGate>)=>mutate("Added "+input.title,d=>{d.gates.push({id:crypto.randomUUID(),done:false,blocking:true,...input})}),
@@ -315,8 +403,12 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
   d.clientReports.unshift({id:crypto.randomUUID(),period,signedOffBy:d.actor==="owner"?"Account lead":d.actor,signedOffAt:d.now,note,snapshot});
  }),
  setDestinationHealth:(itemId:string,destinationId:string,health:"connected"|"attention"|"disconnected")=>mutate("Changed destination health",d=>{const item=d.deliverables.find(i=>i.id===itemId);const destination=item?.destinations?.find(x=>x.id===destinationId);if(destination)destination.health=health}),
- pauseCampaign:(id:string)=>mutate("Paused campaign",d=>{const c=d.campaigns.find(c=>c.id===id);if(!c)throw Error("Campaign unavailable.");c.status="paused";c.emergencyPaused=true}),
- resumeCampaign:(id:string, skipMissed=true, rescheduleDates?:Record<string,number>)=>mutate("Resumed campaign",d=>{
+ pauseCampaign:(id:string, expectedRevision?:number)=>mutate("Paused campaign",d=>{
+  if(expectedRevision!=null&&d.revision!==expectedRevision)throw Error("Campaign changed. Review again.");
+  const c=d.campaigns.find(c=>c.id===id);if(!c)throw Error("Campaign unavailable.");c.status="paused";c.emergencyPaused=true;
+ }),
+ resumeCampaign:(id:string, skipMissed=true, rescheduleDates?:Record<string,number>, scheduleReschedules?:Record<string,number>, expectedRevision?:number)=>mutate("Resumed campaign",d=>{
+  if(expectedRevision!=null&&d.revision!==expectedRevision)throw Error("Campaign changed. Review again.");
   const c=d.campaigns.find(c=>c.id===id);
   if(!c)throw Error("Campaign unavailable.");
   c.emergencyPaused=false;
@@ -335,9 +427,36 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
     a.history.push({actor:d.actor,status:"cancelled",at:d.now,reason:wasHeld?"Missed work skipped on resume":"Stopped while paused"});
    }
   }
+  for(const schedule of d.schedules){
+   if(schedule.campaignId!==id||!schedule.active||!schedule.nextAt||schedule.nextAt>d.now)continue;
+   const zone=schedule.timezone||workspaceTimeZone;
+   const targetDue=scheduleReschedules?.[schedule.id];
+   if(targetDue&&targetDue>d.now){
+    schedule.nextAt=targetDue;
+    schedule.anchorAt=targetDue;
+    schedule.nextRunLabel=wallTime(targetDue,zone).replace("T"," ");
+    schedule.history=[{at:d.now,note:"Missed occurrence rescheduled on resume"},...(schedule.history??[])].slice(0,100);
+   }else if(skipMissed){{
+    let next=schedule.nextAt;
+    const step=(schedule.everyDays??0)*86400000;
+    if(step>0){while(next<=d.now)next+=step;}
+    else next=NaN;
+    if(Number.isFinite(next)){
+     schedule.nextAt=next;
+     schedule.anchorAt=next;
+     schedule.nextRunLabel=wallTime(next,zone).replace("T"," ");
+    }else{
+     schedule.nextAt=undefined;
+     schedule.nextRunLabel="Set next run";
+    }
+    schedule.history=[{at:d.now,note:"Missed occurrence skipped on resume"},...(schedule.history??[])].slice(0,100);
+   }}
+  }
   c.status=c.mode==="ongoing"?"ongoing":"scheduled";
  }),
- closeCampaign:(id:string,note:string)=>mutate("Closed campaign · "+note,d=>{const c=d.campaigns.find(c=>c.id===id);if(!c)throw Error("Campaign unavailable.");c.status="completed";c.emergencyPaused=true;c.closedAt=d.now;c.closureNote=note;for(const a of d.delivery.attempts){if(a.campaignId===id&&["queued","processing","held"].includes(a.status)){a.status="cancelled";a.at=d.now;a.history.push({actor:d.actor,status:"cancelled",at:d.now,reason:"Campaign closed"})}}}),
+ closeCampaign:(id:string,note:string,expectedRevision?:number)=>mutate("Closed campaign · "+note,d=>{
+  if(expectedRevision!=null&&d.revision!==expectedRevision)throw Error("Campaign changed. Review again.");
+  const c=d.campaigns.find(c=>c.id===id);if(!c)throw Error("Campaign unavailable.");c.status="completed";c.emergencyPaused=true;c.closedAt=d.now;c.closureNote=note;for(const a of d.delivery.attempts){if(a.campaignId===id&&["queued","processing","held"].includes(a.status)){a.status="cancelled";a.at=d.now;a.history.push({actor:d.actor,status:"cancelled",at:d.now,reason:"Campaign closed"})}}}),
  updateLibrary:(library:Library)=>mutate("Updated library",d=>{d.library=library}),
  updateMedia:(id:string,fields:Partial<SharedMediaAsset>)=>mutate("Edited media",d=>patch(d.media,id,fields)),
  createDeliverable:(input:NewDeliverableInput)=>{

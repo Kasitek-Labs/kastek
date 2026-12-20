@@ -59,13 +59,31 @@ Growth:
   with confirmed revenue, bookings, delivered and spend summary cards,
   active campaigns, today's publishing, upcoming deadlines, approvals,
   failures, replies, sales, bookings, recommendations and period drill-through.
-- `/growth/campaigns` — portfolio, lifecycle tabs, duration/objective/owner/
-  channel/date filters, playbooks, duplication and new campaign creation.
+- `/growth/campaigns` — portfolio in list, board and roadmap views with
+  lifecycle tabs, duration/objective/owner/channel/date filters, saved filter
+  views, playbooks, duplication and new campaign creation with the next useful
+  action per status.
 - `/growth/campaigns/:id?stage=Overview|Plan|Audience|Content|Review|Launch|Rules|Results`
-  — campaign workspace. Rules includes the list/editor, presets, pause/resume,
-  deletion confirmation, run history and 24h/48h journey preview. Overview
-  adapts to planning, scheduled, active, paused, completed and cancelled
-  campaigns with execution health, owner, target, today's work and next action.
+  — campaign workspace. New campaign supports Quick push, Planned launch and
+  Ongoing programme. A name-only or partial brief saves without placeholder
+  content and reopens at its first incomplete step; no empty Review or Launch
+  stage is reachable. Quick push opens the shared composer immediately;
+  planned launches collect optional audience, phases, owners, deadlines and
+  dependencies with missing assets and approvals shown beside each phase;
+  ongoing programmes support cadence, rolling targets, missed-occurrence
+  preview on resume and history-preserving close. Campaign content links
+  standalone drafts from either side with one ID/history/schedule, blocks
+  moves, previews unlink/copy consequences and blocks cross-client attachment.
+  Direct audience shows raw versus unique recipients, skip reasons, fixed
+  reviewed membership and an explicitly confirmed dynamic-growth option;
+  consent and channel health are rechecked before simulated sends. Rules
+  include the list/editor, presets, pause/resume, deletion confirmation, run
+  history and 24h/48h journey preview with entry/exit/skip reasons and held
+  unavailable channels without fallback. Pause, resume, offer change and close
+  preview affected counts and apply once with a revision check. Results and
+  Analytics reconcile confirmed, inferred, unattributed and unavailable
+  outcomes for the same period and scope, deduplicating order/booking
+  references and applying each refund once.
 - `/growth/content` — **Content Studio**, defaulting to **All content** with
   tabs **All content · Calendar · Series · Reviews · Library · Publishing**
   (subject to permission). Legacy `view=overview`, `view=content`,
@@ -296,8 +314,13 @@ mobile request changes and scoped reset preservation). Playwright also covers
 the shared Content Studio routes and retired legacy path, Demo Lab fixture
 presets, composer targets/overrides/previews, scheduling/review/publishing,
 media library, Vessel client review, storage compatibility and 390px layout.
-Browser specs assert that no request leaves localhost and that no `/api/`
-requests occur.
+Campaign upgrade browser coverage covers portfolio views/saved views,
+name-only resume, empty campaign actions, linking/copy/unlink, cross-client
+isolation, phased prerequisites and ongoing missed occurrences; campaign
+operations coverage covers direct audience snapshots and dynamic growth, rule
+previews and unavailable channels, pause/offer/close impact, and reconciled
+period results across Overview, Results and Analytics. Browser specs assert
+that no request leaves localhost and that no `/api/` requests occur.
 
 ## Agents release impact
 

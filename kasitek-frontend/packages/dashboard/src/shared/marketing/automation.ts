@@ -481,23 +481,34 @@ export function previewJourney(
         item.kind === "purchase" &&
         item.at > outcome.at,
     );
+    const channel = rule.channel ?? (outcome.kind === "click" ? "whatsapp" : "email");
+    const channelUnavailable = rule.action === "follow_up" && state.offline.includes(channel);
     const steps = [`${automationTriggerLabel(rule.trigger)} recorded · enters at ${new Date(outcome.at).toLocaleString()}`];
+    let result = "Waiting";
     if (!contact?.consent) {
       exits += 1;
       steps.push("Exits during wait: contact opted out");
+      result = "Exited";
     } else if (rule.conditions.requireNoPurchase && laterPurchase) {
       exits += 1;
       steps.push("Exits during wait: purchase recorded before follow-up");
+      result = "Exited";
     } else {
       steps.push(`Waits ${delayHours}h before action: ${automationActionLabel(rule.action)}`);
       steps.push("Rechecks consent, purchase state and channel readiness after the delay");
+      if (channelUnavailable) {
+        steps.push(
+          `Channel ${channel} unavailable: run is held and no alternate channel is invented`,
+        );
+        result = "Held · channel unavailable";
+      }
     }
     entries.push({
       outcomeId: outcome.id,
       contactId: outcome.contactId,
       contactName: contact?.name ?? "Removed contact",
       enteredAt: outcome.at,
-      result: contact?.consent && !(rule.conditions.requireNoPurchase && laterPurchase) ? "Waiting" : "Exited",
+      result,
       steps,
     });
   }
@@ -532,7 +543,7 @@ export function previewJourney(
         id: "wait",
         label: `Wait ${delayHours}h`,
         explanation:
-          "Conditions are rechecked after the wait; consent loss, a purchase or an unavailable channel exits or skips the run.",
+          "Conditions are rechecked after the wait; consent loss, a purchase, an invalid offer, stock/capacity limits or an unavailable channel skip, exit or hold the run. No alternate fallback channel is invented.",
       },
       {
         id: "action",

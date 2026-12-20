@@ -159,6 +159,8 @@ function checks(s: LabState, item: Item, at: number, destinationId?: string) {
   const c = campaignFor(s, item);
   const list: string[] = [];
   if (item.campaignId && !c) list.push("Missing campaign");
+  if (c && item.campaignId && c.channels.length && !c.channels.includes(item.format))
+    list.push("Channel removed from campaign");
   if (c?.emergencyPaused || c?.status === "paused") list.push("Campaign paused");
   if (c?.cancelled) list.push("Campaign cancelled");
   if (c?.status === "completed") list.push("Campaign completed");
@@ -254,8 +256,13 @@ export function batchPreview(
   if (isDirect(format)) {
     const snapshot = rulesFor(s, item.campaignId).review?.[format];
     const eligible = eligibleRows(s, item);
-    if (!snapshot || eligible.some((r) => !snapshot.includes(recipientKey(r.contact, format))))
-      issues.push("Review audience additions");
+    if (!snapshot) issues.push("Confirm reviewed audience");
+    else if (eligible.some((r) => !snapshot.includes(recipientKey(r.contact, format))))
+      issues.push(
+        rulesFor(s, item.campaignId).dynamicGrowth
+          ? "Confirm expanded audience after review"
+          : "Review audience additions",
+      );
     for (const { contact, destination } of eligible) {
       if (existing.some((a) => a.contactId === contact.id || a.destination === destination))
         continue;

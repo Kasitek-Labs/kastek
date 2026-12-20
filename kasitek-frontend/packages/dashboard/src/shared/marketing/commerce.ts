@@ -261,6 +261,15 @@ export function refundOrder(
   order.refundReason = reason.trim() || "Refund recorded in demo";
   const outcome = state.outcomes.find((item) => item.id === order.outcomeId);
   if (outcome) outcome.refundedAt = state.now;
+  for (const item of state.outcomes) {
+    if (
+      item.kind === outcome?.kind &&
+      item.reference &&
+      item.reference === outcome.reference &&
+      !item.refundedAt
+    )
+      item.refundedAt = state.now;
+  }
   const product = productById(state, order.productId);
   if (product) product.stock += 1;
   const promo = promoCodeByValue(state, order.promoCode);

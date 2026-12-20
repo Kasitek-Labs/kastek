@@ -27,6 +27,7 @@ import { availableTimeZones, resolveTimeZone } from "../lib/timezone";
 import { AgencyCommitmentsSection } from "./agency-commitments";
 import { ContentPublishQueue, PUBLISH_FILTER_KEYS } from "./content-publish-queue";
 import { ideaKey, VariantComparison, variantsForIdea } from "./content-variants";
+import { AddExistingToCampaignDialog } from "./campaign-linking";
 import {
   fixtureTimeLabel,
   formatSocialSchedule,
@@ -41,6 +42,7 @@ import {
 } from "./social-studio";
 import type {
   ChannelFormat,
+  MarketingCampaign,
   MarketingDeliverable as Item,
   MarketingWorkspaceContext,
 } from "./marketing-types";
@@ -259,6 +261,7 @@ function ContentCard({
   onVariant,
   onCompare,
   onSaveTemplate,
+  onUnlink,
   writable,
   items,
 }: {
@@ -270,6 +273,7 @@ function ContentCard({
   onVariant: () => void;
   onCompare: () => void;
   onSaveTemplate: () => void;
+  onUnlink?: () => void;
   writable: boolean;
   items: Item[];
 }) {
@@ -363,6 +367,11 @@ function ContentCard({
               )}
             </>
           )}
+          {writable && onUnlink ? (
+            <Button size="sm" variant="ghost" onClick={onUnlink}>
+              Unlink
+            </Button>
+          ) : null}
           <Button size="sm" variant="outline" onClick={onEdit}>
             {writable && canEdit(item) ? "Edit" : "Preview"}
           </Button>
@@ -425,7 +434,8 @@ function AllContent({
     workspaceTimeZone,
   } = store;
   const { params, setParams, open, edit, create, createSocial } = useContentActions();
-  const { prompt } = useConfirmationDialog();
+  const { prompt, confirm } = useConfirmationDialog();
+  const [addExistingOpen, setAddExistingOpen] = useState(false);
   const [extraFilters, setExtraFilters] = useState<Record<string, string>>(() => ({
     scope: params.get("scope") ?? "",
     campaign: params.get("campaign") ?? "",
@@ -520,6 +530,32 @@ function AllContent({
     rememberContentScroll();
     edit(item);
   }
+  async function unlinkItem(item: Item) {
+    const attempts = state.delivery.attempts.filter((attempt) => attempt.deliverableId === item.id);
+    const activeAttempts = attempts.filter((attempt) =>
+      ["queued", "processing", "accepted", "held", "unknown", "failed"].includes(attempt.status),
+    );
+    if (
+      ["scheduled", "preloaded", "live", "published"].includes(item.status) ||
+      activeAttempts.length > 0
+    ) {
+      toast.error(
+        "Content has active delivery or scheduling work. Resolve that work before unlinking it.",
+      );
+      return;
+    }
+    const ok = await confirm({
+      title: "Unlink content from campaign?",
+      description:
+        (item.title || "Untitled draft") +
+        " keeps the same ID, edit history, comments and existing schedule. It becomes standalone and is never deleted. Delivery history is retained.",
+      confirmLabel: "Unlink",
+    });
+    if (!ok) return;
+    const result = store.unlinkItemFromCampaign(item.id);
+    if (result.ok) toast.success("Unlinked from campaign");
+    else toast.error(result.error ?? "Could not unlink content.");
+  }
   async function saveTemplate(item: Item) {
     const name = await prompt({
       title: "Save template",
@@ -556,6 +592,7 @@ function AllContent({
         onVariant={() => open("variant", item.id, { selected: item.id })}
         onCompare={() => open("compare", ideaKey(item))}
         onSaveTemplate={() => void saveTemplate(item)}
+        onUnlink={campaignId ? () => void unlinkItem(item) : undefined}
       />
     );
   }
@@ -664,6 +701,11 @@ function AllContent({
           <button type="button" className="cs-link-btn" onClick={clearFilters}>
             Clear filters
           </button>
+        ) : null}
+        {writable && scopedItems.length > 0 && campaignId ? (
+          <Button size="sm" variant="outline" onClick={() => setAddExistingOpen(true)}>
+            Add existing
+          </Button>
         ) : null}
         {writable && scopedItems.length > 0 ? (
           <Button size="sm" onClick={() => create()}>
@@ -779,12 +821,29 @@ function AllContent({
       ) : null}
 
       {scopedItems.length === 0 && !hasFilter ? (
-        <ContentEmptyState
-          title="No content yet"
-          description="Start with a photo and caption. Choose accounts when ready."
-          actionLabel={writable ? "Create content" : undefined}
-          onAction={writable ? () => create() : undefined}
-        />
+        campaignId ? (
+          <div className="cs-empty">
+            <h3>No linked content yet</h3>
+            <p>Add an existing draft or create new content.</p>
+            {writable ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button type="button" className="cs-btn" onClick={() => setAddExistingOpen(true)}>
+                  Add existing
+                </button>
+                <button type="button" className="cs-btn cs-btn-primary" onClick={() => create()}>
+                  Create new
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <ContentEmptyState
+            title="No content yet"
+            description="Start with a photo and caption. Choose accounts when ready."
+            actionLabel={writable ? "Create content" : undefined}
+            onAction={writable ? () => create() : undefined}
+          />
+        )
       ) : hasFilter ? (
         <section aria-label="Filtered content">
           <div className="cs-section-head">
@@ -891,6 +950,13 @@ function AllContent({
         <p className="cs-hint">
           Workspace changes are kept in this tab until storage is available.
         </p>
+      ) : null}
+      {campaignId && campaign && writable ? (
+        <AddExistingToCampaignDialog
+          campaign={campaign as MarketingCampaign}
+          open={addExistingOpen}
+          onClose={() => setAddExistingOpen(false)}
+        />
       ) : null}
       {media.length === 0 && library.templates.length === 0 ? null : null}
     </div>

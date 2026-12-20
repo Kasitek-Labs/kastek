@@ -17,6 +17,7 @@ import { LabPill } from "@/shared/components/lab-page";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
 import { connectionToDestinationHealth } from "./lab-state";
 import { useMarketingStore } from "./marketing-store";
+import { CampaignLinkSelect } from "./campaign-linking";
 import type {
   CampaignPhaseKey,
   ChannelFormat,
@@ -640,7 +641,7 @@ function Editor({
   onDone,
   onCancel,
 }: Props & { storageKey: string; format: ChannelFormat }) {
-  const { actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone, deliverables } = useMarketingStore();
+  const { actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone, deliverables, linkItemToCampaign, unlinkItemFromCampaign, copyItemToCampaign } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const [compareOpen, setCompareOpen] = React.useState(false);
   const recovered = library.autosaves?.[storageKey];
@@ -731,6 +732,34 @@ function Editor({
   }
   function fields(changes: Partial<EditorialFields>) {
     patch({ editorial: { ...e, ...changes } });
+  }
+  function applyCampaignLink(next: string | null, phaseKey?: CampaignPhaseKey) {
+    if (!["owner", "editor"].includes(actor)) return;
+    const selected = campaigns.find((campaign) => campaign.id === next);
+    const resolvedPhase = next ? (phaseKey ?? selected?.phases[0]?.key) : undefined;
+    if (original && deliverables.some((entry) => entry.id === original.id)) {
+      const result = next
+        ? linkItemToCampaign(original.id, next, resolvedPhase)
+        : unlinkItemFromCampaign(original.id);
+      if (!result.ok) {
+        setError(result.error ?? "Could not update campaign link.");
+        return;
+      }
+    }
+    const nextItem = { ...item, campaignId: next, phaseKey: resolvedPhase };
+    setItem(nextItem);
+    setError("");
+    toast.success(next ? "Linked to campaign" : "Unlinked from campaign");
+  }
+  function copyToCampaign(target: string) {
+    if (!original) return;
+    const result = copyItemToCampaign(original.id, target);
+    if (!result.ok) {
+      setError(result.error ?? "Could not copy content.");
+      return;
+    }
+    const name = campaigns.find((campaign) => campaign.id === target)?.name ?? "campaign";
+    toast.success("Copied to " + name + " as a new draft");
   }
   function save(status: "draft" | "needs_review" | "approved") {
     const problem = submissionError(item, templates);
@@ -839,25 +868,24 @@ function Editor({
               )}
             </select>
           </label>
-          <label>
-            Campaign
-            <select
-              value={item.campaignId ?? ""}
-              onChange={(ev) => {
-                const c = campaigns.find((c) => c.id === ev.target.value);
-                patch({ campaignId: c?.id ?? null, phaseKey: c?.phases[0]?.key });
+          <div>
+            <CampaignLinkSelect
+              label="Campaign"
+              campaignId={item.campaignId}
+              item={{
+                id: original?.id,
+                title: item.title,
+                format: item.format,
+                status: original?.status ?? item.status,
+                scheduledDate: item.scheduledDate,
+                scheduledTime: item.scheduledTime,
+                campaignId: item.campaignId,
               }}
-            >
-              <option value="">Standalone</option>
-              {campaigns
-                .filter((c) => c.id === item.campaignId || c.status !== "completed")
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-          </label>
+              showLabel={false}
+              onApply={applyCampaignLink}
+              onCopy={original ? copyToCampaign : undefined}
+            />
+          </div>
           <label>
             Editorial series
             <select

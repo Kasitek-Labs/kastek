@@ -32,6 +32,7 @@ import {
   socialScheduleBlockers as allScheduleBlockers,
 } from "./social-studio";
 import { useMarketingStore } from "./marketing-store";
+import { CampaignLinkDialog, CampaignLinkSelect } from "./campaign-linking";
 import type { LabState } from "./lab-state";
 import { PreviewPanel } from "./social-preview";
 import "./social.css";
@@ -136,6 +137,7 @@ export function SocialComposer({
   const [notice, setNotice] = React.useState<{ tone: "error" | "success" | "info"; text: string } | null>(
     null,
   );
+  const [campaignDialogOpen, setCampaignDialogOpen] = React.useState(false);
   const [reviewNote, setReviewNote] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [mediaOverrideTarget, setMediaOverrideTarget] = React.useState<string | null>(null);
@@ -360,6 +362,46 @@ export function SocialComposer({
     toast.success("Draft saved");
   }
 
+  function applyCampaignLink(next: string | null, phaseKey?: Item["phaseKey"]) {
+    if (readOnly) return;
+    const saved = state.deliverables.some((entry) => entry.id === item!.id);
+    if (saved) {
+      const result = next
+        ? store.linkItemToCampaign(item!.id, next, phaseKey)
+        : store.unlinkItemFromCampaign(item!.id);
+      if (!result.ok) {
+        setNotice({ tone: "error", text: result.error ?? "Could not update campaign link." });
+        return;
+      }
+      setNotice({
+        tone: "success",
+        text: next ? "Linked to campaign" : "Unlinked from campaign",
+      });
+      return;
+    }
+    update((draft) => {
+      draft.campaignId = next;
+      const selected = state.campaigns.find((entry) => entry.id === next);
+      draft.phaseKey = next ? (phaseKey ?? selected?.phases[0]?.key) : undefined;
+    });
+    setNotice({
+      tone: "success",
+      text: next ? "Linked to campaign" : "Unlinked from campaign",
+    });
+  }
+
+  function copyCampaign(target: string) {
+    if (!item || readOnly) return;
+    const result = store.copyItemToCampaign(item.id, target);
+    if (!result.ok) {
+      setNotice({ tone: "error", text: result.error ?? "Could not copy content." });
+      return;
+    }
+    const name = state.campaigns.find((entry) => entry.id === target)?.name ?? "campaign";
+    setNotice({ tone: "success", text: "Copied to " + name + " as a new draft" });
+    toast.success("Copied to " + name + " as a new draft");
+  }
+
   function submitForReview() {
     if (busy) return;
     if (blockers.length) {
@@ -551,12 +593,7 @@ export function SocialComposer({
               <button
                 type="button"
                 aria-label="Remove campaign context"
-                onClick={() =>
-                  update((draft) => {
-                    draft.campaignId = null;
-                    draft.phaseKey = undefined;
-                  })
-                }
+                onClick={() => setCampaignDialogOpen(true)}
               >
                 ×
               </button>
@@ -1459,28 +1496,16 @@ export function SocialComposer({
                 />
               </div>
               <div className="cs-field">
-                <label htmlFor="cs-campaign">Campaign</label>
-                <select
+                <CampaignLinkSelect
                   id="cs-campaign"
-                  className="cs-select"
-                  value={item.campaignId ?? ""}
+                  label="Campaign"
+                  campaignId={item.campaignId}
+                  item={item}
                   disabled={readOnly}
-                  onChange={(event) =>
-                    update((draft) => {
-                      const next = event.target.value || null;
-                      draft.campaignId = next;
-                      const selected = state.campaigns.find((entry) => entry.id === next);
-                      draft.phaseKey = selected?.phases[0]?.key;
-                    })
-                  }
-                >
-                  <option value="">None</option>
-                  {state.campaigns.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
-                  ))}
-                </select>
+                  className="contents"
+                  onApply={applyCampaignLink}
+                  onCopy={copyCampaign}
+                />
               </div>
               <div className="cs-field">
                 <label htmlFor="cs-series">Series</label>
@@ -1726,6 +1751,17 @@ export function SocialComposer({
           />
         </aside>
       </div>
+      <CampaignLinkDialog
+        open={campaignDialogOpen}
+        item={item}
+        currentCampaignId={item.campaignId}
+        targetCampaignId={null}
+        onClose={() => setCampaignDialogOpen(false)}
+        onConfirm={(next, phase) => {
+          applyCampaignLink(next, phase);
+          setCampaignDialogOpen(false);
+        }}
+      />
     </section>
   );
 }

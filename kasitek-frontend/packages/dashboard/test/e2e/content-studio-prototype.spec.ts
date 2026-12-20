@@ -553,6 +553,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await page.getByRole("button", { name: /Social post/ }).click();
     await expect(page.locator(".cs-context-row")).toContainText("Campaign ·");
     await page.getByRole("button", { name: "Remove campaign context" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Unlink", exact: true }).click();
     await expect(page.locator(".cs-context-row")).toHaveCount(0);
   });
 
@@ -689,6 +690,10 @@ test.describe("Vessel client review and mobile composer", () => {
     await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
     await page.getByLabel("Internal title").fill("Cold brew walkthrough");
     await page.getByLabel("Campaign").selectOption({ label: "Christmas Collection Launch" });
+    const linkDialog = page.getByRole("dialog");
+    await expect(linkDialog).toContainText("Keeps the same ID, edit history, comments and existing schedule");
+    await linkDialog.getByRole("button", { name: "Link to campaign", exact: true }).click();
+    await expect(page.locator(".cs-context-row")).toContainText("Campaign · Christmas Collection Launch");
     await page.getByLabel("Target date").fill("2026-12-22");
 
     // Add two Instagram accounts and a Facebook Page deliberately.

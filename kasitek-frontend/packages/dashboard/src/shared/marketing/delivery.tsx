@@ -49,6 +49,7 @@ const date = (at: number, zone = "Africa/Johannesburg") => wallTime(at, zone).re
 
 export function Audience({ campaignId }: Scope) {
   const { state: s, mutate, simulate, workspaceTimeZone } = useMarketingStore();
+  const { confirm } = useConfirmationDialog();
   const lab = isDemoLabMode("demo");
   const campaign = s.campaigns.find((c) => c.id === campaignId);
   const zone = campaign ? zoneFor(campaign) : resolveTimeZone(workspaceTimeZone);
@@ -227,9 +228,10 @@ export function Audience({ campaignId }: Scope) {
         ))}
         <LabStatStrip
           items={[
-            { label: "Selected", value: rows.length },
-            { label: "Eligible", value: eligible.length },
+            { label: "Raw selected", value: rows.length },
+            { label: "Unique eligible", value: eligible.length },
             { label: "Skipped", value: rows.length - eligible.length },
+            { label: "Duplicates removed", value: counts.get("Duplicate address") ?? 0 },
           ]}
         />
         <div className="flex flex-wrap gap-2">
@@ -280,6 +282,37 @@ export function Audience({ campaignId }: Scope) {
             )
             .join(" · ")}
         </p>
+        <label className="flex items-start gap-2 rounded-lg border p-3 text-xs">
+          <input
+            type="checkbox"
+            aria-label="Allow dynamic growth after review"
+            checked={rules.dynamicGrowth === true}
+            disabled={!owner}
+            onChange={async (event) => {
+              const next = event.target.checked;
+              if (next) {
+                const agreed = await confirm({
+                  title: "Allow dynamic growth after review?",
+                  description:
+                    "Fixed reviewed membership stays the default. Enabling this records explicit agreement for dynamic growth, but new eligible contacts still require a fresh audience confirmation before any expansion. Consent is rechecked immediately before every simulated send.",
+                  confirmLabel: "Allow dynamic growth",
+                });
+                if (!agreed) return;
+              }
+              change({ dynamicGrowth: next });
+            }}
+          />
+          <span>
+            <strong className="block text-foreground">
+              Allow dynamic growth after review
+            </strong>
+            <span className="mt-0.5 block text-muted-foreground">
+              {rules.dynamicGrowth
+                ? "Explicitly allowed · new eligible contacts still need fresh confirmation before recipients expand."
+                : "Off · fixed reviewed membership. New eligible contacts stay outside the snapshot until confirmed."}
+            </span>
+          </span>
+        </label>
       </section>
       <section className={card}>
         <div className={row}>

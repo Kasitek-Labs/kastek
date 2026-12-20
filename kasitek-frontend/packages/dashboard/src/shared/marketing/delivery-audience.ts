@@ -54,10 +54,11 @@ export type AudienceRules = {
   ids?: string[];
   segmentIds?: string[];
   omitted: string[];
+  dynamicGrowth?: boolean;
   review?: { at: number; whatsapp: string[]; email: string[] };
 };
 export function defaultRules(): AudienceRules {
-  return { include: [], exclude: ["Booked"], omitted: [] };
+  return { include: [], exclude: ["Booked"], omitted: [], dynamicGrowth: false };
 }
 export const scopeKey = (campaignId?: string | null) => campaignId || "standalone";
 export function rulesFor(s: LabState, campaignId?: string | null) {

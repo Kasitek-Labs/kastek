@@ -730,7 +730,12 @@ export function Results({ campaignId }: { campaignId?: string }) {
           />
         </div>
 
-        <div className="grid gap-2 rounded-lg border p-3 text-xs sm:grid-cols-3">
+        <div className="space-y-2">
+          <h4 className="text-xs font-semibold text-foreground">Outcome reconciliation</h4>
+          <div
+            className="grid gap-2 rounded-lg border p-3 text-xs sm:grid-cols-2 xl:grid-cols-4"
+            aria-label="Outcome reconciliation"
+          >
           <div>
             <strong>Confirmed</strong>
             <p className="text-muted-foreground">
@@ -749,6 +754,20 @@ export function Results({ campaignId }: { campaignId?: string }) {
             <p className="text-muted-foreground">
               {summary.unattributed.length} outcomes outside the 7-day delivery window
             </p>
+          </div>
+          <div>
+            <strong>Unavailable</strong>
+            <p className="text-muted-foreground">
+              {[
+                insightsDisconnected
+                  ? "Platform reach and insights unavailable (disconnected)"
+                  : "",
+                summary.objective.unknownReason ?? "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "None recorded"}
+            </p>
+          </div>
           </div>
         </div>
 

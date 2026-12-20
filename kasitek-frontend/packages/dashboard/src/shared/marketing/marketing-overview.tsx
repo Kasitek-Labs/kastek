@@ -300,6 +300,67 @@ export function MarketingOverview({
           />
         </LabStatGrid>
 
+        <section
+          className="lab-glass-card space-y-3"
+          aria-label="Results reconciliation"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">Period reconciliation</h2>
+              <p className="text-xs text-muted-foreground">
+                {since} → {until} · {zone} · same scope, period and source records as Results and
+                Analytics
+              </p>
+            </div>
+            <Link
+              className="text-xs font-medium text-primary underline"
+              to={resultsBase}
+            >
+              Open matching Results
+            </Link>
+          </div>
+          <div className="grid gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-lg border p-3">
+              <strong>Confirmed</strong>
+              <p className="mt-1 text-muted-foreground">
+                {summary.confirmed.length} outcomes · {summary.counts.purchases} orders ·{" "}
+                {summary.counts.bookings} bookings
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <strong>Inferred</strong>
+              <p className="mt-1 text-muted-foreground">
+                {summary.inferred.length} engagement outcomes · clicks and replies, never added to
+                confirmed totals
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <strong>Unattributed</strong>
+              <p className="mt-1 text-muted-foreground">
+                {summary.unattributed.length} outcomes outside the 7-day delivery window
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <strong>Unavailable</strong>
+              <p className="mt-1 text-muted-foreground">
+                {[
+                  insightsDisconnected ? "Platform insights disconnected" : "",
+                  summary.objective.unknownReason ?? "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "None recorded"}
+              </p>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {summary.comparison.metric}: {summary.comparison.current} current ·{" "}
+            {summary.comparison.previous == null
+              ? "No prior comparable data"
+              : summary.comparison.previous + " previous"}{" "}
+            · {summary.comparison.note}
+          </p>
+        </section>
+
         <div className="grid gap-3 @min-[900px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <section className="lab-glass-card space-y-3" aria-label="Active campaigns">
             <header className="flex flex-wrap items-center justify-between gap-2">

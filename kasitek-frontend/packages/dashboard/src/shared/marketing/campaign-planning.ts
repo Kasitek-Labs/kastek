@@ -4,6 +4,7 @@ import type {
   CampaignPhase,
   CampaignPhaseKey,
   CampaignReviewCadence,
+  CampaignSetupStep,
   ChannelFormat,
   MarketingCampaign,
   MarketingDeliverable,
@@ -339,6 +340,125 @@ export function createsCycle(
   return false;
 }
 
+export function campaignSetupComplete(campaign: MarketingCampaign) {
+  return campaign.setupComplete !== false;
+}
+
+export function campaignReviewableItems(items: MarketingDeliverable[]) {
+  return items.filter((item) =>
+    ["needs_review", "changes_requested", "approved"].includes(item.status),
+  );
+}
+
+export function campaignHasLaunchableWork(
+  campaign: MarketingCampaign,
+  items: MarketingDeliverable[],
+  attempts: readonly { campaignId?: string | null; status: string }[] = [],
+) {
+  if (!campaignSetupComplete(campaign)) return false;
+  if (attempts.some((attempt) => attempt.campaignId === campaign.id)) return true;
+  if (
+    ["scheduled", "ongoing", "paused", "completed"].includes(campaign.status) &&
+    items.length > 0
+  )
+    return true;
+  if (!items.length) return false;
+  return items.some(
+    (item) =>
+      ["approved", "scheduled", "preloaded", "live", "published"].includes(item.status) ||
+      Boolean(
+        item.body.trim() ||
+          item.headline?.trim() ||
+          item.destinationUrl?.trim() ||
+          item.editorial?.targets?.length,
+      ),
+  );
+}
+
+export function campaignStageAvailability(
+  campaign: MarketingCampaign,
+  items: MarketingDeliverable[],
+  attempts: readonly { campaignId?: string | null; status: string }[] = [],
+) {
+  const setupComplete = campaignSetupComplete(campaign);
+  return {
+    Overview: true,
+    Plan: true,
+    Audience: true,
+    Content: setupComplete,
+    Review: setupComplete && campaignReviewableItems(items).length > 0,
+    Launch: campaignHasLaunchableWork(campaign, items, attempts),
+    Results: true,
+    Rules: true,
+  } as const;
+}
+
+export function nextIncompleteSetupStep(
+  campaign: MarketingCampaign,
+  steps: readonly { key: CampaignSetupStep; label: string }[],
+  validate: (key: CampaignSetupStep) => string,
+): CampaignSetupStep {
+  const start = Math.max(
+    0,
+    steps.findIndex((step) => step.key === campaign.setupStep),
+  );
+  for (let index = start; index < steps.length; index++) {
+    if (validate(steps[index].key)) return steps[index].key;
+  }
+  return "review";
+}
+
+function itemAssetIssue(item: MarketingDeliverable) {
+  if (!item.title.trim()) return "Missing title";
+  if (!item.body.trim()) return "Missing copy";
+  if (["social", "ad"].includes(item.format)) {
+    const media = item.editorial?.targets?.some((target) => (target.overrides?.mediaIds?.length ?? 0) > 0)
+      ? true
+      : (item.editorial?.targets?.some((target) => target.overrides?.mediaIds !== undefined) ?? false)
+        ? false
+        : Boolean(item.editorial?.mediaIds?.length || item.thumbnail);
+    if (!media) return "Missing media";
+  }
+  if (item.format === "landing_page" && !item.destinationUrl) return "Missing destination URL";
+  if (item.format === "ad" && !item.destinationUrl) return "Missing destination URL";
+  return "";
+}
+
+export function campaignPhaseReadiness(
+  campaign: MarketingCampaign,
+  items: MarketingDeliverable[],
+  gates: OperationalGate[],
+) {
+  const parentItems = items.filter((item) => item.campaignId === campaign.id);
+  return campaign.phases.map((phase, index) => {
+    const phaseItems = parentItems.filter(
+      (item) => item.phaseKey === phase.key || (!item.phaseKey && index === 0),
+    );
+    const phaseGates = gates.filter((gate) => gate.campaignId === campaign.id && gate.phaseKey === phase.key);
+    const missingAssets = phaseItems
+      .map((item) => ({ item, issue: itemAssetIssue(item) }))
+      .filter((entry) => !!entry.issue);
+    const missingApprovals = phaseItems.filter(
+      (item) => !["approved", "scheduled", "preloaded", "live", "published"].includes(item.status),
+    );
+    const openGates = phaseGates.filter((gate) => !gate.done && gate.blocking && gate.category !== "rollback");
+    const waitingDependencies = phaseItems.filter((item) =>
+      (item.dependsOn ?? []).some((id) => {
+        const dependency = parentItems.find((entry) => entry.id === id);
+        return !dependency || !["live", "published", "preloaded"].includes(dependency.status);
+      }),
+    );
+    return {
+      phase,
+      items: phaseItems,
+      missingAssets,
+      missingApprovals,
+      openGates,
+      waitingDependencies,
+    };
+  });
+}
+
 export function campaignSummary(
   campaign: MarketingCampaign,
   items: MarketingDeliverable[],
@@ -352,25 +472,35 @@ export function campaignSummary(
   const reviews = items.filter((d) =>
     ["needs_review", "changes_requested"].includes(d.status),
   ).length;
-  const next = campaign.cancelled
-    ? "Cancelled"
-    : campaign.status === "paused"
-      ? "Review held work"
-      : campaign.status === "completed"
-        ? "View results"
-        : blocking
-          ? blocking + " open launch checks"
-          : reviews
-            ? reviews + " awaiting review"
-            : !items.length
-              ? "Create content"
-              : approved < items.length
-                ? "Finish drafts"
-                : completed === items.length
-                  ? "View results"
-                  : campaign.status === "ongoing" || campaign.status === "scheduled"
-                    ? "Monitor delivery"
-                    : "Review launch";
+  const next = !campaignSetupComplete(campaign)
+    ? "Resume setup"
+    : campaign.cancelled
+      ? "View results"
+      : campaign.status === "paused"
+        ? "Review held work and resume"
+        : campaign.status === "completed"
+          ? "View results"
+          : campaign.status === "ongoing" || campaign.status === "scheduled"
+            ? needsAttention(items, blocking, reviews)
+              ? blocking
+                ? blocking + " open launch checks"
+                : reviews
+                  ? reviews + " awaiting review"
+                  : "Fix delivery issues"
+              : campaign.status === "ongoing"
+                ? "Review active programme"
+                : "Monitor delivery"
+            : blocking
+              ? blocking + " open launch checks"
+              : reviews
+                ? reviews + " awaiting review"
+                : !items.length
+                  ? "Add existing or create content"
+                  : approved < items.length
+                    ? "Finish drafts"
+                    : completed === items.length
+                      ? "View results"
+                      : "Review launch";
   return {
     approved,
     completed,
@@ -379,4 +509,8 @@ export function campaignSummary(
     next,
     progress: approved + "/" + items.length + " ready",
   };
+}
+
+function needsAttention(items: MarketingDeliverable[], blocking: number, reviews: number) {
+  return blocking > 0 || reviews > 0 || items.some((item) => ["draft", "changes_requested"].includes(item.status));
 }

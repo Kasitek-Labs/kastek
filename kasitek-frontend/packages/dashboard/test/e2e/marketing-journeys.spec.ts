@@ -243,6 +243,7 @@ test("Content variants keep identity through calendar moves and review", async (
       has: page.getByRole("option", { name: "VIP Monthly Loyalty & Refill Club" }),
     })
     .selectOption({ label: "VIP Monthly Loyalty & Refill Club" });
+  await page.getByRole("dialog").getByRole("button", { name: "Link to campaign", exact: true }).click();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(row("Summer menu blog")).toContainText("VIP Monthly Loyalty & Refill Club");
   expect(external).toEqual([]);
@@ -257,7 +258,9 @@ test("Standalone email publish failure is retryable without duplicates", async (
   await page.getByLabel("Subject").fill("A summer note");
   await page.getByLabel("Body").fill("A short seasonal note for our subscribers.");
   await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page).not.toHaveURL(/edit=/);
   await stage(page, "Reviews");
+  await expect(page).toHaveURL(/view=reviews/);
   await page
     .locator(".editorial-row", { hasText: "Standalone summer note" })
     .first()
@@ -615,6 +618,9 @@ test("Scenario 4: Open-ended campaign pauses, reviews missed work on resume, and
   await page.getByRole("button", { name: "Log review (+7d)" }).click();
 
   await page.getByRole("button", { name: "Pause campaign" }).click();
+  const pauseDialog = page.getByRole("dialog");
+  await expect(pauseDialog).toContainText("Pause campaign?");
+  await pauseDialog.getByRole("button", { name: "Pause and hold work" }).click();
   await expect(page.locator(".lab-content")).toContainText("Paused");
 
   await page.getByRole("button", { name: "Simulation · owner" }).click();

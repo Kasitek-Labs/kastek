@@ -21,7 +21,15 @@ import {
   LabStatGrid,
 } from "@/shared/components/lab-page";
 
-import { campaignSummary, dateRange, money, planFor } from "./campaign-planning";
+import {
+  campaignSetupComplete,
+  campaignStageAvailability,
+  campaignSummary,
+  dateRange,
+  money,
+  planFor,
+} from "./campaign-planning";
+import { CampaignBriefDialog } from "./campaign-brief";
 import { AssignAgentDialog, CampaignMonitorBanner } from "../agents/campaign-agent-dialog";
 import { useAgentsStore } from "../agents/agents-store";
 import { useAssistant } from "../agents/contextual-assistant";
@@ -88,14 +96,27 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
   } = useMarketingStore();
 
   const [resumeOpen, setResumeOpen] = React.useState(false);
+  const [pauseOpen, setPauseOpen] = React.useState(false);
   const [closeOpen, setCloseOpen] = React.useState(false);
+  const [pauseRevision, setPauseRevision] = React.useState<number | null>(null);
+  const [resumeRevision, setResumeRevision] = React.useState<number | null>(null);
+  const [closeRevision, setCloseRevision] = React.useState<number | null>(null);
   const [assignAgentOpen, setAssignAgentOpen] = React.useState(false);
   const [closureNote, setClosureNote] = React.useState("");
   const [missedChoices, setMissedChoices] = React.useState<
     Record<string, { action: "skip" | "reschedule"; when: string }>
   >({});
+  const [missedScheduleChoices, setMissedScheduleChoices] = React.useState<
+    Record<string, { action: "skip" | "reschedule"; when: string }>
+  >({});
+  const [briefOpen, setBriefOpen] = React.useState(() => params.get("resume") === "1");
+  const dismissedBrief = React.useRef(false);
 
   const campaign = campaigns.find((c) => c.id === campaignId);
+  React.useEffect(() => {
+    if (campaign && campaign.setupComplete === false && !dismissedBrief.current)
+      setBriefOpen(true);
+  }, [campaign?.id, campaign?.setupComplete]);
   const backParams = new URLSearchParams(params);
   backParams.delete("stage");
   const back = context.campaignsHref + (backParams.size ? "?" + backParams : "");
@@ -108,16 +129,40 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
 
   const canEdit = actor === "owner" || actor === "editor";
   const items = deliverables.filter((item) => item.campaignId === campaign.id);
-  const hasDirect =
-    campaign.channels.some((c) => c === "whatsapp" || c === "email") ||
-    items.some((i) => i.format === "whatsapp" || i.format === "email");
-  const stages = hasDirect ? ALL_STAGES : ALL_STAGES.filter((s) => s !== "Audience");
+  const hasDirect = campaign.channels.length
+    ? campaign.channels.some((c) => c === "whatsapp" || c === "email")
+    : items.some((i) => i.format === "whatsapp" || i.format === "email");
+  const attempts = state.delivery.attempts.filter((a) => a.campaignId === campaign.id);
+  const setupComplete = campaignSetupComplete(campaign);
+  const availability = campaignStageAvailability(campaign, items, attempts);
+  const stages = ALL_STAGES.filter((s) => {
+    if (s === "Audience") return hasDirect;
+    if (s === "Review") return availability.Review;
+    if (s === "Launch") return availability.Launch;
+    if (s === "Content") return availability.Content;
+    return true;
+  });
 
   const requestedStage = ALL_STAGES.find(
     (s) => s.toLowerCase() === params.get("stage")?.toLowerCase(),
   );
+  const fallbackStage: WorkspaceStage =
+    !setupComplete || campaign.status === "planning" ? "Plan" : "Overview";
+  const requestedAllowed =
+    requestedStage === "Audience"
+      ? true
+      : requestedStage
+        ? availability[requestedStage as keyof typeof availability]
+        : false;
   const stage: WorkspaceStage =
-    requestedStage ?? (campaign.status === "planning" ? "Plan" : "Overview");
+    requestedStage && requestedAllowed
+      ? requestedStage
+      : requestedStage
+        ? fallbackStage
+        : campaign.status === "planning"
+          ? "Plan"
+          : "Overview";
+
 
   const setStage = (next: WorkspaceStage) => {
     const query = new URLSearchParams(params);
@@ -137,13 +182,15 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
   const rollbackGates = tasks.filter((g) => g.category === "rollback");
   const openRollbackGates = rollbackGates.filter((g) => !g.done);
   const summary = campaignSummary(campaign, items, tasks);
-  const attempts = state.delivery.attempts.filter((a) => a.campaignId === campaign.id);
   const needsHelp = attempts.filter((a) => ["held", "failed", "unknown"].includes(a.status));
   const missedAttempts = attempts.filter(
     (a) =>
       ["held", "queued", "processing"].includes(a.status) && (a.status === "held" || a.due <= now),
   );
   const campaignSchedules = schedules.filter((s) => s.campaignId === campaign.id);
+  const missedSchedules = campaignSchedules.filter(
+    (schedule) => schedule.active && schedule.nextAt != null && schedule.nextAt <= now,
+  );
   const linkedSeries = series.filter((s) => s.campaignId === campaign.id);
   const status = CAMPAIGN_STATUS_META[campaign.status];
   const upcoming = items
@@ -151,14 +198,29 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
     .sort((a, b) =>
       (a.scheduledDate + a.scheduledTime).localeCompare(b.scheduledDate + b.scheduledTime),
     );
-  const currentIndex = stages.indexOf(stage);
-  const next = currentIndex >= 0 ? stages[currentIndex + 1] : undefined;
+  const flowStages: WorkspaceStage[] = ["Overview", "Plan", "Audience", "Content", "Review", "Launch"];
+  const nextFlow = flowStages.filter((candidate) => stages.includes(candidate));
+  const currentFlowIndex = nextFlow.indexOf(stage);
+  const next: WorkspaceStage | undefined =
+    stage === "Launch" && stages.includes("Results")
+      ? "Results"
+      : currentFlowIndex >= 0
+        ? nextFlow[currentFlowIndex + 1]
+        : undefined;
   const stageName = (s: WorkspaceStage) =>
     quick && s === "Content" && hasDirect && !campaign.channels.includes("social")
       ? "Message"
       : quick && s === "Plan"
         ? "Details"
         : s;
+  const stageNotice =
+    requestedStage && !requestedAllowed
+      ? !setupComplete
+        ? "Finish campaign setup before opening " + stageName(requestedStage) + "."
+        : "No reviewable or launch-ready content yet. Add or finish content before opening " +
+          stageName(requestedStage) +
+          "."
+      : "";
 
   const zone = zoneFor(campaign);
   const defaultRescheduleWall = wallTime(now + 86400000, zone).slice(0, 16);
@@ -312,7 +374,13 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
     for (const a of missedAttempts) {
       init[a.id] = { action: "skip", when: defaultRescheduleWall };
     }
+    const scheduleInit: Record<string, { action: "skip" | "reschedule"; when: string }> = {};
+    for (const schedule of missedSchedules) {
+      scheduleInit[schedule.id] = { action: "skip", when: defaultRescheduleWall };
+    }
     setMissedChoices(init);
+    setMissedScheduleChoices(scheduleInit);
+    setResumeRevision(state.revision);
     setResumeOpen(true);
   }
 
@@ -329,9 +397,30 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
         reschedules[a.id] = instant;
       }
     }
-    if (campaign && resumeCampaign(campaign.id, true, reschedules)) {
+    const scheduleReschedules: Record<string, number> = {};
+    for (const schedule of missedSchedules) {
+      const choice = missedScheduleChoices[schedule.id];
+      if (choice?.action === "reschedule") {
+        const instant = localInstant(choice.when, zone);
+        if (!Number.isFinite(instant) || instant <= now) {
+          toast.error("Choose a valid future date and time for rescheduled occurrences.");
+          return;
+        }
+        scheduleReschedules[schedule.id] = instant;
+      }
+    }
+    if (
+      campaign &&
+      resumeCampaign(
+        campaign.id,
+        true,
+        reschedules,
+        scheduleReschedules,
+        resumeRevision ?? undefined,
+      )
+    ) {
       toast.success(
-        missedAttempts.length
+        missedAttempts.length || missedSchedules.length
           ? "Campaign resumed. Missed work handled explicitly."
           : "Campaign resumed.",
       );
@@ -339,9 +428,16 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
     }
   }
 
+  function confirmPause() {
+    if (campaign && pauseCampaign(campaign.id, pauseRevision ?? undefined)) {
+      toast.warning("Campaign paused. Scheduled work is held.");
+      setPauseOpen(false);
+    }
+  }
+
   function confirmClosure() {
     const note = closureNote.trim() || "Operational closure completed";
-    if (campaign && closeCampaign(campaign.id, note)) {
+    if (campaign && closeCampaign(campaign.id, note, closeRevision ?? undefined)) {
       toast.success("Campaign closed. Pending dispatches stopped.");
       setCloseOpen(false);
       setClosureNote("");
@@ -382,9 +478,8 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    if (pauseCampaign(campaign.id)) {
-                      toast.warning("Campaign paused. Scheduled work is held.");
-                    }
+                    setPauseRevision(state.revision);
+                    setPauseOpen(true);
                   }}
                 >
                   Pause campaign
@@ -396,7 +491,14 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
               </Button>
             )}
             {canEdit && campaign.status !== "completed" && !campaign.cancelled && (
-              <Button variant="outline" size="sm" onClick={() => setCloseOpen(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCloseRevision(state.revision);
+                  setCloseOpen(true);
+                }}
+              >
                 Close campaign
               </Button>
             )}
@@ -430,11 +532,15 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                 </Button>
               </>
             )}
-            {next && (
+            {!setupComplete && canEdit ? (
+              <Button size="sm" onClick={() => setBriefOpen(true)}>
+                Resume setup
+              </Button>
+            ) : next ? (
               <Button size="sm" onClick={() => setStage(next)}>
                 {stage === "Overview" ? "View plan" : "Next · " + stageName(next)}
               </Button>
-            )}
+            ) : null}
           </div>
         }
       >
@@ -452,6 +558,12 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
             </button>
           ))}
         </nav>
+
+        {stageNotice ? (
+          <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs" role="alert">
+            {stageNotice}
+          </div>
+        ) : null}
 
         {stage === "Overview" && (
           <>
@@ -510,7 +622,11 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() =>
+                  onClick={() => {
+                    if (!setupComplete) {
+                      setBriefOpen(true);
+                      return;
+                    }
                     setStage(
                       campaign.cancelled
                         ? "Results"
@@ -522,25 +638,27 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                               ? "Plan"
                               : summary.reviews
                                 ? "Review"
-                                : summary.approved < items.length || !items.length
-                                  ? "Content"
-                                  : "Launch",
-                    )
-                  }
+                                : availability.Launch && summary.approved >= items.length && items.length
+                                  ? "Launch"
+                                  : "Content",
+                    );
+                  }}
                 >
-                  {campaign.cancelled
-                    ? "View results"
-                    : campaign.status === "completed"
+                  {!setupComplete
+                    ? "Resume setup"
+                    : campaign.cancelled
                       ? "View results"
-                      : needsHelp.length
-                        ? "Resolve issues"
-                        : summary.blocking
-                          ? "Check tasks"
-                          : summary.reviews
-                            ? "Review content"
-                            : summary.approved < items.length || !items.length
-                              ? "Manage content"
-                              : "View launch"}
+                      : campaign.status === "completed"
+                        ? "View results"
+                        : needsHelp.length
+                          ? "Resolve issues"
+                          : summary.blocking
+                            ? "Check tasks"
+                            : summary.reviews
+                              ? "Review content"
+                              : availability.Launch && summary.approved >= items.length && items.length
+                                ? "View launch"
+                                : "Manage content"}
                 </Button>
               </div>
 
@@ -919,19 +1037,47 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
             </section>
           ))}
 
-        {stage === "Content" && (
+        {stage === "Content" && availability.Content && (
           <ContentList
             campaignId={campaign.id}
             onQuickDone={quick ? () => setStage("Review") : undefined}
           />
         )}
-        {stage === "Review" && <ReviewQueue campaignId={campaign.id} />}
-        {stage === "Launch" && <Launch campaignId={campaign.id} />}
+        {stage === "Review" && availability.Review && (
+          <ReviewQueue campaignId={campaign.id} />
+        )}
+        {stage === "Launch" && availability.Launch && <Launch campaignId={campaign.id} />}
         {stage === "Results" && <Results campaignId={campaign.id} />}
         {stage === "Rules" && (
           <CampaignRules campaign={campaign} zone={zone} canEdit={canEdit} />
         )}
       </LabPage>
+
+      {/* Pause impact preview */}
+      <Dialog open={pauseOpen} onOpenChange={setPauseOpen}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Pause campaign?</DialogTitle>
+            <DialogDescription>
+              Eligible future work is held while paused. Accepted attempts, receipts and results
+              stay recorded and cannot be recalled.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-xs">
+            <ImpactSummary action="pause" attempts={attempts} />
+            <p className="text-muted-foreground">
+              Recurring schedules pause with the campaign. Any missed occurrences will be shown for
+              an explicit skip or reschedule when you resume.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPauseOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={confirmPause}>Pause and hold work</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Missed-Work Review Dialog on Resume */}
       <Dialog open={resumeOpen} onOpenChange={setResumeOpen}>
@@ -1009,12 +1155,89 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                   </div>
                 );
               })
-            ) : (
+            ) : !missedSchedules.length ? (
               <div className="rounded-lg border bg-secondary/20 p-3 text-muted-foreground">
                 No held or missed dispatches need manual action. Recurring schedules will wait for
                 their next valid future occurrence.
               </div>
-            )}
+            ) : null}
+            {missedSchedules.length ? (
+              <div className="space-y-2">
+                <div className="font-semibold text-foreground">
+                  Missed recurring occurrences ({missedSchedules.length})
+                </div>
+                <p className="text-muted-foreground">
+                  Missed occurrences are never replayed automatically. Skip or reschedule each
+                  one explicitly.
+                </p>
+                {missedSchedules.map((schedule) => {
+                  const choice = missedScheduleChoices[schedule.id] ?? {
+                    action: "skip" as const,
+                    when: defaultRescheduleWall,
+                  };
+                  return (
+                    <div key={schedule.id} className="space-y-2 rounded-lg border p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-foreground">
+                          {schedule.title} · {schedule.cadence}
+                        </span>
+                        <LabPill tone="warning">Missed</LabPill>
+                      </div>
+                      <div className="text-muted-foreground">
+                        Original next run:{" "}
+                        {schedule.nextAt
+                          ? wallTime(schedule.nextAt, schedule.timezone || zone).replace("T", " ")
+                          : "Unknown"}{" "}
+                        ({schedule.timezone || zone})
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="radio"
+                            name={"missed_schedule_" + schedule.id}
+                            checked={choice.action === "skip"}
+                            onChange={() =>
+                              setMissedScheduleChoices((prev) => ({
+                                ...prev,
+                                [schedule.id]: { ...choice, action: "skip" },
+                              }))
+                            }
+                          />
+                          Skip missed occurrence
+                        </label>
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="radio"
+                            name={"missed_schedule_" + schedule.id}
+                            checked={choice.action === "reschedule"}
+                            onChange={() =>
+                              setMissedScheduleChoices((prev) => ({
+                                ...prev,
+                                [schedule.id]: { ...choice, action: "reschedule" },
+                              }))
+                            }
+                          />
+                          Reschedule next run
+                        </label>
+                        {choice.action === "reschedule" && (
+                          <Input
+                            type="datetime-local"
+                            className="h-8 w-48 text-xs"
+                            value={choice.when}
+                            onChange={(e) =>
+                              setMissedScheduleChoices((prev) => ({
+                                ...prev,
+                                [schedule.id]: { ...choice, when: e.target.value },
+                              }))
+                            }
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setResumeOpen(false)}>
@@ -1089,6 +1312,25 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {briefOpen && !campaign.cancelled && campaign.status !== "completed" && canEdit ? (
+        <CampaignBriefDialog
+          campaign={campaign}
+          initialStep={
+            campaign.setupStep && campaign.setupStep !== "type"
+              ? campaign.setupStep
+              : undefined
+          }
+          onClose={() => {
+            dismissedBrief.current = true;
+            setBriefOpen(false);
+            if (params.has("resume")) {
+              const next = new URLSearchParams(params);
+              next.delete("resume");
+              setParams(next, { replace: true });
+            }
+          }}
+        />
+      ) : null}
       <AssignAgentDialog
         open={assignAgentOpen}
         onOpenChange={setAssignAgentOpen}

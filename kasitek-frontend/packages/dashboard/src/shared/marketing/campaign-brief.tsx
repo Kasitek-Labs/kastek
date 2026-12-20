@@ -273,6 +273,12 @@ const SECONDARY_OBJECTIVES: ObjectiveKey[] = ["Audience growth", "Attendance", "
 const PUBLIC_CHANNELS: ChannelFormat[] = ["social", "ad", "blog", "landing_page"];
 const DIRECT_CHANNELS: ChannelFormat[] = ["whatsapp", "email"];
 
+export type CampaignBriefCreated = {
+  campaign: MarketingCampaign;
+  partial: boolean;
+  step: "type" | "goal" | "channels" | "details" | "review";
+};
+
 export function CampaignBriefDialog({
   campaign,
   playbook,
@@ -280,13 +286,15 @@ export function CampaignBriefDialog({
   onCreated,
   duplicateId,
   templateId,
+  initialStep,
 }: {
   duplicateId?: string | null;
   templateId?: string | null;
   campaign?: MarketingCampaign;
   playbook?: CampaignPlaybook;
   onClose: () => void;
-  onCreated?: (c: MarketingCampaign) => void;
+  onCreated?: (result: CampaignBriefCreated) => void;
+  initialStep?: "type" | "goal" | "channels" | "details" | "review";
 }) {
   const {
     state,
@@ -321,7 +329,17 @@ export function CampaignBriefDialog({
   const [origin, setOrigin] = React.useState(playbook?.id ?? "blank");
   const [showStarters, setShowStarters] = React.useState(Boolean(playbook || duplicateId));
   const [error, setError] = React.useState("");
-  const [stepIndex, setStepIndex] = React.useState(0);
+  const [stepIndex, setStepIndex] = React.useState(() => {
+    const key =
+      campaign && campaign.setupComplete === false ? campaign.setupStep : initialStep;
+    if (!key) return 0;
+    const keys = campaign
+      ? ["goal", "channels", "details", "review"]
+      : ["type", "goal", "channels", "details", "review"];
+    const mapped = key === "type" && campaign ? "goal" : key;
+    const index = keys.indexOf(mapped);
+    return index >= 0 ? index : 0;
+  });
   const [checked, setChecked] = React.useState<string[]>([]);
   const [reconfirmed, setReconfirmed] = React.useState(false);
 
@@ -569,6 +587,13 @@ export function CampaignBriefDialog({
     return "";
   }
 
+  function resumableStep(): StepKey {
+    for (const step of steps) {
+      if (validateStep(step.key)) return step.key;
+    }
+    return "review";
+  }
+
   function goNext() {
     const issue = validateStep(currentStep.key);
     if (issue) {
@@ -597,6 +622,12 @@ export function CampaignBriefDialog({
     }
 
     lock.current = true;
+    const resumeStep = asDraft ? resumableStep() : "review";
+    const savedShape: Pick<MarketingCampaign, "setupComplete" | "setupStep" | "nextActionLabel"> = {
+      setupComplete: !asDraft,
+      setupStep: asDraft ? resumeStep : "review",
+      nextActionLabel: asDraft ? "Resume setup" : campaign?.nextActionLabel || "Plan campaign",
+    };
     const ok = mutate(
       campaign ? "Updated campaign brief · " + next.name : "Created campaign · " + next.name,
       (s) => {
@@ -628,7 +659,9 @@ export function CampaignBriefDialog({
           const nextReviewAt = shouldRefreshNextReview
             ? nextReviewAtFor({ ...c, reviewCadence: cadence }, s.now, nextZone)
             : c.nextReviewAt;
-          for (const item of s.deliverables.filter((i) => impacts.some((d) => d.id === i.id))) {
+          for (const item of asDraft
+            ? []
+            : s.deliverables.filter((i) => impacts.some((d) => d.id === i.id))) {
             if (["published", "live"].includes(item.status)) {
               if (checked.includes(item.id))
                 s.deliverables.unshift({
@@ -663,6 +696,19 @@ export function CampaignBriefDialog({
               item.destinationUrl = next.brief.landingUrl;
             if (item.utmTag) item.utmTag = patchCopy(item.utmTag, c.brief, next.brief);
           }
+          if (
+            c.channels.some((ch) => ch === "whatsapp" || ch === "email") &&
+            !next.channels.some((ch) => ch === "whatsapp" || ch === "email")
+          ) {
+            delete s.delivery.audiences[c.id];
+          } else if (c.channels.some((ch) => ch === "whatsapp" || ch === "email")) {
+            const rules = s.delivery.audiences[c.id];
+            if (rules?.review) {
+              for (const ch of ["whatsapp", "email"] as const) {
+                if (!next.channels.includes(ch)) delete rules.review[ch];
+              }
+            }
+          }
           Object.assign(c, {
             name: next.name,
             channels: next.channels,
@@ -676,6 +722,7 @@ export function CampaignBriefDialog({
             reviewCadence: cadence,
             carryOverPolicy: next.carryOverPolicy ?? c.carryOverPolicy ?? "reset",
             nextReviewAt,
+            ...savedShape,
           });
         } else {
           if (s.campaigns.some((i) => i.id === next.id)) throw Error("Campaign already created.");
@@ -692,8 +739,8 @@ export function CampaignBriefDialog({
               s.now,
               resolveTimeZone(next.brief.timezone, "Africa/Johannesburg"),
             );
-          s.campaigns.unshift(next);
-          if (template && next.channels.includes("whatsapp") && !from) {
+          s.campaigns.unshift({ ...next, ...savedShape });
+          if (!asDraft && template && next.channels.includes("whatsapp") && !from) {
             s.deliverables.unshift({
               id: crypto.randomUUID(),
               campaignId: next.id,
@@ -712,8 +759,10 @@ export function CampaignBriefDialog({
               scheduledDayLabel: "Unscheduled",
             });
           }
-          for (const item of copied) s.deliverables.unshift(duplicateWork(item, next));
-          if (!template && !from && !copied.length && next.mode === "quick_send") {
+          if (!asDraft) {
+            for (const item of copied) s.deliverables.unshift(duplicateWork(item, next));
+          }
+          if (!asDraft && !template && !from && !copied.length && next.mode === "quick_send") {
             for (const format of next.channels) {
               const baseItem: MarketingDeliverable = {
                 id: crypto.randomUUID(),
@@ -749,7 +798,12 @@ export function CampaignBriefDialog({
     lock.current = false;
     if (!ok) return;
     onClose();
-    if (!campaign) onCreated?.(next);
+    if (!campaign)
+      onCreated?.({
+        campaign: { ...next, ...savedShape },
+        partial: asDraft,
+        step: resumeStep,
+      });
   }
 
   function renderChannelCard(format: ChannelFormat) {
@@ -764,6 +818,7 @@ export function CampaignBriefDialog({
     const locked =
       selected &&
       !!campaign &&
+      campaign.status !== "planning" &&
       deliverables.some((i) => i.campaignId === campaign.id && i.format === format);
 
     return (
@@ -1191,7 +1246,7 @@ export function CampaignBriefDialog({
                     />
                   </Field>
                   <Numeric
-                    title="Target"
+                    title={isOngoing ? "Rolling target" : "Target"}
                     hint="Optional"
                     placeholder="e.g. 40"
                     value={plan.target}
@@ -1477,6 +1532,19 @@ export function CampaignBriefDialog({
                       />
                     </Field>
                   </div>
+                )}
+                {!isQuick && (
+                  <Field title="Intended audience" hint="Optional">
+                    <Input
+                      placeholder={
+                        isOngoing
+                          ? "e.g. Returning customers and warm leads"
+                          : "e.g. Local coffee lovers and existing customers"
+                      }
+                      value={brief.intendedAudience ?? ""}
+                      onChange={(e) => updateBrief({ intendedAudience: e.target.value })}
+                    />
+                  </Field>
                 )}
                 <Field
                   title="Timezone"
@@ -1996,15 +2064,16 @@ export function CampaignBriefDialog({
             )}
           </div>
           <div className="flex items-center gap-2">
-            {!campaign && !isLast && draft.name.trim().length > 0 && (
-              <Button type="button" variant="outline" size="sm" onClick={() => persist(true)}>
-                Save draft
-              </Button>
-            )}
+            {(!campaign ? !isLast : campaign.setupComplete === false) &&
+              draft.name.trim().length > 0 && (
+                <Button type="button" variant="outline" size="sm" onClick={() => persist(true)}>
+                  Save draft
+                </Button>
+              )}
             <Button type="button" size="sm" onClick={goNext}>
               {isLast ? (
                 campaign ? (
-                  "Save brief"
+                  campaign.setupComplete === false ? "Finish setup" : "Save brief"
                 ) : (
                   "Create campaign"
                 )

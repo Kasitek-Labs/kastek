@@ -37,6 +37,8 @@ export type CampaignStatus = "ongoing" | "scheduled" | "planning" | "paused" | "
 
 export type CampaignMode = "ongoing" | "multi_phase" | "quick_send";
 
+export type CampaignSetupStep = "type" | "goal" | "channels" | "details" | "review";
+
 export type CampaignDuration = "fixed" | "open";
 
 export type CampaignReviewCadence = "weekly" | "fortnightly" | "monthly";
@@ -255,6 +257,8 @@ export type MarketingCampaign = {
   mode: CampaignMode;
   status: CampaignStatus;
   duration?: CampaignDuration;
+  setupComplete?: boolean;
+  setupStep?: CampaignSetupStep;
   startMonth: string;
   dateRange: string;
   nextActionLabel: string;

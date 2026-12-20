@@ -68,7 +68,9 @@ test("shared Content Studio requires explicit targets and derives preview, summa
   await expect(page.locator(".cs-summary-row")).toContainText("@fieldwork.coffee");
 });
 
-test("baseline defect: a name-only Quick push offers Review without content", async ({ page }) => {
+test("baseline defect fixed: a name-only Quick push resumes setup and never offers empty Review", async ({
+  page,
+}) => {
   await reset(page, "/growth/campaigns");
   await page.getByRole("button", { name: "New campaign" }).click();
   const dialog = page.locator('[role="dialog"]');
@@ -77,10 +79,36 @@ test("baseline defect: a name-only Quick push offers Review without content", as
   await dialog.getByLabel("Campaign name").fill("Name only quick push");
   await dialog.getByRole("button", { name: "Save draft" }).click();
 
-  await expect(page.locator(".lab-content")).toBeVisible();
-  await expect(page.locator(".lab-content")).toContainText("Name only quick push");
-  // The draft has no message body or account, yet the Content stage is reached
-  // with a Review action available and an empty composer surface.
-  await expect(page.locator(".lab-content")).toContainText("Review");
-  await expect(page.getByRole("button", { name: /Next · Review/ })).toBeVisible();
+  // Partial setup saves the record and resumes at the first incomplete step.
+  await expect(page).toHaveURL(/\/growth\/campaigns\/[^?]+\?resume=1/);
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Pick where this will run");
+  await expect(dialog.getByRole("button", { name: /Channels/ })).toHaveAttribute(
+    "class",
+    /bg-primary/,
+  );
+
+  let state = await page.evaluate(() => {
+    const raw = localStorage.getItem("kasitek-lab:marketing:growth:labs");
+    return raw ? JSON.parse(raw) : null;
+  });
+  const saved = state.campaigns.find((c: { name: string }) => c.name === "Name only quick push");
+  expect(saved.setupComplete).toBe(false);
+  expect(saved.setupStep).toBe("channels");
+  expect(state.deliverables.filter((d: { campaignId: string }) => d.campaignId === saved.id)).toHaveLength(0);
+  expect(state.delivery.attempts).toHaveLength(0);
+
+  // No Review or Launch nav action exists, and manual deep links do not open an
+  // empty review or launch surface.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  const campaignUrl = page.url().replace(/\?.*$/, "");
+  await expect(page.locator(".lab-content-nav")).not.toContainText("Review");
+  await expect(page.locator(".lab-content-nav")).not.toContainText("Launch");
+  await page.goto(campaignUrl + "?stage=Review");
+  await expect(page.locator(".lab-content")).toContainText("Finish campaign setup before opening Review");
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await page.goto(campaignUrl + "?stage=Launch");
+  await expect(page.locator(".lab-content")).toContainText("Finish campaign setup before opening Launch");
+  await expect(page.getByRole("button", { name: /Launch now/ })).toHaveCount(0);
 });

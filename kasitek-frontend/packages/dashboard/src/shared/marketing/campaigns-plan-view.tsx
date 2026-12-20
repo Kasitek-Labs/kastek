@@ -13,7 +13,7 @@ import {
 } from "@kasitek-labs/ui/dialog";
 import { CampaignBriefDialog, Field, fieldStyle } from "./campaign-brief";
 import { Recurrence } from "./campaign-recurrence";
-import { dateRange, shiftDate, planFor, createsCycle } from "./campaign-planning";
+import { campaignPhaseReadiness, dateRange, shiftDate, planFor, createsCycle } from "./campaign-planning";
 import { zoneFor } from "./delivery-engine";
 import { useMarketingStore } from "./marketing-store";
 import { dayLabel, editPatch } from "./editorial";
@@ -63,6 +63,7 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
   const canEdit = actor === "owner" || actor === "editor";
   const tasks = gates.filter((g) => g.campaignId === c.id);
   const work = deliverables.filter((d) => d.campaignId === c.id);
+  const readiness = campaignPhaseReadiness(c, deliverables, gates);
   const [editBrief, setEditBrief] = React.useState(false);
   const [error, setError] = React.useState("");
   const [editor, setEditor] = React.useState<Editor>();
@@ -248,6 +249,7 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
             ["Code", c.brief.promoCode],
             ["Destination", plan.bookingUrl || c.brief.landingUrl],
             ["Tracking", c.brief.utmCampaign],
+            ["Audience", c.brief.intendedAudience ?? ""],
           ].map(([label, value]) => (
             <div key={label} className="min-w-0">
               <dt className="mb-1 text-xs text-muted-foreground">{label}</dt>
@@ -311,6 +313,7 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
         {c.phases.map((p, index) => {
           const items = work.filter((i) => i.phaseKey === p.key || (!i.phaseKey && index === 0));
           const rows = tasks.filter((g) => g.phaseKey === p.key);
+          const phaseReady = readiness[index];
           return (
             <div key={p.id} className="space-y-3 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -399,6 +402,72 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
                   </div>
                 )}
               </div>
+              {phaseReady &&
+              (phaseReady.missingAssets.length ||
+                phaseReady.missingApprovals.length ||
+                phaseReady.waitingDependencies.length) ? (
+                <div className="grid gap-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.05] p-3 text-xs sm:grid-cols-2">
+                  {phaseReady.missingAssets.length ? (
+                    <div>
+                      <strong className="block text-foreground">
+                        Missing assets ({phaseReady.missingAssets.length})
+                      </strong>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                        {phaseReady.missingAssets.map(({ item, issue }) => (
+                          <Link
+                            key={item.id}
+                            className="text-primary underline-offset-2 hover:underline"
+                            to={context.contentHref + "?edit=" + encodeURIComponent(item.id)}
+                          >
+                            {item.title || "Untitled draft"} · {issue}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  {phaseReady.missingApprovals.length ? (
+                    <div>
+                      <strong className="block text-foreground">
+                        Missing approvals ({phaseReady.missingApprovals.length})
+                      </strong>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                        {phaseReady.missingApprovals.map((item) => (
+                          <Link
+                            key={item.id}
+                            className="text-primary underline-offset-2 hover:underline"
+                            to={context.contentHref + "?edit=" + encodeURIComponent(item.id)}
+                          >
+                            {item.title || "Untitled draft"} ·{" "}
+                            {STATUS_META[item.status]?.label ?? item.status}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  {phaseReady.waitingDependencies.length ? (
+                    <div className="sm:col-span-2">
+                      <strong className="block text-foreground">Waiting on dependencies</strong>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                        {phaseReady.waitingDependencies.map((item) => (
+                          <Link
+                            key={item.id}
+                            className="text-primary underline-offset-2 hover:underline"
+                            to={context.contentHref + "?edit=" + encodeURIComponent(item.id)}
+                          >
+                            {item.title || "Untitled draft"} ·{" "}
+                            {(item.dependsOn ?? [])
+                              .map(
+                                (id) =>
+                                  work.find((entry) => entry.id === id)?.title ?? "missing item",
+                              )
+                              .join(", ")}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               {rows.map((g) => {
                 const waiting = tasks.filter((t) => g.dependsOn?.includes(t.id) && !t.done);
                 return (
@@ -494,7 +563,13 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
         })}
       </section>
       {c.mode !== "quick_send" && <Recurrence campaign={c} />}
-      {editBrief && <CampaignBriefDialog campaign={c} onClose={() => setEditBrief(false)} />}
+      {editBrief && (
+        <CampaignBriefDialog
+          campaign={c}
+          initialStep={c.setupStep && c.setupStep !== "type" ? c.setupStep : undefined}
+          onClose={() => setEditBrief(false)}
+        />
+      )}
       {editor && (
         <Dialog
           open
