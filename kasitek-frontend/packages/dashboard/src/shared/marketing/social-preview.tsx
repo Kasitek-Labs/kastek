@@ -71,19 +71,23 @@ export function PreviewCard({
   resolved: ResolvedTarget;
 }) {
   const { account, target } = resolved;
+  const [expanded, setExpanded] = React.useState(false);
+  const caption = Array.from(resolved.caption);
+  const clipped = caption.length > 140 && !expanded;
   const mediaIds = resolved.mediaIds;
   const timeLabel = resolved.time || "No time";
   const contentIssues = resolved.blockers.filter((blocker) =>
-    /caption|media|Carousel|carousel|crop|Story|Reel|link|format|supported|Facebook|Instagram|image/i.test(
+    /caption|media|Carousel|carousel|crop|Story|Reel|link|format|supported|Facebook|Instagram|image|video|LinkedIn/i.test(
       blocker,
     ),
   );
   const isFacebook = target.provider === "facebook";
   const isLinkCard = isFacebook && resolved.format === "Link card";
-  const isCarousel = !isFacebook && resolved.format === "Carousel";
+  const isDocument = target.provider === "linkedin" && resolved.format === "Document";
+  const isCarousel = isDocument || resolved.format === "Carousel";
   const slides = isCarousel ? mediaIds : mediaIds.slice(0, 1);
   const handle = account?.handle ?? target.boundHandle;
-  const providerLabel = account?.providerLabel ?? (isFacebook ? "Facebook Page" : "Instagram");
+  const providerLabel = account?.providerLabel ?? (target.provider === "linkedin" ? "LinkedIn" : isFacebook ? "Facebook Page" : "Instagram");
 
   return (
     <article
@@ -175,19 +179,25 @@ export function PreviewCard({
             )}
           </div>
           {isCarousel ? (
-            <div className="cs-carousel-order" aria-label="Carousel order">
+            <div className="cs-carousel-order" aria-label={isDocument ? "Document page order" : "Carousel order"}>
               {slides.map((mediaId, index) => {
                 const asset = state.media.find((entry) => entry.id === mediaId);
                 return (
                   <span key={`${mediaId}-order-${index}`}>
-                    {index + 1}. {asset?.name ?? mediaId}
+                    {isDocument && (index === 0 ? "Cover · " : "Page ")}{index + 1}. {asset?.name ?? mediaId}
                   </span>
                 );
               })}
             </div>
           ) : null}
           <p className="cs-preview-caption">
-            {resolved.caption ? resolved.caption : <em>No caption yet</em>}
+            {clipped ? caption.slice(0, 140).join("") + "…" : resolved.caption || <em>No caption yet</em>}
+            {caption.length > 140 && (
+              <button type="button" className="cs-btn cs-btn-ghost" aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}>
+                {expanded ? "Less" : "More"}
+              </button>
+            )}
           </p>
           {resolved.link ? (
             <p className="cs-preview-link">

@@ -54,6 +54,19 @@ export const coffeeSocialAccounts: SocialAccount[] = [
     initials: "FA",
     reconnectable: true,
   },
+  {
+    id: "acct_li_fieldwork",
+    connectionId: "conn_linkedin",
+    workspaceId: "ws_fieldwork",
+    provider: "linkedin",
+    providerLabel: "LinkedIn",
+    externalId: "li_fieldwork_coffee",
+    handle: "Fieldwork Coffee Co.",
+    displayName: "Fieldwork Coffee",
+    status: "connected",
+    initials: "FC",
+    reconnectable: true,
+  },
 ];
 
 export const harborSocialAccounts: SocialAccount[] = [
@@ -176,15 +189,15 @@ export function seedSocialAccounts(
   const clientName = clientId && clientId !== "portfolio" ? displayFor(scopeKey) : undefined;
   const accounts: SocialAccount[] = [];
   for (const conn of connections.filter(
-    (entry) => entry.format === "social" && (entry.provider === "instagram" || entry.provider === "facebook"),
+    (entry) => entry.format === "social" && (entry.provider === "instagram" || entry.provider === "facebook" || entry.provider === "linkedin"),
   )) {
     const handles = conn.availableAccounts.length ? conn.availableAccounts : [conn.selectedAccount];
     handles.forEach((handle, index) => {
-      const provider = conn.provider as "instagram" | "facebook";
-      const providerLabel = provider === "facebook" ? "Facebook Page" : "Instagram";
+      const provider = conn.provider as SocialAccount["provider"];
+      const providerLabel = provider === "linkedin" ? "LinkedIn" : provider === "facebook" ? "Facebook Page" : "Instagram";
       const displayName = handle.replace(/^@/, "").split(/[._]/)[0] ?? handle;
       const status =
-        index === 0 && conn.status !== "connected"
+        (provider === "linkedin" || index === 0) && conn.status !== "connected"
           ? conn.status
           : conn.status === "expired" && index === 0
             ? "expired"

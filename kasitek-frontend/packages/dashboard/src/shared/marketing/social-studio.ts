@@ -6,6 +6,7 @@ import {
   defaultTargetCrop,
   defaultTargetFormat,
   resolveTarget,
+  linkedInIssue,
   reviewKey,
   submissionError,
   targetDestinationId,
@@ -63,7 +64,7 @@ export function syncSocialDestinations(state: Pick<LabState, "socialAccounts">, 
   if (!Array.isArray(item.editorial?.targets)) return;
   const targets = item.editorial!.targets!;
   const channelName = (provider: CreativeTarget["provider"]) =>
-    provider === "facebook" ? "Facebook" : "Instagram";
+    provider === "linkedin" ? "LinkedIn" : provider === "facebook" ? "Facebook" : "Instagram";
   item.destinations = targets.map((target) => {
     const account = socialAccountFor(state, target.accountId);
     const changed = socialAccountIdentityChanged(target, account);
@@ -96,6 +97,7 @@ export function socialTargetBlockers(
     "format" | "crop" | "caption" | "mediaIds" | "link" | "time" | "target"
   >,
   thumbnail?: string,
+  state?: Pick<LabState, "media" | "mediaMeta">,
 ) {
   const list: string[] = [];
   const { target } = resolved;
@@ -120,6 +122,22 @@ export function socialTargetBlockers(
       !["4:5", "1:1"].includes(resolved.crop)
     )
       list.push("Choose a 4:5 or 1:1 crop for Instagram feed.");
+    if (state && ["Story", "Reel"].includes(resolved.format)) {
+      const id = resolved.mediaIds[0];
+      const asset = state.media.find((media) => media.id === id);
+      if (resolved.format === "Reel" && asset?.kind !== "Video") list.push("Choose a video for the Reel.");
+      if (asset?.kind === "Video") {
+        const duration = state.mediaMeta[id]?.duration ?? "";
+        if (!/^\d+:[0-5]\d$/.test(duration) || !/[1-9]/.test(duration))
+          list.push("Choose a video with a valid duration.");
+      }
+    }
+  } else if (target.provider === "linkedin") {
+    const issue = linkedInIssue(resolved);
+    if (issue) list.push(issue);
+    if (state && resolved.format === "Document" && resolved.mediaIds.some(id =>
+      state.media.find(asset => asset.id === id)?.kind !== "Image"))
+      list.push("LinkedIn document pages must be images.");
   } else if (target.provider === "facebook") {
     if (!["Page post", "Link card"].includes(resolved.format))
       list.push("Choose a supported Facebook format.");
@@ -138,14 +156,14 @@ export function socialTargetBlockers(
 }
 
 export function resolveSocialTarget(
-  state: Pick<LabState, "socialAccounts">,
+  state: Pick<LabState, "media" | "mediaMeta" | "socialAccounts">,
   item: Item,
   target: CreativeTarget,
 ): ResolvedTarget {
   const account = socialAccountFor(state, target.accountId);
   const resolved = resolveTarget(target, item);
   const changed = socialAccountIdentityChanged(target, account);
-  const blockers = socialTargetBlockers({ ...resolved, target }, item.thumbnail);
+  const blockers = socialTargetBlockers({ ...resolved, target }, item.thumbnail, state);
   if (!account) blockers.unshift("Account unavailable");
   else if (changed)
     blockers.unshift(
@@ -167,11 +185,13 @@ export function resolveSocialTarget(
     approximation:
       target.provider === "instagram"
         ? "Approximation · Instagram layout and crop vary by device"
-        : "Approximation · Facebook card layout varies by device",
+        : target.provider === "linkedin"
+          ? "Approximation · LinkedIn layout and page breaks may vary"
+          : "Approximation · Facebook card layout varies by device",
   };
 }
 
-export function resolvedSocialTargets(state: Pick<LabState, "socialAccounts">, item: Item) {
+export function resolvedSocialTargets(state: Pick<LabState, "media" | "mediaMeta" | "socialAccounts">, item: Item) {
   return (item.editorial?.targets ?? []).map((target) =>
     resolveSocialTarget(state, item, target),
   );
@@ -203,7 +223,7 @@ export function socialReviewNeedsRefresh(
 }
 
 export function socialIssues(
-  state: Pick<LabState, "socialAccounts" | "campaigns" | "templates">,
+  state: Pick<LabState, "media" | "mediaMeta" | "socialAccounts" | "campaigns" | "templates">,
   item: Item,
 ) {
   const base = submissionError(item, state.templates);
@@ -220,7 +240,7 @@ export function socialIssues(
 }
 
 export function socialContentBlockers(
-  state: Pick<LabState, "socialAccounts">,
+  state: Pick<LabState, "media" | "mediaMeta" | "socialAccounts">,
   item: Item,
 ) {
   const list: string[] = [];
@@ -231,14 +251,14 @@ export function socialContentBlockers(
   for (const target of targets) {
     const resolved = resolveSocialTarget(state, item, target);
     const label = socialAccountLabel(resolved.account, target.boundHandle);
-    for (const blocker of socialTargetBlockers(resolved, item.thumbnail))
+    for (const blocker of socialTargetBlockers(resolved, item.thumbnail, state))
       list.push(`${label}: ${blocker}`);
   }
   return [...new Set(list)];
 }
 
 export function socialAccountBlockers(
-  state: Pick<LabState, "socialAccounts">,
+  state: Pick<LabState, "media" | "mediaMeta" | "socialAccounts">,
   item: Item,
 ) {
   const list: string[] = [];
@@ -246,7 +266,7 @@ export function socialAccountBlockers(
     const resolved = resolveSocialTarget(state, item, target);
     const label = socialAccountLabel(resolved.account, target.boundHandle);
     for (const blocker of resolved.blockers) {
-      if (!socialTargetBlockers(resolved, item.thumbnail).includes(blocker))
+      if (!socialTargetBlockers(resolved, item.thumbnail, state).includes(blocker))
         list.push(`${label}: ${blocker}`);
     }
   }
@@ -293,7 +313,7 @@ export function formatSocialSchedule(
 }
 
 export function socialScheduleBlockers(
-  state: Pick<LabState, "socialAccounts" | "campaigns" | "templates" | "workspaceMeta" | "now">,
+  state: Pick<LabState, "media" | "mediaMeta" | "socialAccounts" | "campaigns" | "templates" | "workspaceMeta" | "now">,
   item: Item,
   fallbackZone = DEFAULT_WORKSPACE_TIMEZONE,
 ) {

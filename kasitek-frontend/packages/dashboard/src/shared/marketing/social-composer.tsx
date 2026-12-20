@@ -4,10 +4,12 @@ import { toast } from "sonner";
 import {
   FACEBOOK_FORMATS,
   INSTAGRAM_FORMATS,
+  LINKEDIN_FORMATS,
   TARGET_CROPS,
   currentReviewStage,
   defaultTargetCrop,
   defaultTargetFormat,
+  switchTargetFormat,
   type CreativeTarget,
   type TargetOverrideKey,
 } from "./editorial";
@@ -59,6 +61,29 @@ function svgPoster(label: string) {
   const safe = label.replace(/[<>&"]/g, "");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="#1f2428"/><rect x="24" y="24" width="592" height="312" rx="18" fill="#2f383c"/><circle cx="320" cy="150" r="46" fill="#d7b37a" fill-opacity="0.9"/><path d="M304 128 L350 150 L304 172 Z" fill="#1f2428"/><text x="320" y="286" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#f5efe2">${safe}</text></svg>`;
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
+function videoMetadata(file: File) {
+  return new Promise<{ duration?: string; dimensions: string }>((resolve) => {
+    const video = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    const finish = () => {
+      window.clearTimeout(timeout);
+      video.onloadedmetadata = video.onerror = null;
+      URL.revokeObjectURL(url);
+      if (!Number.isFinite(video.duration) || video.duration <= 0) {
+        resolve({ dimensions: "Video metadata unavailable" });
+        return;
+      }
+      const seconds = Math.ceil(video.duration);
+      const duration = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+      resolve({ duration, dimensions: video.videoWidth + "×" + video.videoHeight + " · " + duration });
+    };
+    const timeout = window.setTimeout(finish, 5000);
+    video.preload = "metadata";
+    video.onloadedmetadata = video.onerror = finish;
+    video.src = url;
+  });
 }
 
 function readFileDataUrl(file: File) {
@@ -305,6 +330,7 @@ export function SocialComposer({
   async function finishUpload(file: File) {
     try {
       const isVideo = file.type.startsWith("video/");
+      const metadata = isVideo ? await videoMetadata(file) : undefined;
       let storedData: string | undefined;
       let poster: string | undefined;
       if (isVideo) {
@@ -319,7 +345,7 @@ export function SocialComposer({
         id,
         name: file.name,
         kind: isVideo ? "Video" : "Image",
-        dimensions: isVideo ? "1080×1920 · 0:15" : "Uploaded image",
+        dimensions: metadata?.dimensions ?? "Uploaded image",
         tone: "stone",
         usedIn: [],
         updatedAt: "Just now",
@@ -331,7 +357,7 @@ export function SocialComposer({
           poster,
           alt: file.name.replace(/\.[a-z0-9]+$/i, ""),
           tag: isVideo ? "video" : "photo",
-          duration: isVideo ? "0:15" : undefined,
+          duration: metadata?.duration,
         },
         storedData,
       );
@@ -1144,7 +1170,7 @@ export function SocialComposer({
                 const target = entry.target;
                 const overrides = entry.overrides;
                 const providerFormats =
-                  target.provider === "instagram" ? INSTAGRAM_FORMATS : FACEBOOK_FORMATS;
+                  target.provider === "linkedin" ? LINKEDIN_FORMATS : target.provider === "instagram" ? INSTAGRAM_FORMATS : FACEBOOK_FORMATS;
                 const defaultFormat = defaultTargetFormat(target.provider, item.editorial?.placement);
                 const defaultCrop = defaultTargetCrop(target.provider, entry.format);
                 const mediaOpen =
@@ -1231,7 +1257,7 @@ export function SocialComposer({
                             value={entry.format}
                             disabled={readOnly}
                             onChange={(event) =>
-                              setOverride(target.accountId, "format", event.target.value)
+                              updateTarget(target.accountId, (draft) => switchTargetFormat(draft, event.target.value, item.editorial?.placement))
                             }
                           >
                             {providerFormats.map((format) => (
@@ -1244,7 +1270,7 @@ export function SocialComposer({
                             <button
                               type="button"
                               className="cs-link-btn"
-                              onClick={() => resetOverride(target.accountId, "format")}
+                              onClick={() => updateTarget(target.accountId, (draft) => switchTargetFormat(draft, undefined, item.editorial?.placement))}
                             >
                               Reset format
                             </button>

@@ -30,13 +30,15 @@ export type TargetOverride = {
 export type CreativeTarget = {
   accountId: string;
   connectionId: string;
-  provider: "instagram" | "facebook";
+  provider: "instagram" | "facebook" | "linkedin";
   boundExternalId: string;
   boundHandle: string;
   overrides: TargetOverride;
+  formatDrafts?: Record<string, Omit<TargetOverride, "format" | "time">>;
 };
 
 export const INSTAGRAM_FORMATS = ["Feed", "Carousel", "Story", "Reel"] as const;
+export const LINKEDIN_FORMATS = ["Post", "Document"] as const;
 export const FACEBOOK_FORMATS = ["Page post", "Link card"] as const;
 export const TARGET_CROPS = ["4:5", "1:1", "9:16", "1.91:1"] as const;
 
@@ -47,9 +49,21 @@ export function accountIdFromDestination(destinationId: string) {
   return destinationId.startsWith("acct:") ? destinationId.slice(5) : "";
 }
 export function defaultTargetFormat(provider: CreativeTarget["provider"], placement?: string) {
+  if (provider === "linkedin") return "Post";
   if (provider === "facebook") return "Page post";
   return placement && (INSTAGRAM_FORMATS as readonly string[]).includes(placement) ? placement : "Feed";
 }
+export function switchTargetFormat(target: CreativeTarget, next: string | undefined, placement?: string) {
+  const fallback = defaultTargetFormat(target.provider, placement);
+  const { format, time, ...edits } = target.overrides;
+  const previous = format ?? fallback;
+  const destination = next ?? fallback;
+  const drafts = target.formatDrafts ??= {};
+  drafts[previous] = edits;
+  target.overrides = { ...drafts[destination], format: next, time };
+  delete drafts[destination];
+}
+
 export function defaultTargetCrop(provider: CreativeTarget["provider"], format: string) {
   if (provider === "facebook") return format === "Link card" ? "1.91:1" : "4:5";
   if (format === "Story" || format === "Reel") return "9:16";
@@ -65,6 +79,17 @@ export function resolveTarget(target: CreativeTarget, item: Item) {
   const time = target.overrides.time ?? item.scheduledTime ?? "";
   return { format, crop, caption, mediaIds, link, time };
 }
+export function linkedInIssue(resolved: Pick<ReturnType<typeof resolveTarget>, "format" | "mediaIds" | "crop">) {
+  if (!(LINKEDIN_FORMATS as readonly string[]).includes(resolved.format))
+    return "Choose a supported LinkedIn format.";
+  if (resolved.format === "Document" && !resolved.mediaIds.length)
+    return "Add image pages for the LinkedIn document.";
+  if (resolved.format === "Post" && resolved.mediaIds.length > 1)
+    return "Choose Document for multiple LinkedIn pages.";
+  if (!["4:5", "1:1"].includes(resolved.crop))
+    return "Choose a 4:5 or 1:1 LinkedIn crop.";
+}
+
 export function targetOverrides(target: CreativeTarget) {
   const keys: TargetOverrideKey[] = ["caption", "mediaIds", "crop", "link", "format", "time"];
   return keys.filter((key) => target.overrides[key] !== undefined);
@@ -344,6 +369,9 @@ export function submissionError(
           !["4:5", "1:1"].includes(resolved.crop)
         )
           return "Choose a 4:5 or 1:1 crop for Instagram feed.";
+      } else if (target.provider === "linkedin") {
+        const issue = linkedInIssue(resolved);
+        if (issue) return issue;
       } else if (target.provider === "facebook") {
         if (!(FACEBOOK_FORMATS as readonly string[]).includes(resolved.format))
           return "Choose a supported Facebook format.";

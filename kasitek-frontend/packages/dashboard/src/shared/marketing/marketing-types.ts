@@ -326,7 +326,7 @@ export type SocialAccount = {
   workspaceId: string;
   clientId?: string;
   clientName?: string;
-  provider: "instagram" | "facebook";
+  provider: "instagram" | "facebook" | "linkedin";
   providerLabel: string;
   externalId: string;
   handle: string;

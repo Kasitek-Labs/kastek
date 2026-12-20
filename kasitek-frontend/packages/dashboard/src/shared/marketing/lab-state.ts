@@ -335,7 +335,7 @@ export function parseLab(raw:string, scopeKey="growth:labs"):LabState {
  (state.series!==undefined&&!Array.isArray(state.series)) ||
  (state.commitments!==undefined&&!Array.isArray(state.commitments)) ||
  (state.connections!==undefined&&!Array.isArray(state.connections)) ||
- (state.socialAccounts!==undefined&&(!Array.isArray(state.socialAccounts)||!state.socialAccounts.every((a:SocialAccount)=>a?.id&&a.connectionId&&["instagram","facebook"].includes(a.provider)&&typeof a.externalId==="string"&&typeof a.handle==="string"))) ||
+ (state.socialAccounts!==undefined&&(!Array.isArray(state.socialAccounts)||!state.socialAccounts.every((a:SocialAccount)=>a?.id&&a.connectionId&&["instagram","facebook","linkedin"].includes(a.provider)&&typeof a.externalId==="string"&&typeof a.handle==="string"))) ||
  (state.mediaMeta!==undefined&&(typeof state.mediaMeta!=="object"||state.mediaMeta===null||Array.isArray(state.mediaMeta))) ||
  (state.itemMeta!==undefined&&(typeof state.itemMeta!=="object"||state.itemMeta===null||Array.isArray(state.itemMeta))) ||
  (state.workspaceMeta!==undefined&&(typeof state.workspaceMeta!=="object"||state.workspaceMeta===null||Array.isArray(state.workspaceMeta))) ||
@@ -350,7 +350,7 @@ export function parseLab(raw:string, scopeKey="growth:labs"):LabState {
  (state.assignedTeam!==undefined&&!Array.isArray(state.assignedTeam)) ||
  !state.campaigns.every((c:MarketingCampaign)=>c?.id && c.brief && Array.isArray(c.phases)) ||
  !state.deliverables.every((d:MarketingDeliverable)=>d?.id && d.format && Array.isArray(d.comments) &&
-  (d.editorial?.targets===undefined||(Array.isArray(d.editorial.targets)&&d.editorial.targets.every((t)=>t&&typeof t.accountId==="string"&&["instagram","facebook"].includes(t.provider)&&t.overrides&&typeof t.overrides==="object"&&!Array.isArray(t.overrides))))))
+  (d.editorial?.targets===undefined||(Array.isArray(d.editorial.targets)&&d.editorial.targets.every((t)=>t&&typeof t.accountId==="string"&&["instagram","facebook","linkedin"].includes(t.provider)&&t.overrides&&typeof t.overrides==="object"&&!Array.isArray(t.overrides))))))
  throw Error("Unsupported or damaged marketing data");
  return normalizeLab(state,scopeKey)
 }
