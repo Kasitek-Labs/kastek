@@ -2,6 +2,11 @@ import type { WorkNotification } from "../data/work";
 import { resolveTimeZone } from "../lib/timezone";
 import { currentReviewStage } from "./editorial";
 import { dayAt, type LabState } from "./lab-state";
+import {
+  filterAccessibleItems,
+  marketingCan,
+  type MarketingPermissionScope,
+} from "./marketing-permissions";
 import { campaignHref, type WorkRouteContext } from "./work-bridge-route";
 
 const MINUTE = 60_000;
@@ -81,15 +86,53 @@ function campaignResultsHref(route: WorkRouteContext, campaignId: string) {
   return campaignHref(route, campaignId, "Results");
 }
 
+function defaultNotificationScope(
+  state: LabState,
+  route: WorkRouteContext,
+): MarketingPermissionScope {
+  if (state?.actor === "client") {
+    const clientId = route.clientId ?? "client";
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "reviewer",
+      assignedClientId: clientId,
+      clientId,
+      policy: state?.library?.policy,
+    };
+  }
+  if (state?.actor === "editor" || state?.actor === "reviewer") {
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "member",
+      clientId: route.clientId ?? undefined,
+    };
+  }
+  return {
+    signedIn: true,
+    workspaceKind: route.product === "agency" ? "organization" : "personal",
+    role: "owner",
+    clientId: route.clientId ?? undefined,
+  };
+}
+
 export function deriveMarketingNotifications({
   state,
   route,
   workspaceTimeZone,
+  permissionScope,
 }: {
   state: LabState;
   route: WorkRouteContext;
   workspaceTimeZone?: string;
+  permissionScope?: MarketingPermissionScope;
 }): WorkNotification[] {
+  const scope: MarketingPermissionScope = permissionScope
+    ? { ...permissionScope, clientId: permissionScope.clientId ?? route.clientId ?? undefined }
+    : defaultNotificationScope(state, route);
+  if (!marketingCan(scope, "view")) return [];
+
   const zone = resolveTimeZone(workspaceTimeZone, "Africa/Johannesburg");
   const now = Number.isFinite(state?.now) ? state.now : Date.now();
   const today = dayAt(now, zone);
@@ -99,11 +142,15 @@ export function deriveMarketingNotifications({
       contact,
     ]),
   );
-  const deliverables = Array.isArray(state?.deliverables) ? state.deliverables : [];
+  const rawDeliverables = Array.isArray(state?.deliverables) ? state.deliverables : [];
+  const deliverables = filterAccessibleItems(
+    scope,
+    rawDeliverables as Array<(typeof rawDeliverables)[number] & { clientId?: string }>,
+  );
   const deliverableById = new Map(deliverables.map((item) => [item.id, item]));
   const items: Array<WorkNotification & { at: number }> = [];
 
-  const clientView = state?.actor === "client";
+  const clientView = state?.actor === "client" || scope.role === "reviewer";
 
   for (const outcome of clientView ? [] : Array.isArray(state?.outcomes) ? state.outcomes : []) {
     if (outcome.kind !== "reply") continue;

@@ -77,8 +77,8 @@ function assertActorChange(current:LabState,next:LabState,origin:string){
    const {comments,status,editorial,...rest}=item;
    const {comments:_c,status:_s,editorial:_e,...old}=before;
    if(JSON.stringify(rest)!==JSON.stringify(old)|| (before.status!==status && !["approved","changes_requested","needs_review"].includes(status)))throw Error("Review access only.");
-   const {reviewKey:_rk,decisions:_d,...restEditorial}=editorial??{};
-   const {reviewKey:_ork,decisions:_od,...oldEditorial}=before.editorial??{};
+   const {reviewKey:_rk,decisions:_d,targetApprovals:_ta,...restEditorial}=editorial??{};
+   const {reviewKey:_ork,decisions:_od,targetApprovals:_ota,...oldEditorial}=before.editorial??{};
    if(JSON.stringify(restEditorial)!==JSON.stringify(oldEditorial))throw Error("Review access only.");
   }
  }

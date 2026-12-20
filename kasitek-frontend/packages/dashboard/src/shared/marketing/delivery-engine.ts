@@ -6,7 +6,7 @@ import type {
   MarketingCampaign,
   ChannelFormat,
 } from "./marketing-types";
-import { resolvedTargetCaption, reviewKey, submissionError } from "./editorial";
+import { resolvedTargetCaption, reviewKey, submissionError, targetDestinationId } from "./editorial";
 import { applyScheduleDates } from "./campaign-planning";
 import { processRuleRuns } from "./automation";
 import {
@@ -25,6 +25,7 @@ import {
 export type SendConfig = {
   sender: string;
   language: string;
+  batchReviewedKey?: string;
   fields: Record<
     string,
     { field: "name" | "city" | "phone" | "email" | "literal"; fallback: string }
@@ -144,6 +145,78 @@ function makeReceipt(s: LabState, item: Item, a: Attempt) {
     .slice(0, 6);
   return `rcpt_${prefix}_${suffix}_${s.revision + 1}`;
 }
+export const MISSED_APPROVAL_REASON = "Missed approval — approve and reschedule";
+export const CONNECTION_LOST_REASON = "Connection lost — reconnect and confirm";
+
+function hasMissedApproval(s: LabState, item: Item) {
+  const c = campaignFor(s, item);
+  const unapprovedStatus = ["draft", "needs_review", "changes_requested"].includes(item.status);
+  const staleReview =
+    !!item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, c);
+  return unapprovedStatus || staleReview;
+}
+
+function boundConnectionIssue(s: LabState, item: Item, destinationId?: string) {
+  if (s.offline.includes(item.format)) return "Connect " + item.format;
+  if (isDirect(item.format)) {
+    const conn = (s.connections ?? []).find((c) => c.format === item.format);
+    if (conn && conn.status !== "connected") {
+      return (conn.status === "expired" ? "Reconnect " : "Connect ") + conn.name;
+    }
+    return "";
+  }
+  const destIssue = destinationHealthIssue(s, item, destinationId);
+  if (destIssue) {
+    if (destinationId || !item.destinations?.length || item.destinations.every((d) => d.health !== "connected")) {
+      return destIssue;
+    }
+  }
+  const targets = destinationId
+    ? (item.destinations ?? []).filter((d) => d.id === destinationId)
+    : item.destinations ?? [];
+  const candidates = targets.length ? targets : [];
+  const checkConn = (provider: string, accountId?: string) => {
+    const conn = (s.connections ?? []).find(
+      (c) => (accountId && c.id === accountId) || c.provider === provider,
+    );
+    if (conn && conn.status !== "connected") {
+      return (conn.status === "expired" ? "Reconnect " : "Connect ") + conn.name;
+    }
+    return "";
+  };
+  const checkSocial = (accountId?: string, provider?: string) => {
+    if (!s.socialAccounts?.length || !accountId) return "";
+    const account = s.socialAccounts.find((a) => a.id === accountId);
+    if (account && account.status !== "connected") {
+      return (account.status === "expired" ? "Reconnect " : "Connect ") + (provider || account.providerLabel);
+    }
+    return "";
+  };
+  if (candidates.length) {
+    const issues = candidates.map((d) => {
+      const boundTarget = item.editorial?.targets?.find(
+        (t) =>
+          targetDestinationId(t.accountId) === d.id ||
+          t.accountId === d.accountId ||
+          t.provider === d.provider,
+      );
+      return (
+        checkSocial(boundTarget?.accountId, d.label) ||
+        checkSocial(d.accountId, d.label) ||
+        checkConn(d.provider, d.accountId)
+      );
+    });
+    if (destinationId) return issues[0] ?? "";
+    if (issues.every(Boolean)) return issues[0] ?? "";
+  } else if (item.editorial?.targets?.length) {
+    const issues = item.editorial.targets.map(
+      (t) => checkSocial(t.accountId, t.provider) || checkConn(t.provider),
+    );
+    if (issues.every(Boolean)) return issues[0] ?? "";
+  }
+  return "";
+}
+
 function destinationHealthIssue(s: LabState, item: Item, destinationId?: string) {
   if (isDirect(item.format) || !item.destinations?.length) return "";
   const dest = destinationId
@@ -172,15 +245,8 @@ function checks(s: LabState, item: Item, at: number, destinationId?: string) {
   if (item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, c))
     list.push("Approval expired");
   if (s.offline.includes(item.format)) list.push("Connect " + item.format);
-  if (!isDirect(item.format) && item.destinations?.length) {
-    if (destinationId) {
-      const issue = destinationHealthIssue(s, item, destinationId);
-      if (issue) list.push(issue);
-    } else if (item.destinations.every((d) => d.health !== "connected")) {
-      const issue = destinationHealthIssue(s, item);
-      if (issue) list.push(issue);
-    }
-  }
+  const connIssue = boundConnectionIssue(s, item, destinationId);
+  if (connIssue && !list.includes(connIssue)) list.push(connIssue);
   if (!c) return list;
   const phase = c.phases.find((p) => p.key === item.phaseKey);
   const day = wallTime(at, zoneFor(c)).slice(0, 10);
@@ -628,6 +694,10 @@ export function processDue(s: LabState) {
     const campaign = campaignFor(s, item);
     const reason = checks(s, item, Math.max(s.now, a.due), a.destinationId)[0];
     if (campaign?.cancelled) transition(s, a, "cancelled", "Campaign cancelled");
+    else if (a.due <= s.now && hasMissedApproval(s, item))
+      transition(s, a, "held", MISSED_APPROVAL_REASON);
+    else if (a.due <= s.now && boundConnectionIssue(s, item, a.destinationId))
+      transition(s, a, "held", CONNECTION_LOST_REASON);
     else if (reason || a.fingerprint !== fingerprint(s, item))
       transition(s, a, "held", reason || "Changed since launch");
     else if (a.due > s.now) continue;

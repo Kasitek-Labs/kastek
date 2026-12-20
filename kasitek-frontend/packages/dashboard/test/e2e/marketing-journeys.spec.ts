@@ -100,6 +100,7 @@ test("Quick WhatsApp campaign schedules, delivers and reports results", async ({
   await page
     .getByLabel("Body")
     .fill("Hi {{name}}, we have a Friday opening. Reply to reserve your slot.");
+  await page.getByRole("button", { name: "Confirm batch review" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page
@@ -210,7 +211,7 @@ test("Content variants keep identity through calendar moves and review", async (
   await page.getByLabel("Move to date").fill(moveDay);
   await page.getByLabel("Move to time").fill("11:30");
   await page.getByRole("button", { name: "Move selected" }).click();
-  await page.locator('[role="alertdialog"]').getByRole("button", { name: "Move" }).click();
+  await page.locator('[role="dialog"]').getByRole("button", { name: "Move", exact: true }).click();
   await stage(page, "Content");
   await expect(row("Summer menu email")).toContainText("v2");
   const after = await readLab(page);

@@ -11,9 +11,12 @@ import {
   submissionError,
   targetDestinationId,
   targetOverrides,
+  targetReviewKey,
   type CreativeTarget,
+  type TargetApprovalRecord,
   type TargetOverrideKey,
 } from "./editorial";
+export { reconcileTargetApprovals } from "./review-engine";
 import { localInstantInZone, resolveTimeZone } from "../lib/timezone";
 import type {
   ContentMediaMeta,
@@ -197,13 +200,40 @@ export function resolvedSocialTargets(state: Pick<LabState, "media" | "mediaMeta
   );
 }
 
+export function staleTargetApprovals(
+  state: Pick<LabState, "campaigns">,
+  item: Item,
+): Array<{ target: CreativeTarget; record: TargetApprovalRecord; staleReason: string }> {
+  const approvals = item.editorial?.targetApprovals;
+  const targets = item.editorial?.targets ?? [];
+  if (!approvals || !targets.length) return [];
+  const campaign = state.campaigns.find((entry) => entry.id === item.campaignId);
+  const stale: Array<{ target: CreativeTarget; record: TargetApprovalRecord; staleReason: string }> = [];
+  for (const target of targets) {
+    const record = approvals[target.accountId];
+    if (!record) continue;
+    if (record.status === "reopened") {
+      stale.push({
+        target,
+        record,
+        staleReason: record.reason || "Approval reopened",
+      });
+    } else if (record.key !== targetReviewKey(item, target, campaign)) {
+      stale.push({
+        target,
+        record,
+        staleReason: "Target content changed",
+      });
+    }
+  }
+  return stale;
+}
+
 export function socialReviewStateLabel(
   state: Pick<LabState, "campaigns">,
   item: Item,
 ) {
-  const campaign = state.campaigns.find((entry) => entry.id === item.campaignId);
-  const stale =
-    !!item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, campaign);
+  const stale = socialReviewNeedsRefresh(state, item);
   if (stale && ["approved", "scheduled", "preloaded"].includes(item.status))
     return "Approval expired · resubmit";
   if (item.status === "needs_review") return "Awaiting review";
@@ -219,7 +249,10 @@ export function socialReviewNeedsRefresh(
   item: Item,
 ) {
   const campaign = state.campaigns.find((entry) => entry.id === item.campaignId);
-  return !!item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, campaign);
+  if (!!item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, campaign)) {
+    return true;
+  }
+  return staleTargetApprovals(state, item).length > 0;
 }
 
 export function socialIssues(
@@ -235,7 +268,21 @@ export function socialIssues(
     const label = socialAccountLabel(resolved.account, resolved.target.boundHandle);
     for (const blocker of resolved.blockers) issues.push(`${label}: ${blocker}`);
   }
-  if (socialReviewNeedsRefresh(state, item)) issues.push("Approval expired · resubmit for review.");
+  for (const entry of staleTargetApprovals(state, item)) {
+    const account = socialAccountFor(state, entry.target.accountId);
+    const label = socialAccountLabel(account, entry.target.boundHandle);
+    issues.push(`${label}: ${entry.staleReason} · resubmit for review.`);
+  }
+  if (
+    item.editorial?.reviewKey &&
+    item.editorial.reviewKey !==
+      reviewKey(
+        item,
+        state.campaigns.find((entry) => entry.id === item.campaignId),
+      )
+  ) {
+    issues.push("Approval expired · resubmit for review.");
+  }
   return issues;
 }
 

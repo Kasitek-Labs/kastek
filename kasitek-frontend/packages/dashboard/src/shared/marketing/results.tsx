@@ -9,6 +9,12 @@ import { money } from "./campaign-planning";
 import { completed } from "./delivery-engine";
 import { dayAt } from "./lab-state";
 import { CHANNEL_META } from "./marketing-fixtures";
+import {
+  filterAccessibleItems,
+  marketingCan,
+  marketingDenialReason,
+  type MarketingPermissionScope,
+} from "./marketing-permissions";
 import { useMarketingStore } from "./marketing-store";
 import { buildMarketingSummary, summaryQueryParams, type MetricsFilter } from "./metrics";
 import { formatZonedDateTime } from "../lib/timezone";
@@ -40,7 +46,46 @@ function summarySnapshot(commitments: ReturnType<typeof evaluateCommitments>, ro
   };
 }
 
-export function Results({ campaignId }: { campaignId?: string }) {
+function defaultResultsScope(
+  actor: string,
+  isAgency: boolean,
+  pathname: string,
+): MarketingPermissionScope {
+  const clientMatch = pathname.match(/^\/agency\/clients\/([^/]+)/);
+  const routeClientId = clientMatch?.[1];
+  if (actor === "client") {
+    const clientId = routeClientId ?? "client";
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "reviewer",
+      assignedClientId: clientId,
+      clientId,
+    };
+  }
+  if (actor === "editor" || actor === "reviewer") {
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "member",
+      clientId: routeClientId,
+    };
+  }
+  return {
+    signedIn: true,
+    workspaceKind: isAgency ? "organization" : "personal",
+    role: "owner",
+    clientId: routeClientId,
+  };
+}
+
+export function Results({
+  campaignId,
+  permissionScope,
+}: {
+  campaignId?: string;
+  permissionScope?: MarketingPermissionScope;
+}) {
   const {
     state: s,
     insightsDisconnected,
@@ -57,7 +102,13 @@ export function Results({ campaignId }: { campaignId?: string }) {
   const [params, setParams] = useSearchParams();
   const base = pathname.split(/\/(campaigns|analytics|content)(\/|$)/)[0] || "/growth";
   const isAgency = pathname.startsWith("/agency/");
-  const isClientActor = actor === "client" || actor === "reviewer";
+  const scopePermissions =
+    permissionScope ?? defaultResultsScope(actor, isAgency, pathname);
+  const canView = marketingCan(scopePermissions, "view");
+  const canExport = marketingCan(scopePermissions, "export");
+  const exportDenialReason = marketingDenialReason(scopePermissions, "export");
+  const isClientActor =
+    actor === "client" || actor === "reviewer" || scopePermissions.role === "reviewer";
   const labMode = isDemoLabMode("demo");
   const [scope, setScope] = React.useState(campaignId ?? params.get("scope") ?? params.get("campaignId") ?? "");
   const [channel, setChannel] = React.useState<MetricsFilter["channel"]>(
@@ -107,7 +158,14 @@ export function Results({ campaignId }: { campaignId?: string }) {
   const campaign = s.campaigns.find((c) => c.id === campaignId);
   const isOpenEnded =
     campaign && (campaign.duration ?? (campaign.mode === "ongoing" ? "open" : "fixed")) === "open";
-  const items = summary.deliverables;
+  const accessibleDeliverables = filterAccessibleItems(
+    scopePermissions,
+    summary.deliverables as Array<(typeof summary.deliverables)[number] & { clientId?: string }>,
+  );
+  const accessibleIds = new Set(accessibleDeliverables.map((item) => item.id));
+  const selectedAccessible =
+    selected && accessibleIds.has(selected) ? selected : "";
+  const items = accessibleDeliverables;
   const events = summary.attempts;
   const outcomes = summary.outcomes;
   const visible = items;
@@ -121,12 +179,12 @@ export function Results({ campaignId }: { campaignId?: string }) {
   const deliveryRateLabel = events.length
     ? `${sent.length} / ${events.length} (${Math.round((sent.length / events.length) * 100)}%)`
     : "Unknown (no dispatches yet)";
-  const rows = summary.deliverableRows;
+  const rows = summary.deliverableRows.filter((row) => accessibleIds.has(row.id));
   const commitments = evaluateCommitments(s, zone);
   const exceptions = evaluateDeliveryExceptions(s, zone);
   const currentPeriod = dayAt(s.now, zone).slice(0, 7);
   const latestSignOff = clientReports.find((r) => r.period === currentPeriod);
-  const canEdit = actor === "owner" || actor === "editor";
+  const canEdit = marketingCan(scopePermissions, "edit");
   const hasPriorData = summary.comparison.previous !== null;
   const periodCards = [
     { label: "Current", since: period.since, until: period.until },
@@ -159,6 +217,10 @@ export function Results({ campaignId }: { campaignId?: string }) {
   }
 
   function download() {
+    if (!canExport) {
+      toast.error(exportDenialReason ?? "Export permission required");
+      return;
+    }
     const clientSafe = effectiveClientSafe;
     const payload = clientSafe
       ? {
@@ -225,6 +287,14 @@ export function Results({ campaignId }: { campaignId?: string }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  if (!canView) {
+    return (
+      <div className="lab-glass-card text-sm text-muted-foreground">
+        {marketingDenialReason(scopePermissions, "view") ?? "Access required"}
+      </div>
+    );
+  }
+
   return (
     <div className="lab-section-stack">
       <div className="lab-glass-card space-y-3">
@@ -261,12 +331,24 @@ export function Results({ campaignId }: { campaignId?: string }) {
               </Button>
             )}
             {!isClientActor && (
-              <Button size="sm" variant="outline" onClick={download}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canExport}
+                title={!canExport ? (exportDenialReason ?? undefined) : undefined}
+                onClick={download}
+              >
                 Export JSON
               </Button>
             )}
             {isClientActor && (
-              <Button size="sm" variant="outline" onClick={download}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canExport}
+                title={!canExport ? (exportDenialReason ?? undefined) : undefined}
+                onClick={download}
+              >
                 Export summary
               </Button>
             )}
@@ -337,7 +419,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
           <label>
             Content
             <select
-              value={selected}
+              value={selectedAccessible}
               onChange={(event) => {
                 setSelected(event.target.value);
                 syncParams({ deliverableId: event.target.value || undefined });

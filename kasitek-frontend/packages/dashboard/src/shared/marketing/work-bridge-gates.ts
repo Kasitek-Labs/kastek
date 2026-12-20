@@ -1,5 +1,10 @@
 import { resolveTimeZone } from "../lib/timezone";
 import { dayAt, type LabState } from "./lab-state";
+import {
+  marketingCan,
+  marketingDenialReason,
+  type MarketingPermissionScope,
+} from "./marketing-permissions";
 import type { OperationalGate } from "./marketing-types";
 import { campaignHref, type WorkRouteContext } from "./work-bridge-route";
 
@@ -32,6 +37,8 @@ export type WorkCampaignGate = {
   blockedBy: WorkCampaignGateDependency[];
   planHref: string;
   source: "campaign";
+  canAction?: boolean;
+  denialReason?: string | null;
 };
 
 const CATEGORY_LABELS: Record<OperationalGate["category"], string> = {
@@ -46,15 +53,53 @@ export function gateCategoryLabel(category: OperationalGate["category"]) {
   return CATEGORY_LABELS[category] ?? category;
 }
 
+function defaultGateScope(
+  state: LabState,
+  route: WorkRouteContext,
+): MarketingPermissionScope {
+  if (state?.actor === "client") {
+    const clientId = route.clientId ?? "client";
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "reviewer",
+      assignedClientId: clientId,
+      clientId,
+      policy: state?.library?.policy,
+    };
+  }
+  if (state?.actor === "editor" || state?.actor === "reviewer") {
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "member",
+      clientId: route.clientId ?? undefined,
+    };
+  }
+  return {
+    signedIn: true,
+    workspaceKind: route.product === "agency" ? "organization" : "personal",
+    role: "owner",
+    clientId: route.clientId ?? undefined,
+  };
+}
+
 export function buildWorkCampaignGates({
   state,
   route,
   workspaceTimeZone,
+  permissionScope,
 }: {
   state: LabState;
   route: WorkRouteContext;
   workspaceTimeZone?: string;
+  permissionScope?: MarketingPermissionScope;
 }): WorkCampaignGate[] {
+  const scope: MarketingPermissionScope = permissionScope
+    ? { ...permissionScope, clientId: permissionScope.clientId ?? route.clientId ?? undefined }
+    : defaultGateScope(state, route);
+  if (!marketingCan(scope, "view")) return [];
+
   const zone = resolveTimeZone(workspaceTimeZone, "Africa/Johannesburg");
   const now = Number.isFinite(state?.now) ? state.now : Date.now();
   const today = dayAt(now, zone);
@@ -115,6 +160,8 @@ export function buildWorkCampaignGates({
       blockedBy,
       planHref: campaignHref(route, gate.campaignId, "Plan"),
       source: "campaign",
+      canAction: marketingCan(scope, gate.category === "approval" ? "review" : "edit"),
+      denialReason: marketingDenialReason(scope, gate.category === "approval" ? "review" : "edit"),
     });
   }
 

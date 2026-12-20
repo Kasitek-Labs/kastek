@@ -17,6 +17,15 @@ export const whatsappTemplates = [
 
 export type ReviewPolicy = "solo" | "internal" | "client" | "internal_client";
 export type ReviewStage = "internal" | "client";
+export type TargetApprovalRecord = {
+  version: number;
+  key: string;
+  actor: string;
+  at: string;
+  reason: string;
+  status: "approved" | "reopened";
+  stage?: ReviewStage;
+};
 type Decision = { version: number; actor: string; at: string; reason: string; result: string; stage?: ReviewStage };
 
 export type TargetOverrideKey = "caption" | "mediaIds" | "crop" | "link" | "format" | "time";
@@ -134,6 +143,7 @@ export type EditorialFields = {
   due?: string;
   reviewKey?: string;
   reviewStages?: ReviewStage[];
+  targetApprovals?: Record<string, TargetApprovalRecord>;
   history?: Revision[];
   decisions?: Decision[];
 };
@@ -300,8 +310,24 @@ export function editPatch(item: Item) {
     },
   };
 }
+export function targetReviewKey(
+  item: Item,
+  target: CreativeTarget,
+  campaign?: MarketingCampaign,
+) {
+  return JSON.stringify([
+    item.body,
+    item.headline,
+    item.destinationUrl,
+    target.accountId,
+    target.boundExternalId,
+    target.overrides,
+    item.editorial?.mediaIds,
+    campaign?.brief,
+  ]);
+}
 export function reviewKey(item: Item, campaign?: MarketingCampaign) {
-  const { reviewKey, history, decisions, ...fields } = item.editorial ?? {};
+  const { reviewKey, history, decisions, targetApprovals, ...fields } = item.editorial ?? {};
   return JSON.stringify([
     revision(item),
     fields,

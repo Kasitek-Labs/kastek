@@ -2112,10 +2112,14 @@
     gap: 6px;
   }
   .cs-account-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    overflow-x: auto;
     gap: 6px;
+    min-width: 0;
+    padding-bottom: 2px;
   }
   .cs-account-card {
+    flex: 0 0 162px;
     padding: 6px;
     gap: 4px;
   }

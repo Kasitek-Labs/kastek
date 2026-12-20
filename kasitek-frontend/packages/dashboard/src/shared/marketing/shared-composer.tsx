@@ -1,12 +1,20 @@
 import { ArticleBody, ArticleEditor, ChannelGuide, ReuseOptions } from "./channel-tools";
 import {
+  capabilityTargetForItem,
+  destinationReady,
+  evaluateChannelCapability,
   reuseFields,
   sourceFields,
-  destinationReady,
   type ReuseField,
 } from "./channel-capabilities";
 import { defaultConfig } from "./delivery-engine";
-import { directPreview } from "./direct-preview";
+import {
+  batchReviewKey,
+  directPreview,
+  templateLanguagesFor,
+  whatsappTemplateButtons,
+  type DirectConfigWithReview,
+} from "./direct-preview";
 import { EmailSections, RecipientFields } from "./direct-fields";
 import * as React from "react";
 import {
@@ -383,10 +391,18 @@ export function Preview({
                 Template buttons
               </span>
               <div className="flex flex-wrap gap-1.5">
-                <span className="rounded-md border px-2 py-1">
-                  {item.ctaLabel || "View details"}
-                </span>
-                <span className="rounded-md border px-2 py-1">Reply</span>
+                {whatsappTemplateButtons(item).map((button, buttonIndex) => (
+                  <span
+                    key={`${button.type}-${button.label}-${buttonIndex}`}
+                    className="inline-flex items-center gap-1 rounded-md border px-2 py-1"
+                  >
+                    <span aria-hidden="true">{button.type === "URL" ? "↗" : "↩"}</span>
+                    <span>{button.label}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {button.type === "URL" ? "URL" : "Quick reply"}
+                    </span>
+                  </span>
+                ))}
               </div>
             </div>
           )}
@@ -743,6 +759,23 @@ function Editor({
   const config = item.editorial?.directConfig ?? state.delivery.config[item.id] ?? defaultConfig();
   const preview = directPreview(state, item, config);
   const sample = preview?.samples.find((row) => row.id === sampleId) ?? preview?.samples[0];
+  const storedReviewKey =
+    (item.editorial?.directConfig as DirectConfigWithReview | undefined)?.batchReviewedKey ?? "";
+  const [batchReviewedKey, setBatchReviewedKey] = React.useState(storedReviewKey);
+  const effectiveReviewKey = batchReviewedKey || storedReviewKey;
+  const currentBatchKey = preview ? batchReviewKey(item, config, preview.snapshotHash) : "";
+  const batchReviewConfirmed = Boolean(
+    format === "whatsapp" && effectiveReviewKey && effectiveReviewKey === currentBatchKey,
+  );
+  const batchReviewInvalidated = Boolean(
+    format === "whatsapp" && effectiveReviewKey && effectiveReviewKey !== currentBatchKey,
+  );
+  const capabilityTarget = capabilityTargetForItem(item);
+  const capabilityEval = evaluateChannelCapability(
+    capabilityTarget.provider,
+    capabilityTarget.accountType,
+    capabilityTarget.format,
+  );
   const e = item.editorial!;
   const active = campaigns.find((c) => c.id === item.campaignId);
   const itemSeries = series.find((s) => s.id === item.seriesId);
@@ -796,7 +829,12 @@ function Editor({
   function save(status: "draft" | "needs_review" | "approved") {
     const problem =
       submissionError(item, templates) ??
-      (preview?.missing.length ? "Add missing fallback values before review." : undefined);
+      (!capabilityEval.supported ? capabilityEval.reason : undefined) ??
+      preview?.blockedReason ??
+      (preview?.missing.length ? "Add missing fallback values before review." : undefined) ??
+      (format === "whatsapp" && !batchReviewConfirmed
+        ? "Confirm batch review before scheduling."
+        : undefined);
     if (status !== "draft" && problem) {
       setError(problem);
       return;
@@ -893,6 +931,44 @@ function Editor({
             {saved}
           </span>
         </div>
+        {capabilityEval.capability && (
+          <section
+            aria-label="Channel capability"
+            className="grid gap-1.5 rounded-lg border bg-background/50 p-3 text-xs sm:grid-cols-2"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 sm:col-span-2">
+              <strong>
+                {capabilityEval.capability.provider} · {capabilityEval.capability.accountType} ·{" "}
+                {capabilityEval.capability.format}
+              </strong>
+              <LabPill tone={capabilityEval.supported ? "success" : "warning"}>
+                {capabilityEval.supported ? "Supported" : "Unsupported"}
+              </LabPill>
+            </div>
+            <p>
+              <span className="text-muted-foreground">Timing:</span>{" "}
+              {capabilityEval.capability.timingRules}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Preview:</span>{" "}
+              {capabilityEval.capability.previewFidelity}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Permissions:</span>{" "}
+              {capabilityEval.capability.requiredPermissions.join(", ")}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Outcome:</span>{" "}
+              {capabilityEval.capability.outcomeSignals}
+            </p>
+            {!capabilityEval.supported && (
+              <div role="alert" className="text-destructive sm:col-span-2">
+                <p>{capabilityEval.reason}</p>
+                <p className="text-muted-foreground">{capabilityEval.safeDraftNote}</p>
+              </div>
+            )}
+          </section>
+        )}
         <div className="editorial-fields">
           {field("Internal title", item.title, (title) => patch({ title }))}
           <label>
@@ -1042,43 +1118,91 @@ function Editor({
             </div>
           )}
           {format === "whatsapp" && (
-            <label>
-              Approved WhatsApp template
-              <select
-                value={item.templateName ?? ""}
-                onChange={(ev) => {
-                  const template = templates.find(
-                    (t) => t.name === ev.target.value && t.status === "APPROVED",
-                  );
-                  patch({
-                    templateName: ev.target.value,
-                    body: template?.body ?? "",
-                    editorial: {
-                      ...e,
-                      directConfig: {
-                        ...config,
-                        language: template?.language ?? "English (ZA)",
-                        fields: {},
-                      },
-                    },
-                  });
-                }}
-              >
-                <option value="">Choose template</option>
-                {templates
-                  .filter((t) => t.status === "APPROVED")
-                  .map((t) => (
-                    <option key={t.id} value={t.name}>
-                      {t.name} · {t.language}
+            <>
+              <label>
+                Approved WhatsApp template
+                <select
+                  value={item.templateName ?? ""}
+                  onChange={(ev) => {
+                    const nextName = ev.target.value;
+                    const approvedMatches = templates.filter(
+                      (t) => t.name === nextName && t.status === "APPROVED",
+                    );
+                    const matched =
+                      approvedMatches.find((t) => t.language === config.language) ??
+                      approvedMatches[0];
+                    const nextLang =
+                      matched?.language ??
+                      (templateLanguagesFor(nextName, templates).includes(config.language)
+                        ? config.language
+                        : "English (ZA)");
+                    const nextConfig: DirectConfigWithReview = {
+                      ...config,
+                      language: nextLang,
+                      fields: {},
+                      ...(effectiveReviewKey ? { batchReviewedKey: effectiveReviewKey } : {}),
+                    };
+                    patch({
+                      templateName: nextName,
+                      body: matched?.body ?? (nextName ? item.body : ""),
+                      editorial: { ...e, directConfig: nextConfig },
+                    });
+                  }}
+                >
+                  <option value="">Choose template</option>
+                  {Array.from(
+                    new Set([
+                      ...templates.filter((t) => t.status === "APPROVED").map((t) => t.name),
+                      ...whatsappTemplates,
+                    ]),
+                  ).map((name) => {
+                    const langs = Array.from(
+                      new Set(
+                        templates
+                          .filter((t) => t.name === name && t.status === "APPROVED")
+                          .map((t) => t.language),
+                      ),
+                    );
+                    return (
+                      <option key={name} value={name}>
+                        {langs.length ? `${name} · ${langs.join(", ")}` : name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <label>
+                Template language
+                <select
+                  aria-label="Template language"
+                  value={config.language}
+                  onChange={(ev) => {
+                    const nextLang = ev.target.value;
+                    const variantTpl = templates.find(
+                      (t) =>
+                        t.name === item.templateName &&
+                        t.status === "APPROVED" &&
+                        t.language === nextLang,
+                    );
+                    const nextConfig: DirectConfigWithReview = {
+                      ...config,
+                      language: nextLang,
+                      ...(effectiveReviewKey ? { batchReviewedKey: effectiveReviewKey } : {}),
+                    };
+                    patch({
+                      ...(variantTpl ? { body: variantTpl.body } : {}),
+                      editorial: { ...e, directConfig: nextConfig },
+                    });
+                  }}
+                >
+                  {templateLanguagesFor(item.templateName, templates).map((lang) => (
+                    <option key={lang} value={lang}>
+                      {lang}
                     </option>
                   ))}
-                {whatsappTemplates
-                  .filter((name) => !templates.some((t) => t.name === name))
-                  .map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-              </select>
-            </label>
+                </select>
+              </label>
+            </>
           )}
           {direct &&
             field("Audience label", item.recipientSegment, (recipientSegment) =>
@@ -1168,7 +1292,13 @@ function Editor({
               setSampleId(id);
               setTested(false);
             }}
-            change={(directConfig) => fields({ directConfig })}
+            change={(directConfig) => {
+              const nextConfig: DirectConfigWithReview = {
+                ...directConfig,
+                ...(effectiveReviewKey ? { batchReviewedKey: effectiveReviewKey } : {}),
+              };
+              fields({ directConfig: nextConfig });
+            }}
           />
         )}
         {format !== "whatsapp" && (
@@ -1230,28 +1360,95 @@ function Editor({
           {field("Review due", e.due, (due) => fields({ due }), "date")}
         </div>
         {direct && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const message =
-                  submissionError(item, templates) ??
-                  (!sample
-                    ? "No eligible recipients."
-                    : preview?.missing.length
-                      ? "Add missing fallback values."
-                      : undefined);
-                setError(message ?? "");
-                setTested(!message);
-              }}
-            >
-              Test preview
-            </Button>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const message =
+                    submissionError(item, templates) ??
+                    preview?.blockedReason ??
+                    (!sample
+                      ? "No eligible recipients."
+                      : preview?.missing.length
+                        ? "Add missing fallback values."
+                        : undefined);
+                  setError(message ?? "");
+                  setTested(!message);
+                }}
+              >
+                Test preview
+              </Button>
+              {format === "whatsapp" && (
+                <Button
+                  variant={batchReviewConfirmed ? "secondary" : "default"}
+                  size="sm"
+                  disabled={Boolean(preview?.blockedReason || preview?.missing.length || !sample)}
+                  onClick={() => {
+                    const message =
+                      submissionError(item, templates) ??
+                      preview?.blockedReason ??
+                      (preview?.missing.length ? "Add missing fallback values." : undefined);
+                    if (message) {
+                      setError(message);
+                      return;
+                    }
+                    setBatchReviewedKey(currentBatchKey);
+                    const nextConfig: DirectConfigWithReview = {
+                      ...config,
+                      batchReviewedKey: currentBatchKey,
+                    };
+                    fields({ directConfig: nextConfig });
+                    toast.success("Batch review confirmed");
+                  }}
+                >
+                  Confirm batch review
+                </Button>
+              )}
+              {format === "whatsapp" &&
+                (batchReviewConfirmed ? (
+                  <LabPill tone="success">Batch review confirmed</LabPill>
+                ) : batchReviewInvalidated ? (
+                  <LabPill tone="warning">Batch review invalidated</LabPill>
+                ) : (
+                  <LabPill tone="neutral">Batch review pending</LabPill>
+                ))}
+            </div>
+            {format === "whatsapp" && batchReviewInvalidated && (
+              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+                Batch review invalidated — confirm batch review again before scheduling.
+              </p>
+            )}
             {tested && sample && (
-              <small role="status">
-                Simulated test · {sample.name} · {sample.body}
-              </small>
+              <section
+                aria-label="Test preview card"
+                className="space-y-1.5 rounded-lg border bg-background/60 p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>Test preview · {sample.name}</strong>
+                  <span className="text-muted-foreground">
+                    {format === "whatsapp"
+                      ? `${item.templateName || "No template"} · ${config.language}`
+                      : config.sender}
+                  </span>
+                </div>
+                <p role="status" className="whitespace-pre-wrap">
+                  Simulated test · {sample.name} · {sample.body}
+                </p>
+                {format === "whatsapp" && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {whatsappTemplateButtons(item).map((button, buttonIndex) => (
+                      <span
+                        key={`${button.type}-${button.label}-${buttonIndex}`}
+                        className="rounded border px-2 py-0.5 text-[11px]"
+                      >
+                        {button.type === "URL" ? `↗ ${button.label}` : `↩ ${button.label}`}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </section>
             )}
           </div>
         )}

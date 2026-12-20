@@ -43,8 +43,26 @@ export function RecipientFields({ item, config, change, preview, selected, selec
       <details>
         <summary className="cursor-pointer">{preview.samples.length} eligible · {preview.total - preview.samples.length} excluded · {preview.reviewed ? "Reviewed audience" : "Audience estimate"}</summary>
         {[...preview.reasons].map(([reason, count]) => <p key={reason}>{reason} · {count}</p>)}
+        {preview.optedOutAfterReview.length > 0 && (
+          <p className="text-amber-700 dark:text-amber-300">
+            Opted out after review · {preview.optedOutAfterReview.join(", ")}
+          </p>
+        )}
       </details>
+      {preview.optedOutAfterReview.length > 0 && (
+        <p role="alert" className="text-amber-700 dark:text-amber-300">
+          Opted out after review · {preview.optedOutAfterReview.length}
+        </p>
+      )}
+      {preview.blockedReasons.length > 0 && (
+        <div role="alert" className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-destructive">
+          {preview.blockedReasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+        </div>
+      )}
       {preview.missing.length > 0 && <p role="alert" className="text-destructive">Missing values · {preview.missing.join(", ")}</p>}
+      <p className="text-xs text-muted-foreground">{preview.fallbackPolicy}</p>
     </section>
   );
 }

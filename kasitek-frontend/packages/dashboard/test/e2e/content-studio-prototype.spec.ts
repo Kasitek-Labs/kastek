@@ -762,7 +762,7 @@ test.describe("Vessel client review and mobile composer", () => {
     await page
       .locator(".editorial-row")
       .filter({ hasText: "Cold brew walkthrough" })
-      .getByRole("button", { name: /Cold brew walkthrough/ })
+      .getByRole("button", { name: /^Cold brew walkthrough/ })
       .click();
     await expect(composer).toBeVisible();
     await page.getByRole("button", { name: "← Back" }).click();

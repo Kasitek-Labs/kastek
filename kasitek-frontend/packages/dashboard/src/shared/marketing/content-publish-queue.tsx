@@ -28,8 +28,13 @@ import type {
   MarketingWorkspaceContext,
 } from "./marketing-types";
 
-import { QUEUE_STATE_META, queueStateFor, type QueueState } from "./queue-state";
-export { QUEUE_STATE_META, queueStateFor };
+import {
+  QUEUE_STATE_META,
+  queueRemediationFor,
+  queueStateFor,
+  type QueueState,
+} from "./queue-state";
+export { QUEUE_STATE_META, queueRemediationFor, queueStateFor };
 export type { QueueState };
 
 export const PUBLISH_FILTER_KEYS = [
@@ -236,6 +241,91 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
     );
   }
 
+  const activeStoppableAttempts = delivery.attempts.filter(stoppable);
+  const activeCampaigns = campaigns.filter(
+    (c) => !c.cancelled && !c.emergencyPaused && c.status !== "paused" && c.status !== "completed",
+  );
+  const activeSchedules = state.schedules.filter((s) => s.active);
+  const canEmergencyPause =
+    owner &&
+    (activeStoppableAttempts.length > 0 ||
+      activeCampaigns.length > 0 ||
+      activeSchedules.length > 0);
+
+  async function runEmergencyPause() {
+    if (!owner) return;
+    const irreversibleCount = delivery.attempts.filter(
+      (a) => a.status === "accepted" || completed(a) || a.status === "manual",
+    ).length;
+    if (
+      !(await confirm({
+        title: "Emergency pause all publishing?",
+        description: [
+          `${activeStoppableAttempts.length} active/queued target${activeStoppableAttempts.length === 1 ? "" : "s"} will be held`,
+          `${activeCampaigns.length} campaign${activeCampaigns.length === 1 ? "" : "s"} paused`,
+          `${activeSchedules.length} recurring schedule${activeSchedules.length === 1 ? "" : "s"} paused`,
+          `${irreversibleCount} irreversible (accepted or completed) cannot be recalled`,
+        ].join(" · "),
+        confirmLabel: "Emergency pause",
+        variant: "destructive",
+      }))
+    )
+      return;
+    let pausedAttempts = 0;
+    let pausedCampaigns = 0;
+    let pausedSchedules = 0;
+    const ok = mutate("Emergency pause all publishing", (draft) => {
+      requireOwner(draft);
+      const stopIds = draft.delivery.attempts.filter(stoppable).map((a) => a.id);
+      if (stopIds.length) {
+        recover(draft, stopIds, "Pause");
+        pausedAttempts = stopIds.length;
+      }
+      for (const c of draft.campaigns) {
+        if (!c.cancelled && !c.emergencyPaused && c.status !== "paused" && c.status !== "completed") {
+          c.emergencyPaused = true;
+          c.status = "paused";
+          pausedCampaigns++;
+        }
+      }
+      for (const sch of draft.schedules) {
+        if (sch.active) {
+          sch.active = false;
+          pausedSchedules++;
+        }
+      }
+      for (const item of draft.deliverables) {
+        if (
+          item.status === "scheduled" &&
+          !draft.delivery.attempts.some(
+            (a) => a.deliverableId === item.id && (stoppable(a) || a.status === "accepted"),
+          )
+        ) {
+          item.status = "paused";
+        }
+      }
+    });
+    if (!ok) return;
+    toast.warning(
+      `Emergency pause active · ${pausedAttempts} held · ${pausedCampaigns} campaign${pausedCampaigns === 1 ? "" : "s"} paused · ${pausedSchedules} schedule${pausedSchedules === 1 ? "" : "s"} paused`,
+    );
+  }
+
+  function focusQueueItem(id: string) {
+    const next = new URLSearchParams(params);
+    for (const key of PUBLISH_FILTER_KEYS) next.delete(key);
+    next.set("view", "publish");
+    next.set("item", id);
+    setParams(next, { replace: true });
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`queue-item-${id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus({ preventScroll: true });
+      }
+    });
+  }
+
   async function runBulk(action: Recovery) {
     if (!owner || !selectedItems.length) return;
     const due = action === "Reschedule" ? localInstant(rescheduleAt, rescheduleZone) : undefined;
@@ -255,6 +345,7 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
       ({ attempt }) =>
         attempt.status === "accepted" || completed(attempt) || attempt.status === "manual",
     ).length;
+    const uncertain = selectedAttempts.filter(({ attempt }) => attempt.status === "unknown").length;
     const affectedByItem = selectedItems.flatMap((item) => {
       const count = eligibleAttempts(attemptsFor(item), action).length;
       return count ? [`${item.title} (${count})`] : [];
@@ -264,7 +355,10 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
         title: `${action}?`,
         description: [
           affectedByItem.join(", "),
-          `${targets.length} affected · ${skipped} skipped · ${irreversible} accepted or completed`,
+          `${targets.length} eligible · ${skipped} skipped · ${irreversible} irreversible`,
+          action === "Retry failed" && uncertain > 0
+            ? `${uncertain} uncertain (reconcile before retrying)`
+            : null,
           action === "Reschedule"
             ? `${rescheduleAt.replace("T", " ")} ${rescheduleZone}`
             : null,
@@ -366,8 +460,8 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
 
       {owner && (
         <section className="lab-glass-card space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
+          <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-start justify-between gap-2 rounded-lg bg-background/95 px-1 py-2 backdrop-blur-sm">
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold">Publishing queue</h2>
               <p className="text-xs text-muted-foreground">
                 Standalone, series and campaign content in one place.
@@ -388,6 +482,14 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
                   Clear filters
                 </Button>
               )}
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={!canEmergencyPause}
+                onClick={() => void runEmergencyPause()}
+              >
+                Emergency pause
+              </Button>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -555,19 +657,40 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
           </div>
           {bulkResult.failed.length ? (
             <div className="space-y-1">
-              {bulkResult.failed.map((failure, index) => (
-                <div key={`${failure.id}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 p-2">
-                  <span>
-                    <strong className="text-foreground">{failure.title}</strong> · {failure.error}
-                  </span>
-                  <Link
-                    className="font-medium text-primary underline"
-                    to={`${context.contentHref}?view=publish&item=${encodeURIComponent(failure.id)}&status=failed`}
+              {bulkResult.failed.map((failure, index) => {
+                const failedItem = deliverables.find((d) => d.id === failure.id);
+                return (
+                  <div
+                    key={`${failure.id}-${index}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 p-2"
                   >
-                    Open unresolved item
-                  </Link>
-                </div>
-              ))}
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-foreground">{failure.title}</strong> · {failure.error}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        className="font-medium text-primary underline"
+                        to={`${context.contentHref}?view=publish&item=${encodeURIComponent(failure.id)}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          focusQueueItem(failure.id);
+                        }}
+                      >
+                        Open unresolved item
+                      </Link>
+                      {canOpen && failedItem && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditor(failedItem)}
+                        >
+                          Open editor
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <p className="text-muted-foreground">All eligible selected work updated once.</p>
@@ -575,18 +698,49 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
         </section>
       ) : null}
 
-      {displayed.map((item) => (
-        <Activity
-          key={item.id}
-          item={item}
-          coordinated={false}
-          selectable={owner}
-          selected={selected.includes(item.id)}
-          onSelect={(checked) => toggleSelected(item.id, checked)}
-          onOpen={canOpen ? () => openEditor(item) : undefined}
-          highlight={item.id === focusId}
-        />
-      ))}
+      {displayed.map((item) => {
+        const itemAttempts = attemptsFor(item);
+        const remediation = queueRemediationFor(itemAttempts);
+        return (
+          <div
+            key={item.id}
+            id={`queue-item-${item.id}`}
+            tabIndex={-1}
+            className="space-y-2 focus:outline-none"
+          >
+            {remediation.kind === "missed_approval" || remediation.kind === "connection_lost" ? (
+              <div
+                role="status"
+                data-hold-reason={remediation.kind}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+              >
+                <span className="min-w-0 flex-1 break-words">
+                  <strong className="font-semibold">{remediation.label}:</strong>{" "}
+                  {remediation.remediation}
+                </span>
+                {remediation.kind === "missed_approval" && canOpen ? (
+                  <Button size="sm" variant="outline" onClick={() => openEditor(item)}>
+                    Review &amp; approve
+                  </Button>
+                ) : remediation.kind === "connection_lost" && context.settingsHref ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link to={context.settingsHref}>Reconnect</Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            <Activity
+              item={item}
+              coordinated={false}
+              selectable={owner}
+              selected={selected.includes(item.id)}
+              onSelect={(checked) => toggleSelected(item.id, checked)}
+              onOpen={canOpen ? () => openEditor(item) : undefined}
+              highlight={item.id === focusId}
+            />
+          </div>
+        );
+      })}
 
       {!displayed.length && (
         <div className="lab-glass-card space-y-2">
@@ -670,13 +824,14 @@ function attentionItems(
     }
   }
   for (const { item, attempts, failed } of publicationIssues.values()) {
+    const remediation = queueRemediationFor(attempts);
     const states = [...new Set(attempts.map((a) => a.status))];
     const destinations = [...new Set(attempts.map((a) => a.destination))].slice(0, 3);
     items.push({
       id: "delivery-" + item.id,
       category: "delivery",
-      title: `${item.title} · ${failed ? "Failed or unknown publication" : "Held publication"}`,
-      detail: `${states.join(", ")} · ${destinations.join(", ")}${attempts.length > destinations.length ? " …" : ""}`,
+      title: `${item.title} · ${failed ? "Failed or unknown publication" : remediation.label || "Held publication"}`,
+      detail: `${remediation.remediation ? remediation.remediation + " · " : ""}${states.join(", ")} · ${destinations.join(", ")}${attempts.length > destinations.length ? " …" : ""}`,
       href: queueLink("publish", { item: item.id, status: failed ? "failed" : "held" }),
       tone: failed ? "danger" : "warning",
     });
