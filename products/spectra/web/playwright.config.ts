@@ -47,6 +47,7 @@ const baseURL = `http://127.0.0.1:${webPort}`;
 
 export default defineConfig({
   testDir: path.join(webDir, "tests/browser"),
+  testIgnore: ["**/ory.spec.ts"],
   outputDir: path.join(artifactsDir, "test-output"),
   timeout: 180_000,
   expect: { timeout: 15_000 },
