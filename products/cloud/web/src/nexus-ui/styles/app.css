@@ -5097,11 +5097,6 @@ button.ov-agent:hover {
   padding-top: 4px;
 }
 
-.provider-picker {
-  margin-top: 12px;
-  max-width: 480px;
-}
-
 .provider-picker .search-field {
   min-width: 0;
   max-width: none;
@@ -5109,12 +5104,13 @@ button.ov-agent:hover {
 
 .provider-picker .search-field input {
   width: 100%;
-  padding-right: 32px;
+  background: var(--surface);
+  color: var(--ink);
 }
 
-.provider-picker .search-field svg:last-child {
-  left: auto;
-  right: 10px;
+.provider-picker input:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100px var(--surface);
+  -webkit-text-fill-color: var(--ink);
 }
 
 .provider-options {

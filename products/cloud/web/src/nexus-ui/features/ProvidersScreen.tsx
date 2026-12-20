@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
+  ChevronRight,
   KeyRound,
   Pencil,
   Plus,
@@ -200,8 +200,12 @@ export function ProvidersPanel() {
   const [legacyError, setLegacyError] = useState<string | null>(null);
   const [legacyDialogOpen, setLegacyDialogOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
-  const providerListId = useId();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const providerListId = useId();
+  const pickerInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (pickerOpen) pickerInput.current?.focus();
+  }, [pickerOpen]);
   const [highlight, setHighlight] = useState(0);
   const closePicker = () => {
     setPickerOpen(false);
@@ -736,17 +740,23 @@ export function ProvidersPanel() {
         </>
       ) : (
         <>
-          {connections.length > 0 ? (
-            <section className="card card-pad">
-              <div className="row-between wrap" style={{ marginBottom: 14 }}>
-                <h2 className="card-title">Connected providers</h2>
-                {canManage && activeConnections.length > 0 ? (
-                  <Button size="sm" variant="secondary" onClick={() => setOtherDialog({ kind: "default" })}>
-                    <Star size={13} /> Change default
+          <section className="card card-pad">
+            <div className="row-between wrap" style={{ gap: 10, marginBottom: connections.length ? 14 : 0 }}>
+              <h2 className="card-title">Model providers</h2>
+              {canManage ? (
+                <div className="row wrap">
+                  {activeConnections.length > 0 && (
+                    <Button size="sm" variant="secondary" onClick={() => setOtherDialog({ kind: "default" })}>
+                      <Star size={13} /> Change default
+                    </Button>
+                  )}
+                  <Button size="sm" variant="primary" onClick={() => setPickerOpen(true)}>
+                    <Plus size={15} /> Connect provider
                   </Button>
-                ) : null}
-              </div>
-
+                </div>
+              ) : <span className="muted">Only admins can manage providers.</span>}
+            </div>
+            {connections.length > 0 && <>
               {defaultBinding ? (
                 <div className="provider-default-banner">
                   <Star size={15} aria-hidden="true" />
@@ -893,12 +903,9 @@ export function ProvidersPanel() {
                   </article>
                 ))}
               </div>
-            </section>
-          ) : null}
-
-          <section className="card card-pad">
-            <h2 className="card-title">Model providers</h2>
-            {!canManage ? <p className="muted">Only admins can manage providers.</p> : null}
+            </>}
+          </section>
+          <Modal open={pickerOpen && canManage} title="Choose a provider" onClose={closePicker}>
             <div className="provider-picker">
               <div className="search-field">
                 <Search aria-hidden="true" />
@@ -916,28 +923,22 @@ export function ProvidersPanel() {
                   spellCheck={false}
                   data-1p-ignore="true"
                   data-lpignore="true"
-                  placeholder="Search or select a provider"
+                  type="search"
+                  placeholder="Search providers"
                   value={catalogueSearch}
-                  onFocus={() => setPickerOpen(true)}
-                  onClick={() => setPickerOpen(true)}
-                  onBlur={closePicker}
+                  ref={pickerInput}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
                     setCatalogueSearch(/^\s*https?:\/\//i.test(value) ? "" : value);
                     setHighlight(0);
-                    setPickerOpen(true);
                   }}
                   onKeyDown={(event) => {
                     if (event.nativeEvent.isComposing) return;
-                    if (event.key === "Escape") closePicker();
                     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                       event.preventDefault();
-                      setPickerOpen(true);
-                      const count = filteredBrands.length;
+                        const count = filteredBrands.length;
                       const down = event.key === "ArrowDown";
-                      if (count) setHighlight(pickerOpen
-                        ? (activeIndex + (down ? 1 : -1) + count) % count
-                        : down ? 0 : count - 1);
+                      if (count) setHighlight((activeIndex + (down ? 1 : -1) + count) % count);
                     }
                     if (event.key === "Enter" && pickerOpen) {
                       event.preventDefault();
@@ -945,9 +946,7 @@ export function ProvidersPanel() {
                     }
                   }}
                 />
-                <ChevronDown aria-hidden="true" />
               </div>
-              {pickerOpen && (
                 <div id={providerListId} role="listbox" aria-label="Providers" className="provider-options">
                   {filteredBrands.length === 0 && <div role="status" className="muted">No matching providers</div>}
                   {filteredBrands.map((brand, index) => (
@@ -962,12 +961,12 @@ export function ProvidersPanel() {
                     >
                       <BrandTile brandId={brand.id} name={brand.name} size="sm" />
                       {brand.name}
+                      <ChevronRight size={15} aria-hidden="true" style={{ marginLeft: "auto" }} />
                     </div>
                   ))}
                 </div>
-              )}
             </div>
-          </section>
+          </Modal>
         </>
       )}
 
