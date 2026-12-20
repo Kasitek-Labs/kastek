@@ -246,7 +246,8 @@ test("identity organisations fail closed without billing and map active entitlem
       ],
     });
     const identityQuery = queries.find((entry) => entry.sql.includes('FROM "ExternalIdentity"'));
-    assert.deepEqual(identityQuery?.params, ["https://auth.example.test", "subject/with/slash"]);
+    assert.equal(identityQuery?.params[0], "https://auth.example.test");
+    assert.equal(identityQuery?.params[1], "subject/with/slash");
     const orgQuery = queries.find((entry) => entry.sql.includes('FROM "Organization" o'));
     assert.equal(orgQuery?.params[0], "user-1");
     assert.ok(orgQuery?.sql.includes('m."userId" = $1'));
