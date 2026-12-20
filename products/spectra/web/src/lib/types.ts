@@ -388,6 +388,52 @@ export interface DirectCompareOutput {
 
 /* --------------------------------------------------------------- workflows */
 
+export interface WorkflowBaseline {
+  id: string;
+  runId: string;
+  label: string;
+  active: boolean;
+  suiteId?: string;
+  scopeKey?: string;
+  note?: string | null;
+  reason?: string;
+  previousBaselineId?: string;
+  approvedBy?: string;
+  createdBy?: string | null;
+  createdAt?: string;
+  raw: JsonObject;
+}
+
+export interface WorkflowBaselineEvent {
+  id: string;
+  action: string;
+  reason?: string;
+  actor?: string;
+  baselineId?: string;
+  createdAt?: string;
+  raw: JsonObject;
+}
+
+export interface WorkflowBaselineHistory {
+  active: WorkflowBaseline | null;
+  baselines: WorkflowBaseline[];
+  events: WorkflowBaselineEvent[];
+  audit: AuditEvent[];
+}
+
+export interface BaselineResolution {
+  status: string;
+  runId?: string;
+  suiteId?: string;
+  scopeKey?: string;
+  reason?: string;
+  blockers: string[];
+  baseline?: JsonObject;
+  baselineRunId?: string;
+  suggestions?: Array<Record<string, unknown>>;
+  raw: JsonObject;
+}
+
 export interface WorkflowTarget {
   id: string;
   name: string;

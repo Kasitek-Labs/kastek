@@ -13,6 +13,7 @@ import {
 import type {
   AuditEvent,
   Baseline,
+  BaselineResolution,
   CapturePreview,
   ConnectionsOverview,
   DatasetPreview,
@@ -42,6 +43,9 @@ import type {
   WorkflowProfile,
   WorkflowProfileDetail,
   WorkflowRegression,
+  WorkflowBaseline,
+  WorkflowBaselineEvent,
+  WorkflowBaselineHistory,
   WorkflowTarget,
   WorkflowTargetTestResult,
 } from "./types";
@@ -211,6 +215,23 @@ export interface WorkflowClient {
   getRegression(id: string, signal?: AbortSignal): Promise<WorkflowRegression>;
   transitionRegression(id: string, input: { action: string; reason?: string; note?: string; assigneeId?: string; ownerId?: string }): Promise<WorkflowRegression>;
   syncRegressions(runId: string): Promise<Record<string, unknown>>;
+
+  baselineHistory(suiteId: string, signal?: AbortSignal): Promise<WorkflowBaselineHistory>;
+  resolveBaseline(input: { suiteId: string; runId: string }, signal?: AbortSignal): Promise<BaselineResolution>;
+  approveBaseline(input: {
+    suiteId: string;
+    runId: string;
+    label?: string;
+    reason: string;
+    note?: string;
+    expectedActiveId?: string | null;
+  }): Promise<{ baseline: WorkflowBaseline; resolution?: BaselineResolution }>;
+  rollbackBaseline(input: {
+    suiteId: string;
+    baselineId: string;
+    reason: string;
+    expectedActiveId?: string | null;
+  }): Promise<{ baseline: WorkflowBaseline; previous?: WorkflowBaseline | null }>;
 
   listCaptures(status?: string, signal?: AbortSignal): Promise<WorkflowCapture[]>;
   getCapture(id: string, signal?: AbortSignal): Promise<WorkflowCapture>;
@@ -1315,7 +1336,78 @@ function directTargetBlockerList(value: unknown): string[] {
     .filter(Boolean);
 }
 
-/* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API */
+export function normalizeManagedBaseline(raw: JsonObject, activeId?: string): WorkflowBaseline {
+  const source = rec(raw);
+  const id = str(source.id);
+  return {
+    id,
+    runId: str(source.runId),
+    label: str(source.label, source.runId ? `run ${str(source.runId).slice(0, 8)}` : "Baseline"),
+    active: source.active === true || source.isActive === true || (activeId !== undefined && id === activeId),
+    ...(source.suiteId ? { suiteId: str(source.suiteId) } : {}),
+    ...(source.scopeKey ? { scopeKey: str(source.scopeKey) } : {}),
+    ...(source.note !== undefined && source.note !== null ? { note: str(source.note) } : { note: null }),
+    ...(source.reason ? { reason: str(source.reason) } : {}),
+    ...(source.previousBaselineId ? { previousBaselineId: str(source.previousBaselineId) } : {}),
+    ...(source.approvedBy ? { approvedBy: str(source.approvedBy) } : {}),
+    ...(source.createdBy ? { createdBy: str(source.createdBy) } : {}),
+    ...(source.createdAt ? { createdAt: str(source.createdAt) } : {}),
+    raw: source,
+  };
+}
+
+export function normalizeDirectBaseline(raw: JsonObject, activeId?: string): WorkflowBaseline {
+  const source = rec(raw);
+  const id = str(source.id, str(source.baselineId));
+  return {
+    id,
+    runId: str(source.runId, source.baselineRunId ? str(source.baselineRunId) : ""),
+    label: str(source.label ?? source.note, source.runId ? `run ${str(source.runId).slice(0, 8)}` : id),
+    active: source.active === true || source.isActive === true || (activeId !== undefined && id === activeId),
+    ...(source.suiteId ? { suiteId: str(source.suiteId) } : {}),
+    ...(source.scopeKey ? { scopeKey: str(source.scopeKey) } : {}),
+    ...(source.note !== undefined && source.note !== null ? { note: str(source.note) } : { note: null }),
+    ...(source.reason ? { reason: str(source.reason) } : {}),
+    ...(source.previousBaselineId ? { previousBaselineId: str(source.previousBaselineId) } : {}),
+    ...(source.approvedBy ? { approvedBy: str(source.approvedBy) } : {}),
+    ...(source.createdAt ? { createdAt: str(source.createdAt) } : {}),
+    raw: source,
+  };
+}
+
+export function normalizeBaselineResolution(raw: unknown): BaselineResolution {
+  const source = rec(rec(raw).resolution ?? raw);
+  return {
+    status: str(source.status, "unknown"),
+    ...(source.runId ? { runId: str(source.runId) } : {}),
+    ...(source.suiteId ? { suiteId: str(source.suiteId) } : {}),
+    ...(source.scopeKey ? { scopeKey: str(source.scopeKey) } : {}),
+    ...(source.reason ? { reason: str(source.reason) } : {}),
+    blockers: strList(source.blockers),
+    ...(source.baseline && typeof source.baseline === "object" && !Array.isArray(source.baseline) ? { baseline: rec(source.baseline) } : {}),
+    ...(source.baselineRunId ? { baselineRunId: str(source.baselineRunId) } : {}),
+    ...(Array.isArray(source.suggestions) ? { suggestions: arr(source.suggestions).map(rec) } : {}),
+    raw: source,
+  };
+}
+
+function normalizeBaselineEvents(raw: JsonObject): WorkflowBaselineEvent[] {
+  return arr(raw.events ?? raw.audit).map((item, index) => {
+    const entry = rec(item);
+    const rawEvent = rec(entry.raw);
+    return {
+      id: str(entry.id ?? entry.eventId, `event-${index + 1}`),
+      action: str(entry.action ?? rawEvent.action ?? entry.type, "event"),
+      ...(entry.reason ?? rawEvent.reason ? { reason: str(entry.reason ?? rawEvent.reason) } : {}),
+      ...(entry.actor ?? rawEvent.actor ?? entry.actorEmail ? { actor: str(entry.actor ?? rawEvent.actor ?? entry.actorEmail) } : {}),
+      ...(entry.baselineId ?? rawEvent.baselineId ? { baselineId: str(entry.baselineId ?? rawEvent.baselineId) } : {}),
+      ...(entry.createdAt ?? rawEvent.createdAt ? { createdAt: str(entry.createdAt ?? rawEvent.createdAt) } : {}),
+      raw: { ...rawEvent, ...entry },
+    };
+  });
+}
+
+/* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API */
 
 export function createManagedWorkflowClient(workspaceId: string): WorkflowClient {
   return {
@@ -1702,6 +1794,52 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     },
     async syncRegressions(runId) {
       return await managedApi.syncRegressions(workspaceId, runId);
+    },
+
+    async baselineHistory(suiteId, signal) {
+      const result = await managedApi.baselineHistory(workspaceId, suiteId, signal);
+      const activeId = result.active?.id;
+      return {
+        active: result.active ? normalizeManagedBaseline(rec(result.active), activeId) : null,
+        baselines: arr(result.baselines).map((item) => normalizeManagedBaseline(rec(item), activeId)),
+        events: arr(result.audit).map((item, index) => {
+          const entry = rec(item);
+          return {
+            id: str(entry.id, `audit-${index + 1}`),
+            action: str(entry.action, "audit"),
+            ...(typeof rec(entry.metadata).reason === "string" ? { reason: str(rec(entry.metadata).reason) } : {}),
+            ...(entry.accountId ? { actor: str(entry.accountId) } : {}),
+            ...(entry.createdAt ? { createdAt: str(entry.createdAt) } : {}),
+            raw: entry as JsonObject,
+          };
+        }),
+        audit: arr(result.audit).map((item) => rec(item) as never),
+      };
+    },
+    async resolveBaseline(input, signal) {
+      const result = await managedApi.resolveBaseline(workspaceId, input.suiteId, input.runId, signal);
+      return normalizeBaselineResolution(result);
+    },
+    async approveBaseline(input) {
+      const result = await managedApi.approveBaseline(workspaceId, input.suiteId, {
+        runId: input.runId,
+        reason: input.reason,
+        ...(input.label ? { label: input.label } : {}),
+        ...(input.note ? { note: input.note } : {}),
+        ...(input.expectedActiveId !== undefined ? { expectedActiveId: input.expectedActiveId } : {}),
+      });
+      const baseline = normalizeManagedBaseline(rec(result.active ?? result.baseline));
+      return {
+        baseline,
+        ...(result.resolution ? { resolution: normalizeBaselineResolution(result.resolution) } : {}),
+      };
+    },
+    async rollbackBaseline(input) {
+      const result = await managedApi.rollbackBaseline(workspaceId, input.suiteId, input.baselineId, input.reason);
+      return {
+        baseline: normalizeManagedBaseline(rec(result.active ?? result.baseline)),
+        previous: result.previousActive ? normalizeManagedBaseline(rec(result.previousActive)) : null,
+      };
     },
 
     async listCaptures(status, signal) {
@@ -2385,6 +2523,46 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       );
     },
 
+    async baselineHistory(suiteId, signal) {
+      const scopeKey = `suite:${suiteId}`;
+      const result = await directApi.baselineHistory(connection, token, scopeKey, directOptions(signal));
+      const activeId = result.active ? str(rec(result.active).id) : undefined;
+      const baselines = arr(result.baselines ?? result.history).map((item) => normalizeDirectBaseline(rec(item), activeId));
+      return {
+        active: result.active ? normalizeDirectBaseline(rec(result.active), activeId) : null,
+        baselines,
+        events: normalizeBaselineEvents(result as unknown as JsonObject),
+        audit: [],
+      };
+    },
+    async resolveBaseline(input, signal) {
+      const result = await directApi.resolveBaseline(connection, token, { runId: input.runId }, directOptions(signal));
+      return normalizeBaselineResolution(result);
+    },
+    async approveBaseline(input) {
+      const result = await directApi.approveBaseline(connection, token, {
+        runId: input.runId,
+        reason: input.reason,
+        actor: "browser",
+        ...(input.label ? { label: input.label } : {}),
+        ...(input.note ? { note: input.note } : {}),
+        ...(input.expectedActiveId !== undefined ? { expectedActiveId: input.expectedActiveId } : {}),
+      });
+      return { baseline: normalizeDirectBaseline(rec(result.active ?? result.baseline)) };
+    },
+    async rollbackBaseline(input) {
+      const result = await directApi.rollbackBaseline(connection, token, {
+        scopeKey: `suite:${input.suiteId}`,
+        toBaselineId: input.baselineId,
+        reason: input.reason,
+        actor: "browser",
+        ...(input.expectedActiveId !== undefined ? { expectedActiveId: input.expectedActiveId } : {}),
+      });
+      return {
+        baseline: normalizeDirectBaseline(rec(result.active ?? result.baseline)),
+        previous: result.previous ? normalizeDirectBaseline(rec(result.previous)) : null,
+      };
+    },
     async listCaptures() {
       return unsupported(
         "Hosted capture records and draft/publish case workflow are not stored by direct self-hosted servers.",

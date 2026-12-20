@@ -516,6 +516,20 @@ export const managedApi = {
       `/api/workspaces/${workspaceId}/suites/${encodeURIComponent(suiteId)}/baselines/${encodeURIComponent(baselineId)}/rollback`,
       { method: "POST", body: { reason } },
     ),
+  resolveBaseline: (workspaceId: string, suiteId: string, runId: string, signal?: AbortSignal) =>
+    request<{ resolution: Record<string, unknown> }>(
+      `/api/workspaces/${workspaceId}/suites/${encodeURIComponent(suiteId)}/baselines/resolve?runId=${encodeURIComponent(runId)}`,
+      { signal },
+    ),
+  approveBaseline: (
+    workspaceId: string,
+    suiteId: string,
+    body: { runId: string; reason: string; label?: string; note?: string; expectedActiveId?: string | null },
+  ) =>
+    request<{ baseline: Baseline; active: Baseline; resolution: Record<string, unknown> }>(
+      `/api/workspaces/${workspaceId}/suites/${encodeURIComponent(suiteId)}/baselines/approve`,
+      { method: "POST", body },
+    ),
   baselineResolution: (workspaceId: string, runId: string, signal?: AbortSignal) =>
     request<{ resolution: Record<string, any> }>(`/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/baseline-resolution`, { signal }),
 

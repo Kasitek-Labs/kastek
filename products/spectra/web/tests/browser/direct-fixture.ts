@@ -304,6 +304,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
   ];
   const results: ResultRecord[] = [];
   const baselines: Array<Record<string, unknown>> = [];
+  const baselineEvents: Array<Record<string, unknown>> = [];
   const runs = new Map<string, { id: string; targetId: string; suiteId: string; bundle: string; polls: number }>();
   let runCounter = 0;
 
@@ -441,12 +442,55 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
     return { suite: issues.length === 0 ? suite : null, issues };
   }
 
+  function scopeMatches(entry: Record<string, unknown>, suiteId: string): boolean {
+    return entry.scopeKey === suiteId || entry.scopeKey === `suite:${suiteId}`;
+  }
+
   function baselineResponse(suiteId: string): Record<string, unknown> {
+    const activeRecord = baselines.find((item) => scopeMatches(item, suiteId) && item.isActive);
     const scoped = baselines
-      .filter((entry) => entry.scopeKey === suiteId)
-      .map((entry) => ({ ...entry, isActive: entry.id === baselines.find((item) => item.scopeKey === suiteId && item.isActive)?.id }));
+      .filter((entry) => scopeMatches(entry, suiteId))
+      .map((entry) => ({ ...entry, isActive: entry.id === activeRecord?.id }));
     const active = scoped.find((entry) => entry.isActive) ?? null;
     return { baselines: scoped, active };
+  }
+
+  function findRunSuite(runId: string): string {
+    const run = runs.get(runId);
+    if (run) return run.suiteId;
+    const result = results.find((entry) => String(entry.summary.runId ?? "") === runId || entry.bundle === runId);
+    return String(result?.summary.suiteId ?? "support");
+  }
+
+  function activateBaseline(suiteId: string, runId: string, label: string | null, reason: string, actor: string, action: string): { baseline: Record<string, unknown>; previous: Record<string, unknown> | null } {
+    const previous = baselines.find((entry) => scopeMatches(entry, suiteId) && entry.isActive) ?? null;
+    for (const entry of baselines) {
+      if (scopeMatches(entry, suiteId)) entry.isActive = false;
+    }
+    const baseline = {
+      id: `baseline-${baselines.length + 1}`,
+      runId,
+      suiteId,
+      label,
+      note: reason,
+      reason,
+      approvedBy: actor,
+      isActive: true,
+      createdAt: now(),
+      scopeKey: `suite:${suiteId}`,
+    };
+    baselines.unshift(baseline);
+    baselineEvents.push({
+      id: `baseline-event-${baselineEvents.length + 1}`,
+      baselineId: baseline.id,
+      scopeKey: `suite:${suiteId}`,
+      suiteId,
+      action,
+      actor,
+      reason,
+      createdAt: baseline.createdAt,
+    });
+    return { baseline, previous };
   }
 
   function profileSummary(profile: ProfileRecord): Record<string, unknown> {
@@ -1162,19 +1206,70 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       const suiteId = String(body.suiteId ?? "support");
       const runId = String(body.runId ?? "run-unknown");
       const label = body.label ? String(body.label) : null;
-      for (const entry of baselines) {
-        if (entry.scopeKey === suiteId) entry.isActive = false;
+      const activated = activateBaseline(suiteId, runId, label, "promoted", "direct-browser", "promoted");
+      sendJson(res, 200, { baseline: activated.baseline });
+      return;
+    }
+    if (method === "GET" && path === "/api/baselines/history") {
+      const scopeKey = url.searchParams.get("scopeKey") ?? "suite:support";
+      const suiteId = scopeKey.startsWith("suite:") ? scopeKey.slice("suite:".length) : scopeKey;
+      const response = baselineResponse(suiteId);
+      sendJson(res, 200, { scopeKey, ...response, events: baselineEvents.filter((entry) => scopeMatches(entry, suiteId)) });
+      return;
+    }
+    if (method === "GET" && path === "/api/baselines/resolve") {
+      const runId = url.searchParams.get("runId") ?? "";
+      const suiteId = findRunSuite(runId);
+      const active = baselines.find((entry) => scopeMatches(entry, suiteId) && entry.isActive) ?? null;
+      sendJson(res, 200, {
+        resolution: active
+          ? { status: "resolved", runId, suiteId, scopeKey: `suite:${suiteId}`, baseline: active, blockers: [] }
+          : { status: "missing", runId, suiteId, scopeKey: `suite:${suiteId}`, reason: "No active baseline exists for this suite", blockers: ["missing_baseline"] },
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/baselines/approve") {
+      const runId = String(body.runId ?? "");
+      const suiteId = String(body.suiteId ?? findRunSuite(runId));
+      const reason = String(body.reason ?? "").trim();
+      if (!runId || !reason) {
+        sendJson(res, 400, { error: "runId and reason are required" });
+        return;
       }
-      const baseline = {
-        id: `baseline-${baselines.length + 1}`,
-        runId,
-        label,
-        isActive: true,
-        createdAt: now(),
-        scopeKey: suiteId,
-      };
-      baselines.unshift(baseline);
-      sendJson(res, 200, { baseline });
+      const active = baselines.find((entry) => scopeMatches(entry, suiteId) && entry.isActive) ?? null;
+      if (Object.prototype.hasOwnProperty.call(body, "expectedActiveId") && String(body.expectedActiveId ?? "") !== String(active?.id ?? "")) {
+        sendJson(res, 409, { error: { code: "BASELINE_CONFLICT", message: "Active baseline changed concurrently" } });
+        return;
+      }
+      const label = body.label ? String(body.label) : null;
+      const activated = activateBaseline(suiteId, runId, label, reason, String(body.actor ?? "direct-browser"), "approved");
+      sendJson(res, 200, { ...activated, event: baselineEvents[baselineEvents.length - 1] });
+      return;
+    }
+    if (method === "POST" && path === "/api/baselines/rollback") {
+      const scopeKey = String(body.scopeKey ?? "");
+      const suiteId = scopeKey.startsWith("suite:") ? scopeKey.slice("suite:".length) : String(body.suiteId ?? "support");
+      const reason = String(body.reason ?? "").trim();
+      if (!reason) {
+        sendJson(res, 400, { error: "reason is required" });
+        return;
+      }
+      const active = baselines.find((entry) => scopeMatches(entry, suiteId) && entry.isActive) ?? null;
+      if (!active) {
+        sendJson(res, 404, { error: "no active baseline exists for this scope" });
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "expectedActiveId") && String(body.expectedActiveId ?? "") !== String(active.id)) {
+        sendJson(res, 409, { error: { code: "BASELINE_CONFLICT", message: "Active baseline changed concurrently" } });
+        return;
+      }
+      const target = baselines.find((entry) => entry.id === String(body.toBaselineId ?? "") || entry.runId === String(body.toRunId ?? ""));
+      if (!target || !scopeMatches(target, suiteId)) {
+        sendJson(res, 404, { error: { code: "BASELINE_NOT_FOUND", message: "rollback target baseline not found in this scope" } });
+        return;
+      }
+      const activated = activateBaseline(suiteId, String(target.runId), target.label ? String(target.label) : null, reason, String(body.actor ?? "direct-browser"), "rolled_back");
+      sendJson(res, 200, { ...activated, previous: active, target, event: baselineEvents[baselineEvents.length - 1] });
       return;
     }
     if (method === "POST" && path === "/api/compare") {

@@ -29,6 +29,46 @@ async function baselineForRun(deps: WorkflowDeps, workspaceId: string, run: RunR
   return null;
 }
 
+async function resolveHostedBaseline(deps: WorkflowDeps, workspaceId: string, run: RunRecord): Promise<Record<string, unknown>> {
+  const active = await deps.store.getActiveBaseline(workspaceId, run.suiteId);
+  if (!active) {
+    return {
+      status: "missing",
+      runId: run.id,
+      suiteId: run.suiteId,
+      reason: "No active baseline exists for this suite",
+      blockers: ["missing_baseline"],
+    };
+  }
+  const baselineRun = await deps.store.getRun(workspaceId, active.runId);
+  if (!baselineRun) {
+    return { status: "incompatible", runId: run.id, suiteId: run.suiteId, baseline: active, reason: "Active baseline run is missing", blockers: ["baseline_run_missing"] };
+  }
+  if (baselineRun.status !== "completed") {
+    return {
+      status: "incompatible",
+      runId: run.id,
+      suiteId: run.suiteId,
+      baseline: active,
+      baselineRunId: baselineRun.id,
+      reason: `Baseline run status is ${baselineRun.status}`,
+      blockers: ["baseline_incomplete"],
+    };
+  }
+  if (baselineRun.suiteVersion !== run.suiteVersion) {
+    return {
+      status: "incompatible",
+      runId: run.id,
+      suiteId: run.suiteId,
+      baseline: active,
+      baselineRunId: baselineRun.id,
+      reason: `Baseline used suite version ${baselineRun.suiteVersion} but this run uses version ${run.suiteVersion}`,
+      blockers: ["suite_version_changed"],
+    };
+  }
+  return { status: "resolved", runId: run.id, suiteId: run.suiteId, baseline: active, baselineRunId: baselineRun.id, blockers: [] };
+}
+
 async function compareForRun(
   deps: WorkflowDeps,
   workspaceId: string,
@@ -138,39 +178,61 @@ export function registerQualityRoutes(app: FastifyInstance, deps: WorkflowDeps):
     await deps.canRead(request, workspaceId);
     const run = await deps.store.getRun(workspaceId, String(getParams(request).runId ?? ""));
     if (!run) throw notFound("Run");
-    const active = await deps.store.getActiveBaseline(workspaceId, run.suiteId);
-    if (!active) {
-      return {
-        resolution: {
-          status: "missing",
-          runId: run.id,
-          suiteId: run.suiteId,
-          reason: "No active baseline exists for this suite",
-          blockers: ["missing_baseline"],
-        },
-      };
+    return { resolution: await resolveHostedBaseline(deps, workspaceId, run) };
+  });
+
+  app.get("/api/workspaces/:workspaceId/suites/:suiteId/baselines/resolve", async (request) => {
+    const workspaceId = workspaceParam(request);
+    await deps.canRead(request, workspaceId);
+    const params = getParams(request);
+    const suiteId = String(params.suiteId ?? "");
+    if (!(await deps.store.getSuite(workspaceId, suiteId))) throw notFound("Suite");
+    const query = getQuery(request);
+    const runId = typeof query.runId === "string" ? query.runId : String(params.runId ?? "");
+    const run = await deps.store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    if (run.suiteId !== suiteId) throw badRequest("Run does not belong to this suite");
+    return { resolution: await resolveHostedBaseline(deps, workspaceId, run) };
+  });
+
+  app.post("/api/workspaces/:workspaceId/suites/:suiteId/baselines/approve", async (request) => {
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canEdit(request, workspaceId);
+    const suiteId = String(getParams(request).suiteId ?? "");
+    if (!(await deps.store.getSuite(workspaceId, suiteId))) throw notFound("Suite");
+    const body = bodyOf(request);
+    const runId = str(body.runId, "runId", { max: 80 })!;
+    const reason = str(body.reason, "reason", { max: 2000 })!;
+    const label = str(body.label, "label", { max: 200, optional: true }) ?? "";
+    const note = str(body.note, "note", { max: 2000, optional: true });
+    const unexpected = Object.keys(body).filter((key) => !["runId", "reason", "label", "note", "expectedActiveId"].includes(key));
+    if (unexpected.length > 0) throw badRequest(`Unexpected approval field(s): ${unexpected.join(", ")}`);
+    const run = await deps.store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    if (run.suiteId !== suiteId) throw badRequest("Run does not belong to this suite");
+    if (run.status !== "completed") throw conflict("RUN_INCOMPLETE", "Only completed runs can be approved as baselines");
+    let expectedActiveId: string | null | undefined;
+    if (Object.prototype.hasOwnProperty.call(body, "expectedActiveId")) {
+      if (body.expectedActiveId === null) expectedActiveId = null;
+      else if (typeof body.expectedActiveId === "string") expectedActiveId = body.expectedActiveId;
+      else throw badRequest("expectedActiveId must be a baseline id or null");
     }
-    const baselineRun = await deps.store.getRun(workspaceId, active.runId);
-    if (!baselineRun) {
-      return { resolution: { status: "incompatible", runId: run.id, suiteId: run.suiteId, baseline: active, reason: "Active baseline run is missing", blockers: ["baseline_run_missing"] } };
-    }
-    if (baselineRun.status !== "completed") {
-      return { resolution: { status: "incompatible", runId: run.id, suiteId: run.suiteId, baseline: active, baselineRunId: baselineRun.id, reason: `Baseline run status is ${baselineRun.status}`, blockers: ["baseline_incomplete"] } };
-    }
-    if (baselineRun.suiteVersion !== run.suiteVersion) {
-      return {
-        resolution: {
-          status: "incompatible",
-          runId: run.id,
-          suiteId: run.suiteId,
-          baseline: active,
-          baselineRunId: baselineRun.id,
-          reason: `Baseline used suite version ${baselineRun.suiteVersion} but this run uses version ${run.suiteVersion}`,
-          blockers: ["suite_version_changed"],
-        },
-      };
-    }
-    return { resolution: { status: "resolved", runId: run.id, suiteId: run.suiteId, baseline: active, baselineRunId: baselineRun.id, blockers: [] } };
+    const baseline = await deps.store.promoteBaseline({
+      workspaceId,
+      suiteId,
+      runId,
+      label,
+      createdBy: ctx.account.id,
+      ...(expectedActiveId !== undefined ? { expectedActiveBaselineId: expectedActiveId } : {}),
+    });
+    await deps.audit(ctx, "baseline.approved", "baseline", baseline.id, {
+      suiteId,
+      runId,
+      label: baseline.label,
+      reason,
+      ...(note ? { note } : {}),
+    });
+    return { baseline, active: baseline, resolution: await resolveHostedBaseline(deps, workspaceId, run) };
   });
 
   // ---------------------------------------------------- regressions/triage

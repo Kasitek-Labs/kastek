@@ -384,6 +384,24 @@ export const directApi = {
     ),
   promoteBaseline: (connection: DirectConnection, token: string, input: { suiteId: string; runId: string; label?: string }) =>
     directRequest<{ baseline: DirectBaseline }>(connection, token, "/api/baselines", { method: "POST", body: input }),
+  baselineHistory: (connection: DirectConnection, token: string, scopeKey: string, options?: DirectRequestOptions) =>
+    directRequest<{ scopeKey: string; active?: DirectBaseline | null; baselines?: DirectBaseline[]; history?: DirectBaseline[]; events?: Array<Record<string, unknown>> }>(
+      connection,
+      token,
+      `/api/baselines/history?scopeKey=${encodeURIComponent(scopeKey)}`,
+      options,
+    ),
+  resolveBaseline: (connection: DirectConnection, token: string, input: { runId: string }, options?: DirectRequestOptions) =>
+    directRequest<{ resolution: Record<string, unknown> }>(
+      connection,
+      token,
+      `/api/baselines/resolve?runId=${encodeURIComponent(input.runId)}`,
+      options,
+    ),
+  approveBaseline: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/baselines/approve", { method: "POST", body }),
+  rollbackBaseline: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/baselines/rollback", { method: "POST", body }),
   compare: (connection: DirectConnection, token: string, bundles: [string, string], options?: DirectRequestOptions) =>
     directRequest<DirectCompareOutput>(connection, token, "/api/compare", { ...options, method: "POST", body: { bundles } }),
 

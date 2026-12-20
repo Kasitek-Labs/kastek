@@ -172,10 +172,10 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await shot(page, "direct-05-results-bundle");
     });
 
-    await test.step("baselines page shows active and superseded history", async () => {
+    await test.step("baselines page shows history, rollback, resolution and approval on the direct server", async () => {
       await page.getByRole("link", { name: "Baselines", exact: true }).click();
       await page.waitForURL("**/direct/baselines");
-      await page.getByRole("heading", { name: "Baselines on your server" }).waitFor();
+      await page.getByRole("heading", { name: "Baselines", level: 1 }).waitFor();
       await page.locator(".baseline-active").getByText("direct wrong baseline").waitFor();
       const history = page.locator(".simple-list li");
       await expect(history).toHaveCount(2);
@@ -184,6 +184,31 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       expect(historyText).toContain("direct good baseline");
       expect(historyText).toContain("superseded");
       await shot(page, "direct-06-baselines");
+
+      const goodBaselineRow = page.locator(".simple-list li", { hasText: "direct good baseline" }).first();
+      await goodBaselineRow.getByRole("button", { name: "Roll back to this baseline" }).click();
+      const rollbackDialog = page.getByRole("dialog", { name: "Roll back baseline?" });
+      await rollbackDialog.waitFor();
+      await rollbackDialog.getByLabel("Rollback reason").fill("Good baseline verified in direct browser");
+      await rollbackDialog.getByRole("button", { name: "Roll back baseline" }).click();
+      await page.getByText(/Rolled back .*direct good baseline.*Prior evidence was preserved/).waitFor();
+      await page.locator(".baseline-active").getByText("direct good baseline").waitFor();
+      expect(await page.locator(".baseline-audit").innerText()).toContain("Good baseline verified in direct browser");
+
+      const activeGood = (fixture.state.baselines as Array<Record<string, unknown>>).find((entry) => entry.isActive);
+      const goodRunId = String(activeGood?.runId ?? "");
+      await page.getByLabel("Resolve run ID for Sample: support replies").fill(goodRunId);
+      await page.getByRole("button", { name: "Resolve baseline" }).click();
+      await page.getByText("Resolution: resolved").waitFor();
+      await page.getByRole("button", { name: "Approve run as baseline" }).click();
+      const approveDialog = page.getByRole("dialog", { name: "Approve run as baseline?" });
+      await approveDialog.waitFor();
+      await approveDialog.getByLabel("Baseline label (optional)").fill("direct approved baseline");
+      await approveDialog.getByLabel("Approval reason").fill("Approved in direct browser");
+      await approveDialog.getByRole("button", { name: "Approve baseline" }).click();
+      await page.getByText(/Approved direct approved baseline as the active baseline/).waitFor();
+      await page.locator(".baseline-active").getByText("direct approved baseline").waitFor();
+      expect(await page.locator(".baseline-audit").innerText()).toContain("Approved in direct browser");
     });
 
     await test.step("direct suites: list, multi-turn editor, assertions, validation errors, preview, export, stale edit and publish", async () => {

@@ -13,7 +13,7 @@ import { RunsPage, RunDetailPage } from "./pages/Runs";
 import { BaselinesPage } from "./pages/Baselines";
 import { SettingsPage } from "./pages/Settings";
 import { ServersPage } from "./pages/Servers";
-import { DirectPage, DirectResultsPage, DirectBaselinesPage, DirectConnectionPage } from "./pages/Direct";
+import { DirectPage, DirectResultsPage, DirectConnectionPage } from "./pages/Direct";
 import { ProfilesPage, ProfileDetailPage } from "./pages/workflows/Profiles";
 import { PlansPage, PlanDetailPage } from "./pages/workflows/Plans";
 import { LibraryPage } from "./pages/workflows/Library";
@@ -465,7 +465,7 @@ export function App() {
       >
         <Route path="/direct" element={<DirectPage />} />
         <Route path="/direct/results" element={<DirectResultsPage />} />
-        <Route path="/direct/baselines" element={<DirectBaselinesPage />} />
+        <Route path="/direct/baselines" element={<BaselinesPage />} />
         <Route path="/direct/suites" element={<SuitesPage />} />
         <Route path="/direct/suites/:suiteId" element={<SuiteDetailPage />} />
         <Route path="/direct/targets" element={<TargetsPage />} />

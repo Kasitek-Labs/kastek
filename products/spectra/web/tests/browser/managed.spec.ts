@@ -628,6 +628,10 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     const auditText = await page.locator(".baseline-audit").first().innerText();
     expect(auditText).toContain("Broken variant regressed a known case");
     await shot(page, "managed-15a-baseline-rollback");
+    await page.getByLabel("Resolve run ID for Sample: support replies").fill(brokenRunId);
+    await page.getByRole("button", { name: "Resolve baseline" }).click();
+    await page.getByText("Resolution: resolved").waitFor();
+    await expect(page.getByRole("button", { name: "Approve run as baseline" })).toBeVisible();
 
     await page.goto(`/runs/${brokenRunId}`);
     await page.getByLabel("Compare baseline run").waitFor();

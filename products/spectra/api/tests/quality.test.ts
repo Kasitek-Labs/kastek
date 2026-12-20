@@ -82,6 +82,44 @@ test("baselines enforce conflict checks, audited rollback and role permissions w
   assert.equal(JSON.parse(evidenceBefore).run.id, JSON.parse(evidenceAfter).run.id);
   assert.equal(JSON.parse(evidenceAfter).schemaVersion, "spectra.evidence.v1");
 
+  // Controlled resolution and explicit approval: reason is required, stale
+  // expectations conflict, and audit records the approver's reason.
+  const resolved = await app.inject({ method: "GET", url: `${base}/suites/${suite.id}/baselines/resolve?runId=${run2.id}`, headers });
+  assert.equal(resolved.statusCode, 200);
+  assert.equal(resolved.json().resolution.status, "resolved");
+  assert.equal(resolved.json().resolution.baseline.id, baseline1.id);
+  const missingRun = await app.inject({ method: "GET", url: `${base}/suites/${suite.id}/baselines/resolve?runId=00000000-0000-4000-8000-000000000000`, headers });
+  assert.equal(missingRun.statusCode, 404);
+  const approveNoReason = await app.inject({
+    method: "POST",
+    url: `${base}/suites/${suite.id}/baselines/approve`,
+    headers,
+    payload: { runId: run2.id, label: "approved v2" },
+  });
+  assert.equal(approveNoReason.statusCode, 400);
+  const approveStale = await app.inject({
+    method: "POST",
+    url: `${base}/suites/${suite.id}/baselines/approve`,
+    headers,
+    payload: { runId: run2.id, label: "approved v2", reason: "approved with stale expectation", expectedActiveId: baseline2.id },
+  });
+  assert.equal(approveStale.statusCode, 409);
+  assert.equal(approveStale.json().error.code, "BASELINE_CONFLICT");
+  const approved = await app.inject({
+    method: "POST",
+    url: `${base}/suites/${suite.id}/baselines/approve`,
+    headers,
+    payload: { runId: run2.id, label: "approved v2", reason: "approved after rollback review", expectedActiveId: baseline1.id },
+  });
+  assert.equal(approved.statusCode, 200);
+  assert.equal(approved.json().active.label, "approved v2");
+  assert.equal(approved.json().baseline.runId, run2.id);
+  const approvedHistory = (await app.inject({ method: "GET", url: `${base}/suites/${suite.id}/baselines/history`, headers })).json();
+  assert.ok(approvedHistory.audit.some((event: any) => event.action === "baseline.approved" && event.metadata.reason === "approved after rollback review"));
+  const approvedEvidence = await app.inject({ method: "GET", url: `${base}/runs/${run1.id}/evidence`, headers });
+  assert.equal(approvedEvidence.statusCode, 200);
+  assert.equal(JSON.parse(approvedEvidence.body).run.id, run1.id);
+
   // Roles: runner cannot promote/rollback; editor can promote but membership management stays owner-only.
   const runner = await invite(app, base, headers, "baseline-runner@example.com", "runner", "Runner");
   const runnerPromote = await app.inject({ method: "POST", url: `${base}/suites/${suite.id}/baselines`, headers: runner.headers, payload: { runId: run2.id, label: "nope" } });
