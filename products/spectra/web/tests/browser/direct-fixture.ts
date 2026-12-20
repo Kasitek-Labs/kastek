@@ -10,18 +10,52 @@ import type { AddressInfo } from "node:net";
  * origins, and keeps all data in memory.
  */
 
+export interface DirectFixtureSnapshot {
+  schemaVersion: 1;
+  workspaceName: string;
+  suites: SuiteRecord[];
+  targets: TargetRecord[];
+  results: ResultRecord[];
+  baselines: Array<Record<string, unknown>>;
+  baselineEvents: Array<Record<string, unknown>>;
+  profiles: Array<[string, ProfileRecord]>;
+  plans: Array<[string, PlanRecord]>;
+  executions: ExecutionRecord[];
+  datasets: DatasetRecord[];
+  regressions: RegressionRecord[];
+  connections: ConnectionRecord[];
+  settingsTools: Array<Record<string, any>>;
+  webSearchCredentials: Array<[string, { apiKey: string; baseUrl: string }]>;
+  mcpConnections: Array<Record<string, any>>;
+  counters: {
+    runCounter: number;
+    planCounter: number;
+    executionCounter: number;
+    profileCounter: number;
+    datasetCounter: number;
+    connectionCounter: number;
+    settingsToolCounter: number;
+    mcpCounter: number;
+  };
+}
+
 export interface DirectFixtureOptions {
   token?: string;
   allowedOrigins?: string[];
   workspaceName?: string;
   /** Number of status polls a direct run stays "running" before completing (default 2). */
   runRunningPolls?: number;
+  port?: number;
+  serverVersion?: string;
+  /** Restore an exported snapshot to simulate a server restart/upgrade/backup restore. */
+  snapshot?: DirectFixtureSnapshot;
 }
 
 export interface DirectFixture {
   baseUrl: string;
   token: string;
   close(): Promise<void>;
+  snapshot(): DirectFixtureSnapshot;
   state: Record<string, unknown>;
 }
 
@@ -240,8 +274,9 @@ interface ConnectionRecord {
 export async function startDirectFixture(options: DirectFixtureOptions = {}): Promise<DirectFixture> {
   const token = options.token ?? "direct-browser-token";
   const allowedOrigins = options.allowedOrigins ?? ["http://127.0.0.1:3180", "http://localhost:3180"];
-  const workspaceName = options.workspaceName ?? "Local workspace";
+  const workspaceName = options.snapshot?.workspaceName ?? options.workspaceName ?? "Local workspace";
   const runRunningPolls = Math.max(0, Math.floor(options.runRunningPolls ?? 2));
+  const serverVersion = options.serverVersion ?? "0.2.0-direct-fixture";
   const timestamp = now();
 
   const initialSupportSuite = {
@@ -800,6 +835,36 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
     }
   }
 
+  // Restore a snapshot (upgrade/restore rehearsal) before serving requests.
+  if (options.snapshot) {
+    const restored = JSON.parse(JSON.stringify(options.snapshot)) as DirectFixtureSnapshot;
+    suites.splice(0, suites.length, ...(restored.suites ?? []));
+    targets.splice(0, targets.length, ...(restored.targets ?? []));
+    results.splice(0, results.length, ...(restored.results ?? []));
+    baselines.splice(0, baselines.length, ...(restored.baselines ?? []));
+    baselineEvents.splice(0, baselineEvents.length, ...(restored.baselineEvents ?? []));
+    profiles.clear();
+    for (const [id, profile] of restored.profiles ?? []) profiles.set(id, profile);
+    plans.clear();
+    for (const [id, plan] of restored.plans ?? []) plans.set(id, plan);
+    executions.splice(0, executions.length, ...(restored.executions ?? []));
+    datasets.splice(0, datasets.length, ...(restored.datasets ?? []));
+    regressions.splice(0, regressions.length, ...(restored.regressions ?? []));
+    connections.splice(0, connections.length, ...(restored.connections ?? []));
+    settingsTools.splice(0, settingsTools.length, ...(restored.settingsTools ?? []));
+    webSearchCredentials.clear();
+    for (const [provider, credential] of restored.webSearchCredentials ?? []) webSearchCredentials.set(provider, credential);
+    mcpConnections.splice(0, mcpConnections.length, ...(restored.mcpConnections ?? []));
+    runCounter = restored.counters?.runCounter ?? 0;
+    planCounter = restored.counters?.planCounter ?? 0;
+    executionCounter = restored.counters?.executionCounter ?? 0;
+    profileCounter = restored.counters?.profileCounter ?? 0;
+    datasetCounter = restored.counters?.datasetCounter ?? 0;
+    connectionCounter = restored.counters?.connectionCounter ?? 1;
+    settingsToolCounter = restored.counters?.settingsToolCounter ?? 0;
+    mcpCounter = restored.counters?.mcpCounter ?? 0;
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = req.headers.origin;
     if (origin && allowedOrigins.includes(origin)) {
@@ -831,7 +896,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
     if (method === "GET" && path === "/api/capabilities") {
       sendJson(res, 200, {
         apiVersion: "1.0",
-        serverVersion: "0.2.0-direct-fixture",
+        serverVersion,
         mode: "standalone",
         directBrowserAccess: true,
         capabilities: [
@@ -2241,12 +2306,43 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       else res.end();
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", () => resolve()));
   const address = server.address() as AddressInfo;
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
     token,
     state: { suites, targets, results, baselines, profiles, plans, executions, datasets, regressions, connections, suiteRuns, settingsTools, webSearchCredentials, mcpConnections },
+    snapshot: () =>
+      JSON.parse(
+        JSON.stringify({
+          schemaVersion: 1,
+          workspaceName,
+          suites,
+          targets,
+          results,
+          baselines,
+          baselineEvents,
+          profiles: [...profiles.entries()],
+          plans: [...plans.entries()],
+          executions,
+          datasets,
+          regressions,
+          connections,
+          settingsTools,
+          webSearchCredentials: [...webSearchCredentials.entries()],
+          mcpConnections,
+          counters: {
+            runCounter,
+            planCounter,
+            executionCounter,
+            profileCounter,
+            datasetCounter,
+            connectionCounter,
+            settingsToolCounter,
+            mcpCounter,
+          },
+        }),
+      ) as DirectFixtureSnapshot,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
