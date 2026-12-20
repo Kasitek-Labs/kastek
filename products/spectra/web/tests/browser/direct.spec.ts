@@ -141,7 +141,7 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await page.getByLabel("Baseline bundle").selectOption(goodBundle!);
       await page.getByLabel("Candidate bundle").selectOption(wrongBundle!);
       await page.getByRole("button", { name: "Compare on server" }).click();
-      const regressedRow = page.locator("tr.row-regressed");
+      const regressedRow = page.locator(".compare-case.cmp-regressed");
       await regressedRow.waitFor();
       const regressedText = await regressedRow.innerText();
       expect(regressedText).toContain("States the refund window");
@@ -150,8 +150,8 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await expect(page.locator(".comparison-summary")).toContainText("1 regressed");
       await page.locator(".trial-card.trial-failed").first().waitFor();
       await expect(page.locator(".trial-card.trial-failed")).toHaveCount(1);
-      await expect(page.locator(".row-regressed .actual-grid")).toContainText("Refunds are available within 14 days.");
-      await expect(page.locator(".row-regressed .actual-grid")).toContainText("within 30 days.");
+      await expect(page.locator(".compare-case.cmp-regressed .actual-grid")).toContainText("Refunds are available within 14 days.");
+      await expect(page.locator(".compare-case.cmp-regressed .actual-grid")).toContainText("within 30 days.");
       const [compareDownload] = await Promise.all([
         page.waitForEvent("download"),
         page.getByRole("button", { name: "Export comparison JSON" }).click(),

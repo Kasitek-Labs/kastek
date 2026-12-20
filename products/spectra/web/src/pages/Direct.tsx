@@ -13,6 +13,12 @@ import type {
 } from "../lib/types";
 import { EmptyState, ErrorBanner, errorText, formatDate, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
 import { ConfirmDialog, downloadTextFile } from "../components/workflow";
+import {
+  ComparisonInspect,
+  TrialInspectList,
+  inspectionComparisonFromDirect,
+  inspectionTrialFromRaw,
+} from "../components/run-inspection";
 
 interface DirectContextProps {
   connection: DirectConnection;
@@ -544,64 +550,6 @@ function strLocal(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-
-function trialErrorText(error: unknown): string {
-  if (!error) return "";
-  if (typeof error === "string") return error;
-  const record = asRecord(error);
-  return String(record.message ?? record.code ?? JSON.stringify(error));
-}
-
-function formatTraceValue(value: unknown): string {
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
-
-function trialActualValue(trial: Record<string, unknown>): string | null {
-  const execution = asRecord(trial.execution);
-  for (const candidate of [execution.finalOutput, trial.actual, trial.finalOutput, trial.output, trial.reply]) {
-    if (typeof candidate === "string" && candidate.length > 0) return candidate;
-  }
-  return null;
-}
-
-function trialMetrics(trial: Record<string, unknown>): Record<string, unknown> {
-  const execution = asRecord(trial.execution);
-  return { ...asRecord(trial.metrics), ...asRecord(execution.metrics) };
-}
-
-function trialMessages(trial: Record<string, unknown>): Array<Record<string, unknown>> {
-  const execution = asRecord(trial.execution);
-  const raw = Array.isArray(execution.transcript)
-    ? execution.transcript
-    : Array.isArray(trial.transcript)
-      ? trial.transcript
-      : Array.isArray(trial.turns)
-        ? trial.turns
-        : Array.isArray(trial.messages)
-          ? trial.messages
-          : [];
-  return raw.map(asRecord);
-}
-
-function trialToolCalls(trial: Record<string, unknown>): Array<Record<string, unknown>> {
-  const execution = asRecord(trial.execution);
-  const raw = Array.isArray(execution.toolCalls) ? execution.toolCalls : Array.isArray(trial.toolCalls) ? trial.toolCalls : [];
-  return raw.map(asRecord);
-}
-
-function findTaskActual(trials: Array<Record<string, unknown>>, taskId: string): string | null {
-  const match = trials.find((trial) => String(trial.taskId ?? trial.id ?? "") === taskId);
-  return match ? trialActualValue(match) : null;
-}
-
 function DirectResults({ connection, token }: DirectContextProps) {
   const handle = useDirectSession();
   const [searchParams] = useSearchParams();
@@ -750,9 +698,9 @@ function DirectResults({ connection, token }: DirectContextProps) {
   };
 
   const report = compareOutput?.data?.report ?? null;
-  const transitions = report?.transitions ?? [];
   const compareBaselineTrials = compareBaselineQuery.data?.trials ?? [];
   const compareCandidateTrials = compareCandidateQuery.data?.trials ?? detailQuery.data?.trials ?? [];
+  const directInspection = inspectionComparisonFromDirect(report, compareBaselineTrials, compareCandidateTrials);
 
   return (
     <div className="page">
@@ -819,9 +767,10 @@ function DirectResults({ connection, token }: DirectContextProps) {
                 </button>
               </Notice>
             ) : null}
-            {compareOutput ? (
-              <div className="comparison">
-                <div className="page-actions">
+            {compareOutput && directInspection ? (
+              <ComparisonInspect
+                comparison={directInspection}
+                actions={
                   <button
                     type="button"
                     className="btn btn-small"
@@ -834,101 +783,13 @@ function DirectResults({ connection, token }: DirectContextProps) {
                   >
                     Export comparison JSON
                   </button>
-                </div>
-                {report ? (
-                  <>
-                    {report.controlled && report.controlled.controlled === false ? (
-                      <Notice tone="warning">
-                        <strong>Comparability warnings.</strong> {(report.controlled.blockers ?? []).join(" ") ||
-                          (report.comparabilityWarnings ?? []).join(" ")}
-                      </Notice>
-                    ) : null}
-                    {report.comparabilityWarnings?.length ? (
-                      <p className="muted small">Warnings: {report.comparabilityWarnings.join(" ")}</p>
-                    ) : null}
-                    <div className="comparison-summary">
-                      {Object.entries(report.counts ?? {})
-                        .filter(([, count]) => Number(count) > 0)
-                        .map(([classification, count]) => (
-                          <span
-                            key={classification}
-                            className={`chip ${
-                              classification.includes("regress") ? "chip-regressed" : classification === "improved" ? "chip-improved" : ""
-                            }`}
-                          >
-                            {String(count)} {classification.replaceAll("_", " ")}
-                          </span>
-                        ))}
-                    </div>
-                    <div className="table-wrap">
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th>Case</th>
-                            <th>Classification</th>
-                            <th>Baseline</th>
-                            <th>Candidate</th>
-                            <th>Delta (pp)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {transitions.map((transition) => {
-                            const baselineActual = findTaskActual(compareBaselineTrials, transition.taskId);
-                            const candidateActual = findTaskActual(compareCandidateTrials, transition.taskId);
-                            return (
-                            <tr key={transition.taskId} className={transition.classification.includes("regress") ? "row-regressed" : ""}>
-                              <td>
-                                <strong>{transition.title ?? transition.taskId}</strong>{" "}
-                                <code className="muted">{transition.taskId}</code>
-                                {baselineActual || candidateActual ? (
-                                  <div className="actual-grid" style={{ marginTop: 8 }}>
-                                    <div>
-                                      <small>baseline reply</small>
-                                      <pre>{baselineActual ?? "(no reply)"}</pre>
-                                    </div>
-                                    <div>
-                                      <small>candidate reply</small>
-                                      <pre>{candidateActual ?? "(no reply)"}</pre>
-                                    </div>
-                                  </div>
-                                ) : null}
-                              </td>
-                              <td>
-                                <span
-                                  className={`classification ${
-                                    transition.classification.includes("regress")
-                                      ? "cmp-regressed"
-                                      : transition.classification === "improved"
-                                        ? "cmp-improved"
-                                        : transition.classification === "unchanged_pass"
-                                          ? "cmp-pass"
-                                          : "cmp-neutral"
-                                  }`}
-                                >
-                                  {transition.classification.replaceAll("_", " ")}
-                                </span>
-                              </td>
-                              <td>
-                                {transition.baselinePassed}/{transition.baselineAttempts}
-                              </td>
-                              <td>
-                                {transition.candidatePassed}/{transition.candidateAttempts}
-                              </td>
-                              <td>{transition.deltaPp !== undefined ? transition.deltaPp : "—"}</td>
-                            </tr>
-                          );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                ) : (
-                  <details>
-                    <summary>Comparison output</summary>
-                    <pre className="code-block">{JSON.stringify(compareOutput, null, 2)}</pre>
-                  </details>
-                )}
-              </div>
+                }
+              />
+            ) : compareOutput ? (
+              <details>
+                <summary>Comparison output</summary>
+                <pre className="code-block">{JSON.stringify(compareOutput, null, 2)}</pre>
+              </details>
             ) : null}
           </section>
 
@@ -1043,99 +904,7 @@ function DirectBundleDetail({
       <div>
         <h3>Trials ({detail.trials.length})</h3>
         {detail.trials.length === 0 ? <p className="muted small">No trial records in this bundle.</p> : null}
-        <div className="trial-list">
-          {detail.trials.map((trial, index) => {
-            const grades = Array.isArray(trial.grades) ? (trial.grades as Array<Record<string, unknown>>) : [];
-            const passed = trial.passed === true;
-            const execution = asRecord(trial.execution);
-            const metrics = trialMetrics(trial);
-            const messages = trialMessages(trial);
-            const toolCalls = trialToolCalls(trial);
-            const actual = trialActualValue(trial);
-            const input = typeof trial.input === "string" ? trial.input : null;
-            const expected = typeof trial.expected === "string" ? trial.expected : null;
-            const latency = metrics.latencyMs ?? metrics.latency ?? trial.latencyMs ?? trial.durationMs;
-            const cost = metrics.costUsd ?? trial.costUsd;
-            const attempts = trial.attempts ?? trial.attempt ?? trial.trial ?? 1;
-            const error = trial.error ?? execution.error;
-            return (
-              <article key={String(trial.trialId ?? index)} className={`trial-card ${passed ? "trial-passed" : "trial-failed"}`}>
-                <header className="trial-head">
-                  <div>
-                    <strong>{String(trial.taskTitle ?? trial.title ?? trial.taskId ?? `Trial ${index + 1}`)}</strong>{" "}
-                    <code className="muted">{String(trial.taskId ?? "")}</code>
-                  </div>
-                  <div className="trial-pills">
-                    <span className={`status-pill ${passed ? "status-passed" : "status-failed"}`}>{passed ? "passed" : String(trial.status ?? "failed")}</span>
-                  </div>
-                </header>
-                <dl className="trial-fields">
-                  {input ? (
-                    <div>
-                      <dt>Input</dt>
-                      <dd>{input}</dd>
-                    </div>
-                  ) : null}
-                  {expected ? (
-                    <div>
-                      <dt>Expected</dt>
-                      <dd>{expected}</dd>
-                    </div>
-                  ) : null}
-                  <div>
-                    <dt>Actual</dt>
-                    <dd>{actual ?? (trial.status === "failed" || trial.status === "cancelled" ? "(no reply)" : "—")}</dd>
-                  </div>
-                </dl>
-                <footer className="trial-meta muted small">
-                  <span>Attempt {String(attempts)}</span>
-                  <span>Turns {messages.length > 0 ? messages.length : String(metrics.turns ?? (Array.isArray(trial.turns) ? trial.turns.length : 1))}</span>
-                  <span>Latency {latency !== undefined && latency !== null ? `${String(latency)} ms` : "—"}</span>
-                  {cost !== undefined && cost !== null ? <span>Cost {formatUsd(Number(cost))}</span> : null}
-                  {toolCalls.length > 0 ? <span>Tool calls {toolCalls.length}</span> : null}
-                </footer>
-                {grades.length > 0 ? (
-                  <ul className="grade-list">
-                    {grades.map((grade, gradeIndex) => (
-                      <li key={gradeIndex} className={grade.passed ? "grade pass" : "grade fail"}>
-                        {grade.passed ? "Pass" : "Fail"} ·{" "}
-                        {String(grade.message ?? grade.reason ?? grade.label ?? grade.type ?? "grade")}
-                        {grade.status && !grade.passed ? ` (${String(grade.status)})` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {error ? <Notice tone="error">{trialErrorText(error)}</Notice> : null}
-                {messages.length > 0 ? (
-                  <details className="run-log">
-                    <summary className="muted small">Transcript / turns ({messages.length})</summary>
-                    <div className="stack">
-                      {messages.map((message, messageIndex) => (
-                        <div key={messageIndex} className="trace-turn">
-                          <strong className="small">
-                            {String(message.role ?? (typeof message === "string" ? "message" : message.type ?? `Turn ${messageIndex + 1}`))}
-                            {message.name ? ` · ${String(message.name)}` : ""}
-                          </strong>
-                          <pre className="code-block">{formatTraceValue(message.content ?? message.text ?? message)}</pre>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                ) : null}
-                {toolCalls.length > 0 ? (
-                  <details className="run-log">
-                    <summary className="muted small">Tool calls ({toolCalls.length})</summary>
-                    <pre className="code-block">{formatTraceValue(toolCalls)}</pre>
-                  </details>
-                ) : null}
-                <details className="run-log">
-                  <summary className="muted small">Trial record</summary>
-                  <pre className="code-block">{JSON.stringify(trial, null, 2)}</pre>
-                </details>
-              </article>
-            );
-          })}
-        </div>
+        <TrialInspectList trials={detail.trials.map((trial, index) => inspectionTrialFromRaw(trial, index))} />
       </div>
       <div>
         <h3>Manifest &amp; checksums</h3>

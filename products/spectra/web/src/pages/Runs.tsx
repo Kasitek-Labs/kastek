@@ -16,6 +16,12 @@ import {
   StatusPill,
 } from "../components/ui";
 import { ConfirmDialog, downloadTextFile, JsonPreview } from "../components/workflow";
+import {
+  ComparisonInspect,
+  TrialInspectList,
+  inspectionComparisonFromManaged,
+  inspectionTrialFromManaged,
+} from "../components/run-inspection";
 import { newIdempotencyKey } from "./Overview";
 
 function rec(value: unknown): Record<string, unknown> {
@@ -235,140 +241,6 @@ export function RunsPage() {
   );
 }
 
-function comparisonTone(classification: string): string {
-  if (classification === "regressed") return "cmp-regressed";
-  if (classification === "improved") return "cmp-improved";
-  if (classification === "unchanged_pass") return "cmp-pass";
-  if (classification === "unchanged_fail") return "cmp-fail";
-  return "cmp-neutral";
-}
-
-function ComparisonView({
-  comparison,
-  onBaselineRun,
-}: {
-  comparison: RunComparison;
-  onBaselineRun?: (runId: string) => void;
-}) {
-  return (
-    <div className="comparison">
-      <div className="comparison-summary">
-        <span className="chip">total {comparison.summary.total}</span>
-        <span className="chip chip-regressed">{comparison.summary.regressed} regressed</span>
-        <span className="chip chip-improved">{comparison.summary.improved} improved</span>
-        <span className="chip">{comparison.summary.unchangedPass} unchanged pass</span>
-        <span className="chip">{comparison.summary.unchangedFail} unchanged fail</span>
-        {comparison.summary.added > 0 ? <span className="chip">{comparison.summary.added} added</span> : null}
-        {comparison.summary.removed > 0 ? <span className="chip">{comparison.summary.removed} removed</span> : null}
-      </div>
-      {!comparison.compatible ? (
-        <Notice tone="warning">
-          <strong>Incompatible comparison.</strong> {comparison.reasons.join(" ")}
-        </Notice>
-      ) : null}
-      {comparison.reasons.length > 0 && comparison.compatible ? (
-        <p className="muted small">Notes: {comparison.reasons.join(" ")}</p>
-      ) : null}
-      <div className="comparison-cases">
-        {comparison.cases.map((entry: CaseComparison) => (
-          <article key={entry.caseId} className={`compare-case ${comparisonTone(entry.classification)}`}>
-            <header>
-              <div>
-                <strong>{entry.title}</strong> <code className="muted">{entry.caseId}</code>
-              </div>
-              <span className={`classification ${comparisonTone(entry.classification)}`}>{entry.classification.replaceAll("_", " ")}</span>
-            </header>
-            <p className="compare-explanation">{entry.explanation}</p>
-            {entry.classification === "regressed" || entry.classification === "improved" ? (
-              <div className="actual-grid">
-                <div>
-                  <small>baseline reply ({entry.baselineStatus})</small>
-                  <pre>{entry.baselineActual ?? "(no reply)"}</pre>
-                </div>
-                <div>
-                  <small>candidate reply ({entry.candidateStatus})</small>
-                  <pre>{entry.candidateActual ?? "(no reply)"}</pre>
-                </div>
-              </div>
-            ) : null}
-            {entry.classification === "incompatible" && (entry.baselineActual || entry.candidateActual) ? (
-              <div className="actual-grid">
-                <div>
-                  <small>baseline reply</small>
-                  <pre>{entry.baselineActual ?? "(no reply)"}</pre>
-                </div>
-                <div>
-                  <small>candidate reply</small>
-                  <pre>{entry.candidateActual ?? "(no reply)"}</pre>
-                </div>
-              </div>
-            ) : null}
-            <footer className="compare-footer">
-              <span className="muted small">expected: {entry.expected}</span>
-              {onBaselineRun && entry.baselineStatus !== "missing" ? null : null}
-            </footer>
-          </article>
-        ))}
-      </div>
-      {onBaselineRun && comparison.baselineRunId ? (
-        <button type="button" className="btn btn-small" onClick={() => onBaselineRun(comparison.baselineRunId!)}>
-          Open baseline run
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-export { ComparisonView };
-
-function TrialCard({ trial, classification }: { trial: Trial; classification?: string }) {
-  const failed = trial.status === "failed" || trial.status === "error";
-  return (
-    <article className={`trial-card ${failed ? "trial-failed" : trial.status === "passed" ? "trial-passed" : ""}`}>
-      <header className="trial-head">
-        <div>
-          <strong>{trial.caseTitle}</strong> <code className="muted">{trial.caseId}</code>
-        </div>
-        <div className="trial-pills">
-          {classification === "regressed" ? <span className="classification cmp-regressed">regressed</span> : null}
-          {classification === "improved" ? <span className="classification cmp-improved">improved</span> : null}
-          <StatusPill status={trial.status} />
-        </div>
-      </header>
-      <dl className="trial-fields">
-        <div>
-          <dt>Input</dt>
-          <dd>{trial.input}</dd>
-        </div>
-        <div>
-          <dt>Expected</dt>
-          <dd>{trial.expected}</dd>
-        </div>
-        <div>
-          <dt>Actual</dt>
-          <dd>{trial.actual !== null ? trial.actual : trial.status === "error" ? "(execution error)" : "(no reply yet)"}</dd>
-        </div>
-      </dl>
-      {trial.grades.length > 0 ? (
-        <ul className="grade-list">
-          {trial.grades.map((grade, index) => (
-            <li key={index} className={grade.passed ? "grade pass" : "grade fail"}>
-              {grade.passed ? "Pass" : "Fail"} · {grade.message}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {trial.error ? <Notice tone="error">{trial.error}</Notice> : null}
-      <footer className="trial-meta muted small">
-        <span>Grader: {graderSummary(trial.grader)}</span>
-        <span>Attempt {trial.attempt}</span>
-        <span>Latency {trial.latencyMs !== null ? `${trial.latencyMs} ms` : "—"}</span>
-        <span>Cost {trial.costUsd !== null ? formatUsd(trial.costUsd) : "—"}</span>
-      </footer>
-    </article>
-  );
-}
-
 export function RunDetailPage() {
   const { runId = "" } = useParams();
   const { activeWorkspace, epoch } = useSpectra();
@@ -451,6 +323,7 @@ export function RunDetailPage() {
   }, [runId]);
 
   const comparison = compareQuery.data?.comparison ?? null;
+  const inspectionComparison = useMemo(() => (comparison ? inspectionComparisonFromManaged(comparison) : null), [comparison]);
   const classificationByCase = useMemo(() => {
     const map = new Map<string, string>();
     for (const entry of comparison?.cases ?? []) map.set(entry.caseId, entry.classification);
@@ -717,16 +590,27 @@ export function RunDetailPage() {
                 )}
                 .
               </p>
-              <ComparisonView comparison={comparison} onBaselineRun={(id) => navigate(`/runs/${id}`)} />
-              <div className="page-actions">
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  onClick={() => downloadTextFile(`${run.id}-comparison.json`, `${JSON.stringify(comparison, null, 2)}\n`)}
-                >
-                  Export comparison JSON
-                </button>
-              </div>
+              {inspectionComparison ? (
+                <ComparisonInspect
+                  comparison={inspectionComparison}
+                  actions={
+                    <>
+                      {comparison?.baselineRunId ? (
+                        <button type="button" className="btn btn-small" onClick={() => navigate(`/runs/${comparison.baselineRunId}`)}>
+                          Open baseline run
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        onClick={() => downloadTextFile(`${run.id}-comparison.json`, `${JSON.stringify(comparison, null, 2)}\n`)}
+                      >
+                        Export comparison JSON
+                      </button>
+                    </>
+                  }
+                />
+              ) : null}
             </>
           ) : compareQuery.loading ? (
             <Loading label="Comparing runs…" />
@@ -856,14 +740,13 @@ export function RunDetailPage() {
             {detail.trials.filter((trial) => trial.status === "passed").length}/{detail.trials.length} passing
           </span>
         </div>
-        <div className="trial-list">
-          {detail.trials
+        <TrialInspectList
+          trials={detail.trials
             .slice()
             .sort((a, b) => a.position - b.position)
-            .map((trial) => (
-              <TrialCard key={trial.id} trial={trial} classification={classificationByCase.get(trial.caseId)} />
-            ))}
-        </div>
+            .map((trial) => inspectionTrialFromManaged(trial, graderSummary(trial.grader)))}
+          classificationsByCase={classificationByCase}
+        />
       </section>
 
       <details className="panel events-panel">
