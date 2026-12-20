@@ -906,13 +906,7 @@ export function ProvidersPanel() {
 
           <section className="card card-pad">
             <div className="card-head">
-              <div>
-                <h2 className="card-title">Provider catalogue</h2>
-                <p className="card-subtitle">
-                  {catalogue?.presets.length ?? 0} presets from this server. Grouped by brand; protocol variants stay
-                  selectable, and new server presets appear here automatically.
-                </p>
-              </div>
+              <h2 className="card-title">Provider catalogue</h2>
             </div>
             {!localEndpointsApproved ? (
               <div className="callout callout-info" style={{ marginBottom: 12 }}>
@@ -938,8 +932,12 @@ export function ProvidersPanel() {
                   data-1p-ignore="true"
                   data-lpignore="true"
                   value={catalogueSearch}
-                  onChange={(event) => setCatalogueSearch(event.target.value)}
-                  placeholder="Search providers, variants or protocols…"
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    // Browsers can autofill the saved server URL despite autocomplete="off".
+                    setCatalogueSearch(/^\s*https?:\/\//i.test(value) ? "" : value);
+                  }}
+                  placeholder="Search providers"
                 />
               </div>
               <span className="cell-sub">
