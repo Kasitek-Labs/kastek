@@ -1,5 +1,6 @@
-import type { FastifyInstance } from "fastify";
-import { decryptSecret } from "../crypto.js";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { decryptSecret, encryptSecret, sha256Hex } from "../crypto.js";
 import { SpectraError, badRequest, conflict, notFound } from "../errors.js";
 import {
   TargetExecutionError,
@@ -15,6 +16,7 @@ import {
   getData,
   getParams,
   listData,
+  getQuery,
   newId,
   nowIso,
   putData,
@@ -47,13 +49,6 @@ function validateProviderInput(deps: WorkflowDeps, workspaceId: string, raw: Rec
     }
   }
   const authMode = raw.authMode !== undefined ? String(raw.authMode) : String(existing?.authMode ?? presetInfo.authMode);
-  if (authMode === "oauth") {
-    throw new SpectraError(
-      501,
-      "OAUTH_NOT_CONFIGURED",
-      "Provider OAuth is not configured on this hosted deployment. Use Ory sign-in for Spectra and store provider keys as workspace secrets referenced by secretRef.",
-    );
-  }
   if (!["secret-ref", "none"].includes(authMode)) throw badRequest("authMode must be secret-ref or none");
   if (raw.apiKey !== undefined || raw.secret !== undefined || raw.token !== undefined) {
     throw badRequest("Provider credentials must not be sent inline. Store the key with PUT /api/workspaces/:workspaceId/secrets and reference its name with secretRef.", "SECRET_INLINE_FORBIDDEN");
@@ -82,6 +77,176 @@ function publicProvider(record: Record<string, unknown>): Record<string, unknown
   };
 }
 
+const AGENT_OAUTH_SCOPES = [
+  "agents:read",
+  "agents:write",
+  "tools:read",
+  "tools:write",
+  "knowledge:read",
+  "knowledge:write",
+  "sessions:write",
+  "runs:read",
+  "approvals:write",
+];
+
+export function publicAgentConnection(record: Record<string, unknown>): Record<string, unknown> {
+  const { encryptedApiKey: _encrypted, ...rest } = record;
+  return {
+    ...rest,
+    kind: "agent-server",
+    name: String(record.label ?? record.name ?? record.id),
+    label: String(record.label ?? record.name ?? record.id),
+    hasApiKey: Boolean(record.encryptedApiKey),
+  };
+}
+
+function agentBaseUrl(value: unknown, deps: WorkflowDeps): string {
+  const raw = str(value, "baseUrl", { max: 2000 });
+  if (!raw) throw badRequest("baseUrl is required");
+  validateTargetUrl(raw, deps.policy);
+  const url = new URL(raw);
+  if (url.username || url.password || url.search || url.hash) {
+    throw badRequest("Agent server URL must not contain credentials, query or fragment");
+  }
+  return raw.replace(/\/+$/, "");
+}
+
+async function agentFetch(
+  deps: WorkflowDeps,
+  url: string,
+  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+): Promise<Response> {
+  validateTargetUrl(url, deps.policy);
+  try {
+    await assertNetworkAllowed(new URL(url), deps.policy, deps.lookupImpl);
+  } catch (error) {
+    throw new SpectraError(400, "DESTINATION_BLOCKED", error instanceof Error ? error.message : "Destination blocked by outbound policy");
+  }
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  try {
+    return await fetchImpl(url, {
+      method: init.method ?? "GET",
+      headers: { accept: "application/json", ...(init.headers ?? {}) },
+      ...(init.body !== undefined ? { body: init.body } : {}),
+      redirect: "error",
+      signal: AbortSignal.timeout(Math.min(deps.policy.timeoutMs ?? 15_000, 15_000)),
+    });
+  } catch (error) {
+    throw new SpectraError(
+      502,
+      "AGENT_SERVER_UNREACHABLE",
+      `Could not reach agent server at ${url}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+async function readJson(response: Response): Promise<Record<string, unknown>> {
+  try {
+    const value = (await response.json()) as unknown;
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function probeAgentServer(
+  deps: WorkflowDeps,
+  baseUrl: string,
+  token: string,
+): Promise<{
+  ok: true;
+  agents: Array<Record<string, unknown>>;
+  identity: { tenantId?: string; principalId?: string; role?: string; serverVersion?: string };
+}> {
+  const health = await agentFetch(deps, `${baseUrl}/health`);
+  if (!health.ok) {
+    throw new SpectraError(502, "AGENT_SERVER_UNAVAILABLE", `Agent server health check returned HTTP ${health.status}`);
+  }
+  const authHeaders: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+  const meResponse = await agentFetch(deps, `${baseUrl}/v1/auth/me`, { headers: authHeaders });
+  if (meResponse.status === 401 || meResponse.status === 403) {
+    throw new SpectraError(400, "AGENT_AUTH_FAILED", "The agent server rejected these credentials");
+  }
+  if (!meResponse.ok) {
+    throw new SpectraError(502, "AGENT_SERVER_UNAVAILABLE", `Agent server identity check returned HTTP ${meResponse.status}`);
+  }
+  const me = await readJson(meResponse);
+  const agentsResponse = await agentFetch(deps, `${baseUrl}/v1/agents`, { headers: authHeaders });
+  if (agentsResponse.status === 401 || agentsResponse.status === 403) {
+    throw new SpectraError(400, "AGENT_AUTH_FAILED", "The agent server rejected these credentials");
+  }
+  if (!agentsResponse.ok) {
+    throw new SpectraError(502, "AGENT_SERVER_UNAVAILABLE", `Agent server agents request returned HTTP ${agentsResponse.status}`);
+  }
+  const agentsBody = await readJson(agentsResponse);
+  const agents = (Array.isArray(agentsBody.agents) ? agentsBody.agents : []).filter(
+    (item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item)),
+  );
+  return {
+    ok: true,
+    agents,
+    identity: {
+      ...(typeof me.tenantId === "string" ? { tenantId: me.tenantId } : {}),
+      ...(typeof me.principalId === "string" ? { principalId: me.principalId } : {}),
+      ...(typeof me.role === "string" ? { role: me.role } : {}),
+      ...(typeof me.serverVersion === "string" ? { serverVersion: me.serverVersion } : {}),
+      ...(typeof me.version === "string" ? { serverVersion: me.version } : {}),
+    },
+  };
+}
+
+function agentTokenOf(deps: WorkflowDeps, record: Record<string, unknown>): string {
+  const encrypted = typeof record.encryptedApiKey === "string" ? record.encryptedApiKey : "";
+  if (!encrypted) return "";
+  if (!deps.secretKey) throw new SpectraError(503, "SECRETS_NOT_CONFIGURED", "Workspace secrets are not configured on this deployment");
+  return decryptSecret(encrypted, deps.secretKey);
+}
+
+async function storeAgentConnection(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  accountId: string,
+  input: {
+    baseUrl: string;
+    label?: string;
+    token: string;
+    authType: "apiKey" | "oauth";
+    identity: { tenantId?: string; principalId?: string; role?: string; serverVersion?: string };
+  },
+): Promise<Record<string, unknown>> {
+  if (!deps.secretKey) throw new SpectraError(503, "SECRETS_NOT_CONFIGURED", "Workspace secrets are not configured on this deployment");
+  const existing = (await listData(deps, workspaceId, "agent_connections")).find((item) => item.baseUrl === input.baseUrl);
+  const existingRecord = existing ? await getData(deps, workspaceId, "agent_connections", String(existing.id)) : null;
+  const timestamp = nowIso();
+  const id = existingRecord ? String(existingRecord.id) : randomUUID();
+  const existingLabel = typeof existingRecord?.label === "string" ? existingRecord.label : "";
+  const label = input.label?.trim().slice(0, 120) || existingLabel || new URL(input.baseUrl).host;
+  const record: Record<string, unknown> = {
+    ...(existingRecord ?? {}),
+    id,
+    workspaceId,
+    label,
+    baseUrl: input.baseUrl,
+    authType: input.authType,
+    encryptedApiKey: encryptSecret(input.token, deps.secretKey),
+    ...(input.identity.tenantId ? { tenantId: input.identity.tenantId } : {}),
+    ...(input.identity.principalId ? { principalId: input.identity.principalId } : {}),
+    ...(input.identity.role ? { role: input.identity.role } : {}),
+    ...(input.identity.serverVersion ? { serverVersion: input.identity.serverVersion } : {}),
+    createdBy: existingRecord?.createdBy ?? accountId,
+    createdAt: existingRecord?.createdAt ?? timestamp,
+    updatedAt: timestamp,
+  };
+  await putData(deps, workspaceId, "agent_connections", id, record);
+  return record;
+}
+
+function oauthRedirectUri(request: FastifyRequest, deps: WorkflowDeps, workspaceId: string): string {
+  const originHeader = typeof request.headers.origin === "string" ? request.headers.origin : "";
+  const origin = deps.config.frontendUrl ?? (originHeader || `${request.protocol}://${request.headers.host}`);
+  return `${origin.replace(/\/+$/, "")}/api/workspaces/${workspaceId}/connections/oauth/callback`;
+}
+
 export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDeps): void {
   app.get("/api/capabilities", async () => {
     const features = {
@@ -102,7 +267,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       triage: true,
       captures: true,
       evidence: { v1: true, v2: true, migration: true },
-      connections: { providers: true, oauth: false, agentTargets: true },
+      connections: { providers: true, oauth: true, agentTargets: true },
       privateRunners: true,
     };
     return {
@@ -126,30 +291,165 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
     return { presets: PROVIDER_PRESETS };
   });
 
+  app.post("/api/workspaces/:workspaceId/connections/agent-servers", async (request, reply) => {
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canEdit(request, workspaceId);
+    const body = bodyOf(request);
+    const baseUrl = agentBaseUrl(body.baseUrl, deps);
+    const apiKey = str(body.apiKey, "apiKey", { max: 4000 });
+    if (!apiKey) throw badRequest("apiKey is required to connect an agent server");
+    const probe = await probeAgentServer(deps, baseUrl, apiKey);
+    const record = await storeAgentConnection(deps, workspaceId, ctx.account.id, {
+      baseUrl,
+      token: apiKey,
+      authType: "apiKey",
+      ...(typeof body.label === "string" && body.label.trim() ? { label: body.label } : {}),
+      identity: probe.identity,
+    });
+    await deps.audit(ctx, "connection.agent_server_connected", "connection", String(record.id), {
+      kind: "agent-server",
+      authType: "apiKey",
+      agentCount: probe.agents.length,
+    });
+    return reply.code(201).send({ connection: publicAgentConnection(record), agents: probe.agents });
+  });
+
+  app.post("/api/workspaces/:workspaceId/connections/oauth/start", async (request, reply) => {
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canEdit(request, workspaceId);
+    const body = bodyOf(request);
+    const baseUrl = agentBaseUrl(body.baseUrl, deps);
+    const verifier = randomBytes(48).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const state = randomBytes(24).toString("base64url");
+    const redirectUri = oauthRedirectUri(request, deps, workspaceId);
+    const authUrl = new URL(`${baseUrl}/ui/oauth/authorize`);
+    authUrl.searchParams.set("response_type", "code");
+    authUrl.searchParams.set("client_id", "evals");
+    authUrl.searchParams.set("redirect_uri", redirectUri);
+    authUrl.searchParams.set("state", state);
+    authUrl.searchParams.set("code_challenge", challenge);
+    authUrl.searchParams.set("code_challenge_method", "S256");
+    authUrl.searchParams.set("scope", AGENT_OAUTH_SCOPES.join(" "));
+    const sessionId = randomUUID();
+    const timestamp = nowIso();
+    await putData(deps, workspaceId, "oauth_sessions", sessionId, {
+      id: sessionId,
+      workspaceId,
+      kind: "agent-server",
+      state,
+      verifier,
+      baseUrl,
+      redirectUri,
+      ...(typeof body.label === "string" && body.label.trim() ? { label: body.label.trim().slice(0, 120) } : {}),
+      status: "pending",
+      error: null,
+      authUrl: authUrl.toString(),
+      createdBy: ctx.account.id,
+      createdAt: timestamp,
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+    await deps.audit(ctx, "connection.oauth_started", "oauth_session", sessionId, { kind: "agent-server", baseUrl });
+    return reply.code(202).send({ sessionId, authUrl: authUrl.toString(), redirectUri });
+  });
+
   app.get("/api/workspaces/:workspaceId/connections/oauth/status", async (request) => {
-    await deps.canRead(request, workspaceParam(request));
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canRead(request, workspaceId);
+    const query = getQuery(request);
+    const sessionId = typeof query.session === "string" ? query.session : "";
+    if (!sessionId) {
+      return { supported: true, replacement: "Agent-server OAuth uses PKCE with a short-lived server-side session and completion polling." };
+    }
+    const session = await getData(deps, workspaceId, "oauth_sessions", sessionId);
+    if (!session || session.createdBy !== ctx.account.id) throw notFound("OAuth session");
+    const connection = session.connectionId ? await getData(deps, workspaceId, "agent_connections", String(session.connectionId)) : null;
     return {
-      supported: false,
-      replacement: "Use Ory PKCE sign-in (/api/auth/login) for Spectra identity. Provider API keys are stored as workspace secrets and referenced with secretRef. Agent-server OAuth is available on direct self-hosted servers.",
+      status: typeof session.status === "string" ? session.status : "pending",
+      authUrl: typeof session.authUrl === "string" ? session.authUrl : "",
+      error: session.error ?? null,
+      connection: connection ? publicAgentConnection(connection) : null,
+      agents: Array.isArray(session.agents) ? session.agents : [],
     };
   });
 
-  app.post("/api/workspaces/:workspaceId/connections/oauth/start", async (request) => {
-    await deps.canRead(request, workspaceParam(request));
-    throw new SpectraError(
-      501,
-      "OAUTH_NOT_CONFIGURED",
-      "Hosted provider OAuth is not configured on this deployment. Use Ory sign-in for Spectra and workspace secret references for provider keys; use a direct self-hosted connection for agent-server OAuth flows.",
-    );
+  app.get("/api/workspaces/:workspaceId/connections/oauth/callback", async (request, reply) => {
+    const workspaceId = workspaceParam(request);
+    const query = getQuery(request);
+    const html = (status: number, message: string) =>
+      reply
+        .code(status)
+        .type("text/html; charset=utf-8")
+        .send(
+          `<!doctype html><html><head><title>Spectra OAuth</title></head><body style="font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0"><div><h1>Spectra</h1><p>${message.replace(/[<>&]/g, "")}</p><script>setTimeout(() => window.close(), 800)</script></div></body></html>`,
+        );
+    const state = typeof query.state === "string" ? query.state : "";
+    const sessions = await listData(deps, workspaceId, "oauth_sessions");
+    const session = sessions.find((item) => item.kind === "agent-server" && item.state === state);
+    if (!session) return html(400, "Sign-in session was not found or already completed. Start again from Connections.");
+    const sessionId = String(session.id);
+    const errorParam = typeof query.error === "string" ? query.error : "";
+    const errorDescription = typeof query.error_description === "string" ? query.error_description : "";
+    if (errorParam) {
+      await putData(deps, workspaceId, "oauth_sessions", sessionId, { ...session, status: "error", error: errorDescription || errorParam, updatedAt: nowIso() });
+      return html(400, `Sign-in failed: ${errorDescription || errorParam}`);
+    }
+    if (Date.parse(String(session.expiresAt)) < Date.now()) {
+      await putData(deps, workspaceId, "oauth_sessions", sessionId, { ...session, status: "error", error: "OAuth session expired", updatedAt: nowIso() });
+      return html(400, "Sign-in expired — start again from Connections.");
+    }
+    const code = typeof query.code === "string" ? query.code : "";
+    if (!code) return html(400, "Sign-in failed: no authorization code returned.");
+    try {
+      const baseUrl = String(session.baseUrl ?? "");
+      const tokenResponse = await agentFetch(deps, `${baseUrl}/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          grant_type: "authorization_code",
+          client_id: "evals",
+          code,
+          redirect_uri: session.redirectUri,
+          code_verifier: session.verifier,
+        }),
+      });
+      const payload = await readJson(tokenResponse);
+      if (!tokenResponse.ok || typeof payload.access_token !== "string") {
+        const detail = typeof payload.error_description === "string" ? payload.error_description : typeof payload.error === "string" ? payload.error : `HTTP ${tokenResponse.status}`;
+        throw new Error(`OAuth token exchange failed: ${detail}`);
+      }
+      const probe = await probeAgentServer(deps, baseUrl, payload.access_token);
+      const record = await storeAgentConnection(deps, workspaceId, String(session.createdBy ?? ""), {
+        baseUrl,
+        token: payload.access_token,
+        authType: "oauth",
+        ...(typeof session.label === "string" ? { label: session.label } : {}),
+        identity: probe.identity,
+      });
+      await putData(deps, workspaceId, "oauth_sessions", sessionId, {
+        ...session,
+        status: "ready",
+        connectionId: record.id,
+        agents: probe.agents,
+        error: null,
+        updatedAt: nowIso(),
+      });
+      return html(200, "Connected — you can close this window.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await putData(deps, workspaceId, "oauth_sessions", sessionId, { ...session, status: "error", error: message, updatedAt: nowIso() });
+      return html(400, `Sign-in failed: ${message}`);
+    }
   });
 
   app.get("/api/workspaces/:workspaceId/connections", async (request) => {
     const workspaceId = workspaceParam(request);
     const ctx = await deps.canRead(request, workspaceId);
-    const [targets, providers, runners] = await Promise.all([
+    const [targets, providers, runners, agentServers] = await Promise.all([
       deps.store.listTargets(workspaceId),
       listData(deps, workspaceId, "connections"),
       listData(deps, workspaceId, "runners"),
+      listData(deps, workspaceId, "agent_connections"),
     ]);
     return {
       spectraServer: {
@@ -162,6 +462,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
         privateExecution: ctx.workspace.kind === "team" ? "managed" : "managed",
       },
       agentTargets: targets.map((target) => ({ ...target, kind: "agent-target" })),
+      agentServers: agentServers.map(publicAgentConnection),
       providers: providers.map(publicProvider),
       privateRunners: runners.map((runner) => ({
         id: runner.id,
@@ -174,8 +475,8 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
         revokedAt: runner.revokedAt ?? null,
       })),
       oauth: {
-        supported: false,
-        replacement: "Use /api/auth/login (Ory PKCE). Provider secrets use workspace secret references. Direct self-hosted servers retain agent-server OAuth flows.",
+        supported: true,
+        replacement: "Connect agent servers with API keys or PKCE OAuth. Provider API keys use workspace secret references; MCP OAuth is available in Tools, MCP & search settings.",
       },
     };
   });
@@ -204,12 +505,97 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
     return reply.code(201).send({ connection: publicProvider({ ...record, id }) });
   });
 
+  app.get("/api/workspaces/:workspaceId/connections/health", async (request) => {
+    const workspaceId = workspaceParam(request);
+    await deps.canRead(request, workspaceId);
+    const query = getQuery(request);
+    const onlyId = typeof query.id === "string" ? query.id : "";
+    const records = await listData(deps, workspaceId, "agent_connections");
+    const selected = onlyId ? records.filter((item) => item.id === onlyId) : records;
+    if (onlyId && selected.length === 0) throw notFound("Connection");
+    const checked = await Promise.all(
+      selected.map(async (record) => {
+        const checkedAt = nowIso();
+        try {
+          const probe = await probeAgentServer(deps, String(record.baseUrl ?? ""), agentTokenOf(deps, record));
+          return {
+            ...publicAgentConnection(record),
+            health: { status: "healthy", ok: true, checkedAt, agentCount: probe.agents.length, ...probe.identity },
+          };
+        } catch (error) {
+          const statusCode = error instanceof SpectraError ? error.statusCode : 502;
+          return {
+            ...publicAgentConnection(record),
+            health: {
+              status: statusCode === 400 ? "auth" : statusCode === 502 ? "offline" : "error",
+              ok: false,
+              checkedAt,
+              error: error instanceof Error ? error.message : String(error),
+            },
+          };
+        }
+      }),
+    );
+    return { connections: checked };
+  });
+
+  app.get("/api/workspaces/:workspaceId/connections/:connectionId/agents", async (request) => {
+    const workspaceId = workspaceParam(request);
+    await deps.canRead(request, workspaceId);
+    const connectionId = String(getParams(request).connectionId ?? "");
+    const record = await getData(deps, workspaceId, "agent_connections", connectionId);
+    if (!record) throw notFound("Connection");
+    const probe = await probeAgentServer(deps, String(record.baseUrl ?? ""), agentTokenOf(deps, record));
+    return { agents: probe.agents };
+  });
+
+  app.get("/api/workspaces/:workspaceId/connections/:connectionId/models", async (request) => {
+    const workspaceId = workspaceParam(request);
+    await deps.canRead(request, workspaceId);
+    const connectionId = String(getParams(request).connectionId ?? "");
+    const provider = await getData(deps, workspaceId, "connections", connectionId);
+    if (!provider) throw notFound("Connection");
+    const baseUrl = typeof provider.baseUrl === "string" ? provider.baseUrl.replace(/\/+$/, "") : "";
+    if (!baseUrl) throw badRequest("Provider baseUrl is not configured");
+    let secret: string | undefined;
+    if (provider.authMode === "secret-ref" && typeof provider.secretRef === "string") {
+      const ciphertext = await deps.store.getSecretCiphertext(workspaceId, provider.secretRef);
+      if (!ciphertext) throw badRequest(`Secret reference ${provider.secretRef} is missing`);
+      if (!deps.secretKey) throw new SpectraError(503, "SECRETS_NOT_CONFIGURED", "Workspace secrets are not configured");
+      secret = decryptSecret(ciphertext, deps.secretKey);
+    }
+    let response: Response;
+    try {
+      response = await agentFetch(deps, `${baseUrl}/models`, {
+        headers: secret ? { authorization: `Bearer ${secret}` } : {},
+      });
+    } catch (error) {
+      throw error instanceof SpectraError ? error : new SpectraError(502, "PROVIDER_MODELS_FAILED", error instanceof Error ? error.message : String(error));
+    }
+    if (!response.ok) {
+      throw new SpectraError(502, "PROVIDER_MODELS_FAILED", `Provider models request returned HTTP ${response.status}`);
+    }
+    const payload = await readJson(response);
+    const rows = Array.isArray(payload.data) ? payload.data : Array.isArray(payload.models) ? payload.models : [];
+    const models = rows
+      .map((item) => {
+        if (typeof item === "string") return { id: item };
+        const row = asRecord(item);
+        const id = typeof row.id === "string" ? row.id : "";
+        return id ? { id, ...(typeof row.name === "string" ? { name: row.name } : {}) } : null;
+      })
+      .filter((item): item is { id: string; name?: string } => Boolean(item));
+    return { provider: String(provider.preset ?? "openai"), models };
+  });
+
   app.get("/api/workspaces/:workspaceId/connections/:connectionId", async (request) => {
     const workspaceId = workspaceParam(request);
     await deps.canRead(request, workspaceId);
     const connectionId = String(getParams(request).connectionId ?? "");
     const provider = await getData(deps, workspaceId, "connections", connectionId);
     if (provider) return { connection: publicProvider(provider) };
+    const agentConnection = await getData(deps, workspaceId, "agent_connections", connectionId);
+    if (agentConnection) return { connection: publicAgentConnection(agentConnection) };
     const target = await deps.store.getTarget(workspaceId, connectionId);
     if (target) return { connection: { ...target, kind: "agent-target" } };
     throw notFound("Connection");
@@ -234,11 +620,19 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
     const workspaceId = workspaceParam(request);
     const ctx = await deps.canEdit(request, workspaceId);
     const connectionId = String(getParams(request).connectionId ?? "");
-    const existing = await getData(deps, workspaceId, "connections", connectionId);
-    if (!existing) throw notFound("Connection");
-    await deps.store.deleteWorkflow(workspaceId, "connections", connectionId);
-    await deps.audit(ctx, "connection.forgotten", "connection", connectionId, { kind: "provider" });
-    return { ok: true };
+    const provider = await getData(deps, workspaceId, "connections", connectionId);
+    if (provider) {
+      await deps.store.deleteWorkflow(workspaceId, "connections", connectionId);
+      await deps.audit(ctx, "connection.forgotten", "connection", connectionId, { kind: "provider" });
+      return { ok: true };
+    }
+    const agentConnection = await getData(deps, workspaceId, "agent_connections", connectionId);
+    if (agentConnection) {
+      await deps.store.deleteWorkflow(workspaceId, "agent_connections", connectionId);
+      await deps.audit(ctx, "connection.forgotten", "connection", connectionId, { kind: "agent-server" });
+      return { ok: true };
+    }
+    throw notFound("Connection");
   });
 
   app.post("/api/workspaces/:workspaceId/connections/:connectionId/test", async (request) => {
@@ -291,6 +685,21 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       await putData(deps, workspaceId, "connections", connectionId, { ...provider, lastTest: result, lastTestedAt: timestamp, updatedAt: timestamp });
       await deps.audit(ctx, "connection.tested", "connection", connectionId, { kind: "provider", ok: result.ok });
       return { test: result, connection: publicProvider({ ...provider, lastTest: result, lastTestedAt: timestamp, id: connectionId }) };
+    }
+    const agentConnection = await getData(deps, workspaceId, "agent_connections", connectionId);
+    if (agentConnection) {
+      try {
+        const probe = await probeAgentServer(deps, String(agentConnection.baseUrl ?? ""), agentTokenOf(deps, agentConnection));
+        await deps.audit(ctx, "connection.tested", "connection", connectionId, { kind: "agent-server", ok: true });
+        return {
+          test: { ok: true, mode: "agent-server", agentCount: probe.agents.length, agents: probe.agents },
+          connection: publicAgentConnection(agentConnection),
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await deps.audit(ctx, "connection.tested", "connection", connectionId, { kind: "agent-server", ok: false });
+        return { test: { ok: false, mode: "agent-server", error: "agent_server_unavailable", message } };
+      }
     }
     const target = await deps.store.getTarget(workspaceId, connectionId);
     if (!target) throw notFound("Connection");

@@ -38,6 +38,7 @@ import type {
   WorkflowExecution,
   WorkflowFreshness,
   WorkflowGrader,
+  WorkflowMcpConnection,
   WorkflowPlan,
   WorkflowPreset,
   WorkflowProfile,
@@ -48,6 +49,9 @@ import type {
   WorkflowBaselineHistory,
   WorkflowTarget,
   WorkflowTargetTestResult,
+  WorkflowTool,
+  WorkflowWebSearchProvider,
+  WorkflowWebSearchSettings,
 } from "./types";
 
 export type WorkflowMode = "managed" | "direct";
@@ -245,6 +249,21 @@ export interface WorkflowClient {
 
   connectionsOverview(signal?: AbortSignal): Promise<ConnectionsOverview>;
   providerPresets(signal?: AbortSignal): Promise<Array<Record<string, unknown>>>;
+  providerModels(id: string, signal?: AbortSignal): Promise<{ provider: string; models: Array<{ id: string; name?: string }> }>;
+  listTools(signal?: AbortSignal): Promise<WorkflowTool[]>;
+  createTool(input: Record<string, unknown>): Promise<WorkflowTool>;
+  updateTool(id: string, input: Record<string, unknown>): Promise<WorkflowTool>;
+  deleteTool(id: string): Promise<void>;
+  webSearchSettings(signal?: AbortSignal): Promise<WorkflowWebSearchSettings>;
+  saveWebSearch(provider: string, input: { apiKey?: string; baseUrl?: string }): Promise<WorkflowWebSearchProvider>;
+  deleteWebSearch(provider: string): Promise<void>;
+  testWebSearch(provider: string, input?: { apiKey?: string; baseUrl?: string }): Promise<Record<string, unknown>>;
+  listMcpConnections(signal?: AbortSignal): Promise<WorkflowMcpConnection[]>;
+  createMcpConnection(input: Record<string, unknown>): Promise<WorkflowMcpConnection>;
+  updateMcpConnection(id: string, input: Record<string, unknown>): Promise<WorkflowMcpConnection>;
+  deleteMcpConnection(id: string): Promise<void>;
+  testMcpConnection(id: string): Promise<Record<string, unknown>>;
+  startMcpOauth(input: Record<string, unknown>): Promise<Record<string, unknown>>;
   oauthStatus(signal?: AbortSignal): Promise<{ supported: boolean; replacement?: string }>;
   startOauth(input: Record<string, unknown>): Promise<Record<string, unknown>>;
   oauthSession(sessionId: string, signal?: AbortSignal): Promise<Record<string, unknown>>;
@@ -835,12 +854,17 @@ export function normalizeConnections(raw: Record<string, unknown>, mode: Workflo
   }
   const providers = arr(data.providers).map((item) => normalizeProvider(rec(item)));
   const runners = arr(data.privateRunners).map((item) => normalizeRunner(rec(item)));
+  const agentServers = arr(data.agentServers).map((item) => {
+    const connection = rec(item);
+    const name = str(connection.name ?? connection.label ?? connection.id);
+    return { ...connection, kind: "agent-server", name, label: name };
+  });
   const oauth = rec(data.oauth);
   return {
     spectraServer: data.spectraServer ? rec(data.spectraServer) : null,
     agentTargets: arr(data.agentTargets).map((item) => rec(item)),
     providers,
-    agentServers: [],
+    agentServers,
     privateRunners: runners,
     oauth: {
       supported: Boolean(oauth.supported),
@@ -1407,7 +1431,72 @@ function normalizeBaselineEvents(raw: JsonObject): WorkflowBaselineEvent[] {
   });
 }
 
-/* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API */
+export function normalizeTool(raw: JsonObject): WorkflowTool {
+  const source = rec(raw);
+  const credentialNames = Array.isArray(source.credentialNames) ? source.credentialNames.map(String) : Object.keys(rec(source.maskedCredentials));
+  const maskedCredentials: Record<string, string | null> = {};
+  for (const [key, value] of Object.entries(rec(source.maskedCredentials))) {
+    maskedCredentials[key] = typeof value === "string" ? value : null;
+  }
+  return {
+    id: str(source.id),
+    name: str(source.name, str(source.id)),
+    kind: str(source.kind, "custom"),
+    ...(source.description ? { description: str(source.description) } : {}),
+    ...(source.url ? { url: str(source.url) } : {}),
+    inputSchema: rec(source.inputSchema),
+    config: rec(source.config),
+    ...(Array.isArray(source.requiredGrants) ? { requiredGrants: source.requiredGrants.map(String) } : {}),
+    ...(source.requiresApproval === true ? { requiresApproval: true } : {}),
+    ...(typeof source.timeoutMs === "number" ? { timeoutMs: source.timeoutMs } : {}),
+    credentialNames,
+    maskedCredentials,
+    hasCredentials: Boolean(source.hasCredentials ?? credentialNames.length > 0),
+    ...(source.createdAt ? { createdAt: str(source.createdAt) } : {}),
+    ...(source.updatedAt ? { updatedAt: str(source.updatedAt) } : {}),
+    raw: source,
+  };
+}
+
+export function normalizeWebSearchProvider(raw: JsonObject): WorkflowWebSearchProvider {
+  const source = rec(raw);
+  return {
+    id: str(source.id ?? source.provider),
+    name: str(source.name, str(source.id ?? source.provider)),
+    defaultBaseUrl: str(source.defaultBaseUrl),
+    hasApiKey: Boolean(source.hasApiKey),
+    maskedKey: source.maskedKey ? str(source.maskedKey) : null,
+    baseUrl: str(source.baseUrl),
+  };
+}
+
+export function normalizeWebSearchSettings(raw: JsonObject): WorkflowWebSearchSettings {
+  return {
+    secretsConfigured: Boolean(rec(raw).secretsConfigured),
+    providers: arr(rec(raw).providers).map((item) => normalizeWebSearchProvider(rec(item))),
+  };
+}
+
+export function normalizeMcpConnection(raw: JsonObject): WorkflowMcpConnection {
+  const source = rec(raw);
+  return {
+    id: str(source.id),
+    name: str(source.name, str(source.id)),
+    serverUrl: str(source.serverUrl),
+    transport: str(source.transport, "streamable_http"),
+    authType: str(source.authType, "none"),
+    ...(source.catalogueId ? { catalogueId: str(source.catalogueId) } : {}),
+    ...(Array.isArray(source.includeTools) ? { includeTools: source.includeTools.map(String) } : {}),
+    ...(source.risk ? { risk: str(source.risk) } : {}),
+    hasToken: Boolean(source.hasToken),
+    maskedToken: source.maskedToken ? str(source.maskedToken) : null,
+    ...(source.createdAt ? { createdAt: str(source.createdAt) } : {}),
+    ...(source.updatedAt ? { updatedAt: str(source.updatedAt) } : {}),
+    raw: source,
+  };
+}
+
+/* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API *//* ------------------------------------------------------------ managed API */
 
 export function createManagedWorkflowClient(workspaceId: string): WorkflowClient {
   return {
@@ -1891,8 +1980,64 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     async startOauth(input) {
       return await managedApi.startOauth(workspaceId, input);
     },
-    async oauthSession() {
-      throw new WorkflowUnsupportedError("Hosted provider OAuth sessions are not supported on this deployment.");
+    async oauthSession(sessionId, signal) {
+      return await managedApi.oauthSession(workspaceId, sessionId, signal);
+    },
+    async providerModels(id, signal) {
+      return await managedApi.providerModels(workspaceId, id, signal);
+    },
+    async listTools(signal) {
+      const result = await managedApi.settingsTools(workspaceId, signal);
+      return result.tools.map((item) => normalizeTool(rec(item)));
+    },
+    async createTool(input) {
+      const result = await managedApi.createSettingTool(workspaceId, input);
+      return normalizeTool(rec(result.tool));
+    },
+    async updateTool(id, input) {
+      const result = await managedApi.updateSettingTool(workspaceId, id, input);
+      return normalizeTool(rec(result.tool));
+    },
+    async deleteTool(id) {
+      await managedApi.deleteSettingTool(workspaceId, id);
+    },
+    async webSearchSettings(signal) {
+      const result = await managedApi.webSearchSettings(workspaceId, signal);
+      return normalizeWebSearchSettings(result as unknown as JsonObject);
+    },
+    async saveWebSearch(provider, input) {
+      const result = await managedApi.saveWebSearch(workspaceId, provider, input);
+      const credential = rec(result.credential);
+      const listed = await managedApi.webSearchSettings(workspaceId);
+      const found = arr(listed.providers).map(rec).find((item) => str(item.provider ?? item.id) === provider);
+      return normalizeWebSearchProvider({ ...(found ?? {}), ...credential, id: provider });
+    },
+    async deleteWebSearch(provider) {
+      await managedApi.deleteWebSearch(workspaceId, provider);
+    },
+    async testWebSearch(provider, input = {}) {
+      return await managedApi.testWebSearch(workspaceId, provider, input);
+    },
+    async listMcpConnections(signal) {
+      const result = await managedApi.mcpConnections(workspaceId, signal);
+      return result.connections.map((item) => normalizeMcpConnection(rec(item)));
+    },
+    async createMcpConnection(input) {
+      const result = await managedApi.createMcpConnection(workspaceId, input);
+      return normalizeMcpConnection(rec(result.connection));
+    },
+    async updateMcpConnection(id, input) {
+      const result = await managedApi.updateMcpConnection(workspaceId, id, input);
+      return normalizeMcpConnection(rec(result.connection));
+    },
+    async deleteMcpConnection(id) {
+      await managedApi.deleteMcpConnection(workspaceId, id);
+    },
+    async testMcpConnection(id) {
+      return await managedApi.testMcpConnection(workspaceId, id);
+    },
+    async startMcpOauth(input) {
+      return await managedApi.startMcpOauth(workspaceId, input);
     },
     async createProvider(input) {
       const result = await managedApi.createProvider(workspaceId, input);
@@ -1908,20 +2053,19 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     async testConnection(id, input = {}) {
       return await managedApi.testConnection(workspaceId, id, input);
     },
-    async connectAgentServer() {
-      throw new WorkflowUnsupportedError(
-        "Hosted workspaces use agent targets and private runners instead of external agent-server connections.",
-        "Create a target in Targets or a private runner in Connections.",
-      );
+    async connectAgentServer(input) {
+      return await managedApi.connectAgentServer(workspaceId, input);
     },
-    async removeAgentServer() {
-      throw new WorkflowUnsupportedError("Hosted workspaces manage agent targets in Targets instead of agent-server connections.");
+    async removeAgentServer(id) {
+      await managedApi.deleteProvider(workspaceId, id);
     },
-    async connectionHealth() {
-      throw new WorkflowUnsupportedError("Hosted workspaces expose per-target status in Targets and trust checks in Library.");
+    async connectionHealth(id, signal) {
+      const result = await managedApi.connectionHealth(workspaceId, id, signal);
+      return arr(result.connections).map((item) => rec(item));
     },
-    async connectionAgents() {
-      throw new WorkflowUnsupportedError("Hosted workspaces use agent targets instead of remote agent-server agent lists.");
+    async connectionAgents(id, signal) {
+      const result = await managedApi.connectionAgents(workspaceId, id, signal);
+      return arr(result.agents).map((item) => rec(item));
     },
     async listRunners(signal) {
       const result = await managedApi.runners(workspaceId, signal);
@@ -2649,6 +2793,65 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
         "The hosted model-provider catalog is not part of direct self-hosted servers.",
         "Configure provider keys per Agents connection or in server settings.",
       );
+    },
+    async providerModels() {
+      return unsupported(
+        "Hosted provider model catalogs are not part of direct self-hosted servers.",
+        "Agent-server connections expose their agents directly in Connections.",
+      );
+    },
+    async listTools(signal) {
+      const result = await directApi.settingsTools(connection, token, directOptions(signal));
+      return arr(result.tools).map((item) => normalizeTool(rec(item)));
+    },
+    async createTool(input) {
+      const result = await directApi.createSettingTool(connection, token, input);
+      return normalizeTool(rec(result.tool));
+    },
+    async updateTool(id, input) {
+      const result = await directApi.updateSettingTool(connection, token, id, input);
+      return normalizeTool(rec(result.tool));
+    },
+    async deleteTool(id) {
+      await directApi.deleteSettingTool(connection, token, id);
+    },
+    async webSearchSettings(signal) {
+      const result = await directApi.webSearchSettings(connection, token, directOptions(signal));
+      return normalizeWebSearchSettings(result as unknown as JsonObject);
+    },
+    async saveWebSearch(provider, input) {
+      const result = await directApi.saveWebSearch(connection, token, provider, input);
+      const credential = rec(result.credential);
+      const listed = await directApi.webSearchSettings(connection, token);
+      const found = arr(listed.providers).map(rec).find((item) => str(item.provider ?? item.id) === provider);
+      return normalizeWebSearchProvider({ ...(found ?? {}), ...credential, id: provider });
+    },
+    async deleteWebSearch(provider) {
+      await directApi.deleteWebSearch(connection, token, provider);
+    },
+    async testWebSearch(provider, input = {}) {
+      return await directApi.testWebSearch(connection, token, provider, input);
+    },
+    async listMcpConnections(signal) {
+      const result = await directApi.mcpConnections(connection, token, directOptions(signal));
+      return arr(result.connections).map((item) => normalizeMcpConnection(rec(item)));
+    },
+    async createMcpConnection(input) {
+      const result = await directApi.createMcpConnection(connection, token, input);
+      return normalizeMcpConnection(rec(result.connection));
+    },
+    async updateMcpConnection(id, input) {
+      const result = await directApi.updateMcpConnection(connection, token, id, input);
+      return normalizeMcpConnection(rec(result.connection));
+    },
+    async deleteMcpConnection(id) {
+      await directApi.deleteMcpConnection(connection, token, id);
+    },
+    async testMcpConnection(id) {
+      return await directApi.testMcpConnection(connection, token, id);
+    },
+    async startMcpOauth(input) {
+      return await directApi.startMcpOauth(connection, token, input);
     },
     async oauthStatus() {
       return {

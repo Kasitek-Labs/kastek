@@ -604,6 +604,55 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await page.locator(".status-pill.status-verified").first().waitFor();
     });
 
+    await test.step("direct tools, web search and MCP settings persist on the self-hosted server", async () => {
+      await page.getByRole("link", { name: "Connections", exact: true }).click();
+      await page.waitForURL("**/direct/connections");
+      await page.getByRole("heading", { name: "Tools, MCP & web search" }).waitFor();
+      const toolsSection = page.locator("section.panel", { hasText: "Tool definitions and credential placeholders" });
+      await toolsSection.getByRole("button", { name: "New tool" }).click();
+      const toolDialog = page.getByRole("dialog", { name: "New tool config" });
+      await toolDialog.getByLabel("Tool name").fill("direct_tool");
+      await toolDialog.getByLabel("Kind").selectOption("http");
+      await toolDialog.getByLabel("Description").fill("Direct browser tool");
+      await toolDialog.getByLabel("URL").fill("https://tools.example.test/direct");
+      await toolDialog.getByLabel(/Credentials JSON/).fill('{"token":"direct-tool-secret"}');
+      await toolDialog.getByRole("button", { name: "Create tool" }).click();
+      await page.getByText("Tool config created.").waitFor();
+      const toolRow = page.locator(".data-table tbody tr", { hasText: "direct_tool" });
+      await toolRow.waitFor();
+      expect(await toolRow.innerText()).toContain("••••cret");
+      expect(await page.locator("body").innerText()).not.toContain("direct-tool-secret");
+
+      const webSection = page.locator("section.panel", { hasText: "Provider search keys are encrypted" });
+      const tavilyRow = webSection.locator(".data-table tbody tr", { hasText: "Tavily" });
+      await tavilyRow.getByRole("button", { name: "Configure" }).click();
+      const webDialog = page.getByRole("dialog", { name: "Configure Tavily" });
+      await webDialog.getByLabel(/API key/).fill("tvly-direct-key");
+      await webDialog.getByLabel(/Base URL/).fill("https://web.example.test");
+      await webDialog.getByRole("button", { name: "Save web search" }).click();
+      await page.getByText("Web search credential saved.").waitFor();
+      await expect.poll(async () => (await tavilyRow.innerText()).includes("••••-key"), { timeout: 15_000 }).toBe(true);
+      await tavilyRow.getByRole("button", { name: "Test", exact: true }).click();
+      await expect.poll(async () => (await tavilyRow.innerText()).includes("ok · 1 result(s)"), { timeout: 15_000 }).toBe(true);
+
+      const mcpSection = page.locator("section.panel", { hasText: "MCP server definitions and tokens" });
+      await mcpSection.getByRole("button", { name: "New MCP connection" }).click();
+      const mcpDialog = page.getByRole("dialog", { name: "New MCP connection" });
+      await mcpDialog.getByLabel("Name", { exact: true }).fill("Direct MCP");
+      await mcpDialog.getByLabel("Server URL").fill("https://mcp.example.test/mcp");
+      await mcpDialog.getByLabel("Auth type").selectOption("bearer");
+      await mcpDialog.getByLabel(/Token \/ API key/).fill("direct-mcp-secret");
+      await mcpDialog.getByRole("button", { name: "Create MCP connection" }).click();
+      await page.getByText("MCP connection created.").waitFor();
+      const mcpRow = mcpSection.locator(".data-table tbody tr", { hasText: "Direct MCP" });
+      await mcpRow.waitFor();
+      expect(await mcpRow.innerText()).toContain("••••cret");
+      await mcpRow.getByRole("button", { name: "Test", exact: true }).click();
+      await expect.poll(async () => (await mcpRow.innerText()).includes("ok · 2 tool(s): echo, search"), { timeout: 15_000 }).toBe(true);
+      expect(await page.locator("body").innerText()).not.toContain("direct-mcp-secret");
+      await shot(page, "direct-14a-integrations");
+    });
+
     await test.step("direct triage transitions preserve underlying regression fields and record history", async () => {
       await page.getByRole("link", { name: "Regressions & triage" }).click();
       await page.waitForURL("**/direct/triage");

@@ -586,6 +586,86 @@ export const managedApi = {
     request<{ supported: boolean; replacement?: string }>(`/api/workspaces/${workspaceId}/connections/oauth/status`, { signal }),
   startOauth: (workspaceId: string, input: Record<string, unknown>) =>
     request<Record<string, any>>(`/api/workspaces/${workspaceId}/connections/oauth/start`, { method: "POST", body: input }),
+  oauthSession: (workspaceId: string, sessionId: string, signal?: AbortSignal) =>
+    request<Record<string, any>>(
+      `/api/workspaces/${workspaceId}/connections/oauth/status?session=${encodeURIComponent(sessionId)}`,
+      { signal },
+    ),
+  connectAgentServer: (workspaceId: string, input: Record<string, unknown>) =>
+    request<Record<string, any>>(`/api/workspaces/${workspaceId}/connections/agent-servers`, { method: "POST", body: input }),
+  connectionHealth: (workspaceId: string, connectionId?: string, signal?: AbortSignal) =>
+    request<{ connections: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/connections/health${connectionId ? `?id=${encodeURIComponent(connectionId)}` : ""}`,
+      { signal },
+    ),
+  connectionAgents: (workspaceId: string, connectionId: string, signal?: AbortSignal) =>
+    request<{ agents: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}/agents`,
+      { signal },
+    ),
+  providerModels: (workspaceId: string, connectionId: string, signal?: AbortSignal) =>
+    request<{ provider: string; models: Array<{ id: string; name?: string }> }>(
+      `/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}/models`,
+      { signal },
+    ),
+  settingsTools: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ secretsConfigured: boolean; tools: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/settings/tools`, { signal }),
+  createSettingTool: (workspaceId: string, input: Record<string, unknown>) =>
+    request<{ tool: Record<string, any> }>(`/api/workspaces/${workspaceId}/settings/tools`, { method: "POST", body: input }),
+  updateSettingTool: (workspaceId: string, toolId: string, input: Record<string, unknown>) =>
+    request<{ tool: Record<string, any> }>(`/api/workspaces/${workspaceId}/settings/tools/${encodeURIComponent(toolId)}`, { method: "PUT", body: input }),
+  deleteSettingTool: (workspaceId: string, toolId: string) =>
+    request<{ deleted: boolean }>(`/api/workspaces/${workspaceId}/settings/tools/${encodeURIComponent(toolId)}`, { method: "DELETE" }),
+  webSearchSettings: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ secretsConfigured: boolean; providers: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/settings/web-search`,
+      { signal },
+    ),
+  saveWebSearch: (workspaceId: string, provider: string, input: Record<string, unknown>) =>
+    request<{ credential: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/settings/web-search/${encodeURIComponent(provider)}`,
+      { method: "PUT", body: input },
+    ),
+  deleteWebSearch: (workspaceId: string, provider: string) =>
+    request<{ deleted: boolean }>(
+      `/api/workspaces/${workspaceId}/settings/web-search/${encodeURIComponent(provider)}`,
+      { method: "DELETE" },
+    ),
+  testWebSearch: (workspaceId: string, provider: string, input: Record<string, unknown> = {}) =>
+    request<Record<string, any>>(
+      `/api/workspaces/${workspaceId}/settings/web-search/${encodeURIComponent(provider)}/test`,
+      { method: "POST", body: input },
+    ),
+  mcpConnections: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ secretsConfigured: boolean; connections: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/settings/mcp-connections`,
+      { signal },
+    ),
+  createMcpConnection: (workspaceId: string, input: Record<string, unknown>) =>
+    request<{ connection: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/settings/mcp-connections`,
+      { method: "POST", body: input },
+    ),
+  updateMcpConnection: (workspaceId: string, connectionId: string, input: Record<string, unknown>) =>
+    request<{ connection: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/settings/mcp-connections/${encodeURIComponent(connectionId)}`,
+      { method: "PUT", body: input },
+    ),
+  deleteMcpConnection: (workspaceId: string, connectionId: string) =>
+    request<{ deleted: boolean }>(
+      `/api/workspaces/${workspaceId}/settings/mcp-connections/${encodeURIComponent(connectionId)}`,
+      { method: "DELETE" },
+    ),
+  testMcpConnection: (workspaceId: string, connectionId: string) =>
+    request<Record<string, any>>(
+      `/api/workspaces/${workspaceId}/settings/mcp-connections/${encodeURIComponent(connectionId)}/test`,
+      { method: "POST", body: {} },
+    ),
+  startMcpOauth: (workspaceId: string, input: Record<string, unknown>) =>
+    request<Record<string, any>>(
+      `/api/workspaces/${workspaceId}/settings/mcp-connections/oauth/start`,
+      { method: "POST", body: input },
+    ),
   connections: (workspaceId: string, signal?: AbortSignal) =>
     request<Record<string, any>>(`/api/workspaces/${workspaceId}/connections`, { signal }),
   createProvider: (workspaceId: string, input: Record<string, unknown>) =>

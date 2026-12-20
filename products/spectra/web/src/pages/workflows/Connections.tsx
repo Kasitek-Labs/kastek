@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "../../lib/useQuery";
 import { useWorkflow } from "../../state/workflow";
+import { IntegrationsPanel } from "./Integrations";
 import type { PrivateRunnerRecord, ProviderConnectionRecord } from "../../lib/types";
 import { CopyField, EmptyState, ErrorBanner, formatDate, Loading, Modal, Notice, StatusPill } from "../../components/ui";
 import {
@@ -54,6 +55,7 @@ function ManagedConnections() {
   const [editingProviderId, setEditingProviderId] = useState<string | null>(null);
   const [deleteProvider, setDeleteProvider] = useState<ProviderConnectionRecord | null>(null);
   const [testResults, setTestResults] = useState<Record<string, Record<string, unknown>>>({});
+  const [providerModels, setProviderModels] = useState<Record<string, { provider: string; models: Array<{ id: string; name?: string }> }>>({});
 
   const [runnerModalOpen, setRunnerModalOpen] = useState(false);
   const [runnerId, setRunnerId] = useState("");
@@ -149,6 +151,11 @@ function ManagedConnections() {
       setTestResults((current) => ({ ...current, [id]: result }));
       overviewQuery.reload();
     }
+  };
+
+  const loadModels = async (id: string) => {
+    const result = await action.run(() => client.providerModels(id));
+    if (result) setProviderModels((current) => ({ ...current, [id]: result }));
   };
 
   const createRunner = async (event: FormEvent) => {
@@ -291,28 +298,7 @@ function ManagedConnections() {
           })}
         </section>
 
-        <section className="panel stack">
-          <div className="panel-head">
-            <h2>Provider OAuth</h2>
-          </div>
-          <Notice tone="warning">
-            <strong>Hosted provider OAuth is not configured.</strong>{" "}
-            {oauth?.replacement ?? "Use Ory PKCE sign-in for Spectra identity and workspace secret references for provider keys."}
-          </Notice>
-          <p className="muted small">
-            Use <code>secretRef</code> on a provider below. The secret value is stored as a workspace secret and never displayed; provider
-            tests resolve it server-side. Agent-server OAuth remains available from direct self-hosted connections.
-          </p>
-          <div className="banner banner-info">
-            <div>
-              <strong>Obsolete launch instructions.</strong> Hosted workspaces do not launch local processes or serve a bundled UI. Use
-              a direct self-hosted server for local targets or a private runner for execution on your infrastructure.
-              <div className="small" style={{ marginTop: 4 }}>
-                <Link to="/servers">Connect a self-hosted server</Link>
-              </div>
-            </div>
-          </div>
-        </section>
+        <AgentServersPanel />
       </div>
 
       <section className="panel stack">
@@ -371,6 +357,12 @@ function ManagedConnections() {
                             {lastTest.message ? ` · ${String(lastTest.message)}` : ""}
                           </div>
                         ) : null}
+                        {providerModels[provider.id] ? (
+                          <div className="muted small">
+                            models ({providerModels[provider.id]!.models.length}):{" "}
+                            {providerModels[provider.id]!.models.slice(0, 6).map((item) => item.id).join(", ") || "none"}
+                          </div>
+                        ) : null}
                       </td>
                       <td>
                         <div className="chip-row" style={{ margin: 0 }}>
@@ -378,6 +370,9 @@ function ManagedConnections() {
                             <>
                               <button type="button" className="btn btn-small" onClick={() => testConnection(provider.id)} disabled={action.busy}>
                                 Test
+                              </button>
+                              <button type="button" className="btn btn-small btn-ghost" onClick={() => void loadModels(provider.id)} disabled={action.busy}>
+                                Models
                               </button>
                               <button type="button" className="btn btn-small btn-ghost" onClick={() => openEditProvider(provider)}>
                                 Edit
@@ -671,6 +666,278 @@ function ManagedConnections() {
   );
 }
 
+function AgentServersPanel() {
+  const { client, sourceKey, epoch, canEdit } = useWorkflow();
+  const overviewQuery = useQuery(["agent-server-connections", sourceKey, epoch], (signal) => client.connectionsOverview(signal));
+  const action = useAction();
+  const connections = overviewQuery.data?.agentServers ?? [];
+
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [label, setLabel] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [connectResult, setConnectResult] = useState<Record<string, unknown> | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<Record<string, unknown> | null>(null);
+  const [healthResults, setHealthResults] = useState<Record<string, Array<Record<string, unknown>>>>({});
+  const [agentLists, setAgentLists] = useState<Record<string, Array<Record<string, unknown>>>>({});
+
+  const [oauthBaseUrl, setOauthBaseUrl] = useState("");
+  const [oauthLabel, setOauthLabel] = useState("");
+  const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
+  const [oauthState, setOauthState] = useState<Record<string, unknown> | null>(null);
+
+  const connectAgent = async (event: FormEvent) => {
+    event.preventDefault();
+    const result = await action.run(
+      () => client.connectAgentServer({ baseUrl: baseUrl.trim(), apiKey, ...(label.trim() ? { label: label.trim() } : {}) }),
+      "Agent server connected.",
+    );
+    if (result) {
+      setConnectResult(result);
+      setConnectOpen(false);
+      setBaseUrl("");
+      setApiKey("");
+      setLabel("");
+      overviewQuery.reload();
+    }
+  };
+
+  const removeConnection = async () => {
+    if (!removeTarget) return;
+    const id = String(removeTarget.id ?? "");
+    const ok = await action.run(async () => {
+      await client.removeAgentServer(id);
+      return true;
+    }, "Agent server connection removed.");
+    if (ok) {
+      setRemoveTarget(null);
+      overviewQuery.reload();
+    }
+  };
+
+  const checkHealth = async (id: string) => {
+    const result = await action.run(() => client.connectionHealth(id));
+    if (result) setHealthResults((current) => ({ ...current, [id]: result }));
+  };
+
+  const viewAgents = async (id: string) => {
+    const result = await action.run(() => client.connectionAgents(id));
+    if (result) setAgentLists((current) => ({ ...current, [id]: result }));
+  };
+
+  const startOauth = async (event: FormEvent) => {
+    event.preventDefault();
+    setOauthState(null);
+    const result = await action.run(() => client.startOauth({ baseUrl: oauthBaseUrl.trim(), ...(oauthLabel.trim() ? { label: oauthLabel.trim() } : {}) }));
+    if (result) {
+      const sessionId = String(result.sessionId ?? "");
+      setOauthSessionId(sessionId || null);
+      setOauthState({ status: "pending", authUrl: result.authUrl, sessionId });
+    }
+  };
+
+  useEffect(() => {
+    if (!oauthSessionId) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const state = await client.oauthSession(oauthSessionId);
+        if (!active) return;
+        setOauthState(state);
+        if (state.status === "ready" || state.status === "error") {
+          if (state.status === "ready") overviewQuery.reload();
+          setOauthSessionId(null);
+        }
+      } catch {
+        // Keep polling until the session resolves or the user dismisses it.
+      }
+    };
+    const timer = setInterval(poll, 2000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [oauthSessionId]);
+
+  return (
+    <>
+      <section className="panel stack">
+        <div className="panel-head">
+          <h2>Agent servers &amp; OAuth</h2>
+          <div className="chip-row" style={{ margin: 0 }}>
+            {canEdit ? (
+              <button type="button" className="btn btn-primary btn-small" onClick={() => setConnectOpen(true)}>
+                Add agent server
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-small" onClick={overviewQuery.reload}>
+              Refresh
+            </button>
+          </div>
+        </div>
+        <p className="muted small">
+          Connect remote agent/provider servers with an API key or PKCE OAuth. These connections are separate from Spectra targets, model
+          provider records, and private runners.
+        </p>
+        <ActionFeedback error={action.error} notice={action.notice} />
+        <ErrorBanner error={overviewQuery.error} onRetry={overviewQuery.reload} />
+        {overviewQuery.loading && !overviewQuery.data ? <Loading label="Loading agent servers…" /> : null}
+        {connections.length === 0 && !overviewQuery.loading ? (
+          <EmptyState title="No agent servers connected">Add an agent server with an API key or start OAuth below.</EmptyState>
+        ) : null}
+        {connections.map((connection) => {
+          const id = String(connection.id ?? "");
+          return (
+            <div className="revision-row" key={id}>
+              <div>
+                <strong>{String(connection.label ?? connection.name ?? id)}</strong>{" "}
+                <span className="chip">{String(connection.authType ?? "apiKey")}</span>
+                <div className="muted small">
+                  <code>{id}</code> · <code>{String(connection.baseUrl ?? "")}</code>
+                </div>
+                {healthResults[id] ? (
+                  <details className="events-panel" style={{ marginTop: 6 }}>
+                    <summary className="small muted">Health result</summary>
+                    <JsonPreview value={healthResults[id]} />
+                  </details>
+                ) : null}
+                {agentLists[id] ? (
+                  <div className="small" style={{ marginTop: 6 }}>
+                    <strong>Agents ({agentLists[id].length}):</strong>{" "}
+                    {agentLists[id].map((agent) => String(agent.name ?? agent.id ?? "")).join(", ") || "none"}
+                  </div>
+                ) : null}
+              </div>
+              <div className="chip-row" style={{ margin: 0 }}>
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => checkHealth(id)} disabled={action.busy}>
+                  Health
+                </button>
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => viewAgents(id)} disabled={action.busy}>
+                  Agents
+                </button>
+                {canEdit ? (
+                  <button type="button" className="btn btn-small btn-danger" onClick={() => setRemoveTarget(connection)}>
+                    Remove
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+        {connectResult ? (
+          <div className="stack">
+            <Notice tone="success">Connected agent server and discovered agents.</Notice>
+            <JsonPreview value={connectResult} />
+          </div>
+        ) : null}
+      </section>
+
+      <section className="panel stack">
+        <div className="panel-head">
+          <h2>Connect with OAuth</h2>
+        </div>
+        <p className="muted small">
+          OAuth uses a short-lived server-side session with PKCE state validation. Complete authorization in the opened page; the browser polls
+          until the connection is ready and the token is encrypted at rest.
+        </p>
+        {canEdit ? (
+          <form className="stack" onSubmit={startOauth}>
+            <label className="field">
+              <span>Agent server base URL</span>
+              <input value={oauthBaseUrl} onChange={(event) => setOauthBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
+            </label>
+            <label className="field">
+              <span>Label (optional)</span>
+              <input value={oauthLabel} onChange={(event) => setOauthLabel(event.target.value)} />
+            </label>
+            <div>
+              <button type="submit" className="btn btn-primary" disabled={action.busy || !oauthBaseUrl.trim() || Boolean(oauthSessionId)}>
+                {oauthSessionId ? "Waiting for authorization…" : "Start OAuth"}
+              </button>
+            </div>
+          </form>
+        ) : null}
+        {oauthState ? (
+          <div className="stack">
+            <div className="chip-row" style={{ margin: 0 }}>
+              <StatusPill status={String(oauthState.status ?? "pending")} />
+              {oauthState.sessionId ? <span className="muted small">session {String(oauthState.sessionId)}</span> : null}
+            </div>
+            {oauthState.authUrl ? (
+              <p className="small">
+                Open the authorization URL:{" "}
+                <a href={String(oauthState.authUrl)} target="_blank" rel="noopener noreferrer">
+                  {String(oauthState.authUrl)}
+                </a>
+              </p>
+            ) : null}
+            {oauthState.error ? <Notice tone="error">{String(oauthState.error)}</Notice> : null}
+            {oauthState.connection ? (
+              <div className="small">
+                Connected <code>{String((oauthState.connection as Record<string, unknown>).id ?? "")}</code>
+                {Array.isArray(oauthState.agents) && oauthState.agents.length > 0 ? ` · ${oauthState.agents.length} agent(s)` : ""}
+              </div>
+            ) : null}
+            <div>
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={() => {
+                  setOauthSessionId(null);
+                  setOauthState(null);
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      {connectOpen ? (
+        <Modal title="Add agent server" onClose={() => setConnectOpen(false)}>
+          <form className="stack" onSubmit={connectAgent}>
+            <label className="field">
+              <span>Base URL</span>
+              <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
+            </label>
+            <label className="field">
+              <span>API key</span>
+              <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" />
+              <small>The key is encrypted at rest and never returned by the API.</small>
+            </label>
+            <label className="field">
+              <span>Label (optional)</span>
+              <input value={label} onChange={(event) => setLabel(event.target.value)} />
+            </label>
+            <div className="page-actions">
+              <button type="button" className="btn" onClick={() => setConnectOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={action.busy || !baseUrl.trim() || !apiKey}>
+                Connect agent server
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {removeTarget ? (
+        <ConfirmDialog
+          title={`Remove ${String(removeTarget.label ?? removeTarget.name ?? removeTarget.id)}?`}
+          confirmLabel="Remove connection"
+          danger
+          busy={action.busy}
+          onCancel={() => setRemoveTarget(null)}
+          onConfirm={() => void removeConnection()}
+        >
+          This removes the agent-server connection and its encrypted credential from this workspace.
+        </ConfirmDialog>
+      ) : null}
+    </>
+  );
+}
+
 /* ----------------------------------------------------------------- direct */
 
 function DirectConnections() {
@@ -940,7 +1207,7 @@ function DirectConnections() {
       <Notice tone="info">
         <strong>Hosted-only connection types.</strong> Model provider connection records (with secret references) and private runners are
         available in managed Spectra workspaces. On direct servers, agent servers hold their own provider keys and execution is local to
-        that server. Provider OAuth on hosted Spectra is intentionally replaced by Ory PKCE sign-in plus workspace secret references.
+        that server. Tools, MCP and web search configuration below is stored on this self-hosted server only.
       </Notice>
 
       {connectOpen ? (
@@ -997,11 +1264,12 @@ export function ConnectionsPage() {
         title={mode === "managed" ? "Connections & runners" : "Server & agent connections"}
       >
         {mode === "managed"
-          ? "Distinguish the Spectra server, agent targets, model providers, and private runners. OAuth gives honest replacement guidance."
-          : "Distinguish your direct Spectra server, agent-server connections (with OAuth), and direct agent targets."}
+          ? "Distinguish the Spectra server, agent targets, model providers, private runners, and agent-server OAuth. Configure tools, MCP and web search below."
+          : "Distinguish your direct Spectra server, agent-server connections (with OAuth), and direct agent targets. Tools, MCP and web search settings apply only to this server."}
       </PageIntro>
       <CapabilityBanner />
       {mode === "managed" ? <ManagedConnections /> : <DirectConnections />}
+      <IntegrationsPanel />
     </div>
   );
 }

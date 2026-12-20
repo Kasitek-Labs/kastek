@@ -693,6 +693,55 @@ export interface TrustCheckResult {
   checkedAt?: string;
 }
 
+export interface WorkflowTool {
+  id: string;
+  name: string;
+  kind: string;
+  description?: string;
+  url?: string;
+  inputSchema: JsonObject;
+  config: JsonObject;
+  requiredGrants?: string[];
+  requiresApproval?: boolean;
+  timeoutMs?: number;
+  credentialNames: string[];
+  maskedCredentials: Record<string, string | null>;
+  hasCredentials: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  raw?: JsonObject;
+}
+
+export interface WorkflowWebSearchProvider {
+  id: string;
+  name: string;
+  defaultBaseUrl: string;
+  hasApiKey: boolean;
+  maskedKey: string | null;
+  baseUrl: string;
+}
+
+export interface WorkflowWebSearchSettings {
+  secretsConfigured: boolean;
+  providers: WorkflowWebSearchProvider[];
+}
+
+export interface WorkflowMcpConnection {
+  id: string;
+  name: string;
+  serverUrl: string;
+  transport: string;
+  authType: string;
+  catalogueId?: string;
+  includeTools?: string[];
+  risk?: string;
+  hasToken: boolean;
+  maskedToken: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  raw?: JsonObject;
+}
+
 export interface WorkflowRegression {
   id: string;
   runId?: string;

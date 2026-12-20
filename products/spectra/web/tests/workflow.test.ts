@@ -426,19 +426,37 @@ test("managed workflow client issues workspace-scoped requests and surfaces API 
   assert.equal(validation.ok, false);
   assert.deepEqual(validation.issues, [{ path: "model", message: "required" }]);
 
-  // Provider OAuth is an honest unsupported/replacement response on managed.
+  // Hosted agent-server OAuth and API-key connections are real routes.
   globalThis.fetch = recordFetch(
-    () => jsonResponse({ error: { code: "OAUTH_NOT_CONFIGURED", message: "Hosted provider OAuth is not configured" } }, 501),
+    (url) => {
+      if (url.includes("/connections/oauth/start")) return jsonResponse({ sessionId: "oauth-session-1", authUrl: "https://agents.example.com/ui/oauth/authorize?state=s1" });
+      if (url.includes("/connections/oauth/status")) {
+        return jsonResponse({
+          status: "ready",
+          connection: { id: "agent-c1", label: "OAuth agent", baseUrl: "https://agents.example.com", authType: "oauth", hasApiKey: true },
+          agents: [{ id: "agent-1", name: "Agent One" }],
+        });
+      }
+      if (url.includes("/connections/agent-servers")) {
+        return jsonResponse({ connection: { id: "agent-c2", label: "API agent", baseUrl: "https://agents.example.com", authType: "apiKey" }, agents: [{ id: "agent-2" }] });
+      }
+      if (url.includes("/connections/health")) {
+        return jsonResponse({ connections: [{ id: "agent-c2", health: { status: "healthy", ok: true, agentCount: 1 } }] });
+      }
+      return jsonResponse({});
+    },
     calls,
   );
-  await assert.rejects(
-    () => client.startOauth({ preset: "openai" }),
-    (error: unknown) => error instanceof ApiError && error.status === 501 && error.code === "OAUTH_NOT_CONFIGURED",
-  );
-  await assert.rejects(
-    () => client.connectAgentServer({ baseUrl: "https://agents.example.com", apiKey: "k" }),
-    (error: unknown) => isUnsupportedError(error) && /agent targets and private runners/.test(error.message),
-  );
+  const oauthStarted = await client.startOauth({ baseUrl: "https://agents.example.com", label: "OAuth agent" });
+  assert.equal(oauthStarted.sessionId, "oauth-session-1");
+  assert.match(String(oauthStarted.authUrl), /\/ui\/oauth\/authorize/);
+  const oauthReady = await client.oauthSession("oauth-session-1");
+  assert.equal(oauthReady.status, "ready");
+  const agentConnected = await client.connectAgentServer({ baseUrl: "https://agents.example.com", apiKey: "agent-key", label: "API agent" });
+  assert.equal((agentConnected.connection as Record<string, unknown>).id, "agent-c2");
+  const health = await client.connectionHealth("agent-c2");
+  assert.equal((health[0].health as Record<string, unknown>).status, "healthy");
+  assert.equal(calls.at(-1)!.url.endsWith("/connections/health?id=agent-c2"), true);
 });
 
 test("direct workflow client preserves bearer security and maps legacy routes", async () => {

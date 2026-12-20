@@ -363,6 +363,65 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
   const connections: ConnectionRecord[] = [
     { id: "agent-existing", label: "Existing agent server", baseUrl: "https://agents.example.test", createdAt: timestamp },
   ];
+  const settingsTools: Array<Record<string, any>> = [];
+  const webSearchCredentials = new Map<string, { apiKey: string; baseUrl: string }>();
+  const mcpConnections: Array<Record<string, any>> = [];
+  let settingsToolCounter = 0;
+  let mcpCounter = 0;
+  const webPresets = [
+    { id: "tavily", name: "Tavily", defaultBaseUrl: "https://api.tavily.com" },
+    { id: "brave", name: "Brave Search", defaultBaseUrl: "https://api.search.brave.com" },
+    { id: "exa", name: "Exa", defaultBaseUrl: "https://api.exa.ai" },
+  ];
+  const publicToolFixture = (tool: Record<string, any>) => {
+    const credentials = (tool.credentials ?? {}) as Record<string, string>;
+    return {
+      id: tool.id,
+      name: tool.name,
+      kind: tool.kind ?? "custom",
+      ...(tool.description ? { description: tool.description } : {}),
+      ...(tool.url ? { url: tool.url } : {}),
+      inputSchema: tool.inputSchema ?? { type: "object", properties: {} },
+      config: tool.config ?? {},
+      ...(Array.isArray(tool.requiredGrants) && tool.requiredGrants.length ? { requiredGrants: tool.requiredGrants } : {}),
+      ...(tool.requiresApproval ? { requiresApproval: true } : {}),
+      ...(tool.timeoutMs !== undefined ? { timeoutMs: tool.timeoutMs } : {}),
+      credentialNames: Object.keys(credentials).sort(),
+      maskedCredentials: Object.fromEntries(Object.entries(credentials).map(([key, value]) => [key, `••••${String(value).slice(-4)}`])),
+      hasCredentials: Object.keys(credentials).length > 0,
+      createdAt: tool.createdAt,
+      updatedAt: tool.updatedAt,
+    };
+  };
+  const publicMcpFixture = (connection: Record<string, any>) => ({
+    id: connection.id,
+    name: connection.name,
+    serverUrl: connection.serverUrl,
+    transport: connection.transport ?? "streamable_http",
+    authType: connection.authType ?? "none",
+    ...(connection.catalogueId ? { catalogueId: connection.catalogueId } : {}),
+    ...(Array.isArray(connection.includeTools) && connection.includeTools.length ? { includeTools: connection.includeTools } : {}),
+    ...(connection.risk ? { risk: connection.risk } : {}),
+    hasToken: Boolean(connection.token),
+    maskedToken: connection.token ? `••••${String(connection.token).slice(-4)}` : null,
+    createdAt: connection.createdAt,
+    updatedAt: connection.updatedAt,
+  });
+  const webSearchResponse = () => ({
+    secretsConfigured: true,
+    providers: webPresets.map((preset) => {
+      const stored = webSearchCredentials.get(preset.id);
+      return {
+        id: preset.id,
+        name: preset.name,
+        defaultBaseUrl: preset.defaultBaseUrl,
+        provider: preset.id,
+        hasApiKey: Boolean(stored),
+        maskedKey: stored ? `••••${stored.apiKey.slice(-4)}` : null,
+        baseUrl: stored?.baseUrl ?? "",
+      };
+    }),
+  });
   let connectionCounter = 1;
   const oauthSessions = new Map<string, { polls: number }>();
 
@@ -1933,6 +1992,215 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       return;
     }
 
+    // ------------------------------------------------ tools / web search / mcp
+    if (method === "GET" && path === "/api/settings/tools") {
+      sendJson(res, 200, { secretsConfigured: true, tools: settingsTools.map(publicToolFixture) });
+      return;
+    }
+    if (method === "POST" && path === "/api/settings/tools") {
+      const name = String(body.name ?? "").trim();
+      if (!name) {
+        sendJson(res, 400, { error: "name is required" });
+        return;
+      }
+      if (settingsTools.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
+        sendJson(res, 409, { error: `tool config already exists: ${name}` });
+        return;
+      }
+      const record = {
+        id: `tool-${++settingsToolCounter}`,
+        name,
+        kind: String(body.kind ?? "custom"),
+        description: String(body.description ?? ""),
+        url: String(body.url ?? ""),
+        inputSchema: body.inputSchema && typeof body.inputSchema === "object" ? body.inputSchema : { type: "object", properties: {} },
+        config: body.config && typeof body.config === "object" ? body.config : {},
+        requiredGrants: Array.isArray(body.requiredGrants) ? body.requiredGrants.map(String) : [],
+        requiresApproval: body.requiresApproval === true,
+        ...(body.timeoutMs !== undefined ? { timeoutMs: Number(body.timeoutMs) } : {}),
+        credentials: body.credentials && typeof body.credentials === "object" ? { ...body.credentials } : {},
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      settingsTools.push(record);
+      sendJson(res, 201, { tool: publicToolFixture(record) });
+      return;
+    }
+    if (method === "PUT" && path.startsWith("/api/settings/tools/")) {
+      const id = decodeURIComponent(path.slice("/api/settings/tools/".length));
+      const record = settingsTools.find((item) => item.id === id);
+      if (!record) {
+        sendJson(res, 404, { error: "Tool config not found" });
+        return;
+      }
+      for (const key of ["name", "kind", "description", "url"]) {
+        if (body[key] !== undefined) record[key] = String(body[key]);
+      }
+      if (body.inputSchema && typeof body.inputSchema === "object") record.inputSchema = body.inputSchema;
+      if (body.config && typeof body.config === "object") record.config = body.config;
+      if (Array.isArray(body.requiredGrants)) record.requiredGrants = body.requiredGrants.map(String);
+      if (body.requiresApproval !== undefined) record.requiresApproval = body.requiresApproval === true;
+      if (body.timeoutMs !== undefined) record.timeoutMs = Number(body.timeoutMs);
+      if (Array.isArray(body.removedCredentials)) {
+        for (const key of body.removedCredentials) delete record.credentials?.[String(key)];
+      }
+      if (body.credentials && typeof body.credentials === "object") {
+        record.credentials = { ...(record.credentials ?? {}), ...body.credentials };
+      }
+      record.updatedAt = now();
+      sendJson(res, 200, { tool: publicToolFixture(record) });
+      return;
+    }
+    if (method === "DELETE" && path.startsWith("/api/settings/tools/")) {
+      const id = decodeURIComponent(path.slice("/api/settings/tools/".length));
+      const index = settingsTools.findIndex((item) => item.id === id);
+      if (index < 0) {
+        sendJson(res, 404, { error: "Tool config not found" });
+        return;
+      }
+      settingsTools.splice(index, 1);
+      sendJson(res, 200, { deleted: true });
+      return;
+    }
+    if (method === "GET" && path === "/api/settings/web-search") {
+      sendJson(res, 200, webSearchResponse());
+      return;
+    }
+    if (method === "PUT" && path.startsWith("/api/settings/web-search/")) {
+      const provider = decodeURIComponent(path.slice("/api/settings/web-search/".length));
+      if (!webPresets.some((item) => item.id === provider)) {
+        sendJson(res, 400, { error: `unsupported web search provider: ${provider}` });
+        return;
+      }
+      const existing = webSearchCredentials.get(provider);
+      const apiKey = typeof body.apiKey === "string" && body.apiKey.trim() ? body.apiKey.trim() : existing?.apiKey ?? "";
+      if (!apiKey) {
+        sendJson(res, 400, { error: `an API key is required for ${provider}` });
+        return;
+      }
+      const baseUrl = body.baseUrl !== undefined ? String(body.baseUrl).trim() : existing?.baseUrl ?? "";
+      webSearchCredentials.set(provider, { apiKey, baseUrl });
+      const listed = webSearchResponse().providers.find((item) => item.id === provider);
+      sendJson(res, 200, { credential: { provider, hasApiKey: true, maskedKey: `••••${apiKey.slice(-4)}`, baseUrl } });
+      void listed;
+      return;
+    }
+    if (method === "DELETE" && path.startsWith("/api/settings/web-search/")) {
+      const provider = decodeURIComponent(path.slice("/api/settings/web-search/".length));
+      if (!webSearchCredentials.delete(provider)) {
+        sendJson(res, 404, { error: "Web search credential not found" });
+        return;
+      }
+      sendJson(res, 200, { deleted: true });
+      return;
+    }
+    if (method === "POST" && path.startsWith("/api/settings/web-search/") && path.endsWith("/test")) {
+      const provider = decodeURIComponent(path.slice("/api/settings/web-search/".length, -"/test".length));
+      if (!webSearchCredentials.has(provider)) {
+        sendJson(res, 400, { error: `an API key is required for ${provider}` });
+        return;
+      }
+      sendJson(res, 200, { ok: true, provider, resultCount: 1, latencyMs: 3 });
+      return;
+    }
+    if (method === "GET" && path === "/api/settings/mcp-connections") {
+      sendJson(res, 200, { secretsConfigured: true, connections: mcpConnections.map(publicMcpFixture) });
+      return;
+    }
+    if (method === "POST" && path === "/api/settings/mcp-connections") {
+      const name = String(body.name ?? "").trim();
+      const serverUrl = String(body.serverUrl ?? "").trim();
+      if (!name || !serverUrl) {
+        sendJson(res, 400, { error: "name and serverUrl are required" });
+        return;
+      }
+      const record = {
+        id: `mcp-${++mcpCounter}`,
+        name,
+        serverUrl,
+        transport: String(body.transport ?? "streamable_http"),
+        authType: String(body.authType ?? "none"),
+        catalogueId: String(body.catalogueId ?? ""),
+        includeTools: Array.isArray(body.includeTools) ? body.includeTools.map(String) : [],
+        risk: String(body.risk ?? ""),
+        token: String(body.token ?? ""),
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      mcpConnections.push(record);
+      sendJson(res, 201, { connection: publicMcpFixture(record) });
+      return;
+    }
+    if (method === "PUT" && path.startsWith("/api/settings/mcp-connections/")) {
+      const id = decodeURIComponent(path.slice("/api/settings/mcp-connections/".length));
+      const record = mcpConnections.find((item) => item.id === id);
+      if (!record) {
+        sendJson(res, 404, { error: "MCP connection config not found" });
+        return;
+      }
+      if (body.name !== undefined) record.name = String(body.name);
+      if (body.serverUrl !== undefined) record.serverUrl = String(body.serverUrl);
+      if (body.transport !== undefined) record.transport = String(body.transport);
+      if (body.authType !== undefined) record.authType = String(body.authType);
+      if (Array.isArray(body.includeTools)) record.includeTools = body.includeTools.map(String);
+      if (body.risk !== undefined) record.risk = String(body.risk);
+      if (body.clearToken === true) record.token = "";
+      else if (typeof body.token === "string" && body.token) record.token = body.token;
+      record.updatedAt = now();
+      sendJson(res, 200, { connection: publicMcpFixture(record) });
+      return;
+    }
+    if (method === "DELETE" && path.startsWith("/api/settings/mcp-connections/")) {
+      const id = decodeURIComponent(path.slice("/api/settings/mcp-connections/".length));
+      const index = mcpConnections.findIndex((item) => item.id === id);
+      if (index < 0) {
+        sendJson(res, 404, { error: "MCP connection config not found" });
+        return;
+      }
+      mcpConnections.splice(index, 1);
+      sendJson(res, 200, { deleted: true });
+      return;
+    }
+    if (method === "POST" && path.startsWith("/api/settings/mcp-connections/") && path.endsWith("/test")) {
+      const id = decodeURIComponent(path.slice("/api/settings/mcp-connections/".length, -"/test".length));
+      const record = mcpConnections.find((item) => item.id === id);
+      if (!record) {
+        sendJson(res, 404, { error: "MCP connection config not found" });
+        return;
+      }
+      sendJson(res, 200, { ok: true, name: record.name, toolCount: 2, tools: ["echo", "search"] });
+      return;
+    }
+    if (method === "POST" && path === "/api/settings/mcp-connections/oauth/start") {
+      const name = String(body.name ?? "").trim();
+      const serverUrl = String(body.serverUrl ?? "").trim();
+      if (!name || !serverUrl) {
+        sendJson(res, 400, { error: "name and serverUrl are required" });
+        return;
+      }
+      const record = {
+        id: body.configId ? String(body.configId) : `mcp-${++mcpCounter}`,
+        name,
+        serverUrl,
+        transport: "streamable_http",
+        authType: "oauth",
+        includeTools: [],
+        risk: "",
+        token: "",
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      const existingIndex = mcpConnections.findIndex((item) => item.id === record.id);
+      if (existingIndex >= 0) mcpConnections[existingIndex] = record;
+      else mcpConnections.push(record);
+      sendJson(res, 200, {
+        authorizationUrl: "https://mcp-auth.example.test/authorize?state=fixture",
+        configId: record.id,
+        name,
+      });
+      return;
+    }
+
     sendJson(res, 404, { error: `No fixture route for ${method} ${path}` });
   }
 
@@ -1947,7 +2215,7 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
     token,
-    state: { suites, targets, results, baselines, profiles, plans, executions, datasets, regressions, connections, suiteRuns },
+    state: { suites, targets, results, baselines, profiles, plans, executions, datasets, regressions, connections, suiteRuns, settingsTools, webSearchCredentials, mcpConnections },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

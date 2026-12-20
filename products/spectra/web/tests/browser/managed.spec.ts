@@ -1,5 +1,6 @@
 import { expect, test, type Download, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { apiJson, artifactPath, shot } from "./artifacts";
 
 interface ManagedContext {
@@ -563,16 +564,18 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await shot(page, "managed-13-library-trust");
   });
 
-  await test.step("connections distinguish server, targets, OAuth replacement, providers, private runners", async () => {
+  await test.step("connections distinguish server, targets, agent OAuth, providers, runners and integrations", async () => {
     await page.getByRole("link", { name: "Connections & runners" }).click();
     await page.waitForURL("**/connections");
     await page.getByRole("heading", { name: "Spectra server" }).waitFor();
     await page.getByRole("heading", { name: "Agent targets" }).waitFor();
-    await page.getByRole("heading", { name: "Provider OAuth" }).waitFor();
-    await page.getByText("Hosted provider OAuth is not configured.").waitFor();
-    await page.getByText("Obsolete launch instructions.").waitFor();
-    await page.getByRole("link", { name: "Connect a self-hosted server" }).waitFor();
+    await page.getByRole("heading", { name: "Agent servers & OAuth" }).waitFor();
+    await page.getByRole("heading", { name: "Connect with OAuth" }).waitFor();
     await page.getByRole("heading", { name: "Private runners" }).waitFor();
+    await page.getByRole("heading", { name: "Tools, MCP & web search" }).waitFor();
+    await page.getByRole("heading", { name: "Tools", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Web search", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "MCP connections" }).waitFor();
 
     await page.getByRole("button", { name: "Add provider" }).click();
     const providerDialog = page.getByRole("dialog", { name: "Add provider connection" });
@@ -785,3 +788,235 @@ test("managed UI enforces viewer read-only permissions and surfaces server rejec
     await viewerContext.close();
   }
 });
+
+test("managed UI connects agent servers with API key and OAuth, lists provider models and configures tools, web search and MCP", async ({ page, context }) => {
+  let origin = "";
+  const stub = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", origin || "http://127.0.0.1");
+    let raw = "";
+    request.on("data", (chunk) => {
+      raw += chunk.toString();
+    });
+    request.on("end", () => {
+      const send = (status: number, payload?: unknown, headers: Record<string, string> = {}) => {
+        response.writeHead(status, { "content-type": "application/json", ...headers });
+        response.end(payload === undefined ? "" : JSON.stringify(payload));
+      };
+      const auth = request.headers.authorization ?? "";
+      const authorized = auth === "Bearer agent-api-key" || auth === "Bearer oauth-agent-token";
+      if (url.pathname === "/health") return send(200, { ok: true });
+      if (url.pathname === "/v1/auth/me") {
+        if (!authorized) return send(401, { error: "unauthorized" });
+        return send(200, { tenantId: "browser-tenant", principalId: "browser-principal", role: "admin" });
+      }
+      if (url.pathname === "/v1/agents") {
+        if (!authorized) return send(401, { error: "unauthorized" });
+        return send(200, { agents: [{ id: "browser-agent", name: "Browser Agent" }] });
+      }
+      if (url.pathname === "/models") {
+        return send(200, { data: [{ id: "model-alpha" }, { id: "model-beta" }] });
+      }
+      if (url.pathname === "/ui/oauth/authorize") {
+        const redirect = url.searchParams.get("redirect_uri") ?? "";
+        const state = url.searchParams.get("state") ?? "";
+        const target = new URL(redirect);
+        target.searchParams.set("code", "browser-oauth-code");
+        target.searchParams.set("state", state);
+        response.writeHead(302, { location: target.toString() });
+        response.end();
+        return;
+      }
+      if (url.pathname === "/oauth/token" && request.method === "POST") {
+        let parsed: Record<string, unknown> = {};
+        try {
+          parsed = JSON.parse(raw) as Record<string, unknown>;
+        } catch {
+          parsed = {};
+        }
+        if (typeof parsed.code_verifier !== "string" || !parsed.code_verifier) return send(400, { error: "missing verifier" });
+        return send(200, { access_token: "oauth-agent-token", token_type: "Bearer", expires_in: 3600, scope: "agents:read" });
+      }
+      if (url.pathname === "/web/tavily/search") {
+        if (request.headers.authorization !== "Bearer tvly-browser-key") return send(401, { error: "bad web search key" });
+        return send(200, { results: [{ title: "Kasitek" }] });
+      }
+      if (url.pathname === "/mcp" || url.pathname === "/mcp-oauth") {
+        if (url.pathname === "/mcp-oauth" && !auth) {
+          response.writeHead(401, {
+            "content-type": "application/json",
+            "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp-oauth", scope="mcp:read"`,
+          });
+          response.end(JSON.stringify({ error: "auth required" }));
+          return;
+        }
+        const body = JSON.parse(raw || "{}") as { id?: number; method?: string };
+        if (body.method === "initialize") return send(200, { jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2024-11-05" } }, { "mcp-session-id": "browser-mcp-session" });
+        if (body.method === "tools/list") return send(200, { jsonrpc: "2.0", id: body.id, result: { tools: [{ name: "echo" }, { name: "search" }] } });
+        return send(202, {});
+      }
+      if (url.pathname === "/.well-known/oauth-protected-resource/mcp-oauth") {
+        return send(200, { resource: `${origin}/mcp-oauth`, authorization_servers: [origin], scopes_supported: ["mcp:read"] });
+      }
+      if (url.pathname === "/.well-known/oauth-authorization-server") {
+        return send(200, {
+          issuer: origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          registration_endpoint: `${origin}/register`,
+          scopes_supported: ["mcp:read"],
+        });
+      }
+      if (url.pathname === "/register" && request.method === "POST") return send(201, { client_id: "browser-mcp-client" });
+      if (url.pathname === "/authorize") {
+        const redirect = url.searchParams.get("redirect_uri") ?? "";
+        const state = url.searchParams.get("state") ?? "";
+        const target = new URL(redirect);
+        target.searchParams.set("code", "browser-mcp-code");
+        target.searchParams.set("state", state);
+        response.writeHead(302, { location: target.toString() });
+        response.end();
+        return;
+      }
+      if (url.pathname === "/token" && request.method === "POST") {
+        return send(200, { access_token: "mcp-browser-token", refresh_token: "mcp-browser-refresh", token_type: "Bearer", expires_in: 3600 });
+      }
+      return send(404, { error: "not found" });
+    });
+  });
+  await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  const address = stub.address();
+  if (!address || typeof address === "string") throw new Error("integration stub did not bind");
+  origin = `http://127.0.0.1:${address.port}`;
+
+  try {
+    const stamp = Date.now();
+    await test.step("sign in, create provider and load live models", async () => {
+      await signIn(page, `integrations.browser.${stamp}@example.com`, "Integrations Browser");
+      await page.waitForURL("**/overview");
+      await page.getByRole("link", { name: "Connections & runners" }).click();
+      await page.waitForURL("**/connections");
+      await page.getByRole("heading", { name: "Agent servers & OAuth" }).waitFor();
+      await page.getByRole("heading", { name: "Tools, MCP & web search" }).waitFor();
+
+      await page.getByRole("button", { name: "Add provider" }).click();
+      const providerDialog = page.getByRole("dialog", { name: "Add provider connection" });
+      await providerDialog.getByLabel("Connection ID (optional)").fill("browser-stub-provider");
+      await providerDialog.getByLabel("Name", { exact: true }).fill("Browser stub provider");
+      await providerDialog.getByLabel("Preset").selectOption("openai-compatible");
+      await providerDialog.getByLabel("Base URL").fill(origin);
+      await providerDialog.getByLabel("Auth mode").selectOption("none");
+      await providerDialog.getByRole("button", { name: "Save provider" }).click();
+      await page.getByText("Provider connection saved.").waitFor();
+      const providerRow = page.locator(".data-table tbody tr", { hasText: "Browser stub provider" });
+      await providerRow.waitFor();
+      await providerRow.getByRole("button", { name: "Test", exact: true }).click();
+      await expect.poll(async () => (await providerRow.innerText()).includes("last test ok"), { timeout: 15_000 }).toBe(true);
+      await providerRow.getByRole("button", { name: "Models", exact: true }).click();
+      await expect.poll(async () => (await providerRow.innerText()).includes("models (2): model-alpha, model-beta"), { timeout: 15_000 }).toBe(true);
+    });
+
+    await test.step("connect hosted agent servers with API key and real PKCE OAuth", async () => {
+      await page.getByRole("button", { name: "Add agent server", exact: true }).click();
+      const addDialog = page.getByRole("dialog", { name: "Add agent server" });
+      await addDialog.getByLabel("Base URL").fill(origin);
+      await addDialog.getByLabel("API key").fill("agent-api-key");
+      await addDialog.getByLabel("Label (optional)").fill("Browser API agent");
+      await addDialog.getByRole("button", { name: "Connect agent server" }).click();
+      await page.getByText("Connected agent server and discovered agents.").waitFor();
+      const apiRow = page.locator(".revision-row", { hasText: "Browser API agent" });
+      await apiRow.waitFor();
+      await apiRow.getByRole("button", { name: "Health" }).click();
+      await apiRow.locator("summary", { hasText: "Health result" }).waitFor();
+      await apiRow.getByRole("button", { name: "Agents" }).click();
+      await apiRow.getByText(/Agents \(1\): Browser Agent/).waitFor();
+
+      const oauthSection = page.locator("section.panel", { hasText: "Connect with OAuth" }).first();
+      await oauthSection.getByLabel("Agent server base URL").fill(origin);
+      await oauthSection.getByLabel("Label (optional)").fill("Browser OAuth agent");
+      await oauthSection.getByRole("button", { name: "Start OAuth" }).click();
+      const authLink = oauthSection.getByRole("link", { name: /\/ui\/oauth\/authorize/ });
+      await authLink.waitFor();
+      const href = await authLink.getAttribute("href");
+      expect(href).toBeTruthy();
+      const popup = await context.newPage();
+      await popup.goto(href!);
+      await popup.getByRole("heading", { name: "Spectra" }).waitFor();
+      await popup.getByText(/Connected — you can close this window/).waitFor();
+      await popup.close();
+      await page.locator(".revision-row", { hasText: "Browser OAuth agent" }).waitFor({ timeout: 20_000 });
+      const bodyText = await page.locator("body").innerText();
+      expect(bodyText).not.toContain("oauth-agent-token");
+      expect(bodyText).not.toContain("agent-api-key");
+    });
+
+    await test.step("create a tool with encrypted credentials and run web search and MCP settings", async () => {
+      const toolsSection = page.locator("section.panel", { hasText: "Tool definitions and credential placeholders" });
+      await toolsSection.getByRole("button", { name: "New tool" }).click();
+      const toolDialog = page.getByRole("dialog", { name: "New tool config" });
+      await toolDialog.getByLabel("Tool name").fill("browser_tool");
+      await toolDialog.getByLabel("Kind").selectOption("http");
+      await toolDialog.getByLabel("Description").fill("Browser integration tool");
+      await toolDialog.getByLabel("URL").fill("https://tools.example.test/search");
+      await toolDialog.getByLabel("Config template JSON").fill('{"authorization":"Bearer {{credentials.apiKey}}"}');
+      await toolDialog.getByLabel(/Credentials JSON/).fill('{"apiKey":"tool-browser-secret"}');
+      await toolDialog.getByRole("button", { name: "Create tool" }).click();
+      await page.getByText("Tool config created.").waitFor();
+      const toolRow = page.locator(".data-table tbody tr", { hasText: "browser_tool" });
+      await toolRow.waitFor();
+      expect(await toolRow.innerText()).toContain("••••cret");
+      expect(await page.locator("body").innerText()).not.toContain("tool-browser-secret");
+
+      const webSection = page.locator("section.panel", { hasText: "Provider search keys are encrypted" });
+      const tavilyRow = webSection.locator(".data-table tbody tr", { hasText: "Tavily" });
+      await tavilyRow.getByRole("button", { name: "Configure" }).click();
+      const webDialog = page.getByRole("dialog", { name: "Configure Tavily" });
+      await webDialog.getByLabel(/API key/).fill("tvly-browser-key");
+      await webDialog.getByLabel(/Base URL/).fill(`${origin}/web/tavily`);
+      await webDialog.getByRole("button", { name: "Save web search" }).click();
+      await page.getByText("Web search credential saved.").waitFor();
+      await expect.poll(async () => (await tavilyRow.innerText()).includes("••••-key"), { timeout: 15_000 }).toBe(true);
+      await tavilyRow.getByRole("button", { name: "Test", exact: true }).click();
+      await expect.poll(async () => (await tavilyRow.innerText()).includes("ok · 1 result(s)"), { timeout: 15_000 }).toBe(true);
+
+      const mcpSection = page.locator("section.panel", { hasText: "MCP server definitions and tokens" });
+      await mcpSection.getByRole("button", { name: "New MCP connection" }).click();
+      const mcpDialog = page.getByRole("dialog", { name: "New MCP connection" });
+      await mcpDialog.getByLabel("Name", { exact: true }).fill("Browser MCP");
+      await mcpDialog.getByLabel("Server URL").fill(`${origin}/mcp`);
+      await mcpDialog.getByLabel("Include tools (comma-separated, optional)").fill("echo");
+      await mcpDialog.getByRole("button", { name: "Create MCP connection" }).click();
+      await page.getByText("MCP connection created.").waitFor();
+      const mcpRow = mcpSection.locator(".data-table tbody tr", { hasText: "Browser MCP" });
+      await mcpRow.waitFor();
+      await mcpRow.getByRole("button", { name: "Test", exact: true }).click();
+      await expect.poll(async () => (await mcpRow.innerText()).includes("ok · 2 tool(s): echo, search"), { timeout: 15_000 }).toBe(true);
+
+      await mcpSection.getByRole("button", { name: "Connect with OAuth" }).click();
+      const oauthDialog = page.getByRole("dialog", { name: "Connect MCP with OAuth" });
+      await oauthDialog.getByLabel("Connection name").fill("Browser OAuth MCP");
+      await oauthDialog.getByLabel("MCP server URL").fill(`${origin}/mcp-oauth`);
+      await oauthDialog.getByRole("button", { name: "Start OAuth" }).click();
+      const oauthNotice = mcpSection.locator(".banner", { hasText: "MCP OAuth sign-in for Browser OAuth MCP" });
+      await oauthNotice.waitFor();
+      const mcpAuthLink = oauthNotice.getByRole("link", { name: "Open authorization page" });
+      const mcpHref = await mcpAuthLink.getAttribute("href");
+      expect(mcpHref).toBeTruthy();
+      const mcpPopup = await context.newPage();
+      await mcpPopup.goto(mcpHref!);
+      await mcpPopup.getByText(/Connected Browser OAuth MCP/).waitFor();
+      await mcpPopup.close();
+      await mcpSection.getByRole("button", { name: "Refresh" }).click();
+      const oauthMcpRow = mcpSection.locator(".data-table tbody tr", { hasText: "Browser OAuth MCP" });
+      await oauthMcpRow.waitFor();
+      await expect.poll(async () => (await oauthMcpRow.innerText()).includes("••••oken"), { timeout: 15_000 }).toBe(true);
+      await oauthMcpRow.getByRole("button", { name: "Test", exact: true }).click();
+      await expect.poll(async () => (await oauthMcpRow.innerText()).includes("ok · 2 tool(s): echo, search"), { timeout: 15_000 }).toBe(true);
+      expect(await page.locator("body").innerText()).not.toContain("mcp-browser-token");
+      await page.getByRole("heading", { name: "Tools, MCP & web search" }).scrollIntoViewIfNeeded();
+      await shot(page, "managed-17-integrations");
+    });
+  } finally {
+    await new Promise<void>((resolve) => stub.close(() => resolve()));
+  }
+});
+

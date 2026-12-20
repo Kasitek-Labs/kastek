@@ -321,8 +321,14 @@ test("regression plans execute real hosted runs with safety verdicts, conflicts,
 test("datasets, graders, target trust and provider connections use real persisted operations", async () => {
   const fetched: Array<{ url: string; auth?: string }> = [];
   const fakeFetch = (async (input: any, init: any) => {
-    fetched.push({ url: String(input), auth: init?.headers?.authorization });
-    return new Response(JSON.stringify({ data: [{ id: "model-1" }] }), { status: 200, headers: { "content-type": "application/json" } });
+    const url = String(input);
+    fetched.push({ url, auth: init?.headers?.authorization });
+    let payload: unknown = { data: [{ id: "model-1" }] };
+    if (url.endsWith("/health")) payload = { ok: true };
+    else if (url.endsWith("/v1/auth/me")) payload = { tenantId: "tenant-oauth", principalId: "principal-oauth", role: "admin" };
+    else if (url.endsWith("/v1/agents")) payload = { agents: [{ id: "oauth-agent", name: "OAuth Agent" }] };
+    else if (url.endsWith("/oauth/token")) payload = { access_token: "oauth-access-token", token_type: "Bearer", expires_in: 3600, scope: "agents:read" };
+    return new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   const { app, store } = await createTestApp({}, { fetchImpl: fakeFetch, lookupImpl: async () => [{ address: "203.0.113.10", family: 4 }] });
   const { base, headers } = await workspaceBase(app, "library-owner@example.com");
@@ -438,9 +444,67 @@ test("datasets, graders, target trust and provider connections use real persiste
   assert.equal(listed.spectraServer.kind, "spectra-server");
   assert.ok(listed.agentTargets.some((target: any) => target.kind === "agent-target"));
   assert.equal(listed.providers[0].id, "openai-main");
-  assert.equal(listed.oauth.supported, false);
-  const oauthStart = await app.inject({ method: "POST", url: `${base}/connections/oauth/start`, headers, payload: { provider: "github" } });
-  assert.equal(oauthStart.statusCode, 501);
+  assert.equal(listed.oauth.supported, true);
+  const models = await app.inject({ method: "GET", url: `${base}/connections/openai-main/models`, headers });
+  assert.equal(models.statusCode, 200);
+  assert.equal(models.json().models[0].id, "model-1");
+
+  // Agent-server connections and PKCE OAuth are real hosted operations.
+  const agentConnected = await app.inject({
+    method: "POST",
+    url: `${base}/connections/agent-servers`,
+    headers,
+    payload: { baseUrl: "https://agents.example.test", apiKey: "agent-api-key-secret", label: "API agent server" },
+  });
+  assert.equal(agentConnected.statusCode, 201);
+  assert.equal(agentConnected.json().connection.authType, "apiKey");
+  assert.equal(agentConnected.json().connection.hasApiKey, true);
+  assert.equal(agentConnected.json().agents[0].id, "oauth-agent");
+  assert.equal(JSON.stringify(agentConnected.json()).includes("agent-api-key-secret"), false);
+  const agentId = agentConnected.json().connection.id;
+  const agentHealth = await app.inject({ method: "GET", url: `${base}/connections/health?id=${agentId}`, headers });
+  assert.equal(agentHealth.json().connections[0].health.status, "healthy");
+  assert.equal(agentHealth.json().connections[0].health.agentCount, 1);
+  const agentAgents = await app.inject({ method: "GET", url: `${base}/connections/${agentId}/agents`, headers });
+  assert.equal(agentAgents.json().agents[0].name, "OAuth Agent");
+  const agentTest = await app.inject({ method: "POST", url: `${base}/connections/${agentId}/test`, headers, payload: {} });
+  assert.equal(agentTest.json().test.ok, true);
+  assert.equal(agentTest.json().test.mode, "agent-server");
+
+  const oauthStart = await app.inject({
+    method: "POST",
+    url: `${base}/connections/oauth/start`,
+    headers,
+    payload: { baseUrl: "https://agents.example.test", label: "OAuth agent server" },
+  });
+  assert.equal(oauthStart.statusCode, 202);
+  const oauthSessionId = oauthStart.json().sessionId as string;
+  const authUrl = new URL(oauthStart.json().authUrl as string);
+  assert.equal(authUrl.origin, "https://agents.example.test");
+  assert.equal(authUrl.pathname, "/ui/oauth/authorize");
+  const redirectUri = new URL(authUrl.searchParams.get("redirect_uri") ?? "");
+  const state = authUrl.searchParams.get("state") ?? "";
+  const returnedRedirect = new URL(oauthStart.json().redirectUri as string);
+  assert.equal(returnedRedirect.pathname, redirectUri.pathname);
+  assert.equal(returnedRedirect.hostname, redirectUri.hostname);
+  const callback = await app.inject({
+    method: "GET",
+    url: `${redirectUri.pathname}?state=${encodeURIComponent(state)}&code=oauth-code`,
+  });
+  assert.equal(callback.statusCode, 200);
+  assert.match(callback.body, /Connected/);
+  assert.equal(fetched.some((entry) => entry.url === "https://agents.example.test/oauth/token"), true);
+  const oauthStatus = await app.inject({ method: "GET", url: `${base}/connections/oauth/status?session=${oauthSessionId}`, headers });
+  assert.equal(oauthStatus.json().status, "ready");
+  assert.equal(oauthStatus.json().connection.authType, "oauth");
+  assert.equal(oauthStatus.json().agents[0].id, "oauth-agent");
+  assert.equal(JSON.stringify(oauthStatus.json()).includes("oauth-access-token"), false);
+  const oauthConnectionId = oauthStatus.json().connection.id as string;
+  const listedWithAgents = (await app.inject({ method: "GET", url: `${base}/connections`, headers })).json();
+  assert.equal(listedWithAgents.agentServers.some((item: any) => item.id === oauthConnectionId), true);
+  const agentForgotten = await app.inject({ method: "DELETE", url: `${base}/connections/${oauthConnectionId}`, headers });
+  assert.equal(agentForgotten.json().ok, true);
+
   const testedTarget = await app.inject({ method: "POST", url: `${base}/connections/${targets[0].id}/test`, headers, payload: { input: "ping" } });
   assert.equal(testedTarget.json().test.ok, true);
   assert.equal(testedTarget.json().test.mode, "agent-target");
@@ -453,7 +517,7 @@ test("datasets, graders, target trust and provider connections use real persiste
   assert.equal(capabilities.apiVersion, "1.0");
   assert.equal(capabilities.features.profiles, true);
   assert.equal(capabilities.features.privateRunners, true);
-  assert.equal(capabilities.features.connections.oauth, false);
+  assert.equal(capabilities.features.connections.oauth, true);
   assert.equal(capabilities.localOnlyActions.processLaunch, false);
   void store;
   void suites;

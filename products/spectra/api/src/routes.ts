@@ -33,6 +33,7 @@ import { registerLibraryRoutes } from "./workflows/library.js";
 import { registerQualityRoutes } from "./workflows/quality.js";
 import { registerConnectionRoutes } from "./workflows/connections.js";
 import { registerRunnerRoutes } from "./workflows/runners.js";
+import { registerIntegrationRoutes } from "./workflows/integrations.js";
 import type { WorkflowDeps } from "./workflows/util.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -974,6 +975,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   registerQualityRoutes(app, workflowDeps);
   registerConnectionRoutes(app, workflowDeps);
   registerRunnerRoutes(app, workflowDeps);
+  registerIntegrationRoutes(app, workflowDeps);
 }
 
 export { ZodError, SpectraError, badRequest, forbidden };

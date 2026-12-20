@@ -581,6 +581,34 @@ export const directApi = {
     directRequest<Record<string, any>>(connection, token, "/api/connections/oauth/start", { method: "POST", body: input }),
   oauthStatus: (connection: DirectConnection, token: string, sessionId: string, options?: DirectRequestOptions) =>
     directRequest<Record<string, any>>(connection, token, `/api/connections/oauth/status?session=${encodeURIComponent(sessionId)}`, options),
+  settingsTools: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/tools", options),
+  createSettingTool: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/tools", { method: "POST", body: input }),
+  updateSettingTool: (connection: DirectConnection, token: string, toolId: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/tools/${encodeURIComponent(toolId)}`, { method: "PUT", body: input }),
+  deleteSettingTool: (connection: DirectConnection, token: string, toolId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/tools/${encodeURIComponent(toolId)}`, { method: "DELETE" }),
+  webSearchSettings: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/web-search", options),
+  saveWebSearch: (connection: DirectConnection, token: string, provider: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/web-search/${encodeURIComponent(provider)}`, { method: "PUT", body: input }),
+  deleteWebSearch: (connection: DirectConnection, token: string, provider: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/web-search/${encodeURIComponent(provider)}`, { method: "DELETE" }),
+  testWebSearch: (connection: DirectConnection, token: string, provider: string, input: Record<string, unknown> = {}) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/web-search/${encodeURIComponent(provider)}/test`, { method: "POST", body: input }),
+  mcpConnections: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/mcp-connections", options),
+  createMcpConnection: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/mcp-connections", { method: "POST", body: input }),
+  updateMcpConnection: (connection: DirectConnection, token: string, connectionId: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/mcp-connections/${encodeURIComponent(connectionId)}`, { method: "PUT", body: input }),
+  deleteMcpConnection: (connection: DirectConnection, token: string, connectionId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/mcp-connections/${encodeURIComponent(connectionId)}`, { method: "DELETE" }),
+  testMcpConnection: (connection: DirectConnection, token: string, connectionId: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/settings/mcp-connections/${encodeURIComponent(connectionId)}/test`, { method: "POST", body: {} }),
+  startMcpOauth: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/mcp-connections/oauth/start", { method: "POST", body: input }),
 };
 
 async function directBlobResponse(
