@@ -299,6 +299,16 @@ export function SearchPalette({
         );
       }
       tasks.push(
+        client.listSuites().then((items) => {
+          for (const item of items) found.push({ to: `${base}/suites/${encodeURIComponent(item.id)}`, label: item.name, group: "Suite" });
+        }),
+      );
+      tasks.push(
+        client.listTargets().then((items) => {
+          for (const item of items) found.push({ to: `${base}/targets/${encodeURIComponent(item.id)}`, label: item.name, group: "Target" });
+        }),
+      );
+      tasks.push(
         client.listPlans(true).then((items) => {
           for (const item of items) found.push({ to: `${base}/plans/${encodeURIComponent(item.id)}`, label: item.name, group: "Regression plan" });
         }),
@@ -307,6 +317,26 @@ export function SearchPalette({
         tasks.push(
           client.listRegressions({}).then((items) => {
             for (const item of items) found.push({ to: `${base}/triage/${encodeURIComponent(item.id)}`, label: item.title ?? item.id, group: "Regression" });
+          }),
+        );
+      }
+      if (client.capabilities.hostedConnections || client.capabilities.agentServerConnections) {
+        tasks.push(
+          client.connectionsOverview().then((overview) => {
+            for (const provider of overview.providers) {
+              found.push({
+                to: `${base}/connections`,
+                label: `${provider.name} · ${provider.preset}`,
+                group: "Provider",
+              });
+            }
+            for (const connection of overview.agentServers ?? []) {
+              const name = typeof connection.name === "string" ? connection.name : typeof connection.label === "string" ? connection.label : String(connection.id ?? "agent server");
+              found.push({ to: `${base}/connections`, label: name, group: "Agent server" });
+            }
+            for (const runner of overview.privateRunners) {
+              found.push({ to: `${base}/connections`, label: runner.name, group: "Private runner" });
+            }
           }),
         );
       }
@@ -339,7 +369,7 @@ export function SearchPalette({
           <input
             ref={inputRef}
             className="palette-input"
-            aria-label="Search pages, profiles, plans, datasets, and regressions"
+            aria-label="Search pages, profiles, plans, suites, targets, datasets, connections and regressions"
             placeholder="Jump to a page, profile, plan, dataset, or regression…"
             value={query}
             onChange={(event) => {

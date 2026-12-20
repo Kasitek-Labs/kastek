@@ -70,10 +70,19 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await page.keyboard.press("Control+k");
       const palette = page.getByRole("dialog", { name: "Search Spectra" });
       await palette.waitFor();
-      await palette.getByLabel("Search pages, profiles, plans, datasets, and regressions").fill("Capture review");
+      await palette.getByLabel("Search pages, profiles, plans, suites, targets, datasets, connections and regressions").fill("Capture review");
       await palette.getByRole("option", { name: /Capture review/ }).first().click();
       await page.waitForURL("**/direct/captures");
       await page.getByRole("heading", { name: "Capture review" }).waitFor();
+
+      await page.keyboard.press("Control+k");
+      const targetPalette = page.getByRole("dialog", { name: "Search Spectra" });
+      await targetPalette.waitFor();
+      await targetPalette.getByLabel("Search pages, profiles, plans, suites, targets, datasets, connections and regressions").fill("Wrong refund agent");
+      await targetPalette.getByRole("option", { name: /Wrong refund agent.*Target/ }).first().click();
+      await page.waitForURL("**/direct/targets/fixture-wrong");
+      await page.getByRole("heading", { name: "Wrong refund agent" }).waitFor();
+
       await page.getByRole("link", { name: "Workspace", exact: true }).click();
       await page.waitForURL("**/direct");
     });

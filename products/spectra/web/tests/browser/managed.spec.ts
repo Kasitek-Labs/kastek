@@ -79,11 +79,19 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.keyboard.press("Control+k");
     const palette = page.getByRole("dialog", { name: "Search Spectra" });
     await palette.waitFor();
-    await palette.getByLabel("Search pages, profiles, plans, datasets, and regressions").fill("Regression plans");
+    await palette.getByLabel("Search pages, profiles, plans, suites, targets, datasets, connections and regressions").fill("Regression plans");
     await palette.getByRole("option", { name: /Regression plans/ }).first().click();
     await page.waitForURL("**/plans");
     await page.reload();
     await page.getByRole("heading", { name: "Regression plans" }).waitFor();
+
+    await page.keyboard.press("Control+k");
+    const resourcePalette = page.getByRole("dialog", { name: "Search Spectra" });
+    await resourcePalette.waitFor();
+    await resourcePalette.getByLabel("Search pages, profiles, plans, suites, targets, datasets, connections and regressions").fill("Sample: support replies");
+    await resourcePalette.getByRole("option", { name: /Sample: support replies.*Suite/ }).first().click();
+    await page.waitForURL(/\/suites\/[0-9a-f-]+$/);
+    await page.getByRole("heading", { name: /Sample: support replies/, level: 1 }).waitFor();
   });
 
   const context = await managedContext(page);
