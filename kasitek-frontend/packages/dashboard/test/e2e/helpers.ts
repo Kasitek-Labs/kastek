@@ -59,6 +59,7 @@ export async function mockStandaloneAuth(
   page: Page,
   options: {
     growth?: "signed-out" | "signed-in";
+    growthOrgRole?: string;
     agency?: "signed-out" | "signed-in" | "client";
   } = {},
 ) {
@@ -89,6 +90,7 @@ export async function mockStandaloneAuth(
               logo: null,
               ownerId: "user_e2e",
               reportingTimezone: "UTC",
+              role: options.growthOrgRole ?? "OWNER",
               createdAt: "2026-01-01T00:00:00.000Z",
               updatedAt: "2026-01-01T00:00:00.000Z",
             },

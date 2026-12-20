@@ -691,7 +691,14 @@ export function mapSocialPostToDeliverable(
   const rawPostStatus = (post.status ?? "").trim().toUpperCase();
   const reviewStatus = asString(meta._marketingReviewStatus)?.trim().toUpperCase();
   const effectiveStatus =
-    rawPostStatus === "DRAFT" && reviewStatus ? reviewStatus : post.status;
+    reviewStatus === "STALE"
+      ? "STALE"
+      : (rawPostStatus === "DRAFT" || rawPostStatus === "SCHEDULED") &&
+          (reviewStatus === "NEEDS_REVIEW" || reviewStatus === "CHANGES_REQUESTED")
+        ? reviewStatus
+        : rawPostStatus === "DRAFT" && reviewStatus
+          ? reviewStatus
+          : post.status;
 
   return {
     id: post.id,
@@ -840,7 +847,10 @@ export function mapPublishJobsToAttempts(
       .map((v) => [v.channelConnectionId!, v]),
   );
 
-  return jobs.map((job) => {
+  // PENDING jobs are editable draft placeholders until an explicit publish batch queues them.
+  return jobs
+    .filter((job) => (job.status ?? "").trim().toUpperCase() !== "PENDING")
+    .map((job) => {
     const jobMeta = asRecord(job.metadata);
     const rawStatus = (job.status ?? "").trim().toUpperCase();
     const isUnknownOutcome = jobMeta._kasitek_outcome === "UNKNOWN";

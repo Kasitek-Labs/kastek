@@ -1,6 +1,6 @@
 # Product Lab
 
-Shared Ripple (Growth), Vessel (Agency) and Demo dashboard. Ripple and Vessel share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. Routes, folders and API names keep the `growth` and `agency` identifiers. Demo remains browser simulation; standalone Growth and Agency use their local product APIs for auth, and standalone Growth uses the Growth API for Inbox. Other workspace data remains browser simulation, and there is no production deployment or live ad spend.
+Shared Ripple (Growth), Vessel (Agency) and Demo dashboard. Ripple and Vessel share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. Routes, folders and API names keep the `growth` and `agency` identifiers. Demo remains browser simulation; standalone Growth and Agency use their local product APIs for auth, and standalone Growth uses the Growth API for Inbox and Phase 5 marketing records (`/api/marketing/*`). For standalone Growth live marketing, the Phase 5 adapter/store persists campaigns, briefs, links, reviews, audience snapshots, occurrences/jobs, outcomes and insights through local Growth APIs; live errors show error states without seeded fallback. Agency live marketing routes show the explicit unavailable state and never call Growth or seeded marketing records. Other workspace data remains browser simulation, and there is no production deployment or live ad spend.
 
 ## Run and verify
 
@@ -13,8 +13,11 @@ pnpm typecheck
 pnpm test
 pnpm build
 pnpm test:e2e
+pnpm test:e2e:real-stack
 pnpm verify:boundaries
 ```
+
+`test:e2e:real-stack` starts its own local Growth API (`4010`), Vite (`3032`) and disposable PostgreSQL database (`phase5_accept`), applies Growth migrations, and runs the gated Phase 5 browser → API → PostgreSQL suite with only the deterministic local fake provider boundary. It stops its own stack on exit. See `test/e2e/phase5-stack.sh` and `test/e2e/phase5-real-stack.spec.ts`.
 
 Local hosts are Growth `3030`, Agency `3031`, Demo `3032` and Demo Lab `3033`.
 The Playwright config starts isolated hosts on `3021`–`3024` (normal Demo,

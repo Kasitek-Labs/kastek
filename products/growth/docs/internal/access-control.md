@@ -1,5 +1,7 @@
 ---
 title: Workspace access and billing
+last_reviewed: 2026-12-21
+owner: engineering
 ---
 
 # Workspace access and billing
@@ -44,6 +46,18 @@ it is guidance, not authorization.
 Growth meters are `agent_deployments`, `campaign_recipients`, `social_publishes`, and
 `public_api_requests`. Plan limits use `limit.<meter>`. Growth writes usage to
 `BillingUsageOutbox`; the `billing-usage-forwarder` worker sends it to central billing.
+
+## Marketing workspace roles and billing gates
+
+Phase 5 marketing routes use the Growth organisation membership role:
+
+- `OWNER` and `ADMIN` may edit, approve reviews, manage campaign lifecycle, schedule, dispatch, retry, reconcile and delete planning campaigns.
+- `MEMBER` may edit campaign briefs, content drafts, links and contacts, but review decisions, lifecycle, schedule, dispatch, retry, reconcile and delete require owner/admin.
+- Removed members and sessions without an active organisation membership are denied. Cross-organisation resource IDs are not found (`404`), and campaign/client mismatches for linked or copied content are rejected (`409`).
+- Unknown roles are denied marketing writes in the service layer. The real Growth database enum is `OrgRole` (`OWNER`, `ADMIN`, `MEMBER`); reviewer/read-only/over-limit denial behavior is exercised with isolated service/fixture tests and mocked UI tests because those roles are not stored in the real Growth enum.
+- Draft saves cannot change authoritative review status. Review records bind to creative snapshot hashes and destinations; creative changes invalidate open approvals and hold affected schedules before dispatch.
+- When billing enforcement is configured (`BILLING_SERVICE_URL`, `BILLING_SERVICE_SECRET`, `BILLING_SNAPSHOT_SECRET`), marketing writes require `feature.content.manage`, manage/approve/schedule/lifecycle actions also require `feature.content.publish`, and occurrence dispatch requires available `social_publishes` meter capacity. Billing failures deny the action before any provider boundary call.
+- Agency does not inherit Growth marketing capabilities. Agency marketing paths return explicit `501 capability_unavailable` and the shared dashboard renders an unavailable state without calling Growth.
 
 ## Resolution order
 

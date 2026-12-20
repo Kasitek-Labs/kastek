@@ -1,28 +1,32 @@
 ---
 title: Phase 5 Marketing API Map (LI01)
 owner: engineering
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-21
 ---
 
 # Phase 5 Marketing API Map (LI01)
 
-This reference maps canonical data ownership, live HTTP endpoints, and the LI02
-`SocialPostVariant` migration plan across Growth, Agency, the shared Channels
-service, and the `kasitek-frontend` dashboard package.
+This reference maps canonical data ownership, live HTTP endpoints, the local
+Phase 5 marketing implementation, and the LI02 `SocialPostVariant` migration plan
+across Growth, Agency, the shared Channels service, and the `kasitek-frontend`
+dashboard package.
 
 Demo and Lab flows inside `kasitek-frontend` remain isolated from live APIs.
-Real external pilot execution and production rollout (LI10) require separate,
-explicit owner approval.
+Phase 5 was verified only on local `main` against a local browser, local Growth
+API, and a disposable migrated PostgreSQL database with a deterministic local
+fake provider boundary. No external send, production migration, deployment, or
+live pilot has been executed. Real external pilot execution and production
+rollout (LI10) and QA05 still require separate, explicit owner approval.
 
 ## Canonical data ownership
 
 | Layer | Owns | Isolation boundary |
 | --- | --- | --- |
-| `products/growth/database` | Prisma schema (`schema.prisma`) and SQL migrations for Growth: `SocialChannelConnection`, `SocialOAuthAuthorization`, `SocialDataDeletionRequest`, `SocialWebhookEvent`, `SocialPost`, `SocialPostVariant`, `SocialPublishJob`, `SocialPublishBatch`, `SocialPublishBatchItem`, `SocialPostMedia`, `SocialPostVariantMedia`, `SocialPostInsightObservation`, `SocialPostInsightSyncState`, `ContentMediaAsset`, `ContentMediaRendition`, `ContentMediaLibraryMutation`, `ContentTemplate`, `ContentTemplateMedia`, `ContentTemplateMutation`, `GrowthMediaTransfer`, `WhatsappConnection`, `WhatsappContact`, `WhatsappContactListMembership`, `WhatsappTemplate`, `WhatsappCampaign`, `WhatsappCampaignRecipient`, `WhatsappSendEvent`. | Growth database only. Agency and Channels never read Growth tables directly. |
-| `products/growth/api` | Human REST routes under `/api/*` (canonical path registry in `src/routes/paths.ts`, domain-grouped registrars in `src/routes/index.ts`), public/agent operation routes under `/v1/*` and `/mcp`, internal agent/operations routes under `/internal/*`, media staging (`GrowthMediaTransfer`), billing capability checks, and operation review gating (`/api/operations/reviews/*`, `/v1/operation-reviews/*`). | Authenticates workspace sessions, scoped API keys, OAuth MCP principals, or signed internal agent callers. |
-| `products/agency/api` | Tenant/partner/client auth, client workspaces, partner businesses, leads, conversations, client portal reads, email sending settings, billing/usage summaries, analytics gateway, and agent/admin operations. Registrar groups live in `src/routes.ts`. | Separate database and sessions. Does **not** currently expose live social content, media upload, publishing, or WhatsApp marketing endpoints. |
+| `products/growth/database` | Prisma schema (`schema.prisma`) and SQL migrations for Growth: existing social/content/WhatsApp tables plus additive Phase 5 marketing tables introduced by `20261221090000_phase5_marketing_records` — `MarketingCampaign`, `MarketingCampaignContentLink`, `MarketingCampaignTransition`, `MarketingReview`, `MarketingReviewDecision`, `MarketingContact`, `MarketingAudienceSnapshot`, `MarketingAudienceSnapshotMember`, `MarketingOccurrence`, `MarketingDeliveryJob`, `MarketingProviderReceipt`, `MarketingOutcome`, and `MarketingOperationReceipt`. | Growth database only. Agency and Channels never read Growth tables directly. |
+| `products/growth/api` | Human REST routes under `/api/*` (canonical path registry in `src/routes/paths.ts`, domain-grouped registrars in `src/routes/index.ts`), including the 34 Phase 5 `/api/marketing/*` routes; public/agent operation routes under `/v1/*` and `/mcp`; internal agent/operations routes under `/internal/*`; media staging (`GrowthMediaTransfer`); billing capability/meter checks; and operation review gating (`/api/operations/reviews/*`, `/v1/operation-reviews/*`). | Authenticates workspace sessions, scoped API keys, OAuth MCP principals, or signed internal agent callers. Marketing routes enforce active organisation membership, org/client ownership, revision and idempotency checks, and billing gates. |
+| `products/agency/api` | Tenant/partner/client auth, client workspaces, partner businesses, leads, conversations, client portal reads, email sending settings, billing/usage summaries, analytics gateway, and agent/admin operations. Registrar groups live in `src/routes.ts`. It registers explicit matching routes for `/api/marketing` and `/api/marketing/*` that fail closed with `501 capability_unavailable` before any database access. | Separate database and sessions. Does **not** proxy Growth or expose live social content, media upload, publishing, WhatsApp marketing, or Phase 5 marketing records. Any future Agency live marketing capability requires a separate approved contract. |
 | `services/channels` | Shared social provider runtime with its own PostgreSQL schema (`channels.*`): `provider_apps`, `connections`, `oauth_states`, `publish_batches`, `publish_jobs`, `post_insights`, `webhook_events`, `request_nonces`. Owns encrypted provider tokens, BYOA app overrides (including partner-scoped `appTenantId`), OAuth state exchange, publish job execution, provider webhooks, and insight syncs. | Scoped by `(product, tenant_id)` and signed `x-kasitek-channels-authority`. Growth and Agency never read `channels.*` directly. |
-| `kasitek-frontend` (`packages/dashboard/src/shared`) | Dashboard UI, centralized typed API client (`src/shared/api/{routes,http,index}.ts` and `src/shared/api/domains/{auth,connections,inbox,marketing,agency}.ts`), and marketing simulation modules (`src/shared/marketing/` using workspace-scoped browser state and fixtures). | Boundary checks forbid raw `fetch()` calls and hardcoded `/api/` literals outside `src/shared/api/`. Demo/Lab mode keeps live API transport hard-blocked via `setLiveApiMode(false)` and `__KASITEK_DEMO_LAB__`. |
+| `kasitek-frontend` (`packages/dashboard/src/shared`) | Dashboard UI, centralized typed API client (`src/shared/api/{routes,http,index}.ts` and `src/shared/api/domains/{auth,connections,inbox,marketing,agency}.ts`), live marketing adapter and operations store (`src/shared/marketing/live-adapter.ts`, `marketing-store.tsx`), and marketing simulation modules. | Boundary checks forbid raw `fetch()` calls and hardcoded `/api/` literals outside `src/shared/api/`. Demo/Lab mode keeps live API transport hard-blocked via `setLiveApiMode(false)` and `__KASITEK_DEMO_LAB__` / `assertLiveApiAllowed`. Live screens never fall back to seeded fixtures on live API errors. Agency real-mode marketing routes render `AgencyMarketingUnavailable` without calling Growth or Agency marketing endpoints. |
 
 ## Endpoint inventory
 
@@ -51,7 +55,7 @@ explicit owner approval.
 | Domain | Growth (`products/growth/api`) | Agency (`products/agency/api`) | Channels (`services/channels`) |
 | --- | --- | --- | --- |
 | Posts CRUD & activity | `GET /api/social/posts`, `POST /api/social/posts`, `GET /api/social/posts/:id`, `PATCH /api/social/posts/:id`, `DELETE /api/social/posts/:id`, `GET /api/social/posts/:id/activity`, `POST /api/social/posts/:id/update-published`; public v1: `GET /v1/content/posts`, `POST /v1/content/posts`, `GET /v1/content/posts/:id`, `PATCH /v1/content/posts/:id`, `GET /v1/content/posts/:id/activity` | Gap: no social post endpoints | Not applicable (Channels stores publish jobs, not editorial posts) |
-| Variants | Embedded in `GET/POST/PATCH /api/social/posts*` payloads (`variants[]` in `social-post-response.ts`); no standalone `/variants` sub-resource yet. Currently keyed by `(postId, platform)`. | Gap: no variant endpoints | Passed per publish target in `POST /internal/publish/targets` and `POST /internal/publish/batches` |
+| Variants | Embedded in `GET/POST/PATCH /api/social/posts*` payloads (`variants[]` in `social-post-response.ts`); no standalone `/variants` sub-resource yet. Per-account/per-format variants are supported with legacy platform default fallback (`channelConnectionId`/`format` migration `20261220210000_social_variant_account_targets`). | Gap: no Agency variant endpoints | Passed per publish target in `POST /internal/publish/targets` and `POST /internal/publish/batches` |
 | Content templates | Operations `content.templates.{list,get,create,update,render,instantiate}` via `POST /v1/operations/:operation` | Gap: no content template endpoints | Not applicable |
 | Publishing & preflight | `POST /api/social/posts/:id/publish`, `POST /api/social/posts/:id/publish-batch`, `GET /api/social/posts/:id/publish-batch`, `GET /api/social/posts/:id/publish-batch/preflight`, `POST /api/social/publish-batches/:id/retry`; operations `content.posts.{publish,publish_batch,publish_batch.preflight,publish_batch.status,publish_batch.retry,schedule,reschedule,unschedule,delete_published,update_published}` | Gap: no publish endpoints | `POST /internal/publish/preflight`, `POST /internal/publish/targets`, `POST /internal/publish/batches`, `POST /internal/published/update`, `POST /internal/published/delete` |
 | Publish jobs & cancellation | `PATCH /api/social/publish-jobs/:id` with `action: "cancel" \| "retry" \| "run_now"`; operations `content.jobs.{cancel,retry}` | Gap: no publish job endpoints | `GET /internal/publish/jobs/:id`, `POST /internal/publish/jobs/:id/action` |
@@ -71,11 +75,65 @@ explicit owner approval.
 | Concern | Growth (`products/growth/api`) | Agency (`products/agency/api`) | Channels (`services/channels`) |
 | --- | --- | --- | --- |
 | Analytics | `GET /api/analytics/catalog`, `POST /api/analytics/query`; operation `analytics.read` | `GET /api/analytics/catalog`, `POST /api/analytics/query`, `GET /api/client/analytics/catalog`, `POST /api/client/analytics/query` | Not applicable (Channels stores raw `channels.post_insights` only) |
-| Approvals / reviews | `GET /api/operations/reviews/:id`, `POST /api/operations/reviews/:id/decision`, `GET /v1/operation-reviews/:id`, `POST /api/agents/reviews/:reviewId/decision`, `GET /api/agents/tasks/:taskId/reviews`, `PATCH /api/agents/tasks/:taskId/reviews/:reviewId`, `POST /api/agents/tasks/:taskId/reviews/:reviewId/decision`, `POST /api/admin/customers/:customerId/operations/:operationId/approve`, `POST /api/admin/operations/webhooks/replays/:commandId/approve` | Gap: no editorial/content review endpoints. Client-side editorial multi-stage review exists only in `kasitek-frontend` simulation (`review-engine.ts`). | Not applicable (approval happens before publish admission) |
-| Eligibility / preflight | `GET /api/social/posts/:id/publish-batch/preflight`, `POST /api/whatsapp/campaigns/preflight`, `GET /api/connections/:id/access`, billing capability gates (`feature.content.manage`, `feature.content.publish`, `feature.campaigns.manage`, `feature.campaigns.send`, `feature.templates.manage`, `feature.analytics.view`), `content.actions.preview` | Gap: no live marketing preflight or channel eligibility endpoints | `POST /internal/publish/preflight` |
-| Cancellation | `PATCH /api/social/publish-jobs/:id` (`action: "cancel"`), `PATCH /api/whatsapp/campaigns/:id` (`action: "cancel"`), `POST /api/agents/tasks/:taskId/cancel`, `content.jobs.cancel`, `content.posts.unschedule` | Gap: no content/campaign cancellation endpoints | `POST /internal/publish/jobs/:id/action` |
-| Receipts / idempotency | Durable batch records (`SocialPublishBatch`, `SocialPublishBatchItem`), media/template mutation receipts (`ContentMediaLibraryMutation`, `ContentTemplateMutation`), `Idempotency-Key` on `POST /api/social/posts` and `POST /v1/operations/:operation`, admin customer operation receipts (`POST /api/admin/customers/:customerId/operations`) | Gap: no marketing publish receipt endpoints (only admin customer operation reads `GET /api/admin/customers/:customerId/operations/:operationId`) | `channels.request_nonces` for request replay protection and `channels.publish_batches` / `channels.publish_jobs` for execution status |
-| Attribution | Gap: no dedicated live attribution endpoint exists in Growth, Agency, or Channels. Linked outcomes and attribution metrics currently live only as browser-side models in `kasitek-frontend/packages/dashboard/src/shared/marketing/` (`linked-outcomes.ts`, `outcomes.ts`, `metrics.ts`). | Gap: no attribution endpoints | Not applicable |
+| Approvals / reviews | Phase 5 `GET /api/marketing/reviews`, `GET /api/marketing/reviews/:id`, `POST /api/marketing/posts/:id/reviews`, `POST /api/marketing/reviews/:id/decision`; existing operation/agent review routes remain separate: `GET /api/operations/reviews/:id`, `POST /api/operations/reviews/:id/decision`, `GET /v1/operation-reviews/:id`, `POST /api/agents/reviews/:reviewId/decision`, `GET /api/agents/tasks/:taskId/reviews`, `PATCH /api/agents/tasks/:taskId/reviews/:reviewId`, `POST /api/agents/tasks/:taskId/reviews/:reviewId/decision`, `POST /api/admin/customers/:customerId/operations/:operationId/approve`, `POST /api/admin/operations/webhooks/replays/:commandId/approve` | Gap: no Agency editorial/content review endpoints. Agency client review remains unavailable in real mode; browser simulation remains separate. | Not applicable (approval happens before publish admission) |
+| Eligibility / preflight | `POST /api/marketing/posts/:id/preflight`, `POST /api/marketing/posts/:id/schedule`, `POST /api/marketing/audience/snapshots`, `POST /api/marketing/audience/snapshots/:id/recheck`, `GET /api/social/posts/:id/publish-batch/preflight`, `POST /api/whatsapp/campaigns/preflight`, `GET /api/connections/:id/access`, billing capability gates (`feature.content.manage`, `feature.content.publish`, `feature.campaigns.manage`, `feature.campaigns.send`, `feature.templates.manage`, `feature.analytics.view`) and `social_publishes` meter, `content.actions.preview` | Gap: no live Agency marketing preflight, audience or channel eligibility endpoints | `POST /internal/publish/preflight` |
+| Cancellation | `POST /api/marketing/occurrences/:id/hold`, `POST /api/marketing/occurrences/:id/resume`, `POST /api/marketing/occurrences/:id/cancel`, `POST /api/marketing/campaigns/:id/lifecycle` (`pause`/`resume`/`close`), `PATCH /api/social/publish-jobs/:id` (`action: "cancel"`), `PATCH /api/whatsapp/campaigns/:id` (`action: "cancel"`), `POST /api/agents/tasks/:taskId/cancel`, `content.jobs.cancel`, `content.posts.unschedule` | Gap: no Agency content/campaign cancellation endpoints | `POST /internal/publish/jobs/:id/action` |
+| Receipts / idempotency | Phase 5 `GET /api/marketing/jobs`, `POST /api/marketing/jobs/:id/retry`, `POST /api/marketing/jobs/:id/reconcile`, `POST /api/marketing/occurrences/:id/dispatch`, durable `MarketingProviderReceipt` and `MarketingOperationReceipt`; existing batch records (`SocialPublishBatch`, `SocialPublishBatchItem`), media/template mutation receipts (`ContentMediaLibraryMutation`, `ContentTemplateMutation`), `Idempotency-Key` on `POST /api/social/posts` and `POST /v1/operations/:operation`, admin customer operation receipts (`POST /api/admin/customers/:customerId/operations`) | Gap: no Agency marketing delivery receipt/reconciliation endpoints (only admin customer operation reads `GET /api/admin/customers/:customerId/operations/:operationId`) | `channels.request_nonces` for request replay protection and `channels.publish_batches` / `channels.publish_jobs` for execution status |
+| Attribution | Phase 5 `GET/POST /api/marketing/outcomes`, `GET /api/marketing/insights`, `GET /api/marketing/insights/export` with durable `MarketingOutcome` and `MarketingProviderReceipt` aggregation, period/timezone filtering, stale/unavailable states and CSV export. Browser simulation models remain in `kasitek-frontend/packages/dashboard/src/shared/marketing/` for Demo/Lab only. | Gap: no live Agency attribution/insights endpoints | Not applicable |
+
+## Implemented local Phase 5 marketing surface
+
+### Persistence and local fake provider
+
+- Migration `20261221090000_phase5_marketing_records` adds the additive Phase 5 tables listed in the ownership table. The Prisma schema mirrors the migration; all 110 Growth migrations apply cleanly to a fresh disposable local database.
+- Campaigns and links store `orgId`, optional `clientId`, JSON brief/plan/phases/settings, and integer `revision`. Campaign lifecycle transitions and idempotency receipts are stored durably.
+- Reviews are authoritative records bound to a creative snapshot hash, creative version, destinations, policy, actor, decision reason, and decision history. `_marketingReviewStatus` metadata mirrors server state for UI display but is private metadata: social draft saves cannot set or spoof it.
+- Delivery uses durable occurrences and jobs with stable operation keys. Occasions created for a changed creative snapshot at the same scheduled time get a new occurrence key while the old held occurrence remains recorded.
+- `src/services/marketing/provider.ts` is the deterministic local fake provider boundary. It makes no network call. `simulateOutcome` metadata (`FAIL`, `UNCERTAIN`, `RATE_LIMIT`; default confirmed) is used by local acceptance tests to inject provider outcomes.
+- `marketingInsights` treats date-only `from`/`to` query values as local day boundaries in the requested IANA timezone; explicit ISO timestamps remain exact. Confirmed delivery and revenue come from durable receipts/outcomes; inferred revenue is excluded from confirmed totals and stale/held/unknown work is marked.
+
+### Marketing API routes (Growth, 34 routes)
+
+All routes require an authenticated Growth session with active organisation membership. Wrong-organisation IDs return `404`; missing/removed membership returns `403` for writes and list access as appropriate. `If-Match`/`expectedRevision` conflicts return `409`; `Idempotency-Key` replays return the stored response or `409` when reused with a different request.
+
+- Campaigns and links: `GET/POST /api/marketing/campaigns`, `GET/PATCH/DELETE /api/marketing/campaigns/:id`, `POST /api/marketing/campaigns/:id/lifecycle`, `POST /api/marketing/campaigns/:id/links`, `DELETE /api/marketing/campaigns/:id/links/:postId`, `POST /api/marketing/campaigns/:id/links/copy`.
+- Reviews: `GET /api/marketing/reviews`, `GET /api/marketing/reviews/:id`, `POST /api/marketing/posts/:id/reviews`, `POST /api/marketing/reviews/:id/decision`.
+- Contacts and audience snapshots: `GET/POST /api/marketing/contacts`, `PATCH /api/marketing/contacts/:id`, `GET /api/marketing/audience/snapshots/:id`, `POST /api/marketing/audience/snapshots`, `POST /api/marketing/audience/snapshots/:id/recheck`.
+- Preflight, schedule, occurrences and jobs: `POST /api/marketing/posts/:id/preflight`, `POST /api/marketing/posts/:id/schedule`, `GET /api/marketing/occurrences`, `GET /api/marketing/occurrences/:id`, `POST /api/marketing/occurrences/:id/{hold,resume,cancel,dispatch}`, `GET /api/marketing/jobs`, `POST /api/marketing/jobs/:id/{retry,reconcile}`.
+- Outcomes and insights: `GET/POST /api/marketing/outcomes`, `GET /api/marketing/insights`, `GET /api/marketing/insights/export`.
+
+### Permissions, billing and lifecycle behavior
+
+- Real Growth `OrganizationMember.role` is the PostgreSQL `OrgRole` enum with `OWNER`, `ADMIN`, and `MEMBER`. `OWNER`/`ADMIN` may manage lifecycle, approve reviews, schedule, dispatch, retry, reconcile and delete planning campaigns; `MEMBER` may edit campaigns/drafts/contacts/links but cannot perform manage/approve actions. Unknown roles are denied writes in the service layer.
+- Removed members lose all marketing access. Cross-organisation reads/writes return `404`. Campaigns with a `clientId` reject linking/copying content carrying a different `clientId` with `409`.
+- When `BILLING_SERVICE_URL`, `BILLING_SERVICE_SECRET`, and `BILLING_SNAPSHOT_SECRET` are all configured, marketing writes require signed `feature.content.manage`; manage/approve/schedule/lifecycle actions also require `feature.content.publish`; occurrence dispatch checks the `social_publishes` meter. Without billing configuration local behaviour remains available for local verification only.
+- Campaign lifecycle pause holds pending/queued jobs and occurrences; resume deliberately skips missed work by default or queues explicit future reschedules; close cancels pending/held work and preserves accepted receipts/history. All transitions are revision-checked and idempotent.
+- Creative changes (caption, crop, media association or destination) immediately mark mismatched open/approved reviews `STALE`, hold affected pending/queued occurrences/jobs with `CREATIVE_CHANGED`, return the post to `DRAFT` for re-review/rescheduling, and leave published receipts and unaffected occurrences intact.
+- Dispatch uses the local fake provider only; retry is allowed only for confirmed `FAILED` jobs; `HELD` or uncertain outcomes require explicit reconciliation; already-published targets are not resent. Provider receipts are deduplicated by `(orgId, provider, operationKey)` and updated on a successful retry/reconciliation while preserving the same job/source IDs.
+
+### Shared dashboard live integration
+
+- The shared dashboard uses only centralized API routes and domain clients under `src/shared/api/`. No live marketing screen calls raw `fetch()` or hardcoded `/api/` paths.
+- `createGrowthLiveMarketingAdapter()` loads the workspace snapshot, maps DTOs to domain records, saves drafts with `If-Match`/idempotency, and calls the Phase 5 marketing endpoints. `createAgencyLiveMarketingAdapter()` throws `LiveCapabilityUnavailableError` before any request.
+- The live marketing store keeps server revisions/idempotency keys, awaits authoritative API results, shows read-only/conflict/error states without seeded fallback, and exposes live occurrences/contacts/outcomes/insights to Campaigns, Audience, Launch, Publish queue and Results.
+- Legacy `SocialPublishJob` rows with status `PENDING` are editable draft placeholders and are not rendered as active delivery attempts in the live marketing UI.
+- Demo/Lab mode blocks all live API calls through the centralized client guard. Live failure states show errors and never populate seeded campaign/content fixtures.
+
+### Agency marketing gap
+
+Agency remains explicitly unavailable:
+
+- Growth Phase 5 marketing tables and routes are not shared with Agency. Agency `products/agency/api` registers explicit `501 capability_unavailable` responses for `/api/marketing` and `/api/marketing/*` with a test proving zero PostgreSQL access and no Growth proxy.
+- Shared dashboard Agency marketing deep links render `Marketing unavailable` in real mode without seeded data or Growth/Agency marketing calls. Signed-out and wrong-audience deep links are denied.
+- Missing Agency contracts/ownership/follow-up: separate Agency marketing data model, tenant/client ownership, billing/entitlement contract, editorial approvals, audience/consent model, delivery job/outbox provider contract, receipts/reconciliation, and insights/attribution. None should be added by proxying Growth; each requires a separate approved contract.
+
+### Local verification and test-claim correction
+
+- **Real local stack helper (committed):** `bash kasitek-frontend/packages/dashboard/test/e2e/phase5-stack.sh run` (or `pnpm --filter @kasitek/product-lab test:e2e:real-stack` from `kasitek-frontend`) recreates the disposable local `phase5_accept` database, applies all 110 migrations, seeds owner/member/removed/foreign sessions and workspace fixtures, starts local Growth API (`:4010`) and Vite (`:3032`), and runs `test/e2e/phase5-real-stack.spec.ts` with `PHASE5_REAL_STACK=1`. It stops its own stack on exit.
+- Real-stack Playwright coverage (4 tests) exercises browser → local API → migrated PostgreSQL for campaign create/partial brief/edit/link/copy/unlink/stale/wrong-workspace/restart; audience CSV/consent/exclusion/snapshot/dynamic growth/recheck/restart; owner/editor/removed/foreign access and lifecycle pause/resume/close/restart; authoritative review submit/request-change/resubmit/approve, direct-save spoof rejection, schedule idempotency, creative-change invalidation (caption and crop), queue restart, fake-provider dispatch/dedupe, failure/uncertain/rate-limit/revoked injection, outcomes/insights/export agreement and missing-data unavailable states. Browser network assertions show zero non-loopback requests.
+- **Prior test-claim correction:** the earlier 158 unit tests and 64 browser tests included mocked routes, and the 12 isolated backend database tests did not by themselves prove full browser → API → migrated PostgreSQL journeys. New real-stack evidence above is required and now passes; old counts are superseded by the exact validation counts recorded in the release record and Linear plan evidence.
+- Focused local checks: Growth API typecheck and `CORE_SOCIAL_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/postgres pnpm exec tsx --test tests/marketing-phase5.test.ts`; Agency API `tests/marketing-unavailable.test.ts`; frontend `pnpm exec tsc --noEmit`, `pnpm exec tsx --test test/*.test.ts`, mocked Phase 5 browser specs, full browser suite, and build; root `pnpm verify:boundaries`; `node scripts/verify-internal-docs.mjs`.
+- This remains local-only. No push, deployment, production migration, external provider call, live pilot, or production data was used. `QA05` and `LI10` remain open. The owner-approved local artifact/commit, migration, target accounts, allowed actions, rollback procedure and incident review are recorded in the Linear Phase 5 plan for separate approval.
 
 ## LI02 `SocialPostVariant` migration plan
 
@@ -186,17 +244,17 @@ unique index creation succeeds without data loss.
 ## Release record
 
 ```text
-Change: LI01 Phase 5 marketing API map documentation and API route-organization refactor (paths.ts, routes/index.ts, Agency routes.ts)
+Change: Phase 5 local-only marketing records, Growth /api/marketing routes, shared dashboard live marketing integration, Agency explicit unavailability and local real-stack acceptance coverage
 Owner: engineering
-Risk: low
-Affected services and user surfaces: products/growth/api (internal route registration only, zero URL/method changes), products/agency/api (internal route registration grouping only), products/growth/docs/internal
-Platform release version or release ID: not applicable (internal refactor and architecture reference; no production release cut)
-API/schema/migration changes: not applicable (LI02 SQL in this document is a plan only and has not been applied)
-Feature flag or rollout method: not applicable
-Analytics events and success metrics: not applicable
-Logs, metrics, dashboards, and alerts: not applicable
-User, API, internal, and operational documentation: added products/growth/docs/internal/architecture/phase5-marketing-api-map.md
-Validation evidence: @kasitek/growth-core typecheck, products/growth/api route-census.test.ts, node scripts/verify-internal-docs.mjs (exact results recorded in task report)
-Rollback or disable plan: revert the route-index/paths/docs edits; no database or external state changes exist
-Post-release review date: not applicable
+Risk: standard locally; high if ever promoted to production because this adds schema, delivery orchestration and provider-boundary behavior
+Affected services and user surfaces: products/growth/database (additive migration), products/growth/api (34 marketing routes, social creative invalidation, org role reporting), products/agency/api (explicit 501 marketing routes), kasitek-frontend/packages/dashboard (centralized clients, live marketing adapter/store/UI, Demo isolation, Agency unavailable guard), products/growth/docs/internal
+Platform release version or release ID: not applicable (local-only implementation on local main; no production release, deployment, push or tag)
+API/schema/migration changes: additive Growth migration 20261221090000_phase5_marketing_records; 34 Growth /api/marketing routes; Agency explicit 501 capability_unavailable routes; existing Growth /api/orgs response now includes membership role
+Feature flag or rollout method: not applicable locally; no production rollout. Live provider boundary uses only deterministic local fake provider; billing enforcement activates only when all three BILLING_* variables are configured. Any external pilot requires separate LI10 approval
+Analytics events and success metrics: not applicable locally; outcomes/receipts are durable product records rather than analytics events. Production analytics event schema remains not applicable until a separate release
+Logs, metrics, dashboards, and alerts: local API structured request logs and existing Growth structured logging cover route outcomes; no new production dashboard or alert was added. Local fake provider has no external calls
+User, API, internal, and operational documentation: updated products/growth/docs/internal/architecture/phase5-marketing-api-map.md and products/growth/docs/internal/access-control.md; release constraints and P5L12 evidence packet recorded in the Linear Phase 5 plan; public docs unchanged until an approved release
+Validation evidence: local real-stack Playwright 4/4 passed via test/e2e/phase5-stack.sh run against 110 migrations and disposable PostgreSQL; Growth API typecheck and marketing-phase5.test.ts passed; Agency marketing-unavailable.test.ts passed; frontend typecheck, 163 unit tests, Phase 5 mocked browser specs, full browser suite, build and boundary checks recorded in the Linear evidence packet
+Rollback or disable plan: local-only rollback by reverting the code commit(s) and dropping the additive Phase 5 tables via the migration's down SQL on the disposable local database; no external state exists. Production rollback is not authorized or tested; if a future approved release applies the additive migration, disable new marketing routes/UI first, preserve durable receipts, and use the migration rollback only after confirming no required records remain
+Post-release review date: not applicable until a separate production release or local pilot is approved; QA05 and LI10 remain open
 ```

@@ -1048,17 +1048,6 @@ export async function invalidateMarketingForCreativeChange(
       [orgId, postId, creative.snapshotHash],
     )
   ).rows;
-  if (staleRows.length) {
-    const meta = asObject(creative.post.metadata);
-    const currentStatus = str(meta._marketingReviewStatus)?.toUpperCase();
-    if (currentStatus && ["APPROVED", "NEEDS_REVIEW"].includes(currentStatus)) {
-      const nextMeta = { ...meta, _marketingReviewStatus: "STALE" };
-      await db.query(
-        'UPDATE "SocialPost" SET metadata=$2::jsonb,"updatedAt"=NOW() WHERE id=$1 AND "orgId"=$3',
-        [postId, JSON.stringify(nextMeta), orgId],
-      );
-    }
-  }
   const occurrences = (
     await db.query(
       `SELECT * FROM "MarketingOccurrence"
@@ -1085,6 +1074,25 @@ export async function invalidateMarketingForCreativeChange(
       [occurrence.id, orgId],
     );
     heldOccurrences += 1;
+  }
+  if (staleRows.length > 0 || heldOccurrences > 0) {
+    const currentMeta = (
+      await db.query('SELECT metadata FROM "SocialPost" WHERE id=$1 AND "orgId"=$2', [postId, orgId])
+    ).rows[0]?.metadata;
+    const meta = asObject(currentMeta);
+    const currentStatus = str(meta._marketingReviewStatus)?.toUpperCase();
+    if (
+      staleRows.length > 0 &&
+      currentStatus &&
+      ["APPROVED", "NEEDS_REVIEW"].includes(currentStatus)
+    ) {
+      meta._marketingReviewStatus = "STALE";
+    }
+    // Held work is no longer scheduled, so reopen the post for review and rescheduling.
+    await db.query(
+      `UPDATE "SocialPost" SET status='DRAFT',metadata=$2::jsonb,"updatedAt"=NOW() WHERE id=$1 AND "orgId"=$3`,
+      [postId, JSON.stringify(meta), orgId],
+    );
   }
   return { staleReviews: staleRows.length, heldOccurrences, heldJobs, snapshotHash: creative.snapshotHash };
 }
@@ -2124,7 +2132,9 @@ export async function dispatchOccurrence(
         await tx.query(
           `INSERT INTO "MarketingProviderReceipt"(id,"orgId","jobId",provider,"operationKey","externalId",status,payload,"receivedAt")
            VALUES($1,$2,$3,'local-fake',$4,$5,$6,$7::jsonb,NOW())
-           ON CONFLICT ("orgId",provider,"operationKey") DO UPDATE SET "jobId"=EXCLUDED."jobId"
+           ON CONFLICT ("orgId",provider,"operationKey") DO UPDATE SET
+             "jobId"=EXCLUDED."jobId", status=EXCLUDED.status, "externalId"=EXCLUDED."externalId",
+             payload=EXCLUDED.payload, "receivedAt"=EXCLUDED."receivedAt"
            RETURNING *`,
           [
             createId(),
@@ -2236,7 +2246,9 @@ export async function reconcileDeliveryJob(
       await tx.query(
         `INSERT INTO "MarketingProviderReceipt"(id,"orgId","jobId",provider,"operationKey","externalId",status,payload,"receivedAt")
          VALUES($1,$2,$3,'local-fake',$4,$5,$6,$7::jsonb,NOW())
-         ON CONFLICT ("orgId",provider,"operationKey") DO UPDATE SET status=EXCLUDED.status,"externalId"=EXCLUDED."externalId"
+         ON CONFLICT ("orgId",provider,"operationKey") DO UPDATE SET
+           "jobId"=EXCLUDED."jobId", status=EXCLUDED.status, "externalId"=EXCLUDED."externalId",
+           payload=EXCLUDED.payload, "receivedAt"=EXCLUDED."receivedAt"
          RETURNING *`,
         [
           createId(),
@@ -2354,14 +2366,69 @@ export async function listOutcomes(
   return rows.map(mapOutcome);
 }
 
+function zonedDateBoundary(value: string | undefined, timezone: string, endOfDay: boolean): Date | null {
+  if (!value) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return toDate(value, endOfDay ? "to" : "from");
+  const [year, month, day] = value.split("-").map(Number);
+  const targetWall = Date.UTC(
+    year!,
+    month! - 1,
+    day!,
+    endOfDay ? 23 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 999 : 0,
+  );
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+  } catch {
+    throw bad("timezone is invalid");
+  }
+  const wallParts = (ms: number) => {
+    const out: Record<string, number> = {};
+    for (const part of formatter.formatToParts(new Date(ms))) {
+      if (part.type !== "literal") out[part.type] = Number(part.value);
+    }
+    return out;
+  };
+  let guess = targetWall;
+  for (let i = 0; i < 3; i += 1) {
+    const part = wallParts(guess);
+    const asUtc = Date.UTC(
+      part.year!,
+      part.month! - 1,
+      part.day!,
+      part.hour!,
+      part.minute!,
+      part.second!,
+      endOfDay ? 999 : 0,
+    );
+    const diff = targetWall - asUtc;
+    if (diff === 0) break;
+    guess += diff;
+  }
+  return new Date(guess);
+}
+
 export async function marketingInsights(
   pool: Pool,
   orgId: string,
   query: { campaignId?: string; postId?: string; from?: string; to?: string; timezone?: string } = {},
 ) {
-  const to = query.to ? toDate(query.to, "to") : new Date();
-  const from = query.from ? toDate(query.from, "from") : new Date(to.getTime() - 30 * 86400000);
   const timezone = query.timezone ?? "UTC";
+  const to = zonedDateBoundary(query.to, timezone, true) ?? new Date();
+  const from =
+    zonedDateBoundary(query.from, timezone, false) ?? new Date(to.getTime() - 30 * 86400000);
   const jobs = (
     await pool.query(
       `SELECT j.*, o."scheduledFor" AS occurrence_scheduled, o.status AS occurrence_status

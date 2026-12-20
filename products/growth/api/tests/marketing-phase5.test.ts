@@ -971,6 +971,13 @@ test(
       const mixedRetryDispatch = await app.inject({ method: "POST", url: `/api/marketing/occurrences/${mixedOcc.id}/dispatch`, headers: owner });
       assert.equal(mixedRetryDispatch.json().occurrence.jobs[0].status, "PUBLISHED");
       assert.equal(mixedRetryDispatch.json().occurrence.jobs[0].id, mixedOcc.jobs[0].id);
+      const mixedReceipts = await pool.query(
+        'SELECT status,"externalId" FROM "MarketingProviderReceipt" WHERE "jobId"=$1',
+        [mixedOcc.jobs[0].id],
+      );
+      assert.equal(mixedReceipts.rowCount, 1);
+      assert.equal(mixedReceipts.rows[0].status, "CONFIRMED");
+      assert.match(String(mixedReceipts.rows[0].externalId), /^fake_instagram_/);
 
       await insertPost(pool, { id: "post-uncertain", content: "Uncertain" });
       await app.inject({ method: "POST", url: "/api/marketing/posts/post-uncertain/reviews", headers: owner, payload: {} });
@@ -1037,10 +1044,13 @@ test(
       await pool.query(`UPDATE "MarketingDeliveryJob" SET metadata=metadata-'simulateOutcome' WHERE id=$1`, [rateOcc.jobs[0].id]);
       const rateRedispatch = await app.inject({ method: "POST", url: `/api/marketing/occurrences/${rateOcc.id}/dispatch`, headers: owner });
       assert.equal(rateRedispatch.json().occurrence.jobs[0].status, "PUBLISHED");
-      assert.equal(
-        (await pool.query('SELECT COUNT(*)::int AS c FROM "MarketingProviderReceipt" WHERE "jobId"=$1', [rateOcc.jobs[0].id])).rows[0].c,
-        1,
+      const rateReceipts = await pool.query(
+        'SELECT status,"externalId" FROM "MarketingProviderReceipt" WHERE "jobId"=$1',
+        [rateOcc.jobs[0].id],
       );
+      assert.equal(rateReceipts.rowCount, 1);
+      assert.equal(rateReceipts.rows[0].status, "CONFIRMED");
+      assert.match(String(rateReceipts.rows[0].externalId), /^fake_instagram_/);
 
       // Revoked connection holds dispatch with zero provider calls.
       await insertPost(pool, { id: "post-revoked", content: "Revoked" });
@@ -1162,6 +1172,16 @@ test(
       assert.equal(body.totals.inferredRevenueMinor, 99900);
       assert.equal(body.period.timezone, "Africa/Johannesburg");
       assert.equal(body.byPostId["post-1"].netRevenueMinor, 30000);
+      // Date-only ranges use local day boundaries in the requested timezone.
+      const dateOnlyInsights = await app.inject({
+        url: `/api/marketing/insights?campaignId=${campaign.id}&postId=post-1&from=2029-12-20&to=2029-12-20&timezone=Africa%2FJohannesburg`,
+        headers: owner,
+      });
+      assert.equal(dateOnlyInsights.statusCode, 200, dateOnlyInsights.body);
+      assert.equal(dateOnlyInsights.json().period.timezone, "Africa/Johannesburg");
+      assert.equal(dateOnlyInsights.json().totals.confirmedDelivery, 1);
+      assert.equal(dateOnlyInsights.json().totals.netRevenueMinor, 30000);
+      assert.equal(dateOnlyInsights.json().totals.inferredRevenueMinor, 99900);
       const emptyInsights = await app.inject({ url: "/api/marketing/insights?postId=does-not-exist", headers: owner });
       assert.equal(emptyInsights.json().availability, "unavailable");
       assert.equal(emptyInsights.json().byPostId["does-not-exist"].confirmedDelivery, null);

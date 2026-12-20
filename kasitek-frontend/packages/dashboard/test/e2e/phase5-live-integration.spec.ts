@@ -416,6 +416,45 @@ test("LI03: 500 from /api/social/posts or /api/social/channels surfaces error st
   expect(domText).not.toMatch(/Fieldwork Coffee|camp_bfcm_2026|Harbor/i);
 });
 
+test("P5L03: server read-only denial is shown in the live campaign dialog without local fallback", async ({
+  page,
+}) => {
+  await installStatefulGrowthRoutes(page);
+  let createAttempts = 0;
+  await page.route(/\/api\/marketing\/campaigns(?:\?.*)?$/, async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill(json(200, { campaigns: [] }));
+      return;
+    }
+    if (route.request().method() === "POST") {
+      createAttempts += 1;
+      await route.fulfill(
+        json(403, {
+          error: "Workspace is read-only. Writes are disabled.",
+          code: "forbidden",
+        }),
+      );
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(GROWTH + "/growth/campaigns");
+  await page.getByRole("button", { name: "New campaign" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Quick push/ }).click();
+  await dialog.getByRole("button", { name: /Continue/ }).click();
+  await dialog.getByLabel("Campaign name").fill("Denied read-only campaign");
+  await dialog.getByRole("button", { name: /Continue/ }).click();
+  await dialog.locator('input[name="format_social"]').check({ force: true });
+  await dialog.getByRole("button", { name: /Continue/ }).click();
+  await dialog.getByRole("button", { name: /Continue/ }).click();
+  await dialog.getByRole("button", { name: "Create campaign" }).click();
+  await expect(dialog.getByText("Workspace is read-only. Writes are disabled.")).toBeVisible();
+  await expect(dialog).toBeVisible();
+  expect(createAttempts).toBe(1);
+  await expect(page.locator(".lab-content")).not.toContainText("Denied read-only campaign");
+});
+
 test("Demo isolation: seeded Demo makes zero live API or non-loopback requests across Growth routes", async ({
   page,
 }) => {

@@ -734,6 +734,7 @@ function useLab(scopeKey:string,workspaceTimeZone:string,enforcedActor:Actor|nul
 
 export type LiveAudienceResult = ChangeResult & {
  snapshot?: MarketingAudienceSnapshotDto;
+ summary?: Record<string, unknown>;
  recheck?: Record<string, unknown>;
 };
 export type LiveExportResult = { ok: boolean; csv?: string; error?: string };
@@ -888,7 +889,6 @@ function useLiveMarketingStore(
    setProblem("");
    setSaveError("");
    setSaveStatus("idle");
-   setGeneration((n) => n + 1);
   } catch (error) {
    if (!mountedRef.current) return;
    const message =
@@ -1056,6 +1056,30 @@ function useLiveMarketingStore(
    }
   },
   [actor, adapter, applyLocal],
+ );
+
+ const refreshInsights = React.useCallback(
+  async (filters?: MarketingInsightFilters, opts?: { silent?: boolean }) => {
+   try {
+    const raw = await adapter.getInsights(filters);
+    if (!mountedRef.current) return true;
+    setLiveInsightsRaw(raw);
+    setLiveInsights(mapMarketingInsightsToSummaries(raw));
+    setState((previous) => ({
+     ...previous,
+     insightsDisconnected: raw.availability === "unavailable",
+     insightsRefreshedAt: Date.now(),
+    }));
+    setProblem("");
+    return true;
+   } catch (error) {
+    const message = liveErrorText(error, "Could not refresh insights.");
+    if (mountedRef.current) setProblem(message);
+    if (!opts?.silent) toast.error(message);
+    return false;
+   }
+  },
+  [adapter],
  );
 
  const refreshLiveOperations = React.useCallback(async () => {
@@ -1287,6 +1311,7 @@ function useLiveMarketingStore(
        draft.itemMeta[postId] = { updatedAt: draft.now, updatedBy: socialActorLabel(draft, draft.actor) };
       }
      });
+     await loadLiveSnapshot();
      return { ok: true, id: postId };
     } catch (error) {
      return reportLiveError(error, "Could not link content.");
@@ -1315,6 +1340,7 @@ function useLiveMarketingStore(
        target.phaseKey = undefined;
       }
      });
+     await loadLiveSnapshot();
      return { ok: true, id: postId };
     } catch (error) {
      return reportLiveError(error, "Could not unlink content.");
@@ -1415,26 +1441,7 @@ function useLiveMarketingStore(
     toast.error("Simulation actions are unavailable in live mode.");
     return false;
    },
-   refreshInsights: async (filters?: MarketingInsightFilters, opts?: { silent?: boolean }) => {
-    try {
-     const raw = await adapter.getInsights(filters);
-     if (!mountedRef.current) return true;
-     setLiveInsightsRaw(raw);
-     setLiveInsights(mapMarketingInsightsToSummaries(raw));
-     setState((previous) => ({
-      ...previous,
-      insightsDisconnected: raw.availability === "unavailable",
-      insightsRefreshedAt: Date.now(),
-     }));
-     setProblem("");
-     return true;
-    } catch (error) {
-     const message = liveErrorText(error, "Could not refresh insights.");
-     if (mountedRef.current) setProblem(message);
-     if (!opts?.silent) toast.error(message);
-     return false;
-    }
-   },
+   refreshInsights,
    signOffClientReport: () => false,
    setDestinationHealth: () => false,
    pauseCampaign: async (id: string, expectedRevision?: number) => {
@@ -1833,7 +1840,7 @@ function useLiveMarketingStore(
     if (!socialCanEdit(viewState.actor)) return { ok: false, error: "Editing access required." };
     try {
      const result = await adapter.createAudienceSnapshot(input);
-     return { ok: true, id: result.snapshot.id, snapshot: result.snapshot };
+     return { ok: true, id: result.snapshot.id, snapshot: result.snapshot, summary: result.summary };
     } catch (error) {
      return reportLiveError(error, "Could not create audience snapshot.");
     }
@@ -1945,6 +1952,7 @@ function useLiveMarketingStore(
   mutate,
   overwriteConflict,
   problem,
+  refreshInsights,
   refreshLiveOperations,
   reloadLatest,
   replace,

@@ -85,6 +85,11 @@ export function Audience({ campaignId }: Scope) {
     summary?: Record<string, unknown>;
     channel: string;
   } | null>(null);
+  const liveSnapshotSummary = liveSnapshot?.summary;
+  const liveSnapshotReasons =
+    liveSnapshotSummary && typeof liveSnapshotSummary.reasons === "object" && liveSnapshotSummary.reasons
+      ? (liveSnapshotSummary.reasons as Record<string, unknown>)
+      : null;
   const [liveRecheck, setLiveRecheck] = React.useState<Record<string, unknown> | null>(null);
   const key = scopeKey(campaignId);
   const rules = rulesFor(s, campaignId);
@@ -316,15 +321,22 @@ export function Audience({ campaignId }: Scope) {
                 const lists = rules.include
                   .filter((label) => label.startsWith("List · "))
                   .map((label) => label.slice("List · ".length));
+                const hasNonListInclude = rules.include.some(
+                  (label) => !label.startsWith("List · "),
+                );
+                const criteria: Record<string, unknown> = {};
+                if (lists.length) criteria.lists = lists;
+                // Non-list labels are not persisted in the API, so pin those rows by ID.
+                // List and unfiltered audiences stay criteria-based to allow dynamic growth.
+                if (hasNonListInclude) {
+                  criteria.contactIds = rows.map((row) => row.contact.id);
+                }
                 setBusy(true);
                 try {
                   const result = await liveCreateAudienceSnapshot({
                     channel,
                     mode: "FIXED",
-                    criteria: {
-                      contactIds: eligible.map((row) => row.contact.id),
-                      ...(lists.length ? { lists } : {}),
-                    },
+                    criteria,
                   });
                   if (!result.ok || !result.snapshot) {
                     toast.error(result.error ?? "Could not confirm audience.");
@@ -332,7 +344,7 @@ export function Audience({ campaignId }: Scope) {
                   }
                   setLiveSnapshot({
                     id: result.snapshot.id,
-                    summary: result.snapshot as unknown as Record<string, unknown>,
+                    summary: result.summary,
                     channel,
                   });
                   setLiveRecheck(null);
@@ -414,9 +426,23 @@ export function Audience({ campaignId }: Scope) {
                 )}
               </div>
             </div>
+            {liveSnapshotSummary && (
+              <p className="text-muted-foreground">
+                Eligible: {String(liveSnapshotSummary.eligibleCount ?? 0)} · Skipped:{" "}
+                {String(liveSnapshotSummary.skippedCount ?? 0)}
+                {liveSnapshotReasons
+                  ? Object.entries(liveSnapshotReasons)
+                      .filter(([, count]) => Number(count) > 0)
+                      .map(([reason, count]) => ` · ${reason}: ${String(count)}`)
+                      .join("")
+                  : ""}
+              </p>
+            )}
             {liveRecheck && (
               <p className="text-muted-foreground">
-                Changed: {String(liveRecheck.changed?.toString?.() ?? "")} · Outside snapshot:{" "}
+                Changed:{" "}
+                {Array.isArray(liveRecheck.changed) ? liveRecheck.changed.length : 0} · Outside
+                snapshot:{" "}
                 {Array.isArray(liveRecheck.outsideSnapshot)
                   ? liveRecheck.outsideSnapshot.length
                   : 0}{" "}
@@ -1359,7 +1385,14 @@ export function Activity({
                       ...new Set(
                         attempts
                           .map((a) => occurrenceIdFor(a.id))
-                          .filter((id): id is string => Boolean(id)),
+                          .filter((id): id is string => {
+                            if (!id) return false;
+                            const occurrence = liveOccurrences.find((entry) => entry.id === id);
+                            return Boolean(
+                              occurrence &&
+                                !["HELD", "CANCELED", "COMPLETED"].includes(occurrence.status),
+                            );
+                          }),
                       ),
                     ];
                     setBusy(true);

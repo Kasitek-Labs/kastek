@@ -3,7 +3,7 @@ id: local-development
 title: Local Development
 sidebar_position: 2
 owner: engineering
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-21
 ---
 
 # Local Development
@@ -224,6 +224,35 @@ For Core also set `KASITEK_VERSION`, `KASITEK_RELEASE_ID`, and `KASITEK_COMMIT_S
 when testing release identity. The application continues with stdout logging when these
 variables are absent or `OTEL_SDK_DISABLED=true`. For Collector operation, see the
 [Labs Collector runbook](https://github.com/Kasitek-Labs/kastek/blob/main/docs/labs/otel-collector-runbook.md).
+
+## Local Phase 5 marketing acceptance stack
+
+The shared `kasitek-frontend` dashboard has a committed local-only Phase 5 real-stack runner at
+`kasitek-frontend/packages/dashboard/test/e2e/phase5-stack.sh`. It is separate from the older
+`products/growth/web` commands above and uses its own local ports and disposable database:
+
+| Service | Local address / database |
+| --- | --- |
+| Growth API | `http://127.0.0.1:4010` |
+| Growth Vite dashboard | `http://127.0.0.1:3032` |
+| Disposable PostgreSQL database | `postgresql://postgres@127.0.0.1:55432/phase5_accept` |
+| Media storage | `/tmp/opencode/phase5-media` |
+
+Run the fully self-contained real-stack check from `kasitek-frontend`:
+
+```bash
+pnpm --filter @kasitek/product-lab test:e2e:real-stack
+```
+
+The runner drops/recreates only `phase5_accept` on the local PostgreSQL server, applies all
+Growth migrations, seeds owner/member/removed/foreign sessions and workspace fixtures, starts
+API (`4010`) and Vite (`3032`), runs the gated `phase5-real-stack.spec.ts` browser → API →
+PostgreSQL suite, and stops its own processes on exit. The fake provider boundary is
+deterministic and local; no external send occurs. Use
+[Phase 5 Marketing API Map](../architecture/phase5-marketing-api-map.md) for endpoint, role,
+migration, Agency-gap and release evidence. This local harness does not authorize a production
+migration, deployment, push, external provider call or live pilot (LI10 remains open; QA05
+remains open).
 
 ## Verification before opening a pull request
 
