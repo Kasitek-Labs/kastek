@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
-import { Badge, Button, EmptyState, Field, Modal, PasswordField } from "../primitives";
+import { Badge, Button, Field, Modal, PasswordField } from "../primitives";
 import {
   capabilityLabel,
   clearProviderModelCache,
@@ -717,72 +717,45 @@ export function ProvidersPanel() {
         </>
       ) : (
         <>
-          <section className="card card-pad">
-            <div className="row-between wrap" style={{ alignItems: "flex-start", marginBottom: 14 }}>
-              <div>
-                <h2 className="card-title">Model providers</h2>
-                <p className="card-subtitle">
-                  Connect multiple provider accounts or endpoints on this server. Keys stay encrypted server-side;
-                  agents select a connection and model without ever seeing a key.
-                </p>
+          {connections.length > 0 ? (
+            <section className="card card-pad">
+              <div className="row-between wrap" style={{ marginBottom: 14 }}>
+                <h2 className="card-title">Connected providers</h2>
+                {canManage && activeConnections.length > 0 ? (
+                  <Button size="sm" variant="secondary" onClick={() => setOtherDialog({ kind: "default" })}>
+                    <Star size={13} /> Change default
+                  </Button>
+                ) : null}
               </div>
-              {canManage && activeConnections.length > 0 ? (
-                <Button size="sm" variant="secondary" onClick={() => setOtherDialog({ kind: "default" })}>
-                  <Star size={13} /> Change default
-                </Button>
+
+              {defaultBinding ? (
+                <div className="provider-default-banner">
+                  <Star size={15} aria-hidden="true" />
+                  <div>
+                    <strong>Workspace default:</strong>{" "}
+                    <span className="mono">{defaultBinding.model}</span> on {defaultBinding.connectionName}.
+                    {!defaultConnectionActive ? (
+                      <div style={{ marginTop: 4 }}>
+                        <strong>This default connection is disabled.</strong> Re-enable it or choose another default
+                        before creating new drafts.
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : connections.length > 0 ? (
+                <div className="callout callout-warning" style={{ marginBottom: 14 }}>
+                  <AlertTriangle size={16} />
+                  <div>
+                    No default model.{" "}
+                    {canManage ? (
+                      <button type="button" className="chip-btn" onClick={() => setOtherDialog({ kind: "default" })}>
+                        Set default
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
               ) : null}
-            </div>
 
-            {!canManage ? (
-              <div className="callout callout-info" style={{ marginBottom: 14 }}>
-                <ShieldCheck size={16} />
-                <div>
-                  Your current role can see active connections and their models, and select them in agent drafts. Only
-                  workspace admins can connect, edit, rotate or remove credentials.
-                </div>
-              </div>
-            ) : null}
-
-            {defaultBinding ? (
-              <div className="provider-default-banner">
-                <Star size={15} aria-hidden="true" />
-                <div>
-                  <strong>Workspace default:</strong>{" "}
-                  <span className="mono">{defaultBinding.model}</span> on {defaultBinding.connectionName}. New drafts
-                  preselect this pair; published agents keep their own binding.
-                  {!defaultConnectionActive ? (
-                    <div style={{ marginTop: 4 }}>
-                      <strong>This default connection is disabled.</strong> Re-enable it or choose another default
-                      before creating new drafts.
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            ) : connections.length > 0 ? (
-              <div className="callout callout-warning" style={{ marginBottom: 14 }}>
-                <AlertTriangle size={16} />
-                <div>
-                  No workspace default connection/model is set. New drafts will not preselect a model.{" "}
-                  {canManage ? (
-                    <button type="button" className="chip-btn" onClick={() => setOtherDialog({ kind: "default" })}>
-                      Set default
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-
-            {connections.length === 0 ? (
-              <EmptyState
-                icon={<Server size={20} />}
-                title="No model providers connected"
-                description={
-                  canManage
-                    ? "Choose a provider below to connect your first account or endpoint. Credentials never leave the server."
-                    : "Ask a workspace admin to connect a model provider. You can then select its models in agent drafts."
-                }
-              />
-            ) : (
               <div className="provider-connection-grid">
                 {connections.map((connection) => (
                   <article key={connection.id} className="provider-connection-card">
@@ -901,23 +874,14 @@ export function ProvidersPanel() {
                   </article>
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          ) : null}
 
           <section className="card card-pad">
             <div className="card-head">
               <h2 className="card-title">Provider catalogue</h2>
             </div>
-            {!localEndpointsApproved ? (
-              <div className="callout callout-info" style={{ marginBottom: 12 }}>
-                <ShieldCheck size={16} />
-                <div>
-                  Local and private endpoints require the Agent Server operator to enable{" "}
-                  <span className="mono">PROVIDER_ALLOW_LOCAL_ENDPOINTS=true</span>. There, localhost means the Agent
-                  Server machine, not this browser.
-                </div>
-              </div>
-            ) : null}
+            {!canManage ? <p className="muted">Only admins can manage providers.</p> : null}
             <div className="row wrap" style={{ marginBottom: 14 }}>
               <div className="search-field" style={{ maxWidth: 420 }}>
                 <Search size={14} aria-hidden="true" />
@@ -1368,9 +1332,8 @@ function ConnectionFormDialog({
           <div className="callout callout-info">
             <ShieldCheck size={16} />
             <div>
-              Local/private endpoints require operator approval (<span className="mono">PROVIDER_ALLOW_LOCAL_ENDPOINTS=true</span>)
-              on the Agent Server. Localhost means the Agent Server machine, not your browser. Metadata destinations
-              are always denied.
+              Localhost refers to the Agent Server.
+              {!localEndpointsApproved ? <> Enable <span className="mono">PROVIDER_ALLOW_LOCAL_ENDPOINTS=true</span> for private endpoints.</> : null}
             </div>
           </div>
         ) : null}

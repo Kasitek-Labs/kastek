@@ -32,10 +32,6 @@ export function SettingsScreen({ tab }: { tab: SettingsTab }) {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">
-            Manage your account, workspace access, model providers and governance. Common settings come first;
-            diagnostics stay on demand.
-          </p>
         </div>
       </div>
       <div className="settings-layout">
