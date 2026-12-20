@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 
 /**
@@ -47,6 +48,8 @@ export interface DirectFixtureOptions {
   runRunningPolls?: number;
   port?: number;
   serverVersion?: string;
+  /** Serve the fixture over HTTPS with the provided PEM cert/key. */
+  tls?: { cert: string; key: string };
   /** Restore an exported snapshot to simulate a server restart/upgrade/backup restore. */
   snapshot?: DirectFixtureSnapshot;
 }
@@ -2300,16 +2303,19 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
     sendJson(res, 404, { error: `No fixture route for ${method} ${path}` });
   }
 
-  const server = createServer((req, res) => {
+  const requestHandler = (req: IncomingMessage, res: ServerResponse) => {
     void handle(req, res).catch((error: unknown) => {
       if (!res.headersSent) sendJson(res, 500, { error: error instanceof Error ? error.message : "fixture error" });
       else res.end();
     });
-  });
+  };
+  const server = options.tls
+    ? createHttpsServer({ cert: options.tls.cert, key: options.tls.key }, requestHandler)
+    : createServer(requestHandler);
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", () => resolve()));
   const address = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${address.port}`,
+    baseUrl: `${options.tls ? "https" : "http"}://127.0.0.1:${address.port}`,
     token,
     state: { suites, targets, results, baselines, profiles, plans, executions, datasets, regressions, connections, suiteRuns, settingsTools, webSearchCredentials, mcpConnections },
     snapshot: () =>
