@@ -80,7 +80,8 @@ export function runnerServerId(deps: Pick<WorkflowDeps, "config">): string {
 
 export function createRunnerCrypto(deps: Pick<WorkflowDeps, "config" | "secretKey">): RunnerCrypto {
   const serverId = runnerServerId(deps);
-  const key = deps.secretKey ?? Buffer.from(deps.config.sessionSecret ?? "spectra-runner-development-signing-key", "utf8");
+  const key = deps.secretKey ?? (deps.config.sessionSecret ? Buffer.from(deps.config.sessionSecret, "utf8") : null);
+  if (!key) throw new Error("Runner signing key is not configured");
   return {
     serverId,
     sign(payload) {

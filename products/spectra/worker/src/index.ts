@@ -10,7 +10,7 @@ import {
 import type { WorkerLoop } from "@kasitek/spectra-api";
 
 async function main(): Promise<void> {
-  const config = loadSpectraConfig();
+  const config = loadSpectraConfig(process.env, { requireOry: false });
   const store = await createSpectraStore(config);
   const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
   const evidenceStore = createEvidenceStore(config, secretKey);

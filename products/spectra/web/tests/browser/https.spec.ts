@@ -4,6 +4,7 @@ import { createServer as createHttpsServer } from "node:https";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { shot } from "./artifacts";
+import { signIn } from "./auth";
 import { startDirectFixture } from "./direct-fixture";
 
 test.use({ ignoreHTTPSErrors: true });
@@ -15,14 +16,6 @@ function tlsOptions(): { cert: string; key: string } | null {
   const keyPath = path.join(CERT_DIR, "key.pem");
   if (!existsSync(certPath) || !existsSync(keyPath)) return null;
   return { cert: readFileSync(certPath, "utf8"), key: readFileSync(keyPath, "utf8") };
-}
-
-async function signIn(page: Page, email: string, name: string): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Display name").fill(name);
-  await page.getByRole("button", { name: "Continue to workspace" }).click();
-  await page.waitForURL("**/overview");
 }
 
 test("direct server over local HTTPS with a trusted self-signed certificate completes a run", async ({ page }) => {

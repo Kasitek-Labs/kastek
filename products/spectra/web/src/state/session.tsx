@@ -9,11 +9,8 @@ import {
 } from "react";
 import {
   ApiError,
-  currentDevIdentity,
   errorMessage,
   managedApi,
-  setDevIdentity,
-  type DevIdentity,
   type SessionResponse,
 } from "../lib/managed";
 import {
@@ -54,7 +51,6 @@ function writeSavedWorkspace(accountId: string, workspaceId: string): void {
 export interface SpectraContextValue {
   booting: boolean;
   bootError: string | null;
-  authMode: "development" | "ory";
   unauthenticated: boolean;
   account: SessionResponse["account"] | null;
   workspaces: Workspace[];
@@ -63,7 +59,6 @@ export interface SpectraContextValue {
   selectWorkspace: (workspaceId: string) => void;
   createWorkspace: (name: string) => Promise<Workspace>;
   refreshSession: () => Promise<void>;
-  loginWithDevIdentity: (identity: DevIdentity) => Promise<void>;
   logout: () => Promise<void>;
   clearSessionLocal: () => void;
 
@@ -85,7 +80,6 @@ const SpectraContext = createContext<SpectraContextValue | null>(null);
 export function SpectraProvider({ children }: { children: ReactNode }) {
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [authMode, setAuthMode] = useState<"development" | "ory">("ory");
   const [unauthenticated, setUnauthenticated] = useState(true);
   const [account, setAccount] = useState<SessionResponse["account"] | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -105,15 +99,7 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const loadSession = useCallback(async (mode: "development" | "ory") => {
-    if (mode === "development" && !currentDevIdentity()) {
-      setAccount(null);
-      setWorkspaces([]);
-      setActiveWorkspaceId(null);
-      setUnauthenticated(true);
-      setBooting(false);
-      return;
-    }
+  const loadSession = useCallback(async () => {
     try {
       const session = await managedApi.session();
       setAccount(session.account);
@@ -144,23 +130,14 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshSession = useCallback(async () => {
-    await loadSession(authMode);
-  }, [authMode, loadSession]);
+    await loadSession();
+  }, [loadSession]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const config = await managedApi.authConfig();
-        if (cancelled) return;
-        const mode = config.mode === "development" ? "development" : "ory";
-        setAuthMode(mode);
-        await loadSession(mode);
-      } catch (error) {
-        if (cancelled) return;
-        setBootError(errorMessage(error));
-        setBooting(false);
-      }
+      await loadSession();
+      if (cancelled) return;
     })();
     return () => {
       cancelled = true;
@@ -193,12 +170,6 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
     return workspace;
   }, [selectWorkspace]);
 
-  const loginWithDevIdentity = useCallback(async (identity: DevIdentity) => {
-    setDevIdentity(identity);
-    setBooting(true);
-    await loadSession("development");
-  }, [loadSession]);
-
   const clearSessionLocal = useCallback(() => {
     setAccount(null);
     setWorkspaces([]);
@@ -213,13 +184,12 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      if (authMode === "ory") await managedApi.logout();
+      await managedApi.logout();
     } catch {
       // Even if the network call fails, clear local state.
     }
-    if (authMode === "development") setDevIdentity(null);
     clearSessionLocal();
-  }, [authMode, clearSessionLocal]);
+  }, [clearSessionLocal]);
 
   const activeDirect = useMemo(
     () => directConnections.find((connection) => connection.id === activeDirectId) ?? null,
@@ -298,7 +268,6 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
   const value: SpectraContextValue = {
     booting,
     bootError,
-    authMode,
     unauthenticated,
     account,
     workspaces,
@@ -307,7 +276,6 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
     selectWorkspace,
     createWorkspace,
     refreshSession,
-    loginWithDevIdentity,
     logout,
     clearSessionLocal,
     directConnections,

@@ -8,7 +8,6 @@ const configurationSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(4180),
   SPECTRA_STORE: z.enum(["postgres", "memory"]).optional(),
   SPECTRA_DATABASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  SPECTRA_AUTH_MODE: z.enum(["development", "ory"]).default("development"),
   SPECTRA_FRONTEND_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   SPECTRA_SESSION_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
   SPECTRA_ORY_ISSUER: z.preprocess(emptyToUndefined, z.url().optional()),
@@ -58,7 +57,6 @@ export interface SpectraConfig {
   port: number;
   store: "postgres" | "memory";
   databaseUrl: string | null;
-  authMode: "development" | "ory";
   frontendUrl: string | null;
   sessionSecret: string | null;
   ory: SpectraOryConfig | null;
@@ -79,11 +77,14 @@ export function decodeSecretKey(value: string): Buffer {
   return decoded;
 }
 
-export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env): SpectraConfig {
+export interface SpectraConfigOptions {
+  /** API and web builds require the shared KasiTek Ory identity client. Workers only need store and engine settings. */
+  requireOry?: boolean;
+}
+
+export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, options: SpectraConfigOptions = {}): SpectraConfig {
   const parsed = configurationSchema.parse(environment);
-  if (parsed.NODE_ENV === "production" && parsed.SPECTRA_AUTH_MODE === "development") {
-    throw new Error("Development auth cannot be used in production; configure SPECTRA_AUTH_MODE=ory");
-  }
+  const requireOry = options.requireOry !== false;
   if (parsed.NODE_ENV === "production" && parsed.SPECTRA_STORE === "memory") {
     throw new Error("SPECTRA_STORE=memory cannot be used in production");
   }
@@ -96,10 +97,10 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env):
     throw new Error("SPECTRA_SECRET_KEY is required in production");
   }
   let ory: SpectraOryConfig | null = null;
-  if (parsed.SPECTRA_AUTH_MODE === "ory") {
+  if (requireOry) {
     if (!parsed.SPECTRA_ORY_ISSUER || !parsed.SPECTRA_ORY_CLIENT_ID || !parsed.SPECTRA_ORY_CLIENT_SECRET || !parsed.SPECTRA_ORY_REDIRECT_URI) {
       throw new Error(
-        "SPECTRA_ORY_ISSUER, SPECTRA_ORY_CLIENT_ID, SPECTRA_ORY_CLIENT_SECRET and SPECTRA_ORY_REDIRECT_URI are required for SPECTRA_AUTH_MODE=ory",
+        "Shared KasiTek Ory login is required: set SPECTRA_ORY_ISSUER, SPECTRA_ORY_CLIENT_ID, SPECTRA_ORY_CLIENT_SECRET and SPECTRA_ORY_REDIRECT_URI",
       );
     }
     ory = {
@@ -113,15 +114,12 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env):
   const core = parsed.SPECTRA_CORE_API_URL
     ? { apiUrl: parsed.SPECTRA_CORE_API_URL.replace(/\/+$/, ""), serviceToken: parsed.SPECTRA_CORE_SERVICE_TOKEN ?? null }
     : null;
-  if (core && parsed.SPECTRA_AUTH_MODE !== "ory") {
-    throw new Error("SPECTRA_CORE_API_URL requires SPECTRA_AUTH_MODE=ory");
-  }
   if (parsed.NODE_ENV === "production" && !parsed.SPECTRA_FRONTEND_URL) {
     throw new Error("SPECTRA_FRONTEND_URL is required in production");
   }
   const sessionSecret = parsed.SPECTRA_SESSION_SECRET ?? parsed.SPECTRA_SECRET_KEY ?? null;
-  if (parsed.SPECTRA_AUTH_MODE === "ory" && (!sessionSecret || sessionSecret.length < 32)) {
-    throw new Error("SPECTRA_SESSION_SECRET (32+ characters) is required for SPECTRA_AUTH_MODE=ory");
+  if (requireOry && (!sessionSecret || sessionSecret.length < 32)) {
+    throw new Error("SPECTRA_SESSION_SECRET (32+ characters) is required for shared KasiTek Ory login");
   }
   if (parsed.NODE_ENV === "production" && parsed.SPECTRA_ALLOW_HTTP_TARGETS === "true") {
     throw new Error("SPECTRA_ALLOW_HTTP_TARGETS cannot be enabled in production");
@@ -167,7 +165,6 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env):
     port: parsed.PORT,
     store,
     databaseUrl: parsed.SPECTRA_DATABASE_URL ?? null,
-    authMode: parsed.SPECTRA_AUTH_MODE,
     frontendUrl: parsed.SPECTRA_FRONTEND_URL ? parsed.SPECTRA_FRONTEND_URL.replace(/\/+$/, "") : null,
     sessionSecret,
     ory,

@@ -70,7 +70,6 @@ export default defineConfig({
         NODE_ENV: "development",
         HOST: "127.0.0.1",
         PORT: "4180",
-        SPECTRA_AUTH_MODE: "ory",
         SPECTRA_STORE: "memory",
         SPECTRA_FRONTEND_URL: baseURL,
         SPECTRA_SESSION_SECRET: "ory-browser-session-secret-value-long-enough-1234",

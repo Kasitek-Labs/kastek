@@ -112,7 +112,6 @@ test("Ory + Core identity maps org memberships and entitlements, handles concurr
   const config = loadSpectraConfig({
     NODE_ENV: "test",
     SPECTRA_STORE: "memory",
-    SPECTRA_AUTH_MODE: "ory",
     SPECTRA_FRONTEND_URL: frontendUrl,
     SPECTRA_ARTIFACT_DIR: dir,
     SPECTRA_SESSION_SECRET: "session-secret-value-that-is-long-enough-1234",

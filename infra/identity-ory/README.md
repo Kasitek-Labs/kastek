@@ -99,7 +99,9 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 `SPECTRA_ORY_CLIENT_SECRET` (`HYDRA_CLIENT_SECRET_SPECTRA` when registering).
 Its local redirect URIs are `http://localhost:3180/api/auth/callback` and
 `http://localhost:4180/api/auth/callback`; production uses
-`https://spectra.kasitek.co.za/api/auth/callback`.
+`https://spectra.kasitek.co.za/api/auth/callback`. Spectra requires this Ory
+client locally and in production; there is no development auth mode or local
+identity fallback, and startup fails closed without it.
 
 ```sh
 HYDRA_ADMIN_URL=http://127.0.0.1:4445 node register-clients.mjs

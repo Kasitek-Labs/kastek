@@ -38,7 +38,7 @@ A workspace owns the catalog and history. A runner executes trials. A target is 
 
 ## Before you start
 
-You need a Spectra workspace. Customer sign-in uses your KasiTek identity; developers running Spectra locally use the local deployment instructions in the product repository, not production credentials in this public guide.
+You need a Spectra workspace. Hosted and local Spectra both use the shared KasiTek Ory sign-in; there is no separate development identity or fallback login. Local development points at the same local Ory stack using the deployment instructions in the product repository, not production credentials in this public guide.
 
 To evaluate your own agent, you also need a target endpoint you are allowed to call and, when required, a workspace secret reference for its credential.
 

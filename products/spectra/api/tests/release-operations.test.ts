@@ -11,7 +11,7 @@ import { decodeSecretKey, loadSpectraConfig } from "../src/config.js";
 import { createEvidenceStore, S3EvidenceStore } from "../src/evidence.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
 import { runWorkerOnce, startWorkerLoop } from "../src/worker.js";
-import { as, createTestApp, session, TEST_SECRET_KEY } from "./helpers.js";
+import { as, createTestApp, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
@@ -583,13 +583,14 @@ test("private S3-compatible evidence storage encrypts objects, signs requests an
   try {
     // Configuration validation: all-or-none and HTTPS outside loopback.
     assert.throws(
-      () => loadSpectraConfig({ NODE_ENV: "test", SPECTRA_S3_ENDPOINT: endpoint }),
+      () => loadSpectraConfig({ NODE_ENV: "test", ...TEST_ORY_ENV, SPECTRA_S3_ENDPOINT: endpoint }),
       /incomplete/,
     );
     assert.throws(
       () =>
         loadSpectraConfig({
           NODE_ENV: "test",
+          ...TEST_ORY_ENV,
           SPECTRA_S3_ENDPOINT: "http://s3.example.com",
           SPECTRA_S3_REGION: region,
           SPECTRA_S3_BUCKET: bucket,
@@ -603,9 +604,9 @@ test("private S3-compatible evidence storage encrypts objects, signs requests an
     const config = loadSpectraConfig({
       NODE_ENV: "test",
       SPECTRA_STORE: "memory",
-      SPECTRA_AUTH_MODE: "development",
       SPECTRA_ARTIFACT_DIR: dir,
       SPECTRA_SECRET_KEY: TEST_SECRET_KEY,
+      ...TEST_ORY_ENV,
       SPECTRA_S3_ENDPOINT: endpoint,
       SPECTRA_S3_REGION: region,
       SPECTRA_S3_BUCKET: bucket,

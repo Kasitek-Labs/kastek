@@ -1,13 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { apiJson, shot } from "./artifacts";
-
-async function signIn(page: Page, email: string, name: string): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Display name").fill(name);
-  await page.getByRole("button", { name: "Continue to workspace" }).click();
-  await page.waitForURL("**/overview");
-}
+import { signIn } from "./auth";
 
 test("private runner boundary UI shows outbound inputs, returned results and partial revoke without managed fallback", async ({ page }) => {
   const stamp = Date.now();

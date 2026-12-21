@@ -274,7 +274,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       apiVersion: "1.0",
       serverVersion: "0.2.0",
       engineVersion: "0.2.0",
-      authMode: deps.config.authMode,
+      authMode: "ory",
       capabilities: Object.entries(features)
         .filter(([, value]) => value !== false)
         .map(([key]) => key),
@@ -457,7 +457,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
         id: ctx.workspace.id,
         name: ctx.workspace.name,
         apiBase: `/api/workspaces/${ctx.workspace.id}`,
-        authMode: deps.config.authMode,
+        authMode: "ory",
         rbac: { role: ctx.role, viewer: "read", runner: "execute/triage", editor: "catalog/evidence/publish", owner: "membership/workspace" },
         privateExecution: ctx.workspace.kind === "team" ? "managed" : "managed",
       },

@@ -5,6 +5,7 @@ import { loadSpectraConfig } from "../src/config.js";
 import { buildSpectraApp } from "../src/app.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
 import { sanitizeReturnTo } from "../src/accounts/ory.js";
+import { TEST_SECRET_KEY } from "./helpers.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +26,42 @@ test("sanitizeReturnTo keeps safe relative paths and falls back to /overview", (
   assert.equal(sanitizeReturnTo("/\\evil"), "/overview");
   assert.equal(sanitizeReturnTo("/a\nb"), "/overview");
   assert.equal(sanitizeReturnTo(undefined), "/overview");
+});
+
+test("Spectra configuration fails closed unless the shared KasiTek Ory client is configured", () => {
+  const base = {
+    NODE_ENV: "test",
+    SPECTRA_STORE: "memory",
+    SPECTRA_SECRET_KEY: TEST_SECRET_KEY,
+  };
+  assert.throws(() => loadSpectraConfig(base), /Shared KasiTek Ory login is required/);
+  assert.throws(
+    () =>
+      loadSpectraConfig({
+        ...base,
+        NODE_ENV: "production",
+        SPECTRA_STORE: "postgres",
+        SPECTRA_DATABASE_URL: "postgres://test:test@127.0.0.1:5432/spectra",
+        SPECTRA_FRONTEND_URL: "https://spectra.example.test",
+      }),
+    /Shared KasiTek Ory login is required/,
+  );
+  assert.throws(
+    () => loadSpectraConfig({ ...base, SPECTRA_AUTH_MODE: "development" }),
+    /Shared KasiTek Ory login is required/,
+  );
+  assert.throws(
+    () =>
+      loadSpectraConfig({
+        NODE_ENV: "test",
+        SPECTRA_STORE: "memory",
+        SPECTRA_ORY_ISSUER: "https://auth.example.test",
+        SPECTRA_ORY_CLIENT_ID: "spectra",
+        SPECTRA_ORY_CLIENT_SECRET: "client-secret-value",
+        SPECTRA_ORY_REDIRECT_URI: "https://spectra.example.test/api/auth/callback",
+      }),
+    /SPECTRA_SESSION_SECRET/,
+  );
 });
 
 test("Ory PKCE sign-in verifies state, nonce, issuer, audience and establishes a server session", async () => {
@@ -92,7 +129,6 @@ test("Ory PKCE sign-in verifies state, nonce, issuer, audience and establishes a
   const config = loadSpectraConfig({
     NODE_ENV: "test",
     SPECTRA_STORE: "memory",
-    SPECTRA_AUTH_MODE: "ory",
     SPECTRA_FRONTEND_URL: frontendUrl,
     SPECTRA_ARTIFACT_DIR: dir,
     SPECTRA_SESSION_SECRET: "session-secret-value-that-is-long-enough-1234",

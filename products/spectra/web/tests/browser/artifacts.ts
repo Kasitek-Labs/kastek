@@ -36,23 +36,11 @@ export async function apiJson<T = Record<string, unknown>>(
 ): Promise<{ status: number; body: T }> {
   return await page.evaluate(
     async ({ url: target, method, body, headers }) => {
-      const identity = (() => {
-        try {
-          return JSON.parse(localStorage.getItem("spectra.devIdentity.v1") || "{}") as { email?: string; name?: string };
-        } catch {
-          return {};
-        }
-      })();
-      const devHeaders: Record<string, string> = identity.email
-        ? {
-            ...(identity.email ? { "x-spectra-account-email": identity.email } : {}),
-            ...(identity.name ? { "x-spectra-account-name": identity.name } : {}),
-          }
-        : {};
-      const allHeaders = { ...devHeaders, ...(headers ?? {}) };
+      const allHeaders = { ...(headers ?? {}) };
       const hasHeaders = Object.keys(allHeaders).length > 0;
       const response = await fetch(target, {
         method: method ?? "GET",
+        credentials: "include",
         ...(method && method !== "GET"
           ? {
               headers: { "content-type": "application/json", ...allHeaders },
