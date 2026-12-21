@@ -757,6 +757,8 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       trajectory: view.trajectory,
       metrics: execution.metrics ?? null,
       externalExecution: execution.externalExecution ?? null,
+      verifications: canonicalTrial && Array.isArray(canonicalTrial.verifications) ? canonicalTrial.verifications : [],
+      verificationSummary: canonicalTrial?.verificationSummary ?? null,
       atifV2: atif
         ? {
             schemaVersion: atif.schemaVersion ?? "ATIF-v2.0",

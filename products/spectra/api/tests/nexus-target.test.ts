@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { as, createTestApp, session, TEST_SECRET_KEY } from "./helpers.js";
+import { localCredentialKey, pairPrivateRunner, runPrivateRunnerOnce } from "../src/private-runner.js";
 import { resolveAgentConnectionCredential, runWorkerOnce } from "../src/worker.js";
 import { decryptSecret } from "../src/crypto.js";
 
@@ -95,7 +99,7 @@ const TRAJECTORY_NDJSON = [
           type: "tool",
           name: "lookup_account",
           arguments: { account: "A-1" },
-          output: [{ type: "data", data: { status: "active" } }],
+          output: [{ type: "data", data: { status: "active", note: CONNECTION_TOKEN } }],
           errored: false,
         },
       ],
@@ -417,7 +421,14 @@ test("hosted Nexus target binds an authorized connection and pinned revision, ex
     assert.equal(trajectory.sourceKind, "native");
     assert.equal(trajectory.trajectory.steps.length, 2);
     assert.equal(trajectory.trajectory.steps[1].tool_calls[0].function_name, "lookup_account");
-    assert.equal(trajectory.trajectory.steps[1].observation.results[0].content, '{"status":"active"}');
+    assert.equal(
+      trajectory.trajectory.steps[1].observation.results[0].content,
+      '{"status":"active","note":"[REDACTED]"}',
+    );
+    assert.equal(JSON.stringify(trajectory).includes(CONNECTION_TOKEN), false);
+    assert.equal(trajectory.verifications.length, 1);
+    assert.equal(trajectory.verifications[0].status, "passed");
+    assert.equal(trajectory.verificationSummary.passed, 1);
     assert.deepEqual(trajectory.totalWork, {
       modelCalls: 1,
       toolCalls: 1,
@@ -441,7 +452,8 @@ test("hosted Nexus target binds an authorized connection and pinned revision, ex
     assert.equal(exportResponse.statusCode, 200);
     assert.equal(exportResponse.headers["content-type"], "application/x-ndjson; charset=utf-8");
     assert.equal(exportResponse.headers["x-atif-schema-version"], "ATIF-v2.0");
-    assert.equal(exportResponse.body, TRAJECTORY_NDJSON);
+    assert.equal(exportResponse.body, TRAJECTORY_NDJSON.split(CONNECTION_TOKEN).join("[REDACTED]"));
+    assert.equal(exportResponse.body.includes(CONNECTION_TOKEN), false);
 
     // Cross-workspace denial cannot read another tenant's trajectory.
     const other = await session(ctx.app, "nexus-other@example.com", "Other");
@@ -529,6 +541,157 @@ test("Nexus dispatch fails closed when the authorized connection is revoked or m
     ).json();
     assert.equal(trajectory.available, false);
     assert.match(trajectory.reason, /No trajectory evidence captured/);
+  } finally {
+    await ctx.app.close();
+    await ctx.store.close();
+    await mock.close();
+  }
+});
+
+
+test("private runner executes Nexus target with local credential and uploads native ATIF v2 evidence", async () => {
+  const mock = await startMockNexus();
+  const ctx = await createTestApp({
+    SPECTRA_ALLOW_HTTP_TARGETS: "true",
+    SPECTRA_ALLOW_PRIVATE_TARGETS: "true",
+  });
+  try {
+    const { workspaceId } = await session(ctx.app, "nexus-private@example.com", "Nexus Private");
+    const headers = as("nexus-private@example.com", "Nexus Private");
+    const base = `/api/workspaces/${workspaceId}`;
+    const connection = (
+      await ctx.app.inject({
+        method: "POST",
+        url: `${base}/connections/agent-servers`,
+        headers,
+        payload: { baseUrl: mock.baseUrl, apiKey: CONNECTION_TOKEN, label: "Private Nexus" },
+      })
+    ).json().connection;
+    const target = (
+      await ctx.app.inject({
+        method: "POST",
+        url: `${base}/targets`,
+        headers,
+        payload: {
+          name: "Private Nexus agent",
+          kind: "nexus",
+          config: {
+            connectionId: connection.id,
+            agentId: NEXUS_AGENT_ID,
+            versionId: NEXUS_VERSION_ID,
+            deploymentId: NEXUS_DEPLOYMENT_ID,
+          },
+        },
+      })
+    ).json().target;
+    const suite = (
+      await ctx.app.inject({
+        method: "POST",
+        url: `${base}/suites`,
+        headers,
+        payload: {
+          name: "Private Nexus suite",
+          cases: [{ id: "case-1", title: "Hello", input: "say hello", expected: "done", grader: { type: "equals", ignoreCase: true } }],
+        },
+      })
+    ).json().suite;
+    const runnerResponse = await ctx.app.inject({
+      method: "POST",
+      url: `${base}/runners`,
+      headers,
+      payload: { id: "nexus-private-runner", name: "Nexus private runner" },
+    });
+    assert.equal(runnerResponse.statusCode, 201, runnerResponse.body);
+    const runner = runnerResponse.json();
+    const origin = "https://spectra-nexus-private.test";
+    const appFetch = (async (input: any, init: any = {}) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : String(input.url);
+      if (!url.startsWith(origin)) return fetch(input, init);
+      const parsed = new URL(url);
+      const requestHeaders: Record<string, string> = { "content-type": "application/json" };
+      for (const [key, value] of Object.entries(init.headers ?? {})) requestHeaders[key.toLowerCase()] = String(value);
+      const response = await ctx.app.inject({
+        method: (init.method ?? "GET") as any,
+        url: `${parsed.pathname}${parsed.search}`,
+        headers: requestHeaders,
+        ...(init.body !== undefined && init.method !== "GET" ? { payload: String(init.body) } : {}),
+      });
+      return new Response(response.body, {
+        status: response.statusCode,
+        headers: { "content-type": "application/json" },
+      });
+    }) as any;
+    const dataDir = await mkdtemp(join(tmpdir(), "spectra-nexus-runner-"));
+    await pairPrivateRunner({
+      serverUrl: origin,
+      dataDir,
+      pairingToken: runner.pairingToken,
+      fetchImpl: appFetch,
+      name: "Nexus private runner",
+    });
+    const runResponse = await ctx.app.inject({
+      method: "POST",
+      url: `${base}/runs`,
+      headers,
+      payload: { suiteId: suite.id, targetId: target.id, runnerId: "nexus-private-runner" },
+    });
+    assert.equal(runResponse.statusCode, 201, runResponse.body);
+    const run = runResponse.json().run;
+    assert.equal(run.executionMode, "private");
+
+    let processed = 0;
+    for (let index = 0; index < 4; index += 1) {
+      const result = await runPrivateRunnerOnce({
+        serverUrl: origin,
+        dataDir,
+        fetchImpl: appFetch,
+        policy: { allowHttpTargets: true, allowPrivateTargets: true, timeoutMs: 5000 },
+        lookupImpl: async () => [{ address: "127.0.0.1", family: 4 }],
+        env: { [localCredentialKey(`nexus_${connection.id}`)]: CONNECTION_TOKEN },
+      });
+      if (result.processed) {
+        processed += 1;
+        break;
+      }
+      if (result.pending) break;
+    }
+    assert.equal(processed, 1);
+
+    const detail = (await ctx.app.inject({ method: "GET", url: `${base}/runs/${run.id}`, headers })).json();
+    assert.equal(detail.run.status, "completed", JSON.stringify(detail));
+    assert.equal(detail.trials.length, 1);
+    const trial = detail.trials[0];
+    assert.equal(trial.status, "passed");
+    assert.equal(trial.workerId, "runner:nexus-private-runner");
+    assert.equal(trial.canonical.trial.execution.externalExecution.sessionId, NEXUS_SESSION_ID);
+    assert.equal(trial.canonical.trial.execution.atifV2.source, "native");
+    assert.deepEqual(
+      trial.canonical.trial.execution.atifV2.runs[0].documents.map((document: any) => document.format).sort(),
+      ["events", "trajectories"],
+    );
+    assert.ok(Array.isArray(trial.canonical.trial.verifications));
+    assert.equal(trial.canonical.trial.verifications[0].status, "passed");
+    assert.equal(JSON.stringify(detail).includes(CONNECTION_TOKEN), false);
+
+    const trajectory = (await ctx.app.inject({
+      method: "GET",
+      url: `${base}/runs/${run.id}/trials/${trial.id}/trajectory`,
+      headers,
+    })).json();
+    assert.equal(trajectory.available, true);
+    assert.equal(trajectory.sourceKind, "native");
+    assert.equal(trajectory.trajectory.steps.length, 2);
+    assert.equal(trajectory.trajectory.steps[1].tool_calls[0].function_name, "lookup_account");
+    const exportResponse = await ctx.app.inject({
+      method: "GET",
+      url: `${base}/runs/${run.id}/trials/${trial.id}/trajectory?format=atif-v2`,
+      headers,
+    });
+    assert.equal(exportResponse.statusCode, 200);
+    assert.equal(exportResponse.body, TRAJECTORY_NDJSON.split(CONNECTION_TOKEN).join("[REDACTED]"));
+    assert.equal(exportResponse.body.includes(CONNECTION_TOKEN), false);
+    const sessionRequest = mock.requests.find((request) => request.method === "POST" && request.url === "/v1/sessions");
+    assert.equal(sessionRequest?.body.title, `spectra:trial:${run.id}:${trial.id}`);
   } finally {
     await ctx.app.close();
     await ctx.store.close();

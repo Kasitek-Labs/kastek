@@ -42,6 +42,10 @@ export interface RunnerResultPayload {
   latencyMs?: number;
   costUsd?: number;
   canonicalFingerprint?: string;
+  /** Sanitized canonical execution evidence (ATIF v1.8/v2, tool calls, metrics) for hosted inspection. */
+  execution?: unknown;
+  /** Present when execution evidence exceeded the runner upload bound and was omitted. */
+  executionTruncated?: boolean;
 }
 
 export interface PrivateRunnerState {
@@ -191,6 +195,18 @@ export async function pairPrivateRunner(options: PrivateRunnerOptions): Promise<
   return state;
 }
 
+const MAX_RUNNER_EXECUTION_UPLOAD_CHARS = 1_200_000;
+
+function boundedExecutionUpload(execution: unknown): { execution?: unknown; executionTruncated?: boolean } {
+  try {
+    const serialized = JSON.stringify(execution);
+    if (!serialized || serialized.length > MAX_RUNNER_EXECUTION_UPLOAD_CHARS) return { executionTruncated: true };
+    return { execution: JSON.parse(serialized) as unknown };
+  } catch {
+    return { executionTruncated: true };
+  }
+}
+
 /**
  * Execute one private runner job locally through the canonical engine. Target
  * credentials are resolved only from the runner's local configuration.
@@ -305,6 +321,7 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
       taskId: job.caseId,
       trial: 1,
       now: () => new Date().toISOString(),
+      ...(localSecret ? { redaction: { extraSecrets: [localSecret] } } : {}),
     });
     const outcome = hostedTrialOutcome(canonical);
     return {
@@ -316,6 +333,7 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
       costUsd: outcome.costUsd,
       ...(outcome.error ? { error: outcome.error } : {}),
       canonicalFingerprint: canonicalTrialFingerprint(canonical),
+      ...boundedExecutionUpload(canonical.execution),
     };
   } catch (error) {
     const code = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError ? error.code : "worker_error";

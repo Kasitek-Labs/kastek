@@ -2,14 +2,16 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   canonicalTrialFingerprint,
+  capabilitiesForHostedTarget,
   compileHostedPlan,
   executeHostedTrial,
   hostedTrialOutcome,
+  redactValue,
   sha256Json,
 } from "@kasitek/evals-host";
 import { sha256Hex } from "../crypto.js";
 import { badRequest, conflict, forbidden, notFound, SpectraError } from "../errors.js";
-import { createRunEvidence } from "../worker.js";
+import { createRunEvidence, resolveAgentConnectionCredential } from "../worker.js";
 import {
   type WorkflowDeps,
   asRecord,
@@ -233,6 +235,132 @@ function jobPayload(run: Record<string, unknown>, trial: Record<string, unknown>
   };
 }
 
+const MAX_RUNNER_EXECUTION_BYTES = 1_200_000;
+
+function runnerExecutionObject(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw badRequest(`${label} must be an object`);
+  return value as Record<string, unknown>;
+}
+
+function normalizeRunnerExecution(raw: unknown, extraSecrets: string[] = []): Record<string, unknown> {
+  const source = runnerExecutionObject(raw, "execution");
+  const serialized = JSON.stringify(source);
+  if (!serialized || serialized.length > MAX_RUNNER_EXECUTION_BYTES) {
+    throw badRequest("execution evidence exceeds the size bound", "RUNNER_EXECUTION_TOO_LARGE");
+  }
+  const status = source.status === "completed" || source.status === "failed" || source.status === "cancelled"
+    ? source.status
+    : null;
+  if (!status) throw badRequest("execution.status must be completed, failed or cancelled");
+  const transcriptRaw = source.transcript === undefined ? [] : source.transcript;
+  if (!Array.isArray(transcriptRaw) || transcriptRaw.length > 2_000) {
+    throw badRequest(`execution.transcript must be an array of at most 2000 messages`);
+  }
+  const transcript = transcriptRaw.map((item, index) => {
+    const entry = runnerExecutionObject(item, `execution.transcript[${index}]`);
+    const role = entry.role;
+    if (role !== "system" && role !== "user" && role !== "assistant" && role !== "tool") {
+      throw badRequest(`execution.transcript[${index}].role is invalid`);
+    }
+    if (typeof entry.content !== "string") throw badRequest(`execution.transcript[${index}].content must be a string`);
+    return {
+      role,
+      content: entry.content.slice(0, 200_000),
+      ...(typeof entry.name === "string" ? { name: entry.name.slice(0, 200) } : {}),
+      ...(typeof entry.toolCallId === "string" ? { toolCallId: entry.toolCallId.slice(0, 200) } : {}),
+    };
+  });
+  const toolCallsRaw = source.toolCalls === undefined ? [] : source.toolCalls;
+  if (!Array.isArray(toolCallsRaw) || toolCallsRaw.length > 2_000) {
+    throw badRequest(`execution.toolCalls must be an array of at most 2000 calls`);
+  }
+  const toolCalls = toolCallsRaw.map((item, index) => {
+    const call = runnerExecutionObject(item, `execution.toolCalls[${index}]`);
+    if (typeof call.name !== "string" || !call.name.trim()) throw badRequest(`execution.toolCalls[${index}].name is required`);
+    if (call.arguments !== undefined && (typeof call.arguments !== "object" || call.arguments === null || Array.isArray(call.arguments))) {
+      throw badRequest(`execution.toolCalls[${index}].arguments must be an object`);
+    }
+    const callStatus = call.status;
+    if (callStatus !== undefined && callStatus !== "ok" && callStatus !== "error" && callStatus !== "denied" && callStatus !== "pending") {
+      throw badRequest(`execution.toolCalls[${index}].status is invalid`);
+    }
+    return {
+      id: typeof call.id === "string" && call.id ? call.id.slice(0, 200) : `call-${index + 1}`,
+      name: call.name.trim().slice(0, 200),
+      arguments: asRecord(call.arguments),
+      ...(call.result !== undefined ? { result: call.result as never } : {}),
+      ...(callStatus ? { status: callStatus } : {}),
+    };
+  });
+  const approvalsRaw = source.approvals === undefined ? [] : source.approvals;
+  if (!Array.isArray(approvalsRaw) || approvalsRaw.length > 1_000) {
+    throw badRequest(`execution.approvals must be an array of at most 1000 records`);
+  }
+  const approvals = approvalsRaw.map((item, index) => {
+    const approval = runnerExecutionObject(item, `execution.approvals[${index}]`);
+    if (typeof approval.toolName !== "string" || !approval.toolName.trim()) {
+      throw badRequest(`execution.approvals[${index}].toolName is required`);
+    }
+    if (approval.decision !== "approved" && approval.decision !== "denied" && approval.decision !== "expired") {
+      throw badRequest(`execution.approvals[${index}].decision is invalid`);
+    }
+    return {
+      ...(typeof approval.id === "string" ? { id: approval.id.slice(0, 200) } : {}),
+      toolName: approval.toolName.trim().slice(0, 200),
+      decision: approval.decision,
+      ...(approval.arguments !== undefined ? { arguments: asRecord(approval.arguments) } : {}),
+      ...(typeof approval.requestedAt === "string" ? { requestedAt: approval.requestedAt.slice(0, 80) } : {}),
+      ...(typeof approval.decidedAt === "string" ? { decidedAt: approval.decidedAt.slice(0, 80) } : {}),
+    };
+  });
+  const metricsRaw = asRecord(source.metrics);
+  const finite = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+  const numericKeys = [
+    "modelCalls",
+    "inputTokens",
+    "outputTokens",
+    "cacheReadTokens",
+    "cacheWriteTokens",
+    "reasoningTokens",
+    "totalTokens",
+    "costUsd",
+  ] as const;
+  const metrics: Record<string, unknown> = {
+    latencyMs: finite(metricsRaw.latencyMs) ?? 0,
+    turns: finite(metricsRaw.turns) ?? 1,
+    toolCalls: finite(metricsRaw.toolCalls) ?? toolCalls.length,
+  };
+  for (const key of numericKeys) {
+    const value = finite(metricsRaw[key]);
+    if (value !== undefined) metrics[key] = value;
+  }
+  if (typeof metricsRaw.costSource === "string") metrics.costSource = metricsRaw.costSource.slice(0, 100);
+  const cleaned: Record<string, unknown> = {
+    status,
+    finalOutput: typeof source.finalOutput === "string" ? source.finalOutput.slice(0, 200_000) : "",
+    transcript,
+    toolCalls,
+    approvals,
+    metrics,
+  };
+  if (typeof source.error === "string" && source.error.trim()) cleaned.error = source.error.slice(0, 4_000);
+  if (Array.isArray(source.cleanupFailures)) {
+    cleaned.cleanupFailures = source.cleanupFailures
+      .filter((item): item is string => typeof item === "string")
+      .slice(0, 100)
+      .map((item) => item.slice(0, 1_000));
+  }
+  for (const key of ["environmentOutcome", "trajectory", "atifV2", "externalExecution"] as const) {
+    if (source[key] !== undefined && source[key] !== null) cleaned[key] = source[key];
+  }
+  const sanitized = redactValue(cleaned, extraSecrets.length > 0 ? { extraSecrets } : {});
+  if (!sanitized || typeof sanitized !== "object" || Array.isArray(sanitized)) {
+    throw badRequest("execution evidence could not be sanitized");
+  }
+  return sanitized as Record<string, unknown>;
+}
+
 async function completeRunnerResult(
   deps: WorkflowDeps,
   crypto: RunnerCrypto,
@@ -258,30 +386,68 @@ async function completeRunnerResult(
   }
   const latencyMs = typeof body.latencyMs === "number" && Number.isFinite(body.latencyMs) ? Math.max(0, Math.min(body.latencyMs, 600_000)) : 0;
   const costUsd = typeof body.costUsd === "number" && Number.isFinite(body.costUsd) ? Math.max(0, Math.min(body.costUsd, 1000)) : 0;
-  const failed = body.status === "error" || typeof body.error === "string";
-  const failureMessage = typeof body.error === "string" && body.error.trim() ? body.error.trim().slice(0, 400) : "Runner execution error";
+  const targetConfig = asRecord(run.targetSnapshot.config);
+  const connectionCredential = run.targetSnapshot.kind === "nexus" && typeof targetConfig.connectionId === "string"
+    ? await resolveAgentConnectionCredential(deps.store, deps.secretKey, run.workspaceId, targetConfig.connectionId)
+    : null;
+  const uploadedExecution = body.execution !== undefined && body.execution !== null
+    ? normalizeRunnerExecution(body.execution, connectionCredential?.token ? [connectionCredential.token] : [])
+    : null;
+  const executionNotCompleted = uploadedExecution !== null && uploadedExecution.status !== "completed";
+  const failed = body.status === "error" || typeof body.error === "string" || executionNotCompleted;
+  const uploadedError = uploadedExecution && typeof uploadedExecution.error === "string" ? uploadedExecution.error : "";
+  const failureMessage = typeof body.error === "string" && body.error.trim()
+    ? body.error.trim().slice(0, 400)
+    : uploadedError.trim().slice(0, 400) || "Runner execution error";
   const actual = typeof body.actual === "string" ? body.actual : null;
   if (!failed && actual === null) throw badRequest("actual output must be a string");
   // Recompute canonical grading/fingerprint on the hosted side from the
-  // runner's output (or failure) so private provenance matches managed/CLI
-  // runs and a runner cannot forge passes, verdicts or fingerprints.
+  // runner's evidence (or failure) so private provenance matches managed/CLI
+  // runs and a runner cannot forge passes, verdicts or fingerprints. Newer
+  // runners upload sanitized canonical execution evidence so the persisted
+  // private trace keeps ATIF v1.8/v2, tools, metrics and verifications instead
+  // of a response-only fixture replay.
   const suite = { id: run.suiteSnapshot.id, name: run.suiteSnapshot.name, version: run.suiteSnapshot.version, cases: run.suiteSnapshot.cases };
-  const replayTarget = {
-    id: run.targetSnapshot.id,
-    name: run.targetSnapshot.name,
-    kind: "fixture" as const,
-    config: { variant: "good" as const, ...(failed ? {} : { responses: { [trial.input]: actual ?? "" } }) },
-  };
-  const compiled = compileHostedPlan({ suite, target: replayTarget, planId: `run:${run.id}:${trial.caseId}:1`, now: run.startedAt ?? run.createdAt });
+  const replayTarget = uploadedExecution
+    ? (run.targetSnapshot as never)
+    : {
+        id: run.targetSnapshot.id,
+        name: run.targetSnapshot.name,
+        kind: "fixture" as const,
+        config: { variant: "good" as const, ...(failed ? {} : { responses: { [trial.input]: actual ?? "" } }) },
+      };
+  const capabilities = uploadedExecution ? capabilitiesForHostedTarget(run.targetSnapshot as never) : undefined;
+  const compiled = compileHostedPlan({
+    suite,
+    target: replayTarget as never,
+    ...(capabilities ? { capabilities } : {}),
+    planId: `run:${run.id}:${trial.caseId}:1`,
+    now: run.startedAt ?? run.createdAt,
+  });
   if (!compiled.ok || !compiled.plan) throw conflict("WORKER_ERROR", "Could not compile canonical replay plan for runner result");
   const runtime = {
     storage: { recordTrial() {} },
     network: { policy: { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 }, fetch: fetch, lookup: async () => [] },
     credentials: { async resolve() { return null; } },
   };
-  // A failed runner result is replayed as a canonical failed execution using
-  // only the bounded error text; the runner never supplies grades or verdicts.
-  const failedExecution = failed ? {
+  const uploadedAdapter = uploadedExecution ? {
+    createTargetAdapter(target: { id: string }) {
+      return {
+        id: target.id,
+        capabilities: capabilitiesForHostedTarget(run.targetSnapshot as never),
+        async healthCheck() {
+          return { ok: uploadedExecution.status === "completed", message: uploadedExecution.status === "completed" ? "runner execution evidence accepted" : failureMessage };
+        },
+        async runTrial() {
+          return structuredClone(uploadedExecution) as never;
+        },
+      };
+    },
+  } : undefined;
+  // Legacy runners without uploaded execution are replayed as a canonical
+  // fixture execution using only bounded output/error text; even then the
+  // runner never supplies grades or verdicts.
+  const failedExecution = !uploadedExecution && failed ? {
     createTargetAdapter(target: { id: string }) {
       return {
         id: target.id,
@@ -303,26 +469,32 @@ async function completeRunnerResult(
       };
     },
   } : undefined;
+  const executionAdapter = uploadedAdapter ?? failedExecution;
   const canonical = await executeHostedTrial(runtime as never, {
     plan: compiled.plan,
     runId: run.id,
     suite,
-    target: replayTarget,
+    target: replayTarget as never,
     taskId: trial.caseId,
     trial: 1,
     now: () => new Date().toISOString(),
-    ...(failedExecution ? { execution: failedExecution as never } : {}),
+    ...(executionAdapter ? { execution: executionAdapter as never } : {}),
   });
   const outcome = hostedTrialOutcome(canonical);
   const fingerprint = canonicalTrialFingerprint(canonical);
   if (typeof body.canonicalFingerprint === "string" && body.canonicalFingerprint && body.canonicalFingerprint !== fingerprint) {
     throw conflict("RUNNER_FINGERPRINT_MISMATCH", "Runner result fingerprint does not match canonical hosted grading");
   }
+  const storedActual = failed
+    ? null
+    : uploadedExecution
+      ? (typeof uploadedExecution.finalOutput === "string" ? uploadedExecution.finalOutput : outcome.actual)
+      : actual;
   const completed = await deps.store.completeTrial({
     trialId,
     workerId,
     status: outcome.status,
-    actual: failed ? null : actual,
+    actual: storedActual,
     grades: outcome.grades,
     passed: outcome.passed,
     latencyMs,

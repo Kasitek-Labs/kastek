@@ -191,6 +191,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       await store.markDispatchAttempted(trial.id, workerId);
     }
     let nexusAdapter: ReturnType<HostExecutionAdapter["createTargetAdapter"]> | undefined;
+    let nexusSecret: string | undefined;
     if (run.targetSnapshot.kind === "nexus") {
       const config = run.targetSnapshot.config as NexusTargetConfig;
       if (!options.resolveConnection) {
@@ -216,6 +217,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           error instanceof Error ? error.message : "Nexus connection destination is blocked by outbound policy",
         );
       }
+      nexusSecret = connection.token;
       const baseAdapter = new AgentServerTargetAdapter({
         id: run.targetSnapshot.id,
         title: run.targetSnapshot.name,
@@ -292,6 +294,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       },
       ...(executionAdapter ? { execution: executionAdapter } : {}),
     };
+    const extraSecrets = [secret, nexusSecret].filter((value): value is string => typeof value === "string" && value.length > 0);
     const canonical = await executeHostedTrial(runtime, {
       plan: compiled.plan,
       runId: run.id,
@@ -300,6 +303,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       taskId: trial.caseId,
       trial: 1,
       now: () => new Date().toISOString(),
+      ...(extraSecrets.length > 0 ? { redaction: { extraSecrets } } : {}),
     });
     const outcome = hostedTrialOutcome(canonical);
     const trialFingerprint = canonicalTrialFingerprint(canonical);
