@@ -187,6 +187,46 @@ export interface AgentServerDetail {
   deployments: Array<{ id: string; name?: string; version_id: string; created_at?: string }>;
 }
 
+export interface VerifierEvidenceRef {
+  kind: string;
+  ref: string;
+  digest?: string;
+}
+
+export interface VerifierAssertionResult {
+  schemaVersion?: string;
+  assertionId: string;
+  assertionIndex: number;
+  label: string;
+  verifier: {
+    id: string;
+    version: string;
+    type: string;
+    graderIndex: number;
+    specDigest: string;
+  };
+  status: "passed" | "failed" | "inconclusive" | "skipped" | "error";
+  errorCategory?: string;
+  expected: string;
+  actual: string;
+  message?: string;
+  score: number;
+  weight: number;
+  hardGate: boolean;
+  required: boolean;
+  dimension?: string;
+  evidenceRefs: VerifierEvidenceRef[];
+  recordedAt: string;
+  evidenceDigest?: string;
+  source?: {
+    kind?: string;
+    id?: string;
+    taskId?: string;
+    trialId?: string;
+    runId?: string;
+  };
+}
+
 export interface TrialTrajectoryStepAction {
   actionId: string;
   name: string;
@@ -224,6 +264,8 @@ export interface TrialTrajectoryResponse {
   converterVersion?: string;
   warnings?: string[];
   losses?: string[];
+  verifications?: VerifierAssertionResult[];
+  verificationSummary?: Record<string, unknown> | null;
   childTrajectoryIds?: string[];
   totalWork?: Record<string, unknown> | null;
   metrics?: Record<string, unknown> | null;

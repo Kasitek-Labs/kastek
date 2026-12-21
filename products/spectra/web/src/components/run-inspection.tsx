@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import type { RunComparison, Trial } from "../lib/types";
 import { trajectoryFromExecution, type InspectionTrajectory } from "../lib/trajectory";
+import { normalizeVerifications } from "../lib/verification";
+import type { VerifierAssertionResult } from "../lib/types";
 import { TrajectoryInspect } from "./trial-trajectory";
+import { TrialVerificationList } from "./trial-verification";
 import { Notice, StatusPill } from "./ui";
 
 function rec(value: unknown): Record<string, unknown> {
@@ -50,6 +53,7 @@ export interface InspectionTrial {
   messages: Array<{ role: string; content: string; name?: string }>;
   toolCalls: Array<Record<string, unknown>>;
   trajectory: InspectionTrajectory;
+  verifications: VerifierAssertionResult[];
   raw: Record<string, unknown>;
 }
 
@@ -86,6 +90,7 @@ export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string): 
     messages,
     toolCalls,
     trajectory,
+    verifications: normalizeVerifications(canonicalTrial.verifications ?? execution?.verifications),
     raw: { ...(trial as unknown as Record<string, unknown>), canonicalExecution: execution },
   };
 }
@@ -150,6 +155,7 @@ export function inspectionTrialFromRaw(raw: Record<string, unknown>, index: numb
     messages,
     toolCalls,
     trajectory: trajectoryFromExecution(execution, actual),
+    verifications: normalizeVerifications(raw.verifications ?? execution.verifications ?? trajectoryFromExecution(execution, actual).verifications),
     raw: { ...raw, ...(turned !== undefined ? { turns: raw.turns ?? turned } : {}) },
   };
 }
@@ -195,16 +201,22 @@ export function TrialInspectCard({
           <dd>{trial.actual !== null && trial.actual !== undefined ? trial.actual : trial.status === "error" ? "(execution error)" : "(no reply yet)"}</dd>
         </div>
       </dl>
-      {trial.grades.length > 0 ? (
-        <ul className="grade-list">
-          {trial.grades.map((grade, index) => (
-            <li key={index} className={grade.passed ? "grade pass" : "grade fail"}>
-              {grade.passed ? "Pass" : "Fail"} · {grade.message}
-              {grade.status && !grade.passed ? ` (${grade.status})` : ""}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <section className="trial-verification" aria-label="Verification and grading">
+        <div className="section-kicker muted small">Verification · independent of agent activity</div>
+        {trial.grades.length > 0 ? (
+          <ul className="grade-list">
+            {trial.grades.map((grade, index) => (
+              <li key={index} className={grade.passed ? "grade pass" : "grade fail"}>
+                {grade.passed ? "Pass" : "Fail"} · {grade.message}
+                {grade.status && !grade.passed ? ` (${grade.status})` : ""}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted small">No grader result recorded yet.</p>
+        )}
+        <TrialVerificationList verifications={trial.verifications} />
+      </section>
       {trial.error ? <Notice tone="error">{trial.error}</Notice> : null}
       <footer className="trial-meta muted small">
         {trial.grader ? <span>Grader: {trial.grader}</span> : null}

@@ -1,4 +1,5 @@
-import type { TrialTrajectoryResponse } from "./types";
+import type { TrialTrajectoryResponse, VerifierAssertionResult } from "./types";
+import { normalizeVerifications } from "./verification";
 
 export interface InspectionTrajectoryAction {
   actionId: string;
@@ -52,6 +53,7 @@ export interface InspectionTrajectory {
   documents: InspectionTrajectoryDocument[];
   steps: InspectionTrajectoryStep[];
   childTrajectoryIds: string[];
+  verifications: VerifierAssertionResult[];
   externalExecution?: Record<string, unknown> | null;
   metrics?: Record<string, unknown> | null;
   totalWork?: Record<string, unknown> | null;
@@ -223,6 +225,7 @@ export function trajectoryFromExecution(executionRaw: unknown, finalOutput?: str
         .filter((record) => str(rec(record.trajectory).parent_trajectory_id))
         .map((record) => str(record.trajectory_id))
         .filter(Boolean),
+      verifications: normalizeVerifications(execution.verifications),
       ...(externalExecution ? { externalExecution } : {}),
       metrics,
       ...(Object.keys(totalWork).length > 0 ? { totalWork } : {}),
@@ -287,6 +290,7 @@ export function trajectoryFromExecution(executionRaw: unknown, finalOutput?: str
       childTrajectoryIds: arr(legacy.subagent_trajectories)
         .map((entry) => str(rec(entry).trajectory_id))
         .filter(Boolean),
+      verifications: normalizeVerifications(execution.verifications),
       ...(externalExecution ? { externalExecution } : {}),
       metrics,
       finalOutput: resolvedFinalOutput,
@@ -341,6 +345,7 @@ export function trajectoryFromExecution(executionRaw: unknown, finalOutput?: str
     documents,
     steps,
     childTrajectoryIds: [],
+    verifications: normalizeVerifications(execution.verifications),
     ...(externalExecution ? { externalExecution } : {}),
     metrics,
     finalOutput: resolvedFinalOutput,
@@ -401,6 +406,7 @@ export function trajectoryFromResponse(response: TrialTrajectoryResponse): Inspe
     documents: response.atifV2?.documents ?? [],
     steps,
     childTrajectoryIds: response.childTrajectoryIds ?? [],
+    verifications: normalizeVerifications(response.verifications ?? response.trajectory?.extra?.verifications),
     ...(response.externalExecution ? { externalExecution: response.externalExecution } : {}),
     metrics: response.metrics ?? null,
     totalWork: response.totalWork ?? null,
