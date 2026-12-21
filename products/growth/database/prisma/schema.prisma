@@ -2002,8 +2002,6 @@ model SocialPublishJob {
   metadata            Json?
   deliverySnapshot    Json?
   insightObservations SocialPostInsightObservation[]
-  marketingLinks      MarketingCampaignContentLink[]
-  marketingReviews    MarketingReview[]
   batchItems          SocialPublishBatchItem[]
 
   createdAt DateTime @default(now())
