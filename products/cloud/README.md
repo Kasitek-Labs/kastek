@@ -5,7 +5,7 @@ Cloud). Public guides are at `https://docs.kasitek.co.za/nexus/` and source in
 `apps/docs/src/content/docs/nexus/`.
 
 - `web/`: React 19 + Vite hosted Nexus client (`@kasitek/cloud-web`). The Nexus screens live in `web/src/nexus-ui/`, migrated from the retired `@kasitek/agents-ui` package; the Agents repository now ships only the headless server/API/SDK.
-- `api/`: control-plane backend (`@kasitek/cloud-api`) for accounts, workspaces, Agent Server connections, managed deployments, managed platform inference ("KasiTek Auto (Free)"), usage and billing entitlements. See [docs/managed-inference.md](docs/managed-inference.md) for inference setup, quotas, grants and rollback.
+- `api/`: control-plane backend (`@kasitek/cloud-api`) for accounts, workspaces, Agent Server connections, managed deployments, managed platform inference ("Nexus Default"), usage and billing entitlements. See [docs/managed-inference.md](docs/managed-inference.md) for inference setup, quotas, grants and rollback.
 
 ## Local development
 

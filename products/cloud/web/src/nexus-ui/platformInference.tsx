@@ -11,7 +11,7 @@ export interface PlatformInferenceContextValue {
   canManageCloud: boolean;
   hostKind: "managed" | "external" | null;
   refresh: () => Promise<void>;
-  enableKasiTekAuto: (options?: { makeDefault?: boolean; label?: string }) => Promise<void>;
+  enableNexusDefault: (options?: { makeDefault?: boolean; label?: string }) => Promise<void>;
   revokeGrant: (grantId: string) => Promise<void>;
   setWorkspaceEnabled: (enabled: boolean) => Promise<void>;
   clearActionError: () => void;
@@ -52,7 +52,7 @@ export function inferenceFailureLabel(code: string | null | undefined): string {
     case "AUTH_REQUIRED":
       return "Workspace grant is missing or invalid";
     case "INFERENCE_NOT_CONFIGURED":
-      return "Platform inference is not configured";
+      return "Nexus Default is unavailable";
     case "INFERENCE_DISABLED":
     case "INFERENCE_NOT_ENTITLED":
       return "Platform inference is unavailable for this workspace";
@@ -65,6 +65,6 @@ export function inferenceFailureLabel(code: string | null | undefined): string {
     case "CLIENT_CANCELLED":
       return "Request was cancelled";
     default:
-      return code ? `Request failed (${code})` : "Request failed";
+      return "Request failed";
   }
 }

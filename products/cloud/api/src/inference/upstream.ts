@@ -4,7 +4,7 @@ import type { InferenceLimits, InferencePolicyRecord } from "./types.js";
 
 export const MANAGED_INFERENCE_PRESET_ID = "kasitek-auto";
 export const MANAGED_INFERENCE_MODEL = "openrouter/free";
-export const MANAGED_INFERENCE_LABEL = "KasiTek Auto (Free)";
+export const MANAGED_INFERENCE_LABEL = "Nexus Default";
 export const OPENROUTER_UPSTREAM_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 export function sha256Hex(value: string): string {
@@ -216,7 +216,7 @@ export function sanitizeInferenceChatRequest(
         ok: false,
         status: 400,
         code: "UNSUPPORTED_INFERENCE_FIELD",
-        message: `field "${key}" is not accepted by KasiTek Auto`,
+        message: `field "${key}" is not accepted by Nexus Default`,
         details: { field: key },
       };
     }
@@ -227,7 +227,7 @@ export function sanitizeInferenceChatRequest(
         ok: false,
         status: 400,
         code: "MODEL_NOT_ALLOWED",
-        message: `KasiTek Auto only serves ${MANAGED_INFERENCE_MODEL}`,
+        message: `Nexus Default only serves ${MANAGED_INFERENCE_MODEL}`,
         details: { allowedModel: MANAGED_INFERENCE_MODEL },
       };
     }
@@ -333,7 +333,7 @@ export function sanitizeInferenceChatRequest(
       ok: false,
       status: 413,
       code: "INPUT_TOO_LARGE",
-      message: "Request input exceeds the KasiTek Auto input limit",
+      message: "Request input exceeds the Nexus Default input limit",
       details: { limit: config.maxInputTokens, estimated: estimatedInputTokens },
     };
   }

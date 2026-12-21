@@ -294,7 +294,7 @@ export function MemoryExplorer({
         },
       );
       setCorrectTarget(null);
-      pushToast("Memory record corrected. The new revision is now visible.");
+      pushToast("Record corrected.");
       await loadRecords();
     } catch (correctFailure) {
       if (correctFailure && typeof correctFailure === "object" && "status" in correctFailure && (correctFailure as { status?: number }).status === 412) {
@@ -347,7 +347,7 @@ export function MemoryExplorer({
           operationId: receipt.operationId,
         });
       }
-      pushToast("Memory record forgotten. Cleanup is still pending; the value is already hidden.");
+      pushToast("Record forgotten.");
       if (receipt) await refreshDeletion(id);
     } catch (forgetFailure) {
       if (forgetFailure && typeof forgetFailure === "object" && "status" in forgetFailure && (forgetFailure as { status?: number }).status === 412) {
@@ -376,10 +376,7 @@ export function MemoryExplorer({
     return (
       <div className="callout callout-info">
         <Database size={16} />
-        <div>
-          The memory explorer reads live workspace memory through the Agents API. Switch to a connected workspace to
-          inspect permitted facts; Product Lab and fixture mode never include customer memory.
-        </div>
+        <div>Connect a live workspace to inspect memory.</div>
       </div>
     );
   }
@@ -387,23 +384,14 @@ export function MemoryExplorer({
     return (
       <EmptyState
         icon={<ShieldCheck size={28} />}
-        title="Record access is not enabled for this role"
-        description="This role can configure memory but cannot inspect, correct or forget records. Ask a workspace owner for memory:read, memory:write or memory:forget access."
+        title="Record access is not enabled"
+        description="Ask an owner for memory:read, memory:write or memory:forget."
       />
     );
   }
 
   return (
     <div className="stack">
-      <div className="callout callout-info">
-        <ShieldCheck size={16} />
-        <div>
-          <strong>Memory and transcripts are separate.</strong> Forgetting a memory hides it from recall immediately;
-          copies already present in conversation transcripts, tool logs or previous model outputs remain subject to the
-          separate transcript and audit retention policy.
-        </div>
-      </div>
-
       {deletionStatus ? (
         <div className="callout callout-info" role="status">
           <AlertTriangle size={16} />
@@ -421,7 +409,7 @@ export function MemoryExplorer({
                 onClick={() => void refreshDeletion(deletionStatus.id)}
                 disabled={busy === "deletion"}
               >
-                <RefreshCw size={14} /> {busy === "deletion" ? "Refreshing…" : "Refresh cleanup status"}
+                <RefreshCw size={14} /> {busy === "deletion" ? "Refreshing…" : "Refresh"}
               </Button>
             </div>
           </div>
@@ -429,13 +417,9 @@ export function MemoryExplorer({
       ) : null}
 
       <section className="card card-pad">
-        <h2 className="card-title" style={{ marginBottom: 10 }}>Scoped memory explorer</h2>
-        <p className="card-subtitle" style={{ marginBottom: 12 }}>
-          Every lookup is checked against the current session and grants. Another workspace or a denied request returns
-          no records.
-        </p>
+        <h2 className="card-title" style={{ marginBottom: 10 }}>Memory explorer</h2>
         <div className="section-grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
-          <Field label="Memory store" hint={stores.length === 0 ? "Enter the store id from your Agents administrator." : "Registered store in this workspace."}>
+          <Field label="Memory store" hint={stores.length === 0 ? "Enter a store ID." : undefined}>
             {stores.length > 0 ? (
               <select
                 className="select-input"
@@ -460,7 +444,7 @@ export function MemoryExplorer({
               />
             )}
           </Field>
-          <Field label="Category filter" optional hint="Restrict results to one published category.">
+          <Field label="Category filter" optional>
             <input
               className="text-input"
               aria-label="Explorer category filter"
@@ -501,7 +485,7 @@ export function MemoryExplorer({
         </div>
         <div className="row wrap" style={{ marginTop: 12 }}>
           <Button variant="primary" onClick={() => void loadRecords()} disabled={busy !== null}>
-            <Eye size={15} /> {busy === "list" ? "Loading…" : "Inspect permitted records"}
+            <Eye size={15} /> {busy === "list" ? "Loading…" : "Inspect records"}
           </Button>
           <Button
             variant="secondary"
@@ -513,7 +497,7 @@ export function MemoryExplorer({
         </div>
         <div className="row wrap" style={{ marginTop: 12, alignItems: "flex-end" }}>
           <div style={{ flex: "1 1 260px" }}>
-            <Field label="Recall probe" hint="Runs the same scoped lexical recall a managed run may use.">
+            <Field label="Recall probe">
               <input
                 className="text-input"
                 aria-label="Explorer recall text"
@@ -571,12 +555,8 @@ export function MemoryExplorer({
         {records.length === 0 ? (
           <EmptyState
             icon={<Database size={28} />}
-            title={busy === "list" ? "Loading permitted records…" : "No visible memory records"}
-            description={
-              error
-                ? "The lookup failed; no prior records are kept on screen."
-                : "Choose a store and subject, then inspect permitted records. Temporary or unavailable stores return no values."
-            }
+            title={busy === "list" ? "Loading…" : "No memory records"}
+            description={error ? "Lookup failed." : "Choose a store and subject."}
           />
         ) : (
           records.map((record) => (
@@ -636,7 +616,7 @@ export function MemoryExplorer({
       <Modal
         open={correctTarget !== null}
         title="Correct memory record"
-        description="The write is conditional on the revision you inspected. A concurrent change returns a conflict and never overwrites silently."
+        description="Fails on concurrent edits."
         onClose={() => setCorrectTarget(null)}
         footer={
           <>
@@ -706,7 +686,7 @@ export function MemoryExplorer({
       <Modal
         open={forgetTarget !== null}
         title="Forget memory record"
-        description="The record becomes immediately hidden from list, inspect and recall. Physical cleanup may continue in the background."
+        description="Hidden immediately from list, inspect and recall."
         onClose={() => setForgetTarget(null)}
         size="sm"
         footer={
@@ -731,10 +711,6 @@ export function MemoryExplorer({
             <p>
               Forget <span className="mono">{forgetTarget.id}</span> at expected version{" "}
               <span className="mono">{currentVersion(forgetTarget)}</span>?
-            </p>
-            <p className="field-hint">
-              Already-delivered transcript text, tool logs and previous model answers are separate records and follow
-              their own retention policy.
             </p>
           </div>
         ) : null}

@@ -151,7 +151,7 @@ export function ConnectHostPage() {
               inputMode="url"
             />
           </Field>
-          <Field label="API key" hint="Only kept in this tab until reload.">
+          <Field label="API key" hint="Kept in this tab only.">
             <input
               type="password"
               required

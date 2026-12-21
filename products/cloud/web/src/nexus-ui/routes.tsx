@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useAgentsUi } from "./context";
 import { AgentsDirectory } from "./features/AgentsDirectory";
 import { AgentDetail } from "./features/AgentDetail";
@@ -15,6 +15,7 @@ const OperationsScreen = lazy(() => import("./features/ActivityScreen").then((mo
 const RunInspector = lazy(() => import("./features/ActivityScreen").then((module) => ({ default: module.RunInspector })));
 const DevelopersScreen = lazy(() => import("./features/DevelopersScreen").then((module) => ({ default: module.DevelopersScreen })));
 const SettingsScreen = lazy(() => import("./features/SettingsScreen").then((module) => ({ default: module.SettingsScreen })));
+const ProvidersScreen = lazy(() => import("./features/ProvidersScreen").then((module) => ({ default: module.ProvidersScreen })));
 const KnowledgeScreen = lazy(() => import("./features/ResourceScreens").then((module) => ({ default: module.KnowledgeScreen })));
 const WorkflowsScreen = lazy(() => import("./features/ResourceScreens").then((module) => ({ default: module.WorkflowsScreen })));
 const EvaluationsScreen = lazy(() => import("./features/ResourceScreens").then((module) => ({ default: module.EvaluationsScreen })));
@@ -24,7 +25,15 @@ const MemoryScreen = lazy(() => import("./features/MemoryScreen").then((module) 
 type AgentTab = "playground" | "configure" | "activity" | "versions";
 const agentTabs: AgentTab[] = ["playground", "configure", "activity", "versions"];
 const developerTabs: DeveloperTab[] = ["quickstart", "api-keys", "webhooks", "documentation"];
-const settingsTabs: SettingsTab[] = ["account", "team", "providers", "governance", "system"];
+const settingsTabs: SettingsTab[] = ["account", "team", "governance", "system"];
+
+function RouteRedirect({ to }: { to: string }) {
+  const { navigate } = useAgentsUi();
+  useEffect(() => {
+    navigate(to);
+  }, [navigate, to]);
+  return <ProvidersScreen />;
+}
 
 function normalizePath(route: string): string {
   const [path, query] = route.split("?");
@@ -53,11 +62,14 @@ export function AgentsRouteView({ route }: { route: string }) {
       }
       case "approvals":
         return <ApprovalsScreen />;
+      case "tools":
       case "applications": {
         const applicationId = segments[1];
         if (!applicationId) return <ApplicationsScreen />;
         return <ApplicationDetail applicationId={decodeURIComponent(applicationId)} />;
       }
+      case "providers":
+        return <ProvidersScreen />;
       case "knowledge":
         return <KnowledgeScreen />;
       case "workflows":
@@ -89,6 +101,7 @@ export function AgentsRouteView({ route }: { route: string }) {
       }
       case "settings": {
         const rawTab = segments[1];
+        if (rawTab === "providers") return <RouteRedirect to="/providers" />;
         const tab: SettingsTab =
           rawTab && settingsTabs.includes(rawTab as SettingsTab) ? (rawTab as SettingsTab) : "account";
         return <SettingsScreen tab={tab} />;

@@ -39,7 +39,6 @@ export function SettingsPage() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">Account, workspace and appearance.</p>
         </div>
       </div>
 
@@ -83,8 +82,8 @@ export function SettingsPage() {
           <div className="callout callout-info" style={{ marginTop: 14 }}>
             <div>
               {authConfig?.mode === "ory"
-                ? "Signed in with your shared KasiTek identity (Ory). Each Agent Server keeps its own permissions and credentials."
-                : "Development sign-in is active for this local environment."}
+                ? "Signed in with KasiTek Identity."
+                : "Development sign-in."}
             </div>
           </div>
         </div>

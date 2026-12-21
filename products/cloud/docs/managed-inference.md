@@ -1,4 +1,4 @@
-# Managed platform inference ("KasiTek Auto (Free)")
+# Managed platform inference ("Nexus Default")
 
 Status: current as of 2026-12-20.
 
@@ -136,11 +136,11 @@ Postgres store starts.
    `PROVIDER_ALLOW_LOCAL_ENDPOINTS=true` only if the endpoint is on a local/private
    network, then restart the server.
 5. In hosted Nexus, sign into the workspace, open a connected Agent Server
-   workspace, and enable **KasiTek Auto (Free)** under Settings → Model providers.
+   workspace, and enable **Nexus Default** under Settings → Model providers.
    The UI shows prompt routing disclosure, creates a scoped grant, stores only
    the grant on the Agent Server and lists allowance/actual model/errors.
    New KasiTek-managed workspaces with no existing provider configuration get
-   **KasiTek Auto (Free)** as the workspace default automatically when available.
+   **Nexus Default** as the workspace default automatically when available.
    Existing agents, defaults and BYOK connections are never silently redirected.
 6. Headless self-hosted opt-in can create a grant with
    `POST /api/v1/workspaces/:id/inference/grants` (authenticated KasiTek session)

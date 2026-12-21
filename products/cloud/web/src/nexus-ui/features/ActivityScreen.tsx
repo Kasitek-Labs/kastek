@@ -107,10 +107,6 @@ export function ActivityScreen() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Activity</h1>
-          <p className="page-subtitle">
-            Follow conversations and runs from start to finish. Inspect steps, approval waits, retries and redacted tool
-            calls in context.
-          </p>
         </div>
       </div>
 
@@ -120,7 +116,7 @@ export function ActivityScreen() {
         <EmptyState
           icon={<Activity size={20} />}
           title="No runs yet"
-          description="When an agent handles a conversation or you test a draft in the Playground, its trace appears here with steps, approvals and tool calls."
+          description="Run traces appear here."
           action={
             <Button variant="primary" onClick={() => navigate("/agents")}>
               Open Agents
@@ -173,9 +169,8 @@ export function ActivityScreen() {
               <AlertTriangle size={16} />
               <div>
                 <strong>
-                  {failedCount} failed run{failedCount === 1 ? "" : "s"} need attention.
-                </strong>{" "}
-                Filter to Failed to identify the failing step and the safe recovery path.
+                  {failedCount} failed run{failedCount === 1 ? "" : "s"}
+                </strong>
               </div>
             </div>
           ) : null}
@@ -184,7 +179,7 @@ export function ActivityScreen() {
             <EmptyState
               icon={<Activity size={20} />}
               title="No runs match these filters"
-              description="Try another status or agent, or clear the filters to see every run."
+              description="Try another filter."
               action={
                 <Button
                   variant="secondary"
@@ -363,7 +358,7 @@ export function RunInspector({ runId }: { runId: string }) {
       <EmptyState
         icon={<Activity size={20} />}
         title="Run not found"
-        description="The run may have been removed, or fixture data may be switched to Empty."
+        description="It may have been removed."
         action={
           <Button variant="secondary" onClick={() => navigate("/activity")}>
             <ArrowLeft size={15} /> Back to Activity
@@ -483,7 +478,6 @@ export function RunInspector({ runId }: { runId: string }) {
           <div className="card-head">
             <div>
               <h2 className="card-title">Run timeline</h2>
-              <p className="card-subtitle">Steps, approvals, waits and retries in order.</p>
             </div>
             <Badge tone="neutral">{run.steps.length} steps</Badge>
           </div>
@@ -514,7 +508,7 @@ export function RunInspector({ runId }: { runId: string }) {
                     {step.redacted ? (
                       <div>
                         <div className="cell-sub" style={{ marginTop: 8 }}>
-                          Redacted tool call — arguments hidden before storage
+                          Redacted tool call
                         </div>
                         <pre className="code-block" aria-label="Redacted tool call payload">
                           {step.redacted}
@@ -533,7 +527,6 @@ export function RunInspector({ runId }: { runId: string }) {
             <div className="card-head">
               <div>
                 <h2 className="card-title">What happened</h2>
-                <p className="card-subtitle">Readable summary before raw details.</p>
               </div>
               <Badge tone={run.status === "failed" ? "danger" : "success"}>
                 {run.status === "failed" ? "Failed" : "Completed"}
@@ -623,7 +616,6 @@ export function RunInspector({ runId }: { runId: string }) {
               <div className="card-head" style={{ marginBottom: 8 }}>
                 <div>
                   <h2 className="card-title">Approval wait</h2>
-                  <p className="card-subtitle">Human decision inside this run.</p>
                 </div>
                 <Badge tone="warning">
                   <Clock3 size={11} /> {approvalStep.timing}
@@ -640,17 +632,7 @@ export function RunInspector({ runId }: { runId: string }) {
 
           {run.status === "failed" && runtimeMode === "live" ? (
             <section className="card card-pad">
-              <h2 className="card-title" style={{ marginBottom: 4 }}>Recovery</h2>
-              <p className="card-subtitle" style={{ marginBottom: 10 }}>
-                Review the redacted event timeline and resolve pending approvals or inputs in context.
-              </p>
-              <div className="callout callout-info" style={{ marginBottom: 12 }}>
-                <Info size={16} />
-                <div>
-                  The server exposes recovery actions only when your role and the effect state allow them. Resolve
-                  pending approvals or workflow signals first; do not blindly replay uncertain tool effects.
-                </div>
-              </div>
+              <h2 className="card-title" style={{ marginBottom: 10 }}>Recovery</h2>
               <div className="row wrap">
                 <Button variant="secondary" onClick={() => navigate("/approvals")}>
                   <ShieldCheck size={14} /> Open Approvals
@@ -665,22 +647,19 @@ export function RunInspector({ runId }: { runId: string }) {
             </section>
           ) : run.status === "failed" ? (
             <section className="card card-pad">
-              <h2 className="card-title" style={{ marginBottom: 4 }}>Recovery</h2>
-              <p className="card-subtitle" style={{ marginBottom: 10 }}>
-                Resolve the blocker, then retry without duplicating the completed steps.
-              </p>
+              <h2 className="card-title" style={{ marginBottom: 10 }}>Recovery</h2>
               {blockingApp ? (
                 <div className="callout callout-danger" style={{ marginBottom: 12 }}>
                   <AlertTriangle size={16} />
                   <div>
-                    <strong>{blockingApp.name} credential expired.</strong> Reconnect it before retrying this run.
+                    <strong>{blockingApp.name} credential expired.</strong> Reconnect to retry.
                   </div>
                 </div>
               ) : (
                 <div className="callout callout-success" style={{ marginBottom: 12 }}>
                   <CheckCircle2 size={16} />
                   <div>
-                    <strong>Connection ready.</strong> The expired credential has been reconnected.
+                    <strong>Connection ready.</strong>
                   </div>
                 </div>
               )}
@@ -696,7 +675,7 @@ export function RunInspector({ runId }: { runId: string }) {
                     onClick={() => {
                       setRetryQueued(true);
                       pushToast(
-                        `${run.id} queued for retry. Completed steps are reused; no duplicate email will be sent.`,
+                        `${run.id} queued for retry.`,
                       );
                     }}
                   >
@@ -713,10 +692,7 @@ export function RunInspector({ runId }: { runId: string }) {
             </section>
           ) : (
             <section className="card card-pad">
-              <h2 className="card-title" style={{ marginBottom: 4 }}>Next steps</h2>
-              <p className="card-subtitle" style={{ marginBottom: 10 }}>
-                Completed runs are read-only. Re-run in the Playground without touching Live traffic.
-              </p>
+              <h2 className="card-title" style={{ marginBottom: 10 }}>Next steps</h2>
               <div className="row wrap">
                 <Button
                   variant="secondary"
@@ -734,8 +710,7 @@ export function RunInspector({ runId }: { runId: string }) {
           <div className="callout callout-info">
             <ShieldCheck size={16} />
             <div>
-              <strong>Tool arguments are redacted in Activity.</strong> Recipient addresses, secrets and raw payloads
-              never appear in readable traces. Owners can review redaction policy in Settings → Governance.
+              <strong>Tool arguments are redacted.</strong> Review policy in Settings → Governance.
             </div>
           </div>
         </div>
@@ -825,11 +800,7 @@ function LiveOperationsScreen() {
     <>
       <div className="page-head">
         <div className="page-title-block">
-          <h1 className="page-title">Activity</h1>
-          <p className="page-subtitle">
-            Runs, conversations and operational recovery. Operations health, queues, dead jobs, incidents and
-            correlation lookup live here; detailed diagnostics stay under Settings → System.
-          </p>
+          <h1 className="page-title">Operations</h1>
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={() => navigate("/activity")}>Open runs</Button>
@@ -871,7 +842,6 @@ function LiveOperationsScreen() {
             <div className="card-head">
               <div>
                 <h2 className="card-title">Dead jobs</h2>
-                <p className="card-subtitle">Replay/requeue is explicit, audited and never repeats completed business writes.</p>
               </div>
               <Badge tone={deadJobs.length > 0 ? "warning" : "success"}>
                 {deadJobs.length > 0 ? `${deadJobs.length} waiting` : "Queue clear"}
@@ -923,7 +893,6 @@ function LiveOperationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Correlation lookup</h2>
-                  <p className="card-subtitle">Trace a run, session or correlation ID across the timeline.</p>
                 </div>
               </div>
               <form
@@ -956,7 +925,6 @@ function LiveOperationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Incidents</h2>
-                  <p className="card-subtitle">Active or recently resolved interruptions.</p>
                 </div>
               </div>
               {incidents.length === 0 ? (
@@ -1020,11 +988,7 @@ function FixtureOperationsScreen() {
     <>
       <div className="page-head">
         <div className="page-title-block">
-          <h1 className="page-title">Activity</h1>
-          <p className="page-subtitle">
-            Runs, conversations and operational recovery. Operations health, queues, dead jobs, incidents and
-            correlation lookup live here; detailed diagnostics stay under Settings → System.
-          </p>
+          <h1 className="page-title">Operations</h1>
         </div>
       </div>
 
@@ -1034,7 +998,7 @@ function FixtureOperationsScreen() {
         <EmptyState
           icon={<Server size={20} />}
           title="No operations data"
-          description="Worker health, queue depth and dead jobs appear once the backend is connected."
+          description="Connect the backend to see queue health."
           action={
             <Button variant="secondary" onClick={() => navigate("/activity")}>
               Open runs
@@ -1069,7 +1033,6 @@ function FixtureOperationsScreen() {
             <div className="card-head">
               <div>
                 <h2 className="card-title">Dead jobs</h2>
-                <p className="card-subtitle">Retry is explicit and idempotent. Completed steps are not repeated.</p>
               </div>
               <Badge tone={deadJobs.length > 0 ? "warning" : "success"}>
                 {deadJobs.length > 0 ? `${deadJobs.length} waiting` : "Queue clear"}
@@ -1134,7 +1097,6 @@ function FixtureOperationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Correlation lookup</h2>
-                  <p className="card-subtitle">Trace a run, session or correlation ID across the timeline.</p>
                 </div>
               </div>
               <form
@@ -1157,25 +1119,19 @@ function FixtureOperationsScreen() {
                   Find run
                 </Button>
               </form>
-              <p className="field-hint" style={{ marginTop: 8 }}>
-                Example: <span className="mono">run_8492</span>. Correlation results link back to the run inspector.
-              </p>
             </section>
 
             <section className="card card-pad">
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Incidents</h2>
-                  <p className="card-subtitle">One row per active or recently resolved interruption.</p>
                 </div>
               </div>
               <div className="muted-box row-between" style={{ alignItems: "flex-start" }}>
                 <div>
                   <div className="cell-title">Google Workspace credential interrupted run_8492</div>
                   <div className="cell-sub">
-                    {incidentOpen
-                      ? "Open · reconnect the application credential, then retry the run."
-                      : "Resolved · credential reconnected. Retry the run from Activity."}
+                    {incidentOpen ? "Open · reconnect credential, then retry." : "Resolved · credential reconnected."}
                   </div>
                 </div>
                 <Badge tone={incidentOpen ? "warning" : "success"}>
@@ -1199,13 +1155,6 @@ function FixtureOperationsScreen() {
             </section>
           </div>
 
-          <div className="callout callout-info">
-            <Info size={16} />
-            <div>
-              <strong>Manual dispatch and clock overrides stay out of normal flows.</strong> Test events and retry
-              controls live in Developer diagnostics and Operations, never in everyday workspace screens.
-            </div>
-          </div>
         </div>
       )}
     </>

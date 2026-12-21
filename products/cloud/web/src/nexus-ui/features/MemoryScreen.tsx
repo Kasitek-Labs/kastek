@@ -973,10 +973,6 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Memory</h1>
-          <p className="page-subtitle">
-            Register stores by secret reference, publish immutable category versions and bind approved categories to
-            agents. Credentials and record values are never shown in this screen.
-          </p>
         </div>
         <div className="row wrap">
           {tab === "stores" && canManage ? (
@@ -1020,8 +1016,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
             <div className="callout callout-info">
               <ShieldCheck size={16} />
               <div>
-                <strong>Configuration only.</strong> Your role can manage stores, categories and bindings, but cannot
-                read, correct or forget remembered records.
+                <strong>Configuration only.</strong> Record access is not enabled.
               </div>
             </div>
           ) : null}
@@ -1034,8 +1029,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
 
           {loading ? (
             <div className="empty-state" role="status">
-              <h3>Loading memory configuration…</h3>
-              <p>Fetching stores, category versions and bindings.</p>
+              <h3>Loading…</h3>
             </div>
           ) : accessError ? (
             <EmptyState
@@ -1088,7 +1082,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
       <Modal
         open={storeModalOpen}
         title="Register memory store"
-        description="Store configuration contains a logical secretRef only. Resolve credentials server-side; never enter a password, API key or connection string here."
+        description="Use a logical secret reference, never a raw credential."
         onClose={() => setStoreModalOpen(false)}
         size="md"
         footer={
@@ -1118,7 +1112,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               placeholder="e.g. Dispatch PostgreSQL"
             />
           </Field>
-          <Field label="Adapter" hint="SQLite, PostgreSQL and pgvector stores require a logical secret reference.">
+          <Field label="Adapter">
             <select
               className="select-input"
               aria-label="Adapter"
@@ -1142,7 +1136,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               ))}
             </select>
           </Field>
-          <Field label="Secret reference" hint="Logical secret_refs id resolved by the server. Do not paste a raw credential.">
+          <Field label="Secret reference">
             <input
               className="text-input"
               aria-label="Secret reference"
@@ -1178,7 +1172,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               })}
             </div>
             {storeForm.kind !== "pgvector" ? (
-              <div className="field-hint">Semantic and hybrid modes require a pgvector store.</div>
+              <div className="field-hint">Requires pgvector.</div>
             ) : null}
           </div>
         </form>
@@ -1186,8 +1180,8 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
 
       <Modal
         open={categoryModalOpen}
-        title="Publish memory category version"
-        description="Published category versions are immutable. The schema, keys, retention, recall budgets and searchable fields become part of the version digest."
+        title="Publish memory category"
+        description="Published versions are immutable."
         onClose={() => setCategoryModalOpen(false)}
         size="lg"
         footer={
@@ -1218,7 +1212,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
                 placeholder="appointment-preferences"
               />
             </Field>
-            <Field label="Version" hint="Versions must be sequential and cannot be republished.">
+            <Field label="Version">
               <input
                 className="text-input"
                 aria-label="Version"
@@ -1229,7 +1223,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               />
             </Field>
           </div>
-          <Field label="Subjects" hint="Comma-separated subject types. Example: customer, team.">
+          <Field label="Subjects" hint="Comma-separated, e.g. customer, team">
             <input
               className="text-input"
               aria-label="Subjects"
@@ -1237,7 +1231,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               onChange={(event) => setCategoryForm((current) => ({ ...current, subjects: event.target.value }))}
             />
           </Field>
-          <Field label="Schema (JSON)" hint="Object schema with id, type: object and typed fields.">
+          <Field label="Schema (JSON)">
             <textarea
               className="textarea-input"
               aria-label="Schema JSON"
@@ -1247,7 +1241,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               spellCheck={false}
             />
           </Field>
-          <Field label="Keys (JSON)" hint="Key definitions referencing the schema and single-cardinality semantics.">
+          <Field label="Keys (JSON)">
             <textarea
               className="textarea-input"
               aria-label="Keys JSON"
@@ -1257,7 +1251,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               spellCheck={false}
             />
           </Field>
-          <Field label="Searchable fields (JSON)" hint="Optional per-key field allowlist used for lexical recall.">
+          <Field label="Searchable fields (JSON)" optional>
             <textarea
               className="textarea-input"
               aria-label="Searchable fields JSON"
@@ -1304,8 +1298,8 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
 
       <Modal
         open={bindingModalOpen}
-        title="Create memory binding"
-        description="Preview validates the store, immutable category versions, modes and limits before publishing. A binding never exposes credentials or record values."
+        title="New memory binding"
+        description="Preview before publishing."
         onClose={() => setBindingModalOpen(false)}
         size="lg"
         footer={
@@ -1355,7 +1349,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               placeholder="e.g. Dispatch memory"
             />
           </Field>
-          <Field label="Store" hint="A binding chooses one registered store. Credentials remain server-side.">
+          <Field label="Store">
             <select
               className="select-input"
               aria-label="Memory store"
@@ -1441,7 +1435,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
             </div>
           </div>
           <div className="section-grid" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
-            <Field label="Default mode" hint="Must be an allowed mode; unsupported defaults are blocked at preview.">
+            <Field label="Default mode">
               <select
                 className="select-input"
                 aria-label="Default mode"
@@ -1500,7 +1494,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
                 }}
               />
             </Field>
-            <Field label="Min similarity" optional hint="Only for semantic or hybrid retrieval.">
+            <Field label="Min similarity" optional>
               <input
                 className="text-input"
                 aria-label="Min similarity"
@@ -1598,8 +1592,8 @@ function StoresPanel({
     return (
       <EmptyState
         icon={<Database size={28} />}
-        title="No memory stores registered"
-        description="Register a logical memory store before publishing category versions and agent bindings."
+        title="No memory stores"
+        description="Register a store to get started."
         action={
           canManage ? (
             <Button variant="primary" onClick={onRegister}>
@@ -1689,8 +1683,8 @@ function CategoriesPanel({
     return (
       <EmptyState
         icon={<Layers size={28} />}
-        title="No memory categories published"
-        description="Publish an immutable category version with its schema, keys, retention and recall budgets before creating bindings."
+        title="No memory categories"
+        description="Publish a category version to get started."
         action={
           canManage ? (
             <Button variant="primary" onClick={onPublish}>
@@ -1772,8 +1766,8 @@ function BindingsPanel({
     return (
       <EmptyState
         icon={<KeyRound size={28} />}
-        title="No memory bindings yet"
-        description="Preview and publish a binding to connect an approved category version to a registered store for agent runs."
+        title="No memory bindings"
+        description="Connect a category to a store."
         action={
           canManage ? (
             <Button variant="primary" onClick={onNew}>
@@ -1852,7 +1846,7 @@ export function MemoryScreenDisabledNote() {
   return (
     <div className="callout callout-info">
       <CheckCircle2 size={16} />
-      <div>Memory configuration is available to workspace managers with the memory:manage permission.</div>
+      <div>Requires memory:manage.</div>
     </div>
   );
 }

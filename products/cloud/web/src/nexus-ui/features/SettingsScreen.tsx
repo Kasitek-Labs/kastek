@@ -13,14 +13,11 @@ import {
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
 import { Badge, Button, Field, Modal, PasswordField, cx } from "../primitives";
-import { ProvidersPanel } from "./ProvidersScreen";
-
-export type SettingsTab = "account" | "team" | "providers" | "governance" | "system";
+export type SettingsTab = "account" | "team" | "governance" | "system";
 
 const settingsTabs: Array<{ id: SettingsTab; label: string }> = [
   { id: "account", label: "Account & security" },
   { id: "team", label: "Team" },
-  { id: "providers", label: "Providers" },
   { id: "governance", label: "Governance" },
   { id: "system", label: "System" },
 ];
@@ -51,7 +48,6 @@ export function SettingsScreen({ tab }: { tab: SettingsTab }) {
         <div className="stack" style={{ minWidth: 0 }}>
           {tab === "account" && <AccountPanel />}
           {tab === "team" && <TeamPanel />}
-          {tab === "providers" && <ProvidersPanel />}
           {tab === "governance" && <GovernancePanel />}
           {tab === "system" && <SystemPanel />}
         </div>
@@ -232,10 +228,7 @@ function AccountPanel() {
           </div>
         ) : session ? (
           <div className="row wrap" style={{ marginTop: 14 }}>
-            <span className="field-hint">
-              Session expires {new Date(session.expiresAt).toLocaleString()}. Changing your password signs out other
-              browser sessions and API-key login keys.
-            </span>
+            <span className="field-hint">Session expires {new Date(session.expiresAt).toLocaleString()}.</span>
             <Button size="sm" variant="secondary" onClick={() => void refresh()}>
               Refresh account
             </Button>
@@ -248,28 +241,22 @@ function AccountPanel() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Change password</h2>
-              <p className="card-subtitle">Password controls depend on how this session signed in.</p>
             </div>
             <KeyRound size={18} color="var(--muted)" />
           </div>
           <div className="callout callout-info" style={{ marginBottom: 12 }}>
             <KeyRound size={16} />
             <div>
-              <strong>This session is authenticated with an API key.</strong> Password changes are unavailable here
-              because there is no email-and-password session to verify your current password against.
+              <strong>API-key session.</strong> Sign in with email and password to change your password.
             </div>
           </div>
-          <p style={{ fontSize: 13, color: "var(--ink-2)", marginBottom: 12 }}>
-            Sign out and sign in with your email and password to change it. To rotate or revoke the key used by this
-            integration, manage keys in Developers.
-          </p>
           <div className="row wrap">
             {canOpenApiKeys ? (
               <Button variant="secondary" onClick={() => navigate("/developers/api-keys")}>
                 <KeyRound size={14} /> Open API keys
               </Button>
             ) : (
-              <span className="field-hint">Ask a workspace owner to help rotate or revoke keys.</span>
+              <span className="field-hint">Ask an owner to manage keys.</span>
             )}
           </div>
         </section>
@@ -278,9 +265,6 @@ function AccountPanel() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Change password</h2>
-              <p className="card-subtitle">
-                Changing your password signs out other browser sessions and API-key login sessions for this account.
-              </p>
             </div>
             <KeyRound size={18} color="var(--muted)" />
           </div>
@@ -318,7 +302,7 @@ function AccountPanel() {
               onChange={setNewPassword}
               autoComplete="new-password"
               placeholder="At least 10 characters"
-              hint="At least 10 characters. It must differ from your current password."
+              hint="At least 10 characters."
             />
             <PasswordField
               key={`${formKey}-confirm`}
@@ -342,7 +326,6 @@ function AccountPanel() {
         <div className="card-head">
           <div>
             <h2 className="card-title">Active sessions</h2>
-            <p className="card-subtitle">Devices currently signed in to this account.</p>
           </div>
           <ShieldCheck size={18} color="var(--muted)" />
         </div>
@@ -378,7 +361,7 @@ function AccountPanel() {
                     variant="secondary"
                     onClick={() => {
                       setSessions((current) => current.filter((item) => item.id !== sessionItem.id));
-                      pushToast("Session revoked. That device must sign in again.");
+                      pushToast("Session revoked.");
                     }}
                   >
                     Sign out
@@ -523,7 +506,6 @@ function TeamPanel() {
         <div className="row-between wrap" style={{ alignItems: "flex-start", marginBottom: 14 }}>
           <div>
             <h2 className="card-title">Team</h2>
-            <p className="card-subtitle">People with access to this workspace. Roles determine who can change keys, connections and governance.</p>
           </div>
           <Button
             variant="primary"
@@ -544,7 +526,7 @@ function TeamPanel() {
         {!canManage ? (
           <div className="callout callout-info" style={{ marginBottom: 14 }}>
             <ShieldCheck size={16} />
-            <div>Your current role can view the team list but cannot invite teammates or change roles.</div>
+            <div>View only.</div>
           </div>
         ) : null}
 
@@ -553,11 +535,7 @@ function TeamPanel() {
             <div className="row-between wrap" style={{ alignItems: "flex-start" }}>
               <div>
                 <strong>{inviteEmailSent ? "Invitation email sent" : "Invitation link created"}</strong>
-                <div className="cell-sub">
-                  {inviteEmailSent
-                    ? "The invitee received this link by email. You can also copy it below."
-                    : "Share this link with the invited teammate. It is shown until you dismiss it."}
-                </div>
+                <div className="cell-sub">{inviteEmailSent ? "Sent by email." : "Share this link."}</div>
               </div>
               <Button
                 size="sm"
@@ -621,14 +599,6 @@ function TeamPanel() {
           </table>
         </div>
 
-        <div className="muted-box" style={{ marginTop: 14 }}>
-          <div className="field-label" style={{ marginBottom: 6 }}>Role summary</div>
-          <ul className="diff-list">
-            <li className="added">Admins manage workspace access, providers, governance, keys and connections.</li>
-            <li className="changed">Workspace members can author and test agents when they hold the matching grants.</li>
-            <li className="warning">Restricted keys and roles can inspect only the resources they are authorized to read.</li>
-          </ul>
-        </div>
       </section>
 
       {runtimeMode === "live" ? <IdentityProvidersCard /> : null}
@@ -636,7 +606,7 @@ function TeamPanel() {
       <Modal
         open={inviteOpen}
         title="Invite a teammate"
-        description="Access starts only after they accept and sign in."
+        description="Access starts after they sign in."
         onClose={() => setInviteOpen(false)}
         footer={
           <>
@@ -668,7 +638,7 @@ function TeamPanel() {
             autoFocus
           />
         </Field>
-        <Field label="Role" hint="Email invitations create a workspace user; admin grants workspace management.">
+        <Field label="Role">
           <select
             className="select-input"
             style={{ width: "100%" }}
@@ -767,22 +737,22 @@ function GovernancePanel() {
     {
       key: "requireApproval",
       label: "Require approval for external writes",
-      description: "Emails, bookings, spend and other external effects wait for a human decision before running.",
+      description: "External effects wait for a human decision.",
     },
     {
       key: "redactToolArguments",
       label: "Redact tool arguments in Activity",
-      description: "Recipient addresses and raw tool payloads are hidden in traces and copied run details.",
+      description: "Hide recipient addresses and raw payloads in traces.",
     },
     {
       key: "restrictReplay",
       label: "Restrict manual webhook replay to owners",
-      description: "Replay remains audited and never re-runs agent tools or business writes.",
+      description: "Only owners can replay webhooks.",
     },
     {
       key: "allowMemberUsage",
       label: "Allow members to view usage costs",
-      description: "Members can see period totals and budget status without managing keys or billing.",
+      description: "Members can view usage costs.",
     },
   ];
 
@@ -821,14 +791,13 @@ function GovernancePanel() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Governance</h2>
-              <p className="card-subtitle">Workspace release policy enforced by the server at deploy and rollback.</p>
             </div>
             <ShieldCheck size={18} color="var(--muted)" />
           </div>
           {!canManage ? (
             <div className="callout callout-info" style={{ marginBottom: 14 }}>
               <ShieldCheck size={16} />
-              <div>Your current role can view governance settings but cannot change them.</div>
+              <div>View only.</div>
             </div>
           ) : null}
           {policyError ? (
@@ -844,9 +813,7 @@ function GovernancePanel() {
               <label className="toggle-row" style={{ cursor: canManage ? "pointer" : "not-allowed" }}>
                 <span style={{ minWidth: 0 }}>
                   <span className="cell-title" style={{ display: "block" }}>Require release evidence before deployment</span>
-                  <span className="cell-sub" style={{ display: "block" }}>
-                    Deploy and rollback re-check evidence gates at commit time and leave Live unchanged when blocked.
-                  </span>
+                  <span className="cell-sub" style={{ display: "block" }}>Blocks deploy and rollback without current evidence.</span>
                 </span>
                 <input
                   type="checkbox"
@@ -867,7 +834,7 @@ function GovernancePanel() {
                   onChange={(event) => setMaxAgeInput(event.target.value)}
                   placeholder="No limit"
                 />
-                <span className="field-hint">Leave blank for no expiry limit. Applies to future deploy and rollback checks.</span>
+                <span className="field-hint">Blank means no limit.</span>
               </div>
               <div className="row wrap" style={{ marginTop: 12 }}>
                 <Button variant="primary" onClick={() => void saveLivePolicy()} disabled={!canManage || policyBusy}>
@@ -882,14 +849,13 @@ function GovernancePanel() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Governance</h2>
-              <p className="card-subtitle">Workspace-wide safety defaults. Agent-level policies still apply at execution time.</p>
             </div>
             <ShieldCheck size={18} color="var(--muted)" />
           </div>
           {!canManage ? (
             <div className="callout callout-info" style={{ marginBottom: 14 }}>
               <ShieldCheck size={16} />
-              <div>Your current role can view governance settings but cannot change them.</div>
+              <div>View only.</div>
             </div>
           ) : null}
           <div>
@@ -921,7 +887,6 @@ function GovernancePanel() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Principals and grants</h2>
-              <p className="card-subtitle">Workspace principals and their assigned grants.</p>
             </div>
             <ShieldCheck size={18} color="var(--muted)" />
           </div>
@@ -957,7 +922,6 @@ function GovernancePanel() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Recent audit events</h2>
-              <p className="card-subtitle">Redacted, bounded audit history for this workspace.</p>
             </div>
             <ShieldCheck size={18} color="var(--muted)" />
           </div>
@@ -994,9 +958,6 @@ function GovernancePanel() {
         <div className="card-head">
           <div>
             <h2 className="card-title">Developer credentials</h2>
-            <p className="card-subtitle">
-              API keys, scopes and webhook signing live in Developers, not in Governance settings.
-            </p>
           </div>
           <KeyRound size={18} color="var(--muted)" />
         </div>
@@ -1052,7 +1013,6 @@ function SystemPanel() {
         <div className="card-head">
           <div>
             <h2 className="card-title">Operations</h2>
-            <p className="card-subtitle">Worker health, queues, dead jobs, incidents and correlation lookup.</p>
           </div>
           <Server size={18} color="var(--muted)" />
         </div>
@@ -1076,14 +1036,13 @@ function SystemPanel() {
         <div className="card-head">
           <div>
             <h2 className="card-title">System diagnostics</h2>
-            <p className="card-subtitle">Advanced details stay collapsed unless you need to troubleshoot.</p>
           </div>
           <Info size={18} color="var(--muted)" />
         </div>
         {!canView ? (
           <div className="callout callout-info">
             <ShieldCheck size={16} />
-            <div>System diagnostics require owner access. Your role can still open Activity and Operations.</div>
+            <div>Owner access required.</div>
           </div>
         ) : runtimeMode === "live" ? (
           <>
@@ -1128,20 +1087,13 @@ function SystemPanel() {
                 </div>
                 <div className="kv-row">
                   <span className="kv-key">Feature policy</span>
-                  <span className="kv-val">Real business writes remain gated by policy and approvals</span>
+                  <span className="kv-val">Gated by policy and approvals</span>
                 </div>
               </div>
             </details>
           </>
         ) : (
           <>
-            <div className="callout callout-info" style={{ marginBottom: 12 }}>
-              <Info size={16} />
-              <div>
-                Prototype fixture: these values are illustrative until the console is connected to the server in a later
-                phase.
-              </div>
-            </div>
             <details className="muted-box">
               <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>
                 Runtime and console diagnostics
@@ -1173,13 +1125,6 @@ function SystemPanel() {
         )}
       </section>
 
-      <div className="callout callout-info">
-        <ShieldCheck size={16} />
-        <div>
-          Signed-out users can request a password reset from the sign-in screen when email delivery is configured.
-          Operators can also reset accounts with the local server command.
-        </div>
-      </div>
     </>
   );
 }
@@ -1415,10 +1360,6 @@ function IdentityProvidersCard() {
       <div className="card-head">
         <div>
           <h2 className="card-title">Single sign-on (OIDC)</h2>
-          <p className="card-subtitle">
-            Federated enterprise identity providers. Client secrets are encrypted server-side and never returned to
-            the browser. Unmapped groups fail closed with no local fallback.
-          </p>
         </div>
         <div className="row wrap">
           <Button size="sm" variant="ghost" onClick={() => void load()} disabled={loading || !isAdmin}>
@@ -1447,7 +1388,7 @@ function IdentityProvidersCard() {
       {!isAdmin ? (
         <div className="callout callout-info">
           <ShieldCheck size={16} />
-          <div>Identity provider configuration requires workspace admin access.</div>
+          <div>Admin access required.</div>
         </div>
       ) : loading ? (
         <p className="muted" style={{ fontSize: 12.5 }}>Loading identity providers…</p>
@@ -1455,18 +1396,11 @@ function IdentityProvidersCard() {
         <div className="callout callout-warning">
           <AlertTriangle size={16} />
           <div>
-            <strong>Enterprise identity federation is not available on this server.</strong> {featureError}
-            <div className="cell-sub" style={{ marginTop: 4 }}>
-              Set <span className="mono">ENTERPRISE_IDENTITY_ENABLED=true</span> and configure the identity adapter on the
-              server to manage OIDC providers here.
-            </div>
+            <strong>Enterprise identity federation is disabled.</strong> {featureError}
           </div>
         </div>
       ) : providers.length === 0 ? (
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          No identity providers configured yet. Add an explicit OIDC provider, then map its groups to workspace roles
-          and grants through the API.
-        </p>
+        <p className="muted" style={{ fontSize: 12.5 }}>No identity providers configured yet.</p>
       ) : (
         <div className="table-wrap">
           <table>
@@ -1511,7 +1445,7 @@ function IdentityProvidersCard() {
       <Modal
         open={manageProvider !== null}
         title={manageProvider ? `Identity provider · ${manageProvider.name ?? manageProvider.id}` : "Identity provider"}
-        description="Explicit group mappings decide the role/grants for federated users; unmapped groups fail closed. Rollback restores sanitized fields from a prior revision while preserving the current encrypted client secret."
+        description="Unmapped groups are denied."
         onClose={() => {
           if (manageBusy) return;
           setManageProvider(null);
@@ -1547,7 +1481,7 @@ function IdentityProvidersCard() {
           </div>
         )}
         <div className="section-grid" style={{ marginBottom: 14 }}>
-          <Field label="IdP group value" hint="Exact value from the configured group claim.">
+          <Field label="IdP group value">
             <input
               className="text-input"
               value={mappingGroup}
@@ -1565,7 +1499,7 @@ function IdentityProvidersCard() {
               <option value="admin">admin</option>
             </select>
           </Field>
-          <Field label="Grants" optional hint="Comma-separated grants, e.g. agents:author, agents:test">
+          <Field label="Grants" optional hint="Comma-separated, e.g. agents:author, agents:test">
             <input
               className="text-input"
               value={mappingGrants}
@@ -1617,7 +1551,7 @@ function IdentityProvidersCard() {
       <Modal
         open={createOpen}
         title="Add OIDC identity provider"
-        description="Explicit federated provider configuration. The client secret is encrypted at rest and never shown again."
+        description="Client secret is encrypted at rest."
         onClose={() => setCreateOpen(false)}
         size="lg"
         footer={
@@ -1646,7 +1580,7 @@ function IdentityProvidersCard() {
             autoFocus
           />
         </Field>
-        <Field label="Issuer" optional hint="Expected OIDC issuer URL used to validate tokens.">
+        <Field label="Issuer" optional>
           <input
             className="text-input"
             value={form.issuer}
@@ -1695,7 +1629,7 @@ function IdentityProvidersCard() {
               placeholder="kasitek-agents"
             />
           </Field>
-          <Field label="Client secret" optional hint="Encrypted server-side; never returned after creation.">
+          <Field label="Client secret" optional>
             <input
               className="text-input"
               type="password"
@@ -1705,7 +1639,7 @@ function IdentityProvidersCard() {
               placeholder="Paste the client secret"
             />
           </Field>
-          <Field label="Scopes" optional hint="Comma-separated; defaults to openid profile email.">
+          <Field label="Scopes" optional hint="Defaults to openid profile email.">
             <input
               className="text-input"
               value={form.scopes}
@@ -1713,7 +1647,7 @@ function IdentityProvidersCard() {
               placeholder="openid profile email"
             />
           </Field>
-          <Field label="Group claim" optional hint="Claim name used for explicit group mappings.">
+          <Field label="Group claim" optional>
             <input
               className="text-input"
               value={form.groupClaim}

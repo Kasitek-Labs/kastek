@@ -89,10 +89,6 @@ export function DevelopersScreen({ tab }: { tab: DeveloperTab }) {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Developers</h1>
-          <p className="page-subtitle">
-            Connect a product to Nexus with scoped keys, signed webhooks and the public SDK. No server modules
-            or privileged credentials belong in your client.
-          </p>
         </div>
       </div>
       <DeveloperTabs active={tab} />
@@ -138,14 +134,14 @@ function SectionHeader({
   actions,
 }: {
   title: string;
-  description: string;
+  description?: string;
   actions?: ReactNode;
 }) {
   return (
     <div className="row-between" style={{ alignItems: "flex-start", marginBottom: 14, flexWrap: "wrap" }}>
       <div>
         <h2 className="card-title">{title}</h2>
-        <p className="card-subtitle">{description}</p>
+        {description ? <p className="card-subtitle">{description}</p> : null}
       </div>
       {actions ? <div className="row wrap">{actions}</div> : null}
     </div>
@@ -165,10 +161,7 @@ function QuickstartView() {
               </span>
               <div className="timeline-card">
                 <h4>Create a scoped API key</h4>
-                <p>
-                  Scope the key to the project and permissions your integration needs. The secret is shown once and
-                  stored only on your server.
-                </p>
+                <p>Shown once. Store it server-side.</p>
                 <div className="row wrap" style={{ marginTop: 10 }}>
                   <Button size="sm" variant="primary" onClick={() => navigate("/developers/api-keys")}>
                     <KeyRound size={14} /> Open API keys
@@ -182,7 +175,6 @@ function QuickstartView() {
               </span>
               <div className="timeline-card">
                 <h4>Install the TypeScript SDK</h4>
-                <p>One package covers agents, sessions, runs and signed webhook helpers.</p>
                 <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
                   <pre className="code-block" style={{ margin: 0, flex: "1 1 220px" }}>
                     npm install @kasitek/agents-client
@@ -197,10 +189,6 @@ function QuickstartView() {
               </span>
               <div className="timeline-card">
                 <h4>Make your first request</h4>
-                <p>
-                  Keep the key in a server-side environment variable. Create a draft-only agent, then read its
-                  workspace detail to confirm the connection.
-                </p>
                 <div style={{ marginTop: 10 }}>
                   <pre className="code-block" aria-label="TypeScript quickstart snippet">
                     {quickstartSnippet}
@@ -217,10 +205,6 @@ function QuickstartView() {
               </span>
               <div className="timeline-card">
                 <h4>Test, then deploy in the console</h4>
-                <p>
-                  Draft changes are isolated from Live. Test in the Playground and deploy explicitly when the draft is
-                  ready.
-                </p>
                 <div className="row wrap" style={{ marginTop: 10 }}>
                   <Button size="sm" variant="secondary" onClick={() => navigate("/agents")}>
                     Open Agents <ChevronRight size={14} />
@@ -240,7 +224,6 @@ function QuickstartView() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Connection details</h2>
-              <p className="card-subtitle">Public API base URL and authentication header.</p>
             </div>
             <Terminal size={17} color="var(--muted)" />
           </div>
@@ -266,17 +249,7 @@ function QuickstartView() {
         <div className="callout callout-info">
           <ShieldCheck size={16} />
           <div>
-            <strong>Keep keys server-side.</strong> Never embed workspace keys in a browser app or mobile bundle. Use
-            short-lived sessions for user-facing chat.
-          </div>
-        </div>
-
-        <div className="callout callout-info">
-          <Info size={16} />
-          <div>
-            <strong>Draft/Live lifecycle.</strong> Unscoped <span className="mono">createAgent</span> returns a
-            draft-only agent. Test with <span className="mono">testAgentDraft</span> and deploy explicitly with{" "}
-            <span className="mono">deployWorkspaceAgent</span>.
+            <strong>Keep keys server-side.</strong> Never embed workspace keys in client code.
           </div>
         </div>
       </div>
@@ -392,7 +365,6 @@ function ApiKeysView() {
       <section className="card card-pad">
         <SectionHeader
           title="API keys"
-          description="Scoped server-to-server credentials. Secrets are revealed once at creation and can be revoked at any time."
           actions={
             <Button
               variant="primary"
@@ -407,14 +379,14 @@ function ApiKeysView() {
         {!canManage ? (
           <div className="callout callout-info" style={{ marginBottom: 14 }}>
             <ShieldCheck size={16} />
-            <div>Your current role can view key metadata but cannot create or revoke keys.</div>
+            <div>View only.</div>
           </div>
         ) : null}
         {apiKeys.length === 0 ? (
           <EmptyState
             icon={<KeyRound size={20} />}
             title="No API keys yet"
-            description="Create a scoped key for your backend or SDK integration. Start with read and write only on the projects you need."
+            description="Create a scoped key for server-to-server calls."
             action={
               <Button variant="primary" onClick={openCreate} disabled={!canManage}>
                 <Plus size={15} /> Create API key
@@ -476,7 +448,7 @@ function ApiKeysView() {
       <Modal
         open={createOpen}
         title="Create API key"
-        description="Scope this key to the project and permissions your integration actually needs."
+        description="The secret is shown once."
         onClose={() => setCreateOpen(false)}
         footer={
           <>
@@ -495,7 +467,7 @@ function ApiKeysView() {
             <div>{createError}</div>
           </div>
         ) : null}
-        <Field label="Label" error={labelError} hint="Use a name you will recognize, such as “Growth backend”.">
+        <Field label="Label" error={labelError}>
           <input
             className="text-input"
             value={label}
@@ -507,10 +479,7 @@ function ApiKeysView() {
             autoFocus
           />
         </Field>
-        <Field
-          label="Project scope"
-          hint="A project-bound key is restricted on the server; it cannot request another project."
-        >
+        <Field label="Project scope">
           <select
             className="select-input"
             style={{ width: "100%" }}
@@ -570,7 +539,7 @@ function ApiKeysView() {
                 void revokeApiKey(target.id).then((result) => {
                   setRevoking(false);
                   if (result.ok) {
-                    pushToast(`“${target.label}” revoked. Integrations using it will receive 401 responses.`);
+                    pushToast(`“${target.label}” revoked.`);
                     setRevokeTarget(null);
                   } else {
                     pushToast(result.message, "danger");
@@ -586,8 +555,7 @@ function ApiKeysView() {
         <div className="callout callout-danger">
           <AlertTriangle size={16} />
           <div>
-            <strong>Immediate impact.</strong> Any backend, CI job or SDK client using{" "}
-            <span className="mono">{revokeTarget?.prefix}</span> will lose access. Other keys are unaffected.
+            <strong>Immediate impact.</strong> Requests using <span className="mono">{revokeTarget?.prefix}</span> will fail.
           </div>
         </div>
       </Modal>
@@ -595,7 +563,7 @@ function ApiKeysView() {
       <Modal
         open={rotateTarget !== null}
         title={`Rotate “${rotateTarget?.label ?? ""}”?`}
-        description="The server issues a replacement key with the same label, scope and project restrictions, then revokes the old key."
+        description="Issues a replacement key and revokes the old one."
         onClose={() => {
           if (!rotating) setRotateTarget(null);
         }}
@@ -624,7 +592,7 @@ function ApiKeysView() {
                     if (!secret) throw new Error("The server did not return the replacement key.");
                     setCreatedSecret({ label: `${target.label} (rotated)`, secret });
                     setRotateTarget(null);
-                    pushToast(`“${target.label}” rotated. Copy the replacement key now — the old key is revoked.`);
+                    pushToast(`“${target.label}” rotated. Copy the replacement key now.`);
                     await refresh();
                   })
                   .catch((error) => setRotateError(errorMessage(error)))
@@ -645,8 +613,7 @@ function ApiKeysView() {
         <div className="callout callout-warning">
           <AlertTriangle size={16} />
           <div>
-            <strong>Immediate cutover.</strong> Integrations using <span className="mono">{rotateTarget?.prefix}</span>{" "}
-            must switch to the new key immediately; the old key stops working.
+            <strong>Immediate cutover.</strong> <span className="mono">{rotateTarget?.prefix}</span> stops working now.
           </div>
         </div>
       </Modal>
@@ -772,10 +739,7 @@ function WebhooksView() {
           <div className="row-between" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
             <div>
               <strong>Signing secret for “{createdWebhook.name}”</strong>
-              <div className="cell-sub">
-                Shown once. Use it to verify the <span className="mono">x-kasitek-signature</span> header against the
-                raw request body.
-              </div>
+              <div className="cell-sub">Shown once.</div>
             </div>
             <CopyButton value={createdWebhook.secret} toastMessage="Signing secret copied." />
           </div>
@@ -791,7 +755,6 @@ function WebhooksView() {
       <section className="card card-pad">
         <SectionHeader
           title="Webhooks"
-          description="Deliver signed events to your service. Endpoints and delivery logs are separate from endpoint creation so day-to-day diagnosis stays simple."
           actions={
             <>
               <div className="segmented" role="tablist" aria-label="Webhook views">
@@ -831,10 +794,6 @@ function WebhooksView() {
             <div className="row-between wrap" style={{ alignItems: "flex-start", marginBottom: 10 }}>
               <div>
                 <div className="cell-title">Delivery diagnostics</div>
-                <div className="cell-sub">
-                  Process due retries now with an optional controlled clock. Replays resend stored notification events
-                  only; no agent tools run.
-                </div>
               </div>
               <Badge tone={canManage ? "info" : "neutral"}>{canManage ? "Webhook manager" : "Read only"}</Badge>
             </div>
@@ -845,11 +804,7 @@ function WebhooksView() {
               </div>
             ) : null}
             <div className="section-grid">
-              <Field
-                label="Controlled clock (ISO 8601)"
-                optional
-                hint="Leave blank to use the server's current time. Applies to test deliveries, dispatches and replays on this page."
-              >
+              <Field label="Controlled clock (ISO 8601)" optional>
                 <input
                   className="text-input"
                   value={dispatchNow}
@@ -898,9 +853,6 @@ function WebhooksView() {
                     Clear clock
                   </Button>
                 </div>
-                <span className="field-hint">
-                  Uses the bounded outbox retry budget. Controlled clocks must be valid ISO timestamps.
-                </span>
               </div>
             </div>
           </section>
@@ -911,7 +863,7 @@ function WebhooksView() {
             <EmptyState
               icon={<Webhook size={20} />}
               title="No webhook endpoints"
-              description="Register an HTTPS endpoint to receive signed events for runs, failures and approval requests. Retries and timeouts use server defaults."
+              description="Register an HTTPS endpoint to receive signed events."
               action={
                 <Button variant="primary" onClick={openAdd} disabled={!canManage}>
                   <Plus size={15} /> Add endpoint
@@ -979,9 +931,7 @@ function WebhooksView() {
                           void toggleWebhookStatus(endpoint.id).then((result) => {
                             if (result.ok) {
                               pushToast(
-                                wasActive
-                                  ? `${endpoint.name} paused. New events will not be delivered.`
-                                  : `${endpoint.name} resumed. Queued events will deliver on the next pass.`,
+                                wasActive ? `${endpoint.name} paused.` : `${endpoint.name} resumed.`,
                               );
                             } else {
                               pushToast(result.message, "danger");
@@ -1005,7 +955,6 @@ function WebhooksView() {
                     <span>
                       Signing secret <span className="mono">{endpoint.signingKey}</span> · Created {endpoint.createdAt}
                     </span>
-                    <span>Retries and timeouts use server defaults</span>
                   </div>
                   <details>
                     <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--muted)" }}>
@@ -1026,7 +975,7 @@ function WebhooksView() {
                               .then(async (result) => {
                                 await refresh();
                                 pushToast(
-                                  `Test delivery ${result.delivery?.status ?? "queued"} for ${endpoint.name}. Delivery appears in logs.`,
+                                  `Test delivery ${result.delivery?.status ?? "queued"} for ${endpoint.name}.`,
                                 );
                               })
                               .catch((cause) => pushToast(errorMessage(cause), "danger"));
@@ -1037,28 +986,17 @@ function WebhooksView() {
                       >
                         <RefreshCw size={13} /> Send test event
                       </Button>
-                      <span className="field-hint" style={{ alignSelf: "center" }}>
-                        Test event uses the signed delivery path; no business tools run.
-                      </span>
                     </div>
                   </details>
                 </div>
               ))}
-              <div className="callout callout-info">
-                <Info size={16} />
-                <div>
-                  Verify deliveries with HMAC-SHA256 over the exact request body using{" "}
-                  <span className="mono">x-kasitek-signature</span>. During key rotation,{" "}
-                  <span className="mono">x-kasitek-signature-previous</span> verifies the grace window.
-                </div>
-              </div>
             </div>
           )
         ) : deliveries.length === 0 ? (
           <EmptyState
             icon={<Webhook size={20} />}
             title="No deliveries yet"
-            description="Once an endpoint is active, delivery attempts appear here with attempt counts, failure details and authorized replay."
+            description="Delivery attempts appear here."
             action={
               <Button variant="secondary" onClick={() => setSection("endpoints")}>
                 View endpoints
@@ -1128,7 +1066,7 @@ function WebhooksView() {
       <Modal
         open={addOpen}
         title="Add webhook endpoint"
-        description="Ask only for what is needed. Retries, timeouts and signing use server defaults."
+        description="Uses server defaults for retries, timeouts and signing."
         onClose={() => setAddOpen(false)}
         footer={
           <>
@@ -1147,11 +1085,7 @@ function WebhooksView() {
             <div>{addError}</div>
           </div>
         ) : null}
-        <Field
-          label="Endpoint URL"
-          error={urlError}
-          hint="HTTPS endpoint that receives JSON events. Private or localhost destinations require server allow-listing."
-        >
+        <Field label="Endpoint URL" error={urlError} hint="Private destinations require server allow-listing.">
           <input
             className="text-input"
             value={url}
@@ -1163,11 +1097,7 @@ function WebhooksView() {
             autoFocus
           />
         </Field>
-        <Field
-          label="Description"
-          optional
-          hint="Used as the endpoint name. If left blank, a name is derived from the URL hostname."
-        >
+        <Field label="Description" optional hint="Defaults to the URL hostname.">
           <input
             className="text-input"
             value={description}
@@ -1268,18 +1198,13 @@ ${JSON.stringify(
             {selectedDelivery.status === "failed" ? (
               <div className="callout callout-warning">
                 <Info size={16} />
-                <div>
-                  Replay sends the same signed event with the same event ID, so receivers can deduplicate. It does not
-                  re-run the agent or any business tool.
-                </div>
+                <div>Replay resends the same event ID without re-running the agent.</div>
               </div>
             ) : (
               <div className="callout callout-info">
                 <Info size={16} />
                 <div>
-                  {selectedDelivery.status === "replayed"
-                    ? "This delivery has been replayed. The attempt history and audit entry remain attached."
-                    : "Delivered events stay read-only unless a receiver confirms it never processed the event."}
+                  {selectedDelivery.status === "replayed" ? "Already replayed." : "Read-only."}
                 </div>
               </div>
             )}
@@ -1309,7 +1234,7 @@ ${JSON.stringify(
       <Modal
         open={replayTarget !== null}
         title={`Replay ${replayTarget?.id ?? ""}?`}
-        description="Confirm the receiver can handle a duplicate before sending the same event again."
+        description="Confirm the receiver can handle a duplicate."
         onClose={() => setReplayTarget(null)}
         size="sm"
         footer={
@@ -1329,7 +1254,7 @@ ${JSON.stringify(
                   setReplayBusy(false);
                   if (result.ok) {
                     pushToast(
-                      `${target.id} queued for replay to ${endpointName(target.endpointId)}. Audit entry recorded.`,
+                      `${target.id} queued for replay.`,
                     );
                     setReplayTarget(null);
                   } else {
@@ -1352,16 +1277,8 @@ ${JSON.stringify(
         <div className="callout callout-warning" style={{ marginBottom: 12 }}>
           <AlertTriangle size={16} />
           <div>
-            <strong>Possible duplicate effect.</strong> The receiver may have already processed this event. It keeps the
-            same event ID so idempotent receivers can ignore the repeat.
+            <strong>Possible duplicate.</strong> Same event ID is reused.
           </div>
-        </div>
-        <div className="muted-box">
-          <div className="field-label" style={{ marginBottom: 5 }}>Audit evidence</div>
-          <p style={{ fontSize: 12.5, color: "var(--ink-2)" }}>
-            Manual replay is recorded with your account, endpoint, delivery and timestamp. Agent tools and Live
-            versions are not invoked.
-          </p>
         </div>
       </Modal>
     </div>
@@ -1372,27 +1289,16 @@ function DocumentationView() {
   const { navigate } = useAgentsUi();
   return (
     <div className="stack">
-      <div className="callout callout-info">
-        <Info size={16} />
-        <div>
-          This is the concise in-console guide for the public API. Every management action is available through the
-          SDK; the console adds no hidden authority.
-        </div>
-      </div>
-
       <div className="section-grid">
         <section className="card card-pad">
           <div className="card-head">
             <div>
               <h2 className="card-title">Authentication</h2>
-              <p className="card-subtitle">Scoped API keys for server-to-server calls.</p>
             </div>
             <Code2 size={17} color="var(--muted)" />
           </div>
           <pre className="code-block" style={{ marginTop: 0 }}>{authSnippet}</pre>
-          <p style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 10 }}>
-            Send keys only from a backend. A key can do only what its scopes and the account’s workspace access allow.
-          </p>
+          <p style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 10 }}>Send keys only from a backend.</p>
           <div style={{ marginTop: 10 }}>
             <Button size="sm" variant="secondary" onClick={() => navigate("/developers/api-keys")}>
               <KeyRound size={14} /> Manage API keys
@@ -1404,15 +1310,14 @@ function DocumentationView() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Agents and lifecycle</h2>
-              <p className="card-subtitle">Draft and Live belong to each agent.</p>
             </div>
             <Rocket size={17} color="var(--muted)" />
           </div>
           <ul className="diff-list">
-            <li className="changed">Edits autosave to the agent’s Draft and never change Live.</li>
-            <li className="added">Deployment is explicit per agent and records the version and evidence.</li>
-            <li className="warning">Rollback changes only that agent’s Live target; existing conversations stay pinned.</li>
-            <li>Projects are optional filters over one workspace inventory.</li>
+            <li className="changed">Edits autosave to Draft.</li>
+            <li className="added">Deployment is explicit per agent.</li>
+            <li className="warning">Rollback changes only Live; conversations stay pinned.</li>
+            <li>Projects are optional filters.</li>
           </ul>
           <div className="row wrap" style={{ marginTop: 12 }}>
             <Button size="sm" variant="secondary" onClick={() => navigate("/agents")}>
@@ -1428,15 +1333,13 @@ function DocumentationView() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Webhooks and signatures</h2>
-              <p className="card-subtitle">HMAC-SHA256 over the exact raw request body.</p>
             </div>
             <Webhook size={17} color="var(--muted)" />
           </div>
           <pre className="code-block" style={{ marginTop: 0 }}>{verifySnippet}</pre>
           <p style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 10 }}>
-            Verify before parsing JSON. Compare <span className="mono">x-kasitek-signature</span> using a
-            constant-time check. During key rotation, accept <span className="mono">x-kasitek-signature-previous</span>{" "}
-            until the grace window ends.
+            Verify <span className="mono">x-kasitek-signature</span> on the raw body. Accept{" "}
+            <span className="mono">x-kasitek-signature-previous</span> during rotation.
           </p>
           <div style={{ marginTop: 10 }}>
             <Button size="sm" variant="secondary" onClick={() => navigate("/developers/webhooks")}>
@@ -1449,26 +1352,25 @@ function DocumentationView() {
           <div className="card-head">
             <div>
               <h2 className="card-title">Errors and redaction</h2>
-              <p className="card-subtitle">Actionable errors without leaking secrets.</p>
             </div>
             <ShieldCheck size={17} color="var(--muted)" />
           </div>
           <ul className="permission-list">
             <li>
               <CheckCircle2 size={14} />
-              <span>Error responses return a stable code and a message that names the next step.</span>
+              <span>Stable error codes with a next step.</span>
             </li>
             <li>
               <CheckCircle2 size={14} />
-              <span>Tool arguments, recipient addresses and raw payloads stay redacted in console traces.</span>
+              <span>Tool arguments and payloads are redacted in traces.</span>
             </li>
             <li>
               <CheckCircle2 size={14} />
-              <span>Replay and manual recovery are audited and never invoke business tools.</span>
+              <span>Replay is audited and never invokes business tools.</span>
             </li>
             <li>
               <CheckCircle2 size={14} />
-              <span>Mutating calls accept an idempotency key where supported to avoid duplicate work.</span>
+              <span>Mutating calls accept an idempotency key.</span>
             </li>
           </ul>
           <div style={{ marginTop: 12 }}>

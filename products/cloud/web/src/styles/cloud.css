@@ -509,8 +509,17 @@
 }
 
 .cloud-credential-prompt {
-  max-width: 560px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  overflow-wrap: anywhere;
+  width: 100%;
+  max-width: 420px;
   margin: 32px auto;
+}
+
+.cloud-credential-prompt > :last-child {
+  margin-top: 12px;
 }
 
 .connect-page {

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CloudHost, CloudInferenceStatus } from "@kasitek-labs/contracts";
-import { CloudApiError, cloudApi, errorMessage } from "./api";
+import { CloudApiError, cloudApi } from "./api";
 import { useCloud } from "./session";
-import { PlatformInferenceProvider } from "@/nexus-ui/platformInference";
+import { inferenceFailureLabel, PlatformInferenceProvider } from "@/nexus-ui/platformInference";
 import {
   clearProviderModelCache,
   createProviderConnection,
@@ -12,19 +12,14 @@ import {
 
 export const MANAGED_INFERENCE_PRESET = "kasitek-auto";
 export const MANAGED_INFERENCE_MODEL = "openrouter/free";
-export const MANAGED_INFERENCE_CONNECTION_NAME = "KasiTek Auto (Free)";
+export const MANAGED_INFERENCE_CONNECTION_NAME = "Nexus Default";
 
 export function platformInferenceError(error: unknown): string {
-  if (error instanceof CloudApiError) {
-    const suffix = error.retryAfterSeconds ? ` Retry in ${error.retryAfterSeconds}s.` : "";
-    return `${error.message}${error.code ? ` (${error.code})` : ""}.${suffix}`;
-  }
-  const code =
-    error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string"
-      ? (error as { code: string }).code
-      : null;
-  const message = errorMessage(error);
-  return code && !message.includes(code) ? `${message} (${code})` : message;
+  const code = error && typeof error === "object" && "code" in error ? error.code : null;
+  const label = inferenceFailureLabel(typeof code === "string" ? code : null);
+  return error instanceof CloudApiError && error.retryAfterSeconds
+    ? `${label}. Retry in ${error.retryAfterSeconds}s.`
+    : label;
 }
 
 export function platformInferenceActionLabel(status: CloudInferenceStatus | null): string {
@@ -76,13 +71,13 @@ export function PlatformInferenceBridge({
     void refresh();
   }, [refresh]);
 
-  const enableKasiTekAuto = useCallback(
+  const enableNexusDefault = useCallback(
     async (options: { makeDefault?: boolean; label?: string } = {}) => {
       if (!workspaceId) throw new Error("No active workspace");
       const current = status;
       if (!current) throw new Error("Platform inference status is not loaded");
       if (!current.available) {
-        throw new Error(current.error?.message ?? "KasiTek Auto is unavailable");
+        throw new Error(current.error?.message ?? "Nexus Default is unavailable");
       }
       if (!canManageCloud) {
         throw new Error("Workspace owner or admin role required");
@@ -113,7 +108,7 @@ export function PlatformInferenceBridge({
               ? (cause as { code: string }).code
               : null;
           // Existing agents/defaults/BYOK are never redirected: if the server refused
-          // a default change, add KasiTek Auto as a non-default option instead.
+          // a default change, add Nexus Default as a non-default option instead.
           if (options.makeDefault && code === "DEFAULT_CHANGED") {
             await createProviderConnection(input);
           } else {
@@ -176,7 +171,7 @@ export function PlatformInferenceBridge({
     [canManageCloud, refresh, workspaceId],
   );
 
-  // New hosted (KasiTek-managed) workspaces default to KasiTek Auto without BYOK
+  // New hosted (KasiTek-managed) workspaces default to Nexus Default without BYOK
   // only when no provider connection/default/agent configuration exists yet.
   useEffect(() => {
     if (!workspaceId || loading || !status?.available || host.kind !== "managed" || !canManageCloud) return;
@@ -191,7 +186,7 @@ export function PlatformInferenceBridge({
         const listed = await fetchProviderConnections();
         if (cancelled) return;
         if (listed.connections.length > 0 || listed.default) return;
-        await enableKasiTekAuto({ makeDefault: true, label: `Nexus hosted · ${host.name}` });
+        await enableNexusDefault({ makeDefault: true, label: `Nexus hosted · ${host.name}` });
       } catch (cause) {
         if (!cancelled) setActionError(platformInferenceError(cause));
       }
@@ -199,7 +194,7 @@ export function PlatformInferenceBridge({
     return () => {
       cancelled = true;
     };
-  }, [canManageCloud, enableKasiTekAuto, host.id, host.kind, loading, status?.available, status?.endpoint, workspaceId]);
+  }, [canManageCloud, enableNexusDefault, host.id, host.kind, loading, status?.available, status?.endpoint, workspaceId]);
 
   const value = useMemo(
     () => ({
@@ -212,7 +207,7 @@ export function PlatformInferenceBridge({
       canManageCloud,
       hostKind: host.kind,
       refresh,
-      enableKasiTekAuto,
+      enableNexusDefault,
       revokeGrant,
       setWorkspaceEnabled,
       clearActionError: () => setActionError(null),
@@ -222,7 +217,7 @@ export function PlatformInferenceBridge({
       actionError,
       busy,
       canManageCloud,
-      enableKasiTekAuto,
+      enableNexusDefault,
       error,
       host.kind,
       loading,

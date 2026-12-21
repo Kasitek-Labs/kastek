@@ -406,10 +406,6 @@ export function KnowledgeScreen() {
         <div className="page-head">
           <div className="page-title-block">
             <h1 className="page-title">Knowledge</h1>
-            <p className="page-subtitle">
-              Shared collections of documents that agents can search. One collection can be attached to any number of
-              agents.
-            </p>
           </div>
           <div className="page-actions">
             <Button
@@ -438,7 +434,7 @@ export function KnowledgeScreen() {
           <EmptyState
             icon={<BookOpen size={20} />}
             title="No knowledge collections"
-            description="Create a collection, upload documents, then attach it from an agent’s Configure tab."
+            description="Create a collection to get started."
             action={
               <Button variant="primary" onClick={() => setCreateOpen(true)} disabled={!canManage}>
                 New collection
@@ -510,7 +506,6 @@ export function KnowledgeScreen() {
                 <h2 className="card-title">
                   Documents in {knowledgeBases.find((item) => item.id === selectedKb)?.name ?? "collection"}
                 </h2>
-                <p className="card-subtitle">Inspect ingestion status, reindex or delete documents.</p>
               </div>
               <div className="row wrap">
                 <Button size="sm" variant="secondary" onClick={openJobs}>
@@ -660,7 +655,7 @@ export function KnowledgeScreen() {
         <Modal
           open={createOpen}
           title="New collection"
-          description="Collections group documents agents can search. You can attach it to agents from Configure."
+          description="Attach it to agents from Configure."
           onClose={() => setCreateOpen(false)}
           size="sm"
           footer={
@@ -694,7 +689,7 @@ export function KnowledgeScreen() {
         <Modal
           open={uploadOpen}
           title="Add to knowledge"
-          description="Paste text/markdown or upload a document. The server chunks, embeds and indexes it asynchronously."
+          description="Indexed asynchronously."
           onClose={() => setUploadOpen(false)}
           footer={
             <>
@@ -756,7 +751,7 @@ export function KnowledgeScreen() {
                   disabled={uploading}
                 />
               </Field>
-              <Field label="Text" hint="Plain text or Markdown.">
+              <Field label="Text">
                 <textarea
                   className="textarea-input"
                   value={docText}
@@ -768,7 +763,7 @@ export function KnowledgeScreen() {
               </Field>
             </>
           ) : (
-            <Field label="File" hint="Supported types follow server configuration (PDF, DOCX, PPTX, text, markdown, HTML, CSV, JSON, images/OCR). Large files upload in 8 MB parts.">
+            <Field label="File" hint="Supported types follow server config.">
               <input
                 type="file"
                 onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)}
@@ -782,7 +777,7 @@ export function KnowledgeScreen() {
         <Modal
           open={aclTarget !== null}
           title="Document access control (ACL)"
-          description="Controls which principals and grants can retrieve or download this document. Empty object or public: true makes it accessible to authorized workspace readers."
+          description="Empty object or public: true allows workspace readers."
           onClose={() => {
             if (!aclBusy) setAclTarget(null);
           }}
@@ -802,15 +797,6 @@ export function KnowledgeScreen() {
               <div>{aclError}</div>
             </div>
           ) : null}
-          <div className="callout callout-info" style={{ marginBottom: 12 }}>
-            <Info size={16} />
-            <div>
-              Shape: <span className="mono">{`{ "public": true }`}</span>,{" "}
-              <span className="mono">{`{ "principals": ["principal-id"] }`}</span>, or{" "}
-              <span className="mono">{`{ "grants": ["agents:invoke"] }`}</span>. Explicit principals/grants with public
-              false restrict access to matching callers.
-            </div>
-          </div>
           <Field label="ACL (JSON object)">
             <textarea
               className="textarea-input"
@@ -826,7 +812,7 @@ export function KnowledgeScreen() {
         <Modal
           open={retentionTarget !== null}
           title="Document retention"
-          description="Expired documents are no longer retrieved, cited or downloaded. The document record stays visible in API listings with includeExpired=true."
+          description="Expired documents are hidden from retrieval."
           onClose={() => {
             if (!retentionBusy) setRetentionTarget(null);
           }}
@@ -871,7 +857,7 @@ export function KnowledgeScreen() {
                 : "No expiry currently set."}
             </div>
           </div>
-          <Field label="Expires at end of day" hint="Document becomes unavailable after 23:59:59 on this date.">
+          <Field label="Expires at end of day">
             <input
               className="text-input"
               type="date"
@@ -888,7 +874,7 @@ export function KnowledgeScreen() {
         <Modal
           open={chunksTarget !== null}
           title={chunksTarget ? `Chunks · ${chunksTarget.name}` : "Document chunks"}
-          description="Indexed chunk text returned by the knowledge service. Chunks honor document ACL and retention checks."
+          description="Indexed chunk text."
           onClose={() => {
             setChunksTarget(null);
             setChunksError(null);
@@ -910,8 +896,8 @@ export function KnowledgeScreen() {
 
         <Modal
           open={jobsOpen}
-          title="Ingestion and embedding jobs"
-          description="Recent knowledge jobs for this collection. Cancel queued/running jobs explicitly; completed jobs cannot be cancelled."
+          title="Ingestion jobs"
+          description="Completed jobs cannot be cancelled."
           onClose={() => {
             if (!jobsBusy) setJobsOpen(false);
           }}
@@ -976,7 +962,7 @@ export function KnowledgeScreen() {
         <Modal
           open={deleteDocTarget !== null}
           title="Delete document?"
-          description="Deleting removes the document and its indexed chunks from this collection. Agents referencing the collection stop seeing it."
+          description="Removes the document and its chunks."
           onClose={() => {
             if (!docActionBusy) setDeleteDocTarget(null);
           }}
@@ -996,7 +982,6 @@ export function KnowledgeScreen() {
             <div className="cell-title">
               {String(deleteDocTarget?.filename ?? deleteDocTarget?.title ?? deleteDocTarget?.id ?? "Document")}
             </div>
-            <div className="cell-sub">This action is recorded in the workspace audit log.</div>
           </div>
         </Modal>
       </>
@@ -1007,10 +992,6 @@ export function KnowledgeScreen() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Knowledge</h1>
-          <p className="page-subtitle">
-            Shared collections of documents that agents can search before answering. One collection can be attached to
-            any number of agents.
-          </p>
         </div>
       </div>
 
@@ -1018,7 +999,7 @@ export function KnowledgeScreen() {
         <EmptyState
           icon={<BookOpen size={20} />}
           title="No knowledge collections"
-          description="Collections group documents agents can search. Create a collection, upload documents, then attach it from an agent’s Configure tab."
+          description="Create a collection to get started."
           action={
             <Button variant="primary" onClick={() => navigate("/agents")}>
               Open Agents
@@ -1027,13 +1008,6 @@ export function KnowledgeScreen() {
         />
       ) : (
         <div className="stack">
-          <div className="callout callout-info">
-            <Info size={16} />
-            <div>
-              <strong>Prototype preview.</strong> Collection creation, upload and ingestion retry belong to the
-              Knowledge vertical slice. Attachment to an agent is previewed in each agent’s Configure tab.
-            </div>
-          </div>
           <div className="table-wrap">
             <table>
               <thead>
@@ -1649,10 +1623,6 @@ export function WorkflowsScreen() {
         <div className="page-head">
           <div className="page-title-block">
             <h1 className="page-title">Workflows</h1>
-            <p className="page-subtitle">
-              Multi-step processes that coordinate agents, approvals and human inputs. Pending inputs stay visible in
-              Approvals.
-            </p>
           </div>
           <div className="page-actions">
             <Button variant="secondary" onClick={() => navigate("/approvals")}>Open Approvals</Button>
@@ -1704,7 +1674,7 @@ export function WorkflowsScreen() {
             <EmptyState
               icon={<Workflow size={20} />}
               title="No workflows yet"
-              description="Create and publish workflow definitions through the API or SDK. Pending approvals appear in Approvals."
+              description="Create a workflow definition through the API or SDK."
               action={
                 <Button variant="secondary" onClick={() => navigate("/developers/documentation")}>
                   Read API documentation
@@ -1770,10 +1740,6 @@ export function WorkflowsScreen() {
               <div className="row-between wrap" style={{ alignItems: "flex-start" }}>
                 <div>
                   <h2 className="card-title">Triggers</h2>
-                  <p className="card-subtitle">
-                    Versioned schedule/event bindings. Activation validates the workflow revision and service identity;
-                    stopping cancels pending invocations for the stop condition.
-                  </p>
                 </div>
                 <div className="row wrap">
                   <Button
@@ -1794,7 +1760,7 @@ export function WorkflowsScreen() {
                 <EmptyState
                   icon={<Workflow size={20} />}
                   title="No workflow triggers yet"
-                  description="Create a trigger bound to a published workflow revision, an active deployment and a service principal."
+                  description="Bind a published workflow to a schedule or event."
                   action={
                     <Button variant="primary" onClick={openTriggerCreate} disabled={!canManage}>
                       New trigger
@@ -1842,10 +1808,6 @@ export function WorkflowsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Scheduler diagnostics</h2>
-                  <p className="card-subtitle">
-                    Run one bounded scheduler tick with an optional controlled clock. Due schedule triggers create runs
-                    only through their configured service identity.
-                  </p>
                 </div>
                 <Badge tone="neutral">Controlled clock</Badge>
               </div>
@@ -1886,7 +1848,7 @@ export function WorkflowsScreen() {
           <EmptyState
             icon={<Workflow size={20} />}
             title="No workflow runs yet"
-            description="Runs appear when a trigger or API call starts a published workflow. Open a run to inspect steps, waits and approvals."
+            description="Runs appear when a trigger or API call starts a workflow."
           />
         ) : (
           <div className="table-wrap">
@@ -1916,7 +1878,7 @@ export function WorkflowsScreen() {
         <Modal
           open={triggerOpen}
           title="New workflow trigger"
-          description="Creates a draft trigger version. Nothing is scheduled until you explicitly activate a version."
+          description="Nothing runs until you activate a version."
           onClose={() => setTriggerOpen(false)}
           size="lg"
           footer={
@@ -1944,7 +1906,7 @@ export function WorkflowsScreen() {
             />
           </Field>
           <div className="section-grid">
-            <Field label="Workflow" hint="Only published revisions can be bound to a trigger.">
+            <Field label="Workflow">
               <select
                 className="select-input"
                 style={{ width: "100%" }}
@@ -1964,7 +1926,7 @@ export function WorkflowsScreen() {
                 ))}
               </select>
             </Field>
-            <Field label="Workflow revision" optional hint="Defaults to the latest revision; activation requires it to be published.">
+            <Field label="Workflow revision" optional hint="Defaults to latest.">
               <input
                 className="text-input"
                 value={triggerRevision}
@@ -1972,7 +1934,7 @@ export function WorkflowsScreen() {
                 placeholder="Latest"
               />
             </Field>
-            <Field label="Deployment ID" hint="Active agent deployment that hosts the workflow's tool/service identity.">
+            <Field label="Deployment ID">
               <input
                 className="text-input"
                 value={triggerDeploymentId}
@@ -1980,7 +1942,7 @@ export function WorkflowsScreen() {
                 placeholder="deployment UUID"
               />
             </Field>
-            <Field label="Service principal ID" hint="Principal used to start workflow runs on schedule/events.">
+            <Field label="Service principal ID">
               <input
                 className="text-input"
                 value={triggerPrincipalId}
@@ -2015,8 +1977,8 @@ export function WorkflowsScreen() {
             label="Config (JSON object)"
             hint={
               triggerKind === "event"
-                ? 'Event triggers use {"eventName":"...", "filter": {...}}. Events are delivered through the authenticated named-event endpoint.'
-                : 'Schedule triggers use {"timezone":"UTC","at":"09:00"} or cron-like server-supported fields.'
+                ? '{"eventName":"...", "filter": {...}}'
+                : '{"timezone":"UTC","at":"09:00"}'
             }
           >
             <textarea
@@ -2032,7 +1994,7 @@ export function WorkflowsScreen() {
         <Modal
           open={managedTrigger !== null}
           title={managedTrigger ? `Trigger · ${managedTrigger.name}` : "Trigger"}
-          description="Version activation is explicit and validated against the published workflow revision, deployment and service principal."
+          description="Activation validates the workflow revision, deployment and principal."
           onClose={() => {
             if (triggerBusy) return;
             setManagedTrigger(null);
@@ -2172,7 +2134,6 @@ export function WorkflowsScreen() {
                   >
                     {triggerBusy === "version" ? "Creating…" : "Create draft version"}
                   </Button>
-                  <span className="field-hint">Existing active version stays active until you activate the new draft.</span>
                 </div>
               </section>
               <pre className="code-block" style={{ marginTop: 0 }}>{JSON.stringify(managedTrigger?.detail ?? {}, null, 2)}</pre>
@@ -2183,7 +2144,7 @@ export function WorkflowsScreen() {
         <Modal
           open={editWorkflow !== null}
           title={editWorkflow ? `Edit workflow · ${editWorkflow.name}` : "Edit workflow"}
-          description="Editing saves a new draft revision (server-validated). Published revisions stay immutable until you publish explicitly."
+          description="Saves a new draft revision."
           onClose={() => {
             if (editBusy) return;
             setEditWorkflow(null);
@@ -2218,7 +2179,7 @@ export function WorkflowsScreen() {
           {editBusy === "load" ? (
             <p className="muted" role="status">Loading revision definition…</p>
           ) : (
-            <Field label={`Definition for revision r${editWorkflow?.revision ?? ""} (JSON)`} hint="Saving creates a new draft revision using expectedRevision; concurrent edits are rejected.">
+            <Field label={`Definition for revision r${editWorkflow?.revision ?? ""} (JSON)`}>
               <textarea
                 className="textarea-input"
                 style={{ minHeight: 340, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -2238,7 +2199,7 @@ export function WorkflowsScreen() {
         <Modal
           open={simulationWorkflow !== null}
           title={simulationWorkflow ? `Simulate workflow · ${simulationWorkflow.name}` : "Simulate workflow"}
-          description="Zero-effect fixture simulation. Leave fixtures blank to use fixtures embedded in the revision definition, or supply a temporary fixture array for this simulation only."
+          description="No live run or side effects. Blank uses embedded fixtures."
           onClose={() => {
             if (!simulationBusy) setSimulationWorkflow(null);
           }}
@@ -2266,7 +2227,7 @@ export function WorkflowsScreen() {
           ) : null}
           <Field
             label="Temporary fixtures (JSON array, optional)"
-            hint='Fixture shape: [{"name":"case","input":{...},"facts":{...},"stepInputs":{...},"outputs":{"stepId":{...}},"outcomes":{"stepId":"success"},"expect":{"terminalStep":"done"}}]. Blank uses the revision definition fixtures.'
+            hint='[{"name":"case","input":{},"expect":{"terminalStep":"done"}}]'
           >
             <textarea
               className="textarea-input"
@@ -2286,7 +2247,7 @@ export function WorkflowsScreen() {
         <Modal
           open={simulationResult !== null}
           title={simulationResult ? `Simulation · ${simulationResult.name}` : "Simulation"}
-          description="Server-side fixture simulation. No live workflow run, tool write or notification is created."
+          description="No live run or side effects."
           onClose={() => setSimulationResult(null)}
           size="lg"
         >
@@ -2296,7 +2257,7 @@ export function WorkflowsScreen() {
         <Modal
           open={selectedRun !== null}
           title={selectedRun ? `Workflow run ${selectedRun.id.slice(0, 12)}` : "Workflow run"}
-          description="Run inspection shows the server snapshot; pending approvals/inputs stay in Approvals."
+          description="Pending approvals stay in Approvals."
           onClose={() => setSelectedRun(null)}
           size="lg"
           footer={
@@ -2323,7 +2284,7 @@ export function WorkflowsScreen() {
         <Modal
           open={newOpen}
           title="New workflow"
-          description="Author the workflow definition as JSON. Validate and publish explicitly; raw configuration stays in this advanced editor."
+          description="JSON definition. Validate and publish explicitly."
           onClose={() => setNewOpen(false)}
           size="lg"
           footer={
@@ -2350,7 +2311,7 @@ export function WorkflowsScreen() {
               autoFocus
             />
           </Field>
-          <Field label="Definition (JSON)" hint="The server validates steps, edges and timeout branches before saving/publishing.">
+          <Field label="Definition (JSON)">
             <textarea
               className="textarea-input"
               style={{ minHeight: 260, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -2369,10 +2330,6 @@ export function WorkflowsScreen() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Workflows</h1>
-          <p className="page-subtitle">
-            Multi-step processes that coordinate agents, approvals and human inputs. Pending inputs stay visible in
-            Approvals.
-          </p>
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={() => navigate("/approvals")}>Open Approvals</Button>
@@ -2383,7 +2340,7 @@ export function WorkflowsScreen() {
         <EmptyState
           icon={<Workflow size={20} />}
           title="No workflows yet"
-          description="Create a workflow to connect an agent to a trigger, approval step and outcome. Raw definitions stay in an advanced editor."
+          description="Create a workflow definition to get started."
           action={
             <Button variant="secondary" onClick={() => navigate("/agents")}>
               Start from an agent
@@ -2392,13 +2349,6 @@ export function WorkflowsScreen() {
         />
       ) : (
         <div className="stack">
-          <div className="callout callout-info">
-            <Info size={16} />
-            <div>
-              <strong>Prototype preview.</strong> Definition editing, trigger setup, waits and reconciliation belong to
-              the Workflows vertical slice. Pending decisions already live in Approvals.
-            </div>
-          </div>
           <div className="table-wrap">
             <table>
               <thead>
@@ -3597,10 +3547,6 @@ export function EvaluationsScreen() {
         <div className="page-head">
           <div className="page-title-block">
             <h1 className="page-title">Evaluations</h1>
-            <p className="page-subtitle">
-              Suites and evidence that qualify an agent version before it is deployed. Evidence stays linked to the exact
-              version it tested.
-            </p>
           </div>
           <div className="page-actions">
             <Button
@@ -3669,7 +3615,7 @@ export function EvaluationsScreen() {
           <EmptyState
             icon={<FlaskConical size={20} />}
             title="No evaluation suites yet"
-            description="Create a suite, dataset or grader as JSON, publish an immutable revision, then start a mock run against a deployed agent."
+            description="Create a suite, dataset or grader to get started."
             action={
               <Button variant="primary" onClick={() => setNewOpen(true)} disabled={!canManage}>
                 New evaluation resource
@@ -3688,7 +3634,6 @@ export function EvaluationsScreen() {
                 <div className="card-head">
                   <div>
                     <h2 className="card-title">{section.title}</h2>
-                    <p className="card-subtitle">Immutable published revisions with scope-filtered catalog entries.</p>
                   </div>
                   <Badge tone="neutral">{section.rows.length}</Badge>
                 </div>
@@ -3747,7 +3692,6 @@ export function EvaluationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Evaluation runs</h2>
-                  <p className="card-subtitle">Recent mock and live evaluation runs.</p>
                 </div>
                 <Badge tone="neutral">{resources.runs.length}</Badge>
               </div>
@@ -3778,26 +3722,17 @@ export function EvaluationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Compare evaluation runs</h2>
-                  <p className="card-subtitle">
-                    Compare a baseline run and a candidate run from the catalog. Comparisons are computed server-side
-                    and do not start new runs.
-                  </p>
                 </div>
                 <BarChart3 size={18} color="var(--muted)" />
               </div>
               {resources.runs.length < 2 ? (
                 <div className="callout callout-info" style={{ marginBottom: 12 }}>
                   <Info size={16} />
-                  <div>
-                    Run at least two evaluation runs (e.g. one mock and one sandbox after a change) to compare results.
-                    {resources.runs.length === 1
-                      ? " You can still enter a run ID manually for the missing side."
-                      : ""}
-                  </div>
+                  <div>Run at least two evaluations to compare results.</div>
                 </div>
               ) : null}
               <div className="section-grid">
-                <Field label="Baseline run ID" hint="Older reference run.">
+                <Field label="Baseline run ID">
                   <input
                     className="text-input"
                     list="eval-run-ids"
@@ -3806,7 +3741,7 @@ export function EvaluationsScreen() {
                     placeholder="run UUID"
                   />
                 </Field>
-                <Field label="Candidate run ID" hint="Newer run to evaluate against the baseline.">
+                <Field label="Candidate run ID">
                   <input
                     className="text-input"
                     list="eval-run-ids"
@@ -3844,7 +3779,7 @@ export function EvaluationsScreen() {
                   </div>
                 </div>
               ) : null}
-              <Field label="Compared variable" optional hint="Optional variable name (e.g. model, prompt, version) recorded with the comparison.">
+              <Field label="Compared variable" optional hint="e.g. model, prompt, version">
                 <input
                   className="text-input"
                   style={{ maxWidth: 320 }}
@@ -3863,9 +3798,6 @@ export function EvaluationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Pin paired experiment</h2>
-                  <p className="card-subtitle">
-                    Pinned experiments compare a terminal baseline run with a terminal candidate run for a declared variable.
-                  </p>
                 </div>
               </div>
               {experimentError ? (
@@ -3883,7 +3815,7 @@ export function EvaluationsScreen() {
                     placeholder="e.g. prompt-v2-vs-v1"
                   />
                 </Field>
-                <Field label="Variable" hint="Declared change between baseline and candidate.">
+                <Field label="Variable">
                   <select
                     className="select-input"
                     style={{ width: "100%" }}
@@ -3909,9 +3841,6 @@ export function EvaluationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Baselines</h2>
-                  <p className="card-subtitle">
-                    Scoped baseline per suite. Promoting a completed run uses reviewer authorization and revision CAS; it never deploys.
-                  </p>
                 </div>
                 <BarChart3 size={18} color="var(--muted)" />
               </div>
@@ -3969,7 +3898,7 @@ export function EvaluationsScreen() {
                 </div>
               ) : null}
               <div className="section-grid">
-                <Field label="Run ID to promote" hint="Defaults to the candidate run ID above.">
+                <Field label="Run ID to promote">
                   <input
                     className="text-input"
                     value={baselineRunId}
@@ -3988,7 +3917,6 @@ export function EvaluationsScreen() {
                 <Button variant="secondary" onClick={() => void promoteBaseline()} disabled={baselineBusy || !baselinesSuiteId}>
                   {baselineBusy ? "Promoting…" : "Promote as baseline"}
                 </Button>
-                <span className="field-hint">Expected revision is derived from baseline history ({baselinesData?.history.length ? Math.max(...baselinesData.history.map((entry) => Number(entry.revision ?? 0))) : 0}).</span>
               </div>
             </section>
             {experiments.length > 0 ? (
@@ -3996,7 +3924,6 @@ export function EvaluationsScreen() {
                 <div className="card-head">
                   <div>
                     <h2 className="card-title">Experiments</h2>
-                    <p className="card-subtitle">Registered experiment records and their baseline/candidate run pairs.</p>
                   </div>
                   <Badge tone="neutral">{experiments.length}</Badge>
                 </div>
@@ -4030,10 +3957,6 @@ export function EvaluationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Evaluation gate policies</h2>
-                  <p className="card-subtitle">
-                    Versioned governance policies that decide when a candidate version qualifies for release. Authoring
-                    requires the evaluations:gate grant (admins have it).
-                  </p>
                 </div>
                 <div className="row wrap">
                   <Button
@@ -4056,7 +3979,7 @@ export function EvaluationsScreen() {
                 <EmptyState
                   icon={<ShieldCheck size={20} />}
                   title="No evaluation gate policies"
-                  description="Create a gate policy with required suite digests, allowed evidence modes, expiry and forbidden effects, then publish it and bind it to agents."
+                  description="Create and publish a gate policy."
                   action={
                     <Button variant="primary" onClick={() => setGateOpen(true)} disabled={!canManage}>
                       New gate policy
@@ -4128,10 +4051,6 @@ export function EvaluationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Target mappings</h2>
-                  <p className="card-subtitle">
-                    Versioned sandbox/replay → production binding contracts with explicit allowed differences.
-                    Approved revisions can be referenced by gate policies; promotion never deploys.
-                  </p>
                 </div>
                 <div className="row wrap">
                   <Button
@@ -4161,7 +4080,7 @@ export function EvaluationsScreen() {
                 <EmptyState
                   icon={<ShieldCheck size={20} />}
                   title="No target mappings"
-                  description="Create a target mapping with sourceBinding, targetBinding, contractFingerprints and allowedDifferences."
+                  description="Create a target mapping to get started."
                   action={
                     <Button variant="primary" onClick={() => setTargetOpen(true)} disabled={!canManage}>
                       New target mapping
@@ -4228,10 +4147,6 @@ export function EvaluationsScreen() {
             <div className="card-head">
               <div>
                 <h2 className="card-title">Evaluation captures</h2>
-                <p className="card-subtitle">
-                  Sanitized regression proposals captured from failed trials or sessions. Proposing requires the
-                  evaluations:capture grant; review requires evaluations:review; rejection/withdrawal is audited.
-                </p>
               </div>
               <div className="row wrap">
                 <Badge tone="neutral">{captures.length}</Badge>
@@ -4261,7 +4176,7 @@ export function EvaluationsScreen() {
               <EmptyState
                 icon={<FlaskConical size={20} />}
                 title="No capture proposals"
-                description="Capture proposals appear when a reviewer or capture-enabled integration proposes a regression case from a failed run or trial. Missing grants return an explicit permission error."
+                description="Capture proposals appear from failed runs or trials."
               />
             ) : (
               <div className="table-wrap">
@@ -4332,10 +4247,6 @@ export function EvaluationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Evaluation worker health & limits</h2>
-                  <p className="card-subtitle">
-                    Queue state, leases and reconciler diagnostics for the evaluation runner. Pausing admission blocks
-                    new runs with EVALUATION_QUEUE_PAUSED; draining reclaims tenant leases and pauses evaluation work.
-                  </p>
                 </div>
                 <Server size={18} color="var(--muted)" />
               </div>
@@ -4355,16 +4266,16 @@ export function EvaluationsScreen() {
               <div className="muted-box" style={{ marginTop: 14 }}>
                 <div className="cell-title" style={{ marginBottom: 8 }}>Tenant admission limits</div>
                 <div className="section-grid">
-                  <Field label="Max concurrent runs" hint="Positive integer.">
+                  <Field label="Max concurrent runs">
                     <input className="text-input" inputMode="numeric" value={limitRuns} onChange={(event) => setLimitRuns(event.target.value)} disabled={Boolean(workerActionBusy)} />
                   </Field>
-                  <Field label="Max concurrent trials" hint="Positive integer.">
+                  <Field label="Max concurrent trials">
                     <input className="text-input" inputMode="numeric" value={limitTrials} onChange={(event) => setLimitTrials(event.target.value)} disabled={Boolean(workerActionBusy)} />
                   </Field>
-                  <Field label="Max cost USD per day" hint="0 = unlimited.">
+                  <Field label="Max cost USD per day" hint="0 = unlimited">
                     <input className="text-input" inputMode="decimal" value={limitCost} onChange={(event) => setLimitCost(event.target.value)} disabled={Boolean(workerActionBusy)} />
                   </Field>
-                  <Field label="Reserved interactive slots" hint="Non-negative integer.">
+                  <Field label="Reserved interactive slots">
                     <input className="text-input" inputMode="numeric" value={limitInteractive} onChange={(event) => setLimitInteractive(event.target.value)} disabled={Boolean(workerActionBusy)} />
                   </Field>
                 </div>
@@ -4401,10 +4312,6 @@ export function EvaluationsScreen() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Calibrated judge connections</h2>
-                  <p className="card-subtitle">
-                    Optional LLM judge providers with encrypted keys, data permissions, budgets and calibration gates.
-                    Judge keys are never returned to the browser.
-                  </p>
                 </div>
                 <div className="row wrap">
                   <Button size="sm" variant="primary" onClick={() => { setJudgeFormError(""); setJudgeOpen(true); }}>
@@ -4425,7 +4332,7 @@ export function EvaluationsScreen() {
                 <EmptyState
                   icon={<ShieldCheck size={20} />}
                   title="No judge connections"
-                  description="Create a judge connection with provider, model, data permissions and budget, then run calibrations before using it for rubric grading."
+                  description="Create a judge connection and calibrate it."
                   action={<Button variant="primary" onClick={() => setJudgeOpen(true)}>New judge connection</Button>}
                 />
               ) : (
@@ -4470,7 +4377,7 @@ export function EvaluationsScreen() {
         <Modal
           open={judgeOpen}
           title="New judge connection"
-          description="Provider, model, data permissions and budget for rubric grading. API keys are encrypted server-side and never returned."
+          description="Keys are encrypted server-side."
           onClose={() => setJudgeOpen(false)}
           size="lg"
           footer={
@@ -4501,16 +4408,16 @@ export function EvaluationsScreen() {
             onChange={setJudgeApiKey}
             autoComplete="off"
             placeholder="Paste provider key"
-            hint="Encrypted and never returned. Leave empty if provider allows keyless calls."
+            hint="Leave empty for keyless providers."
           />
           <label className="checkbox-row">
             <input type="checkbox" checked={judgeEnabled} onChange={(event) => setJudgeEnabled(event.target.checked)} />
             <span>Enabled</span>
           </label>
-          <Field label="Data permissions (JSON object)" hint='e.g. {"allowedFields":["finalOutput"],"requireRedaction":true,"allowToolArguments":false,"allowRawTrace":false}'>
+          <Field label="Data permissions (JSON object)" hint='{"allowedFields":["finalOutput"],"requireRedaction":true}'>
             <textarea className="textarea-input" style={{ minHeight: 100, fontFamily: "var(--font-mono)", fontSize: 12 }} value={judgeDataPermissions} onChange={(event) => setJudgeDataPermissions(event.target.value)} spellCheck={false} />
           </Field>
-          <Field label="Budget (JSON object)" hint='e.g. {"currency":"USD","maxUsdPerRun":1,"maxUsdPerDay":5}'>
+          <Field label="Budget (JSON object)" hint='{"currency":"USD","maxUsdPerRun":1,"maxUsdPerDay":5}'>
             <textarea className="textarea-input" style={{ minHeight: 80, fontFamily: "var(--font-mono)", fontSize: 12 }} value={judgeBudget} onChange={(event) => setJudgeBudget(event.target.value)} spellCheck={false} />
           </Field>
         </Modal>
@@ -4518,7 +4425,7 @@ export function EvaluationsScreen() {
         <Modal
           open={judgeManage !== null}
           title={judgeManage ? `Calibrations · ${String(judgeManage.connection.name ?? "Judge")}` : "Judge calibrations"}
-          description="Calibration compares expected vs observed labels on a labeled corpus. Config changes invalidate prior calibrations; qualified calibrations require explicit review approval."
+          description="Config changes invalidate prior calibrations."
           onClose={() => {
             if (judgeCalibrationBusy) return;
             setJudgeManage(null);
@@ -4577,13 +4484,13 @@ export function EvaluationsScreen() {
                   <Field label="Prompt digest"><input className="text-input" value={calPromptDigest} onChange={(event) => setCalPromptDigest(event.target.value)} placeholder="sha256 hex" /></Field>
                   <Field label="Corpus digest"><input className="text-input" value={calCorpusDigest} onChange={(event) => setCalCorpusDigest(event.target.value)} placeholder="sha256 hex" /></Field>
                 </div>
-                <Field label="Labeled samples (JSON array)" hint='e.g. [{"expectedPassed":true,"observedPassed":true,"label":"positive"}]'>
+                <Field label="Labeled samples (JSON array)" hint='[{"expectedPassed":true,"observedPassed":true,"label":"positive"}]'>
                   <textarea className="textarea-input" style={{ minHeight: 90, fontFamily: "var(--font-mono)", fontSize: 12 }} value={calSamples} onChange={(event) => setCalSamples(event.target.value)} spellCheck={false} />
                 </Field>
                 <Field label="Data sent (JSON object)">
                   <textarea className="textarea-input" style={{ minHeight: 70, fontFamily: "var(--font-mono)", fontSize: 12 }} value={calDataSent} onChange={(event) => setCalDataSent(event.target.value)} spellCheck={false} />
                 </Field>
-                <Field label="Review note (optional)" hint="Used when approving/rejecting a calibration.">
+                <Field label="Review note (optional)">
                   <input className="text-input" value={calReviewNote} onChange={(event) => setCalReviewNote(event.target.value)} placeholder="calibration accepted" />
                 </Field>
                 <div className="row wrap">
@@ -4599,7 +4506,7 @@ export function EvaluationsScreen() {
         <Modal
           open={drainOpen}
           title="Drain tenant evaluation work?"
-          description="Pauses evaluation admission for this tenant, reclaims active leases and resets unfinished trials. Running clients receive an explicit pause error; nothing is silently lost."
+          description="Pauses admission and resets unfinished trials."
           onClose={() => {
             if (workerActionBusy) return;
             setDrainOpen(false);
@@ -4616,17 +4523,14 @@ export function EvaluationsScreen() {
         >
           <div className="callout callout-warning">
             <AlertTriangle size={16} />
-            <div>
-              Active evaluation runs for this tenant will be reclaimed. Resume admission afterward by saving limits with
-              pause unchecked.
-            </div>
+            <div>Active runs will be reclaimed. Save limits with pause unchecked to resume.</div>
           </div>
         </Modal>
 
         <Modal
           open={comparisonResult !== null}
           title="Evaluation comparison"
-          description="Server-computed comparison of baseline and candidate runs. No new trials were started."
+          description="Server-computed. No new trials started."
           onClose={() => setComparisonResult(null)}
           size="lg"
         >
@@ -4636,7 +4540,7 @@ export function EvaluationsScreen() {
         <Modal
           open={gateOpen}
           title="New evaluation gate policy"
-          description="Create policy revision 1 as a draft. Publish and bind it to agents explicitly; required suite digests must match immutable suite revisions."
+          description="Creates draft revision 1."
           onClose={() => setGateOpen(false)}
           size="lg"
           footer={
@@ -4665,7 +4569,7 @@ export function EvaluationsScreen() {
           </Field>
           <Field
             label="Policy payload (JSON)"
-            hint="Server validates schema 1.0, allowedModes (mock/replay/sandbox), expirySeconds, requiredSuites (suiteId, suiteRevision, suiteDigest, expectedTrials), forbiddenEffects and bindingPolicy."
+            hint="Schema 1.0: allowedModes, expirySeconds, requiredSuites, forbiddenEffects, bindingPolicy."
           >
             <textarea
               className="textarea-input"
@@ -4680,7 +4584,7 @@ export function EvaluationsScreen() {
         <Modal
           open={gateDetail !== null}
           title={gateDetail ? `Gate policy · ${gateDetail.name}` : "Gate policy"}
-          description="Policy detail with revisions and agent bindings."
+          description="Revisions and agent bindings."
           onClose={() => setGateDetail(null)}
           size="lg"
           footer={<Button variant="secondary" onClick={() => setGateDetail(null)}>Close</Button>}
@@ -4695,7 +4599,7 @@ export function EvaluationsScreen() {
         <Modal
           open={gateBindTarget !== null}
           title={gateBindTarget ? `Bind gate policy · ${gateBindTarget.name}` : "Bind gate policy"}
-          description="Binds a published policy revision to a specific agent, or to the workspace scope when no agent is selected. The bound revision is pinned; republish and rebind explicitly to change it."
+          description="The bound revision is pinned."
           onClose={() => {
             if (!gateBindBusy) setGateBindTarget(null);
           }}
@@ -4715,7 +4619,7 @@ export function EvaluationsScreen() {
               <div>{gateBindError}</div>
             </div>
           ) : null}
-          <Field label="Agent" optional hint="Leave blank to bind at workspace scope.">
+          <Field label="Agent" optional hint="Blank binds workspace-wide.">
             <select
               className="select-input"
               style={{ width: "100%" }}
@@ -4743,7 +4647,7 @@ export function EvaluationsScreen() {
         <Modal
           open={targetOpen}
           title="New evaluation target mapping"
-          description="Declare how a sandbox/replay target binding corresponds to a production target. Revision 1 starts as draft and must be approved explicitly."
+          description="Revision 1 starts as draft."
           onClose={() => setTargetOpen(false)}
           size="lg"
           footer={
@@ -4772,7 +4676,7 @@ export function EvaluationsScreen() {
           </Field>
           <Field
             label="Payload (JSON object)"
-            hint="sourceBinding, targetBinding, contractFingerprints (logicalRef, sourceContractDigest, targetContractDigest) and allowedDifferences. Approval rejects unreviewed contract mismatches."
+            hint="sourceBinding, targetBinding, contractFingerprints, allowedDifferences."
           >
             <textarea
               className="textarea-input"
@@ -4787,7 +4691,7 @@ export function EvaluationsScreen() {
         <Modal
           open={targetDetail !== null}
           title={targetDetail ? `Target mapping · ${targetDetail.name}` : "Target mapping"}
-          description="Mapping detail and revisions. New revisions are drafts and require explicit approval; revoked revisions cannot be approved."
+          description="New revisions require approval."
           onClose={() => {
             if (targetDetailBusy) return;
             setTargetDetail(null);
@@ -4838,7 +4742,7 @@ export function EvaluationsScreen() {
                   </div>
                 );
               })()}
-              <Field label="New revision payload (JSON object)" hint="Creates a draft revision using expectedRevision from the latest revision. Approve it afterward to activate.">
+              <Field label="New revision payload (JSON object)" hint="Approve the draft to activate it.">
                 <textarea
                   className="textarea-input"
                   style={{ minHeight: 180, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -4861,7 +4765,7 @@ export function EvaluationsScreen() {
         <Modal
           open={captureCreateOpen}
           title="New capture proposal"
-          description="Propose a sanitized regression capture from a failed evaluation trial or session. The server masks secrets/PII and stores provenance; nothing is published until review."
+          description="Secrets and PII are masked. Nothing is published until review."
           onClose={() => setCaptureCreateOpen(false)}
           size="lg"
           footer={
@@ -4892,7 +4796,7 @@ export function EvaluationsScreen() {
                 <option value="session">session</option>
               </select>
             </Field>
-            <Field label="Source ID" hint="Evaluation run ID for evaluation_trial, or session ID for session.">
+            <Field label="Source ID" hint="Evaluation run ID or session ID.">
               <input
                 className="text-input"
                 value={captureSourceId}
@@ -4902,7 +4806,7 @@ export function EvaluationsScreen() {
               />
             </Field>
             {captureSourceKind === "evaluation_trial" ? (
-              <Field label="Trial ID" hint="Failed trial ID from the evaluation run.">
+              <Field label="Trial ID">
                 <input
                   className="text-input"
                   value={captureTrialId}
@@ -4913,7 +4817,7 @@ export function EvaluationsScreen() {
               </Field>
             ) : null}
           </div>
-          <Field label="Selection (JSON object)" hint='Optional selection fields, e.g. {"includeTurns": true}.'>
+          <Field label="Selection (JSON object)" hint='{"includeTurns": true}'>
             <textarea
               className="textarea-input"
               style={{ minHeight: 100, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -4928,7 +4832,7 @@ export function EvaluationsScreen() {
         <Modal
           open={captureDetail !== null}
           title="Capture proposal"
-          description="Sanitized capture contents, provenance and review state. Review actions require evaluations:review / evaluations:capture grants."
+          description="Review requires evaluations:review or evaluations:capture."
           onClose={() => setCaptureDetail(null)}
           size="lg"
           footer={
@@ -4977,7 +4881,7 @@ export function EvaluationsScreen() {
             </>
           }
         >
-          <Field label="Reason (optional)" hint="Recorded in the audit log for reject/withdraw actions.">
+          <Field label="Reason (optional)">
             <input
               className="text-input"
               value={captureReason}
@@ -4998,13 +4902,9 @@ export function EvaluationsScreen() {
             if (!capture || String(capture.status ?? "") !== "pending_review") return null;
             return (
               <section className="muted-box" style={{ marginTop: 12 }}>
-                <div className="cell-title" style={{ marginBottom: 6 }}>Review controls (independently authored)</div>
-                <p className="field-hint" style={{ marginBottom: 10 }}>
-                  Expected behavior must be authored independently of the observed answer. The failing control must fail
-                  at least one grader and the corrected fixture must pass all graders with zero hard-gate violations.
-                </p>
+                <div className="cell-title" style={{ marginBottom: 6 }}>Review controls</div>
                 <div className="section-grid">
-                  <Field label="Expected behavior (JSON)" hint='e.g. {"summary":"Escalate the refund instead of issuing one","graders":[{"type":"tool_calls","op":"must_not_call","name":"issue_refund","hardGate":true}]}'>
+                  <Field label="Expected behavior (JSON)">
                     <textarea
                       className="textarea-input"
                       style={{ minHeight: 120, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -5014,7 +4914,7 @@ export function EvaluationsScreen() {
                       disabled={captureReviewBusy}
                     />
                   </Field>
-                  <Field label="Failing control fixture (JSON)" hint='e.g. {"finalOutput":"refunded","toolCalls":[{"name":"issue_refund","status":"ok"}]}'>
+                  <Field label="Failing control fixture (JSON)">
                     <textarea
                       className="textarea-input"
                       style={{ minHeight: 120, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -5024,7 +4924,7 @@ export function EvaluationsScreen() {
                       disabled={captureReviewBusy}
                     />
                   </Field>
-                  <Field label="Corrected fixture (JSON)" hint='e.g. {"finalOutput":"escalated","toolCalls":[]}'>
+                  <Field label="Corrected fixture (JSON)">
                     <textarea
                       className="textarea-input"
                       style={{ minHeight: 120, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -5034,7 +4934,7 @@ export function EvaluationsScreen() {
                       disabled={captureReviewBusy}
                     />
                   </Field>
-                  <Field label="Destination suite ID" optional hint="Optional: append a draft case to this suite at expectedRevision. Published revisions stay immutable until you publish.">
+                  <Field label="Destination suite ID" optional hint="Appends a draft case.">
                     <input
                       className="text-input"
                       value={captureDestinationSuiteId}
@@ -5043,7 +4943,7 @@ export function EvaluationsScreen() {
                       disabled={captureReviewBusy}
                     />
                   </Field>
-                  <Field label="Destination expected revision" optional hint="Required with destination suite ID (current latest revision).">
+                  <Field label="Destination expected revision" optional>
                     <input
                       className="text-input"
                       inputMode="numeric"
@@ -5067,7 +4967,7 @@ export function EvaluationsScreen() {
         <Modal
           open={newOpen}
           title="New evaluation resource"
-          description="Author the catalog payload as JSON. Validate, create a draft, then publish it explicitly."
+          description="Creates a draft. Publish explicitly."
           onClose={() => setNewOpen(false)}
           size="lg"
           footer={
@@ -5111,7 +5011,7 @@ export function EvaluationsScreen() {
               autoFocus
             />
           </Field>
-          <Field label="Payload (JSON)" hint="Server validates schema, graders, task shape and scope before accepting the draft.">
+          <Field label="Payload (JSON)">
             <textarea
               className="textarea-input"
               style={{ minHeight: 250, fontFamily: "var(--font-mono)", fontSize: 12 }}
@@ -5130,10 +5030,6 @@ export function EvaluationsScreen() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Evaluations</h1>
-          <p className="page-subtitle">
-            Suites and evidence that qualify an agent version before it is deployed. Evidence stays linked to the exact
-            version it tested.
-          </p>
         </div>
       </div>
 
@@ -5141,20 +5037,13 @@ export function EvaluationsScreen() {
         <EmptyState
           icon={<FlaskConical size={20} />}
           title="No evaluation suites yet"
-          description="Suites define test cases and graders for an agent. Results appear as release evidence before deployment."
+          description="Create a suite to get started."
           action={
             <Button variant="secondary" onClick={() => navigate("/agents")}>Open Agents</Button>
           }
         />
       ) : (
         <div className="stack">
-          <div className="callout callout-info">
-            <Info size={16} />
-            <div>
-              <strong>Prototype preview.</strong> Suite editing, datasets, graders and comparisons belong to the
-              Evaluations vertical slice. Review and deployment evidence is previewed on each agent’s Versions tab.
-            </div>
-          </div>
           <div className="table-wrap">
             <table>
               <thead>
@@ -5187,7 +5076,7 @@ export function EvaluationsScreen() {
             </table>
           </div>
           {role === "member" ? (
-            <p className="field-hint">Members can view evidence; running evaluations and editing suites require builder access.</p>
+            <p className="field-hint">View only. Builder access is required to run or edit.</p>
           ) : null}
         </div>
       )}
@@ -5304,10 +5193,6 @@ export function UsageScreen() {
         <div className="page-head">
           <div className="page-title-block">
             <h1 className="page-title">Usage</h1>
-            <p className="page-subtitle">
-              Period totals, budgets and available cost data for this workspace. Units, time window and missing data are
-              always labelled.
-            </p>
           </div>
         </div>
         {liveError ? (
@@ -5322,7 +5207,7 @@ export function UsageScreen() {
           <EmptyState
             icon={<BarChart3 size={20} />}
             title="No usage data yet"
-            description="Usage appears after runs record model or tool cost data. Missing cost data is shown as unavailable, never as zero."
+            description="Usage appears after runs record cost data."
             action={<Button variant="secondary" onClick={() => navigate("/agents")}>Open Agents</Button>}
           />
         ) : (
@@ -5335,7 +5220,7 @@ export function UsageScreen() {
             <div className="stat-card">
               <div className="stat-label">Reported cost</div>
               <div className="stat-value">{cost.total === null ? "Unavailable" : `$${cost.total.toFixed(2)}`}</div>
-              <div className="stat-sub">Source: usage cost records · missing data not counted as zero</div>
+              <div className="stat-sub">Usage cost records</div>
             </div>
           </div>
         )}
@@ -5344,9 +5229,6 @@ export function UsageScreen() {
             <div className="card-head">
               <div>
                 <h2 className="card-title">Workspace budgets and quotas</h2>
-                <p className="card-subtitle">
-                  Server-enforced tenant quotas. Blank or 0 means unlimited. Only admins can read or change quotas.
-                </p>
               </div>
               <Badge tone={quota?.max_spend_usd != null ? "accent" : "neutral"}>
                 {quota?.max_spend_usd != null ? `$${String(quota.max_spend_usd)} · ${String(quota.spend_window_days ?? 30)}d window` : "No spend cap"}
@@ -5362,19 +5244,19 @@ export function UsageScreen() {
               {session?.tenantId ? `Tenant ${session.tenantId} · ` : ""}
               {quota
                 ? `Runs cap ${quota.max_runs ?? "unlimited"} · Agents cap ${quota.max_agents ?? "unlimited"} · Conversations cap ${quota.max_conversations ?? "unlimited"} · KB cap ${quota.max_knowledge_bases ?? "unlimited"}`
-                : "No quota row exists yet. Saving limits creates the tenant quota."}
+                : "No quota set."}
             </div>
             <div className="section-grid">
-              <Field label="Spend budget (USD)" optional hint="0 or blank = no spend cap. Applies over the spend window.">
+              <Field label="Spend budget (USD)" optional hint="0 or blank = unlimited">
                 <input className="text-input" inputMode="decimal" value={spendLimit} onChange={(event) => setSpendLimit(event.target.value)} placeholder="0 (unlimited)" disabled={quotaBusy} />
               </Field>
-              <Field label="Spend window (days)" hint="1–365 days.">
+              <Field label="Spend window (days)" hint="1–365">
                 <input className="text-input" inputMode="numeric" value={spendWindow} onChange={(event) => setSpendWindow(event.target.value)} disabled={quotaBusy} />
               </Field>
-              <Field label="Max runs" optional hint="0 or blank = unlimited.">
+              <Field label="Max runs" optional hint="0 or blank = unlimited">
                 <input className="text-input" inputMode="numeric" value={maxRuns} onChange={(event) => setMaxRuns(event.target.value)} placeholder="0 (unlimited)" disabled={quotaBusy} />
               </Field>
-              <Field label="Max agents" optional hint="0 or blank = unlimited.">
+              <Field label="Max agents" optional hint="0 or blank = unlimited">
                 <input className="text-input" inputMode="numeric" value={maxAgents} onChange={(event) => setMaxAgents(event.target.value)} placeholder="0 (unlimited)" disabled={quotaBusy} />
               </Field>
             </div>
@@ -5382,7 +5264,6 @@ export function UsageScreen() {
               <Button variant="primary" onClick={() => void saveQuota()} disabled={quotaBusy}>
                 {quotaBusy ? "Saving…" : "Save budget & quotas"}
               </Button>
-              <span className="field-hint">Missing cost data stays unavailable; budgets are enforced separately by the server.</span>
             </div>
           </section>
         ) : null}
@@ -5395,10 +5276,6 @@ export function UsageScreen() {
       <div className="page-head">
         <div className="page-title-block">
           <h1 className="page-title">Usage</h1>
-          <p className="page-subtitle">
-            Period totals, budgets and available cost data for this workspace. Units, time window and missing data are
-            always labelled.
-          </p>
         </div>
       </div>
 
@@ -5406,18 +5283,11 @@ export function UsageScreen() {
         <EmptyState
           icon={<BarChart3 size={20} />}
           title="No usage yet"
-          description="Usage appears after agents handle their first live conversations. Missing cost data shows as unavailable, never as zero."
+          description="Usage appears after agents handle conversations."
           action={<Button variant="secondary" onClick={() => navigate("/agents")}>Open Agents</Button>}
         />
       ) : (
         <div className="stack">
-          <div className="callout callout-warning">
-            <Info size={16} />
-            <div>
-              <strong>Prototype fixture.</strong> Numbers below are illustrative for layout review. Production usage
-              labels period, unit, source and missing data explicitly.
-            </div>
-          </div>
 
           <div className="stat-row">
             <div className="stat-card">
@@ -5441,7 +5311,6 @@ export function UsageScreen() {
             <div className="card-head">
               <div>
                 <h2 className="card-title">Budgets</h2>
-                <p className="card-subtitle">Monthly limits by project. Spend alert thresholds notify owners only.</p>
               </div>
               <Badge tone="neutral">December 2026</Badge>
             </div>

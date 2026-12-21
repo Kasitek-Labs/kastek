@@ -1,9 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, RefreshCw, Search, Server } from "lucide-react";
+import { AlertTriangle, Check, RefreshCw, Search } from "lucide-react";
 import { Badge, Button, Field } from "../primitives";
 import {
-  brandInitials,
-  brandToneClass,
   capabilityLabel,
   endpointHost,
   fetchProviderCapabilities,
@@ -22,6 +20,7 @@ import {
   type ProviderDefaultBinding,
 } from "../providerConnections";
 import { inferenceFailureLabel, usePlatformInference } from "../platformInference";
+import { ProviderIcon } from "../ProviderIcon";
 
 const MANAGED_INFERENCE_PRESET = "kasitek-auto";
 const MANAGED_INFERENCE_MODEL = "openrouter/free";
@@ -341,74 +340,25 @@ export function ModelBindingPicker({
       allowUnbound && (value.model === "deterministic" || value.model === "scripted" || !value.model);
     return (
       <div className="stack" style={{ gap: 10 }}>
-        {platform?.status ? (
-          <div className="muted-box stack" style={{ gap: 8 }}>
-            <div className="row wrap" style={{ gap: 8 }}>
-              <Badge tone={platform.status.available ? "info" : "warning"}>KasiTek Auto (Free)</Badge>
-              {platform.status.available ? (
-                <Badge tone="success">No BYOK required</Badge>
-              ) : (
-                <span className="cell-sub">{inferenceFailureLabel(platform.status.error?.code)}</span>
-              )}
-            </div>
-            {platform.status.available ? (
-              <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-                Requests {platform.status.allowance.requests.used}/{platform.status.allowance.requests.limit} today ·
-                Tokens {platform.status.allowance.tokens.used}/{platform.status.allowance.tokens.limit} today ·{" "}
-                <span className="mono">{platform.status.model.id}</span>
-                {platform.status.lastRequest?.actualModel
-                  ? ` · last served ${platform.status.lastRequest.actualModel}`
-                  : ""}
-              </p>
-            ) : (
-              <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-                {platform.status.error?.message ?? "Unavailable"}
-                {platform.status.error?.code ? ` (${platform.status.error.code})` : ""}
-              </p>
-            )}
-            {platform.actionError || platform.error ? (
-              <div className="callout callout-warning" role="alert">
-                <AlertTriangle size={15} />
-                <div>{platform.actionError ?? platform.error}</div>
-              </div>
-            ) : null}
+        <Field label="Model">
+          <div className="row wrap" style={{ gap: 10 }}>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              {serverCanManage && onNavigate
+                ? "No model provider connected."
+                : "No model provider connected. Ask a workspace admin to connect one."}
+            </span>
             {serverCanManage && onNavigate ? (
-              <div className="row wrap">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => onNavigate("/settings/providers")}
-                  disabled={disabled}
-                >
-                  {platform.status.available ? "Set up KasiTek Auto" : "Review platform inference"}
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="muted-box stack" style={{ gap: 8 }}>
-          <div className="row" style={{ gap: 8 }}>
-            <Server size={16} color="var(--muted)" />
-            <div className="cell-title">Connect your own provider</div>
-          </div>
-          <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-            {serverCanManage
-              ? "Use your own provider key in Settings → Model providers, then choose its connection and model here."
-              : "Ask a workspace admin to connect a model provider in Settings → Model providers."}
-          </p>
-          {serverCanManage && onNavigate ? (
-            <div>
               <Button
                 size="sm"
-                variant={platform?.status?.available ? "secondary" : "primary"}
-                onClick={() => onNavigate("/settings/providers")}
+                variant="primary"
+                onClick={() => onNavigate("/providers")}
                 disabled={disabled}
               >
-                Connect BYOK provider
+                Connect provider
               </Button>
-            </div>
-          ) : null}
-        </div>
+            ) : null}
+          </div>
+        </Field>
         {showLegacyInput ? (
           <Field label="Legacy model" hint="Unbound compatibility model for existing agents.">
             <input
@@ -510,7 +460,7 @@ export function ModelBindingPicker({
             {serverCanManage && onNavigate ? (
               <>
                 {" "}
-                <button type="button" className="chip-btn" onClick={() => onNavigate("/settings/providers")}>
+                <button type="button" className="chip-btn" onClick={() => onNavigate("/providers")}>
                   Open model providers
                 </button>
               </>
@@ -582,7 +532,7 @@ export function ModelBindingPicker({
                   <Badge tone="info">Served: {platform.status.lastRequest.actualModel}</Badge>
                 ) : null}
               </div>
-              {platform.status.lastRequest &&
+              {platform.status.available && platform.status.lastRequest &&
               (platform.status.lastRequest.status !== "completed" || platform.status.lastRequest.errorCode) ? (
                 <div className="callout callout-warning" role="alert">
                   <AlertTriangle size={15} />
@@ -590,18 +540,6 @@ export function ModelBindingPicker({
                     {inferenceFailureLabel(
                       platform.status.lastRequest.errorCode ?? platform.status.lastRequest.status,
                     )}
-                    {platform.status.lastRequest.errorCode
-                      ? ` (${platform.status.lastRequest.errorCode})`
-                      : ""}
-                  </div>
-                </div>
-              ) : null}
-              {!platform.status.available && platform.status.error ? (
-                <div className="callout callout-warning" role="alert">
-                  <AlertTriangle size={15} />
-                  <div>
-                    {platform.status.error.message}
-                    {platform.status.error.code ? ` (${platform.status.error.code})` : ""}
                   </div>
                 </div>
               ) : null}
@@ -615,12 +553,12 @@ export function ModelBindingPicker({
           ) : null}
           <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
             Prompts and tool results route through KasiTek Cloud to OpenRouter{" "}
-            <span className="mono">{MANAGED_INFERENCE_MODEL}</span>. Other providers and BYOK connections remain
+            <span className="mono">{MANAGED_INFERENCE_MODEL}</span>. Other connected providers remain
             available.
           </p>
           {serverCanManage && onNavigate ? (
             <div>
-              <Button size="sm" variant="secondary" onClick={() => onNavigate("/settings/providers")} disabled={disabled}>
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("/providers")} disabled={disabled}>
                 Model providers
               </Button>
             </div>
@@ -873,11 +811,11 @@ export function BrandTile({
 }) {
   return (
     <span
-      className={`provider-brand-tile ${brandToneClass(brandId)}${size === "sm" ? " provider-brand-sm" : ""}`}
+      className={`provider-brand-tile${size === "sm" ? " provider-brand-sm" : ""}`}
       role="img"
-      aria-label={`${name} brand mark`}
+      aria-label={`${name} logo`}
     >
-      {brandInitials(name)}
+      <ProviderIcon brandId={brandId} name={name} size={size === "sm" ? 16 : 22} />
     </span>
   );
 }

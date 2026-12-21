@@ -98,12 +98,12 @@ function legacyRouteFromQuery(): string | null {
   if (view === "developers") return "/developers/quickstart";
   if (view === "settings") {
     const tab = params.get("tab") ?? "account";
-    if (tab === "provider" || tab === "web-search") return "/settings/providers";
+    if (tab === "provider" || tab === "web-search") return "/providers";
     if (tab === "api-keys") return "/developers/api-keys";
     if (tab === "team") return "/settings/team";
     if (tab === "governance") return "/settings/governance";
     if (tab === "system" || tab === "advanced") return "/settings/system";
-    if (tab === "tools" || tab === "connections") return "/applications";
+    if (tab === "tools" || tab === "connections") return "/tools";
     if (tab === "knowledge") return "/knowledge";
     return "/settings/account";
   }
@@ -159,6 +159,7 @@ function mapAgentConfig(config: Record<string, unknown>): {
   model: string;
   connectionId: string | null;
   tools: string[];
+  builtinTools: string[];
   knowledge: string[];
   memoryBindingId: string;
 } {
@@ -185,6 +186,9 @@ function mapAgentConfig(config: Record<string, unknown>): {
       return typeof object.name === "string" ? object.name : typeof object.id === "string" ? object.id : "";
     })
     .filter(Boolean);
+  const builtinTools = Array.isArray(config.builtinTools)
+    ? config.builtinTools.filter((entry): entry is string => typeof entry === "string")
+    : [];
   const knowledgeRaw = Array.isArray(config.knowledgeBaseIds) ? config.knowledgeBaseIds : [];
   const knowledge = knowledgeRaw.filter((entry): entry is string => typeof entry === "string");
   return {
@@ -192,6 +196,7 @@ function mapAgentConfig(config: Record<string, unknown>): {
     model,
     connectionId,
     tools,
+    builtinTools,
     knowledge,
     memoryBindingId: typeof config.memoryBindingId === "string" ? config.memoryBindingId : "",
   };
@@ -293,6 +298,7 @@ function mapWorkspaceAgent(raw: Record<string, unknown>, detail?: Record<string,
         : null,
     instructions: config.instructions,
     tools: config.tools,
+    builtinTools: config.builtinTools,
     knowledge: config.knowledge,
     capabilities: config.tools.slice(0, 3),
     liveDeployedAt: typeof liveObject.updatedAt === "string" ? formatDateTime(liveObject.updatedAt) : null,
@@ -1140,6 +1146,7 @@ export function AgentsUiRuntimeProvider({
         if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
         if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model connection updated");
         if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
+        if (JSON.stringify(draft.builtinTools ?? []) !== JSON.stringify(agent.builtinTools ?? [])) changes.push("Tools updated");
         if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
         if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
         const nextStatus = agent.liveVersion === null ? "draft" : "live_with_changes";
@@ -1152,6 +1159,7 @@ export function AgentsUiRuntimeProvider({
                   model: draft.model,
                   connectionId: draft.connectionId ?? null,
                   tools: draft.tools,
+                  builtinTools: draft.builtinTools ?? item.builtinTools ?? [],
                   knowledge: draft.knowledge,
                   memoryBindingId: draft.memoryBindingId ?? null,
                   status: nextStatus,
@@ -1177,6 +1185,10 @@ export function AgentsUiRuntimeProvider({
       };
       if (draft.tools.length > 0) nextConfig.toolIds = draft.tools;
       else delete nextConfig.toolIds;
+      if (draft.builtinTools !== undefined) {
+        if (draft.builtinTools.length > 0) nextConfig.builtinTools = draft.builtinTools;
+        else delete nextConfig.builtinTools;
+      }
       if (draft.knowledge.length > 0) nextConfig.knowledgeBaseIds = draft.knowledge;
       else delete nextConfig.knowledgeBaseIds;
       if (draft.memoryBindingId) nextConfig.memoryBindingId = draft.memoryBindingId;
@@ -1211,6 +1223,7 @@ export function AgentsUiRuntimeProvider({
         if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
         if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model connection updated");
         if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
+        if (JSON.stringify(draft.builtinTools ?? []) !== JSON.stringify(agent.builtinTools ?? [])) changes.push("Tools updated");
         if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
         if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
         setAllAgents((current) =>
@@ -1222,6 +1235,7 @@ export function AgentsUiRuntimeProvider({
                   model: draft.model,
                   connectionId: draft.connectionId || null,
                   tools: draft.tools,
+                  builtinTools: draft.builtinTools ?? item.builtinTools ?? [],
                   knowledge: draft.knowledge,
                   memoryBindingId: draft.memoryBindingId ?? null,
                   rawConfig: nextConfig,
@@ -1553,6 +1567,8 @@ export function AgentsUiRuntimeProvider({
       instructions: string;
       model: string;
       connectionId?: string | null;
+      toolIds?: string[];
+      builtinTools?: string[];
     }): Promise<AgentFixture> => {
       if (runtimeMode === "fixture") {
         const id = `ag_${input.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")}_${Date.now().toString().slice(-4)}`;
@@ -1569,7 +1585,8 @@ export function AgentsUiRuntimeProvider({
           updatedAt: "Just now",
           model: input.model,
           instructions: input.instructions.trim(),
-          tools: [],
+          tools: input.toolIds ?? [],
+          builtinTools: input.builtinTools ?? [],
           knowledge: [],
           capabilities: ["Not configured yet"],
           liveDeployedAt: null,
@@ -1589,7 +1606,8 @@ export function AgentsUiRuntimeProvider({
           model: input.model.trim() || "openai/gpt-4.1-mini",
           ...(input.connectionId ? { connectionId: input.connectionId } : {}),
         },
-        tools: [],
+        ...(input.toolIds?.length ? { toolIds: input.toolIds } : {}),
+        ...(input.builtinTools?.length ? { builtinTools: input.builtinTools } : {}),
       };
       const created = await apiV1<Record<string, unknown>>("POST", "/v1/workspace/agents", {
         name: input.name.trim(),

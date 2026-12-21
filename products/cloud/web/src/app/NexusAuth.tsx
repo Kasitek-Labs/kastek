@@ -62,13 +62,12 @@ export function NexusGetStarted() {
         <p className="nexus-auth-eyebrow">Get started</p>
         <h1>Start building with Nexus.</h1>
         <p className="nexus-auth-description">
-          Create and operate AI agents across your applications and business systems.
+          Create, deploy and manage AI agents.
         </p>
         <Link className="nexus-auth-primary" to="/login">
           Continue to sign in
           <ArrowRight />
         </Link>
-        <p className="nexus-auth-hint">You will be taken to the Nexus sign-in page.</p>
       </section>
     </NexusAuthShell>
   );
@@ -102,7 +101,7 @@ export function NexusLogin() {
         <h1>Welcome to Nexus.</h1>
         {error ? (
           <p className="nexus-auth-error" role="alert">
-            {error === "cancelled" ? "Sign-in was cancelled. Try again when you are ready." : "Sign-in did not complete."}
+            {error === "cancelled" ? "Sign-in cancelled." : "Sign-in did not complete."}
           </p>
         ) : null}
         <a className="nexus-auth-primary" href={account ? returnTo : loginHref}>
