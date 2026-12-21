@@ -14,7 +14,7 @@ import { FileEvidenceStore } from "../src/evidence.js";
 import { schemaDirectory } from "../src/store/index.js";
 import { PostgresSpectraStore } from "../src/store/postgres.js";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, session, TEST_SECRET_KEY } from "./helpers.js";
+import { as, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const baseDatabaseUrl = process.env.SPECTRA_TEST_DATABASE_URL;
 const skip = !baseDatabaseUrl;
@@ -102,9 +102,9 @@ test("PostgreSQL backup, mutation, restore and evidence integrity", { skip }, as
       NODE_ENV: "test",
       SPECTRA_STORE: "postgres",
       SPECTRA_DATABASE_URL: primary.url,
-      SPECTRA_AUTH_MODE: "development",
       SPECTRA_ARTIFACT_DIR: artifacts,
       SPECTRA_SECRET_KEY: TEST_SECRET_KEY,
+      ...TEST_ORY_ENV,
     });
     const evidenceStore = new FileEvidenceStore(artifacts, Buffer.from(TEST_SECRET_KEY, "hex"));
     app = await buildSpectraApp({ config, store });
@@ -206,9 +206,9 @@ test("PostgreSQL backup, mutation, restore and evidence integrity", { skip }, as
       NODE_ENV: "test",
       SPECTRA_STORE: "postgres",
       SPECTRA_DATABASE_URL: restored.url,
-      SPECTRA_AUTH_MODE: "development",
       SPECTRA_ARTIFACT_DIR: restoredArtifacts,
       SPECTRA_SECRET_KEY: TEST_SECRET_KEY,
+      ...TEST_ORY_ENV,
     });
     const restoredStore = new PostgresSpectraStore(restoredPool);
     restoredApp = await buildSpectraApp({ config: restoredConfig, store: restoredStore, evidenceStore: new FileEvidenceStore(restoredArtifacts, Buffer.from(TEST_SECRET_KEY, "hex")) });

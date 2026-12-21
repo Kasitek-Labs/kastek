@@ -141,7 +141,7 @@ export function createOryAuth(options: {
 }): OryAuth {
   const { config, store, fetchImpl } = options;
   const ory = config.ory;
-  if (!ory || !config.sessionSecret) throw new Error("Ory auth configuration is incomplete");
+  if (!ory || !config.sessionSecret) throw new Error("Shared KasiTek Ory login configuration is required");
   const secret = config.sessionSecret;
   const frontendOrigin = config.frontendUrl ? new URL(config.frontendUrl).origin : null;
 
@@ -286,7 +286,7 @@ export function createOryAuth(options: {
 
   const registerRoutes = (app: FastifyInstance): void => {
     app.get("/api/auth/config", async () => ({
-      mode: config.authMode,
+      mode: "ory",
       loginUrl: "/api/auth/login",
       logoutUrl: "/api/auth/logout",
     }));

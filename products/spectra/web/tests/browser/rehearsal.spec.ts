@@ -1,15 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { shot } from "./artifacts";
+import { signIn } from "./auth";
 import { startDirectFixture, type DirectFixture } from "./direct-fixture";
-
-async function signIn(page: Page, email: string, name: string): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Display name").fill(name);
-  await page.getByRole("button", { name: "Continue to workspace" }).click();
-  await page.waitForURL("**/overview");
-  await page.locator("h1").first().waitFor();
-}
 
 async function reconnectDirect(page: Page, fixture: DirectFixture, name: string): Promise<void> {
   await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();

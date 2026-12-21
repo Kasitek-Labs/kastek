@@ -1,14 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { shot } from "./artifacts";
+import { signIn } from "./auth";
 import { startDirectFixture } from "./direct-fixture";
-
-async function signIn(page: Page, email: string, name: string): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Display name").fill(name);
-  await page.getByRole("button", { name: "Continue to workspace" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
-}
 
 async function assertResponsiveAndNamed(page: Page, label: string): Promise<void> {
   const audit = await page.evaluate(() => {

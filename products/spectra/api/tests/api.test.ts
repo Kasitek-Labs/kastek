@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FileEvidenceStore } from "../src/evidence.js";
 import { runWorkerOnce, startWorkerLoop } from "../src/worker.js";
 import { decodeSecretKey } from "../src/config.js";
-import { as, createTestApp, session, TEST_SECRET_KEY } from "./helpers.js";
+import { as, createTestApp, session, TEST_ORY_ISSUER, TEST_SECRET_KEY } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
@@ -280,7 +280,7 @@ test("roles, invitations, membership revocation and last-owner protection", asyn
   // Revoking the runner cancels their queued/running runs immediately and removes access.
   const before = (await store.getRun(workspaceId, run.json().run.id))!;
   assert.equal(before.status, "queued");
-  const runnerAccount = await store.ensureAccount({ issuer: "development", subject: "runner@example.com", email: "runner@example.com", displayName: "Runner" });
+  const runnerAccount = await store.ensureAccount({ issuer: TEST_ORY_ISSUER, subject: "runner@example.com", email: "runner@example.com", displayName: "Runner" });
   const removed = await app.inject({
     method: "DELETE",
     url: `/api/workspaces/${workspaceId}/members/${runnerAccount.id}`,
@@ -295,7 +295,7 @@ test("roles, invitations, membership revocation and last-owner protection", asyn
   assert.equal(afterRemoval.statusCode, 404);
 
   // Owner cannot demote or remove the last owner.
-  const ownerAccount = await store.ensureAccount({ issuer: "development", subject: "owner@example.com", email: "owner@example.com", displayName: "Owner" });
+  const ownerAccount = await store.ensureAccount({ issuer: TEST_ORY_ISSUER, subject: "owner@example.com", email: "owner@example.com", displayName: "Owner" });
   const demote = await app.inject({
     method: "PATCH",
     url: `/api/workspaces/${workspaceId}/members/${ownerAccount.id}`,

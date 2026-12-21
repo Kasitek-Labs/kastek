@@ -36,54 +36,11 @@ export class ApiError extends Error {
 
 const API_BASE = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_SPECTRA_API_BASE ?? "").replace(/\/+$/, "");
 
-export interface DevIdentity {
-  email: string;
-  name: string;
-}
-
-export const DEV_IDENTITY_KEY = "spectra.devIdentity.v1";
-
-export function readDevIdentity(): DevIdentity | null {
-  try {
-    const raw = globalThis.localStorage?.getItem(DEV_IDENTITY_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<DevIdentity>;
-    if (typeof parsed.email === "string" && typeof parsed.name === "string" && parsed.email.includes("@")) {
-      return { email: parsed.email, name: parsed.name || parsed.email };
-    }
-  } catch {
-    // Ignore corrupt storage.
-  }
-  return null;
-}
-
-export function writeDevIdentity(identity: DevIdentity | null): void {
-  try {
-    if (!identity) globalThis.localStorage?.removeItem(DEV_IDENTITY_KEY);
-    else globalThis.localStorage?.setItem(DEV_IDENTITY_KEY, JSON.stringify(identity));
-  } catch {
-    // Storage may be unavailable (private mode); the in-memory session still asks again.
-  }
-}
-
-let devIdentity: DevIdentity | null = readDevIdentity();
-
-export function currentDevIdentity(): DevIdentity | null {
-  return devIdentity;
-}
-
-export function setDevIdentity(identity: DevIdentity | null): void {
-  devIdentity = identity;
-  writeDevIdentity(identity);
-}
-
 export interface RequestOptions {
   method?: string;
   body?: unknown;
   signal?: AbortSignal;
   headers?: Record<string, string>;
-  /** Attach development identity headers. Only honoured by a development-mode API. */
-  identity?: DevIdentity | null;
 }
 
 async function parseError(response: Response): Promise<ApiError> {
@@ -107,11 +64,6 @@ async function parseError(response: Response): Promise<ApiError> {
 export async function managedFetch(path: string, options: RequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = { accept: "application/json", ...(options.headers ?? {}) };
   if (options.body !== undefined) headers["content-type"] = "application/json";
-  const identity = options.identity === undefined ? devIdentity : options.identity;
-  if (identity) {
-    headers["x-spectra-account-email"] = identity.email;
-    headers["x-spectra-account-name"] = identity.name;
-  }
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -238,11 +190,9 @@ export interface SessionResponse {
     limits: WorkspaceLimits;
     createdAt: string;
   }>;
-  authMode: "development" | "ory";
 }
 
 export const managedApi = {
-  authConfig: (signal?: AbortSignal) => request<{ mode: string; loginUrl: string; logoutUrl: string }>("/api/auth/config", { signal }),
   session: (signal?: AbortSignal) => request<SessionResponse>("/api/session", { signal }),
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST", body: {} }),
 

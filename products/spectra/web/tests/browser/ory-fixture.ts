@@ -94,6 +94,31 @@ export async function startOryBrowserStub(): Promise<OryBrowserStub> {
         response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
         response.end(JSON.stringify(payload));
       };
+      if (url.pathname === "/__test/scenario" && request.method === "POST") {
+        try {
+          const raw = await readBody(request);
+          const update = JSON.parse(raw) as Partial<OryStubScenario> & { user?: Partial<BrowserIdentity> };
+          if (update.user) {
+            scenario.user = {
+              sub: typeof update.user.sub === "string" ? update.user.sub : scenario.user.sub,
+              email: typeof update.user.email === "string" ? update.user.email : scenario.user.email,
+              name: typeof update.user.name === "string" ? update.user.name : scenario.user.name,
+            };
+          }
+          if (typeof update.cancelNext === "boolean") scenario.cancelNext = update.cancelNext;
+          if (typeof update.expireIdToken === "boolean") scenario.expireIdToken = update.expireIdToken;
+          if (typeof update.coreFailure === "boolean") scenario.coreFailure = update.coreFailure;
+          if (update.orgsBySubject && typeof update.orgsBySubject === "object") {
+            scenario.orgsBySubject = update.orgsBySubject as Record<string, Array<Record<string, unknown>>>;
+          }
+          return sendJson(200, { ok: true });
+        } catch (error) {
+          return sendJson(400, { error: error instanceof Error ? error.message : "invalid scenario update" });
+        }
+      }
+      if (url.pathname === "/__test/ping") {
+        return sendJson(200, { ok: true });
+      }
       if (url.pathname === "/ory/.well-known/openid-configuration") {
         return sendJson(200, {
           issuer: ORY_TEST_ISSUER,
@@ -115,18 +140,33 @@ export async function startOryBrowserStub(): Promise<OryBrowserStub> {
         const state = url.searchParams.get("state") ?? "";
         const nonce = url.searchParams.get("nonce") ?? "";
         const challenge = url.searchParams.get("code_challenge") ?? "";
+        const redirect = (() => {
+          try {
+            return new URL(redirectUri);
+          } catch {
+            return null;
+          }
+        })();
+        const allowedRedirectOrigins = new Set([
+          "https://127.0.0.1:3180",
+          "http://127.0.0.1:3180",
+          "https://localhost:3180",
+          "http://localhost:3180",
+        ]);
         if (
           clientId !== ORY_TEST_CLIENT_ID ||
           url.searchParams.get("response_type") !== "code" ||
           url.searchParams.get("code_challenge_method") !== "S256" ||
-          !redirectUri.startsWith("https://127.0.0.1:3180/") ||
+          !redirect ||
+          !allowedRedirectOrigins.has(redirect.origin) ||
+          redirect.pathname !== "/api/auth/callback" ||
           !state ||
           !nonce ||
           !challenge
         ) {
           return sendJson(400, { error: "invalid_request" });
         }
-        const target = new URL(redirectUri);
+        const target = redirect;
         if (scenario.cancelNext) {
           scenario.cancelNext = false;
           target.searchParams.set("error", "access_denied");

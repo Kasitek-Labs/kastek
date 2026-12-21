@@ -12,7 +12,7 @@ type Tab = "workspace" | "members" | "secrets" | "audit" | "account";
 const ROLE_OPTIONS: WorkspaceRole[] = ["owner", "editor", "runner", "viewer"];
 
 export function SettingsPage() {
-  const { activeWorkspace, account, authMode, epoch, refreshSession, selectWorkspace, logout, createWorkspace } = useSpectra();
+  const { activeWorkspace, account, epoch, refreshSession, selectWorkspace, logout, createWorkspace } = useSpectra();
   const workspace = activeWorkspace!;
   const workspaceId = workspace.id;
   const navigate = useNavigate();
@@ -103,7 +103,7 @@ export function SettingsPage() {
             </div>
             <div>
               <dt>Sign-in mode</dt>
-              <dd>{authMode === "ory" ? "Ory / KasiTek identity" : "Development header auth"}</dd>
+              <dd>Ory / KasiTek identity</dd>
             </div>
             <div>
               <dt>Account created</dt>

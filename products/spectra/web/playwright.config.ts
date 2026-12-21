@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,11 +10,15 @@ const artifactsDir = process.env.SPECTRA_BROWSER_ARTIFACTS || "/tmp/opencode/spe
 mkdirSync(path.dirname(artifactsDir), { recursive: true });
 const apiArtifactDir = mkdtempSync(path.join(path.dirname(artifactsDir), "spectra-browser-api-"));
 const testCertDir = "/tmp/opencode/spectra-http-test/certs";
+const oryCertDir = "/tmp/opencode/spectra-ory-test/certs";
 mkdirSync(artifactsDir, { recursive: true });
 mkdirSync(apiArtifactDir, { recursive: true });
-mkdirSync(testCertDir, { recursive: true });
-const testCertPath = path.join(testCertDir, "cert.pem");
-if (!existsSync(testCertPath) || !existsSync(path.join(testCertDir, "key.pem"))) {
+
+function ensureCert(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  const certPath = path.join(dir, "cert.pem");
+  const keyPath = path.join(dir, "key.pem");
+  if (existsSync(certPath) && existsSync(keyPath)) return;
   try {
     execFileSync(
       "openssl",
@@ -25,9 +29,9 @@ if (!existsSync(testCertPath) || !existsSync(path.join(testCertDir, "key.pem")))
         "rsa:2048",
         "-nodes",
         "-keyout",
-        path.join(testCertDir, "key.pem"),
+        keyPath,
         "-out",
-        testCertPath,
+        certPath,
         "-days",
         "2",
         "-subj",
@@ -40,6 +44,15 @@ if (!existsSync(testCertPath) || !existsSync(path.join(testCertDir, "key.pem")))
   } catch {
     // OpenSSL may be unavailable; HTTPS tests skip themselves when the cert is absent.
   }
+}
+
+ensureCert(testCertDir);
+ensureCert(oryCertDir);
+const testCertPath = path.join(testCertDir, "cert.pem");
+const oryCertPath = path.join(oryCertDir, "cert.pem");
+const caBundlePath = path.join(testCertDir, "ca-bundle.pem");
+if (existsSync(oryCertPath) && existsSync(testCertPath)) {
+  writeFileSync(caBundlePath, `${readFileSync(oryCertPath, "utf8").trim()}\n${readFileSync(testCertPath, "utf8").trim()}\n`);
 }
 
 const apiPort = 4180;
@@ -59,12 +72,21 @@ export default defineConfig({
   use: {
     baseURL,
     headless: true,
+    ignoreHTTPSErrors: true,
     viewport: { width: 1360, height: 900 },
     acceptDownloads: true,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   webServer: [
+    {
+      command: "node --import tsx tests/browser/ory-test-server.ts",
+      cwd: webDir,
+      url: "https://127.0.0.1:4443/ory/.well-known/openid-configuration",
+      ignoreHTTPSErrors: true,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
     {
       command: "node --import tsx src/composition/server.ts",
       cwd: apiDir,
@@ -75,14 +97,19 @@ export default defineConfig({
         NODE_ENV: "development",
         HOST: "127.0.0.1",
         PORT: String(apiPort),
-        SPECTRA_AUTH_MODE: "development",
         SPECTRA_STORE: "memory",
+        SPECTRA_FRONTEND_URL: baseURL,
+        SPECTRA_SESSION_SECRET: "ory-browser-session-secret-value-long-enough-1234",
         SPECTRA_SECRET_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         SPECTRA_ARTIFACT_DIR: apiArtifactDir,
         SPECTRA_ALLOW_HTTP_TARGETS: "true",
         SPECTRA_ALLOW_PRIVATE_TARGETS: "true",
         SPECTRA_EMBED_WORKER: "true",
-        ...(existsSync(testCertPath) ? { NODE_EXTRA_CA_CERTS: testCertPath } : {}),
+        SPECTRA_ORY_ISSUER: "https://127.0.0.1:4443/ory",
+        SPECTRA_ORY_CLIENT_ID: "spectra-browser",
+        SPECTRA_ORY_CLIENT_SECRET: "spectra-browser-secret",
+        SPECTRA_ORY_REDIRECT_URI: `${baseURL}/api/auth/callback`,
+        ...(existsSync(caBundlePath) ? { NODE_EXTRA_CA_CERTS: caBundlePath } : {}),
       },
     },
     {

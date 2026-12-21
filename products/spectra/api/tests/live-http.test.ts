@@ -11,7 +11,7 @@ import { runMigrations } from "../src/db/migrate.js";
 import { FileEvidenceStore } from "../src/evidence.js";
 import { schemaDirectory, PostgresSpectraStore } from "../src/store/index.js";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, TEST_SECRET_KEY } from "./helpers.js";
+import { as, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const baseDatabaseUrl = process.env.SPECTRA_TEST_DATABASE_URL;
 const skip = !baseDatabaseUrl;
@@ -44,9 +44,9 @@ test("live HTTP multi-instance rehearsal shares PostgreSQL, handles concurrent i
       NODE_ENV: "test",
       SPECTRA_STORE: "postgres",
       SPECTRA_DATABASE_URL: databaseUrl,
-      SPECTRA_AUTH_MODE: "development",
       SPECTRA_ARTIFACT_DIR: join(work, "artifacts"),
       SPECTRA_SECRET_KEY: TEST_SECRET_KEY,
+      ...TEST_ORY_ENV,
     };
     const configA = loadSpectraConfig({ ...common, SPECTRA_MAINTENANCE_MODE: "off" });
     const configB = loadSpectraConfig({ ...common, SPECTRA_MAINTENANCE_MODE: "off" });
@@ -61,13 +61,13 @@ test("live HTTP multi-instance rehearsal shares PostgreSQL, handles concurrent i
     const baseUrlB = await appB.listen({ host: "127.0.0.1", port: 0 });
     assert.notEqual(baseUrlA, baseUrlB);
 
-    const devHeaders = as("live-http@example.com", "Live HTTP");
+    const authHeaders = as("live-http@example.com", "Live HTTP");
     const call = async <T = any>(
       baseUrl: string,
       path: string,
       options: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
     ): Promise<HttpResult<T>> => {
-      const headers: Record<string, string> = { ...devHeaders, ...(options.headers ?? {}) };
+      const headers: Record<string, string> = { ...authHeaders, ...(options.headers ?? {}) };
       if (options.body !== undefined) headers["content-type"] = "application/json";
       const response = await fetch(`${baseUrl}${path}`, {
         method: options.method ?? "GET",

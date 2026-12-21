@@ -11,6 +11,7 @@ import { FileEvidenceStore } from "../src/evidence.js";
 import { schemaDirectory } from "../src/store/index.js";
 import { PostgresSpectraStore } from "../src/store/postgres.js";
 import { runWorkerOnce } from "../src/worker.js";
+import { as, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const databaseUrl = process.env.SPECTRA_TEST_DATABASE_URL;
 const skip = !databaseUrl;
@@ -32,16 +33,16 @@ test("PostgreSQL store runs the managed lifecycle with durable claims, isolation
     const config = loadSpectraConfig({
       NODE_ENV: "test",
       SPECTRA_STORE: "memory",
-      SPECTRA_AUTH_MODE: "development",
       SPECTRA_ARTIFACT_DIR: dir,
-      SPECTRA_SECRET_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      SPECTRA_SECRET_KEY: TEST_SECRET_KEY,
+      ...TEST_ORY_ENV,
     });
     const store = new PostgresSpectraStore(pool);
     const app = await buildSpectraApp({ config, store });
     await app.ready();
     const evidenceStore = new FileEvidenceStore(dir, Buffer.from(config.secretKey!, "hex"));
     const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
-    const headersFor = (email: string, name = "Test User") => ({ "x-spectra-account-email": email, "x-spectra-account-name": name });
+    const headersFor = (email: string, name = "Test User") => as(email, name);
 
     // First session provisions sample suite/targets exactly once, even on repeated requests.
     const sessionA = await app.inject({ method: "GET", url: "/api/session", headers: headersFor("pg-owner@example.com") });

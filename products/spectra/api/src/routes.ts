@@ -145,13 +145,10 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
 
   // ------------------------------------------------------------------ session
   app.get("/api/session", async (request) => {
-    if (config.authMode !== "development" && Object.keys(request.headers).some((name) => name.toLowerCase().startsWith("x-spectra-account-"))) {
-      throw new SpectraError(403, "IMPERSONATION_NOT_ALLOWED", "Development identity headers are not accepted");
-    }
     const account = await principalFor(request);
     await store.ensurePersonalWorkspace(account.id);
     const workspaces = await store.listWorkspaces(account.id);
-    return { account, workspaces, authMode: config.authMode };
+    return { account, workspaces, authMode: "ory" };
   });
 
   // --------------------------------------------------------------- workspaces

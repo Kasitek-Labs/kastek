@@ -2,6 +2,7 @@ import { expect, test, type Download, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { apiJson, artifactPath, shot } from "./artifacts";
+import { signIn } from "./auth";
 
 interface ManagedContext {
   workspaceId: string;
@@ -10,14 +11,6 @@ interface ManagedContext {
   suiteName: string;
   goodTargetId: string;
   brokenTargetId: string;
-}
-
-async function signIn(page: Page, email: string, name: string, returnTo = "/overview"): Promise<void> {
-  await page.goto(`/login?returnTo=${encodeURIComponent(returnTo)}`);
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Display name").fill(name);
-  await page.getByRole("button", { name: "Continue to workspace" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 }
 
 async function saveDownload(download: Download, filename: string): Promise<string> {
@@ -749,10 +742,7 @@ test("managed UI enforces viewer read-only permissions and surfaces server rejec
     expect(token.length).toBeGreaterThan(10);
 
     const returnTo = `/settings?invite=${encodeURIComponent(token)}&tab=members`;
-    await viewer.goto(`/login?returnTo=${encodeURIComponent(returnTo)}`);
-    await viewer.getByLabel("Email").fill(viewerEmail);
-    await viewer.getByLabel("Display name").fill("Viewer Browser");
-    await viewer.getByRole("button", { name: "Continue to workspace" }).click();
+    await signIn(viewer, viewerEmail, "Viewer Browser", returnTo);
     await viewer.waitForURL("**/settings?invite=*");
     await viewer.getByLabel("Invitation token").waitFor();
     await viewer.getByRole("button", { name: "Accept invitation" }).click();
@@ -779,30 +769,16 @@ test("managed UI enforces viewer read-only permissions and surfaces server rejec
     await expect(viewer.getByRole("button", { name: "New private runner" })).toHaveCount(0);
 
     const bypass = await viewer.evaluate(async () => {
-      const identity = JSON.parse(localStorage.getItem("spectra.devIdentity.v1") || "{}") as { email?: string; name?: string };
-      const session = await fetch("/api/session", {
-        headers: {
-          "x-spectra-account-email": identity.email ?? "",
-          "x-spectra-account-name": identity.name ?? "",
-        },
-      }).then((response) => response.json());
+      const session = await fetch("/api/session").then((response) => response.json());
       const workspace = session.workspaces.find((item: { role: string }) => item.role === "viewer");
-      const authHeaders = {
-        "x-spectra-account-email": identity.email ?? "",
-        "x-spectra-account-name": identity.name ?? "",
-      };
-      const suites = await fetch(`/api/workspaces/${workspace.id}/suites`, { headers: authHeaders }).then((response) => response.json());
-      const targets = await fetch(`/api/workspaces/${workspace.id}/targets`, { headers: authHeaders }).then((response) => response.json());
+      const suites = await fetch(`/api/workspaces/${workspace.id}/suites`).then((response) => response.json());
+      const targets = await fetch(`/api/workspaces/${workspace.id}/targets`).then((response) => response.json());
       if (!suites.suites?.[0] || !targets.targets?.[0]) {
         return { status: -1, role: workspace.role, body: { suites, targets } };
       }
       const attempt = await fetch(`/api/workspaces/${workspace.id}/runs`, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-spectra-account-email": identity.email ?? "",
-          "x-spectra-account-name": identity.name ?? "",
-        },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({
           suiteId: suites.suites[0].id,
           targetId: targets.targets[0].id,

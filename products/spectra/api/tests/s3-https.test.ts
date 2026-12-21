@@ -12,7 +12,7 @@ import { decodeSecretKey, loadSpectraConfig } from "../src/config.js";
 import { createEvidenceStore, S3EvidenceStore } from "../src/evidence.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, session, TEST_SECRET_KEY } from "./helpers.js";
+import { as, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
@@ -176,9 +176,9 @@ test("private S3 evidence storage works over local HTTPS with certificate trust,
     const config = loadSpectraConfig({
       NODE_ENV: "test",
       SPECTRA_STORE: "memory",
-      SPECTRA_AUTH_MODE: "development",
       SPECTRA_ARTIFACT_DIR: join(work, "artifacts"),
       SPECTRA_SECRET_KEY: TEST_SECRET_KEY,
+      ...TEST_ORY_ENV,
       SPECTRA_S3_ENDPOINT: endpoint,
       SPECTRA_S3_REGION: region,
       SPECTRA_S3_BUCKET: bucket,

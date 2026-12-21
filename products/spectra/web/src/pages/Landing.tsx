@@ -1,144 +1,122 @@
+import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Brand, SpectraMark } from "../components/ui";
+import "../landing-fonts.css";
+import "../landing.css";
 
-const steps = [
-  {
-    number: "01",
-    title: "Start with a sample",
-    body: "A new workspace arrives with an editable three-case suite and two deterministic fixture agents. Run the good one, then the intentionally broken variant — no provider key, no server setup, no Nexus account.",
-  },
-  {
-    number: "02",
-    title: "Test your own agent",
-    body: "Point a target at your HTTPS JSON endpoint, map the request and reply, attach a workspace secret reference, and test it with one click before running the suite.",
-  },
-  {
-    number: "03",
-    title: "Prove every change",
-    body: "Promote a completed run to baseline. Change the agent, rerun, and see which cases regressed with expected versus actual replies, grades, latency and cost.",
-  },
-  {
-    number: "04",
-    title: "Keep private data private",
-    body: "Connect a self-hosted Spectra server from the browser. Catalog, runs and credentials stay on your infrastructure while the browser talks only to your server.",
-  },
-];
+const DOCS_URL = "https://docs.kasitek.co.za/spectra/";
+const GITHUB_URL = "https://github.com/Kasitek-Labs/evals";
 
 export function LandingPage() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const draw = () => {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w || !h) return;
+      const d = Math.min(3, Math.max(2, devicePixelRatio), 4500 / w);
+      canvas.width = Math.round(w * d);
+      canvas.height = Math.round(h * d);
+      ctx.scale(d, d);
+      const { sin, cos, PI, exp } = Math;
+      const bell = (x: number, a: number, b: number) => exp(-(((x - a) / b) ** 2));
+      const y = (x: number, z: number) =>
+        .60 + .44 * z
+        + (.065 * sin(11 * x - 5 * z) + .026 * sin(20 * x + 6 * z)
+          - (.57 * bell(x, .76 - .18 * z, .134 + .04 * z)
+            + .29 * bell(x, .15 + .24 * z, .16)
+            + .23 * bell(x, 1.07, .17)) * (.74 + .22 * cos(z * 5.6))) * (1 - z);
+      const ink = "#191b12";
+      const pitch = w < 600 ? 4.1 : 5.2;
+      ctx.fillStyle = ink;
+      for (let j = 0; j < 78; j++) {
+        const z = j / 77;
+        const offset = 0;
+        ctx.beginPath();
+        for (let i = -1; i <= w / pitch + 1; i++) {
+          const x = (i + .32 * sin(z * PI * 1.5)) * pitch / w;
+          const v = y(x, z);
+          const r = pitch * (.13 + .64 * z + .22 * (.5 + .5 * cos(x * 17 - 5 * z)) * (.35 + .65 * z));
+          const px = x * w + pitch * .38 * sin(x * 7 + z * 8);
+          const py = (v + offset * z) * h;
+          ctx.moveTo(px + r, py);
+          ctx.arc(px, py, r, 0, PI * 2);
+        }
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let i = 0; i <= w; i++) ctx.lineTo(i, h * (.96 + .02 * sin(i / w * 10 + .4)));
+      ctx.lineTo(w, h);
+      ctx.fill();
+      const x = .756 * w;
+      const yy = y(.756, 0) * h;
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = ink;
+      ctx.beginPath();
+      ctx.moveTo(x, yy - 8);
+      ctx.lineTo(x, Math.max(10, yy - 37));
+      ctx.stroke();
+      ctx.fillStyle = "#ed4a1b";
+      ctx.beginPath();
+      ctx.arc(x, yy, w < 600 ? 5 : 7, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="landing-page">
-      <header className="landing-nav">
-        <Brand />
-        <nav className="landing-nav-actions" aria-label="Account">
-          <Link className="btn btn-ghost" to="/login">
-            Sign in
-          </Link>
-          <Link className="btn btn-primary" to="/login">
-            Open workspace
-          </Link>
-        </nav>
-      </header>
-
-      <main>
-        <section className="landing-hero">
-          <div className="landing-hero-copy">
-            <span className="eyebrow">Agent evaluation cockpit</span>
-            <h1>
-              Ship agents you can <span className="hl">prove</span>.
-            </h1>
-            <p className="landing-lede">
-              Spectra runs your test suites against the agents you build, compares every run to a saved baseline, and hands you
-              case-level evidence when something regresses. Start in a managed workspace in seconds, or connect the server you
-              already run.
-            </p>
-            <div className="landing-cta">
-              <Link className="btn btn-primary btn-large" to="/login">
-                Run the sample evaluation
-              </Link>
-              <Link className="btn btn-large" to="/servers">
-                Connect a self-hosted server
-              </Link>
-            </div>
-            <ul className="landing-facts">
-              <li>No provider key needed for the sample</li>
-              <li>HTTP JSON targets with SSRF-safe execution</li>
-              <li>Baselines, regressions and private evidence</li>
-            </ul>
+    <div className="evals-landing">
+      <div className="sheet">
+        <header className="wrap">
+          <div className="brand">
+            <img src="/spectra/svg/spectra-horizontal-on-light.svg" alt="Spectra" />
+            <small>by KasiTek</small>
           </div>
-          <div className="landing-hero-art" aria-hidden="true">
-            <div className="hero-card">
-              <div className="hero-card-head">
-                <SpectraMark size={22} />
-                <span>Sample: support replies</span>
-                <span className="status-pill status-completed">completed</span>
-              </div>
-              <div className="hero-row">
-                <span>greeting</span>
-                <span className="grade pass">passed</span>
-              </div>
-              <div className="hero-row hero-row-regressed">
-                <span>refund-window</span>
-                <span className="grade fail">regressed</span>
-              </div>
-              <div className="hero-row">
-                <span>support-hours</span>
-                <span className="grade pass">passed</span>
-              </div>
-              <div className="hero-diff">
-                <div>
-                  <small>baseline expected</small>
-                  <p>Refunds are available within 30 days.</p>
-                </div>
-                <div>
-                  <small>candidate actual</small>
-                  <p>Refunds are available within 14 days.</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="landing-steps" aria-label="How Spectra works">
-          {steps.map((step) => (
-            <article key={step.number} className="landing-step">
-              <span className="step-number">{step.number}</span>
-              <h2>{step.title}</h2>
-              <p>{step.body}</p>
-            </article>
-          ))}
-        </section>
-
-        <section className="landing-split">
-          <div>
-            <span className="eyebrow">Hosted workspace</span>
-            <h2>Managed execution, zero setup</h2>
-            <p>
-              Accounts, workspaces, roles, budgets, durable job queues and encrypted evidence live in Spectra. Sign in with your
-              KasiTek identity, run the sample, then assess your own agents with verified HTTPS targets.
-            </p>
-            <Link className="btn btn-primary" to="/login">
-              Start a managed workspace
+          <nav aria-label="Main">
+            <a href={DOCS_URL}>Docs</a>
+            <a href={GITHUB_URL}>GitHub ↗</a>
+            <Link to="/login">Sign in</Link>
+          </nav>
+        </header>
+        <main className="wrap">
+          <h1>Build more reliable agents.</h1>
+          <div className="below">
+            <p>Tools for running reproducible evaluations across agents, models and environments.</p>
+            <Link className="start" to="/login">
+              Get started
+              <svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.5" fill="none">
+                <path d="M2 10h16m-7-7 7 7-7 7" />
+              </svg>
             </Link>
           </div>
-          <div>
-            <span className="eyebrow">Direct connection</span>
-            <h2>Or bring your own runner</h2>
-            <p>
-              Spectra is also an open-source headless evaluation server. Connect it directly from this browser — runs, suites,
-              baselines and credentials never leave your infrastructure, and the hosted backend is never asked to reach your
-              localhost.
-            </p>
-            <Link className="btn" to="/servers">
-              View self-hosted connections
-            </Link>
-          </div>
-        </section>
-      </main>
-
-      <footer className="landing-footer">
-        <Brand />
-        <span>Open-source engine and CLI in Kasitek-Labs/evals · Account-free operation preserved.</span>
-      </footer>
+        </main>
+        <div className="land" aria-hidden="true">
+          <canvas ref={canvasRef} />
+        </div>
+        <div className="base">
+          <footer className="wrap">
+            <span>© KasiTek Labs</span>
+            <nav aria-label="Footer">
+              <a href={DOCS_URL}>Docs</a>
+              <a href={GITHUB_URL}>GitHub</a>
+              <a href={`${GITHUB_URL}/blob/main/LICENSE`}>Apache 2.0</a>
+              <a href="https://kasitek.co.za/terms">Terms</a>
+              <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
+              <a href="mailto:contact@kasitek.co.za">Contact</a>
+            </nav>
+          </footer>
+        </div>
+      </div>
     </div>
   );
 }

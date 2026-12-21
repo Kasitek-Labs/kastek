@@ -3,8 +3,7 @@ import { ZodError } from "zod";
 import type { SpectraConfig } from "./config.js";
 import { decodeSecretKey } from "./config.js";
 import type { SpectraStore } from "./store/types.js";
-import { createDevelopmentAuth, type PrincipalResolver } from "./accounts/session.js";
-import { createOryAuth, sanitizeReturnTo, type FetchLike } from "./accounts/ory.js";
+import { createOryAuth, type FetchLike } from "./accounts/ory.js";
 import { createEvidenceStore, type EvidenceStore } from "./evidence.js";
 import { TargetExecutionError } from "./engine.js";
 import { SpectraError } from "./errors.js";
@@ -30,16 +29,14 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
 
   const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
   const evidenceStore = options.evidenceStore ?? createEvidenceStore(config, secretKey, fetchImpl);
-  const oryAuth = config.authMode === "ory" ? createOryAuth({ config, store, fetchImpl }) : null;
-  const principalFor: PrincipalResolver = oryAuth ? oryAuth.principalFor : createDevelopmentAuth(store);
+  const oryAuth = createOryAuth({ config, store, fetchImpl });
+  const principalFor = oryAuth.principalFor;
   const frontendOrigin = config.frontendUrl ? new URL(config.frontendUrl).origin : null;
 
   app.addHook("onRequest", async (request, reply) => {
-    if (config.authMode !== "development") {
-      const impersonationHeader = Object.keys(request.headers).some((name) => name.toLowerCase().startsWith("x-spectra-account-"));
-      if (impersonationHeader) {
-        return reply.code(403).send({ error: { code: "IMPERSONATION_NOT_ALLOWED", message: "Development identity headers are not accepted" } });
-      }
+    const impersonationHeader = Object.keys(request.headers).some((name) => name.toLowerCase().startsWith("x-spectra-account-"));
+    if (impersonationHeader) {
+      return reply.code(403).send({ error: { code: "IMPERSONATION_NOT_ALLOWED", message: "Identity headers are not accepted" } });
     }
     if (frontendOrigin && request.headers.origin === frontendOrigin) {
       reply.header("access-control-allow-origin", frontendOrigin);
@@ -66,7 +63,7 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
       reply.header("retry-after", "30");
       return reply.code(503).send({ error: { code: "MAINTENANCE", message: "Spectra is draining workers; new jobs are temporarily disabled" } });
     }
-    if (config.authMode === "ory" && !["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       const origin = request.headers.origin;
       const host = request.headers.host;
       const sameOrigin = Boolean(origin && host && new URL(origin).host === host);
@@ -78,22 +75,7 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
 
   app.get("/health", async () => ({ status: "ok", service: "spectra-api", maintenanceMode: config.maintenanceMode }));
 
-  if (oryAuth) {
-    oryAuth.registerRoutes(app);
-  } else {
-    app.get("/api/auth/config", async () => ({
-      mode: config.authMode,
-      loginUrl: "/api/auth/login",
-      logoutUrl: "/api/auth/logout",
-    }));
-    app.get("/api/auth/login", async (request, reply) => {
-      const query = request.query as { returnTo?: string };
-      const returnTo = sanitizeReturnTo(query.returnTo);
-      if (config.frontendUrl) return reply.redirect(`${config.frontendUrl}${returnTo}`);
-      return reply.redirect(returnTo);
-    });
-    app.post("/api/auth/logout", async () => ({ ok: true }));
-  }
+  oryAuth.registerRoutes(app);
 
   registerSpectraRoutes(app, {
     config,
