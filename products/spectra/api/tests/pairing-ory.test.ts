@@ -87,7 +87,6 @@ test("Ory-authenticated pairing verifies the live Ory session on request, confir
   const config = loadSpectraConfig({
     NODE_ENV: "test",
     SPECTRA_STORE: "memory",
-    SPECTRA_AUTH_MODE: "ory",
     SPECTRA_FRONTEND_URL: FRONTEND_URL,
     SPECTRA_ARTIFACT_DIR: dir,
     SPECTRA_SESSION_SECRET: "session-secret-value-that-is-long-enough-1234",

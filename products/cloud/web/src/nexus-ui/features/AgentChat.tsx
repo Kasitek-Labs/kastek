@@ -1966,7 +1966,9 @@ export function AgentChat({
         }
       >
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          {mode === "live" ? "Live" : "Draft"} history will be removed immediately.
+          {mode === "live" ? "Live" : "Draft"} history will be removed immediately from history, search,
+          context and connected devices. Deleted rows remain recoverable only for the server&apos;s retention
+          window before permanent purge; backups follow the backup retention policy.
         </p>
       </Modal>
     </div>

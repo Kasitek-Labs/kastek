@@ -17,6 +17,8 @@ Nexus keeps only in-memory caches of chat summaries/messages. Saved chats live o
 
 Draft mode uses durable `/v1/sessions?mode=draft` history with the latest saved draft each turn and temporary sandbox resources; it never moves messages into Live when the draft is published/deployed. Draft execution strips memory bindings; memory-enabled recall stays opt-in.
 
+Delete removes chats from history, search, context and streams immediately; Agent Server's `pnpm cleanup` job hard-purges soft-deleted chats after `CHAT_PURGE_RETENTION_DAYS` (defaults to `RETENTION_DAYS`, 30 days), skipping legal holds and chats with in-flight work. Usage/cost records, evaluation evidence, audit logs and backups follow their separate retention policies.
+
 ## Feature flag and rollback
 
 The new Chat UI is enabled by default. Roll back per browser without dropping saved data:

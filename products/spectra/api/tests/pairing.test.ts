@@ -12,7 +12,7 @@ import {
   jwtVerify,
   type JWK,
 } from "jose";
-import { as, createTestApp, session } from "./helpers.js";
+import { TEST_ORY_ISSUER, as, createTestApp, session } from "./helpers.js";
 import { createPairingService } from "../src/pairing.js";
 
 const ISSUER = "https://spectra.example.test";
@@ -204,7 +204,7 @@ test("server pairing completes with exact bindings, short-lived DPoP tokens, rep
     serverUrl: "https://evals.example.test",
     workspaceId,
     accountId,
-    oryIssuer: "development",
+    oryIssuer: TEST_ORY_ISSUER,
     orySubject: "pair-owner@example.com",
     email: "pair-owner@example.com",
     name: "Pair Owner",
@@ -469,7 +469,7 @@ test("Spectra rechecks current workspace membership and role on every token issu
     serverUrl: "https://evals.example.test",
     workspaceId,
     accountId: memberSession.body.account.id,
-    oryIssuer: "development",
+    oryIssuer: TEST_ORY_ISSUER,
     orySubject: memberEmail,
     email: memberEmail,
     name: "Ceiling Member",
