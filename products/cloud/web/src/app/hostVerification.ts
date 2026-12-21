@@ -191,6 +191,11 @@ export function isDirectHostPaired(host: CloudHostView): boolean {
   return host.pairingStatus === "active";
 }
 
+/** Compatibility readiness check for callers that only test whether a direct link can connect. */
+export function directCredentialForHost(host: CloudHostView): boolean {
+  return isDirectHostPaired(host);
+}
+
 export async function fetchDirectJson<T>(
   workspaceId: string,
   host: CloudHostView,
