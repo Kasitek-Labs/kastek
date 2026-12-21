@@ -20,6 +20,11 @@ export function targetSummary(target: WorkflowTarget): string {
     const method = String(config.method ?? (config.request as Record<string, unknown> | undefined)?.method ?? "POST");
     return `${method} ${url}${config.secretRef ? ` · secret ${String(config.secretRef)}` : config.hasApiKey ? " · server-stored API key" : ""}`;
   }
+  if (target.kind === "nexus") {
+    const agent = String(config.agentName ?? config.agentId ?? "agent");
+    const revision = config.agentVersion !== undefined ? `v${String(config.agentVersion)}` : `revision ${String(config.versionId ?? "?").slice(0, 8)}`;
+    return `Nexus · ${agent} · ${revision} · deployment ${String(config.deploymentId ?? "?").slice(0, 8)}${config.model ? ` · model ${String(config.model)}` : ""}`;
+  }
   if (target.kind === "agent-server") {
     return `Agents server ${url}${config.agentId ? ` · agent ${String(config.agentId)}` : ""}`;
   }
@@ -51,6 +56,7 @@ function adapterLabel(kind: string): string {
   if (kind === "fixture") return "sample fixture";
   if (kind === "http-json") return "HTTP JSON";
   if (kind === "agent-server") return "agent server";
+  if (kind === "nexus") return "Nexus agent";
   if (kind === "model-direct") return "model direct";
   if (kind === "cli-process") return "local process";
   return kind;
@@ -250,6 +256,7 @@ function TargetForm({
   const secrets = (secretsQuery.data?.secrets ?? []).map((secret) => secret.name);
   const existingHttp = target?.kind === "http-json" ? (target.config as Record<string, unknown>) : null;
   const existingFixture = target?.kind === "fixture" ? (target.config as Record<string, unknown>) : null;
+  const existingNexus = target?.kind === "nexus" ? (target.config as Record<string, unknown>) : null;
 
   const [targetId, setTargetId] = useState(target?.id ?? "");
   const [name, setName] = useState(target?.name ?? "");
@@ -276,7 +283,14 @@ function TargetForm({
   const [secretRef, setSecretRef] = useState(String(existingHttp?.secretRef ?? ""));
   const [authHeader, setAuthHeader] = useState(String(existingHttp?.authHeader ?? "authorization"));
   const [authPrefix, setAuthPrefix] = useState(String(existingHttp?.authPrefix ?? "Bearer "));
-  const [timeoutMs, setTimeoutMs] = useState(existingHttp?.timeoutMs ? String(existingHttp.timeoutMs) : "");
+  const [timeoutMs, setTimeoutMs] = useState(
+    existingHttp?.timeoutMs ? String(existingHttp.timeoutMs) : existingNexus?.timeoutMs ? String(existingNexus.timeoutMs) : "",
+  );
+  const [connectionId, setConnectionId] = useState(String(existingNexus?.connectionId ?? ""));
+  const [nexusAgentId, setNexusAgentId] = useState(String(existingNexus?.agentId ?? ""));
+  const [nexusVersionId, setNexusVersionId] = useState(String(existingNexus?.versionId ?? ""));
+  const [nexusDeploymentId, setNexusDeploymentId] = useState(String(existingNexus?.deploymentId ?? ""));
+  const [nexusModel, setNexusModel] = useState(String(existingNexus?.model ?? ""));
   const [headers, setHeaders] = useState<HeaderRow[]>(
     Object.entries((existingHttp?.headers as Record<string, string> | undefined) ?? {}).map(([key, value]) => ({ key, value: String(value) })),
   );
@@ -296,6 +310,28 @@ function TargetForm({
   const [testInput, setTestInput] = useState("Say hello to a customer.");
   const [testBusy, setTestBusy] = useState(false);
   const [testResult, setTestResult] = useState<WorkflowTargetTestResult | null>(null);
+  const nexusConnectionsQuery = useQuery(
+    ["target-nexus-connections", workspaceId, kind],
+    (signal) => managedApi.connections(workspaceId, signal),
+    mode === "managed" && kind === "nexus",
+  );
+  const nexusAgentsQuery = useQuery(
+    ["target-nexus-agents", workspaceId, connectionId],
+    (signal) => managedApi.connectionAgents(workspaceId, connectionId, signal),
+    mode === "managed" && kind === "nexus" && Boolean(connectionId),
+  );
+  const nexusDetailQuery = useQuery(
+    ["target-nexus-agent-detail", workspaceId, connectionId, nexusAgentId],
+    (signal) => managedApi.agentServerAgentDetail(workspaceId, connectionId, nexusAgentId, signal),
+    mode === "managed" && kind === "nexus" && Boolean(connectionId) && Boolean(nexusAgentId),
+  );
+  const agentServers = Array.isArray(nexusConnectionsQuery.data?.agentServers)
+    ? (nexusConnectionsQuery.data.agentServers as Array<Record<string, unknown>>)
+    : [];
+  const nexusAgents = nexusAgentsQuery.data?.agents ?? [];
+  const nexusVersions = nexusDetailQuery.data?.versions ?? [];
+  const nexusDeployments = (nexusDetailQuery.data?.deployments ?? []).filter((deployment) => deployment.version_id === nexusVersionId);
+
 
   const addHeader = () => setHeaders((current) => [...current, { key: "", value: "" }]);
   const hasStoredApiKey = Boolean((target?.config as Record<string, unknown> | undefined)?.hasApiKey);
@@ -309,11 +345,31 @@ function TargetForm({
       headerMap[key] = row.value;
     }
     const parsedTimeout = timeoutMs.trim() ? Number(timeoutMs) : undefined;
-    if (parsedTimeout !== undefined && (!Number.isFinite(parsedTimeout) || parsedTimeout < 500 || parsedTimeout > 60_000)) {
-      throw new Error("Timeout must be between 500 and 60000 ms");
+    if (
+      parsedTimeout !== undefined &&
+      (!Number.isFinite(parsedTimeout) || parsedTimeout < 500 || parsedTimeout > (kind === "nexus" ? 300_000 : 60_000))
+    ) {
+      throw new Error(`Timeout must be between 500 and ${kind === "nexus" ? 300000 : 60000} ms`);
     }
     if (mode === "managed") {
       if (kind === "fixture") return { variant };
+      if (kind === "nexus") {
+        if (!connectionId) throw new Error("Select a connected agent server");
+        if (!nexusAgentId) throw new Error("Select a Nexus agent");
+        if (!nexusVersionId) throw new Error("Select a published agent revision");
+        const deployment = (nexusDetailQuery.data?.deployments ?? []).find(
+          (entry) => entry.id === nexusDeploymentId && entry.version_id === nexusVersionId,
+        );
+        if (!deployment) throw new Error("Select a deployment matching the published revision. Deploy the revision or pick a deployed revision.");
+        return {
+          connectionId,
+          agentId: nexusAgentId,
+          versionId: nexusVersionId,
+          deploymentId: deployment.id,
+          ...(nexusModel.trim() ? { model: nexusModel.trim() } : {}),
+          ...(parsedTimeout !== undefined ? { timeoutMs: parsedTimeout } : {}),
+        };
+      }
       return {
         url: url.trim(),
         method: method as "POST" | "PUT",
@@ -493,6 +549,7 @@ function TargetForm({
               <span>Target type</span>
               <select value={kind} disabled={!canEdit} onChange={(event) => setKind(event.target.value)}>
                 <option value="http-json">HTTP JSON endpoint</option>
+                {mode === "managed" ? <option value="nexus">Nexus agent (connected server)</option> : null}
                 <option value="fixture">Deterministic fixture</option>
                 {mode === "direct" ? (
                   <>
@@ -505,7 +562,155 @@ function TargetForm({
             </label>
           </div>
 
-          {kind === "fixture" ? (
+          {kind === "nexus" ? (
+            <div className="stack">
+              <p className="muted small">
+                Choose an authorized connected agent server, agent and published immutable revision. Runs snapshot the connection id and
+                pinned version/deployment — never a raw server key or mutable latest alias. Evaluation sessions are isolated and temporary.
+              </p>
+              <ErrorBanner error={nexusConnectionsQuery.error} onRetry={nexusConnectionsQuery.reload} />
+              <ErrorBanner error={nexusAgentsQuery.error} onRetry={nexusAgentsQuery.reload} />
+              <ErrorBanner error={nexusDetailQuery.error} onRetry={nexusDetailQuery.reload} />
+              {agentServers.length === 0 && !nexusConnectionsQuery.loading ? (
+                <Notice tone="warning">
+                  No connected agent servers in this workspace. Add one under <Link to="/connections">Connections</Link> first.
+                </Notice>
+              ) : null}
+              <div className="field-row">
+                <label className="field field-grow">
+                  <span>Connected agent server</span>
+                  <select
+                    value={connectionId}
+                    disabled={!canEdit}
+                    onChange={(event) => {
+                      setConnectionId(event.target.value);
+                      setNexusAgentId("");
+                      setNexusVersionId("");
+                      setNexusDeploymentId("");
+                    }}
+                  >
+                    <option value="">Select server…</option>
+                    {connectionId && !agentServers.some((connection) => String(connection.id) === connectionId) ? (
+                      <option value={connectionId}>{String(existingNexus?.baseUrl ?? connectionId)}</option>
+                    ) : null}
+                    {agentServers.map((connection) => (
+                      <option key={String(connection.id)} value={String(connection.id)}>
+                        {String(connection.label ?? connection.name ?? connection.id)} · {String(connection.baseUrl ?? "")}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field field-grow">
+                  <span>Agent</span>
+                  <select
+                    value={nexusAgentId}
+                    disabled={!canEdit || !connectionId}
+                    onChange={(event) => {
+                      setNexusAgentId(event.target.value);
+                      setNexusVersionId("");
+                      setNexusDeploymentId("");
+                    }}
+                  >
+                    <option value="">{nexusAgentsQuery.loading ? "Loading agents…" : "Select agent…"}</option>
+                    {nexusAgentId && !nexusAgents.some((agent) => String(agent.id) === nexusAgentId) ? (
+                      <option value={nexusAgentId}>{nexusAgentId}</option>
+                    ) : null}
+                    {nexusAgents.map((agent) => (
+                      <option key={String(agent.id)} value={String(agent.id)}>
+                        {String(agent.name ?? agent.id)} · latest v{String(agent.latest_version ?? "?")}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="field-row">
+                <label className="field field-grow">
+                  <span>Published revision (immutable)</span>
+                  <select
+                    value={nexusVersionId}
+                    disabled={!canEdit || !nexusAgentId}
+                    onChange={(event) => {
+                      setNexusVersionId(event.target.value);
+                      setNexusDeploymentId("");
+                    }}
+                  >
+                    <option value="">{nexusDetailQuery.loading ? "Loading revisions…" : "Select revision…"}</option>
+                    {nexusVersionId && !nexusVersions.some((version) => version.id === nexusVersionId) ? (
+                      <option value={nexusVersionId}>{String(existingNexus?.agentVersion ? `v${String(existingNexus.agentVersion)}` : nexusVersionId)}</option>
+                    ) : null}
+                    {nexusVersions.map((version) => {
+                      const versionConfig = (version.config ?? {}) as Record<string, unknown>;
+                      const modelConfig = versionConfig.model && typeof versionConfig.model === "object"
+                        ? (versionConfig.model as Record<string, unknown>)
+                        : null;
+                      const modelLabel = typeof versionConfig.model === "string"
+                        ? versionConfig.model
+                        : typeof modelConfig?.model === "string"
+                          ? modelConfig.model
+                          : "";
+                      return (
+                        <option key={version.id} value={version.id}>
+                          v{version.version} · {version.id.slice(0, 8)}{modelLabel ? ` · ${modelLabel}` : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+                <label className="field field-grow">
+                  <span>Deployment (must match revision)</span>
+                  <select value={nexusDeploymentId} disabled={!canEdit || !nexusVersionId} onChange={(event) => setNexusDeploymentId(event.target.value)}>
+                    <option value="">{nexusDeployments.length === 0 ? "No deployment for revision" : "Select deployment…"}</option>
+                    {nexusDeployments.map((deployment) => (
+                      <option key={deployment.id} value={deployment.id}>
+                        {deployment.name ? `${deployment.name} · ` : ""}
+                        {deployment.id.slice(0, 8)}
+                      </option>
+                    ))}
+                  </select>
+                  {nexusVersionId && nexusDeployments.length === 0 && !nexusDetailQuery.loading ? (
+                    <small className="muted">Deploy this published revision on the agent server or pick a deployed revision.</small>
+                  ) : null}
+                </label>
+              </div>
+              <div className="field-row">
+                <label className="field field-grow">
+                  <span>Model override (optional)</span>
+                  <input
+                    type="text"
+                    className="mono"
+                    value={nexusModel}
+                    disabled={!canEdit}
+                    onChange={(event) => setNexusModel(event.target.value)}
+                    placeholder="Leave blank to use the revision default"
+                  />
+                </label>
+                <label className="field">
+                  <span>Timeout (ms)</span>
+                  <input
+                    type="number"
+                    min={500}
+                    max={300000}
+                    value={timeoutMs}
+                    disabled={!canEdit}
+                    onChange={(event) => setTimeoutMs(event.target.value)}
+                    placeholder="120000"
+                  />
+                </label>
+              </div>
+              {nexusDetailQuery.data && nexusVersionId ? (
+                <div className="new-run-summary">
+                  <strong>Resolved identity:</strong> {nexusDetailQuery.data.agent.name} (
+                  {String(nexusDetailQuery.data.agent.id).slice(0, 8)}) ·{" "}
+                  {nexusVersions.find((version) => version.id === nexusVersionId)?.version !== undefined
+                    ? `v${nexusVersions.find((version) => version.id === nexusVersionId)!.version}`
+                    : "revision"}{" "}
+                  · deployment {nexusDeploymentId ? nexusDeploymentId.slice(0, 8) : "missing"} ·{" "}
+                  {String(agentServers.find((connection) => String(connection.id) === connectionId)?.baseUrl ?? existingNexus?.baseUrl ?? "")}
+                  <div className="muted small">Execution: hosted managed worker or assigned private runner (local/private server requires a runner).</div>
+                </div>
+              ) : null}
+            </div>
+          ) : kind === "fixture" ? (
             mode === "managed" ? (
               <label className="field">
                 <span>Fixture variant</span>

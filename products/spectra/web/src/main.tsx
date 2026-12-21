@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { SpectraProvider } from "./state/session";
 import { WorkflowProvider } from "./state/workflow";
+import "./console-fonts.css";
 import "./styles.css";
 
 const container = document.getElementById("root");

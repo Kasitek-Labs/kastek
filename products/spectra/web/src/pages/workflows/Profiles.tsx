@@ -165,7 +165,7 @@ export function ProfilesPage() {
           ) : null
         }
       >
-        Draft, validate, publish immutable revisions, and link profiles to suites and regression plans.
+        Draft, validate and publish immutable revisions.
       </PageIntro>
       <CapabilityBanner />
       <ActionFeedback error={action.error} notice={action.notice} />

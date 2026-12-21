@@ -4,6 +4,7 @@ import { useSpectra } from "../state/session";
 import { managedApi, errorMessage, hasRole } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { EmptyState, ErrorBanner, formatDate, formatPercent, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
+import { Icon } from "../components/Icon";
 
 export function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -55,24 +56,22 @@ export function OverviewPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <span className="eyebrow">Workspace overview</span>
           <h1>{activeWorkspace!.name}</h1>
-          <p className="muted">
-            Run your suite, compare against a saved baseline, and keep case-level evidence for every change.
-          </p>
+          <p className="muted">Workspace health across recent runs, baselines and regressions.</p>
+        </div>
+        <div className="page-actions">
+          <Link to="/runs" className="btn btn-small btn-ghost">
+            View all runs
+          </Link>
         </div>
       </header>
 
       {error ? <Notice tone="error">{error}</Notice> : null}
 
-      <section className="hero-panel">
-        <div className="hero-panel-copy">
-          <span className="eyebrow">Start here</span>
-          <h2>Run the sample evaluation</h2>
-          <p>
-            The sample suite has three support-reply cases. Choose the good sample agent to see a clean baseline, or the broken
-            variant to watch a regression. No server, provider key or Nexus account is required.
-          </p>
+      <section className="hero-panel overview-run">
+        <div className="panel-head">
+          <h2>Run an evaluation</h2>
+          <span className="muted small">Sample suite · three support-reply cases</span>
         </div>
         <form className="run-form" onSubmit={submit}>
           <label className="field">
@@ -91,7 +90,7 @@ export function OverviewPage() {
             </select>
           </label>
           <label className="field">
-            <span>Target (agent under test)</span>
+            <span>Target</span>
             <select
               aria-label="Target"
               value={chosenTarget?.id ?? ""}
@@ -105,7 +104,7 @@ export function OverviewPage() {
               ))}
             </select>
           </label>
-          <button type="submit" className="btn btn-primary btn-large" disabled={busy || !chosenSuite || !chosenTarget || !canRun}>
+          <button type="submit" className="btn btn-primary" disabled={busy || !chosenSuite || !chosenTarget || !canRun}>
             {busy ? "Submitting…" : "Run evaluation"}
           </button>
           {!canRun ? <span className="muted small">Your {activeWorkspace!.role} role can read results but cannot start runs.</span> : null}
@@ -121,11 +120,13 @@ export function OverviewPage() {
 
       <ErrorBanner error={usageQuery.error} onRetry={usageQuery.reload} />
       <section className="stat-grid" aria-label="Workspace usage">
-        <div className="stat-card">
-          <span className="stat-label">Runs</span>
+        <Link to="/runs" className="stat-card stat-link">
+          <span className="stat-label">
+            Runs <Icon name="ArrowUpRight" />
+          </span>
           <strong>{usage ? usage.runCount : "—"}</strong>
           <small>{usage ? `${usage.runsToday} today` : " "}</small>
-        </div>
+        </Link>
         <div className="stat-card">
           <span className="stat-label">Active now</span>
           <strong>{usage ? usage.activeRuns : "—"}</strong>
@@ -136,17 +137,19 @@ export function OverviewPage() {
           <strong>{usage ? usage.trialCount : "—"}</strong>
           <small>{usage ? `limit ${usage.limits.maxRunsPerDay} runs / day` : " "}</small>
         </div>
-        <div className="stat-card">
-          <span className="stat-label">Cost</span>
+        <Link to="/runs" className="stat-card stat-link">
+          <span className="stat-label">
+            Cost <Icon name="ArrowUpRight" />
+          </span>
           <strong>{usage ? formatUsd(usage.costUsd) : "—"}</strong>
           <small>{usage ? `${formatUsd(usage.reservedCostUsd)} reserved · limit ${formatUsd(usage.limits.maxCostUsd)}` : " "}</small>
-        </div>
+        </Link>
       </section>
 
       <section className="panel">
         <div className="panel-head">
           <h2>Recent runs</h2>
-          <Link to="/runs" className="btn btn-small">
+          <Link to="/runs" className="btn btn-small btn-ghost">
             All runs
           </Link>
         </div>

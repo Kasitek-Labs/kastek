@@ -52,7 +52,7 @@ export function TriagePage() {
   return (
     <div className="page">
       <PageIntro eyebrow="Trust" title="Regressions & triage">
-        Track regressions from compare and plan runs, assign owners, resolve with a recorded reason, or waive without rewriting the underlying result.
+        Track regressions, owners and resolved waivers.
       </PageIntro>
       <CapabilityBanner />
       <ActionFeedback error={action.error} notice={action.notice} />

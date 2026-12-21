@@ -5,6 +5,7 @@ import {
   createSpectraEvidenceV1,
   evidenceChecksum,
   migrateSpectraEvidenceV1ToV2,
+  trajectoryViewForTrial,
 } from "@kasitek/evals-host";
 import type { SpectraConfig } from "./config.js";
 import { decryptSecret, encryptSecret, hashToken, randomToken, sha256Hex } from "./crypto.js";
@@ -22,7 +23,7 @@ import {
 import { SpectraError, badRequest, conflict, forbidden, notFound } from "./errors.js";
 import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
-import type { HttpTargetConfig, RunRecord, TargetKind, WorkspaceLimits, WorkspaceRole } from "./types.js";
+import type { HttpTargetConfig, NexusTargetConfig, RunRecord, TargetKind, WorkspaceLimits, WorkspaceRole } from "./types.js";
 import { headerValue, requireWorkspace, type PrincipalResolver, type WorkspaceContext } from "./accounts/session.js";
 import { createRunEvidence } from "./worker.js";
 import { computeWorkspaceMetrics } from "./metrics.js";
@@ -31,7 +32,7 @@ import { registerProfileRoutes } from "./workflows/profiles.js";
 import { registerPlanRoutes } from "./workflows/plans.js";
 import { registerLibraryRoutes } from "./workflows/library.js";
 import { registerQualityRoutes } from "./workflows/quality.js";
-import { registerConnectionRoutes } from "./workflows/connections.js";
+import { registerConnectionRoutes, resolveNexusTargetBinding } from "./workflows/connections.js";
 import { registerRunnerRoutes } from "./workflows/runners.js";
 import { registerIntegrationRoutes } from "./workflows/integrations.js";
 import type { WorkflowDeps } from "./workflows/util.js";
@@ -58,7 +59,7 @@ const suiteInput = z.object({
 
 const targetInput = z.object({
   name: z.string().trim().min(1).max(120),
-  kind: z.enum(["fixture", "http-json"]),
+  kind: z.enum(["fixture", "http-json", "nexus"]),
   config: z.unknown(),
 });
 
@@ -71,6 +72,18 @@ export interface SpectraAppOptions {
   fetchImpl?: FetchLike;
   lookupImpl?: LookupLike;
   timeoutMs?: number;
+}
+
+function sendTrajectoryUnavailable(reply: FastifyReply, trial: { id: string; caseId: string; status: string; error?: string | null }) {
+  return reply.header("cache-control", "no-store").send({
+    available: false,
+    trialId: trial.id,
+    caseId: trial.caseId,
+    status: trial.status,
+    reason: trial.error
+      ? `No trajectory evidence captured: ${trial.error}`
+      : "No trajectory evidence captured for this trial yet (the trial may still be queued, or the target returned only a final answer).",
+  });
 }
 
 export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppOptions): void {
@@ -130,9 +143,28 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   const canEdit = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "editor");
   const isOwner = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "owner");
 
-  const assertValidTarget = (kind: TargetKind, rawConfig: unknown) => {
+  const workflowDeps: WorkflowDeps = {
+    config,
+    store,
+    evidenceStore,
+    secretKey,
+    policy,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+    audit,
+    canRead,
+    canRun,
+    canEdit,
+    isOwner,
+  };
+
+  const assertValidTarget = async (workspaceId: string, kind: TargetKind, rawConfig: unknown) => {
     const parsed = validateTargetConfig(kind, rawConfig);
     if (kind === "http-json") validateTargetUrl((parsed as HttpTargetConfig).url, policy);
+    if (kind === "nexus") {
+      const binding = await resolveNexusTargetBinding(workflowDeps, workspaceId, parsed as NexusTargetConfig);
+      return binding;
+    }
     return parsed;
   };
 
@@ -487,7 +519,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
     const ctx = await canEdit(request, workspaceId);
     const body = targetInput.parse(request.body ?? {});
-    const configParsed = assertValidTarget(body.kind, body.config);
+    const configParsed = await assertValidTarget(workspaceId, body.kind, body.config);
     if (body.kind === "http-json" && (configParsed as HttpTargetConfig).secretRef) {
       const secret = await store.getSecretCiphertext(workspaceId, (configParsed as HttpTargetConfig).secretRef!);
       if (!secret) throw badRequest("Secret reference does not exist in this workspace", "SECRET_NOT_FOUND");
@@ -523,12 +555,12 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const body = z
       .object({
         name: z.string().trim().min(1).max(120).optional(),
-        kind: z.enum(["fixture", "http-json"]).optional(),
+        kind: z.enum(["fixture", "http-json", "nexus"]).optional(),
         config: z.unknown().optional(),
       })
       .parse(request.body ?? {});
     const kind = body.kind ?? existing.kind;
-    const configParsed = body.config !== undefined ? assertValidTarget(kind, body.config) : existing.config;
+    const configParsed = body.config !== undefined || body.kind !== undefined ? await assertValidTarget(workspaceId, kind, body.config !== undefined ? body.config : existing.config) : existing.config;
     if (kind === "http-json" && body.config !== undefined) {
       const parsed = configParsed as HttpTargetConfig;
       if (parsed.secretRef) {
@@ -565,6 +597,14 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const target = await store.getTarget(workspaceId, targetId);
     if (!target) throw notFound("Target");
     const body = z.object({ input: z.string().max(10_000).optional() }).parse(request.body ?? {});
+    if (target.kind === "nexus") {
+      const binding = await resolveNexusTargetBinding(workflowDeps, workspaceId, target.config as NexusTargetConfig);
+      return {
+        ok: true,
+        actual: `Nexus agent ${binding.agentName ?? binding.agentId} revision ${binding.agentVersion ?? binding.versionId} is deployed and reachable`,
+        latencyMs: 0,
+      };
+    }
     try {
       const secret = await secretResolver(workspaceId, (target.config as HttpTargetConfig).secretRef ?? "");
       const result = await executeTarget(
@@ -647,6 +687,93 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const trials = await store.getTrials(runId);
     const activeBaseline = await store.getActiveBaseline(workspaceId, run.suiteId);
     return { run, trials, activeBaseline };
+  });
+
+  app.get("/api/workspaces/:workspaceId/runs/:runId/trials/:trialId/trajectory", async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const runId = idParam(params.runId, "Run");
+    const trialId = idParam(params.trialId, "Trial");
+    await canRead(request, workspaceId);
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const trials = await store.getTrials(runId);
+    const trial = trials.find((entry) => entry.id === trialId);
+    if (!trial) throw notFound("Trial");
+    const canonical = trial.canonical && typeof trial.canonical === "object" ? trial.canonical : null;
+    const canonicalTrial = canonical && typeof canonical.trial === "object" && canonical.trial ? (canonical.trial as Record<string, unknown>) : null;
+    const execution = canonicalTrial && typeof canonicalTrial.execution === "object" && canonicalTrial.execution ? (canonicalTrial.execution as Record<string, unknown>) : null;
+    if (!execution) {
+      return sendTrajectoryUnavailable(reply, trial);
+    }
+    const query = request.query as Record<string, unknown>;
+    const format = typeof query.format === "string" ? query.format : "";
+    if (format === "atif-v2" || format === "atif-v2-events") {
+      const wanted = format === "atif-v2" ? "trajectories" : "events";
+      const atif = execution.atifV2 && typeof execution.atifV2 === "object" && !Array.isArray(execution.atifV2) ? (execution.atifV2 as Record<string, unknown>) : null;
+      const runs = atif && Array.isArray(atif.runs) ? (atif.runs as Array<Record<string, unknown>>) : [];
+      const ndjson = runs
+        .flatMap((entry) => (Array.isArray(entry.documents) ? (entry.documents as Array<Record<string, unknown>>) : []))
+        .find((document) => document.format === wanted && typeof document.ndjson === "string")?.ndjson;
+      if (typeof ndjson !== "string") {
+        throw notFound("ATIF v2 document");
+      }
+      return reply
+        .header("content-type", "application/x-ndjson; charset=utf-8")
+        .header("x-atif-schema-version", "ATIF-v2.0")
+        .header("cache-control", "no-store")
+        .send(ndjson);
+    }
+    const view = trajectoryViewForTrial({
+      execution: execution as never,
+      targetId: run.targetId,
+      runId: run.id,
+      taskId: trial.caseId,
+      trial: Number(trial.attempt || 1),
+    });
+    const atif = execution.atifV2 && typeof execution.atifV2 === "object" && !Array.isArray(execution.atifV2) ? (execution.atifV2 as Record<string, unknown>) : null;
+    const documents = atif && Array.isArray(atif.runs)
+      ? (atif.runs as Array<Record<string, unknown>>).flatMap((entry) =>
+          (Array.isArray(entry.documents) ? (entry.documents as Array<Record<string, unknown>>) : []).map((document) => ({
+            format: document.format,
+            schemaVersion: document.schemaVersion,
+            recordCount: document.recordCount,
+          })),
+        )
+      : [];
+    return reply.header("cache-control", "no-store").send({
+      available: true,
+      trialId: trial.id,
+      runId: run.id,
+      caseId: trial.caseId,
+      sourceFormat: view.sourceFormat,
+      sourceKind: view.sourceKind,
+      ...(view.converterVersion ? { converterVersion: view.converterVersion } : {}),
+      warnings: view.warnings,
+      losses: view.losses,
+      trajectoryId: view.trajectoryId ?? null,
+      childTrajectoryIds: view.childTrajectoryIds,
+      totalWork: view.totalWork ?? null,
+      trajectory: view.trajectory,
+      metrics: execution.metrics ?? null,
+      externalExecution: execution.externalExecution ?? null,
+      verifications: canonicalTrial && Array.isArray(canonicalTrial.verifications) ? canonicalTrial.verifications : [],
+      verificationSummary: canonicalTrial?.verificationSummary ?? null,
+      atifV2: atif
+        ? {
+            schemaVersion: atif.schemaVersion ?? "ATIF-v2.0",
+            source: atif.source ?? "unavailable",
+            captureMode: atif.captureMode ?? null,
+            producer: atif.producer ?? null,
+            capturedAt: atif.capturedAt ?? null,
+            coverage: atif.coverage ?? {},
+            warnings: Array.isArray(atif.warnings) ? atif.warnings : [],
+            losses: Array.isArray(atif.losses) ? atif.losses : [],
+            documents,
+          }
+        : null,
+      canonicalFingerprint: canonical?.trialFingerprint ?? null,
+    });
   });
 
   app.post("/api/workspaces/:workspaceId/runs/:runId/cancel", async (request) => {
@@ -952,20 +1079,6 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     return { events: await store.listAudit(workspaceId, parseLimit(query.limit, 50, 200)) };
   });
 
-  const workflowDeps: WorkflowDeps = {
-    config,
-    store,
-    evidenceStore,
-    secretKey,
-    policy,
-    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-    ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
-    audit,
-    canRead,
-    canRun,
-    canEdit,
-    isOwner,
-  };
   registerProfileRoutes(app, workflowDeps);
   registerPlanRoutes(app, workflowDeps);
   registerLibraryRoutes(app, workflowDeps);

@@ -12,6 +12,7 @@ overrides:
   '@kasitek/evals-contracts': file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz
   '@kasitek/evals-core': file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz
   '@kasitek/evals-host': file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz
+  '@kasitek/evals-targets': file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz
 
 importers:
 
@@ -1194,6 +1195,9 @@ importers:
       '@kasitek/evals-host':
         specifier: file:../vendor/kasitek-evals-host-0.2.0.tgz
         version: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz
+      '@kasitek/evals-targets':
+        specifier: file:../vendor/kasitek-evals-targets-0.2.0.tgz
+        version: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz
       fastify:
         specifier: 5.12.5
         version: 5.12.5
@@ -1639,10 +1643,6 @@ packages:
 
   '@aws-sdk/credential-provider-ini@3.974.2':
     resolution: {integrity: sha512-3henlKD5rbOFFUR9S1ziuFHWMWm/S5uqm+cgfq6QBl2K0fOwdGRzjmQX/Kc1tExF/KZS+8Fw7jK/aWJfnuZmSw==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/credential-provider-login@3.972.82':
-    resolution: {integrity: sha512-8jyDPtf1WPxeQ/5xlNpyxAD6P7YKwkYeNk8B2vFEDwkPWDvb7c3tQJG5/jbNWbF2yTMIH9tDTueBkdfovYIAPw==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/credential-provider-login@3.973.2':
@@ -2869,15 +2869,19 @@ packages:
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
   '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz':
-    resolution: {integrity: sha512-G98ui5OS9WUuu1qKWtAhoBzIzNwgQ9AAUU7U+Rrz5CTn2/tCeLVpqR2CBett/WXyhnj9mIiiCfDL4kxYs2X1Vg==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
+    resolution: {integrity: sha512-zCzUuuRGLqndcE3MFdi/Up66Vlq1MnWUr83me/pStmYAXYoI6EqoaC7AzFGT13W1OgjFjkWPJ105OONbUWWq+A==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-core@file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz':
-    resolution: {integrity: sha512-5XCqT6xkhuP8Gtw6BiYmjN6goi40/rPVpgpozzyJHL//wPJ8RJUAyMT1Cv0Fyo1Gf84nhwpByYaScGiR380ooA==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
+    resolution: {integrity: sha512-DyEP4V8D+9ppBtcjueRzZNO+BuChXwBqrdX7CC6a9fFjdDY/pV2WMqg1BjbJxMsLaXKI2z0gV5gEkdYgtl9JVQ==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-host@file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz':
-    resolution: {integrity: sha512-y08j820JWPYiJg4zRI3qQhA/BhcaoPPr4Jcl23XcwS1CTqDUZLDR3maz9w4AIGWoh59ygvhOWcYGR3z4iskd2Q==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    resolution: {integrity: sha512-QefuEE8T4eK2qY0DcTOGlfMcF625U/pH7qvJ+6DB37RAi80yJKRKqBxRZNulhdqIPaHM1/gAzG7csN0Gb2jQ9Q==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    version: 0.2.0
+
+  '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
+    resolution: {integrity: sha512-szX6S096O0V2BneZg0M6zh301Qp9YRC07ZC4X72EaXjGCmZPXpj9PVoeGpjgFTGpopJr6fO4psHdphKIamqPng==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
     version: 0.2.0
 
   '@mdx-js/mdx@3.1.1':
@@ -6112,6 +6116,9 @@ packages:
 
   ajv@8.18.0:
     resolution: {integrity: sha512-PlXPeEWMXMZ7sPYOHqmDyCJzcfNrUr3fGNKtezX14ykXOEIvyK81d+qydx89KY5O71FKMPaQ2vBfBFI5NHR63A==}
+
+  ajv@8.20.0:
+    resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
 
   am-i-vibing@0.5.0:
     resolution: {integrity: sha512-KLcsDhqf1XRrJmJr+9I/C0EX2K+sGrAGZFgkmd84c8TJO9zJBu+/kFInjazu1KfJWFhWDKdRWkpBzEs7s35DVA==}
@@ -10884,11 +10891,11 @@ snapshots:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/credential-provider-env': 3.972.91
       '@aws-sdk/credential-provider-http': 3.973.2
-      '@aws-sdk/credential-provider-login': 3.972.82
+      '@aws-sdk/credential-provider-login': 3.973.2
       '@aws-sdk/credential-provider-process': 3.972.91
       '@aws-sdk/credential-provider-sso': 3.974.2
       '@aws-sdk/credential-provider-web-identity': 3.973.2
-      '@aws-sdk/nested-clients': 3.997.49
+      '@aws-sdk/nested-clients': 3.998.10
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
       '@smithy/credential-provider-imds': 4.6.0
@@ -10908,15 +10915,6 @@ snapshots:
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
       '@smithy/credential-provider-imds': 4.6.0
-      '@smithy/types': 4.21.0
-      tslib: 2.8.1
-
-  '@aws-sdk/credential-provider-login@3.972.82':
-    dependencies:
-      '@aws-sdk/core': 3.982.2
-      '@aws-sdk/nested-clients': 3.998.10
-      '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.8.1
 
@@ -10977,7 +10975,7 @@ snapshots:
   '@aws-sdk/credential-provider-sso@3.973.19':
     dependencies:
       '@aws-sdk/core': 3.982.2
-      '@aws-sdk/nested-clients': 3.997.49
+      '@aws-sdk/nested-clients': 3.998.10
       '@aws-sdk/token-providers': 3.1153.0
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
@@ -10997,7 +10995,7 @@ snapshots:
   '@aws-sdk/credential-provider-web-identity@3.972.81':
     dependencies:
       '@aws-sdk/core': 3.982.2
-      '@aws-sdk/nested-clients': 3.997.49
+      '@aws-sdk/nested-clients': 3.998.10
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
@@ -12186,7 +12184,9 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
-  '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz': {}
+  '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz':
+    dependencies:
+      ajv: 8.20.0
 
   '@kasitek/evals-core@file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz':
     dependencies:
@@ -12206,6 +12206,12 @@ snapshots:
       '@kasitek/evals-core': file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz
     transitivePeerDependencies:
       - pg-native
+
+  '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
+    dependencies:
+      '@kasitek/evals-contracts': file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz
+      ajv: 8.20.0
+      yaml: 2.9.1
 
   '@mdx-js/mdx@3.1.1':
     dependencies:
@@ -15650,6 +15656,13 @@ snapshots:
       require-from-string: 2.0.2
 
   ajv@8.18.0:
+    dependencies:
+      fast-deep-equal: 3.1.3
+      fast-uri: 3.1.8
+      json-schema-traverse: 1.0.0
+      require-from-string: 2.0.2
+
+  ajv@8.20.0:
     dependencies:
       fast-deep-equal: 3.1.3
       fast-uri: 3.1.8

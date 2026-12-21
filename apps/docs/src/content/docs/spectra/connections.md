@@ -17,6 +17,14 @@ Credentials stay scoped to the execution host. Add a workspace secret and refere
 
 Connect an agent server with an API key or start an OAuth flow when the server supports it. You can inspect connection details, test connectivity, reconnect or remove a connection. Connected agent servers expose their capabilities and models for profile authoring and execution.
 
+## Nexus agent targets
+
+A Nexus target binds an authorized agent-server connection to a specific agent, published immutable revision and matching deployment. Open **Targets**, choose **Nexus agent (connected server)**, then select the server, agent, published revision and deployment explicitly. An optional model override is sent with the trial; leave it blank to use the revision default.
+
+Targets and run snapshots store the connection ID, agent ID, version ID, deployment ID and safe server URL metadata. They never store a raw server key or a mutable `latest` alias. The resolved identity is shown before saving and on the run header. If the agent server has no connection, no published revision or no deployment for that revision, the form reports what is missing instead of selecting a fallback.
+
+Managed workers reach approved endpoints directly. Localhost and private agent servers require an assigned private runner. Configure the runner-local credential named `nexus_<connectionId>`, for example `SPECTRA_RUNNER_SECRET_NEXUS_<ID>`, so the server key stays on the runner. Each trial creates an isolated temporary Nexus session keyed to the Spectra run and trial IDs.
+
 ## Model providers, tools and web search
 
 Use **Settings** to manage model provider connections, tool definitions, web search configuration and MCP connections. Provider connections reference workspace secrets rather than exposing raw credentials to the browser. MCP connections support API key/bearer authentication and OAuth, with setup checks before saving.
@@ -25,7 +33,7 @@ Use **Settings** to manage model provider connections, tool definitions, web sea
 
 For hosted workspaces that execute on your infrastructure, open **Connections & runners** and create a private runner pairing. Pair an outbound worker with the short-lived grant, review which inputs leave the workspace and which results return, and revoke or reassign the runner when needed.
 
-A revoked or disconnected private runner cannot claim more work. Execution does not silently fall back to managed workers, and the UI highlights the inputs and results boundary.
+A revoked or disconnected private runner cannot claim more work. Execution does not silently fall back to managed workers, and the UI highlights the inputs and results boundary. Paired runners upload sanitized canonical execution evidence (ATIF trajectory, tool calls, metrics and verifier results) with each trial result, so private trials remain fully inspectable on the hosted run; legacy runners that do not upload evidence fall back to bounded response-only replay. Oversized evidence is omitted with a visible truncation reason instead of exceeding the upload bound.
 
 ## Self-hosted Spectra server
 
@@ -36,5 +44,6 @@ In direct mode the browser talks to your server. Hosted Spectra never routes bac
 ## Related
 
 - [Agent profiles](/spectra/agent-profiles/)
+- [Runs and baselines](/spectra/runs-and-baselines/)
 - [Troubleshooting](/spectra/troubleshooting/)
 - [Platform credentials](/platform/credentials/)

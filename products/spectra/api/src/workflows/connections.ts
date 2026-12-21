@@ -8,7 +8,7 @@ import {
   executeTarget,
   validateTargetUrl,
 } from "../engine.js";
-import type { HttpTargetConfig } from "../types.js";
+import type { HttpTargetConfig, NexusTargetConfig } from "../types.js";
 import {
   type WorkflowDeps,
   asRecord,
@@ -247,6 +247,119 @@ function oauthRedirectUri(request: FastifyRequest, deps: WorkflowDeps, workspace
   return `${origin.replace(/\/+$/, "")}/api/workspaces/${workspaceId}/connections/oauth/callback`;
 }
 
+export async function fetchAgentServerDetail(
+  deps: WorkflowDeps,
+  baseUrl: string,
+  token: string,
+  agentId: string,
+): Promise<{
+  agent: { id: string; name: string; created_at?: string; updated_at?: string };
+  versions: Array<{ id: string; version: number; config?: Record<string, unknown>; config_hash?: string; published?: boolean; created_at?: string }>;
+  deployments: Array<{ id: string; name?: string; version_id: string; created_at?: string }>;
+}> {
+  const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+  const response = await agentFetch(deps, `${baseUrl.replace(/\/+$/, "")}/v1/agents/${encodeURIComponent(agentId)}`, { headers });
+  if (response.status === 401 || response.status === 403) {
+    throw new SpectraError(400, "AGENT_AUTH_FAILED", "The agent server rejected these credentials");
+  }
+  if (response.status === 404) {
+    throw badRequest("Selected agent was not found on this connection", "NEXUS_AGENT_NOT_FOUND");
+  }
+  if (!response.ok) {
+    throw new SpectraError(502, "AGENT_SERVER_UNAVAILABLE", `Agent server detail request returned HTTP ${response.status}`);
+  }
+  const payload = await readJson(response);
+  const agentRaw = asRecord(payload.agent);
+  const agentIdValue = typeof agentRaw.id === "string" ? agentRaw.id : agentId;
+  const agentName = typeof agentRaw.name === "string" ? agentRaw.name : agentIdValue;
+  const versions = Array.isArray(payload.versions)
+    ? payload.versions
+        .map((entry) => asRecord(entry))
+        .filter((entry) => typeof entry.id === "string" && typeof entry.version === "number")
+        .map((entry) => ({
+          id: String(entry.id),
+          version: Number(entry.version),
+          ...(entry.config && typeof entry.config === "object" && !Array.isArray(entry.config) ? { config: entry.config as Record<string, unknown> } : {}),
+          ...(typeof entry.config_hash === "string" ? { config_hash: entry.config_hash } : {}),
+          ...(typeof entry.published === "boolean" ? { published: entry.published } : {}),
+          ...(typeof entry.created_at === "string" ? { created_at: entry.created_at } : {}),
+        }))
+    : [];
+  const deployments = Array.isArray(payload.deployments)
+    ? payload.deployments
+        .map((entry) => asRecord(entry))
+        .filter((entry) => typeof entry.id === "string" && typeof entry.version_id === "string")
+        .map((entry) => ({
+          id: String(entry.id),
+          ...(typeof entry.name === "string" ? { name: entry.name } : {}),
+          version_id: String(entry.version_id),
+          ...(typeof entry.created_at === "string" ? { created_at: entry.created_at } : {}),
+        }))
+    : [];
+  return {
+    agent: { id: agentIdValue, name: agentName, ...(typeof agentRaw.created_at === "string" ? { created_at: agentRaw.created_at } : {}), ...(typeof agentRaw.updated_at === "string" ? { updated_at: agentRaw.updated_at } : {}) },
+    versions,
+    deployments,
+  };
+}
+
+/**
+ * Validate a typed Nexus target binding against an authorized workspace
+ * connection and the remote agent's immutable published versions/deployments.
+ * Never accepts raw keys or mutable "latest" aliases in the stored config.
+ */
+export async function resolveNexusTargetBinding(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  config: NexusTargetConfig & { baseUrl?: string },
+): Promise<NexusTargetConfig> {
+  const record = await getData(deps, workspaceId, "agent_connections", config.connectionId);
+  if (!record) throw badRequest("Selected agent-server connection does not exist in this workspace", "NEXUS_CONNECTION_NOT_FOUND");
+  const baseUrl = String(record.baseUrl ?? "").replace(/\/+$/, "");
+  if (!baseUrl) throw badRequest("Selected agent-server connection has no base URL", "NEXUS_CONNECTION_INVALID");
+  const token = agentTokenOf(deps, record);
+  const detail = await fetchAgentServerDetail(deps, baseUrl, token, config.agentId);
+  const version = detail.versions.find((entry) => entry.id === config.versionId);
+  if (!version || version.published === false) {
+    throw badRequest(
+      "Selected revision is not a published version of this agent. Refresh agent versions and choose a published revision.",
+      "NEXUS_REVISION_NOT_FOUND",
+    );
+  }
+  let deployment = config.deploymentId
+    ? detail.deployments.find((entry) => entry.id === config.deploymentId)
+    : undefined;
+  if (config.deploymentId && !deployment) {
+    throw badRequest("Selected deployment does not exist for this agent", "NEXUS_DEPLOYMENT_NOT_FOUND");
+  }
+  if (deployment && deployment.version_id !== config.versionId) {
+    throw badRequest(
+      `Deployment ${deployment.id} is bound to version ${deployment.version_id}, not the selected revision ${config.versionId}`,
+      "NEXUS_DEPLOYMENT_REVISION_MISMATCH",
+    );
+  }
+  if (!deployment) {
+    deployment = detail.deployments.find((entry) => entry.version_id === config.versionId);
+  }
+  if (!deployment) {
+    throw badRequest(
+      "Selected revision is published but has no deployment on this connection. Deploy the revision or select a deployed revision.",
+      "NEXUS_REVISION_NOT_DEPLOYED",
+    );
+  }
+  return {
+    connectionId: config.connectionId,
+    agentId: detail.agent.id,
+    versionId: config.versionId,
+    deploymentId: deployment.id,
+    ...(config.model ? { model: config.model } : {}),
+    ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
+    baseUrl,
+    agentName: detail.agent.name,
+    agentVersion: version.version,
+  };
+}
+
 export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDeps): void {
   app.get("/api/capabilities", async () => {
     const features = {
@@ -267,7 +380,9 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       triage: true,
       captures: true,
       evidence: { v1: true, v2: true, migration: true },
-      connections: { providers: true, oauth: true, agentTargets: true },
+      connections: { providers: true, oauth: true, agentTargets: true, nexusTargets: true },
+      nexusTargets: true,
+      trajectoryInspection: true,
       privateRunners: true,
     };
     return {
@@ -547,6 +662,19 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
     if (!record) throw notFound("Connection");
     const probe = await probeAgentServer(deps, String(record.baseUrl ?? ""), agentTokenOf(deps, record));
     return { agents: probe.agents };
+  });
+
+  app.get("/api/workspaces/:workspaceId/connections/:connectionId/agents/:agentId", async (request) => {
+    const workspaceId = workspaceParam(request);
+    await deps.canRead(request, workspaceId);
+    const params = getParams(request);
+    const connectionId = String(params.connectionId ?? "");
+    const agentId = String(params.agentId ?? "");
+    const record = await getData(deps, workspaceId, "agent_connections", connectionId);
+    if (!record) throw notFound("Connection");
+    const baseUrl = String(record.baseUrl ?? "");
+    const detail = await fetchAgentServerDetail(deps, baseUrl, agentTokenOf(deps, record), agentId);
+    return detail;
   });
 
   app.get("/api/workspaces/:workspaceId/connections/:connectionId/models", async (request) => {

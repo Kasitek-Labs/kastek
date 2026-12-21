@@ -4,6 +4,7 @@ import {
   decryptSecret,
   createEvidenceStore,
   loadSpectraConfig,
+  resolveAgentConnectionCredential,
   startWorkerLoop,
   createSpectraStore,
 } from "@kasitek/spectra-api";
@@ -32,6 +33,8 @@ async function main(): Promise<void> {
       if (!ciphertext || !secretKey) return null;
       return decryptSecret(ciphertext, secretKey);
     },
+    resolveConnection: (workspaceId, connectionId) =>
+      resolveAgentConnectionCredential(store, secretKey, workspaceId, connectionId),
   });
   process.stdout.write(`spectra worker ready: ${workerId}\n`);
 

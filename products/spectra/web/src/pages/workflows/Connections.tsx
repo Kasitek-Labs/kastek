@@ -1329,8 +1329,8 @@ export function ConnectionsPage() {
         title={mode === "managed" ? "Connections & runners" : "Server & agent connections"}
       >
         {mode === "managed"
-          ? "Distinguish the Spectra server, agent targets, model providers, private runners, and agent-server OAuth. Configure tools, MCP and web search below."
-          : "Distinguish your direct Spectra server, agent-server connections (with OAuth), and direct agent targets. Tools, MCP and web search settings apply only to this server."}
+          ? "Server, targets, providers, runners, OAuth and integrations."
+          : "Server, agent connections and targets on this host."}
       </PageIntro>
       <CapabilityBanner />
       {mode === "managed" ? <ManagedConnections /> : <DirectConnections />}

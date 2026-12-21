@@ -37,6 +37,22 @@ description: Resolve common Spectra sign-in, run, target, evidence and self-host
 - Preview the sanitized capture, select a destination suite and create the draft first. Publication is a separate explicit step.
 - If a draft already exists for that trial, open the existing draft instead of submitting it again.
 
+## A Nexus target cannot be saved or run
+
+- `NEXUS_CONNECTION_NOT_FOUND`: the selected agent-server connection was removed. Reconnect the server under **Connections** and choose it again.
+- `NEXUS_REVISION_NOT_FOUND` or `NEXUS_REVISION_NOT_DEPLOYED`: refresh the agent list and choose a published revision that has a deployment. Draft revisions and mutable `latest` aliases are not accepted.
+- `NEXUS_DEPLOYMENT_REVISION_MISMATCH`: choose the deployment bound to the selected revision, or deploy that revision on the agent server first.
+- `nexus_connection_unavailable` on a hosted worker: the connection was revoked, its credential is missing or the server key could not be decrypted. Reconnect or rotate the credential and resubmit.
+- Localhost and private agent servers require a private runner. Confirm the run is assigned to an online runner and that the runner has the local `nexus_<connectionId>` credential.
+
+## Trajectory evidence is unavailable or incomplete
+
+- A queued or running trial may not have a trajectory yet. Wait for terminal status or read the partial state shown by the trial.
+- Fixture and plain HTTP targets return only a final answer unless they report structured telemetry; their trajectory view explains that no immutable artifact was captured.
+- Partial or converted evidence lists warnings and conversion losses next to its coverage. A missing field is unknown, not zero.
+- Verification assertions distinguish failed conditions from permission failures, interrupted checks, unavailable evidence and verifier errors. An inconclusive assertion is not shown as passing.
+- Historical runs without ATIF v1.8 or v2 artifacts remain readable; their switches are shown as unavailable rather than synthesized.
+
 ## Evidence download is denied
 
 - Evidence downloads require workspace authorization and are checked separately from the run view. Confirm you are in the correct workspace and have access.

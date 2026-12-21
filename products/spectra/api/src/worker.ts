@@ -8,31 +8,58 @@ import {
   executeHostedTrial,
   hostedTrialOutcome,
   sha256Json,
+  type HostExecutionAdapter,
   type HostRuntimeOptions,
 } from "@kasitek/evals-host";
-import { sha256Hex } from "./crypto.js";
+import { AgentServerTargetAdapter } from "@kasitek/evals-targets";
+import { decryptSecret, sha256Hex } from "./crypto.js";
 import {
   TargetExecutionError,
+  assertNetworkAllowed,
   compareRunToBaseline,
   validateTargetConfig,
+  validateTargetUrl,
   type FetchLike,
   type LookupLike,
   type TargetPolicy,
 } from "./engine.js";
 import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
-import type { ArtifactRecord, HttpTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
+import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
 
 export interface WorkerOptions {
   store: SpectraStore;
   workerId?: string;
   policy: TargetPolicy;
   resolveSecret?: (workspaceId: string, name: string) => Promise<string | null>;
+  /** Resolve an authorized workspace agent-server connection at dispatch time. */
+  resolveConnection?: (workspaceId: string, connectionId: string) => Promise<{ baseUrl: string; token: string } | null>;
   evidenceStore?: EvidenceStore;
   fetchImpl?: FetchLike;
   lookupImpl?: LookupLike;
   leaseMs?: number;
   maxAttempts?: number;
+}
+
+/** Resolve an authorized workspace agent-server connection at dispatch time. */
+export async function resolveAgentConnectionCredential(
+  store: SpectraStore,
+  secretKey: Buffer | null,
+  workspaceId: string,
+  connectionId: string,
+): Promise<{ baseUrl: string; token: string } | null> {
+  if (!secretKey) return null;
+  const record = await store.getWorkflow(workspaceId, "agent_connections", connectionId);
+  if (!record) return null;
+  const data = record.data && typeof record.data === "object" ? (record.data as Record<string, unknown>) : {};
+  const baseUrl = typeof data.baseUrl === "string" ? data.baseUrl.replace(/\/+$/, "") : "";
+  const encrypted = typeof data.encryptedApiKey === "string" ? data.encryptedApiKey : "";
+  if (!baseUrl || !encrypted) return null;
+  try {
+    return { baseUrl, token: decryptSecret(encrypted, secretKey) };
+  } catch {
+    return null;
+  }
 }
 
 export interface WorkerLoopOptions extends WorkerOptions {
@@ -48,6 +75,10 @@ export function targetSnapshotForRun(target: SafeTargetSnapshot): SafeTargetSnap
   const { id, name, kind, config } = target;
   if (kind === "http-json") {
     const safe = validateTargetConfig("http-json", config) as HttpTargetConfig;
+    return { id, name, kind, config: safe };
+  }
+  if (kind === "nexus") {
+    const safe = validateTargetConfig("nexus", config) as NexusTargetConfig;
     return { id, name, kind, config: safe };
   }
   return { id, name, kind, config: validateTargetConfig("fixture", config) };
@@ -159,6 +190,71 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       // retry rather than an automatic duplicate external write.
       await store.markDispatchAttempted(trial.id, workerId);
     }
+    let nexusAdapter: ReturnType<HostExecutionAdapter["createTargetAdapter"]> | undefined;
+    let nexusSecret: string | undefined;
+    if (run.targetSnapshot.kind === "nexus") {
+      const config = run.targetSnapshot.config as NexusTargetConfig;
+      if (!options.resolveConnection) {
+        throw new TargetExecutionError("nexus_connection_resolver_unavailable", "Nexus connection resolution is not configured on this worker");
+      }
+      const connection = await options.resolveConnection(run.workspaceId, config.connectionId);
+      if (!connection || !connection.baseUrl || !connection.token) {
+        throw new TargetExecutionError(
+          "nexus_connection_unavailable",
+          `Authorized agent-server connection ${config.connectionId} is missing, revoked or has no stored credential`,
+        );
+      }
+      try {
+        validateTargetUrl(connection.baseUrl, { allowHttpTargets: policy.allowHttpTargets, allowPrivateTargets: policy.allowPrivateTargets });
+        await assertNetworkAllowed(
+          new URL(connection.baseUrl),
+          { allowPrivateTargets: policy.allowPrivateTargets },
+          options.lookupImpl ?? (async (hostname) => lookup(hostname, { all: true, verbatim: true })),
+        );
+      } catch (error) {
+        throw new TargetExecutionError(
+          "nexus_destination_blocked",
+          error instanceof Error ? error.message : "Nexus connection destination is blocked by outbound policy",
+        );
+      }
+      nexusSecret = connection.token;
+      const baseAdapter = new AgentServerTargetAdapter({
+        id: run.targetSnapshot.id,
+        title: run.targetSnapshot.name,
+        adapter: "agent-server",
+        baseUrl: connection.baseUrl,
+        apiKey: connection.token,
+        agentId: config.agentId,
+        deploymentId: config.deploymentId,
+        ...(config.model ? { model: config.model } : {}),
+        timeoutMs: config.timeoutMs ?? Math.max(120_000, policy.timeoutMs),
+        options: {
+          sessionTitle: `spectra:trial:${run.id}:${trial.id}`,
+          memoryTemporary: true,
+          idempotencyKeyPrefix: `spectra:trial:${run.id}:${trial.id}`,
+          nexusVersionId: config.versionId,
+          nexusConnectionId: config.connectionId,
+        },
+      });
+      nexusAdapter = {
+        id: baseAdapter.id,
+        capabilities: baseAdapter.capabilities,
+        healthCheck: () => baseAdapter.healthCheck(),
+        async runTrial(task, context) {
+          try {
+            return await baseAdapter.runTrial(task, context);
+          } catch (error) {
+            throw new TargetExecutionError(
+              "nexus_execution_failed",
+              error instanceof Error ? error.message : String(error),
+            );
+          }
+        },
+      };
+      // Creating a Nexus session/run can trigger real external side effects;
+      // mark dispatch before any outbound evaluation request.
+      await store.markDispatchAttempted(trial.id, workerId);
+    }
     const secret = await resolveTargetSecret(run, options);
     const suite = hostedSuiteForRun(run);
     const compiled = compileHostedPlan({
@@ -176,6 +272,13 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     const secretRef = run.targetSnapshot.kind === "http-json"
       ? (run.targetSnapshot.config as HttpTargetConfig).secretRef
       : undefined;
+    const executionAdapter: HostExecutionAdapter | undefined = nexusAdapter
+      ? {
+          createTargetAdapter() {
+            return nexusAdapter!;
+          },
+        }
+      : undefined;
     const runtime: HostRuntimeOptions = {
       storage: { recordTrial() {} },
       network: {
@@ -189,7 +292,9 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           return null;
         },
       },
+      ...(executionAdapter ? { execution: executionAdapter } : {}),
     };
+    const extraSecrets = [secret, nexusSecret].filter((value): value is string => typeof value === "string" && value.length > 0);
     const canonical = await executeHostedTrial(runtime, {
       plan: compiled.plan,
       runId: run.id,
@@ -198,6 +303,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       taskId: trial.caseId,
       trial: 1,
       now: () => new Date().toISOString(),
+      ...(extraSecrets.length > 0 ? { redaction: { extraSecrets } } : {}),
     });
     const outcome = hostedTrialOutcome(canonical);
     const trialFingerprint = canonicalTrialFingerprint(canonical);

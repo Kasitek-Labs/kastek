@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 import type { RunComparison, Trial } from "../lib/types";
+import { trajectoryFromExecution, type InspectionTrajectory } from "../lib/trajectory";
+import { normalizeVerifications } from "../lib/verification";
+import type { VerifierAssertionResult } from "../lib/types";
+import { TrajectoryInspect } from "./trial-trajectory";
+import { TrialVerificationList } from "./trial-verification";
 import { Notice, StatusPill } from "./ui";
 
 function rec(value: unknown): Record<string, unknown> {
@@ -47,28 +52,46 @@ export interface InspectionTrial {
   grader?: string | null;
   messages: Array<{ role: string; content: string; name?: string }>;
   toolCalls: Array<Record<string, unknown>>;
+  trajectory: InspectionTrajectory;
+  verifications: VerifierAssertionResult[];
   raw: Record<string, unknown>;
 }
 
 export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string): InspectionTrial {
+  const canonical = rec(trial.canonical);
+  const canonicalTrial = rec(canonical.trial);
+  const execution = canonicalTrial.execution ? rec(canonicalTrial.execution) : null;
+  const transcript = execution ? arr(execution.transcript).map(rec) : [];
+  const toolCalls = execution ? arr(execution.toolCalls).map(rec) : [];
+  const trajectory = trajectoryFromExecution(execution ?? {}, execution ? str(execution.finalOutput) || trial.actual : trial.actual);
+  const messages = transcript.map((message, position) => ({
+    role: str(message.role ?? message.type, `Message ${position + 1}`),
+    content: formatTraceValue(message.content ?? message.text ?? message),
+    ...(message.name ? { name: str(message.name) } : {}),
+  }));
+  const executionMetrics = execution ? rec(execution.metrics) : {};
+  const latency = executionMetrics.latencyMs ?? trial.latencyMs;
+  const cost = executionMetrics.costUsd ?? trial.costUsd;
   return {
     id: trial.id,
     caseId: trial.caseId,
     title: trial.caseTitle,
     input: trial.input,
     expected: trial.expected,
-    actual: trial.actual,
+    actual: execution && typeof execution.finalOutput === "string" && execution.finalOutput.length > 0 ? execution.finalOutput : trial.actual,
     status: trial.status,
     passed: trial.passed,
     grades: trial.grades.map((grade) => ({ passed: grade.passed, message: grade.message })),
     error: trial.error,
     attempt: trial.attempt,
-    latencyMs: trial.latencyMs,
-    costUsd: trial.costUsd,
+    latencyMs: typeof latency === "number" ? latency : null,
+    costUsd: typeof cost === "number" ? cost : null,
     ...(graderLabel ? { grader: graderLabel } : {}),
-    messages: [],
-    toolCalls: [],
-    raw: trial as unknown as Record<string, unknown>,
+    messages,
+    toolCalls,
+    trajectory,
+    verifications: normalizeVerifications(canonicalTrial.verifications ?? execution?.verifications),
+    raw: { ...(trial as unknown as Record<string, unknown>), canonicalExecution: execution },
   };
 }
 
@@ -131,11 +154,21 @@ export function inspectionTrialFromRaw(raw: Record<string, unknown>, index: numb
     costUsd: typeof cost === "number" ? cost : cost !== undefined ? Number(cost) || null : null,
     messages,
     toolCalls,
+    trajectory: trajectoryFromExecution(execution, actual),
+    verifications: normalizeVerifications(raw.verifications ?? execution.verifications ?? trajectoryFromExecution(execution, actual).verifications),
     raw: { ...raw, ...(turned !== undefined ? { turns: raw.turns ?? turned } : {}) },
   };
 }
 
-export function TrialInspectCard({ trial, classification }: { trial: InspectionTrial; classification?: string }) {
+export function TrialInspectCard({
+  trial,
+  classification,
+  onDownloadTrajectory,
+}: {
+  trial: InspectionTrial;
+  classification?: string;
+  onDownloadTrajectory?: () => void;
+}) {
   const failed = trial.status === "failed" || trial.status === "error" || trial.passed === false;
   const passed = trial.status === "passed" || trial.passed === true;
   return (
@@ -168,16 +201,22 @@ export function TrialInspectCard({ trial, classification }: { trial: InspectionT
           <dd>{trial.actual !== null && trial.actual !== undefined ? trial.actual : trial.status === "error" ? "(execution error)" : "(no reply yet)"}</dd>
         </div>
       </dl>
-      {trial.grades.length > 0 ? (
-        <ul className="grade-list">
-          {trial.grades.map((grade, index) => (
-            <li key={index} className={grade.passed ? "grade pass" : "grade fail"}>
-              {grade.passed ? "Pass" : "Fail"} · {grade.message}
-              {grade.status && !grade.passed ? ` (${grade.status})` : ""}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <section className="trial-verification" aria-label="Verification and grading">
+        <div className="section-kicker muted small">Verification · independent of agent activity</div>
+        {trial.grades.length > 0 ? (
+          <ul className="grade-list">
+            {trial.grades.map((grade, index) => (
+              <li key={index} className={grade.passed ? "grade pass" : "grade fail"}>
+                {grade.passed ? "Pass" : "Fail"} · {grade.message}
+                {grade.status && !grade.passed ? ` (${grade.status})` : ""}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted small">No grader result recorded yet.</p>
+        )}
+        <TrialVerificationList verifications={trial.verifications} />
+      </section>
       {trial.error ? <Notice tone="error">{trial.error}</Notice> : null}
       <footer className="trial-meta muted small">
         {trial.grader ? <span>Grader: {trial.grader}</span> : null}
@@ -187,6 +226,16 @@ export function TrialInspectCard({ trial, classification }: { trial: InspectionT
         {trial.costUsd !== null && trial.costUsd !== undefined ? <span>Cost ${Number(trial.costUsd).toFixed(4)}</span> : null}
         {trial.toolCalls.length > 0 ? <span>Tool calls {trial.toolCalls.length}</span> : null}
       </footer>
+      <details className="run-log trajectory-details" data-testid="trial-trajectory-details">
+        <summary className="muted small">
+          Trajectory · {trial.trajectory.steps.length} step{trial.trajectory.steps.length === 1 ? "" : "s"} ·{" "}
+          {trial.trajectory.metrics?.modelCalls !== undefined ? String(trial.trajectory.metrics.modelCalls) : "unknown"} model ·{" "}
+          {trial.trajectory.metrics?.toolCalls !== undefined ? String(trial.trajectory.metrics.toolCalls) : "unknown"} tools ·{" "}
+          {trial.trajectory.sourceFormat}
+          {!trial.trajectory.available ? " (partial)" : ""}
+        </summary>
+        <TrajectoryInspect trajectory={trial.trajectory} onDownloadAtifV2={onDownloadTrajectory} />
+      </details>
       {trial.messages.length > 0 ? (
         <details className="run-log">
           <summary className="muted small">Transcript / turns ({trial.messages.length})</summary>
@@ -408,15 +457,22 @@ export function ComparisonInspect({
 export function TrialInspectList({
   trials,
   classificationsByCase,
+  onDownloadTrajectory,
 }: {
   trials: InspectionTrial[];
   classificationsByCase?: Map<string, string>;
+  onDownloadTrajectory?: (trial: InspectionTrial) => void;
 }) {
   if (trials.length === 0) return <p className="muted small">No trial evidence recorded yet.</p>;
   return (
     <div className="trial-list">
       {trials.map((trial) => (
-        <TrialInspectCard key={trial.id} trial={trial} classification={classificationsByCase?.get(trial.caseId)} />
+        <TrialInspectCard
+          key={trial.id}
+          trial={trial}
+          classification={classificationsByCase?.get(trial.caseId)}
+          {...(onDownloadTrajectory ? { onDownloadTrajectory: () => onDownloadTrajectory(trial) } : {})}
+        />
       ))}
     </div>
   );

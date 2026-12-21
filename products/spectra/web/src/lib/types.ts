@@ -92,14 +92,26 @@ export interface HttpTargetConfig {
   timeoutMs?: number;
 }
 
-export type TargetKind = "fixture" | "http-json";
+export interface NexusTargetConfig {
+  connectionId: string;
+  agentId: string;
+  versionId: string;
+  deploymentId: string;
+  model?: string;
+  timeoutMs?: number;
+  baseUrl?: string;
+  agentName?: string;
+  agentVersion?: number;
+}
+
+export type TargetKind = "fixture" | "http-json" | "nexus";
 
 export interface Target {
   id: string;
   workspaceId: string;
   name: string;
   kind: TargetKind;
-  config: FixtureTargetConfig | HttpTargetConfig;
+  config: FixtureTargetConfig | HttpTargetConfig | NexusTargetConfig;
   sample: boolean;
   createdAt: string;
   updatedAt: string;
@@ -109,7 +121,7 @@ export interface SafeTargetSnapshot {
   id: string;
   name: string;
   kind: TargetKind;
-  config: FixtureTargetConfig | HttpTargetConfig;
+  config: FixtureTargetConfig | HttpTargetConfig | NexusTargetConfig;
 }
 
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -166,6 +178,130 @@ export interface Trial {
   startedAt: string | null;
   completedAt: string | null;
   workerId?: string | null;
+  canonical?: Record<string, unknown> | null;
+}
+
+export interface AgentServerDetail {
+  agent: { id: string; name: string; created_at?: string; updated_at?: string };
+  versions: Array<{ id: string; version: number; config?: Record<string, unknown>; config_hash?: string; published?: boolean; created_at?: string }>;
+  deployments: Array<{ id: string; name?: string; version_id: string; created_at?: string }>;
+}
+
+export interface VerifierEvidenceRef {
+  kind: string;
+  ref: string;
+  digest?: string;
+}
+
+export interface VerifierAssertionResult {
+  schemaVersion?: string;
+  assertionId: string;
+  assertionIndex: number;
+  label: string;
+  verifier: {
+    id: string;
+    version: string;
+    type: string;
+    graderIndex: number;
+    specDigest: string;
+  };
+  status: "passed" | "failed" | "inconclusive" | "skipped" | "error";
+  errorCategory?: string;
+  expected: string;
+  actual: string;
+  message?: string;
+  score: number;
+  weight: number;
+  hardGate: boolean;
+  required: boolean;
+  dimension?: string;
+  evidenceRefs: VerifierEvidenceRef[];
+  recordedAt: string;
+  evidenceDigest?: string;
+  source?: {
+    kind?: string;
+    id?: string;
+    taskId?: string;
+    trialId?: string;
+    runId?: string;
+  };
+}
+
+export interface TrialTrajectoryStepAction {
+  actionId: string;
+  name: string;
+  type?: string;
+  arguments: Record<string, unknown>;
+  output?: unknown;
+  status: "ok" | "error";
+  denied?: boolean;
+  eventIds?: string[];
+  startTime?: string;
+  endTime?: string;
+}
+
+export interface TrialTrajectoryStep {
+  stepId: number;
+  source: "system" | "user" | "agent" | string;
+  timestamp?: string;
+  text?: string;
+  reasoning?: string;
+  modelName?: string;
+  eventIds?: string[];
+  actions: TrialTrajectoryStepAction[];
+  metrics?: Record<string, unknown>;
+  extensions?: Record<string, unknown>;
+}
+
+export interface TrialTrajectoryResponse {
+  available: boolean;
+  reason?: string;
+  trialId?: string;
+  runId?: string;
+  caseId?: string;
+  sourceFormat?: string;
+  sourceKind?: string;
+  converterVersion?: string;
+  warnings?: string[];
+  losses?: string[];
+  verifications?: VerifierAssertionResult[];
+  verificationSummary?: Record<string, unknown> | null;
+  childTrajectoryIds?: string[];
+  totalWork?: Record<string, unknown> | null;
+  metrics?: Record<string, unknown> | null;
+  externalExecution?: Record<string, unknown> | null;
+  canonicalFingerprint?: string | null;
+  atifV2?: {
+    schemaVersion?: string;
+    source?: string;
+    captureMode?: string | null;
+    producer?: string | null;
+    capturedAt?: string | null;
+    coverage?: Record<string, string>;
+    warnings?: string[];
+    losses?: string[];
+    documents?: Array<{ format?: string; schemaVersion?: string; recordCount?: number }>;
+  } | null;
+  trajectory?: {
+    schema_version?: string;
+    session_id?: string;
+    trajectory_id?: string;
+    agent?: { name?: string; version?: string; model_name?: string };
+    steps?: Array<{
+      step_id: number;
+      source: string;
+      timestamp?: string;
+      message?: string;
+      reasoning_content?: string;
+      model_name?: string;
+      tool_calls?: Array<{ tool_call_id: string; function_name: string; arguments: Record<string, unknown> }>;
+      observation?: { results?: Array<{ source_call_id?: string; content?: unknown; extra?: Record<string, unknown> }> };
+      metrics?: Record<string, unknown>;
+      extra?: Record<string, unknown>;
+    }>;
+    final_metrics?: Record<string, unknown>;
+    extra?: Record<string, unknown>;
+  } | null;
 }
 
 export interface Baseline {

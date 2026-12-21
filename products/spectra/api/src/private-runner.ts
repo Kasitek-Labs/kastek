@@ -7,8 +7,12 @@ import {
   compileHostedPlan,
   executeHostedTrial,
   hostedTrialOutcome,
+  assertHostNetworkAllowed,
+  validateHostTargetUrl,
+  type HostExecutionAdapter,
   type HostRuntimeOptions,
 } from "@kasitek/evals-host";
+import { AgentServerTargetAdapter } from "@kasitek/evals-targets";
 import { TargetExecutionError, type FetchLike, type LookupLike, type TargetPolicy } from "./engine.js";
 
 export interface RunnerJob {
@@ -21,7 +25,7 @@ export interface RunnerJob {
   grader: { type: string; value?: string; ignoreCase?: boolean };
   planId: string;
   suite: { id: string; name: string; version: number; description?: string; cases: Array<{ id: string; title: string; input: string; expected: string; grader?: unknown }> };
-  target: { id: string; name: string; kind: "fixture" | "http-json"; config: Record<string, unknown> };
+  target: { id: string; name: string; kind: "fixture" | "http-json" | "nexus"; config: Record<string, unknown> };
   runCreatedAt: string;
   leaseTtlMs: number;
   attempt: number;
@@ -38,6 +42,10 @@ export interface RunnerResultPayload {
   latencyMs?: number;
   costUsd?: number;
   canonicalFingerprint?: string;
+  /** Sanitized canonical execution evidence (ATIF v1.8/v2, tool calls, metrics) for hosted inspection. */
+  execution?: unknown;
+  /** Present when execution evidence exceeded the runner upload bound and was omitted. */
+  executionTruncated?: boolean;
 }
 
 export interface PrivateRunnerState {
@@ -187,6 +195,18 @@ export async function pairPrivateRunner(options: PrivateRunnerOptions): Promise<
   return state;
 }
 
+const MAX_RUNNER_EXECUTION_UPLOAD_CHARS = 1_200_000;
+
+function boundedExecutionUpload(execution: unknown): { execution?: unknown; executionTruncated?: boolean } {
+  try {
+    const serialized = JSON.stringify(execution);
+    if (!serialized || serialized.length > MAX_RUNNER_EXECUTION_UPLOAD_CHARS) return { executionTruncated: true };
+    return { execution: JSON.parse(serialized) as unknown };
+  } catch {
+    return { executionTruncated: true };
+  }
+}
+
 /**
  * Execute one private runner job locally through the canonical engine. Target
  * credentials are resolved only from the runner's local configuration.
@@ -207,11 +227,77 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
       const blockers = compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ");
       return { runId: job.runId, trialId: job.trialId, status: "error", error: `Plan compilation failed: ${blockers}` };
     }
-    const credentialRef = job.target.kind === "http-json" && typeof job.target.config.secretRef === "string" ? job.target.config.secretRef : undefined;
+    const isNexus = job.target.kind === "nexus";
+    const nexusConfig = isNexus ? job.target.config : null;
+    const credentialRef = job.target.kind === "http-json" && typeof job.target.config.secretRef === "string"
+      ? job.target.config.secretRef
+      : isNexus && typeof job.localCredentialRef === "string" && job.localCredentialRef
+        ? job.localCredentialRef
+        : undefined;
     let localSecret: string | undefined;
     if (credentialRef) {
       localSecret = await resolveLocalCredential(credentialRef, options);
     }
+    let nexusAdapter: ReturnType<HostExecutionAdapter["createTargetAdapter"]> | undefined;
+    if (isNexus) {
+      const baseUrl = typeof nexusConfig?.baseUrl === "string" ? nexusConfig.baseUrl : "";
+      if (!baseUrl) {
+        return { runId: job.runId, trialId: job.trialId, status: "error", error: "nexus_config_missing: Nexus target snapshot has no connection baseUrl" };
+      }
+      if (!localSecret) {
+        return {
+          runId: job.runId,
+          trialId: job.trialId,
+          status: "error",
+          error: `nexus_credential_missing: set local credential ${credentialRef ?? "nexus_<connectionId>"} on this private runner`,
+        };
+      }
+      const timeoutMs = typeof nexusConfig?.timeoutMs === "number" && Number.isFinite(nexusConfig.timeoutMs) ? nexusConfig.timeoutMs : Math.max(120_000, policy.timeoutMs);
+      try {
+        validateHostTargetUrl(baseUrl, policy);
+        await assertHostNetworkAllowed(new URL(baseUrl), policy, options.lookupImpl ?? (async (hostname) => lookup(hostname, { all: true, verbatim: true })));
+      } catch (error) {
+        return {
+          runId: job.runId,
+          trialId: job.trialId,
+          status: "error",
+          error: `nexus_destination_blocked: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+      const baseAdapter = new AgentServerTargetAdapter({
+        id: job.target.id,
+        title: job.target.name,
+        adapter: "agent-server",
+        baseUrl,
+        apiKey: localSecret,
+        agentId: String(nexusConfig?.agentId ?? ""),
+        deploymentId: String(nexusConfig?.deploymentId ?? ""),
+        ...(typeof nexusConfig?.model === "string" && nexusConfig.model ? { model: nexusConfig.model } : {}),
+        timeoutMs,
+        options: {
+          sessionTitle: `spectra:trial:${job.runId}:${job.trialId}`,
+          memoryTemporary: true,
+          idempotencyKeyPrefix: `spectra:trial:${job.runId}:${job.trialId}`,
+          nexusVersionId: String(nexusConfig?.versionId ?? ""),
+          nexusConnectionId: String(nexusConfig?.connectionId ?? ""),
+        },
+      });
+      nexusAdapter = {
+        id: baseAdapter.id,
+        capabilities: baseAdapter.capabilities,
+        healthCheck: () => baseAdapter.healthCheck(),
+        async runTrial(task, context) {
+          return await baseAdapter.runTrial(task, context);
+        },
+      };
+    }
+    const executionAdapter: HostExecutionAdapter | undefined = nexusAdapter
+      ? {
+          createTargetAdapter() {
+            return nexusAdapter!;
+          },
+        }
+      : undefined;
     const runtime: HostRuntimeOptions = {
       storage: { recordTrial() {} },
       network: {
@@ -225,6 +311,7 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
           return null;
         },
       },
+      ...(executionAdapter ? { execution: executionAdapter } : {}),
     };
     const canonical = await executeHostedTrial(runtime, {
       plan: compiled.plan,
@@ -234,6 +321,7 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
       taskId: job.caseId,
       trial: 1,
       now: () => new Date().toISOString(),
+      ...(localSecret ? { redaction: { extraSecrets: [localSecret] } } : {}),
     });
     const outcome = hostedTrialOutcome(canonical);
     return {
@@ -245,6 +333,7 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
       costUsd: outcome.costUsd,
       ...(outcome.error ? { error: outcome.error } : {}),
       canonicalFingerprint: canonicalTrialFingerprint(canonical),
+      ...boundedExecutionUpload(canonical.execution),
     };
   } catch (error) {
     const code = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError ? error.code : "worker_error";
