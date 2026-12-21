@@ -47,7 +47,7 @@ export type ProductConfig = {
 
 export const growthProduct: ProductConfig = {
   id: "growth",
-  name: "Growth",
+  name: "Ripple",
   tagline: "Marketing and customer workspace",
   basePath: "/growth",
   homeHref: "/growth/campaigns",
@@ -97,7 +97,7 @@ export const growthProduct: ProductConfig = {
 
 export const agencyProduct: ProductConfig = {
   id: "agency",
-  name: "Agency",
+  name: "Vessel",
   tagline: "Partner and client workspaces",
   basePath: "/agency",
   homeHref: "/agency/overview",
@@ -106,7 +106,7 @@ export const agencyProduct: ProductConfig = {
   catalogHref: "/agency/catalog",
   navGroups: [
     {
-      label: "Agency",
+      label: "Vessel",
       items: [
         { name: "Overview", href: "/agency/overview", icon: OverviewIcon },
         { name: "Clients", href: "/agency/clients", icon: ClientsIcon },

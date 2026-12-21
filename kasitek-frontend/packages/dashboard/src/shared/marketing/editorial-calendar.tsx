@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Button } from "@kasitek-labs/ui/button";
 import {
   Dialog,
@@ -39,6 +40,179 @@ function shortZone(tz: string) {
   return tz.split("/").pop()?.replaceAll("_", " ") ?? tz;
 }
 
+export type TimeZoneShiftPreview = {
+  timeZone: string;
+  sourceOffsetMinutes: number | null;
+  destOffsetMinutes: number | null;
+  sourceOffsetLabel: string;
+  destOffsetLabel: string;
+  deltaMinutes: number;
+  hasShift: boolean;
+  direction: "none" | "spring-forward" | "fall-back";
+  invalidDestination: boolean;
+  summary: string;
+};
+
+export function getTimeZoneOffsetMinutes(instantMs: number, timeZone: string): number {
+  const tz = resolveTimeZone(timeZone, "UTC");
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(instantMs));
+  const value = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(
+    value("year"),
+    value("month") - 1,
+    value("day"),
+    value("hour"),
+    value("minute"),
+    value("second"),
+  );
+  return Math.round((asUtc - instantMs) / 60000);
+}
+
+function formatOffsetLabel(minutes: number): string {
+  const sign = minutes >= 0 ? "+" : "-";
+  const abs = Math.abs(minutes);
+  const hours = String(Math.floor(abs / 60)).padStart(2, "0");
+  const mins = String(abs % 60).padStart(2, "0");
+  return `UTC${sign}${hours}:${mins}`;
+}
+
+export function describeTimezoneShift(
+  sourceDate: string,
+  sourceTime: string,
+  destDate: string,
+  destTime: string,
+  timeZone: string,
+): TimeZoneShiftPreview {
+  const tz = resolveTimeZone(timeZone, "UTC");
+  const cleanSourceTime = sourceTime && sourceTime.length === 5 ? sourceTime : "09:00";
+  const cleanDestTime = destTime && destTime.length === 5 ? destTime : cleanSourceTime;
+  const sourceInstant = sourceDate ? localInstant(`${sourceDate}T${cleanSourceTime}`, tz) : NaN;
+  const sourceOffsetMinutes = Number.isFinite(sourceInstant)
+    ? getTimeZoneOffsetMinutes(sourceInstant, tz)
+    : sourceDate
+      ? getTimeZoneOffsetMinutes(Date.parse(`${sourceDate}T12:00:00Z`), tz)
+      : null;
+  const destInstant = destDate ? localInstant(`${destDate}T${cleanDestTime}`, tz) : NaN;
+  const invalidDestination = Boolean(destDate && !Number.isFinite(destInstant));
+  const destOffsetMinutes = Number.isFinite(destInstant)
+    ? getTimeZoneOffsetMinutes(destInstant, tz)
+    : destDate
+      ? getTimeZoneOffsetMinutes(Date.parse(`${destDate}T12:00:00Z`), tz)
+      : null;
+  const sourceOffsetLabel =
+    sourceOffsetMinutes === null ? "Unscheduled" : formatOffsetLabel(sourceOffsetMinutes);
+  const destOffsetLabel =
+    destOffsetMinutes === null ? "Unscheduled" : formatOffsetLabel(destOffsetMinutes);
+
+  if (invalidDestination) {
+    return {
+      timeZone: tz,
+      sourceOffsetMinutes,
+      destOffsetMinutes,
+      sourceOffsetLabel,
+      destOffsetLabel,
+      deltaMinutes: 0,
+      hasShift: true,
+      direction: "spring-forward",
+      invalidDestination: true,
+      summary: `Selected local time (${destDate} ${cleanDestTime}) does not exist in ${tz} due to a DST spring-forward gap. Choose another time.`,
+    };
+  }
+
+  if (sourceOffsetMinutes === null || destOffsetMinutes === null) {
+    return {
+      timeZone: tz,
+      sourceOffsetMinutes,
+      destOffsetMinutes,
+      sourceOffsetLabel,
+      destOffsetLabel,
+      deltaMinutes: 0,
+      hasShift: false,
+      direction: "none",
+      invalidDestination: false,
+      summary: `Destination offset: ${tz} (${destOffsetLabel}).`,
+    };
+  }
+
+  const deltaMinutes = destOffsetMinutes - sourceOffsetMinutes;
+  if (deltaMinutes === 0) {
+    return {
+      timeZone: tz,
+      sourceOffsetMinutes,
+      destOffsetMinutes,
+      sourceOffsetLabel,
+      destOffsetLabel,
+      deltaMinutes: 0,
+      hasShift: false,
+      direction: "none",
+      invalidDestination: false,
+      summary: `No DST offset shift (${tz} · ${destOffsetLabel}).`,
+    };
+  }
+
+  const direction = deltaMinutes > 0 ? "spring-forward" : "fall-back";
+  const sign = deltaMinutes > 0 ? "+" : "";
+  return {
+    timeZone: tz,
+    sourceOffsetMinutes,
+    destOffsetMinutes,
+    sourceOffsetLabel,
+    destOffsetLabel,
+    deltaMinutes,
+    hasShift: true,
+    direction,
+    invalidDestination: false,
+    summary: `DST ${direction} (${sign}${deltaMinutes} min): ${tz} shifts from ${sourceOffsetLabel} to ${destOffsetLabel}.`,
+  };
+}
+
+type PersistedCalendarFilters = {
+  mode?: string;
+  date?: string;
+  scopeFilter?: "all" | "standalone" | "series" | "campaign";
+  seriesFilter?: string;
+  campaignFilter?: string;
+  channelFilter?: ChannelFormat | "";
+  statusFilter?: DeliverableStatus | "";
+  ownerFilter?: string;
+};
+
+function readPersistedFilters(key: string): PersistedCalendarFilters {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as PersistedCalendarFilters;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePersistedFilters(key: string, value: PersistedCalendarFilters) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
+
+function clearPersistedFilters(key: string) {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function EditorialCalendar({
   items,
   open,
@@ -50,30 +224,117 @@ export function EditorialCalendar({
   create: (day: string) => void;
   draftSeries?: (seriesId: string, day?: string) => void;
 }) {
-  const { state, actor, mutate, now, campaigns, schedules, series, workspaceTimeZone } =
+  const { state, actor, mutate, now, campaigns, schedules, series, workspaceTimeZone, scopeKey } =
     useMarketingStore();
+  const [params, setParams] = useSearchParams();
   const { confirm } = useConfirmationDialog();
   const today = dayAt(now, workspaceTimeZone);
-  const [date, setDate] = useState(today);
-  const [mode, setMode] = useState("Month");
+  const filterStorageKey = `${scopeKey}:calendar-filters`;
+  const [initialFilters] = useState<PersistedCalendarFilters>(() => {
+    const stored = readPersistedFilters(filterStorageKey);
+    const urlMode = params.get("calView");
+    const urlScope = params.get("scope");
+    const urlSeries = params.get("series");
+    const urlCampaign = params.get("campaign");
+    const urlChannel = params.get("channel");
+    const urlStatus = params.get("status");
+    const urlOwner = params.get("owner");
+    return {
+      mode:
+        urlMode && ["Month", "Week", "List"].includes(urlMode)
+          ? urlMode
+          : stored.mode && ["Month", "Week", "List"].includes(stored.mode)
+            ? stored.mode
+            : "Month",
+      date: stored.date || today,
+      scopeFilter:
+        urlScope && ["all", "standalone", "series", "campaign"].includes(urlScope)
+          ? (urlScope as "all" | "standalone" | "series" | "campaign")
+          : stored.scopeFilter ?? "all",
+      seriesFilter: urlSeries ?? stored.seriesFilter ?? "",
+      campaignFilter: urlCampaign ?? stored.campaignFilter ?? "",
+      channelFilter: ((urlChannel ?? stored.channelFilter ?? "") as ChannelFormat | ""),
+      statusFilter: ((urlStatus ?? stored.statusFilter ?? "") as DeliverableStatus | ""),
+      ownerFilter: urlOwner ?? stored.ownerFilter ?? "",
+    };
+  });
+  const [date, setDate] = useState(initialFilters.date ?? today);
+  const [mode, setMode] = useState(initialFilters.mode ?? "Month");
   const [selected, setSelected] = useState<string[]>([]);
   const [target, setTarget] = useState(today);
   const [time, setTime] = useState("09:00");
 
   // Calendar filters
-  const [scopeFilter, setScopeFilter] = useState<"all" | "standalone" | "series" | "campaign">("all");
-  const [seriesFilter, setSeriesFilter] = useState("");
-  const [campaignFilter, setCampaignFilter] = useState("");
-  const [channelFilter, setChannelFilter] = useState<ChannelFormat | "">("");
-  const [statusFilter, setStatusFilter] = useState<DeliverableStatus | "">("");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "standalone" | "series" | "campaign">(
+    initialFilters.scopeFilter ?? "all",
+  );
+  const [seriesFilter, setSeriesFilter] = useState(initialFilters.seriesFilter ?? "");
+  const [campaignFilter, setCampaignFilter] = useState(initialFilters.campaignFilter ?? "");
+  const [channelFilter, setChannelFilter] = useState<ChannelFormat | "">(
+    initialFilters.channelFilter ?? "",
+  );
+  const [statusFilter, setStatusFilter] = useState<DeliverableStatus | "">(
+    initialFilters.statusFilter ?? "",
+  );
+  const [ownerFilter, setOwnerFilter] = useState(initialFilters.ownerFilter ?? "");
 
-  // Series move modal state
-  const [seriesMove, setSeriesMove] = useState<{
+  // Unified move preview modal state (used by drag-and-drop, keyboard, Move date button, and bulk move)
+  const [pendingMove, setPendingMove] = useState<{
     rows: Item[];
     day: string;
-    at?: string;
+    at: string;
     scope: "single" | "future";
   } | null>(null);
+
+  useEffect(() => {
+    const nextStored: PersistedCalendarFilters = {
+      mode,
+      date,
+      scopeFilter,
+      seriesFilter,
+      campaignFilter,
+      channelFilter,
+      statusFilter,
+      ownerFilter,
+    };
+    writePersistedFilters(filterStorageKey, nextStored);
+    const next = new URLSearchParams(params);
+    let changed = false;
+    const syncParam = (k: string, v: string) => {
+      const cur = next.get(k) ?? "";
+      if (v) {
+        if (cur !== v) {
+          next.set(k, v);
+          changed = true;
+        }
+      } else if (next.has(k)) {
+        next.delete(k);
+        changed = true;
+      }
+    };
+    if (params.get("view") === "calendar") {
+      syncParam("calView", mode !== "Month" ? mode : "");
+      syncParam("scope", scopeFilter !== "all" ? scopeFilter : "");
+      syncParam("series", seriesFilter);
+      syncParam("campaign", campaignFilter);
+      syncParam("channel", channelFilter);
+      syncParam("status", statusFilter);
+      syncParam("owner", ownerFilter);
+      if (changed) setParams(next, { replace: true });
+    }
+  }, [
+    mode,
+    date,
+    scopeFilter,
+    seriesFilter,
+    campaignFilter,
+    channelFilter,
+    statusFilter,
+    ownerFilter,
+    filterStorageKey,
+    params,
+    setParams,
+  ]);
 
   const editable = actor === "owner" || actor === "editor";
   const start = Date.parse(mode === "Month" ? date.slice(0, 7) + "-01" : date);
@@ -98,6 +359,7 @@ export function EditorialCalendar({
     if (campaignFilter && item.campaignId !== campaignFilter) return false;
     if (channelFilter && item.format !== channelFilter) return false;
     if (statusFilter && item.status !== statusFilter) return false;
+    if (ownerFilter && item.owner !== ownerFilter) return false;
     return true;
   });
 
@@ -123,6 +385,10 @@ export function EditorialCalendar({
     return contacts(b).some((id) => ids.has(id));
   }
 
+  const scheduleConfirmed = (item: Item) =>
+    !!item.scheduledDate &&
+    ["approved", "scheduled", "preloaded", "live", "published"].includes(item.status);
+  const ownerOptions = [...new Set(items.map((item) => item.owner))].sort();
   const movable = visibleItems.filter((i) => canEdit(i) && selected.includes(i.id));
 
   function computeSeriesImpact(rows: Item[], day: string, at: string | undefined, scope: "single" | "future") {
@@ -176,15 +442,17 @@ export function EditorialCalendar({
     return { affected, untouched, collisions, deltaDays };
   }
 
-  function applySeriesMove() {
-    if (!seriesMove) return;
-    const { rows, day, at, scope } = seriesMove;
-    const { affected, deltaDays } = computeSeriesImpact(rows, day, at, scope);
+  function applyPendingMove() {
+    if (!pendingMove || !pendingMove.day) return;
+    const { rows, day, at, scope } = pendingMove;
+    const hasSeries = rows.some((r) => r.seriesId);
+    const effectiveScope = hasSeries ? scope : "single";
+    const { affected, deltaDays } = computeSeriesImpact(rows, day, at, effectiveScope);
     if (
       mutate(
-        scope === "future"
+        hasSeries && effectiveScope === "future"
           ? `Moved ${affected.length} series edition${affected.length === 1 ? "" : "s"}`
-          : `Moved ${affected.length} edition${affected.length === 1 ? "" : "s"}`,
+          : `Moved ${affected.length} content item${affected.length === 1 ? "" : "s"}`,
         (d) => {
           for (const { item, nextDay, nextTime } of affected) {
             const found = d.deliverables.find((x) => x.id === item.id);
@@ -196,7 +464,7 @@ export function EditorialCalendar({
               scheduledTime: nextTime,
             });
           }
-          if (scope === "future" && deltaDays !== 0) {
+          if (hasSeries && effectiveScope === "future" && deltaDays !== 0) {
             const sIds = new Set(rows.map((r) => r.seriesId).filter(Boolean));
             for (const s of d.series) {
               if (sIds.has(s.id) && s.nextDate) {
@@ -208,48 +476,41 @@ export function EditorialCalendar({
       )
     ) {
       setSelected([]);
-      setSeriesMove(null);
+      setPendingMove(null);
     }
   }
 
   async function move(rows: Item[], day: string, at?: string) {
     if (!editable || !rows.length) return;
-    if (day && rows.some((r) => r.seriesId)) {
-      setSeriesMove({ rows, day, at, scope: "single" });
+    if (day) {
+      const primary = rows[0];
+      setPendingMove({
+        rows,
+        day,
+        at: at || primary?.scheduledTime || "09:00",
+        scope: "single",
+      });
       return;
     }
-    const proposed = rows.map((i) => ({
-      ...i,
-      scheduledDate: day,
-      scheduledTime: at || i.scheduledTime || "09:00",
-    }));
-    const others = state.deliverables.filter((i) => !rows.some((r) => i.id === r.id));
-    const collisions = proposed.filter((a) => [...others, ...proposed].some((b) => overlap(a, b)));
     if (
       !(await confirm({
-        title: day ? "Move content?" : "Remove planned date?",
+        title: "Remove planned date?",
         description:
-          rows.map((i) => i.title).join(", ") +
-          " · " +
-          dayLabel(day) +
-          ". Changes return to draft." +
-          (collisions.length
-            ? " Timing conflict: " + collisions.map((i) => i.title).join(", ")
-            : ""),
-        confirmLabel: "Move",
+          rows.map((i) => i.title).join(", ") + " · Unscheduled. Changes return to draft.",
+        confirmLabel: "Clear dates",
       }))
     )
       return;
     if (
-      mutate("Moved " + rows.length + " content items", (d) => {
-        for (const row of proposed) {
+      mutate("Cleared dates for " + rows.length + " content items", (d) => {
+        for (const row of rows) {
           const i = d.deliverables.find((i) => i.id === row.id);
           if (!i || i.version !== row.version || !canEdit(i))
             throw Error("Content changed. Try again.");
           Object.assign(i, editPatch(i), {
-            scheduledDate: day,
-            scheduledDayLabel: dayLabel(day),
-            scheduledTime: row.scheduledTime,
+            scheduledDate: "",
+            scheduledDayLabel: dayLabel(""),
+            scheduledTime: "",
           });
         }
       })
@@ -266,33 +527,86 @@ export function EditorialCalendar({
     return "Standalone";
   }
 
+  function openMovePicker(item: Item, deltaDays = 0) {
+    if (!editable || !canEdit(item)) return;
+    const baseDay = item.scheduledDate || today;
+    const nextDay = deltaDays ? shiftIsoDay(baseDay, deltaDays) : baseDay;
+    void move([item], nextDay, item.scheduledTime || "09:00");
+  }
+
   function chip(item: Item) {
     const picked = selected.includes(item.id);
     const st = STATUS_META[item.status];
+    const itemCanEdit = editable && canEdit(item);
     return (
-      <button
+      <div
         key={item.id}
-        type="button"
-        title={`${item.title} · ${item.channelLabel} · ${item.scheduledTime || "Unscheduled"} ${shortZone(zone(item))} · ${st.label} · ${scopeTag(item)}`}
-        draggable={editable && canEdit(item)}
+        data-calendar-card={item.id}
+        style={{ gridColumn: 2 }}
+        className="mt-1 min-w-0 rounded-[7px] border border-[color:color-mix(in_srgb,var(--brand)_18%,transparent)] bg-[var(--brand-soft)] p-[6px_7px] text-[11.5px] leading-[1.35] text-[var(--ink-1)]"
+        draggable={itemCanEdit}
         onDragStart={(e) => e.dataTransfer.setData("text/plain", item.id)}
-        onClick={() => open(item)}
       >
-        <span className="block font-medium text-foreground">
-          {picked ? "✓ " : ""}
-          {item.title}
-        </span>
-        <span className="mt-0.5 block text-[10.5px] text-muted-foreground">
-          {item.scheduledDate ? `${item.scheduledTime} ${shortZone(zone(item))} · ` : ""}
-          {item.channelLabel}
-        </span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
-          <span className="lab-status-dot" data-tone={st.tone}>
-            {st.label}
+        <button
+          type="button"
+          className="!m-0 !block !w-full !border-0 !bg-transparent !p-0 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          title={`${item.title} · ${item.channelLabel} · ${item.scheduledTime || "Unscheduled"} ${shortZone(zone(item))} · ${st.label} · ${scopeTag(item)}`}
+          onKeyDown={(e) => {
+            if (!itemCanEdit) return;
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              e.stopPropagation();
+              openMovePicker(item, -1);
+            } else if (e.key === "ArrowRight") {
+              e.preventDefault();
+              e.stopPropagation();
+              openMovePicker(item, 1);
+            }
+          }}
+          onClick={() => open(item)}
+        >
+          <span className="block font-medium text-foreground">
+            {picked ? "✓ " : ""}
+            {item.title}
           </span>
-          <span className="text-muted-foreground">· {scopeTag(item)}</span>
-        </span>
-      </button>
+          <span className="mt-0.5 block text-[10.5px] text-muted-foreground">
+            {item.scheduledDate ? `${item.scheduledTime} ${shortZone(zone(item))} · ` : ""}
+            {item.channelLabel}
+          </span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+            <span className="lab-status-dot" data-tone={st.tone}>
+              {st.label}
+            </span>
+            <span className="text-muted-foreground">· {scopeTag(item)}</span>
+            {item.scheduledDate ? (
+              <span
+                data-schedule-state={scheduleConfirmed(item) ? "confirmed" : "tentative"}
+                className={
+                  "rounded px-1 text-[9.5px] font-medium " +
+                  (scheduleConfirmed(item)
+                    ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                    : "bg-amber-500/15 text-amber-800 dark:text-amber-300")
+                }
+              >
+                {scheduleConfirmed(item) ? "Confirmed" : "Tentative"}
+              </span>
+            ) : null}
+          </span>
+        </button>
+        {itemCanEdit && (
+          <button
+            type="button"
+            aria-label={`Move date for ${item.title}`}
+            className="!mt-1 !inline-block !w-auto !rounded !border !border-border/70 !bg-background/85 !px-1.5 !py-0.5 !text-[10px] font-medium text-foreground hover:!bg-background"
+            onClick={(e) => {
+              e.stopPropagation();
+              openMovePicker(item);
+            }}
+          >
+            Move date
+          </button>
+        )}
+      </div>
     );
   }
 
@@ -300,9 +614,26 @@ export function EditorialCalendar({
   const agenda = sorted.filter(
     (i) => mode === "List" || !i.scheduledDate || days.includes(i.scheduledDate),
   );
-  const movePreview = seriesMove
-    ? computeSeriesImpact(seriesMove.rows, seriesMove.day, seriesMove.at, seriesMove.scope)
+  const movePreview = pendingMove
+    ? computeSeriesImpact(
+        pendingMove.rows,
+        pendingMove.day,
+        pendingMove.at,
+        pendingMove.rows.some((r) => r.seriesId) ? pendingMove.scope : "single",
+      )
     : null;
+  const moveIsSeries = Boolean(pendingMove?.rows.some((r) => r.seriesId));
+  const primaryMoveItem = pendingMove?.rows[0];
+  const shiftPreview =
+    pendingMove && primaryMoveItem
+      ? describeTimezoneShift(
+          primaryMoveItem.scheduledDate,
+          primaryMoveItem.scheduledTime || "09:00",
+          pendingMove.day,
+          pendingMove.at || primaryMoveItem.scheduledTime || "09:00",
+          zone(primaryMoveItem),
+        )
+      : null;
 
   return (
     <div className="lab-glass-card editorial-panel space-y-4">
@@ -416,11 +747,25 @@ export function EditorialCalendar({
             </option>
           ))}
         </select>
+        <select
+          aria-label="Filter by owner"
+          className="h-8 rounded-md border bg-background px-2 text-xs"
+          value={ownerFilter}
+          onChange={(e) => setOwnerFilter(e.target.value)}
+        >
+          <option value="">All owners</option>
+          {ownerOptions.map((owner) => (
+            <option key={owner} value={owner}>
+              {owner}
+            </option>
+          ))}
+        </select>
         {(scopeFilter !== "all" ||
           seriesFilter ||
           campaignFilter ||
           channelFilter ||
-          statusFilter) && (
+          statusFilter ||
+          ownerFilter) && (
           <Button
             size="sm"
             variant="ghost"
@@ -430,6 +775,8 @@ export function EditorialCalendar({
               setCampaignFilter("");
               setChannelFilter("");
               setStatusFilter("");
+              setOwnerFilter("");
+              clearPersistedFilters(filterStorageKey);
             }}
           >
             Reset filters
@@ -438,11 +785,15 @@ export function EditorialCalendar({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Local campaign & series times · Standalone items in {workspaceTimeZone}
+        Local campaign & series times · Standalone items in {workspaceTimeZone} · Arrow keys or Move
+        date to reschedule
       </p>
 
-      {editable && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+      {editable && selected.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-lg border p-3"
+          aria-label="Bulk calendar actions"
+        >
           <strong className="text-xs">{movable.length} selected</strong>
           <Input
             type="date"
@@ -473,16 +824,26 @@ export function EditorialCalendar({
           >
             Clear dates
           </Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
+            Clear selection
+          </Button>
         </div>
       )}
 
       {mode !== "List" && (
         <>
-          <div className="editorial-day">
-            <strong className="text-xs">Unscheduled</strong>
-            {visibleItems.filter((i) => !i.scheduledDate).map(chip)}
-          </div>
-          <div className="editorial-grid">
+          <details className="editorial-day" open>
+            <summary className="cursor-pointer text-xs font-semibold">
+              Unscheduled ({visibleItems.filter((i) => !i.scheduledDate).length})
+            </summary>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {visibleItems.filter((i) => !i.scheduledDate).map(chip)}
+              {!visibleItems.some((i) => !i.scheduledDate) ? (
+                <span className="text-[11px] text-muted-foreground">None unscheduled</span>
+              ) : null}
+            </div>
+          </details>
+          <div className="editorial-grid cs-calendar">
             {days.map((day) => (
               <div
                 className={"editorial-day " + (day === today ? "ring-1 ring-primary" : "")}
@@ -550,7 +911,7 @@ export function EditorialCalendar({
                   <button
                     type="button"
                     className="editorial-add-btn"
-                    aria-label={"Create on " + day}
+                    aria-label={"Add content on " + day}
                     onClick={() => create(day)}
                   >
                     +
@@ -592,10 +953,28 @@ export function EditorialCalendar({
             <LabPill tone={STATUS_META[item.status].tone}>
               {STATUS_META[item.status].label}
             </LabPill>
+            {item.scheduledDate ? (
+              <span
+                data-schedule-state={scheduleConfirmed(item) ? "confirmed" : "tentative"}
+                className="text-[10px] font-medium text-muted-foreground"
+              >
+                {scheduleConfirmed(item) ? "Confirmed" : "Tentative"}
+              </span>
+            ) : null}
             {state.deliverables.some((other) => overlap(item, other)) && (
               <strong className="text-xs text-amber-700 dark:text-amber-300">
                 Timing conflict
               </strong>
+            )}
+            {editable && canEdit(item) && (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={`Move date for ${item.title}`}
+                onClick={() => openMovePicker(item)}
+              >
+                Move date
+              </Button>
             )}
           </div>
         ))}
@@ -606,59 +985,103 @@ export function EditorialCalendar({
         )}
       </div>
 
-      {/* Series Edition Move Dialog */}
+      {/* Unified Move & DST Preview Dialog */}
       <Dialog
-        open={Boolean(seriesMove)}
+        open={Boolean(pendingMove)}
         onOpenChange={(isOpen) => {
-          if (!isOpen) setSeriesMove(null);
+          if (!isOpen) setPendingMove(null);
         }}
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Move series edition</DialogTitle>
+            <DialogTitle>{moveIsSeries ? "Move series edition" : "Move content"}</DialogTitle>
             <DialogDescription>
-              Choose whether to move only this edition or shift this and future editions in the
-              series.
+              {moveIsSeries
+                ? "Choose whether to move only this edition or shift this and future editions in the series."
+                : "Adjust the target date and time, review timezone shifts and conflicts, then confirm."}
             </DialogDescription>
           </DialogHeader>
-          {seriesMove && movePreview && (
+          {pendingMove && movePreview && (
             <div className="space-y-4 text-xs">
-              <div className="grid gap-2">
-                <label className="flex items-start gap-2 rounded-lg border p-3">
-                  <input
-                    type="radio"
-                    name="series-move-scope"
-                    checked={seriesMove.scope === "single"}
-                    onChange={() => setSeriesMove({ ...seriesMove, scope: "single" })}
-                    className="mt-0.5"
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="grid gap-1 font-medium text-foreground">
+                  New date
+                  <Input
+                    type="date"
+                    aria-label="New date"
+                    value={pendingMove.day}
+                    onChange={(e) => setPendingMove({ ...pendingMove, day: e.target.value })}
                   />
-                  <span>
-                    <strong className="block text-foreground">Move this edition only</strong>
-                    <span className="text-muted-foreground">
-                      Future editions keep their current cadence and dates.
-                    </span>
-                  </span>
                 </label>
-                <label className="flex items-start gap-2 rounded-lg border p-3">
-                  <input
-                    type="radio"
-                    name="series-move-scope"
-                    checked={seriesMove.scope === "future"}
-                    onChange={() => setSeriesMove({ ...seriesMove, scope: "future" })}
-                    className="mt-0.5"
+                <label className="grid gap-1 font-medium text-foreground">
+                  New time
+                  <Input
+                    type="time"
+                    aria-label="New time"
+                    value={pendingMove.at}
+                    onChange={(e) => setPendingMove({ ...pendingMove, at: e.target.value })}
                   />
-                  <span>
-                    <strong className="block text-foreground">
-                      Move this and future editions ({movePreview.deltaDays >= 0 ? "+" : ""}
-                      {movePreview.deltaDays}d)
-                    </strong>
-                    <span className="text-muted-foreground">
-                      Shifts unpublished upcoming editions and the next series date. Published or
-                      fixed-date editions stay untouched.
-                    </span>
-                  </span>
                 </label>
               </div>
+
+              {moveIsSeries && (
+                <div className="grid gap-2">
+                  <label className="flex items-start gap-2 rounded-lg border p-3">
+                    <input
+                      type="radio"
+                      name="series-move-scope"
+                      checked={pendingMove.scope === "single"}
+                      onChange={() => setPendingMove({ ...pendingMove, scope: "single" })}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong className="block text-foreground">Move this edition only</strong>
+                      <span className="text-muted-foreground">
+                        Future editions keep their current cadence and dates.
+                      </span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 rounded-lg border p-3">
+                    <input
+                      type="radio"
+                      name="series-move-scope"
+                      checked={pendingMove.scope === "future"}
+                      onChange={() => setPendingMove({ ...pendingMove, scope: "future" })}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong className="block text-foreground">
+                        Move this and future editions ({movePreview.deltaDays >= 0 ? "+" : ""}
+                        {movePreview.deltaDays}d)
+                      </strong>
+                      <span className="text-muted-foreground">
+                        Shifts unpublished upcoming editions and the next series date. Published or
+                        fixed-date editions stay untouched.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              {shiftPreview && (
+                <div
+                  data-testid="timezone-shift-preview"
+                  className={
+                    "rounded-lg border p-3 " +
+                    (shiftPreview.hasShift
+                      ? "border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                      : "bg-secondary/15 text-muted-foreground")
+                  }
+                >
+                  <strong className="block text-foreground">
+                    Timezone &amp; DST check · {shiftPreview.timeZone}
+                  </strong>
+                  <p className="mt-1">
+                    {shiftPreview.sourceOffsetLabel} → {shiftPreview.destOffsetLabel} ·{" "}
+                    {shiftPreview.summary}
+                  </p>
+                </div>
+              )}
 
               <div className="space-y-2 rounded-lg border bg-secondary/15 p-3">
                 <strong className="text-foreground">
@@ -669,8 +1092,8 @@ export function EditorialCalendar({
                   {movePreview.affected.map(({ item, nextDay, nextTime }) => (
                     <li key={item.id}>
                       • <strong className="text-foreground">{item.title}</strong>:{" "}
-                      {dayLabel(item.scheduledDate)} → {dayLabel(nextDay)} {nextTime} (returns to
-                      draft for review)
+                      {dayLabel(item.scheduledDate)} {item.scheduledTime} → {dayLabel(nextDay)}{" "}
+                      {nextTime} (returns to draft for review)
                     </li>
                   ))}
                 </ul>
@@ -690,10 +1113,15 @@ export function EditorialCalendar({
             </div>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setSeriesMove(null)}>
+            <Button variant="ghost" onClick={() => setPendingMove(null)}>
               Cancel
             </Button>
-            <Button onClick={applySeriesMove}>Move</Button>
+            <Button
+              disabled={!pendingMove?.day || Boolean(shiftPreview?.invalidDestination)}
+              onClick={applyPendingMove}
+            >
+              Move
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

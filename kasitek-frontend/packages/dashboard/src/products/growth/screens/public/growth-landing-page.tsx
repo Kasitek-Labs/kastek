@@ -11,22 +11,22 @@ const PREVIEWS = [
   {
     title: "Campaigns",
     src: "/images/public/growth-campaigns.jpg",
-    alt: "Growth campaigns workspace showing planned and completed campaigns.",
+    alt: "Ripple campaigns workspace showing planned and completed campaigns.",
   },
   {
     title: "Content",
     src: "/images/public/growth-content.jpg",
-    alt: "Growth content workspace showing scheduled posts and editorial review.",
+    alt: "Ripple content workspace showing scheduled posts and editorial review.",
   },
   {
     title: "Inbox",
     src: "/images/public/growth-inbox.jpg",
-    alt: "Growth inbox showing customer conversations across channels.",
+    alt: "Ripple inbox showing customer conversations across channels.",
   },
   {
     title: "Calendar",
     src: "/images/public/growth-calendar.jpg",
-    alt: "Growth calendar showing bookings and scheduled work for the week.",
+    alt: "Ripple calendar showing bookings and scheduled work for the week.",
   },
 ];
 
@@ -34,13 +34,14 @@ function GrowthLandingPage() {
   const { enterDemo } = useDemoStore();
   const realAuth = useRealAuth();
   const navigate = useNavigate();
-  usePageTitle("Growth | KasiTek");
+  usePageTitle("Ripple by KasiTek — Marketing and customer management");
 
   return (
     <div className={styles.landing}>
       <header className={styles.nav}>
-        <Link to="/growth" className={styles.brand} aria-label="KasiTek Growth home">
-          kasitek<span>/ growth</span>
+        <Link to="/growth" className={styles.brand} aria-label="Ripple home">
+          <img src="/ripple/svg/ripple-horizontal-on-light.svg" alt="Ripple" />
+          <small>by KasiTek</small>
         </Link>
         <nav aria-label="Public navigation">
           <Link to="/growth/pricing">Pricing</Link>
@@ -112,7 +113,7 @@ function GrowthLandingPage() {
 
         <section className={styles.product} aria-labelledby="inside-heading">
           <div className={styles.sectionHead}>
-            <h2 id="inside-heading">Growth in action</h2>
+            <h2 id="inside-heading">Ripple in action</h2>
           </div>
           <div className={styles.previews}>
             {PREVIEWS.map((preview) => (

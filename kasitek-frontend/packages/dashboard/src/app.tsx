@@ -1,7 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useNavigationType, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 
 import { WorkStoreProvider } from "@/shared/store/work-store";
+import { useDemoStore } from "@/shared/store/demo-store";
+import { useOptionalRealAuth } from "@/shared/auth/real-auth";
 import { AgentsReconciler } from "@/shared/agents/agent-reconciler";
 import {
   AssistantProvider,
@@ -184,13 +186,30 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
   const navigation = useNavigationType();
   const home = product === "agency" ? agencyProduct : growthProduct;
   const labMode = isDemoLabMode(product);
+  const realAuth = useOptionalRealAuth();
+  const { activeOrg } = useDemoStore();
+  const isRealMode = realAuth?.mode === "real";
+  const activeRealWorkspace = isRealMode
+    ? realAuth.workspaces.find((w) => w.id === realAuth.activeWorkspaceId)
+    : undefined;
+  const growthMarketingContext: MarketingWorkspaceContext = useMemo(
+    () => ({
+      ...GROWTH_MARKETING_CONTEXT,
+      workspaceName: isRealMode
+        ? activeRealWorkspace?.name || realAuth?.brandName || "Workspace"
+        : activeOrg.name || GROWTH_MARKETING_CONTEXT.workspaceName,
+    }),
+    [isRealMode, activeRealWorkspace?.name, realAuth?.brandName, activeOrg.name],
+  );
 
+  const isGrowthConnectionAlias = product === "growth" && pathname === "/connections";
   if (
     product !== "demo" &&
     pathname !== "/" &&
     pathname !== home.basePath &&
     !pathname.startsWith(home.basePath + "/") &&
-    !isAliasPathname(pathname)
+    !isAliasPathname(pathname) &&
+    !isGrowthConnectionAlias
   ) {
     // Preserve the Lab switcher on the local previews while keeping direct entry product-specific.
     const other = product === "agency" ? growthProduct : agencyProduct;
@@ -240,6 +259,9 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           path="/catalog"
           element={<Navigate to={labMode ? "/growth/catalog" : "/growth/campaigns"} replace />}
         />
+        {product === "growth" ? (
+          <Route path="/connections" element={<PageAlias product="growth" page="connections" />} />
+        ) : null}
 
         <Route path="/growth">
           <Route index element={<GrowthEntryPage />} />
@@ -260,7 +282,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
               <Route path="overview" element={<Navigate to="/growth/workspace" replace />} />
               <Route
                 path="marketing-overview"
-                element={<MarketingOverview context={GROWTH_MARKETING_CONTEXT} />}
+                element={<MarketingOverview context={growthMarketingContext} />}
               />
               <Route path="marketing" element={<Navigate to="/growth/marketing-overview" replace />} />
               <Route path="work" element={<MyWorkPage />} />
@@ -298,7 +320,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
               {/* Marketing section: Campaigns (2-level) · Content · Templates · Analytics */}
               <Route
                 path="campaigns"
-                element={<CampaignsPortfolioView context={GROWTH_MARKETING_CONTEXT} />}
+                element={<CampaignsPortfolioView context={growthMarketingContext} />}
               />
               <Route
                 path="campaigns/create"
@@ -306,11 +328,11 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
               />
               <Route
                 path="campaigns/:campaignId"
-                element={<CampaignsWorkspace context={GROWTH_MARKETING_CONTEXT} />}
+                element={<CampaignsWorkspace context={growthMarketingContext} />}
               />
               <Route
                 path="content"
-                element={<ContentWorkspace context={GROWTH_MARKETING_CONTEXT} />}
+                element={<ContentWorkspace context={growthMarketingContext} />}
               />
               <Route path="content/posts" element={<Navigate to="/growth/content" replace />} />
               <Route path="content/posts/:id" element={<PostDetailRedirect />} />
@@ -337,15 +359,15 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
               />
               <Route
                 path="content/analytics"
-                element={<MarketingAnalyticsView context={GROWTH_MARKETING_CONTEXT} />}
+                element={<MarketingAnalyticsView context={growthMarketingContext} />}
               />
               <Route
                 path="analytics"
-                element={<MarketingAnalyticsView context={GROWTH_MARKETING_CONTEXT} />}
+                element={<MarketingAnalyticsView context={growthMarketingContext} />}
               />
               <Route
                 path="templates"
-                element={<TemplatesPage campaignsHref={GROWTH_MARKETING_CONTEXT.campaignsHref} />}
+                element={<TemplatesPage campaignsHref={growthMarketingContext.campaignsHref} />}
               />
 
               {/* Customer */}

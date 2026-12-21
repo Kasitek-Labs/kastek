@@ -56,12 +56,14 @@ export function effectiveRequestedCapabilities(requested: string[], snapshots: P
 export function isAuthorizationError(error: unknown): boolean { return error instanceof ApiError && (error.code === 'unauthorized' || error.code === 'forbidden' || error.code === 'bad_request' && ['permission', 'oauth', 'unauthor', 'forbidden', 'access token', 'scope'].some(v => error.message.toLowerCase().includes(v))); }
 export function metaScopesForRequest(target: string, requested: string[]): string[] { const instagram = target.toLowerCase() === 'instagram'; return requested.length ? requiredScopes(instagram ? 'MetaInstagram' : 'MetaFacebook', requested) : instagram ? ['instagram_basic', 'instagram_content_publish', 'instagram_manage_messages', 'instagram_manage_comments', 'instagram_manage_insights'] : ['pages_show_list', 'pages_manage_metadata', 'business_management', 'pages_read_engagement', 'pages_manage_posts', 'pages_messaging', 'pages_manage_engagement', 'read_insights', 'instagram_basic']; }
 export function instagramScopesForRequest(requested: string[]): string[] { return requested.length ? requiredScopes('InstagramDirect', requested) : ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_messages', 'instagram_business_manage_comments', 'instagram_business_manage_insights']; }
-export async function syncPermissionInventory(pool: Pool, orgId: string): Promise<void> { const { rows } = await pool.query<{
-    id: string;
-    provider: string;
-    metadata: Metadata;
-}>('SELECT id,provider,metadata FROM "ExternalConnection" WHERE "orgId"=$1', [orgId]); const tx = await pool.connect(); try {
+export async function syncPermissionInventory(pool: Pool, orgId: string): Promise<void> { const tx = await pool.connect(); try {
     await tx.query('BEGIN');
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', ['ExternalConnectionPermission', orgId]);
+    const { rows } = await tx.query<{
+        id: string;
+        provider: string;
+        metadata: Metadata;
+    }>('SELECT id,provider,metadata FROM "ExternalConnection" WHERE "orgId"=$1', [orgId]);
     for (const row of rows) {
         await tx.query('DELETE FROM "ExternalConnectionPermission" WHERE "connectionId"=$1', [row.id]);
         for (const snapshot of permissionSnapshots(row.provider, row.metadata)) {

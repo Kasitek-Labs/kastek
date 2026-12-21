@@ -22,7 +22,7 @@ import { AuthShell } from "./auth-shell";
 import authStyles from "./auth-pages.module.css";
 import styles from "./invite-pages.module.css";
 
-const PRODUCT_LABEL: Record<ProductId, string> = { growth: "Growth", agency: "Agency" };
+const PRODUCT_LABEL: Record<ProductId, string> = { growth: "Ripple", agency: "Vessel" };
 
 function formatInviteDate(value: number | string) {
   const timestamp = typeof value === "number" ? value : Date.parse(value);
@@ -486,7 +486,7 @@ function RealGrowthInviteAcceptPage({ token }: { token: string }) {
           Ask the workspace owner for a new invitation to {invitation.orgName}.
         </p>
         <Link className={authStyles.primary} to="/growth">
-          Back to Growth
+          Back to Ripple
         </Link>
       </AuthShell>
     );
@@ -501,7 +501,7 @@ function RealGrowthInviteAcceptPage({ token }: { token: string }) {
           {invitation.orgName}.
         </p>
         <Link className={authStyles.primary} to="/growth">
-          Back to Growth
+          Back to Ripple
         </Link>
       </AuthShell>
     );
@@ -575,7 +575,7 @@ function RealGrowthInviteAcceptPage({ token }: { token: string }) {
           </a>
           <p className={authStyles.linkRow}>
             <Link className={authStyles.link} to="/growth">
-              Back to Growth
+              Back to Ripple
             </Link>
           </p>
         </>

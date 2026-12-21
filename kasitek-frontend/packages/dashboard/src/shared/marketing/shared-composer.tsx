@@ -1,3 +1,21 @@
+import { ArticleBody, ArticleEditor, ChannelGuide, ReuseOptions } from "./channel-tools";
+import {
+  capabilityTargetForItem,
+  destinationReady,
+  evaluateChannelCapability,
+  reuseFields,
+  sourceFields,
+  type ReuseField,
+} from "./channel-capabilities";
+import { defaultConfig } from "./delivery-engine";
+import {
+  batchReviewKey,
+  directPreview,
+  templateLanguagesFor,
+  whatsappTemplateButtons,
+  type DirectConfigWithReview,
+} from "./direct-preview";
+import { EmailSections, RecipientFields } from "./direct-fields";
 import * as React from "react";
 import {
   ArrowLeft,
@@ -16,7 +34,8 @@ import { Button } from "@kasitek-labs/ui/button";
 import { LabPill } from "@/shared/components/lab-page";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
 import { connectionToDestinationHealth } from "./lab-state";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
+import { CampaignLinkSelect } from "./campaign-linking";
 import type {
   CampaignPhaseKey,
   ChannelFormat,
@@ -78,6 +97,7 @@ import {
   dayLabel,
   editPatch,
   reviewKey,
+  reviewStagesForPolicy,
   submissionError,
   whatsappTemplates,
   type EditorialFields,
@@ -87,7 +107,9 @@ import { ideaKey, VariantComparison, variantsForIdea } from "./content-variants"
 import { applyScheduleDates } from "./campaign-planning";
 import { zoneFor } from "./delivery-engine";
 import { resolveTimeZone } from "../lib/timezone";
+import { SocialComposer } from "./social-composer";
 import "./editorial.css";
+import "./social.css";
 
 type Item = MarketingDeliverable;
 type Props = {
@@ -102,22 +124,18 @@ type Props = {
   templateId?: string;
   initialDate?: string;
   initialSeriesId?: string;
+  onOpenPublish?: () => void;
+  onDraftCreated?: (id: string) => void;
 };
-function textPreview(text: string) {
-  return text.split("\n").map((line, i) =>
-    line.startsWith("## ") ? (
-      <h3 key={i} className="font-semibold text-lg">
-        {line.slice(3)}
-      </h3>
-    ) : (
-      <p key={i}>
-        {line.split("**").map((t, j) => (j % 2 ? <strong key={j}>{t}</strong> : t))}
-        {!line && <br />}
-      </p>
-    ),
-  );
-}
-export function Preview({ item, brandName }: { item: Item; brandName: string }) {
+export function Preview({
+  item,
+  brandName,
+  sampleBody,
+}: {
+  item: Item;
+  brandName: string;
+  sampleBody?: string;
+}) {
   const { media, library, campaigns, series, workspaceTimeZone, state } = useMarketingStore();
   const [slide, setSlide] = React.useState(0);
   const [emailView, setEmailView] = React.useState<"mobile" | "desktop">("mobile");
@@ -161,25 +179,10 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
       : placement === "Carousel"
         ? "aspect-[4/5]"
         : "aspect-square";
-  const whatsappConfig = state.delivery.config[item.id];
+  const whatsappConfig = item.editorial?.directConfig ?? state.delivery.config[item.id];
   const whatsappLanguage = whatsappConfig?.language ?? "English (ZA)";
   const whatsappSender = whatsappConfig?.sender ?? "Business +27 00 000 0000";
-  const sampleValues: Record<string, string> = {
-    name: "Sam",
-    phone: "+27 82 000 0000",
-    email: "sam@example.test",
-    city: "Cape Town",
-  };
-  const whatsappBody =
-    item.format === "whatsapp"
-      ? item.body.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
-          const rule = whatsappConfig?.fields?.[key];
-          if (rule?.field === "literal") return rule.fallback || `{{${key}}}`;
-          if (rule?.fallback) return rule.fallback;
-          if (rule?.field && sampleValues[rule.field]) return sampleValues[rule.field];
-          return sampleValues[key] ?? `{{${key}}}`;
-        })
-      : item.body;
+  const whatsappBody = sampleBody ?? item.body;
   const unresolvedWhatsapp =
     item.format === "whatsapp"
       ? [
@@ -189,20 +192,18 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
         ]
       : [];
   const adAttempts = state.delivery.attempts.filter(
-    (a) =>
-      a.deliverableId === item.id &&
-      ["exported", "completed", "published"].includes(a.status),
+    (a) => a.deliverableId === item.id && ["exported", "completed", "published"].includes(a.status),
   );
   const adReceipt = adAttempts.find((a) => a.providerRef)?.providerRef;
   const landingChecks = [
     {
       label: "Destination URL",
-      ok: !!item.destinationUrl && /^https?:\/\/[^\s/]+/i.test(item.destinationUrl),
+      ok: destinationReady(item.destinationUrl),
     },
     { label: "Headline", ok: !!item.headline?.trim() },
     { label: "Body copy", ok: !!item.body.trim() },
     { label: "Call to action", ok: !!item.ctaLabel?.trim() },
-    { label: "Media", ok: attachments.length > 0 || !!item.thumbnail },
+    { label: "Media (optional)", ok: attachments.length > 0 || !!item.thumbnail },
   ];
   return (
     <div className="lab-glass-card min-w-0 space-y-3 [overflow-wrap:anywhere]">
@@ -273,8 +274,7 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
               </div>
               {unresolvedWhatsapp.length > 0 && (
                 <p role="alert" className="text-amber-700 dark:text-amber-300">
-                  Missing fallback for{" "}
-                  {unresolvedWhatsapp.map((key) => `{{${key}}}`).join(", ")}
+                  Missing fallback for {unresolvedWhatsapp.map((key) => `{{${key}}}`).join(", ")}
                 </p>
               )}
               {whatsappConfig && Object.keys(whatsappConfig.fields).length > 0 && (
@@ -312,21 +312,19 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
             <h3 className="font-semibold">{item.headline}</h3>
           )}
           {item.format === "email" && <small>{item.editorial?.preheader}</small>}
-          {item.format === "blog" && item.headline && <h3 className="font-semibold">{item.headline}</h3>}
+          {item.format === "blog" && item.headline && (
+            <h3 className="font-semibold">{item.headline}</h3>
+          )}
           {url && (
             <div
               className={
-                isInstagram
-                  ? instagramFrame + " overflow-hidden rounded-lg border bg-muted"
-                  : ""
+                isInstagram ? instagramFrame + " overflow-hidden rounded-lg border bg-muted" : ""
               }
             >
               {url.startsWith("data:video") ? (
                 <video
                   controls
-                  className={
-                    isInstagram ? "h-full w-full object-cover" : "max-h-64 w-full"
-                  }
+                  className={isInstagram ? "h-full w-full object-cover" : "max-h-64 w-full"}
                   src={url}
                 />
               ) : (
@@ -379,11 +377,13 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
                 : "whitespace-pre-wrap"
             }
           >
-            {item.format === "blog"
-              ? textPreview(item.body)
-              : item.format === "whatsapp"
-                ? whatsappBody || "—"
-                : item.body || "—"}
+            {item.format === "blog" ? (
+              <ArticleBody body={item.body} />
+            ) : item.format === "whatsapp" ? (
+              whatsappBody || "—"
+            ) : (
+              (sampleBody ?? item.body) || "—"
+            )}
           </div>
           {item.format === "whatsapp" && (
             <div className="space-y-1 border-t pt-2 text-xs">
@@ -391,10 +391,18 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
                 Template buttons
               </span>
               <div className="flex flex-wrap gap-1.5">
-                <span className="rounded-md border px-2 py-1">
-                  {item.ctaLabel || "View details"}
-                </span>
-                <span className="rounded-md border px-2 py-1">Reply</span>
+                {whatsappTemplateButtons(item).map((button, buttonIndex) => (
+                  <span
+                    key={`${button.type}-${button.label}-${buttonIndex}`}
+                    className="inline-flex items-center gap-1 rounded-md border px-2 py-1"
+                  >
+                    <span aria-hidden="true">{button.type === "URL" ? "↗" : "↩"}</span>
+                    <span>{button.label}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {button.type === "URL" ? "URL" : "Quick reply"}
+                    </span>
+                  </span>
+                ))}
               </div>
             </div>
           )}
@@ -417,8 +425,7 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
           )}
           {isLinkedIn && (
             <p className="rounded-lg border bg-background/60 p-2 text-xs text-muted-foreground">
-              Formatting preserves line breaks · posting as{" "}
-              {item.editorial?.account || brandName}
+              Formatting preserves line breaks · posting as {item.editorial?.account || brandName}
             </p>
           )}
           {item.format === "email" && (
@@ -433,10 +440,29 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
               </span>
               <p>Sponsored · {item.editorial?.targeting || "No targeting set"}</p>
               {attachments.length > 1 && (
-                <p>
-                  Creative variations · {attachments.length} assets ·{" "}
-                  {attachments.length > 1 ? "A/B ready" : "Single creative"}
-                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {attachments.map((id) => {
+                    const asset = media.find((m) => m.id === id);
+                    const src = asset && assetUrl(asset, library);
+                    return (
+                      asset && (
+                        <figure key={id} className="min-w-0">
+                          {src &&
+                            (asset.kind === "Video" ? (
+                              <video controls src={src} className="w-full" />
+                            ) : (
+                              <img
+                                src={src}
+                                alt={mediaAltText(library, id) || asset.name}
+                                className="w-full"
+                              />
+                            ))}
+                          <figcaption className="truncate">{asset.name}</figcaption>
+                        </figure>
+                      )
+                    );
+                  })}
+                </div>
               )}
               {adReceipt ? (
                 <p className="font-mono text-foreground">Paused export receipt · {adReceipt}</p>
@@ -498,11 +524,11 @@ export function Preview({ item, brandName }: { item: Item; brandName: string }) 
 }
 export function SharedComposer(props: Props) {
   const { actor, library, mutate } = useMarketingStore();
-  const { editingDeliverable: original, campaign, variant, templateId } = props;
+  const { editingDeliverable: original, campaign, variant: source, templateId } = props;
   const key = JSON.stringify([
     actor,
     original?.id,
-    variant?.id,
+    source?.id,
     campaign?.id,
     templateId,
     props.initialDate,
@@ -514,6 +540,42 @@ export function SharedComposer(props: Props) {
   const [format, setFormat] = React.useState(
     original?.format ?? recovered?.format ?? template?.format ?? props.initialFormat,
   );
+  const [selected, setSelected] = React.useState<readonly ReuseField[]>(reuseFields);
+  const picked = source && sourceFields(source, selected, format ?? "social");
+  const variant =
+    source && picked
+      ? {
+          ...source,
+          ...picked,
+          editorial: { ideaId: source.editorial?.ideaId ?? source.id, mediaIds: picked.mediaIds },
+          seriesId: undefined,
+        }
+      : undefined;
+  const socialFormat =
+    original?.format === "social" ||
+    format === "social" ||
+    (!format && template?.format === "social");
+  if (socialFormat)
+    return (
+      <SocialComposer
+        itemId={original?.id}
+        newContext={{
+          date: props.initialDate,
+          seriesId: props.initialSeriesId ?? variant?.seriesId,
+          campaignId: campaign?.id ?? variant?.campaignId ?? undefined,
+        }}
+        variant={variant}
+        templateId={templateId}
+        initialPhaseKey={props.initialPhaseKey}
+        campaign={campaign}
+        brandName={props.brandName}
+        onClose={props.onCancel ?? (() => undefined)}
+        onOpenPublish={props.onOpenPublish ?? (() => props.onDone())}
+        onDraftCreated={(id) => {
+          if (props.onDraftCreated) props.onDraftCreated(id);
+        }}
+      />
+    );
   if (original && !["owner", "editor"].includes(actor))
     return (
       <div className="lab-section-stack">
@@ -561,12 +623,8 @@ export function SharedComposer(props: Props) {
             </Button>
           )}
         </div>
-        {variant && (
-          <p className="text-sm text-muted-foreground">
-            Copy and links carry over. Choose a new account, schedule, targeting and review. Media
-            is omitted for WhatsApp.
-          </p>
-        )}
+        {source && <ReuseOptions source={source} selected={selected} change={setSelected} />}
+        <ChannelGuide />
         <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))]">
           {ALL_FORMATS.map((f) => (
             <button
@@ -590,6 +648,7 @@ export function SharedComposer(props: Props) {
     <Editor
       key={key}
       {...props}
+      variant={variant}
       storageKey={key}
       format={format}
       onCancel={props.onCancel ?? (() => setFormat(null))}
@@ -611,7 +670,23 @@ function Editor({
   onDone,
   onCancel,
 }: Props & { storageKey: string; format: ChannelFormat }) {
-  const { actor, library, media, campaigns, series, connections, mutate, templates, now, workspaceTimeZone, deliverables } = useMarketingStore();
+  const {
+    state,
+    actor,
+    library,
+    media,
+    campaigns,
+    series,
+    connections,
+    mutate,
+    templates,
+    now,
+    workspaceTimeZone,
+    deliverables,
+    linkItemToCampaign,
+    unlinkItemFromCampaign,
+    copyItemToCampaign,
+  } = useMarketingStore();
   const { confirm } = useConfirmationDialog();
   const [compareOpen, setCompareOpen] = React.useState(false);
   const recovered = library.autosaves?.[storageKey];
@@ -620,8 +695,7 @@ function Editor({
     const template = library.templates.find((t) => t.id === templateId);
     const linkedSeries = series.find((s) => s.id === initialSeriesId);
     const active =
-      campaign ??
-      campaigns.find((c) => c.id === (variant?.campaignId ?? linkedSeries?.campaignId));
+      campaign ?? campaigns.find((c) => c.id === (variant?.campaignId ?? linkedSeries?.campaignId));
     const seedDate = initialDate ?? linkedSeries?.nextDate ?? "";
     const socialConns = connections.filter((c) => c.kind === "Social");
     const defaultSocialDests =
@@ -662,7 +736,7 @@ function Editor({
       body: variant?.body ?? template?.body ?? "",
       headline: variant?.headline ?? template?.headline,
       ctaLabel: variant?.ctaLabel,
-      destinationUrl: variant?.destinationUrl ?? active?.brief.landingUrl,
+      destinationUrl: variant ? variant.destinationUrl : active?.brief.landingUrl,
       scheduledDate: seedDate,
       scheduledDayLabel: dayLabel(seedDate),
       scheduledTime: linkedSeries?.scheduledTime ?? "09:00",
@@ -681,6 +755,27 @@ function Editor({
   const [error, setError] = React.useState("");
   const [saved, setSaved] = React.useState(recovered ? "Recovered draft" : "");
   const [tested, setTested] = React.useState(false);
+  const [sampleId, setSampleId] = React.useState("");
+  const config = item.editorial?.directConfig ?? state.delivery.config[item.id] ?? defaultConfig();
+  const preview = directPreview(state, item, config);
+  const sample = preview?.samples.find((row) => row.id === sampleId) ?? preview?.samples[0];
+  const storedReviewKey =
+    (item.editorial?.directConfig as DirectConfigWithReview | undefined)?.batchReviewedKey ?? "";
+  const [batchReviewedKey, setBatchReviewedKey] = React.useState(storedReviewKey);
+  const effectiveReviewKey = batchReviewedKey || storedReviewKey;
+  const currentBatchKey = preview ? batchReviewKey(item, config, preview.snapshotHash) : "";
+  const batchReviewConfirmed = Boolean(
+    format === "whatsapp" && effectiveReviewKey && effectiveReviewKey === currentBatchKey,
+  );
+  const batchReviewInvalidated = Boolean(
+    format === "whatsapp" && effectiveReviewKey && effectiveReviewKey !== currentBatchKey,
+  );
+  const capabilityTarget = capabilityTargetForItem(item);
+  const capabilityEval = evaluateChannelCapability(
+    capabilityTarget.provider,
+    capabilityTarget.accountType,
+    capabilityTarget.format,
+  );
   const e = item.editorial!;
   const active = campaigns.find((c) => c.id === item.campaignId);
   const itemSeries = series.find((s) => s.id === item.seriesId);
@@ -703,8 +798,45 @@ function Editor({
   function fields(changes: Partial<EditorialFields>) {
     patch({ editorial: { ...e, ...changes } });
   }
+  async function applyCampaignLink(next: string | null, phaseKey?: CampaignPhaseKey) {
+    if (!["owner", "editor"].includes(actor)) return;
+    const selected = campaigns.find((campaign) => campaign.id === next);
+    const resolvedPhase = next ? (phaseKey ?? selected?.phases[0]?.key) : undefined;
+    if (original && deliverables.some((entry) => entry.id === original.id)) {
+      const result = await awaitChange(
+        next
+          ? linkItemToCampaign(original.id, next, resolvedPhase)
+          : unlinkItemFromCampaign(original.id),
+      );
+      if (!result.ok) {
+        setError(result.error ?? "Could not update campaign link.");
+        return;
+      }
+    }
+    const nextItem = { ...item, campaignId: next, phaseKey: resolvedPhase };
+    setItem(nextItem);
+    setError("");
+    toast.success(next ? "Linked to campaign" : "Unlinked from campaign");
+  }
+  async function copyToCampaign(target: string) {
+    if (!original) return;
+    const result = await awaitChange(copyItemToCampaign(original.id, target));
+    if (!result.ok) {
+      setError(result.error ?? "Could not copy content.");
+      return;
+    }
+    const name = campaigns.find((campaign) => campaign.id === target)?.name ?? "campaign";
+    toast.success("Copied to " + name + " as a new draft");
+  }
   function save(status: "draft" | "needs_review" | "approved") {
-    const problem = submissionError(item, templates);
+    const problem =
+      submissionError(item, templates) ??
+      (!capabilityEval.supported ? capabilityEval.reason : undefined) ??
+      preview?.blockedReason ??
+      (preview?.missing.length ? "Add missing fallback values before review." : undefined) ??
+      (format === "whatsapp" && !batchReviewConfirmed
+        ? "Confirm batch review before scheduling."
+        : undefined);
     if (status !== "draft" && problem) {
       setError(problem);
       return;
@@ -738,6 +870,10 @@ function Editor({
       if (!["owner", "editor"].includes(draft.actor)) throw Error("Editing unavailable");
       if (status === "approved" && (draft.actor !== "owner" || draft.library.policy !== "solo"))
         throw Error("Review required");
+      if (status === "needs_review") {
+        updated.editorial!.reviewStages = reviewStagesForPolicy(draft.library.policy);
+        delete updated.editorial!.decisions;
+      }
       const campaign = active ? draft.campaigns.find((c) => c.id === active.id) : undefined;
       if (campaign && updated.scheduledDate) {
         applyScheduleDates(campaign, updated.scheduledDate, updated.phaseKey);
@@ -750,6 +886,8 @@ function Editor({
           throw Error("Content changed. Reload before saving.");
         Object.assign(current, updated, { comments: current.comments });
       } else draft.deliverables.unshift(updated);
+      if (updated.editorial?.directConfig)
+        draft.delivery.config[updated.id] = updated.editorial.directConfig;
       delete draft.library.autosaves?.[storageKey];
     });
     if (ok) {
@@ -795,6 +933,44 @@ function Editor({
             {saved}
           </span>
         </div>
+        {capabilityEval.capability && (
+          <section
+            aria-label="Channel capability"
+            className="grid gap-1.5 rounded-lg border bg-background/50 p-3 text-xs sm:grid-cols-2"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 sm:col-span-2">
+              <strong>
+                {capabilityEval.capability.provider} · {capabilityEval.capability.accountType} ·{" "}
+                {capabilityEval.capability.format}
+              </strong>
+              <LabPill tone={capabilityEval.supported ? "success" : "warning"}>
+                {capabilityEval.supported ? "Supported" : "Unsupported"}
+              </LabPill>
+            </div>
+            <p>
+              <span className="text-muted-foreground">Timing:</span>{" "}
+              {capabilityEval.capability.timingRules}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Preview:</span>{" "}
+              {capabilityEval.capability.previewFidelity}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Permissions:</span>{" "}
+              {capabilityEval.capability.requiredPermissions.join(", ")}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Outcome:</span>{" "}
+              {capabilityEval.capability.outcomeSignals}
+            </p>
+            {!capabilityEval.supported && (
+              <div role="alert" className="text-destructive sm:col-span-2">
+                <p>{capabilityEval.reason}</p>
+                <p className="text-muted-foreground">{capabilityEval.safeDraftNote}</p>
+              </div>
+            )}
+          </section>
+        )}
         <div className="editorial-fields">
           {field("Internal title", item.title, (title) => patch({ title }))}
           <label>
@@ -810,25 +986,24 @@ function Editor({
               )}
             </select>
           </label>
-          <label>
-            Campaign
-            <select
-              value={item.campaignId ?? ""}
-              onChange={(ev) => {
-                const c = campaigns.find((c) => c.id === ev.target.value);
-                patch({ campaignId: c?.id ?? null, phaseKey: c?.phases[0]?.key });
+          <div>
+            <CampaignLinkSelect
+              label="Campaign"
+              campaignId={item.campaignId}
+              item={{
+                id: original?.id,
+                title: item.title,
+                format: item.format,
+                status: original?.status ?? item.status,
+                scheduledDate: item.scheduledDate,
+                scheduledTime: item.scheduledTime,
+                campaignId: item.campaignId,
               }}
-            >
-              <option value="">Standalone</option>
-              {campaigns
-                .filter((c) => c.id === item.campaignId || c.status !== "completed")
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-          </label>
+              showLabel={false}
+              onApply={applyCampaignLink}
+              onCopy={original ? copyToCampaign : undefined}
+            />
+          </div>
           <label>
             Editorial series
             <select
@@ -945,32 +1120,91 @@ function Editor({
             </div>
           )}
           {format === "whatsapp" && (
-            <label>
-              Approved WhatsApp template
-              <select
-                value={item.templateName ?? ""}
-                onChange={(ev) => {
-                  const template = templates.find(
-                    (t) => t.name === ev.target.value && t.status === "APPROVED",
-                  );
-                  patch({ templateName: ev.target.value, body: template?.body ?? item.body });
-                }}
-              >
-                <option value="">Choose template</option>
-                {templates
-                  .filter((t) => t.status === "APPROVED")
-                  .map((t) => (
-                    <option key={t.id} value={t.name}>
-                      {t.name} · {t.language}
+            <>
+              <label>
+                Approved WhatsApp template
+                <select
+                  value={item.templateName ?? ""}
+                  onChange={(ev) => {
+                    const nextName = ev.target.value;
+                    const approvedMatches = templates.filter(
+                      (t) => t.name === nextName && t.status === "APPROVED",
+                    );
+                    const matched =
+                      approvedMatches.find((t) => t.language === config.language) ??
+                      approvedMatches[0];
+                    const nextLang =
+                      matched?.language ??
+                      (templateLanguagesFor(nextName, templates).includes(config.language)
+                        ? config.language
+                        : "English (ZA)");
+                    const nextConfig: DirectConfigWithReview = {
+                      ...config,
+                      language: nextLang,
+                      fields: {},
+                      ...(effectiveReviewKey ? { batchReviewedKey: effectiveReviewKey } : {}),
+                    };
+                    patch({
+                      templateName: nextName,
+                      body: matched?.body ?? (nextName ? item.body : ""),
+                      editorial: { ...e, directConfig: nextConfig },
+                    });
+                  }}
+                >
+                  <option value="">Choose template</option>
+                  {Array.from(
+                    new Set([
+                      ...templates.filter((t) => t.status === "APPROVED").map((t) => t.name),
+                      ...whatsappTemplates,
+                    ]),
+                  ).map((name) => {
+                    const langs = Array.from(
+                      new Set(
+                        templates
+                          .filter((t) => t.name === name && t.status === "APPROVED")
+                          .map((t) => t.language),
+                      ),
+                    );
+                    return (
+                      <option key={name} value={name}>
+                        {langs.length ? `${name} · ${langs.join(", ")}` : name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <label>
+                Template language
+                <select
+                  aria-label="Template language"
+                  value={config.language}
+                  onChange={(ev) => {
+                    const nextLang = ev.target.value;
+                    const variantTpl = templates.find(
+                      (t) =>
+                        t.name === item.templateName &&
+                        t.status === "APPROVED" &&
+                        t.language === nextLang,
+                    );
+                    const nextConfig: DirectConfigWithReview = {
+                      ...config,
+                      language: nextLang,
+                      ...(effectiveReviewKey ? { batchReviewedKey: effectiveReviewKey } : {}),
+                    };
+                    patch({
+                      ...(variantTpl ? { body: variantTpl.body } : {}),
+                      editorial: { ...e, directConfig: nextConfig },
+                    });
+                  }}
+                >
+                  {templateLanguagesFor(item.templateName, templates).map((lang) => (
+                    <option key={lang} value={lang}>
+                      {lang}
                     </option>
                   ))}
-                {whatsappTemplates
-                  .filter((name) => !templates.some((t) => t.name === name))
-                  .map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-              </select>
-            </label>
+                </select>
+              </label>
+            </>
           )}
           {direct &&
             field("Audience label", item.recipientSegment, (recipientSegment) =>
@@ -989,7 +1223,19 @@ function Editor({
           )}
           {format === "ad" && (
             <>
-              {field("Placement", e.placement, (placement) => fields({ placement }))}
+              <label className="grid gap-2 text-sm">
+                Placement
+                <select
+                  className="rounded-md border bg-background p-2"
+                  value={e.placement ?? ""}
+                  onChange={(event) => fields({ placement: event.target.value })}
+                >
+                  <option value="">Choose placement</option>
+                  {Array.from(new Set(["Feed", "Story", "Reel", e.placement])).map(
+                    (value) => value && <option key={value}>{value}</option>,
+                  )}
+                </select>
+              </label>
               {field("Targeting", e.targeting, (targeting) => fields({ targeting }))}
             </>
           )}
@@ -1023,29 +1269,40 @@ function Editor({
             Insert offer
           </Button>
         )}
-        {format === "blog" && (
-          <div className="flex gap-2">
-            {["## Heading", "**Bold**"].map((t) => (
-              <Button
-                variant="outline"
-                size="sm"
-                key={t}
-                onClick={() => patch({ body: item.body + "\n" + t })}
-              >
-                {t.replaceAll(/[*#]/g, "")}
-              </Button>
-            ))}
-          </div>
+        {format === "blog" ? (
+          <ArticleEditor body={item.body} change={(body) => patch({ body })} />
+        ) : format === "email" ? (
+          <EmailSections body={item.body} change={(body) => patch({ body })} />
+        ) : (
+          <label className="grid gap-2 text-sm">
+            {format === "social" ? "Caption" : "Body"}
+            <Textarea
+              rows={6}
+              className="min-h-32"
+              value={item.body}
+              onChange={(ev) => patch({ body: ev.target.value })}
+            />
+          </label>
         )}
-        <label className="grid gap-2 text-sm">
-          {format === "social" ? "Caption" : "Body"}
-          <Textarea
-            rows={6}
-            className="min-h-32"
-            value={item.body}
-            onChange={(ev) => patch({ body: ev.target.value })}
+        {preview && (
+          <RecipientFields
+            item={item}
+            config={config}
+            preview={preview}
+            selected={sample?.id ?? ""}
+            select={(id) => {
+              setSampleId(id);
+              setTested(false);
+            }}
+            change={(directConfig) => {
+              const nextConfig: DirectConfigWithReview = {
+                ...directConfig,
+                ...(effectiveReviewKey ? { batchReviewedKey: effectiveReviewKey } : {}),
+              };
+              fields({ directConfig: nextConfig });
+            }}
           />
-        </label>
+        )}
         {format !== "whatsapp" && (
           <div className="space-y-2">
             <label className="editorial-select">
@@ -1105,19 +1362,96 @@ function Editor({
           {field("Review due", e.due, (due) => fields({ due }), "date")}
         </div>
         {direct && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const message = submissionError(item, templates);
-                setError(message ?? "");
-                setTested(!message);
-              }}
-            >
-              Send test
-            </Button>
-            {tested && <small>Test sent · {item.body.replaceAll("{{name}}", "Sam")}</small>}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const message =
+                    submissionError(item, templates) ??
+                    preview?.blockedReason ??
+                    (!sample
+                      ? "No eligible recipients."
+                      : preview?.missing.length
+                        ? "Add missing fallback values."
+                        : undefined);
+                  setError(message ?? "");
+                  setTested(!message);
+                }}
+              >
+                Test preview
+              </Button>
+              {format === "whatsapp" && (
+                <Button
+                  variant={batchReviewConfirmed ? "secondary" : "default"}
+                  size="sm"
+                  disabled={Boolean(preview?.blockedReason || preview?.missing.length || !sample)}
+                  onClick={() => {
+                    const message =
+                      submissionError(item, templates) ??
+                      preview?.blockedReason ??
+                      (preview?.missing.length ? "Add missing fallback values." : undefined);
+                    if (message) {
+                      setError(message);
+                      return;
+                    }
+                    setBatchReviewedKey(currentBatchKey);
+                    const nextConfig: DirectConfigWithReview = {
+                      ...config,
+                      batchReviewedKey: currentBatchKey,
+                    };
+                    fields({ directConfig: nextConfig });
+                    toast.success("Batch review confirmed");
+                  }}
+                >
+                  Confirm batch review
+                </Button>
+              )}
+              {format === "whatsapp" &&
+                (batchReviewConfirmed ? (
+                  <LabPill tone="success">Batch review confirmed</LabPill>
+                ) : batchReviewInvalidated ? (
+                  <LabPill tone="warning">Batch review invalidated</LabPill>
+                ) : (
+                  <LabPill tone="neutral">Batch review pending</LabPill>
+                ))}
+            </div>
+            {format === "whatsapp" && batchReviewInvalidated && (
+              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+                Batch review invalidated — confirm batch review again before scheduling.
+              </p>
+            )}
+            {tested && sample && (
+              <section
+                aria-label="Test preview card"
+                className="space-y-1.5 rounded-lg border bg-background/60 p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>Test preview · {sample.name}</strong>
+                  <span className="text-muted-foreground">
+                    {format === "whatsapp"
+                      ? `${item.templateName || "No template"} · ${config.language}`
+                      : config.sender}
+                  </span>
+                </div>
+                <p role="status" className="whitespace-pre-wrap">
+                  Simulated test · {sample.name} · {sample.body}
+                </p>
+                {format === "whatsapp" && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {whatsappTemplateButtons(item).map((button, buttonIndex) => (
+                      <span
+                        key={`${button.type}-${button.label}-${buttonIndex}`}
+                        className="rounded border px-2 py-0.5 text-[11px]"
+                      >
+                        {button.type === "URL" ? `↗ ${button.label}` : `↩ ${button.label}`}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
         {error && (
@@ -1156,7 +1490,7 @@ function Editor({
           )}
         </div>
       </div>
-      <Preview item={item} brandName={brandName} />
+      <Preview item={item} brandName={brandName} sampleBody={sample?.body} />
       <Dialog open={compareOpen} onOpenChange={setCompareOpen}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>

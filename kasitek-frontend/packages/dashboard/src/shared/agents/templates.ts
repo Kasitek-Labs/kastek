@@ -343,7 +343,7 @@ export const AGENT_CATEGORY_LABELS: Record<AgentCategory, string> = {
   sales: "Sales",
   customer_experience: "Customer experience",
   operations: "Operations",
-  agency: "Agency",
+  agency: "Vessel",
 };
 
 const ALL_DENIED = Object.fromEntries(

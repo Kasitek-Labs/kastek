@@ -4,6 +4,7 @@ import { Button } from "@kasitek-labs/ui/button";
 import { LabPage, LabPageLayout, LabPill, LabStatGrid, LabStatCard } from "@/shared/components/lab-page";
 import { CalendarDays, ChevronLeft, ChevronRight } from "@/shared/icons";
 import { readScopeSnapshot } from "@/shared/marketing/marketing-store";
+import { currentReviewStage } from "@/shared/marketing/editorial";
 import { dayAt } from "@/shared/marketing/lab-state";
 import { resolveTimeZone } from "@/shared/lib/timezone";
 import { useDemoStore } from "@/shared/store/demo-store";
@@ -26,11 +27,18 @@ export function AgencyCalendarPage() {
   const clients = activeClients.filter((client) => !reviewerClientId || client.id === reviewerClientId);
   const visibleClients = clients.filter((client) => selectedClient === "all" || client.id === selectedClient);
 
-  const rows = visibleClients.flatMap((client) => {
+  const allRows = visibleClients.flatMap((client) => {
     const state = readScopeSnapshot(`kasitek-lab:marketing:agency:${client.id}`);
     const clientZone = resolveTimeZone(client.timezone ?? activeOrg.timezone);
     return state.deliverables
-      .filter((item) => item.scheduledDate?.startsWith(month))
+      .filter((item) => {
+        if (!item.scheduledDate) return false;
+        if (!reviewerClientId) return true;
+        if (item.status === "draft") return false;
+        if (item.status === "needs_review")
+          return currentReviewStage(state.library.policy, item) === "client";
+        return true;
+      })
       .map((item) => ({
         id: `${client.id}:${item.id}`,
         clientId: client.id,
@@ -42,9 +50,16 @@ export function AgencyCalendarPage() {
         channel: item.channelLabel,
         status: item.status,
         owner: item.owner,
+        scheduleState: ["approved", "scheduled", "preloaded", "live", "published"].includes(
+          item.status,
+        )
+          ? ("confirmed" as const)
+          : ("tentative" as const),
         href: `/agency/clients/${client.id}/content?edit=${encodeURIComponent(item.id)}`,
       }));
   }).sort((left, right) => (left.date + left.time).localeCompare(right.date + right.time));
+  const rows = allRows.filter((item) => item.date.startsWith(month));
+  const nextItem = allRows.find((item) => item.date >= today);
 
   const grouped = new Map<string, typeof rows>();
   for (const row of rows) grouped.set(row.date, [...(grouped.get(row.date) ?? []), row]);
@@ -91,7 +106,11 @@ export function AgencyCalendarPage() {
           <LabStatGrid>
             <LabStatCard label="Clients in view" value={visibleClients.length} hint={reviewerClientId ? "Assigned client only" : "Permission-scoped agency roster"} />
             <LabStatCard label="Scheduled" value={rows.length} hint={month} />
-            <LabStatCard label="Next item" value={rows[0]?.date ?? "—"} hint={rows[0]?.clientName ?? "Nothing scheduled"} />
+            <LabStatCard
+              label="Next item"
+              value={nextItem ? `${nextItem.date} · ${nextItem.time}` : "—"}
+              hint={nextItem ? `${nextItem.title} · ${nextItem.clientName}` : "Nothing upcoming"}
+            />
           </LabStatGrid>
         }
       >
@@ -121,6 +140,9 @@ export function AgencyCalendarPage() {
                       </span>
                       <span className="flex items-center gap-2">
                         <span className="text-muted-foreground">{item.time} {item.timezone}</span>
+                        <LabPill tone={item.scheduleState === "confirmed" ? "success" : "warning"}>
+                          {item.scheduleState === "confirmed" ? "Confirmed" : "Tentative"}
+                        </LabPill>
                         <LabPill tone={item.status === "published" || item.status === "live" ? "success" : item.status === "needs_review" ? "warning" : "neutral"}>
                           {item.status.replaceAll("_", " ")}
                         </LabPill>

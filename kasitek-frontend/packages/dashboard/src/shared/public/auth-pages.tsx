@@ -23,8 +23,8 @@ import { AuthShell } from "./auth-shell";
 import styles from "./auth-pages.module.css";
 
 const PRODUCT_LABEL: Record<ProductId, string> = {
-  growth: "Growth",
-  agency: "Agency",
+  growth: "Ripple",
+  agency: "Vessel",
 };
 
 function PasswordField({
@@ -208,7 +208,7 @@ function GrowthRealSignIn({
         </a>
       </div>
       <p className={styles.linkRow}>
-        New to Growth?{" "}
+        New to Ripple?{" "}
         <Link className={styles.link} to={`/growth/signup${signupQuery}`}>
           Create an account
         </Link>

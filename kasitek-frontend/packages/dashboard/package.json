@@ -15,6 +15,7 @@
     "typecheck": "pnpm --filter @kasitek-labs/ui build && tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "test:e2e": "playwright test",
+    "test:e2e:real-stack": "bash test/e2e/phase5-stack.sh run",
     "preview": "vite preview"
   },
   "dependencies": {

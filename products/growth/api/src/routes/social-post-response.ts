@@ -18,7 +18,8 @@ export function socialPostResponse(post: SocialPost) {
     metadata: post.metadata, createdAt: post.created_at, updatedAt: post.updated_at,
     primaryChannel: channel ? socialChannelResponse(channel) : null,
     variants: post.variants.map(variant => ({
-      id: variant.id, postId: variant.post_id, platform: variant.platform, content: variant.content,
+      id: variant.id, postId: variant.post_id, channelConnectionId: variant.channel_connection_id,
+      format: variant.format, platform: variant.platform, content: variant.content,
       status: variant.status, aiGenerated: variant.ai_generated, metadata: variant.metadata,
       createdAt: variant.created_at, updatedAt: variant.updated_at,
     })),

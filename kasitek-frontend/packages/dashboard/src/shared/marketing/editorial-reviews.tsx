@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
+import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsStore } from "../agents/agents-store";
@@ -11,48 +12,32 @@ import {
 } from "../agents/mentions";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill } from "@/shared/components/lab-page";
-import { useMarketingStore } from "./marketing-store";
-import { reviewKey, revision, submissionError, type ReviewPolicy } from "./editorial";
+import { awaitChange, useMarketingStore } from "./marketing-store";
+import {
+  canReviewItem,
+  currentReviewStage,
+  reviewKey,
+  reviewStageLabel,
+  reviewStagesForItem,
+  reviewStagesForPolicy,
+  revision,
+  submissionError,
+  targetReviewKey,
+  type ReviewPolicy,
+} from "./editorial";
+import {
+  filterAccessibleItems,
+  marketingCan,
+  marketingDenialReason,
+  type MarketingPermissionScope,
+} from "./marketing-permissions";
 import { Preview } from "./shared-composer";
 import type { MarketingDeliverable as Item } from "./marketing-types";
 import { STATUS_META } from "./marketing-fixtures";
 import { dayAt, type LabState } from "./lab-state";
 
-function issue(s: LabState, item: Item) {
-  if (item.status !== "needs_review") return "Submit a revision first.";
-  const c = s.campaigns.find((c) => c.id === item.campaignId);
-  if (item.editorial?.reviewKey && item.editorial.reviewKey !== reviewKey(item, c))
-    return "Brief or content changed. Resubmit for review.";
-  return submissionError(item, s.templates);
-}
-function canReview(s: LabState) {
-  return s.library.policy === "client"
-    ? s.actor === "client"
-    : s.actor === "owner" || s.actor === "reviewer";
-}
-export function reviewContent(s: LabState, items: Item[], reason = "") {
-  if (!canReview(s)) throw Error("Review permission required.");
-  for (const expected of items) {
-    const item = s.deliverables.find((i) => i.id === expected.id);
-    if (!item || item.version !== expected.version || item.status !== "needs_review")
-      throw Error("Review changed. Refresh the selection.");
-    const blocked = issue(s, item);
-    if (!reason && blocked) throw Error(blocked);
-    const e = (item.editorial ??= {});
-    e.reviewKey = reviewKey(
-      item,
-      s.campaigns.find((c) => c.id === item.campaignId),
-    );
-    item.status = reason ? "changes_requested" : "approved";
-    (e.decisions ??= []).push({
-      version: item.version,
-      actor: s.actor,
-      at: new Date(s.now).toISOString(),
-      reason,
-      result: STATUS_META[item.status].label,
-    });
-  }
-}
+export { reviewContent } from "./review-engine";
+import { issue, reviewContent } from "./review-engine";
 
 const FIELD_LABELS: Record<string, string> = {
   title: "Title",
@@ -67,9 +52,35 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 export function History({ item }: { item: Item }) {
+  const { actor } = useMarketingStore();
   const versions = item.editorial?.history ?? [];
   const latest = revision(item);
   const previous = versions.at(-1);
+  if (actor === "client") {
+    const decisions = (item.editorial?.decisions ?? []).filter(
+      (decision) => decision.version === item.version,
+    );
+    return (
+      <div className="space-y-2 text-xs [overflow-wrap:anywhere]">
+        <p className="text-muted-foreground">
+          Submitted version v{item.version} · only the submitted creative and its review
+          decisions are shown. Draft history stays internal.
+        </p>
+        {decisions.map((decision, index) => (
+          <div key={index} className="rounded-lg border p-3">
+            <strong>
+              v{decision.version} · {decision.result}
+              {decision.stage ? ` · ${reviewStageLabel(decision.stage)}` : ""} ·{" "}
+              {decision.actor}
+            </strong>{" "}
+            · {new Date(decision.at).toLocaleString()}
+            {decision.reason ? <p className="mt-1 text-foreground">{decision.reason}</p> : null}
+          </div>
+        ))}
+        {!decisions.length && <p className="text-muted-foreground">No decisions on this version yet.</p>}
+      </div>
+    );
+  }
   const latestDiffs = previous
     ? Object.entries(latest).filter(([key, current]) => {
         if (key === "version") return false;
@@ -298,8 +309,124 @@ function Feedback({ item }: { item: Item }) {
     </div>
   );
 }
-export function ReviewQueue({ campaignId }: { campaignId?: string }) {
-  const { state, mutate, campaigns, series, library, actor, now } = useMarketingStore();
+function TargetApprovalTrail({ item, campaign }: { item: Item; campaign?: LabState["campaigns"][number] }) {
+  const targets = item.editorial?.targets ?? [];
+  const approvals = item.editorial?.targetApprovals;
+  if (item.format !== "social" || !targets.length) return null;
+  if (!approvals || !Object.keys(approvals).length) return null;
+  return (
+    <div className="space-y-2 border-t pt-3 text-xs [overflow-wrap:anywhere]">
+      <strong className="font-semibold text-foreground">Target approvals</strong>
+      <div className="space-y-1.5">
+        {targets.map((target) => {
+          const record = approvals[target.accountId];
+          const changed = Boolean(
+            record &&
+              record.status !== "reopened" &&
+              record.key !== targetReviewKey(item, target, campaign),
+          );
+          const pillTone = !record
+            ? "neutral"
+            : record.status === "reopened" || changed
+              ? "warning"
+              : "success";
+          const pillLabel = !record
+            ? "Pending"
+            : record.status === "reopened"
+              ? "Reopened"
+              : changed
+                ? "Changed"
+                : "Approved";
+          return (
+            <div
+              key={target.accountId}
+              className="flex flex-wrap items-start justify-between gap-2 rounded-lg border p-2.5"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <strong className="font-medium text-foreground">
+                  {target.provider} · {target.boundHandle}
+                </strong>
+                {record ? (
+                  <p className="text-muted-foreground">
+                    v{record.version} · {record.actor}
+                    {record.stage ? ` · ${reviewStageLabel(record.stage)}` : ""} ·{" "}
+                    {new Date(record.at).toLocaleString()}
+                    {record.reason ? ` · ${record.reason}` : ""}
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">No target decision yet</p>
+                )}
+              </div>
+              <LabPill tone={pillTone}>{pillLabel}</LabPill>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function defaultReviewScope(
+  actor: LabState["actor"],
+  policy: ReviewPolicy,
+  pathname: string,
+  reviewStage?: ReturnType<typeof currentReviewStage>,
+): MarketingPermissionScope {
+  const clientMatch = pathname.match(/^\/agency\/clients\/([^/]+)/);
+  const routeClientId = clientMatch?.[1];
+  const isAgency = pathname.startsWith("/agency/");
+  if (actor === "client") {
+    const clientId = routeClientId ?? "client";
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "reviewer",
+      assignedClientId: clientId,
+      clientId,
+      policy,
+      reviewStage: reviewStage ?? null,
+    };
+  }
+  if (actor === "editor" || actor === "reviewer") {
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "member",
+      clientId: routeClientId,
+      policy,
+      reviewStage: reviewStage ?? null,
+    };
+  }
+  return {
+    signedIn: true,
+    workspaceKind: isAgency ? "organization" : "personal",
+    role: "owner",
+    clientId: routeClientId,
+    policy,
+    reviewStage: reviewStage ?? null,
+  };
+}
+
+export function ReviewQueue({
+  campaignId,
+  permissionScope,
+}: {
+  campaignId?: string;
+  permissionScope?: MarketingPermissionScope;
+}) {
+  const {
+    state,
+    mutate,
+    campaigns,
+    series,
+    library,
+    actor,
+    now,
+    isLiveMode,
+    approve: storeApprove,
+    requestChanges: storeRequestChanges,
+  } = useMarketingStore();
+  const { pathname } = useLocation();
   const { confirm, prompt } = useConfirmationDialog();
   const [params, setParams] = useSearchParams();
   const requestedItem = params.get("item") ?? "";
@@ -308,17 +435,68 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
   useEffect(() => {
     if (requestedItem) setFocus(requestedItem);
   }, [requestedItem]);
-  const items = state.deliverables
-    .filter(
-      (i) =>
-        (!campaignId || i.campaignId === campaignId) &&
-        ["needs_review", "changes_requested", "approved"].includes(i.status),
-    )
-    .sort((a, b) => Number(b.status === "needs_review") - Number(a.status === "needs_review"));
+  const baseScope = permissionScope ?? defaultReviewScope(actor, library.policy, pathname);
+  const canViewQueue = marketingCan(baseScope, "view");
+  const canManagePolicy = marketingCan(baseScope, "manageReviewPolicy");
+  const items = filterAccessibleItems(
+    baseScope,
+    state.deliverables
+      .filter(
+        (i) =>
+          (!campaignId || i.campaignId === campaignId) &&
+          ["needs_review", "changes_requested", "approved"].includes(i.status),
+      )
+      .filter((i) => {
+        if (actor !== "client" && baseScope.role !== "reviewer") return true;
+        if (i.status === "approved") return reviewStagesForItem(library.policy, i).includes("client");
+        if (i.status === "needs_review")
+          return currentReviewStage(library.policy, i) === "client";
+        const last = i.editorial?.decisions?.slice(-1)[0];
+        return last?.stage === "client" || last?.actor === "client";
+      }) as Array<Item & { clientId?: string }>,
+  ).sort((a, b) => Number(b.status === "needs_review") - Number(a.status === "needs_review"));
   const active = items.find((i) => i.id === focus) ?? items[0];
-  const allowed = canReview(state);
-  const batch = items.filter((i) => selected.includes(i.id + "-" + i.version) && !issue(state, i));
+  const itemCanReview = (i: Item) => {
+    const stage = currentReviewStage(library.policy, i);
+    const itemScope: MarketingPermissionScope = {
+      ...baseScope,
+      policy: library.policy,
+      reviewStage: stage,
+    };
+    if (permissionScope) return marketingCan(itemScope, "review");
+    if (actor === "reviewer" && stage === "internal") {
+      return marketingCan(itemScope, "view") && canReviewItem(library.policy, actor, i);
+    }
+    return marketingCan(itemScope, "review") && canReviewItem(library.policy, actor, i);
+  };
+  const allowed = active ? itemCanReview(active) : false;
+  const reviewDeniedReason = active
+    ? marketingDenialReason(
+        {
+          ...baseScope,
+          policy: library.policy,
+          reviewStage: currentReviewStage(library.policy, active),
+        },
+        "review",
+      )
+    : null;
+  const canSelectItem = (i: Item) => itemCanReview(i) && !issue(state, i);
+  const batch = items.filter((i) => selected.includes(i.id + "-" + i.version) && canSelectItem(i));
   async function approve(rows: Item[]) {
+    const deniedRow = rows.find((row) => !itemCanReview(row));
+    if (deniedRow) {
+      toast.error(
+        marketingDenialReason(
+          {
+            ...baseScope,
+            policy: library.policy,
+            reviewStage: currentReviewStage(library.policy, deniedRow),
+          },
+          "review",
+        ) ?? "Review permission required.",
+      );
+      return;
+    }
     if (
       !(await confirm({
         title: "Approve exact version?",
@@ -329,6 +507,17 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
       }))
     )
       return;
+    if (isLiveMode) {
+      for (const row of rows) {
+        const result = await awaitChange(storeApprove(row.id));
+        if (!result.ok) {
+          toast.error(result.error ?? "Could not approve content.");
+          return;
+        }
+      }
+      setSelected([]);
+      return;
+    }
     if (
       mutate("Approved " + rows.map((i) => i.title + " v" + i.version).join(", "), (d) =>
         reviewContent(d, rows),
@@ -337,19 +526,35 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
       setSelected([]);
   }
   async function requestChanges() {
+    if (!active || !itemCanReview(active)) {
+      toast.error(reviewDeniedReason ?? "Review permission required.");
+      return;
+    }
     const reason = await prompt({
       title: "Request changes",
       label: "Reason",
       multiline: true,
       confirmLabel: "Request changes",
     });
-    if (reason?.trim())
-      mutate("Changes requested · " + active.title, (d) =>
-        reviewContent(d, [active], reason.trim()),
-      );
+    if (!reason?.trim()) return;
+    if (isLiveMode) {
+      const result = await awaitChange(storeRequestChanges(active.id, reason.trim()));
+      if (!result.ok) toast.error(result.error ?? "Could not request changes.");
+      return;
+    }
+    mutate("Changes requested · " + active.title, (d) =>
+      reviewContent(d, [active], reason.trim()),
+    );
   }
   const activeCampaign = active ? campaigns.find((c) => c.id === active.campaignId) : undefined;
   const activeSeries = active ? series.find((s) => s.id === active.seriesId) : undefined;
+  if (!canViewQueue) {
+    return (
+      <div className="lab-glass-card text-sm text-muted-foreground">
+        {marketingDenialReason(baseScope, "view") ?? "Review access required"}
+      </div>
+    );
+  }
   return (
     <div className="lab-section-stack">
       <div className="lab-glass-card flex flex-wrap items-center justify-between gap-3">
@@ -358,13 +563,25 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
           Workspace review
           <select
             value={library.policy}
-            disabled={actor !== "owner"}
+            disabled={!canManagePolicy}
+            title={
+              !canManagePolicy
+                ? (marketingDenialReason(baseScope, "manageReviewPolicy") ?? undefined)
+                : undefined
+            }
             onChange={async (ev) => {
+              if (!canManagePolicy) {
+                toast.error(
+                  marketingDenialReason(baseScope, "manageReviewPolicy") ?? "Owner only",
+                );
+                return;
+              }
               const policy = ev.target.value as ReviewPolicy;
               if (
                 await confirm({
                   title: "Change review policy?",
-                  description: "Pending reviews will use the new policy.",
+                  description:
+                    "New submissions use this policy. Pending reviews keep the stages captured when they were submitted.",
                   confirmLabel: "Change policy",
                 })
               )
@@ -377,9 +594,10 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
             <option value="solo">Solo</option>
             <option value="internal">Internal</option>
             <option value="client">Client</option>
+            <option value="internal_client">Internal → client</option>
           </select>
         </label>
-        {allowed && (
+        {items.some(canSelectItem) && (
           <Button variant="outline" disabled={!batch.length} onClick={() => approve(batch)}>
             Approve selected ({batch.length})
           </Button>
@@ -393,7 +611,7 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
               const due = i.editorial?.due;
               return (
                 <div className="editorial-row" key={i.id}>
-                  {allowed && !issue(state, i) && (
+                  {canSelectItem(i) && (
                     <input
                       className="size-4"
                       type="checkbox"
@@ -428,7 +646,12 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
                       {i.sourceAgent ? ` · AI draft · ${i.sourceAgent.agentName}` : ""}
                     </span>
                     <span className="text-xs">
-                      {i.editorial?.reviewer || library.policy}
+                      {i.status === "needs_review"
+                        ? reviewStageLabel(currentReviewStage(library.policy, i))
+                        : i.status === "approved"
+                          ? "Approved"
+                          : "Changes requested"}{" "}
+                      · {i.editorial?.reviewer || library.policy}
                       {due &&
                         " · " +
                           (due < dayAt(now) && i.status === "needs_review" ? "Overdue " : "Due ") +
@@ -463,7 +686,20 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
                 <span>
                   Review policy:{" "}
                   <strong className="font-medium text-foreground capitalize">
-                    {library.policy}
+                    {library.policy.replace("_", " → ")}
+                  </strong>
+                </span>
+                <span>
+                  Stages:{" "}
+                  <strong className="font-medium text-foreground">
+                    {reviewStagesForItem(library.policy, active).length
+                      ? reviewStagesForItem(library.policy, active)
+                          .map((stage) => reviewStageLabel(stage))
+                          .join(" → ")
+                      : "Owner approval"}
+                    {active.status === "needs_review"
+                      ? ` · awaiting ${reviewStageLabel(currentReviewStage(library.policy, active)).toLowerCase()}`
+                      : ""}
                   </strong>
                 </span>
                 {active.destinations?.length ? (
@@ -506,11 +742,18 @@ export function ReviewQueue({ campaignId }: { campaignId?: string }) {
                     </div>
                   ) : (
                     <p className="text-sm">
-                      Awaiting {library.policy === "client" ? "client" : "internal"} review
+                      Awaiting{" "}
+                      {currentReviewStage(library.policy, active) === "client"
+                        ? "client"
+                        : currentReviewStage(library.policy, active) === "internal"
+                          ? "internal"
+                          : "owner"}{" "}
+                      review
                     </p>
                   )}
                 </>
               )}
+              <TargetApprovalTrail item={active} campaign={activeCampaign} />
               <History item={active} />
               <Feedback key={active.id + actor} item={active} />
             </div>

@@ -71,7 +71,16 @@ export function MarketingOverview({
   context?: MarketingWorkspaceContext;
 }) {
   const { activeOrg } = useDemoStore();
-  const { state, actor, workspaceTimeZone, insightsDisconnected } = useMarketingStore();
+  const {
+    state,
+    actor,
+    workspaceTimeZone,
+    insightsDisconnected,
+    isLiveMode,
+    liveInsightsRaw,
+    livePartialErrors,
+    refreshInsights,
+  } = useMarketingStore();
   const [days, setDays] = React.useState("30");
   const [recommendationDismissed, setRecommendationDismissed] = React.useState<string[]>([]);
   const zone = workspaceTimeZone;
@@ -84,6 +93,14 @@ export function MarketingOverview({
     until,
   });
   const periodQuery = summaryQueryParams({ since, until }).toString();
+  const insightFilter = React.useMemo(
+    () => ({ from: since, to: until, timezone: zone }),
+    [since, until, zone],
+  );
+  React.useEffect(() => {
+    if (!isLiveMode) return;
+    void refreshInsights(insightFilter, { silent: true });
+  }, [isLiveMode, insightFilter, refreshInsights]);
   const workspaceName = context?.workspaceName ?? activeOrg.name;
   const isAgency = context?.product === "agency";
   const base = context
@@ -299,6 +316,125 @@ export function MarketingOverview({
             href={`${analyticsHref}?${periodQuery}`}
           />
         </LabStatGrid>
+
+        <section
+          className="lab-glass-card space-y-3"
+          aria-label="Results reconciliation"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">Period reconciliation</h2>
+              <p className="text-xs text-muted-foreground">
+                {since} → {until} · {zone} · same scope, period and source records as Results and
+                Analytics
+              </p>
+            </div>
+            <Link
+              className="text-xs font-medium text-primary underline"
+              to={resultsBase}
+            >
+              Open matching Results
+            </Link>
+          </div>
+          <div className="grid gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-lg border p-3">
+              <strong>Confirmed</strong>
+              <p className="mt-1 text-muted-foreground">
+                {summary.confirmed.length} outcomes · {summary.counts.purchases} orders ·{" "}
+                {summary.counts.bookings} bookings
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <strong>Inferred</strong>
+              <p className="mt-1 text-muted-foreground">
+                {summary.inferred.length} engagement outcomes · clicks and replies, never added to
+                confirmed totals
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <strong>Unattributed</strong>
+              <p className="mt-1 text-muted-foreground">
+                {summary.unattributed.length} outcomes outside the 7-day delivery window
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <strong>Unavailable</strong>
+              <p className="mt-1 text-muted-foreground">
+                {[
+                  insightsDisconnected ? "Platform insights disconnected" : "",
+                  summary.objective.unknownReason ?? "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "None recorded"}
+              </p>
+            </div>
+          </div>
+          {isLiveMode && (
+            <div
+              className="space-y-2 rounded-lg border bg-secondary/15 p-3 text-xs"
+              aria-label="Live insights reconciliation"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong>Reconciled delivery &amp; outcomes</strong>
+                {liveInsightsRaw ? (
+                  <span className="text-muted-foreground">
+                    {liveInsightsRaw.availability === "available" ? "Available" : "Unavailable"} ·{" "}
+                    {liveInsightsRaw.stale ? "Stale" : "Current"} ·{" "}
+                    {liveInsightsRaw.period.from.slice(0, 10)} →{" "}
+                    {liveInsightsRaw.period.to.slice(0, 10)} {liveInsightsRaw.period.timezone}
+                  </span>
+                ) : livePartialErrors.some((entry) => entry.startsWith("Marketing insights")) ? (
+                  <span className="text-amber-700 dark:text-amber-300">Unavailable</span>
+                ) : (
+                  <span className="text-muted-foreground">No data loaded</span>
+                )}
+              </div>
+              {liveInsightsRaw ? (
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-md border bg-background/60 p-2">
+                    <span className="block text-muted-foreground">Accepted</span>
+                    <strong>{liveInsightsRaw.totals.accepted}</strong>
+                  </div>
+                  <div className="rounded-md border bg-background/60 p-2">
+                    <span className="block text-muted-foreground">Confirmed delivery</span>
+                    <strong>{liveInsightsRaw.totals.confirmedDelivery}</strong>
+                  </div>
+                  <div className="rounded-md border bg-background/60 p-2">
+                    <span className="block text-muted-foreground">Failed · Held · Unknown</span>
+                    <strong>
+                      {liveInsightsRaw.totals.failed} · {liveInsightsRaw.totals.held} ·{" "}
+                      {liveInsightsRaw.totals.unknown}
+                    </strong>
+                  </div>
+                  <div className="rounded-md border bg-background/60 p-2">
+                    <span className="block text-muted-foreground">Confirmed revenue</span>
+                    <strong>{money(liveInsightsRaw.totals.confirmedRevenueMinor)}</strong>
+                    <span className="block text-muted-foreground">
+                      Inferred {money(liveInsightsRaw.totals.inferredRevenueMinor)} excluded
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-muted-foreground">
+                  {livePartialErrors.find((entry) => entry.startsWith("Marketing insights")) ??
+                    "No insights loaded for this period."}
+                </p>
+              )}
+              {liveInsightsRaw?.stale && (
+                <p className="text-amber-700 dark:text-amber-300">
+                  Some delivery work is held or uncertain; metrics may change after reconciliation.
+                </p>
+              )}
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {summary.comparison.metric}: {summary.comparison.current} current ·{" "}
+            {summary.comparison.previous == null
+              ? "No prior comparable data"
+              : summary.comparison.previous + " previous"}{" "}
+            · {summary.comparison.note}
+          </p>
+        </section>
 
         <div className="grid gap-3 @min-[900px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <section className="lab-glass-card space-y-3" aria-label="Active campaigns">

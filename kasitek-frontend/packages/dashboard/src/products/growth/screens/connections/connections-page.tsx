@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 
+import { useRealAuth } from "@/shared/auth/real-auth";
 import { useCalendarStore } from "@/shared/calendar/calendar-store";
 import { ProviderMark } from "@/shared/calendar/calendar-ui";
 import type { CalendarProvider } from "@/shared/calendar/types";
@@ -27,6 +28,7 @@ import {
   type ConnectionStatus,
   type GrowthConnection,
 } from "../../data/growth-data";
+import { RealConnectionsPage } from "./real-connections-page";
 
 const filters: { value: MarketingConnectionFilter; label: string }[] = [
   { value: "ALL", label: "All connections" },
@@ -67,6 +69,14 @@ function matchesFilter(status: ConnectionStatus, filter: MarketingConnectionFilt
 }
 
 export function ConnectionsPage() {
+  const realAuth = useRealAuth();
+  if (realAuth.mode === "real" && realAuth.product === "growth") {
+    return <RealConnectionsPage workspaceId={realAuth.activeWorkspaceId} />;
+  }
+  return <SimulationConnectionsPage />;
+}
+
+function SimulationConnectionsPage() {
   const navigate = useNavigate();
   const { confirm } = useConfirmationDialog();
   const { activeOrg } = useDemoStore();

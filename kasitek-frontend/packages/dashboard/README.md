@@ -1,6 +1,6 @@
 # Product Lab
 
-Shared Growth, Agency and Demo dashboard. Growth and Agency share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. Demo remains browser simulation; standalone Growth and Agency use their local product APIs for auth, and standalone Growth uses the Growth API for Inbox. Other workspace data remains browser simulation, and there is no production deployment or live ad spend.
+Shared Ripple (Growth), Vessel (Agency) and Demo dashboard. Ripple and Vessel share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. Routes, folders and API names keep the `growth` and `agency` identifiers. Demo remains browser simulation; standalone Growth and Agency use their local product APIs for auth, and standalone Growth uses the Growth API for Inbox and Phase 5 marketing records (`/api/marketing/*`). For standalone Growth live marketing, the Phase 5 adapter/store persists campaigns, briefs, links, reviews, audience snapshots, occurrences/jobs, outcomes and insights through local Growth APIs; live errors show error states without seeded fallback. Agency live marketing routes show the explicit unavailable state and never call Growth or seeded marketing records. Other workspace data remains browser simulation, and there is no production deployment or live ad spend.
 
 ## Run and verify
 
@@ -13,8 +13,11 @@ pnpm typecheck
 pnpm test
 pnpm build
 pnpm test:e2e
+pnpm test:e2e:real-stack
 pnpm verify:boundaries
 ```
+
+`test:e2e:real-stack` starts its own local Growth API (`4010`), Vite (`3032`) and disposable PostgreSQL database (`phase5_accept`), applies Growth migrations, and runs the gated Phase 5 browser → API → PostgreSQL suite with only the deterministic local fake provider boundary. It stops its own stack on exit. See `test/e2e/phase5-stack.sh` and `test/e2e/phase5-real-stack.spec.ts`.
 
 Local hosts are Growth `3030`, Agency `3031`, Demo `3032` and Demo Lab `3033`.
 The Playwright config starts isolated hosts on `3021`–`3024` (normal Demo,
@@ -59,18 +62,50 @@ Growth:
   with confirmed revenue, bookings, delivered and spend summary cards,
   active campaigns, today's publishing, upcoming deadlines, approvals,
   failures, replies, sales, bookings, recommendations and period drill-through.
-- `/growth/campaigns` — portfolio, lifecycle tabs, duration/objective/owner/
-  channel/date filters, playbooks, duplication and new campaign creation.
+- `/growth/campaigns` — portfolio in list, board and roadmap views with
+  lifecycle tabs, duration/objective/owner/channel/date filters, saved filter
+  views, playbooks, duplication and new campaign creation with the next useful
+  action per status.
 - `/growth/campaigns/:id?stage=Overview|Plan|Audience|Content|Review|Launch|Rules|Results`
-  — campaign workspace. Rules includes the list/editor, presets, pause/resume,
-  deletion confirmation, run history and 24h/48h journey preview. Overview
-  adapts to planning, scheduled, active, paused, completed and cancelled
-  campaigns with execution health, owner, target, today's work and next action.
-- `/growth/content?view=overview|calendar|content|series|reviews|library|publish`
-  — independent editorial series, calendar moves, versioned content, review
+  — campaign workspace. New campaign supports Quick push, Planned launch and
+  Ongoing programme. A name-only or partial brief saves without placeholder
+  content and reopens at its first incomplete step; no empty Review or Launch
+  stage is reachable. Quick push opens the shared composer immediately;
+  planned launches collect optional audience, phases, owners, deadlines and
+  dependencies with missing assets and approvals shown beside each phase;
+  ongoing programmes support cadence, rolling targets, missed-occurrence
+  preview on resume and history-preserving close. Campaign content links
+  standalone drafts from either side with one ID/history/schedule, blocks
+  moves, previews unlink/copy consequences and blocks cross-client attachment.
+  Direct audience shows raw versus unique recipients, skip reasons, fixed
+  reviewed membership and an explicitly confirmed dynamic-growth option;
+  consent and channel health are rechecked before simulated sends. Rules
+  include the list/editor, presets, pause/resume, deletion confirmation, run
+  history and 24h/48h journey preview with entry/exit/skip reasons and held
+  unavailable channels without fallback. Pause, resume, offer change and close
+  preview affected counts and apply once with a revision check. Results and
+  Analytics reconcile confirmed, inferred, unattributed and unavailable
+  outcomes for the same period and scope, deduplicating order/booking
+  references and applying each refund once.
+- `/growth/content` — **Content Studio**, defaulting to **All content** with
+  tabs **All content · Calendar · Series · Reviews · Library · Publishing**
+  (subject to permission). Legacy `view=overview`, `view=content`,
+  `view=studio` and `view=history` map to All content; `view=publish` stays
+  Publishing and calendar, series, reviews, library, template, edit, create,
+  variant, series and date aliases remain supported. It hosts the shared
+  social composer for Instagram feed and Facebook Page (explicit account
+  targets, per-account caption/media/crop/link/format/time overrides, shared
+  recap and previews, blockers, review and simulated scheduling) alongside the
+  independent editorial series, calendar moves, versioned content, review
   queue, media/templates/brand kit, unified publishing queue, bulk actions and
   Needs attention. Idea variants can be compared side by side with linked or
-  independent edits.
+  independent edits. Non-social format editors remain available. Review policy
+  supports Solo, Internal, Client and staged Internal → client; Vessel projects
+  snapshot required stages on submission, keep pending stages when defaults
+  change, hide internal notes and draft history from client reviewers, and let
+  the assigned client approve, request changes and trigger a fresh staged
+  resubmission on mobile. Permission changes apply to links, search, bulk
+  actions, notifications and exports.
 - `/growth/contacts` — contacts, CSV import, saved segments with nested
   all/any/exclusions, fixed/dynamic recalculation previews and linked marketing
   timelines.
@@ -98,8 +133,49 @@ Agency:
 - `/agency/clients/:clientId/campaigns`, `/content`, `/templates`, `/analytics`,
   `/settings` — client-scoped marketing workspace. Signed-in client reviewers
   are read-only, see only their assigned client and use client-safe reporting.
+- `/agency/calendar` — cross-client calendar filtered to accessible clients
+  (assigned client only for reviewers), with tentative/confirmed schedules and
+  the next upcoming future item.
 - `/agency/onboarding`, `/agency/clients`, `/agency/members`, `/agency/settings`
   and billing cover setup, roster, team, connections and subscription.
+
+## Content Studio
+
+- Repurpose offers a choice of copy, headline, CTA, link and compatible media.
+  Drafts share an idea ID. Reviews, schedules and recipient configuration start fresh.
+- Email and WhatsApp preview eligible sample recipients and missing substitutions.
+  Blog formatting works on selected text. Landing handoffs need manual completion
+  before receiving a receipt. Ad exports stay paused. Delivery is simulated.
+
+- Content Studio shares one scoped marketing store and route surface across
+  Ripple (`/growth/content`), Vessel (`/agency/clients/:clientId/content`),
+  normal Demo and Demo Lab. Older direct records keep their IDs, comments,
+  approvals, media, schedules and attempts; legacy ambiguous social accounts
+  need explicit reselection and explicitly empty target lists stay empty.
+- Demo Lab Simulation presets: `content-coffee` (Fieldwork Coffee),
+  `content-empty`, `content-harbor` (Harbor & Co) and `content-atelier`
+  (Harbor Atelier), with deterministic accounts, media, content, reviews and
+  simulated delivery attempts. Normal Demo and standalone hosts never expose
+  the preset, role, clock or account simulation controls.
+- Social drafts store explicit Instagram/Facebook/LinkedIn account targets with bounded
+  external identity. Previews, review summaries and scheduled attempts derive
+  from that target list; expired, renamed or disconnected accounts block
+  scheduling until resolved. Simulated receipts are labelled and no real
+  publishing API is called.
+- The calendar keeps one filter row (scope, series, campaign, channel, state,
+  owner), visual tentative/confirmed cards, a collapsible unscheduled tray,
+  keyboard/touch bulk moves, collision/series move previews and timezone-aware
+  edition moves. Publishing separates blocked/failed/uncertain work first and
+  labels Scheduled, Processing, Accepted, Confirmed, Failed, Uncertain, Held
+  and Cancelled with per-target last attempt, next action and receipt details.
+  Bulk actions preview affected/skipped/irreversible counts, recheck the
+  revision, apply once and link unresolved items. Retainer commitments count
+  one distinct approved creative once regardless of destination count.
+- `kasitek-lab:content-studio:v1:*` remains untouched legacy browser data and
+  is never imported into the shared store or cleared by marketing reset.
+  Malformed scoped marketing records show an unavailable state without
+  overwriting the saved copy. `/lab/content-studio` is retired; direct visits
+  follow the normal host fallback and never open a second editor.
 
 ## Demo Lab controls
 
@@ -261,8 +337,23 @@ reload/activation, Content Studio review/publish, approvals, Inbox takeover,
 campaign monitor, delegated tasks, assistant, client isolation/reviewer,
 customer-facing prototype checks/handover, Contacts/Bookings linkage, comment
 mentions, event dedupe replay, injected failure retry, stale two-tab recovery,
-mobile request changes and scoped reset preservation). Browser specs assert
-that no request leaves localhost and that no `/api/` requests occur.
+mobile request changes and scoped reset preservation). Playwright also covers
+the shared Content Studio routes and retired legacy path, Demo Lab fixture
+presets, composer targets/overrides/previews, scheduling/review/publishing,
+media library, Vessel client review, storage compatibility and 390px layout.
+Campaign upgrade browser coverage covers portfolio views/saved views,
+name-only resume, empty campaign actions, linking/copy/unlink, cross-client
+isolation, phased prerequisites and ongoing missed occurrences; campaign
+operations coverage covers direct audience snapshots and dynamic growth, rule
+previews and unavailable channels, pause/offer/close impact, and reconciled
+period results across Overview, Results and Analytics. Phase 3 browser coverage
+covers staged Vessel internal → client review snapshots, private notes,
+client-safe history, mobile request changes and resubmission, tentative vs
+confirmed calendar cards, the collapsible unscheduled tray, reviewer-scoped
+cross-client calendar future dates and publish queue uncertain/reconciliation
+next actions. Unit tests cover the marketing permission matrix, staged review
+helpers, client-safe notifications and queue state separation. Browser specs
+assert that no request leaves localhost and that no `/api/` requests occur.
 
 ## Agents release impact
 

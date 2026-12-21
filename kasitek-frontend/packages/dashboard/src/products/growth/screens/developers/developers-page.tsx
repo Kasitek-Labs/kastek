@@ -193,7 +193,7 @@ export function DevelopersPage() {
                 {
                   icon: BookOpen,
                   title: "API reference",
-                  description: "Endpoints, payloads and authentication for the Growth API.",
+                  description: "Endpoints, payloads and authentication for the Ripple API.",
                   section: "api",
                 },
                 {
@@ -284,7 +284,7 @@ growth auth login`}</CodeBlock>
         {section === "mcp" ? (
           <div className="lab-section-stack">
             <p className="lab-glass-card text-sm leading-5 text-muted-foreground">
-              Connect an MCP client to the Growth workspace. The server exposes campaigns, contacts,
+              Connect an MCP client to the Ripple workspace. The server exposes campaigns, contacts,
               conversations and analytics as tools.
             </p>
             <CodeBlock>{`{
@@ -315,7 +315,7 @@ growth auth login`}</CodeBlock>
               {
                 icon: Code2,
                 title: "SDKs",
-                description: "TypeScript and Python clients for the Growth API.",
+                description: "TypeScript and Python clients for the Ripple API.",
               },
               {
                 icon: LifeBuoy,

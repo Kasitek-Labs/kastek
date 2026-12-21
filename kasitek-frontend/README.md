@@ -1,8 +1,13 @@
 # KasiTek frontend
 
-Growth, Agency and Demo share the current dashboard in `packages/dashboard`. Growth and Agency
-authenticate against their real local APIs and overlay the signed-in identity and workspaces onto
-the dashboard. Demo keeps the browser simulation. Each origin has separate local data.
+Ripple (Growth), Vessel (Agency) and Demo share the current dashboard in `packages/dashboard`.
+Ripple and Vessel authenticate against their real local APIs and overlay the signed-in identity
+and workspaces onto the dashboard. Standalone Growth marketing uses the local Growth
+`/api/marketing/*` APIs for campaigns, content reviews, audience snapshots, scheduling,
+fake-provider delivery, outcomes and insights. Standalone Agency marketing remains explicitly
+unavailable with no Growth proxy or seeded fallback. Demo keeps the browser simulation. Each
+origin has separate local data. Internal product IDs, routes and API names keep the `growth` and
+`agency` identifiers.
 
 ## Start
 
@@ -127,6 +132,13 @@ Lab mode is a local, demo-only Vite build flag:
   **Component catalog** opens `/growth/catalog` or `/agency/catalog` for the
   active product. The Catalog page stays intact and is not added back to any
   main sidebar or the command palette.
+- Content Studio uses the shared `/growth/content` and
+  `/agency/clients/:clientId/content` routes in Demo Lab and ordinary hosts.
+  Demo Lab Simulation loads deterministic Content Studio fixture presets and
+  role/account controls; its social accounts stay in the scoped marketing
+  store. The retired `/lab/content-studio` address no longer opens a second
+  editor, and legacy `kasitek-lab:content-studio:v1:*` browser data is left
+  untouched.
 - Lab mode also adds a `Fresh visitor` action to the public chooser and Lab
   panel. It ends the seeded demo session without erasing workspace records.
 - A static lab build can be produced with
@@ -239,7 +251,15 @@ Key routes:
 - `/growth/campaigns` and `/growth/campaigns/:id?stage=...` — portfolio,
   creation, plan, audience, content, review, launch, rules and results.
 - `/growth/content?view=...` — independent series, calendar, content,
-  reviews, library and the unified publishing queue.
+  reviews, library and the unified publishing queue. Vessel client workspaces
+  use staged Internal → client review: stages are snapshotted at submission,
+  internal notes and draft history stay hidden from client reviewers, and the
+  assigned client can approve or request changes on mobile. Publishing
+  separates scheduled, processing, accepted, confirmed, failed, uncertain,
+  held and cancelled work with per-target next actions and receipt details;
+  bulk actions preview impact and link unresolved items. The cross-client
+  agency calendar restricts clients by permission, separates tentative and
+  confirmed schedules and computes the next future item.
 - `/growth/contacts` — contacts, reusable segments, imports and the linked
   marketing timeline. `/growth/sales` holds fictional products, promo codes,
   orders, refunds and stock. `/growth/bookings` links campaign bookings,
@@ -249,6 +269,8 @@ Key routes:
 - `/growth/analytics` — objective definitions, current and prior period
   comparisons, confirmed/inferred/unattributed outcomes, client-safe reports
   and reconciled JSON exports.
+- `/agency/calendar` — cross-client calendar scoped to accessible clients,
+  with the assigned client only for reviewers.
 - `/agency/clients/:clientId/...` — the same campaigns, content, templates,
   analytics and settings surfaces, scoped to that client workspace.
 
@@ -410,12 +432,33 @@ session. The baseline command replaces the previous local baseline.
 
 ## Release impact
 
-Standalone Growth and Agency now call their local product APIs for auth and
-identity, and standalone Growth Inbox calls the real Growth inbox APIs. Demo
-remains browser simulation only. No production deployment, database migration
-or external provider configuration is changed by this workspace alone;
-production rollout and credentials remain separately approved work. Stop the
-local hosts to return to the separate reference app.
+Standalone Growth and Agency call their local product APIs for auth and
+identity, standalone Growth Inbox calls the real Growth inbox APIs, and
+standalone Growth marketing uses the local Growth Phase 5 `/api/marketing/*`
+endpoints with a deterministic local fake provider boundary. Demo remains
+browser simulation only; standalone Agency marketing remains explicitly
+unavailable. No production deployment, production database migration or
+external provider configuration is changed by this workspace alone; production
+rollout and credentials remain separately approved work. Stop the local hosts
+to return to the separate reference app.
+
+Release record (local Phase 5 marketing wiring):
+
+```text
+Change: Wire standalone Growth marketing screens and store to local Growth /api/marketing APIs, add Agency explicit marketing-unavailable UI/API, and verify local browser → API → disposable PostgreSQL acceptance with a deterministic local fake provider.
+Owner: Repository owner (local-only implementation request; not a production release or live pilot approval).
+Risk: standard locally; high for any production promotion because this adds durable marketing schema, review/schedule/delivery state and provider-boundary behavior.
+Affected services and user surfaces: kasitek-frontend packages/dashboard Growth/Agency marketing screens, shared API clients, live adapter/store, Agency unavailable guard; consumes products/growth/api /api/marketing/*, /api/orgs membership role and local deterministic fake provider; Agency API explicit 501 marketing routes.
+Platform release version or release ID: not applicable locally; local main commit identifies the build.
+API/schema/migration changes: local Growth additive migration 20261221090000_phase5_marketing_records and 34 /api/marketing/* endpoints; no production migration applied. Agency /api/marketing* returns 501 capability_unavailable.
+Feature flag or rollout method: none for production. Demo/Lab live API guard remains hard-blocked; local fake provider makes no network call; billing gates activate only with BILLING_* configuration.
+Analytics events and success metrics: not applicable locally; durable outcomes/receipts are product records, not production analytics events.
+Logs, metrics, dashboards, and alerts: existing Growth API structured logs and test evidence only; no production telemetry or alerts added.
+User, API, internal, and operational documentation: kasitek-frontend README/dashboard README, products/growth/docs/internal/architecture/phase5-marketing-api-map.md, access-control.md and local-development.md updated.
+Validation evidence: local real-stack Playwright via test:e2e:real-stack (4 tests passed against 110 migrations and disposable PostgreSQL); focused backend marketing-phase5.test.ts and Agency marketing-unavailable.test.ts passed; frontend typecheck/unit/mocked browser/full browser/build/boundary checks recorded in the Linear Phase 5 evidence packet.
+Rollback or disable plan: revert the local code changes and drop additive Phase 5 tables on the disposable local database; no production or external state exists. A future production rollout requires separate LI10 approval and rollback plan.
+Post-release review date: not applicable locally; QA05 and LI10 remain open.
+```
 
 Release record (Growth Inbox wiring):
 

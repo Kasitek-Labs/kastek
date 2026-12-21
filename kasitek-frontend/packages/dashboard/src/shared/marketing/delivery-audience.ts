@@ -14,6 +14,7 @@ export interface DemoRecipient {
   booked: boolean;
   purchased: boolean;
   cooldownUntil?: number;
+  excluded?: boolean;
 }
 
 export function seedRecipients(): DemoRecipient[] {
@@ -54,10 +55,11 @@ export type AudienceRules = {
   ids?: string[];
   segmentIds?: string[];
   omitted: string[];
+  dynamicGrowth?: boolean;
   review?: { at: number; whatsapp: string[]; email: string[] };
 };
 export function defaultRules(): AudienceRules {
-  return { include: [], exclude: ["Booked"], omitted: [] };
+  return { include: [], exclude: ["Booked"], omitted: [], dynamicGrowth: false };
 }
 export const scopeKey = (campaignId?: string | null) => campaignId || "standalone";
 export function rulesFor(s: LabState, campaignId?: string | null) {
@@ -118,6 +120,8 @@ export function assessAudience(
     const excluded = rules.exclude.find((key) => labels.includes(key));
     const reason = rules.omitted.includes(contact.id)
       ? "Manually excluded"
+      : contact.excluded
+        ? "Excluded"
       : !contact.consent
         ? "No consent"
         : !validAddress(destination, channel)

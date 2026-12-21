@@ -5,7 +5,7 @@ import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill } from "@/shared/components/lab-page";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import { Activity, Audience } from "./delivery";
 import {
   batchPreview,
@@ -28,27 +28,14 @@ import type {
   MarketingWorkspaceContext,
 } from "./marketing-types";
 
-export type QueueState =
-  | "draft"
-  | "scheduled"
-  | "processing"
-  | "published"
-  | "failed"
-  | "held"
-  | "cancelled";
-
-const QUEUE_STATE_META: Record<
-  QueueState,
-  { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }
-> = {
-  draft: { label: "Draft", tone: "neutral" },
-  scheduled: { label: "Scheduled", tone: "info" },
-  processing: { label: "Processing", tone: "warning" },
-  published: { label: "Published", tone: "success" },
-  failed: { label: "Failed", tone: "danger" },
-  held: { label: "Held", tone: "warning" },
-  cancelled: { label: "Cancelled", tone: "neutral" },
-};
+import {
+  QUEUE_STATE_META,
+  queueRemediationFor,
+  queueStateFor,
+  type QueueState,
+} from "./queue-state";
+export { QUEUE_STATE_META, queueRemediationFor, queueStateFor };
+export type { QueueState };
 
 export const PUBLISH_FILTER_KEYS = [
   "source",
@@ -64,22 +51,6 @@ export const PUBLISH_FILTER_KEYS = [
   "q",
   "attention",
 ] as const;
-
-export function queueStateFor(item: Item, attempts: Attempt[]): QueueState {
-  if (attempts.length) {
-    if (attempts.some((a) => ["failed", "unknown"].includes(a.status))) return "failed";
-    if (attempts.some((a) => a.status === "held")) return "held";
-    if (attempts.some((a) => ["processing", "accepted", "manual"].includes(a.status)))
-      return "processing";
-    if (attempts.some((a) => a.status === "queued")) return "scheduled";
-    if (attempts.some((a) => completed(a))) return "published";
-    if (attempts.every((a) => ["cancelled", "skipped"].includes(a.status))) return "cancelled";
-  }
-  if (["published", "live"].includes(item.status)) return "published";
-  if (item.status === "paused") return "held";
-  if (["approved", "preloaded", "scheduled"].includes(item.status)) return "scheduled";
-  return "draft";
-}
 
 function sourceMatches(item: Item, source: string) {
   if (!source) return true;
@@ -124,10 +95,21 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
     now,
     mutate,
     workspaceTimeZone,
+    isLiveMode,
+    liveOccurrences,
+    liveOccurrenceAction,
+    liveRetryDeliveryJob,
+    pauseCampaign,
   } = store;
   const [params, setParams] = useSearchParams();
   const { confirm } = useConfirmationDialog();
   const [selected, setSelected] = React.useState<string[]>([]);
+  const [bulkResult, setBulkResult] = React.useState<{
+    action: Recovery;
+    changed: number;
+    skipped: number;
+    failed: { id: string; title: string; error: string }[];
+  } | null>(null);
   const [rescheduleAt, setRescheduleAt] = React.useState(() =>
     wallTime(now + 60 * 60 * 1000, workspaceTimeZone),
   );
@@ -198,11 +180,30 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
   const focusItem = focusId
     ? scopedItems.find((item) => item.id === focusId)
     : undefined;
+  function queuePriority(item: Item) {
+    const attempts = attemptsFor(item);
+    const stateKey = queueStateFor(item, attempts);
+    if (stateKey === "failed" || stateKey === "uncertain") return 0;
+    if (stateKey === "held") return 1;
+    if (["draft", "needs_review", "changes_requested"].includes(item.status)) return 7;
+    const issues = batchPreview(state, item).issues.filter(
+      (issue) => issue !== "Already published" && issue !== "Approval expired",
+    );
+    if (issues.length) return 1;
+    if (stateKey === "processing") return 2;
+    if (stateKey === "scheduled") return 3;
+    if (stateKey === "accepted") return 4;
+    if (stateKey === "confirmed") return 5;
+    if (stateKey === "cancelled") return 6;
+    return 7;
+  }
   const displayed = focusItem
     ? [focusItem]
     : focusId
       ? filtered
       : filtered.slice().sort((a, b) => {
+          const priority = queuePriority(a) - queuePriority(b);
+          if (priority) return priority;
           const aKey = a.scheduledDate ? a.scheduledDate + "T" + a.scheduledTime : "9999";
           const bKey = b.scheduledDate ? b.scheduledDate + "T" + b.scheduledTime : "9999";
           return aKey.localeCompare(bKey) || a.title.localeCompare(b.title);
@@ -245,6 +246,121 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
     );
   }
 
+  const activeStoppableAttempts = delivery.attempts.filter(stoppable);
+  const activeCampaigns = campaigns.filter(
+    (c) => !c.cancelled && !c.emergencyPaused && c.status !== "paused" && c.status !== "completed",
+  );
+  const activeSchedules = state.schedules.filter((s) => s.active);
+  const canEmergencyPause =
+    owner &&
+    (activeStoppableAttempts.length > 0 ||
+      activeCampaigns.length > 0 ||
+      activeSchedules.length > 0);
+
+  async function runEmergencyPause() {
+    if (!owner) return;
+    const irreversibleCount = delivery.attempts.filter(
+      (a) => a.status === "accepted" || completed(a) || a.status === "manual",
+    ).length;
+    if (
+      !(await confirm({
+        title: "Emergency pause all publishing?",
+        description: [
+          `${activeStoppableAttempts.length} active/queued target${activeStoppableAttempts.length === 1 ? "" : "s"} will be held`,
+          `${activeCampaigns.length} campaign${activeCampaigns.length === 1 ? "" : "s"} paused`,
+          `${activeSchedules.length} recurring schedule${activeSchedules.length === 1 ? "" : "s"} paused`,
+          `${irreversibleCount} irreversible (accepted or completed) cannot be recalled`,
+        ].join(" · "),
+        confirmLabel: "Emergency pause",
+        variant: "destructive",
+      }))
+    )
+      return;
+    if (isLiveMode) {
+      const errors: string[] = [];
+      let heldOccurrences = 0;
+      let pausedCampaignsLive = 0;
+      const occurrenceIds = [
+        ...new Set(
+          liveOccurrences
+            .filter((occurrence) => ["SCHEDULED", "PROCESSING"].includes(occurrence.status))
+            .map((occurrence) => occurrence.id),
+        ),
+      ];
+      for (const occurrenceId of occurrenceIds) {
+        if (!liveOccurrenceAction) break;
+        const result = await liveOccurrenceAction(occurrenceId, "hold");
+        if (result.ok) heldOccurrences += 1;
+        else errors.push(result.error ?? "Could not hold occurrence.");
+      }
+      for (const campaign of activeCampaigns) {
+        const result = await awaitChange(pauseCampaign(campaign.id));
+        if (result.ok) pausedCampaignsLive += 1;
+        else errors.push(result.error ?? "Could not pause campaign.");
+      }
+      if (errors.length) toast.error([...new Set(errors)].join(" · "));
+      else {
+        toast.warning(
+          `Emergency pause active · ${heldOccurrences} held · ${pausedCampaignsLive} campaign${pausedCampaignsLive === 1 ? "" : "s"} paused`,
+        );
+      }
+      return;
+    }
+    let pausedAttempts = 0;
+    let pausedCampaigns = 0;
+    let pausedSchedules = 0;
+    const ok = mutate("Emergency pause all publishing", (draft) => {
+      requireOwner(draft);
+      const stopIds = draft.delivery.attempts.filter(stoppable).map((a) => a.id);
+      if (stopIds.length) {
+        recover(draft, stopIds, "Pause");
+        pausedAttempts = stopIds.length;
+      }
+      for (const c of draft.campaigns) {
+        if (!c.cancelled && !c.emergencyPaused && c.status !== "paused" && c.status !== "completed") {
+          c.emergencyPaused = true;
+          c.status = "paused";
+          pausedCampaigns++;
+        }
+      }
+      for (const sch of draft.schedules) {
+        if (sch.active) {
+          sch.active = false;
+          pausedSchedules++;
+        }
+      }
+      for (const item of draft.deliverables) {
+        if (
+          item.status === "scheduled" &&
+          !draft.delivery.attempts.some(
+            (a) => a.deliverableId === item.id && (stoppable(a) || a.status === "accepted"),
+          )
+        ) {
+          item.status = "paused";
+        }
+      }
+    });
+    if (!ok) return;
+    toast.warning(
+      `Emergency pause active · ${pausedAttempts} held · ${pausedCampaigns} campaign${pausedCampaigns === 1 ? "" : "s"} paused · ${pausedSchedules} schedule${pausedSchedules === 1 ? "" : "s"} paused`,
+    );
+  }
+
+  function focusQueueItem(id: string) {
+    const next = new URLSearchParams(params);
+    for (const key of PUBLISH_FILTER_KEYS) next.delete(key);
+    next.set("view", "publish");
+    next.set("item", id);
+    setParams(next, { replace: true });
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`queue-item-${id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus({ preventScroll: true });
+      }
+    });
+  }
+
   async function runBulk(action: Recovery) {
     if (!owner || !selectedItems.length) return;
     const due = action === "Reschedule" ? localInstant(rescheduleAt, rescheduleZone) : undefined;
@@ -264,6 +380,7 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
       ({ attempt }) =>
         attempt.status === "accepted" || completed(attempt) || attempt.status === "manual",
     ).length;
+    const uncertain = selectedAttempts.filter(({ attempt }) => attempt.status === "unknown").length;
     const affectedByItem = selectedItems.flatMap((item) => {
       const count = eligibleAttempts(attemptsFor(item), action).length;
       return count ? [`${item.title} (${count})`] : [];
@@ -273,7 +390,10 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
         title: `${action}?`,
         description: [
           affectedByItem.join(", "),
-          `${targets.length} affected · ${skipped} skipped · ${irreversible} accepted or completed`,
+          `${targets.length} eligible · ${skipped} skipped · ${irreversible} irreversible`,
+          action === "Retry failed" && uncertain > 0
+            ? `${uncertain} uncertain (reconcile before retrying)`
+            : null,
           action === "Reschedule"
             ? `${rescheduleAt.replace("T", " ")} ${rescheduleZone}`
             : null,
@@ -286,14 +406,107 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
       }))
     )
       return;
-    const result = { changed: 0, skipped: 0, failed: [] as string[] };
+    const result = {
+      changed: 0,
+      skipped: 0,
+      failed: [] as { id: string; title: string; error: string }[],
+    };
+    if (isLiveMode) {
+      for (const { item, attempt } of targets) {
+        try {
+          if (action === "Reschedule") {
+            result.failed.push({
+              id: item.id,
+              title: item.title,
+              error: "Reschedule is not available for scheduled occurrences.",
+            });
+            continue;
+          }
+          if (action === "Pause" || action === "Resume" || action === "Cancel") {
+            const occurrenceId =
+              attempt.occurrenceId ??
+              liveOccurrences.find((occurrence) =>
+                (occurrence.jobs ?? []).some((job) => job.id === attempt.id),
+              )?.id;
+            if (!occurrenceId || !liveOccurrenceAction) {
+              result.failed.push({
+                id: item.id,
+                title: item.title,
+                error: "Scheduled occurrence unavailable.",
+              });
+              continue;
+            }
+            const outcome = await liveOccurrenceAction(
+              occurrenceId,
+              action === "Pause" ? "hold" : action === "Resume" ? "resume" : "cancel",
+            );
+            if (outcome.ok) result.changed += 1;
+            else
+              result.failed.push({
+                id: item.id,
+                title: item.title,
+                error: outcome.error ?? "Could not update occurrence.",
+              });
+            continue;
+          }
+          if (action === "Retry failed") {
+            if (!liveRetryDeliveryJob) {
+              result.failed.push({
+                id: item.id,
+                title: item.title,
+                error: "Retry unavailable.",
+              });
+              continue;
+            }
+            const outcome = await liveRetryDeliveryJob(attempt.id);
+            if (outcome.ok) result.changed += 1;
+            else
+              result.failed.push({
+                id: item.id,
+                title: item.title,
+                error: outcome.error ?? "Retry failed.",
+              });
+            continue;
+          }
+          result.failed.push({
+            id: item.id,
+            title: item.title,
+            error: `${action} is not available in live mode.`,
+          });
+        } catch (error) {
+          result.failed.push({
+            id: item.id,
+            title: item.title,
+            error: error instanceof Error ? error.message : "Could not update",
+          });
+        }
+      }
+      setSelected([]);
+      const skippedTotal = Math.max(0, skipped + result.skipped);
+      setBulkResult({
+        action,
+        changed: result.changed,
+        skipped: skippedTotal,
+        failed: result.failed,
+      });
+      if (result.failed.length) {
+        toast.warning(
+          `${result.changed} updated · ${skippedTotal} skipped · ${result.failed.length} unresolved`,
+        );
+      } else if (skippedTotal) {
+        toast.success(`${result.changed} updated · ${skippedTotal} skipped`);
+      } else {
+        toast.success(`${result.changed} updated`);
+      }
+      return;
+    }
     const ok = mutate(`${action} selected publishing work`, (draft) => {
       requireOwner(draft);
       if (draft.revision !== state.revision) throw Error("Queue changed. Review again.");
       for (const { item, attempt } of targets) {
         const current = draft.delivery.attempts.find((a) => a.id === attempt.id);
         if (!current) {
-          result.failed.push(`${item.title} · target unavailable`);
+          result.failed.push({ id: item.id, title: item.title, error: "target unavailable" });
           continue;
         }
         const beforeStatus = current.status;
@@ -303,21 +516,29 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
           if (current.status !== beforeStatus || current.due !== beforeDue) result.changed++;
           else result.skipped++;
         } catch (error) {
-          result.failed.push(
-            `${item.title} · ${error instanceof Error ? error.message : "Could not update"}`,
-          );
+          result.failed.push({
+            id: item.id,
+            title: item.title,
+            error: error instanceof Error ? error.message : "Could not update",
+          });
         }
       }
       if (!result.changed) {
-        throw Error(result.failed[0] ?? "No eligible work could be updated.");
+        throw Error(result.failed[0]?.error ?? "No eligible work could be updated.");
       }
     });
     if (!ok) return;
     setSelected([]);
     const skippedTotal = Math.max(0, skipped + result.skipped);
+    setBulkResult({
+      action,
+      changed: result.changed,
+      skipped: skippedTotal,
+      failed: result.failed,
+    });
     if (result.failed.length) {
       toast.warning(
-        `${result.changed} updated · ${skippedTotal} skipped · ${result.failed.length} failed`,
+        `${result.changed} updated · ${skippedTotal} skipped · ${result.failed.length} unresolved`,
       );
     } else if (skippedTotal) {
       toast.success(`${result.changed} updated · ${skippedTotal} skipped`);
@@ -363,8 +584,8 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
 
       {owner && (
         <section className="lab-glass-card space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
+          <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-start justify-between gap-2 rounded-lg bg-background/95 px-1 py-2 backdrop-blur-sm">
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold">Publishing queue</h2>
               <p className="text-xs text-muted-foreground">
                 Standalone, series and campaign content in one place.
@@ -385,6 +606,14 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
                   Clear filters
                 </Button>
               )}
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={!canEmergencyPause}
+                onClick={() => void runEmergencyPause()}
+              >
+                Emergency pause
+              </Button>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -539,18 +768,103 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
         </section>
       )}
 
-      {displayed.map((item) => (
-        <Activity
-          key={item.id}
-          item={item}
-          coordinated={false}
-          selectable={owner}
-          selected={selected.includes(item.id)}
-          onSelect={(checked) => toggleSelected(item.id, checked)}
-          onOpen={canOpen ? () => openEditor(item) : undefined}
-          highlight={item.id === focusId}
-        />
-      ))}
+      {bulkResult ? (
+        <section className="lab-glass-card space-y-2 text-xs" role="status" aria-label="Bulk action result">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-foreground">
+              {bulkResult.action} result · {bulkResult.changed} updated · {bulkResult.skipped} skipped ·{" "}
+              {bulkResult.failed.length} unresolved
+            </strong>
+            <Button size="sm" variant="ghost" onClick={() => setBulkResult(null)}>
+              Dismiss
+            </Button>
+          </div>
+          {bulkResult.failed.length ? (
+            <div className="space-y-1">
+              {bulkResult.failed.map((failure, index) => {
+                const failedItem = deliverables.find((d) => d.id === failure.id);
+                return (
+                  <div
+                    key={`${failure.id}-${index}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 p-2"
+                  >
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="text-foreground">{failure.title}</strong> · {failure.error}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        className="font-medium text-primary underline"
+                        to={`${context.contentHref}?view=publish&item=${encodeURIComponent(failure.id)}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          focusQueueItem(failure.id);
+                        }}
+                      >
+                        Open unresolved item
+                      </Link>
+                      {canOpen && failedItem && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditor(failedItem)}
+                        >
+                          Open editor
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-muted-foreground">All eligible selected work updated once.</p>
+          )}
+        </section>
+      ) : null}
+
+      {displayed.map((item) => {
+        const itemAttempts = attemptsFor(item);
+        const remediation = queueRemediationFor(itemAttempts);
+        return (
+          <div
+            key={item.id}
+            id={`queue-item-${item.id}`}
+            tabIndex={-1}
+            className="space-y-2 focus:outline-none"
+          >
+            {remediation.kind === "missed_approval" || remediation.kind === "connection_lost" ? (
+              <div
+                role="status"
+                data-hold-reason={remediation.kind}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+              >
+                <span className="min-w-0 flex-1 break-words">
+                  <strong className="font-semibold">{remediation.label}:</strong>{" "}
+                  {remediation.remediation}
+                </span>
+                {remediation.kind === "missed_approval" && canOpen ? (
+                  <Button size="sm" variant="outline" onClick={() => openEditor(item)}>
+                    Review &amp; approve
+                  </Button>
+                ) : remediation.kind === "connection_lost" && context.settingsHref ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link to={context.settingsHref}>Reconnect</Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            <Activity
+              item={item}
+              coordinated={false}
+              selectable={owner}
+              selected={selected.includes(item.id)}
+              onSelect={(checked) => toggleSelected(item.id, checked)}
+              onOpen={canOpen ? () => openEditor(item) : undefined}
+              highlight={item.id === focusId}
+            />
+          </div>
+        );
+      })}
 
       {!displayed.length && (
         <div className="lab-glass-card space-y-2">
@@ -634,13 +948,14 @@ function attentionItems(
     }
   }
   for (const { item, attempts, failed } of publicationIssues.values()) {
+    const remediation = queueRemediationFor(attempts);
     const states = [...new Set(attempts.map((a) => a.status))];
     const destinations = [...new Set(attempts.map((a) => a.destination))].slice(0, 3);
     items.push({
       id: "delivery-" + item.id,
       category: "delivery",
-      title: `${item.title} · ${failed ? "Failed or unknown publication" : "Held publication"}`,
-      detail: `${states.join(", ")} · ${destinations.join(", ")}${attempts.length > destinations.length ? " …" : ""}`,
+      title: `${item.title} · ${failed ? "Failed or unknown publication" : remediation.label || "Held publication"}`,
+      detail: `${remediation.remediation ? remediation.remediation + " · " : ""}${states.join(", ")} · ${destinations.join(", ")}${attempts.length > destinations.length ? " …" : ""}`,
       href: queueLink("publish", { item: item.id, status: failed ? "failed" : "held" }),
       tone: failed ? "danger" : "warning",
     });

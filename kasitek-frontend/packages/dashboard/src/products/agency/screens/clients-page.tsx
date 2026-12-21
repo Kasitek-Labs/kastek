@@ -387,7 +387,7 @@ export function AgencyClientsPage() {
                           store.activeOrg.id,
                           nextPlan.id,
                           nextCadence ?? "monthly",
-                          "Agency client limit reached",
+                          "Vessel client limit reached",
                         );
                         if (result.error === "duplicate_request" || result.request) {
                           setRequested(true);

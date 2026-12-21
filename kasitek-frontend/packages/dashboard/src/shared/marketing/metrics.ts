@@ -349,6 +349,17 @@ function uniqueByReference(outcomes: Outcome[]) {
   return result;
 }
 
+function uniquePaidConversions(outcomes: ClassifiedOutcome[]) {
+  return uniqueByReference(
+    outcomes.filter(
+      (outcome) =>
+        outcome.match === "Confirmed" &&
+        !outcome.refunded &&
+        ["purchase", "booking"].includes(outcome.kind),
+    ),
+  );
+}
+
 function buildSnapshot(
   state: LabState,
   zone: string,
@@ -399,18 +410,13 @@ function buildSnapshot(
   const inferred = outcomes.filter((outcome) => outcome.match === "Inferred");
   const unattributed = outcomes.filter((outcome) => outcome.match === "Unattributed");
   const refunded = outcomes.filter((outcome) => outcome.refunded);
-  const paidConfirmed = confirmed.filter(
-    (outcome) => !outcome.refunded && ["purchase", "booking"].includes(outcome.kind),
-  );
-  const uniquePurchases = uniqueByReference(
-    paidConfirmed.filter((outcome) => outcome.kind === "purchase"),
-  );
-  const uniqueBookings = uniqueByReference(
-    paidConfirmed.filter((outcome) => outcome.kind === "booking"),
-  );
+  const uniqueRefunded = uniqueByReference(refunded);
+  const paidConfirmed = uniquePaidConversions(outcomes);
+  const uniquePurchases = paidConfirmed.filter((outcome) => outcome.kind === "purchase");
+  const uniqueBookings = paidConfirmed.filter((outcome) => outcome.kind === "booking");
   const leads = confirmed.filter((outcome) => outcome.kind === "lead");
   const confirmedRevenueMinor = paidConfirmed.reduce((sum, outcome) => sum + outcome.amountMinor, 0);
-  const refundedMinor = refunded.reduce((sum, outcome) => sum + outcome.amountMinor, 0);
+  const refundedMinor = uniqueRefunded.reduce((sum, outcome) => sum + outcome.amountMinor, 0);
   const spendMinor = attempts.reduce((sum, attempt) => sum + attempt.costMinor, 0);
   const purchases = uniquePurchases.length;
   const bookings = uniqueBookings.length;
@@ -428,7 +434,7 @@ function buildSnapshot(
       leads: leads.length,
       clicks: confirmed.filter((outcome) => outcome.kind === "click").length + inferred.filter((outcome) => outcome.kind === "click").length,
       replies: confirmed.filter((outcome) => outcome.kind === "reply").length + inferred.filter((outcome) => outcome.kind === "reply").length,
-      refunds: refunded.length,
+      refunds: uniqueRefunded.length,
       uniqueOrderReferences: new Set(uniquePurchases.map((outcome) => outcome.reference)).size,
       uniqueBookingReferences: new Set(uniqueBookings.map((outcome) => outcome.reference)).size,
       returningCustomers: (() => {
@@ -535,20 +541,15 @@ export function buildMarketingSummary(
     );
     const attempts = current.attempts.filter((attempt) => itemIds.has(attempt.deliverableId));
     const outcomes = current.outcomes.filter((outcome) => itemIds.has(outcome.deliverableId));
-    const paid = outcomes.filter(
-      (outcome) =>
-        outcome.match === "Confirmed" &&
-        !outcome.refunded &&
-        ["purchase", "booking"].includes(outcome.kind),
-    );
+    const paid = uniquePaidConversions(outcomes);
     return {
       channel,
       attempts: attempts.length,
       delivered: attempts.filter(completed).length,
       failed: attempts.filter((attempt) => attempt.status === "failed").length,
       spendMinor: attempts.reduce((sum, attempt) => sum + attempt.costMinor, 0),
-      purchases: uniqueByReference(paid.filter((outcome) => outcome.kind === "purchase")).length,
-      bookings: uniqueByReference(paid.filter((outcome) => outcome.kind === "booking")).length,
+      purchases: paid.filter((outcome) => outcome.kind === "purchase").length,
+      bookings: paid.filter((outcome) => outcome.kind === "booking").length,
       leads: outcomes.filter((outcome) => outcome.kind === "lead" && outcome.match === "Confirmed").length,
       revenueMinor: paid.reduce((sum, outcome) => sum + outcome.amountMinor, 0),
     };
@@ -579,9 +580,10 @@ export function buildMarketingSummary(
       row.failed += itemAttempts.filter((attempt) => attempt.status === "failed").length;
       row.spendMinor += itemAttempts.reduce((sum, attempt) => sum + attempt.costMinor, 0);
       row.outcomes += itemOutcomes.filter((outcome) => outcome.match !== "Unattributed").length;
-      row.revenueMinor += itemOutcomes
-        .filter((outcome) => outcome.match === "Confirmed" && !outcome.refunded && ["purchase", "booking"].includes(outcome.kind))
-        .reduce((sum, outcome) => sum + outcome.amountMinor, 0);
+      row.revenueMinor += uniquePaidConversions(itemOutcomes).reduce(
+        (sum, outcome) => sum + outcome.amountMinor,
+        0,
+      );
       accountMap.set(account, row);
     }
   }
@@ -593,12 +595,7 @@ export function buildMarketingSummary(
     );
     const attempts = current.attempts.filter((attempt) => itemIds.has(attempt.deliverableId));
     const outcomes = current.outcomes.filter((outcome) => itemIds.has(outcome.deliverableId));
-    const paid = outcomes.filter(
-      (outcome) =>
-        outcome.match === "Confirmed" &&
-        !outcome.refunded &&
-        ["purchase", "booking"].includes(outcome.kind),
-    );
+    const paid = uniquePaidConversions(outcomes);
     return {
       campaignId: id,
       name: state.campaigns.find((campaign) => campaign.id === id)?.name ?? "Standalone content",
@@ -621,12 +618,7 @@ export function buildMarketingSummary(
     const itemIds = new Set(items.map((item) => item.id));
     const attempts = current.attempts.filter((attempt) => itemIds.has(attempt.deliverableId));
     const outcomes = current.outcomes.filter((outcome) => itemIds.has(outcome.deliverableId));
-    const paid = outcomes.filter(
-      (outcome) =>
-        outcome.match === "Confirmed" &&
-        !outcome.refunded &&
-        ["purchase", "booking"].includes(outcome.kind),
-    );
+    const paid = uniquePaidConversions(outcomes);
     return {
       ideaId,
       deliverables: items.length,
@@ -643,12 +635,7 @@ export function buildMarketingSummary(
     .map((item) => {
       const attempts = current.attempts.filter((attempt) => attempt.deliverableId === item.id);
       const outcomes = current.outcomes.filter((outcome) => outcome.deliverableId === item.id);
-      const paid = outcomes.filter(
-        (outcome) =>
-          outcome.match === "Confirmed" &&
-          !outcome.refunded &&
-          ["purchase", "booking"].includes(outcome.kind),
-      );
+      const paid = uniquePaidConversions(outcomes);
       return {
         id: item.id,
         title: item.title,
@@ -662,8 +649,8 @@ export function buildMarketingSummary(
         spendMinor: attempts.reduce((sum, attempt) => sum + attempt.costMinor, 0),
         clicks: outcomes.filter((outcome) => outcome.kind === "click" && outcome.match !== "Unattributed").length,
         replies: outcomes.filter((outcome) => outcome.kind === "reply" && outcome.match !== "Unattributed").length,
-        purchases: uniqueByReference(paid.filter((outcome) => outcome.kind === "purchase")).length,
-        bookings: uniqueByReference(paid.filter((outcome) => outcome.kind === "booking")).length,
+        purchases: paid.filter((outcome) => outcome.kind === "purchase").length,
+        bookings: paid.filter((outcome) => outcome.kind === "booking").length,
         leads: outcomes.filter((outcome) => outcome.kind === "lead" && outcome.match === "Confirmed").length,
         confirmedConversions: outcomes.filter(
           (outcome) =>
@@ -673,15 +660,16 @@ export function buildMarketingSummary(
         ).length,
         inferred: outcomes.filter((outcome) => outcome.match === "Inferred").length,
         unattributed: outcomes.filter((outcome) => outcome.match === "Unattributed").length,
-        refunds: outcomes.filter((outcome) => outcome.refunded).length,
+        refunds: uniqueByReference(outcomes.filter((outcome) => outcome.refunded)).length,
         revenueMinor: paid.reduce((sum, outcome) => sum + outcome.amountMinor, 0),
       };
     })
     .filter((row) => row.attempts > 0 || row.clicks + row.replies + row.purchases + row.bookings + row.leads > 0);
 
-  const previousRevenue = previousSnapshot.confirmed.filter(
-    (outcome) => !outcome.refunded,
-  ).reduce((sum, outcome) => sum + outcome.amountMinor, 0);
+  const previousRevenue = uniquePaidConversions(previousSnapshot.confirmed).reduce(
+    (sum, outcome) => sum + outcome.amountMinor,
+    0,
+  );
   const currentMetricValue =
     objective.key === "sales"
       ? current.counts.purchases

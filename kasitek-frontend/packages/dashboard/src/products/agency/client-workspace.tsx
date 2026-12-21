@@ -28,6 +28,8 @@ import { AgencyCommitmentsSection, evaluateDeliveryExceptions } from "@/shared/m
 import { ContentWorkspace } from "@/shared/marketing/content-workspace";
 import { MarketingAnalyticsView } from "@/shared/marketing/marketing-analytics-view";
 import { MarketingOverview } from "@/shared/marketing/marketing-overview";
+import { AgencyMarketingUnavailable } from "@/shared/marketing/agency-marketing-unavailable";
+import { useOptionalRealAuth } from "@/shared/auth/real-auth";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
 import { useAgentsStore } from "@/shared/agents/agents-store";
 import { pendingApprovals } from "@/shared/agents/selectors";
@@ -68,7 +70,7 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
   const base = `/agency/clients/${client.id}`;
   return {
     id: "agency",
-    name: "Agency",
+    name: "Vessel",
     tagline: "Partner and client workspaces",
     basePath: base,
     homeHref: `${base}/overview`,
@@ -142,33 +144,50 @@ export function useClientWorkspace() {
   return value;
 }
 
+function useAgencyMarketingBlocked() {
+  const realAuth = useOptionalRealAuth();
+  return realAuth?.mode === "real";
+}
+
 export function AgencyMarketingOverviewPage() {
   const { marketingContext } = useClientWorkspace();
+  const blocked = useAgencyMarketingBlocked();
+  if (blocked) return <AgencyMarketingUnavailable />;
   return <MarketingOverview context={marketingContext} />;
 }
 
 export function AgencyCampaignsPortfolioPage() {
   const { marketingContext } = useClientWorkspace();
+  const blocked = useAgencyMarketingBlocked();
+  if (blocked) return <AgencyMarketingUnavailable />;
   return <CampaignsPortfolioView context={marketingContext} />;
 }
 
 export function AgencyCampaignsPage() {
   const { marketingContext } = useClientWorkspace();
+  const blocked = useAgencyMarketingBlocked();
+  if (blocked) return <AgencyMarketingUnavailable />;
   return <CampaignsWorkspace context={marketingContext} />;
 }
 
 export function AgencyContentPage() {
   const { marketingContext } = useClientWorkspace();
+  const blocked = useAgencyMarketingBlocked();
+  if (blocked) return <AgencyMarketingUnavailable />;
   return <ContentWorkspace context={marketingContext} />;
 }
 
 export function AgencyTemplatesPage() {
   const { marketingContext } = useClientWorkspace();
+  const blocked = useAgencyMarketingBlocked();
+  if (blocked) return <AgencyMarketingUnavailable />;
   return <TemplatesPage campaignsHref={marketingContext.campaignsHref} />;
 }
 
 export function AgencyAnalyticsPage() {
   const { marketingContext } = useClientWorkspace();
+  const blocked = useAgencyMarketingBlocked();
+  if (blocked) return <AgencyMarketingUnavailable />;
   return <MarketingAnalyticsView context={marketingContext} />;
 }
 

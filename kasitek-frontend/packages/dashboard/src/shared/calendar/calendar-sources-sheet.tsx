@@ -335,7 +335,7 @@ export function CalendarSourcesSheet({
             </label>
             <div className="flex items-end">
               <p className="text-[11px] leading-4 text-muted-foreground">
-                Conflicts come from the calendars above and from existing Growth bookings.
+                Conflicts come from the calendars above and from existing Ripple bookings.
               </p>
             </div>
           </div>

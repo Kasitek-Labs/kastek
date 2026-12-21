@@ -743,7 +743,7 @@ test("Customer-facing prototype stays inactive until tested and explicitly activ
   await expect(page.locator(".lab-content h1")).toContainText("Support Bot");
   await expect(page.getByText(/Test channel:.*Active \(simulated\)/).first()).toBeVisible();
   await page.getByRole("tab", { name: "Chat", exact: true }).click();
-  await expect(page.getByText("Simulated customer question").first()).toBeVisible();
+  await expect(page.getByLabel("Simulated customer question")).toBeVisible();
   await page
     .getByLabel("Simulated customer question")
     .fill("Hi, are you open on Saturdays and can I book a workshop for two?");

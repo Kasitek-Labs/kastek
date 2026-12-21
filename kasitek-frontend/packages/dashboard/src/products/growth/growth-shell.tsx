@@ -9,7 +9,20 @@ export function GrowthShell() {
       brand={
         <OrgMenu
           product={growthProduct}
-          mark={<img src="/logo.svg" alt="" className="lab-brand-mark" />}
+          mark={
+            <>
+              <img
+                src="/ripple/svg/ripple-mark-on-light.svg"
+                alt=""
+                className="lab-brand-mark ripple-mark ripple-mark-light"
+              />
+              <img
+                src="/ripple/svg/ripple-mark-on-dark.svg"
+                alt=""
+                className="lab-brand-mark ripple-mark ripple-mark-dark"
+              />
+            </>
+          }
         />
       }
     />

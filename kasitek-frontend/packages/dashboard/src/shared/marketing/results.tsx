@@ -9,6 +9,12 @@ import { money } from "./campaign-planning";
 import { completed } from "./delivery-engine";
 import { dayAt } from "./lab-state";
 import { CHANNEL_META } from "./marketing-fixtures";
+import {
+  filterAccessibleItems,
+  marketingCan,
+  marketingDenialReason,
+  type MarketingPermissionScope,
+} from "./marketing-permissions";
 import { useMarketingStore } from "./marketing-store";
 import { buildMarketingSummary, summaryQueryParams, type MetricsFilter } from "./metrics";
 import { formatZonedDateTime } from "../lib/timezone";
@@ -40,7 +46,46 @@ function summarySnapshot(commitments: ReturnType<typeof evaluateCommitments>, ro
   };
 }
 
-export function Results({ campaignId }: { campaignId?: string }) {
+function defaultResultsScope(
+  actor: string,
+  isAgency: boolean,
+  pathname: string,
+): MarketingPermissionScope {
+  const clientMatch = pathname.match(/^\/agency\/clients\/([^/]+)/);
+  const routeClientId = clientMatch?.[1];
+  if (actor === "client") {
+    const clientId = routeClientId ?? "client";
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "reviewer",
+      assignedClientId: clientId,
+      clientId,
+    };
+  }
+  if (actor === "editor" || actor === "reviewer") {
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "member",
+      clientId: routeClientId,
+    };
+  }
+  return {
+    signedIn: true,
+    workspaceKind: isAgency ? "organization" : "personal",
+    role: "owner",
+    clientId: routeClientId,
+  };
+}
+
+export function Results({
+  campaignId,
+  permissionScope,
+}: {
+  campaignId?: string;
+  permissionScope?: MarketingPermissionScope;
+}) {
   const {
     state: s,
     insightsDisconnected,
@@ -51,13 +96,23 @@ export function Results({ campaignId }: { campaignId?: string }) {
     clientReports,
     actor,
     workspaceTimeZone,
+    isLiveMode,
+    liveInsightsRaw,
+    livePartialErrors,
+    liveExportInsights,
   } = useMarketingStore();
   const zone = workspaceTimeZone;
   const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
   const base = pathname.split(/\/(campaigns|analytics|content)(\/|$)/)[0] || "/growth";
   const isAgency = pathname.startsWith("/agency/");
-  const isClientActor = actor === "client" || actor === "reviewer";
+  const scopePermissions =
+    permissionScope ?? defaultResultsScope(actor, isAgency, pathname);
+  const canView = marketingCan(scopePermissions, "view");
+  const canExport = marketingCan(scopePermissions, "export");
+  const exportDenialReason = marketingDenialReason(scopePermissions, "export");
+  const isClientActor =
+    actor === "client" || actor === "reviewer" || scopePermissions.role === "reviewer";
   const labMode = isDemoLabMode("demo");
   const [scope, setScope] = React.useState(campaignId ?? params.get("scope") ?? params.get("campaignId") ?? "");
   const [channel, setChannel] = React.useState<MetricsFilter["channel"]>(
@@ -72,6 +127,8 @@ export function Results({ campaignId }: { campaignId?: string }) {
   const [outcomeFilter, setOutcomeFilter] = React.useState<"all" | "confirmed" | "inferred" | "unattributed">(
     "all",
   );
+  const [refreshing, setRefreshing] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
   const effectiveClientSafe = isClientActor || clientSafePreview;
 
   function syncParams(next: Partial<MetricsFilter> & { scope?: string }) {
@@ -105,9 +162,32 @@ export function Results({ campaignId }: { campaignId?: string }) {
   );
   const { period } = summary;
   const campaign = s.campaigns.find((c) => c.id === campaignId);
+  const insightFilter = React.useMemo(
+    () => ({
+      ...(campaignId ?? (scope && scope !== "standalone" ? scope : undefined)
+        ? { campaignId: campaignId ?? scope }
+        : {}),
+      ...(selected ? { postId: selected } : {}),
+      from: period.since,
+      to: period.until,
+      timezone: zone,
+    }),
+    [campaignId, scope, selected, period.since, period.until, zone],
+  );
+  React.useEffect(() => {
+    if (!isLiveMode) return;
+    void refreshInsights(insightFilter, { silent: true });
+  }, [isLiveMode, insightFilter, refreshInsights]);
   const isOpenEnded =
     campaign && (campaign.duration ?? (campaign.mode === "ongoing" ? "open" : "fixed")) === "open";
-  const items = summary.deliverables;
+  const accessibleDeliverables = filterAccessibleItems(
+    scopePermissions,
+    summary.deliverables as Array<(typeof summary.deliverables)[number] & { clientId?: string }>,
+  );
+  const accessibleIds = new Set(accessibleDeliverables.map((item) => item.id));
+  const selectedAccessible =
+    selected && accessibleIds.has(selected) ? selected : "";
+  const items = accessibleDeliverables;
   const events = summary.attempts;
   const outcomes = summary.outcomes;
   const visible = items;
@@ -121,12 +201,12 @@ export function Results({ campaignId }: { campaignId?: string }) {
   const deliveryRateLabel = events.length
     ? `${sent.length} / ${events.length} (${Math.round((sent.length / events.length) * 100)}%)`
     : "Unknown (no dispatches yet)";
-  const rows = summary.deliverableRows;
+  const rows = summary.deliverableRows.filter((row) => accessibleIds.has(row.id));
   const commitments = evaluateCommitments(s, zone);
   const exceptions = evaluateDeliveryExceptions(s, zone);
   const currentPeriod = dayAt(s.now, zone).slice(0, 7);
   const latestSignOff = clientReports.find((r) => r.period === currentPeriod);
-  const canEdit = actor === "owner" || actor === "editor";
+  const canEdit = marketingCan(scopePermissions, "edit");
   const hasPriorData = summary.comparison.previous !== null;
   const periodCards = [
     { label: "Current", since: period.since, until: period.until },
@@ -158,7 +238,37 @@ export function Results({ campaignId }: { campaignId?: string }) {
     ).toString();
   }
 
-  function download() {
+  async function download() {
+    if (!canExport) {
+      toast.error(exportDenialReason ?? "Export permission required");
+      return;
+    }
+    if (isLiveMode && liveExportInsights) {
+      setExporting(true);
+      try {
+        const result = await liveExportInsights({
+          campaignId:
+            campaignId ?? (scope && scope !== "standalone" ? scope : undefined),
+          postId: selectedAccessible || undefined,
+          from: period.since,
+          to: period.until,
+          timezone: zone,
+        });
+        if (!result.ok || !result.csv) {
+          toast.error(result.error ?? "Could not export insights.");
+          return;
+        }
+        const url = URL.createObjectURL(new Blob([result.csv], { type: "text/csv" }));
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "marketing-insights.csv";
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } finally {
+        setExporting(false);
+      }
+      return;
+    }
     const clientSafe = effectiveClientSafe;
     const payload = clientSafe
       ? {
@@ -225,6 +335,14 @@ export function Results({ campaignId }: { campaignId?: string }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  if (!canView) {
+    return (
+      <div className="lab-glass-card text-sm text-muted-foreground">
+        {marketingDenialReason(scopePermissions, "view") ?? "Access required"}
+      </div>
+    );
+  }
+
   return (
     <div className="lab-section-stack">
       <div className="lab-glass-card space-y-3">
@@ -261,13 +379,25 @@ export function Results({ campaignId }: { campaignId?: string }) {
               </Button>
             )}
             {!isClientActor && (
-              <Button size="sm" variant="outline" onClick={download}>
-                Export JSON
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canExport || exporting}
+                title={!canExport ? (exportDenialReason ?? undefined) : undefined}
+                onClick={() => void download()}
+              >
+                {isLiveMode ? (exporting ? "Exporting..." : "Export CSV") : "Export JSON"}
               </Button>
             )}
             {isClientActor && (
-              <Button size="sm" variant="outline" onClick={download}>
-                Export summary
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canExport || exporting}
+                title={!canExport ? (exportDenialReason ?? undefined) : undefined}
+                onClick={() => void download()}
+              >
+                {isLiveMode ? (exporting ? "Exporting..." : "Export CSV") : "Export summary"}
               </Button>
             )}
           </div>
@@ -337,7 +467,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
           <label>
             Content
             <select
-              value={selected}
+              value={selectedAccessible}
               onChange={(event) => {
                 setSelected(event.target.value);
                 syncParams({ deliverableId: event.target.value || undefined });
@@ -643,12 +773,24 @@ export function Results({ campaignId }: { campaignId?: string }) {
             <span className="text-muted-foreground">
               Insights refreshed: {formatZonedDateTime(insightsRefreshedAt, zone, { timeStyle: "medium" })}
             </span>
-            {!insightsDisconnected && (
-              <Button size="sm" variant="outline" onClick={() => refreshInsights()}>
-                Refresh
+            {(!insightsDisconnected || isLiveMode) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={refreshing}
+                onClick={async () => {
+                  setRefreshing(true);
+                  try {
+                    await refreshInsights(insightFilter);
+                  } finally {
+                    setRefreshing(false);
+                  }
+                }}
+              >
+                {refreshing ? "Refreshing..." : "Refresh"}
               </Button>
             )}
-            {labMode && (
+            {!isLiveMode && labMode && (
               <Button
                 size="sm"
                 variant="outline"
@@ -657,7 +799,7 @@ export function Results({ campaignId }: { campaignId?: string }) {
                 {insightsDisconnected ? "Reconnect insights" : "Simulate insights disconnected"}
               </Button>
             )}
-            {!labMode && insightsDisconnected && (
+            {!isLiveMode && !labMode && insightsDisconnected && (
               <Button size="sm" variant="outline" onClick={() => setInsightsDisconnected(false)}>
                 Reconnect insights
               </Button>
@@ -670,6 +812,74 @@ export function Results({ campaignId }: { campaignId?: string }) {
             <strong>Platform insights disconnected:</strong> Reach and platform engagement metrics
             are shown as <strong>Unknown</strong> (never replaced with 0). Level 2 publication
             receipts above remain verified.
+          </div>
+        )}
+        {isLiveMode && (
+          <div
+            className="space-y-2 rounded-lg border bg-secondary/15 p-3 text-xs"
+            aria-label="Live reconciled insights"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-foreground">Reconciled delivery &amp; outcomes</strong>
+              {liveInsightsRaw && (
+                <span className="text-muted-foreground">
+                  {liveInsightsRaw.availability === "available"
+                    ? "Available"
+                    : "Unavailable"}
+                  {" · "}
+                  {liveInsightsRaw.stale ? "Stale (held or uncertain work)" : "Current"}
+                  {" · "}
+                  {liveInsightsRaw.period.from.slice(0, 10)} →{" "}
+                  {liveInsightsRaw.period.to.slice(0, 10)}{" "}
+                  {liveInsightsRaw.period.timezone}
+                </span>
+              )}
+            </div>
+            {liveInsightsRaw ? (
+              <>
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-md border bg-background/60 p-2">
+                    <span className="block text-muted-foreground">Accepted</span>
+                    <strong>{liveInsightsRaw.totals.accepted}</strong>
+                  </div>
+                  <div className="rounded-md border bg-background/60 p-2">
+                    <span className="block text-muted-foreground">Confirmed delivery</span>
+                    <strong>{liveInsightsRaw.totals.confirmedDelivery}</strong>
+                  </div>
+                  <div className="rounded-md border bg-background/60 p-2">
+                    <span className="block text-muted-foreground">Failed · Held · Unknown</span>
+                    <strong>
+                      {liveInsightsRaw.totals.failed} · {liveInsightsRaw.totals.held} ·{" "}
+                      {liveInsightsRaw.totals.unknown}
+                    </strong>
+                  </div>
+                  <div className="rounded-md border bg-background/60 p-2">
+                    <span className="block text-muted-foreground">Confirmed revenue</span>
+                    <strong>{money(liveInsightsRaw.totals.confirmedRevenueMinor)}</strong>
+                    <span className="block text-muted-foreground">
+                      Inferred {money(liveInsightsRaw.totals.inferredRevenueMinor)} excluded
+                    </span>
+                  </div>
+                </div>
+                {liveInsightsRaw.stale && (
+                  <p className="text-amber-700 dark:text-amber-300">
+                    Some delivery work is held or uncertain; metrics may change after reconciliation.
+                  </p>
+                )}
+                {liveInsightsRaw.availability === "unavailable" && (
+                  <p className="text-muted-foreground">
+                    No confirmed delivery or outcome records for this period.
+                  </p>
+                )}
+              </>
+            ) : livePartialErrors.some((entry) => entry.startsWith("Marketing insights")) ? (
+              <p className="text-amber-700 dark:text-amber-300">
+                Insights unavailable:{" "}
+                {livePartialErrors.find((entry) => entry.startsWith("Marketing insights"))}
+              </p>
+            ) : (
+              <p className="text-muted-foreground">No insights loaded for this period.</p>
+            )}
           </div>
         )}
 
@@ -730,7 +940,12 @@ export function Results({ campaignId }: { campaignId?: string }) {
           />
         </div>
 
-        <div className="grid gap-2 rounded-lg border p-3 text-xs sm:grid-cols-3">
+        <div className="space-y-2">
+          <h4 className="text-xs font-semibold text-foreground">Outcome reconciliation</h4>
+          <div
+            className="grid gap-2 rounded-lg border p-3 text-xs sm:grid-cols-2 xl:grid-cols-4"
+            aria-label="Outcome reconciliation"
+          >
           <div>
             <strong>Confirmed</strong>
             <p className="text-muted-foreground">
@@ -749,6 +964,20 @@ export function Results({ campaignId }: { campaignId?: string }) {
             <p className="text-muted-foreground">
               {summary.unattributed.length} outcomes outside the 7-day delivery window
             </p>
+          </div>
+          <div>
+            <strong>Unavailable</strong>
+            <p className="text-muted-foreground">
+              {[
+                insightsDisconnected
+                  ? "Platform reach and insights unavailable (disconnected)"
+                  : "",
+                summary.objective.unknownReason ?? "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "None recorded"}
+            </p>
+          </div>
           </div>
         </div>
 

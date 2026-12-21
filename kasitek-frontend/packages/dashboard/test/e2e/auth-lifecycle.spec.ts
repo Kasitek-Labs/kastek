@@ -145,7 +145,7 @@ test("A02: annual signup, resend/verify, personal onboarding and review create o
   await page.goto(NORMAL_DEMO + secondHref!);
   await page.waitForURL((url) => url.pathname === "/growth/onboarding");
   await expect(
-    page.getByRole("heading", { level: 1, name: "How will you use Growth?" }),
+    page.getByRole("heading", { level: 1, name: "How will you use Ripple?" }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "For myself" }).click();
@@ -304,7 +304,7 @@ test("A03: invalid login, neutral recovery, single-use password reset and new pa
   await fillSignIn(page, "nomsa@example.com", newPassword);
   await page.waitForURL((url) => url.pathname === "/growth/onboarding");
   await expect(
-    page.getByRole("heading", { level: 1, name: "How will you use Growth?" }),
+    page.getByRole("heading", { level: 1, name: "How will you use Ripple?" }),
   ).toBeVisible();
   const sessionRaw = await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY);
   expect(sessionRaw).toBeTruthy();
@@ -409,7 +409,7 @@ test("A03: session expiry mid-onboarding redirects to sign in and restores the d
   await page.getByRole("button", { name: "Apply scenario" }).click();
   await page.waitForURL((url) => url.pathname === "/growth/onboarding");
   await expect(
-    page.getByRole("heading", { level: 1, name: "How will you use Growth?" }),
+    page.getByRole("heading", { level: 1, name: "How will you use Ripple?" }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "For myself" }).click();

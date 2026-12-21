@@ -18,6 +18,8 @@ import { Button } from "@kasitek-labs/ui/button";
 import { CampaignBriefDialog, fieldStyle } from "./campaign-brief";
 import { campaignSummary, planFor } from "./campaign-planning";
 import { Input } from "@kasitek-labs/ui/input";
+import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import { toast } from "sonner";
 import { BrandIcon, BRAND_LABEL } from "@/shared/components/brand-icon";
 import {
   LabDetailSheet,
@@ -65,7 +67,8 @@ const BOARD_COLUMNS: { status: CampaignStatus; label: string }[] = [
 
 export function CampaignsPortfolioView({ context }: { context: MarketingWorkspaceContext }) {
   const navigate = useNavigate();
-  const { campaigns, deliverables, gates, schedules, playbooks, setActiveCampaignId, actor } =
+  const { prompt } = useConfirmationDialog();
+  const { campaigns, deliverables, gates, schedules, playbooks, setActiveCampaignId, actor, scopeKey } =
     useMarketingStore();
 
   const [params, setParams] = useSearchParams();
@@ -81,6 +84,47 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
     params.get("new") === "1" || params.has("duplicate"),
   );
   const [selectedPlaybook, setSelectedPlaybook] = React.useState<CampaignPlaybook>();
+  const viewsKey = "kasitek-lab:campaign-views:" + scopeKey;
+  const [savedViews, setSavedViews] = React.useState<Array<{ name: string; query: string }>>(
+    () => {
+      try {
+        const raw = localStorage.getItem(viewsKey);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed)
+          ? parsed.filter((entry) => entry && typeof entry.name === "string" && typeof entry.query === "string")
+          : [];
+      } catch {
+        return [];
+      }
+    },
+  );
+  function persistViews(next: Array<{ name: string; query: string }>) {
+    setSavedViews(next);
+    try {
+      localStorage.setItem(viewsKey, JSON.stringify(next));
+    } catch {
+      // Saved views are best effort when storage is unavailable.
+    }
+  }
+  async function saveView() {
+    const current = new URLSearchParams(params);
+    for (const key of ["new", "duplicate", "template", "resume"]) current.delete(key);
+    const query = current.toString();
+    const name = await prompt({
+      title: "Save campaign view",
+      label: "View name",
+      defaultValue: "My campaign view",
+      confirmLabel: "Save view",
+    });
+    if (!name?.trim()) return;
+    const trimmed = name.trim();
+    const next = [
+      ...savedViews.filter((entry) => entry.name !== trimmed),
+      { name: trimmed, query },
+    ];
+    persistViews(next);
+    toast.success("Saved view · " + trimmed);
+  }
   const modeFilter = params.get("mode") || "all";
   const owner = params.get("owner");
   const channel = params.get("channel");
@@ -159,7 +203,11 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
 
   function openCampaign(campaign: MarketingCampaign) {
     setActiveCampaignId(campaign.id);
-    navigate(`${context.campaignsHref}/${campaign.id}?${returnParams}`);
+    const query = new URLSearchParams(returnParams);
+    if (campaign.setupComplete === false) query.set("resume", "1");
+    navigate(
+      `${context.campaignsHref}/${campaign.id}${query.size ? "?" + query.toString() : ""}`,
+    );
   }
 
   function getRowSummary(campaign: MarketingCampaign) {
@@ -531,6 +579,28 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 <Button size="sm" variant="ghost" onClick={() => setParams({}, { replace: true })}>
                   Clear
                 </Button>
+                <Button size="sm" variant="outline" onClick={() => void saveView()}>
+                  Save view
+                </Button>
+                {savedViews.length ? (
+                  <select
+                    aria-label="Saved campaign views"
+                    className={fieldStyle + " max-w-44"}
+                    value=""
+                    onChange={(event) => {
+                      const view = savedViews.find((entry) => entry.name === event.target.value);
+                      if (view)
+                        setParams(new URLSearchParams(view.query), { replace: true });
+                    }}
+                  >
+                    <option value="">Saved views</option>
+                    {savedViews.map((view) => (
+                      <option key={view.name} value={view.name}>
+                        {view.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b px-[var(--lab-section-x)] py-3">
                 <div className="flex items-center gap-2">
@@ -793,7 +863,12 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
           duplicateId={params.get("duplicate")}
           templateId={params.get("template")}
           onClose={closeDialog}
-          onCreated={(created) => {
+          onCreated={(result) => {
+            const { campaign: created, partial } = result;
+            if (partial) {
+              navigate(context.campaignsHref + "/" + created.id + "?resume=1");
+              return;
+            }
             const query = new URLSearchParams(returnParams);
             const hasDirect = created.channels.some((c) => c === "whatsapp" || c === "email");
             query.set(

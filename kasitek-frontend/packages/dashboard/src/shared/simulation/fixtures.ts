@@ -217,7 +217,7 @@ export function createInitialSimState(now = fixtureTime): SimState {
       paymentMethodId: agencyPaymentMethod.id,
       billingProfile: {
         ...DEMO_BILLING_PROFILE,
-        name: "KasiTek Agency",
+        name: "KasiTek Vessel",
         email: "billing@kasitek.agency",
       },
     }),

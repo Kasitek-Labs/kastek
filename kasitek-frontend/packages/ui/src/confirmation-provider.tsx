@@ -38,25 +38,44 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
   const [promptValue, setPromptValue] = React.useState("")
   const confirmResolve = React.useRef<((value: boolean) => void) | null>(null)
   const promptResolve = React.useRef<((value: string | null) => void) | null>(null)
+  const confirmTrigger = React.useRef<HTMLElement | null>(null)
+  const promptTrigger = React.useRef<HTMLElement | null>(null)
+
+  function restoreFocus(target: HTMLElement | null) {
+    if (!target) return
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (target.isConnected) target.focus()
+      })
+    })
+  }
 
   const settleConfirm = React.useCallback((value: boolean) => {
     confirmResolve.current?.(value)
     confirmResolve.current = null
     setConfirmOptions(null)
+    restoreFocus(confirmTrigger.current)
+    confirmTrigger.current = null
   }, [])
 
   const settlePrompt = React.useCallback((value: string | null) => {
     promptResolve.current?.(value)
     promptResolve.current = null
     setPromptOptions(null)
+    restoreFocus(promptTrigger.current)
+    promptTrigger.current = null
   }, [])
 
   const value = React.useMemo<ConfirmationContextValue>(() => ({
     confirm: (options) => new Promise<boolean>((resolve) => {
+      confirmTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
       confirmResolve.current = resolve
       setConfirmOptions(options)
     }),
     prompt: (options) => new Promise<string | null>((resolve) => {
+      promptTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
       promptResolve.current = resolve
       setPromptValue(options.defaultValue ?? "")
       setPromptOptions(options)

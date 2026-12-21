@@ -54,7 +54,7 @@ function OutcomeForm(){
  <Button size="sm" type="submit" disabled={kind==="purchase"&&Boolean(promoCode.trim())&&!promoCheck.valid}>Record outcome</Button></form>
 }
 function Simulation(){
- const {actor,simulate,mutate,now,delivery,capacity,offline,activity,replace,scopeKey,insightsDisconnected,setInsightsDisconnected}=useMarketingStore();
+ const {actor,simulate,mutate,state,simulateExternalRename,reconnectAccount,now,delivery,capacity,offline,activity,replace,scopeKey,insightsDisconnected,setInsightsDisconnected}=useMarketingStore();
  const [preset,setPreset]=React.useState<MarketingPresetId>("baseline");
  const {confirm}=useConfirmationDialog();
  const [format,setFormat]=React.useState<ChannelFormat>("whatsapp");
@@ -89,11 +89,25 @@ function Simulation(){
  })}
  </div>
  </div></section>
+ <section><h3>Social accounts</h3>
+ {state.socialAccounts.length===0?<p className="text-sm text-muted-foreground">No social accounts in this workspace.</p>:<div className="space-y-2">
+ {state.socialAccounts.map(account=><div key={account.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2 text-sm">
+  <div className="min-w-0">
+   <div className="font-medium">{account.providerLabel} · {account.handle}</div>
+   <div className="text-xs text-muted-foreground">{account.status}{account.statusReason?` · ${account.statusReason}`:""}</div>
+  </div>
+  <div className="flex flex-wrap gap-2">
+   {account.status!=="connected"&&<Button size="sm" variant="outline" onClick={()=>{const r=reconnectAccount(account.id);if(r.ok)toast.success("Account reconnected.");else toast.error(r.error)}}>Reconnect {account.handle}</Button>}
+   <Button size="sm" variant="outline" onClick={()=>{const r=simulateExternalRename(account.id);if(r.ok)toast.success("External account changed.");else toast.error(r.error)}}>Rename {account.handle} externally</Button>
+  </div>
+ </div>)}
+ </div>}
+ </section>
  <section><h3>Customer activity</h3><OutcomeForm/></section>
  <section><h3>Workspace preset</h3><div className="marketing-fields">
  <label>Preset<select value={preset} onChange={e=>setPreset(e.target.value as MarketingPresetId)}>{MARKETING_PRESETS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
  <p className="text-xs text-muted-foreground">{MARKETING_PRESETS.find(item=>item.id===preset)?.description}</p>
- <Button size="sm" variant="outline" onClick={()=>{const label=MARKETING_PRESETS.find(item=>item.id===preset)?.label??preset;if(mutate("Loaded preset · "+label,d=>{const next=seedMarketingPreset(preset,d.now,scopeKey.split("kasitek-lab:marketing:")[1]??"growth:labs");Object.assign(d,next,{now:d.now,offset:d.offset,actor:d.actor,actorOverride:d.actorOverride});}))toast.success("Preset loaded.")}}>Load preset</Button>
+ <Button size="sm" variant="outline" onClick={()=>{const label=MARKETING_PRESETS.find(item=>item.id===preset)?.label??preset;if(mutate("Loaded preset · "+label,d=>{const next=seedMarketingPreset(preset,d.now,scopeKey.split("kasitek-lab:marketing:")[1]??"growth:labs");const contentFixture=preset.startsWith("content-");Object.assign(d,next,{now:contentFixture?next.now:d.now,offset:contentFixture?next.offset:d.offset,actor:d.actor,actorOverride:d.actorOverride});}))toast.success("Preset loaded.")}}>Load preset</Button>
  </div></section>
  <section><h3>Agent activity log</h3>{activity.length===0&&<p>No activity yet</p>}{activity.slice(0,50).map((a,i)=><p key={i} className="mb-3 break-words text-sm">{a.label}<small className="block text-muted-foreground">{a.actor} · {new Date(a.at).toLocaleString()}</small></p>)}</section>
  <AgentsLabControls/>

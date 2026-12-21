@@ -93,6 +93,20 @@ New internal agent configurations use publication revision 11 and runtime adapte
 Retained publication 10/runtime 7 keep their original identities and tool sets. Existing pinned
 agents receive the new tools through the existing explicit defaults-upgrade action.
 
+## Shared dashboard simulation
+
+The separate `kasitek-frontend` Content Studio uses workspace-scoped browser data.
+Its review stages are captured on submission. An internal approval can advance
+a Vessel submission to client review without authorizing delivery. Changing a
+default policy leaves pending stages intact.
+
+Repurposing copies selected creative fields into a new draft. The destination
+editor collects its own account, recipient and schedule choices. LinkedIn
+document previews use ordered image pages. Direct previews exclude ineligible
+contacts and identify missing substitutions. Landing handoff produces no receipt
+until an owner verifies the same destination. Ad export stays paused with zero
+spend. These simulations do not call the production adapters described above.
+
 ## Verification and release
 
 Real PostgreSQL checks live in `content-media-library.test.ts`, `content-templates.test.ts` and

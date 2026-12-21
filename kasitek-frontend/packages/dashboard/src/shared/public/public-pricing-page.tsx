@@ -44,19 +44,19 @@ const COPY: Record<
   }
 > = {
   growth: {
-    brand: "growth",
+    brand: "ripple",
     heading: "Plans for every stage.",
     intro: "Compare contact limits and team seats.",
     home: "/growth",
-    homeLabel: "Growth",
+    homeLabel: "Ripple",
     dashboard: "/growth/campaigns",
   },
   agency: {
-    brand: "agency",
+    brand: "vessel",
     heading: "Plans for your agency.",
     intro: "Compare client limits and team seats.",
     home: "/agency",
-    homeLabel: "Agency",
+    homeLabel: "Vessel",
     dashboard: "/agency/overview",
   },
 };
@@ -233,13 +233,16 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
         : `/${product}/onboarding`
       : copy.dashboard;
 
-  usePageTitle(product === "growth" ? "Pricing | KasiTek Growth" : "Pricing | KasiTek Agency");
+  usePageTitle(product === "growth" ? "Pricing | Ripple" : "Pricing | Vessel");
 
   return (
     <div className={styles.page}>
       <header className={styles.nav}>
-        <Link to={copy.home} className={styles.brand} aria-label={`KasiTek ${copy.homeLabel} home`}>
-          kasitek<span>/ {copy.brand}</span>
+        <Link to={copy.home} className={styles.brand} aria-label={`${copy.homeLabel} home`}>
+          <img
+            src={`/${product === "growth" ? "ripple" : "vessel"}/svg/${product === "growth" ? "ripple" : "vessel"}-horizontal-on-light.svg`}
+            alt={copy.homeLabel}
+          />
         </Link>
         <nav aria-label="Public navigation">
           <Link to={`/${product}/pricing`} aria-current="page">

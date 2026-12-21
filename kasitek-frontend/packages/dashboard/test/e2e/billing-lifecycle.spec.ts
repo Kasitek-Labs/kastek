@@ -151,7 +151,7 @@ test("A08: public Growth pricing compares monthly and annual totals, savings, cu
 }) => {
   await mockStandaloneAuth(page);
   await page.goto(GROWTH + "/growth/pricing");
-  await expect(page).toHaveTitle("Pricing | KasiTek Growth");
+  await expect(page).toHaveTitle("Pricing | Ripple");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Plans for every stage.");
 
   const cadence = page.getByRole("group", { name: "Billing cadence" });
@@ -380,7 +380,7 @@ test("A08: Agency pricing and Plans & pricing keep their own catalog and limits"
   await signInSeeded(page);
   await page.goto(NORMAL_DEMO + "/agency/upgrade");
   await expect(page.locator(".lab-content h1")).toHaveText("Plans & pricing");
-  await expect(page.locator(".lab-content")).toContainText("KasiTek Agency · Studio workspace");
+  await expect(page.locator(".lab-content")).toContainText("KasiTek Vessel · Studio workspace");
   await expect(
     page.locator('[data-plan="starter"], [data-plan="growth"], [data-plan="scale"]'),
   ).toHaveCount(0);

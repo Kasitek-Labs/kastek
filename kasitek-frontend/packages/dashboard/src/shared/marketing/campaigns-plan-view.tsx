@@ -13,9 +13,9 @@ import {
 } from "@kasitek-labs/ui/dialog";
 import { CampaignBriefDialog, Field, fieldStyle } from "./campaign-brief";
 import { Recurrence } from "./campaign-recurrence";
-import { dateRange, shiftDate, planFor, createsCycle } from "./campaign-planning";
+import { campaignPhaseReadiness, dateRange, shiftDate, planFor, createsCycle } from "./campaign-planning";
 import { zoneFor } from "./delivery-engine";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import { dayLabel, editPatch } from "./editorial";
 import { STATUS_META } from "./marketing-fixtures";
 import type {
@@ -57,12 +57,23 @@ function published(d: MarketingDeliverable) {
 
 export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props) {
   const { confirm } = useConfirmationDialog();
-  const { gates, deliverables, actor, mutate, updateCampaign, toggleGate, removeGate } =
-    useMarketingStore();
+  const {
+    gates,
+    deliverables,
+    actor,
+    mutate,
+    updateCampaign,
+    toggleGate,
+    removeGate,
+    isLiveMode,
+    savePostDraftLive,
+    now,
+  } = useMarketingStore();
   const plan = planFor(c);
   const canEdit = actor === "owner" || actor === "editor";
   const tasks = gates.filter((g) => g.campaignId === c.id);
   const work = deliverables.filter((d) => d.campaignId === c.id);
+  const readiness = campaignPhaseReadiness(c, deliverables, gates);
   const [editBrief, setEditBrief] = React.useState(false);
   const [error, setError] = React.useState("");
   const [editor, setEditor] = React.useState<Editor>();
@@ -70,11 +81,12 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
     setError("");
     setEditor(e);
   }
-  function move(index: number, by: number) {
+  async function move(index: number, by: number) {
     const list = c.phases.slice();
     const [row] = list.splice(index, 1);
     list.splice(index + by, 0, row);
-    updateCampaign(c.id, { phases: list });
+    const result = await awaitChange(updateCampaign(c.id, { phases: list }));
+    if (!result.ok) setError(result.error ?? "Could not reorder phases.");
   }
   async function remove(p: CampaignPhase) {
     if (
@@ -85,6 +97,20 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
         confirmLabel: "Remove",
       })
     ) {
+      if (
+        c.phases.length === 1 ||
+        [...gates, ...deliverables].some((d) => d.campaignId === c.id && d.phaseKey === p.key)
+      ) {
+        setError("Move all tasks and content first.");
+        return;
+      }
+      if (isLiveMode) {
+        const result = await awaitChange(
+          updateCampaign(c.id, { phases: c.phases.filter((i) => i.id !== p.id) }),
+        );
+        if (!result.ok) setError(result.error ?? "Could not remove phase.");
+        return;
+      }
       mutate("Removed phase · " + p.title, (s) => {
         const row = s.campaigns.find((campaign) => campaign.id === c.id);
         if (
@@ -112,7 +138,7 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
         (shifts.includes(d) ? moved(d) : d.scheduledDate) === moved(i),
     );
   }
-  function save() {
+  async function save() {
     if (!editor) return;
     if (editor.kind !== "shift" && !editor.row.title.trim()) return setError("Enter a title.");
     if (
@@ -129,6 +155,100 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
       if (!editor.row.owner.trim()) return setError("Enter an owner.");
       if (createsCycle(list, editor.row.id, editor.row.dependsOn ?? []))
         return setError("This would create a circular dependency.");
+    }
+    if (isLiveMode) {
+      if (editor.kind === "phase") {
+        const row = { ...editor.row, window: dateRange(editor.row.start, editor.row.end) };
+        const previous = c.phases.find((p) => p.id === row.id);
+        const nextPhases = previous
+          ? c.phases.map((p) => (p.id === row.id ? row : p))
+          : [...c.phases, row];
+        const result = await awaitChange(updateCampaign(c.id, { phases: nextPhases }));
+        if (!result.ok) return setError(result.error ?? "Could not save phase.");
+        open();
+        return;
+      }
+      if (editor.kind === "work") {
+        if (!savePostDraftLive) return setError("Saving content is unavailable.");
+        const previous = deliverables.find((i) => i.id === editor.row.id);
+        if (!previous || published(previous) || previous.version !== editor.row.version)
+          return setError("Content changed. Reopen this item.");
+        const { phaseKey, owner, fixedDate, dependsOn, scheduledDate, scheduledTime } =
+          editor.row;
+        const updated = {
+          ...previous,
+          ...editPatch(previous),
+          phaseKey,
+          owner,
+          fixedDate,
+          dependsOn,
+          scheduledDate,
+          scheduledTime,
+          scheduledDayLabel: dayLabel(scheduledDate),
+        };
+        const result = await savePostDraftLive(updated);
+        if (!result.ok) return setError(result.error ?? "Could not save content.");
+        open();
+        return;
+      }
+      if (editor.kind === "shift") {
+        if (!savePostDraftLive) return setError("Saving content is unavailable.");
+        const nextPlan = plan
+          ? {
+              ...plan,
+              start: shiftDate(plan.start, days),
+              end: shiftDate(plan.end, days),
+              revision: plan.revision + 1,
+              history: [
+                ...plan.history,
+                { at: now, actor, revision: plan.revision, brief: { ...c.brief } },
+              ],
+            }
+          : undefined;
+        const nextPhases = c.phases.map((p) =>
+          !phase || p.key === phase
+            ? {
+                ...p,
+                start: p.start ? shiftDate(p.start, days) : p.start,
+                end: p.end ? shiftDate(p.end, days) : p.end,
+                window: dateRange(
+                  p.start ? shiftDate(p.start, days) : p.start,
+                  p.end ? shiftDate(p.end, days) : p.end,
+                ),
+              }
+            : p,
+        );
+        const result = await awaitChange(
+          updateCampaign(c.id, {
+            ...(nextPlan
+              ? {
+                  plan: nextPlan,
+                  dateRange: dateRange(nextPlan.start, nextPlan.end),
+                  startMonth: nextPlan.start.slice(0, 7),
+                  brief: { ...c.brief, windowLabel: dateRange(nextPlan.start, nextPlan.end) },
+                }
+              : {}),
+            phases: nextPhases,
+          }),
+        );
+        if (!result.ok) return setError(result.error ?? "Could not shift dates.");
+        for (const item of deliverables.filter(
+          (i) => i.campaignId === c.id && (!phase || i.phaseKey === phase) && !published(i),
+        )) {
+          const date = moved(item);
+          if (date === item.scheduledDate) continue;
+          await savePostDraftLive({
+            ...item,
+            ...editPatch(item),
+            scheduledDate: date,
+            scheduledDayLabel: dayLabel(date),
+          });
+        }
+        open();
+        return;
+      }
+      setError("Tasks are not available in live mode yet.");
+      return;
     }
     const success = mutate(
       editor.kind === "shift"
@@ -248,6 +368,7 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
             ["Code", c.brief.promoCode],
             ["Destination", plan.bookingUrl || c.brief.landingUrl],
             ["Tracking", c.brief.utmCampaign],
+            ["Audience", c.brief.intendedAudience ?? ""],
           ].map(([label, value]) => (
             <div key={label} className="min-w-0">
               <dt className="mb-1 text-xs text-muted-foreground">{label}</dt>
@@ -311,6 +432,7 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
         {c.phases.map((p, index) => {
           const items = work.filter((i) => i.phaseKey === p.key || (!i.phaseKey && index === 0));
           const rows = tasks.filter((g) => g.phaseKey === p.key);
+          const phaseReady = readiness[index];
           return (
             <div key={p.id} className="space-y-3 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -399,6 +521,72 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
                   </div>
                 )}
               </div>
+              {phaseReady &&
+              (phaseReady.missingAssets.length ||
+                phaseReady.missingApprovals.length ||
+                phaseReady.waitingDependencies.length) ? (
+                <div className="grid gap-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.05] p-3 text-xs sm:grid-cols-2">
+                  {phaseReady.missingAssets.length ? (
+                    <div>
+                      <strong className="block text-foreground">
+                        Missing assets ({phaseReady.missingAssets.length})
+                      </strong>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                        {phaseReady.missingAssets.map(({ item, issue }) => (
+                          <Link
+                            key={item.id}
+                            className="text-primary underline-offset-2 hover:underline"
+                            to={context.contentHref + "?edit=" + encodeURIComponent(item.id)}
+                          >
+                            {item.title || "Untitled draft"} · {issue}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  {phaseReady.missingApprovals.length ? (
+                    <div>
+                      <strong className="block text-foreground">
+                        Missing approvals ({phaseReady.missingApprovals.length})
+                      </strong>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                        {phaseReady.missingApprovals.map((item) => (
+                          <Link
+                            key={item.id}
+                            className="text-primary underline-offset-2 hover:underline"
+                            to={context.contentHref + "?edit=" + encodeURIComponent(item.id)}
+                          >
+                            {item.title || "Untitled draft"} ·{" "}
+                            {STATUS_META[item.status]?.label ?? item.status}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  {phaseReady.waitingDependencies.length ? (
+                    <div className="sm:col-span-2">
+                      <strong className="block text-foreground">Waiting on dependencies</strong>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                        {phaseReady.waitingDependencies.map((item) => (
+                          <Link
+                            key={item.id}
+                            className="text-primary underline-offset-2 hover:underline"
+                            to={context.contentHref + "?edit=" + encodeURIComponent(item.id)}
+                          >
+                            {item.title || "Untitled draft"} ·{" "}
+                            {(item.dependsOn ?? [])
+                              .map(
+                                (id) =>
+                                  work.find((entry) => entry.id === id)?.title ?? "missing item",
+                              )
+                              .join(", ")}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               {rows.map((g) => {
                 const waiting = tasks.filter((t) => g.dependsOn?.includes(t.id) && !t.done);
                 return (
@@ -494,7 +682,13 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
         })}
       </section>
       {c.mode !== "quick_send" && <Recurrence campaign={c} />}
-      {editBrief && <CampaignBriefDialog campaign={c} onClose={() => setEditBrief(false)} />}
+      {editBrief && (
+        <CampaignBriefDialog
+          campaign={c}
+          initialStep={c.setupStep && c.setupStep !== "type" ? c.setupStep : undefined}
+          onClose={() => setEditBrief(false)}
+        />
+      )}
       {editor && (
         <Dialog
           open

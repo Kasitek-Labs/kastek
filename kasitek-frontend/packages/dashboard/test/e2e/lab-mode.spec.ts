@@ -60,7 +60,7 @@ test("Standalone Agency hides Lab, Catalog and direct catalog URLs", async ({ pa
   await mockStandaloneAuth(page, { agency: "signed-in" });
   await page.goto(AGENCY + "/");
   await expect(page).toHaveURL(AGENCY + "/agency/overview");
-  await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");
+  await expect(page.locator(".lab-content h1")).toContainText("Vessel Overview");
   await expectNoLabControlsOrCatalogNavigation(page);
 
   await page.goto(AGENCY + "/agency/catalog");
@@ -86,7 +86,7 @@ test("Normal combined demo hides Lab controls and Catalog including direct URLs"
 
   await page.goto(NORMAL_DEMO + "/agency/catalog");
   await expect(page).toHaveURL(NORMAL_DEMO + "/agency/overview");
-  await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");
+  await expect(page.locator(".lab-content h1")).toContainText("Vessel Overview");
   await expectNoLabControlsOrCatalogNavigation(page);
 
   await page.goto(NORMAL_DEMO + "/catalog");
@@ -120,7 +120,7 @@ test("Demo Lab mode exposes intact catalog only through Lab panel for both produ
   await expect(page.locator(".lab-content")).toContainText("Buttons");
 
   await page.goto(LAB_DEMO + "/agency/overview");
-  await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");
+  await expect(page.locator(".lab-content h1")).toContainText("Vessel Overview");
   await page.keyboard.press("Control+Shift+L");
   await expect(page.getByRole("heading", { name: "Lab controls" })).toBeVisible();
   await page.getByRole("button", { name: "Component catalog" }).click();

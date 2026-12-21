@@ -102,6 +102,8 @@ test('isolated database connection projections, revocation/reconnect, one-time e
         assert.equal(decryptSocialSecret(config, (await pool.query('SELECT "accessToken" FROM "SocialChannelConnection" WHERE id=$1', [channel.id])).rows[0].accessToken), 'x-token');
         await connections.syncOrgConnections(pool, 'org-a');
         await connections.recordSyncedSourceHealth(pool, 'org-a', 'SOCIAL', channel.id, false, null, 'safe fixture failure');
+        const concurrentLists = await Promise.all(Array.from({ length: 5 }, () => connections.listConnections(pool, 'org-a')));
+        assert.deepEqual(concurrentLists.map(v => v.length), [1, 1, 1, 1, 1]);
         const facts = await pool.query('SELECT contract_name,envelope FROM analytics_outbox WHERE source_domain=\'connections\'');
         assert.ok(facts.rows.some(v => v.contract_name === 'connection.incident.lifecycle@1'));
         assert.ok(facts.rows.some(v => v.contract_name === 'source.manifest@1'));

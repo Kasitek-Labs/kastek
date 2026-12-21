@@ -11,6 +11,7 @@ import { transaction } from "../../db.js";
 import { epochMicros } from "../../analytics/facts.js";
 import { SQL } from "./posts-sql.js";
 import { lockReviewedSocialAccounts } from "./account-admission.js";
+import { invalidateMarketingForCreativeChange } from "../marketing/store.js";
 import { getSocialChannel } from "./channels.js";
 import {
   bad,
@@ -38,9 +39,17 @@ function postMetadata(requested: unknown, existing: unknown = null): unknown {
   if (requested == null) return existing;
   if (typeof requested !== "object" || Array.isArray(requested) || requested instanceof SerdeFloat)
     throw bad("Content metadata must be a JSON object");
-  const publicFields = Object.fromEntries(Object.entries(requested).filter(([key]) => !key.startsWith("_kasitek_")));
+  const publicFields = Object.fromEntries(
+    Object.entries(requested).filter(
+      ([key]) => !key.startsWith("_kasitek_") && !key.startsWith("_marketing"),
+    ),
+  );
   const privateFields = existing && typeof existing === "object" && !Array.isArray(existing)
-    ? Object.fromEntries(Object.entries(existing).filter(([key]) => key.startsWith("_kasitek_"))) : {};
+    ? Object.fromEntries(
+        Object.entries(existing).filter(
+          ([key]) => key.startsWith("_kasitek_") || key.startsWith("_marketing"),
+        ),
+      ) : {};
   return { ...publicFields, ...privateFields };
 }
 export interface PostMutationOptions { expectedPostRevision?: string; expectedPostAgentRevision?: string; expectedAccounts?: Record<string, string>; reviewedSourcePostId?: string; /** Trusted source for atomic reuse of legacy platform media associations. */ duplicateSourceId?: string; reusableVariantMedia?: {platform: string; media: {assetId: string; sortOrder?: number; altText?: string | null; crop?: unknown}[]}[] }
@@ -86,24 +95,49 @@ export function generatedSocialPostTitle(content: string): string {
   const chars = Array.from(normalized);
   return chars.length > 80 ? chars.slice(0, 77).join("") + "..." : normalized;
 }
+export function variantTargetKey(
+  platform: string,
+  channelConnectionId?: string | null,
+  format?: string | null,
+): string {
+  return `${platform}\0${trimmed(channelConnectionId) ?? ""}\0${trimmed(format) ?? ""}`;
+}
 export function normalizeVariants(
   variants: SocialVariantInput[] | null | undefined,
   channels: string[],
   content: string,
 ): SocialVariantInput[] {
-  return channels.map((platform) => {
-    const existing = variants?.find((variant) => variant.platform === platform);
-    return {
-      platform,
-      content: trimmed(existing?.content) ?? content,
-      status:
-        existing?.status && VARIANT_STATUSES.includes(existing.status)
-          ? existing.status
-          : "DRAFT",
-      aiGenerated: existing?.aiGenerated,
-      metadata: existing?.metadata,
-    };
-  });
+  const result: SocialVariantInput[] = [];
+  for (const platform of channels) {
+    const matching = variants?.filter((variant) => variant.platform === platform) ?? [];
+    if (!matching.length) {
+      result.push({
+        platform,
+        channelConnectionId: null,
+        format: null,
+        content,
+        status: "DRAFT",
+        aiGenerated: undefined,
+        metadata: undefined,
+      });
+      continue;
+    }
+    for (const existing of matching) {
+      result.push({
+        platform,
+        channelConnectionId: trimmed(existing.channelConnectionId),
+        format: trimmed(existing.format),
+        content: trimmed(existing.content) ?? content,
+        status:
+          existing.status && VARIANT_STATUSES.includes(existing.status)
+            ? existing.status
+            : "DRAFT",
+        aiGenerated: existing.aiGenerated,
+        metadata: existing.metadata,
+      });
+    }
+  }
+  return result;
 }
 async function loadPosts(
   pool: Pool,
@@ -169,18 +203,56 @@ async function validatePrimaryChannel(
     throw missing("Primary channel was not found");
   return id;
 }
+async function validateVariantTargets(
+  pool: Pool,
+  orgId: string,
+  variants: SocialVariantInput[],
+): Promise<void> {
+  const seen = new Set<string>();
+  for (const variant of variants) {
+    const key = variantTargetKey(
+      variant.platform,
+      variant.channelConnectionId,
+      variant.format,
+    );
+    if (seen.has(key))
+      throw bad(
+        "Duplicate variant target for the same platform, account, and format",
+      );
+    seen.add(key);
+    const id = trimmed(variant.channelConnectionId);
+    if (!id) continue;
+    const channel = await getSocialChannel(pool, orgId, id);
+    if (!channel) throw missing("Selected channel was not found");
+    if (channel.platform !== variant.platform)
+      throw bad(
+        `Selected channel does not match ${variant.platform.toLowerCase()}`,
+      );
+    if (channel.status !== "CONNECTED")
+      throw bad(
+        `Choose a connected ${variant.platform.toLowerCase()} account before saving`,
+      );
+  }
+}
 async function validateChannelSelections(
   pool: Pool,
   orgId: string,
   channels: string[],
   selections: Record<string, string> | null | undefined,
   requireSelection: boolean,
+  variants?: SocialVariantInput[],
 ): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
   for (const platform of channels) {
     const id = trimmed(selections?.[platform]);
+    const needsFallbackSelection = variants
+      ? variants.some(
+          (variant) =>
+            variant.platform === platform && !trimmed(variant.channelConnectionId),
+        )
+      : true;
     if (!id) {
-      if (!requireSelection) continue;
+      if (!requireSelection || !needsFallbackSelection) continue;
       throw bad(`Choose a connected ${platform.toLowerCase()} account before scheduling`);
     }
     const channel = await getSocialChannel(pool, orgId, id);
@@ -252,6 +324,23 @@ async function persistMedia(
       json(item.metadata),
     ]);
 }
+function buildDeliverySnapshot(
+  variant: SocialVariantInput,
+  media: SocialMediaInput[],
+) {
+  const snapshot: Record<string, unknown> = {
+    schema: "kasitek-content-delivery-v1",
+    platform: variant.platform,
+    media: media.map((item) => ({
+      assetId: item.assetId,
+      sortOrder: item.sortOrder ?? null,
+      altText: item.altText ?? null,
+    })),
+  };
+  const format = trimmed(variant.format);
+  if (format) snapshot.format = format;
+  return json(snapshot);
+}
 async function createVariantsAndJobs(
   tx: PoolClient,
   userId: string,
@@ -265,6 +354,8 @@ async function createVariantsAndJobs(
 ) {
   for (const variant of variants) {
     const id = createId();
+    const channelConnectionId = trimmed(variant.channelConnectionId);
+    const format = trimmed(variant.format);
     await tx.query(SQL[6], [
       id,
       postId,
@@ -273,6 +364,8 @@ async function createVariantsAndJobs(
       variant.status ?? "DRAFT",
       variant.aiGenerated ?? false,
       json(variant.metadata),
+      channelConnectionId,
+      format,
     ]);
     await tx.query(SQL[7], [
       createId(),
@@ -280,19 +373,11 @@ async function createVariantsAndJobs(
       orgId,
       postId,
       id,
-      selections[variant.platform] ?? null,
+      channelConnectionId ?? selections[variant.platform] ?? null,
       variant.platform,
       status === "SCHEDULED" ? "QUEUED" : "PENDING",
       scheduled?.toISOString() ?? null,
-      json({
-        schema: "kasitek-content-delivery-v1",
-        platform: variant.platform,
-        media: media.map((item) => ({
-          assetId: item.assetId,
-          sortOrder: item.sortOrder ?? null,
-          altText: item.altText ?? null,
-        })),
-      }),
+      buildDeliverySnapshot(variant, media),
     ]);
   }
 }
@@ -313,11 +398,11 @@ export async function createSocialPostIdempotent(
   options: PostMutationOptions = {},
 ): Promise<SocialPost> {
   const content = request.content?.trim() ?? "";
-  const channels = (request.channels ?? []).filter(isValidPlatform);
-  if (!channels.length)
-    throw bad("At least one publishing channel is required");
   const status = request.status ?? "DRAFT";
   if (!["DRAFT", "SCHEDULED"].includes(status)) throw bad("New posts must be drafts or scheduled");
+  const channels = [...new Set((request.channels ?? []).filter(isValidPlatform))];
+  if (!channels.length && status !== "DRAFT")
+    throw bad("At least one publishing channel is required");
   const scheduled = status === "SCHEDULED" ? parseOptionalDatetime(request.scheduledFor) : null;
   validatePostSchedule(status, scheduled);
   const primary = await validatePrimaryChannel(
@@ -325,17 +410,20 @@ export async function createSocialPostIdempotent(
     orgId,
     request.primaryChannelId,
   );
+  const variants = normalizeVariants(request.variants, channels, content);
+  await validateVariantTargets(pool, orgId, variants);
   const selections = await validateChannelSelections(
     pool,
     orgId,
     channels,
     request.channelSelections,
     status === "SCHEDULED",
+    variants,
   );
   const media = await validateMedia(pool, orgId, request.media);
-  if (!content && !media.length)
+  const titleInput = trimmed(request.title);
+  if (!content && !media.length && !(status === "DRAFT" && titleInput))
     throw bad("Add post text or attach at least one image or video");
-  const variants = normalizeVariants(request.variants, channels, content);
   const key = trimmed(idempotencyKey);
   const requestDigest = createHash("sha256").update(canonicalJson({ userId, orgId, content, channels,
     status, scheduledFor: scheduled?.toISOString() ?? null, primary, selections,
@@ -471,14 +559,14 @@ export async function updateSocialPost(
   const existing = await getSocialPost(pool, orgId, postId);
   if (!existing) throw missing("Post not found");
   const content = request.content?.trim() ?? existing.content;
-  const channels = (request.channels ?? existing.channels).filter(
-    isValidPlatform,
-  );
-  if (!channels.length)
-    throw bad("At least one publishing channel is required");
   const status = request.status ?? existing.status;
   if (!["DRAFT", "SCHEDULED"].includes(status))
     throw new ApiError(409, "conflict", "Published or processing content cannot be edited. Create a new draft instead");
+  const channels = [...new Set((request.channels ?? existing.channels).filter(
+    isValidPlatform,
+  ))];
+  if (!channels.length && status !== "DRAFT")
+    throw bad("At least one publishing channel is required");
   const scheduled = status === "DRAFT" ? null :
     request.scheduledFor != null
       ? parseOptionalDatetime(request.scheduledFor)
@@ -489,8 +577,32 @@ export async function updateSocialPost(
     orgId,
     request.primaryChannelId ?? existing.primary_channel_id,
   );
+  const variantInputs =
+    request.variants !== undefined && request.variants !== null
+      ? request.variants
+      : existing.variants.some((v) => v.channel_connection_id || v.format)
+        ? existing.variants.map((variant) => ({
+            platform: variant.platform,
+            content: request.content !== undefined ? content : variant.content,
+            status: "DRAFT",
+            aiGenerated: variant.ai_generated,
+            metadata: variant.metadata,
+            channelConnectionId: variant.channel_connection_id,
+            format: variant.format,
+          }))
+        : undefined;
+  const variants = normalizeVariants(variantInputs, channels, content);
+  await validateVariantTargets(pool, orgId, variants);
   const requestedSelections = request.channelSelections === undefined
-    ? Object.fromEntries(existing.publishJobs.filter(job => job.channel_connection_id).map(job => [job.platform, job.channel_connection_id!]))
+    ? Object.fromEntries(
+        existing.publishJobs
+          .filter(
+            (job) =>
+              job.channel_connection_id &&
+              existing.publishJobs.filter((other) => other.platform === job.platform).length === 1,
+          )
+          .map((job) => [job.platform, job.channel_connection_id!]),
+      )
     : request.channelSelections;
   const selections = await validateChannelSelections(
     pool,
@@ -498,6 +610,7 @@ export async function updateSocialPost(
     channels,
     requestedSelections,
     status === "SCHEDULED",
+    variants,
   );
   const media =
     request.media != null
@@ -511,17 +624,34 @@ export async function updateSocialPost(
           altText: item.alt_text,
           metadata: item.metadata,
         }));
-  if (!content && !media.length)
+  const titleInput = trimmed(request.title);
+  if (!content && !media.length && !(status === "DRAFT" && (titleInput ?? trimmed(existing.title))))
     throw bad("Add post text or attach at least one image or video");
-  const title = trimmed(request.title) ?? generatedSocialPostTitle(content);
-  const variants = normalizeVariants(request.variants, channels, content);
+  const title = titleInput ?? generatedSocialPostTitle(content);
   await transaction(pool, async (tx) => {
     const locked = await lockSocialPost(tx, orgId, postId, options);
     await lockReviewedSocialAccounts(tx, orgId, options.expectedAccounts);
     if (epochMicros(locked.updated_at) !== epochMicros(existing.updated_at))
       throw new ApiError(409, "conflict", "This post changed. Reload it before saving");
-    const jobs = (await tx.query<{ id: string; variant_id: string | null; platform: string; status: string; external_post_id: string | null; metadata: Record<string, unknown> | null }>(
-      'SELECT id,"variantId" AS variant_id,platform::text,status::text,"externalPostId" AS external_post_id,metadata FROM "SocialPublishJob" WHERE "postId"=$1 FOR UPDATE', [postId],
+    const jobs = (await tx.query<{
+      id: string;
+      variant_id: string | null;
+      channel_connection_id: string | null;
+      variant_channel_connection_id: string | null;
+      variant_format: string | null;
+      platform: string;
+      status: string;
+      external_post_id: string | null;
+      metadata: Record<string, unknown> | null;
+    }>(
+      `SELECT j.id, j."variantId" AS variant_id, j."channelConnectionId" AS channel_connection_id,
+              v."channelConnectionId" AS variant_channel_connection_id, v.format AS variant_format,
+              j.platform::text, j.status::text, j."externalPostId" AS external_post_id, j.metadata
+       FROM "SocialPublishJob" j
+       LEFT JOIN "SocialPostVariant" v ON v.id = j."variantId"
+       WHERE j."postId" = $1
+       FOR UPDATE OF j`,
+      [postId],
     )).rows;
     if (jobs.some(job => job.metadata?._kasitek_delegation != null && job.status !== "CANCELED"))
       throw new ApiError(409, "conflict", "Unschedule this post before editing");
@@ -542,24 +672,71 @@ export async function updateSocialPost(
     ]);
     await tx.query(SQL[16], [postId]);
     await persistMedia(tx, postId, media);
+    const matchedJobIds = new Set<string>();
     for (const variant of variants) {
-      const job = jobs.find(candidate => candidate.platform === variant.platform);
+      const targetKey = variantTargetKey(
+        variant.platform,
+        variant.channelConnectionId,
+        variant.format,
+      );
+      const isLegacyVariant =
+        !trimmed(variant.channelConnectionId) && !trimmed(variant.format);
+      let job = jobs.find(
+        (candidate) =>
+          !matchedJobIds.has(candidate.id) &&
+          variantTargetKey(
+            candidate.platform,
+            candidate.variant_channel_connection_id,
+            candidate.variant_format,
+          ) === targetKey,
+      );
+      if (!job) {
+        const samePlatformUnmatched = jobs.filter(
+          (candidate) =>
+            !matchedJobIds.has(candidate.id) &&
+            candidate.platform === variant.platform,
+        );
+        if (samePlatformUnmatched.length === 1) {
+          const single = samePlatformUnmatched[0]!;
+          const isLegacyCandidate =
+            !trimmed(single.variant_channel_connection_id) &&
+            !trimmed(single.variant_format);
+          if (isLegacyVariant || isLegacyCandidate) job = single;
+        }
+      }
       if (!job) {
         await createVariantsAndJobs(tx, userId, orgId, postId, [variant], selections, media, status, scheduled);
         continue;
       }
+      matchedJobIds.add(job.id);
+      const channelConnectionId = trimmed(variant.channelConnectionId);
+      const format = trimmed(variant.format);
+      const effectiveChannelId =
+        channelConnectionId ?? selections[variant.platform] ?? null;
       const variantId = job.variant_id ?? createId();
       if (job.variant_id) {
-        await tx.query('UPDATE "SocialPostVariant" SET content=$2,status=$3::"SocialVariantStatus","aiGenerated"=$4,metadata=$5,"updatedAt"=NOW() WHERE id=$1 AND "postId"=$6',
-          [variantId, variant.content, variant.status ?? "DRAFT", variant.aiGenerated ?? false, json(variant.metadata), postId]);
+        await tx.query(
+          'UPDATE "SocialPostVariant" SET content=$2,status=$3::"SocialVariantStatus","aiGenerated"=$4,metadata=$5,"channelConnectionId"=$7,format=$8,"updatedAt"=NOW() WHERE id=$1 AND "postId"=$6',
+          [variantId, variant.content, variant.status ?? "DRAFT", variant.aiGenerated ?? false, json(variant.metadata), postId, channelConnectionId, format],
+        );
       } else {
-        await tx.query(SQL[6], [variantId, postId, variant.platform, variant.content, variant.status ?? "DRAFT", variant.aiGenerated ?? false, json(variant.metadata)]);
+        await tx.query(SQL[6], [variantId, postId, variant.platform, variant.content, variant.status ?? "DRAFT", variant.aiGenerated ?? false, json(variant.metadata), channelConnectionId, format]);
       }
-      await tx.query('UPDATE "SocialPublishJob" SET "variantId"=$2,"channelConnectionId"=$3,status=$4::"SocialPublishJobStatus","scheduledFor"=$5,"deliverySnapshot"=$6,"errorMessage"=NULL,"updatedAt"=NOW() WHERE id=$1',
-        [job.id, variantId, selections[variant.platform], status === "SCHEDULED" ? "QUEUED" : "PENDING", status === "SCHEDULED" ? scheduled?.toISOString() : null,
-          json({ schema: "kasitek-content-delivery-v1", platform: variant.platform, media: media.map(item => ({ assetId: item.assetId, sortOrder: item.sortOrder ?? null, altText: item.altText ?? null })) })]);
+      await tx.query(
+        'UPDATE "SocialPublishJob" SET "variantId"=$2,"channelConnectionId"=$3,status=$4::"SocialPublishJobStatus","scheduledFor"=$5,"deliverySnapshot"=$6,"errorMessage"=NULL,"updatedAt"=NOW() WHERE id=$1',
+        [job.id, variantId, effectiveChannelId, status === "SCHEDULED" ? "QUEUED" : "PENDING", status === "SCHEDULED" ? scheduled?.toISOString() : null, buildDeliverySnapshot(variant, media)],
+      );
     }
-    await tx.query('UPDATE "SocialPublishJob" SET status=\'CANCELED\'::"SocialPublishJobStatus","updatedAt"=NOW() WHERE "postId"=$1 AND NOT(platform::text=ANY($2::text[])) AND status IN(\'PENDING\',\'QUEUED\')', [postId, channels]);
+    const unmatchedCancelIds = jobs
+      .filter((job) => !matchedJobIds.has(job.id) && ["PENDING", "QUEUED"].includes(job.status))
+      .map((job) => job.id);
+    if (unmatchedCancelIds.length) {
+      await tx.query(
+        'UPDATE "SocialPublishJob" SET status=\'CANCELED\'::"SocialPublishJobStatus","updatedAt"=NOW() WHERE "postId"=$1 AND id=ANY($2::text[]) AND status IN(\'PENDING\',\'QUEUED\')',
+        [postId, unmatchedCancelIds],
+      );
+    }
+    await invalidateMarketingForCreativeChange(tx, orgId, postId);
   });
   const post = await getSocialPost(pool, orgId, postId);
   if (!post) throw internal("Failed to load updated social post");

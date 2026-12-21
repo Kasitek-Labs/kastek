@@ -87,24 +87,182 @@
     "PUT /api/workspace/email-sending"
   ],
   "typescriptExtensions": [
-    { "method": "GET", "path": "/api/partner/auth/start", "reason": "Agency partner OIDC login start." },
-    { "method": "GET", "path": "/api/partner/auth/callback", "reason": "Agency partner OIDC callback." },
-    { "method": "GET", "path": "/api/partner/auth/me", "reason": "Agency partner session lookup." },
-    { "method": "POST", "path": "/api/partner/auth/logout", "reason": "Agency partner browser logout." },
-    { "method": "POST", "path": "/api/partner/auth/logout-all", "reason": "Agency partner all-session logout." },
-    { "method": "POST", "path": "/api/partner/auth/backchannel-logout", "reason": "Ory backchannel session revocation." },
-    { "method": "GET", "path": "/api/partner/businesses", "reason": "List only businesses owned by the partner." },
-    { "method": "POST", "path": "/api/partner/businesses", "reason": "Create an owned business workspace." },
-    { "method": "GET", "path": "/api/partner/businesses/:id", "reason": "Read an owned business and branding." },
-    { "method": "PATCH", "path": "/api/partner/businesses/:id/branding", "reason": "Update owned business branding." },
-    { "method": "GET", "path": "/api/admin/customers/:customerId" },
-    { "method": "GET", "path": "/api/admin/customers/:customerId/:collection" },
-    { "method": "GET", "path": "/api/admin/customers/:customerId/operations/:operationId" },
-    { "method": "POST", "path": "/api/admin/customers/:customerId/operations" },
-    { "method": "POST", "path": "/api/admin/customers/:customerId/operations/preview" },
-    { "method": "GET", "path": "/api/admin/reporting" },
-    { "method": "GET", "path": "/api/admin/reporting/diagnostics" },
-    { "method": "POST", "path": "/api/partner/auth/activity" },
-    { "method": "POST", "path": "/internal/agents/capabilities", "reason": "Destination-authorized product metadata read." }
+    {
+      "method": "GET",
+      "path": "/api/partner/auth/start",
+      "reason": "Agency partner OIDC login start."
+    },
+    {
+      "method": "GET",
+      "path": "/api/partner/auth/callback",
+      "reason": "Agency partner OIDC callback."
+    },
+    {
+      "method": "GET",
+      "path": "/api/partner/auth/me",
+      "reason": "Agency partner session lookup."
+    },
+    {
+      "method": "POST",
+      "path": "/api/partner/auth/logout",
+      "reason": "Agency partner browser logout."
+    },
+    {
+      "method": "POST",
+      "path": "/api/partner/auth/logout-all",
+      "reason": "Agency partner all-session logout."
+    },
+    {
+      "method": "POST",
+      "path": "/api/partner/auth/backchannel-logout",
+      "reason": "Ory backchannel session revocation."
+    },
+    {
+      "method": "GET",
+      "path": "/api/partner/businesses",
+      "reason": "List only businesses owned by the partner."
+    },
+    {
+      "method": "POST",
+      "path": "/api/partner/businesses",
+      "reason": "Create an owned business workspace."
+    },
+    {
+      "method": "GET",
+      "path": "/api/partner/businesses/:id",
+      "reason": "Read an owned business and branding."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/partner/businesses/:id/branding",
+      "reason": "Update owned business branding."
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/customers/:customerId"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/customers/:customerId/:collection"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/customers/:customerId/operations/:operationId"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/customers/:customerId/operations"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/customers/:customerId/operations/preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/reporting"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/reporting/diagnostics"
+    },
+    {
+      "method": "POST",
+      "path": "/api/partner/auth/activity"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/agents/capabilities",
+      "reason": "Destination-authorized product metadata read."
+    },
+    {
+      "method": "GET",
+      "path": "/api/marketing",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "POST",
+      "path": "/api/marketing",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/marketing",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "PUT",
+      "path": "/api/marketing",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/marketing",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "GET",
+      "path": "/api/marketing/*",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "POST",
+      "path": "/api/marketing/*",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/marketing/*",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "PUT",
+      "path": "/api/marketing/*",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/marketing/*",
+      "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/operations/audit",
+      "reason": "Agency operations audit read."
+    },
+    {
+      "method": "GET",
+      "path": "/api/billing",
+      "reason": "Agency billing capability read."
+    },
+    {
+      "method": "GET",
+      "path": "/api/clients/:id/agent",
+      "reason": "Agency client agent task read."
+    },
+    {
+      "method": "GET",
+      "path": "/api/clients/:id/agent/tasks/:taskId/artifacts/:artifactId/download",
+      "reason": "Agency client agent artifact download."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/operations/signals",
+      "reason": "Agency operations signal read."
+    },
+    {
+      "method": "POST",
+      "path": "/api/clients/:id/agent/commands",
+      "reason": "Agency client agent command."
+    },
+    {
+      "method": "POST",
+      "path": "/api/clients/:id/agent/model",
+      "reason": "Agency client agent model selection."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/agents/authority",
+      "reason": "Agency product execution authority check."
+    }
   ]
 }

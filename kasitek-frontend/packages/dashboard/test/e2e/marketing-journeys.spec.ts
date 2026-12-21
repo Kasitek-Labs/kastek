@@ -46,9 +46,10 @@ function main(page: Page, name: string | RegExp) {
 }
 
 async function stage(page: Page, name: string) {
+  const label = name === "Content" ? "All content" : name === "Publish" ? "Publishing" : name;
   await page
     .locator(".lab-content-nav button, .lab-content-nav a")
-    .filter({ hasText: name })
+    .filter({ hasText: label })
     .click();
 }
 
@@ -99,6 +100,7 @@ test("Quick WhatsApp campaign schedules, delivers and reports results", async ({
   await page
     .getByLabel("Body")
     .fill("Hi {{name}}, we have a Friday opening. Reply to reserve your slot.");
+  await page.getByRole("button", { name: "Confirm batch review" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page
@@ -155,18 +157,19 @@ test("Content variants keep identity through calendar moves and review", async (
   await reset(page, "/growth/content");
   await page.getByRole("button", { name: "Create content" }).first().click();
   await page.getByRole("button", { name: /Social post/ }).click();
+  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
   await page.getByLabel("Internal title").fill("Summer menu idea");
-  await page.getByLabel(/^Headline/).fill("Summer menu is here");
   const firstDay = await localDay(page, 2);
-  await page.getByLabel("Target day").fill(firstDay);
-  await page.getByLabel(/Time/).fill("09:00");
+  await page.getByLabel("Target date").fill(firstDay);
+  await page.getByLabel(/Shared time/).fill("09:00");
   await page
-    .getByLabel("Caption")
+    .getByLabel("Shared caption")
     .fill("Bright, seasonal and made for slow afternoons. Meet the summer menu.");
-  await page.locator("label", { hasText: "Media" }).locator("select").selectOption({ index: 1 });
-  await page.getByLabel("Call to action").fill("See the menu");
-  await page.getByLabel("Destination URL").fill("https://example.test/summer");
+  await page.locator(".cs-quick-add").first().click();
+  await page.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" }).check();
+  await page.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).check();
   await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
   await stage(page, "Content");
 
   const row = (title: string) => page.locator(".editorial-row", { hasText: title }).first();
@@ -208,7 +211,7 @@ test("Content variants keep identity through calendar moves and review", async (
   await page.getByLabel("Move to date").fill(moveDay);
   await page.getByLabel("Move to time").fill("11:30");
   await page.getByRole("button", { name: "Move selected" }).click();
-  await page.locator('[role="alertdialog"]').getByRole("button", { name: "Move" }).click();
+  await page.locator('[role="dialog"]').getByRole("button", { name: "Move", exact: true }).click();
   await stage(page, "Content");
   await expect(row("Summer menu email")).toContainText("v2");
   const after = await readLab(page);
@@ -218,7 +221,9 @@ test("Content variants keep identity through calendar moves and review", async (
 
   await row("Summer menu email").getByRole("button", { name: "Edit" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page).not.toHaveURL(/edit=/);
   await stage(page, "Reviews");
+  await expect(page).toHaveURL(/view=reviews/);
   await page
     .locator(".editorial-row", { hasText: "Summer menu email" })
     .first()
@@ -239,6 +244,7 @@ test("Content variants keep identity through calendar moves and review", async (
       has: page.getByRole("option", { name: "VIP Monthly Loyalty & Refill Club" }),
     })
     .selectOption({ label: "VIP Monthly Loyalty & Refill Club" });
+  await page.getByRole("dialog").getByRole("button", { name: "Link to campaign", exact: true }).click();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(row("Summer menu blog")).toContainText("VIP Monthly Loyalty & Refill Club");
   expect(external).toEqual([]);
@@ -253,13 +259,14 @@ test("Standalone email publish failure is retryable without duplicates", async (
   await page.getByLabel("Subject").fill("A summer note");
   await page.getByLabel("Body").fill("A short seasonal note for our subscribers.");
   await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page).not.toHaveURL(/edit=/);
   await stage(page, "Reviews");
+  await expect(page).toHaveURL(/view=reviews/);
   await page
-    .locator(".editorial-row", { hasText: "Standalone summer note" })
-    .first()
-    .getByRole("button")
-    .first()
+    .locator(".editorial-row")
+    .getByRole("button", { name: /Standalone summer note/ })
     .click();
+  await expect(page.locator(".lab-content")).toContainText("awaiting internal review");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page
     .locator('[role="alertdialog"]')
@@ -285,14 +292,14 @@ test("Standalone email publish failure is retryable without duplicates", async (
     .first();
   await activity.getByRole("button", { name: "Send now" }).click();
   await page.locator('[role="alertdialog"]').getByRole("button", { name: "Launch" }).click();
-  await page.waitForTimeout(7000);
-  let state = await readLab(page);
-  const item = state.deliverables.find(
+  const item = (await readLab(page)).deliverables.find(
     (row: { title: string }) => row.title === "Standalone summer note",
   );
-  expect(state.delivery.attempts.every((a: { status: string }) => a.status === "failed")).toBe(
-    true,
-  );
+  const deliveryStates = async () =>
+    (await readLab(page)).delivery.attempts
+      .filter((attempt: { deliverableId: string }) => attempt.deliverableId === item.id)
+      .map((attempt: { status: string }) => attempt.status);
+  await expect.poll(deliveryStates, { timeout: 20000 }).toEqual(Array(17).fill("failed"));
 
   await page.getByRole("button", { name: "Simulation · owner" }).click();
   await page.locator(".marketing-sheet select").nth(1).selectOption("email");
@@ -300,8 +307,8 @@ test("Standalone email publish failure is retryable without duplicates", async (
   await page.keyboard.press("Escape");
   await activity.getByRole("button", { name: "Retry failed" }).click();
   await page.locator('[role="alertdialog"]').getByRole("button", { name: "Retry failed" }).click();
-  await page.waitForTimeout(9000);
-  state = await readLab(page);
+  await expect.poll(deliveryStates, { timeout: 20000 }).toEqual(Array(17).fill("delivered"));
+  const state = await readLab(page);
   const attempts = state.delivery.attempts.filter(
     (a: { deliverableId: string }) => a.deliverableId === item.id,
   );
@@ -333,6 +340,9 @@ test("Agency client scopes stay isolated and client sign-off is versioned", asyn
   ]);
 
   await page.goto("/agency/clients/labs/campaigns/camp_bfcm_2026?stage=Review");
+  const title = "VIP Early Access · WhatsApp Drop";
+  await page.locator(".editorial-row").getByRole("button", { name: new RegExp(title) }).click();
+  await expect(page.locator(".lab-content")).toContainText("awaiting internal review");
   await page
     .locator('.lab-content textarea[aria-label="Feedback"]')
     .fill("Internal note for the team");
@@ -343,6 +353,11 @@ test("Agency client scopes stay isolated and client sign-off is versioned", asyn
     .filter({ has: page.locator('option[value="client"]') })
     .selectOption("client");
   await page.locator('[role="alertdialog"]').getByRole("button", { name: "Change policy" }).click();
+  // New defaults leave the submitted internal → client workflow intact.
+  await expect(page.locator(".lab-content")).toContainText("awaiting internal review");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.locator(".lab-content")).toContainText("awaiting client review");
   await page.getByRole("button", { name: "Simulation · owner" }).click();
   await page.locator(".marketing-sheet select").first().selectOption("client");
   await page.keyboard.press("Escape");
@@ -353,6 +368,14 @@ test("Agency client scopes stay isolated and client sign-off is versioned", asyn
     .getByRole("button", { name: "Approve", exact: true })
     .click();
   await expect(page.locator(".lab-content")).toContainText("Approved");
+  const reviewed = (await readLab(page, "agency:labs")).deliverables.find(
+    (item: { title: string }) => item.title === title,
+  );
+  expect(reviewed.status).toBe("approved");
+  expect(reviewed.editorial.decisions.slice(-2)).toMatchObject([
+    { stage: "internal", version: reviewed.version },
+    { stage: "client", version: reviewed.version },
+  ]);
   await page.goto("/agency/clients/labs/campaigns/camp_bfcm_2026?stage=Audience");
   await expect(page.locator(".lab-content")).toContainText("Audience details restricted");
   await page.goto("/agency/clients/labs/campaigns/camp_bfcm_2026?stage=Launch");
@@ -469,17 +492,18 @@ test("Scenario 1: Independent series drafts without a campaign and moves single 
   await expect(page.locator(".lab-content")).toContainText("Weekly Roast Note");
 
   const seriesCard = page.locator(".lab-glass-card", { hasText: "Weekly Roast Note" }).first();
-  await seriesCard.getByRole("button", { name: "Draft next edition" }).click();
+  await seriesCard.getByRole("button", { name: "Draft edition" }).click();
+  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
   await page.getByLabel("Internal title").fill("Weekly Roast Note · Issue 1");
-  await page.getByLabel(/^Headline/).fill("This week in the roastery");
   const firstDay = await localDay(page, 2);
-  await page.getByLabel("Target day").fill(firstDay);
-  await page.getByLabel(/Time/).fill("09:00");
-  await page.getByLabel("Caption").fill("Fresh washed Ethiopian lots cupping on Monday morning.");
-  await page.locator("label", { hasText: "Media" }).locator("select").selectOption({ index: 1 });
-  await page.getByLabel("Call to action").fill("View roast notes");
-  await page.getByLabel("Destination URL").fill("https://fieldwork.coffee/roast-notes");
+  await page.getByLabel("Target date").fill(firstDay);
+  await page.getByLabel(/Shared time/).fill("09:00");
+  await page
+    .getByLabel("Shared caption")
+    .fill("Fresh washed Ethiopian lots cupping on Monday morning.");
+  await page.locator(".cs-quick-add").first().click();
   await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
 
   let state = await readLab(page);
   const edition = state.deliverables.find((d: { title: string }) => d.title === "Weekly Roast Note · Issue 1");
@@ -542,14 +566,18 @@ test("Scenario 2: Public-only social promotion skips audience and recovers singl
 
   // Complete social post, approve, and publish with one destination simulated failing
   await page.goto(currentUrl);
-  await page.getByLabel(/^Headline/).fill("Weekend Tasting Table");
-  await page.getByLabel("Caption").fill("Drop in Saturday 10:00–15:00 for a complimentary flight.");
-  await page.locator("label", { hasText: "Media" }).locator("select").selectOption({ index: 1 });
-  await page.getByLabel("Call to action").fill("See tasting menu");
-  await page.getByLabel("Destination URL").fill("https://fieldwork.coffee/tasting");
-  await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
+  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
+  await page
+    .getByLabel("Shared caption")
+    .fill("Drop in Saturday 10:00–15:00 for a complimentary flight.");
+  await page.locator(".cs-quick-add").first().click();
+  await page.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" }).check();
+  await page.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).check();
+  await page.getByRole("button", { name: "Request review" }).click();
+  await expect(page.locator(".cs-alert-success")).toContainText("Submitted for review");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.locator(".cs-alert-success")).toContainText("Approved");
 
   await stage(page, "Launch");
   const fbSelect = page.getByLabel("Simulate outcome for Facebook");
@@ -606,6 +634,9 @@ test("Scenario 4: Open-ended campaign pauses, reviews missed work on resume, and
   await page.getByRole("button", { name: "Log review (+7d)" }).click();
 
   await page.getByRole("button", { name: "Pause campaign" }).click();
+  const pauseDialog = page.getByRole("dialog");
+  await expect(pauseDialog).toContainText("Pause campaign?");
+  await pauseDialog.getByRole("button", { name: "Pause and hold work" }).click();
   await expect(page.locator(".lab-content")).toContainText("Paused");
 
   await page.getByRole("button", { name: "Simulation · owner" }).click();

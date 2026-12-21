@@ -39,7 +39,7 @@ export function AppShell({
   const contentRef = React.useRef<HTMLDivElement>(null);
 
   const sectionLabel = getSectionLabel(product, pathname);
-  usePageTitle(`${sectionLabel} | KasiTek ${product.name}`);
+  usePageTitle(`${sectionLabel} | ${product.name}`);
 
   React.useEffect(() => {
     if (!contentRef.current) return;

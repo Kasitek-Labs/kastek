@@ -8,8 +8,8 @@ import { PUBLIC_SITE_URL } from "./public-routes";
 import styles from "./auth-shell.module.css";
 
 const LABELS: Record<ProductId, { brand: string; label: string }> = {
-  growth: { brand: "growth", label: "Growth" },
-  agency: { brand: "agency", label: "Agency" },
+  growth: { brand: "ripple", label: "Ripple" },
+  agency: { brand: "vessel", label: "Vessel" },
 };
 
 export function AuthShell({
@@ -23,7 +23,7 @@ export function AuthShell({
 }) {
   const copy = LABELS[product];
   const { mode } = useRealAuth();
-  usePageTitle(`${title} | KasiTek ${copy.label}`);
+  usePageTitle(`${title} | ${copy.label}`);
 
   return (
     <div className={styles.page}>
@@ -32,9 +32,12 @@ export function AuthShell({
           <Link
             to={`/${product}`}
             className={styles.brand}
-            aria-label={`KasiTek ${copy.label} home`}
+            aria-label={`${copy.label} home`}
           >
-            kasitek<span>/ {copy.brand}</span>
+            <img
+              src={`/${copy.brand}/svg/${copy.brand}-horizontal-on-light.svg`}
+              alt={copy.label}
+            />
           </Link>
           <Link to={`/${product}`} className={styles.home}>
             Back to {copy.label}
@@ -43,7 +46,13 @@ export function AuthShell({
         <main className={styles.main}>
           <div className={styles.card}>
             <div className={styles.cardHead}>
-              <img src="/logo.png" alt="" width={36} height={36} className={styles.logo} />
+              <img
+                src={`/${copy.brand}/svg/${copy.brand}-mark-on-light.svg`}
+                alt={copy.label}
+                width={36}
+                height={36}
+                className={styles.logo}
+              />
               {mode === "simulation" ? (
                 <span className={styles.cue}>Demo only. Use a sample password.</span>
               ) : null}

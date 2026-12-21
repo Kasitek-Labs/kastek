@@ -27,7 +27,7 @@ import {
 } from "./campaign-insights";
 import { dayAt } from "./lab-state";
 import { localInstant, wallTime } from "./delivery-engine";
-import { useMarketingStore } from "./marketing-store";
+import { awaitChange, useMarketingStore } from "./marketing-store";
 import type { MarketingCampaign } from "./marketing-types";
 
 const fieldClass =
@@ -48,7 +48,7 @@ export function CampaignReviewSection({
   canEdit: boolean;
   openEnded: boolean;
 }) {
-  const { state, mutate, updateCampaign, now } = useMarketingStore();
+  const { state, mutate, updateCampaign, now, isLiveMode, actor } = useMarketingStore();
   const cadence = reviewCadenceFor(campaign);
   const locked =
     !canEdit || campaign.cancelled || campaign.status === "completed";
@@ -60,6 +60,16 @@ export function CampaignReviewSection({
   const [decisionOwner, setDecisionOwner] = React.useState(planFor(campaign).owner);
   const [decisionAt, setDecisionAt] = React.useState(() => wallTime(now, zone).slice(0, 16));
   const [decisionError, setDecisionError] = React.useState("");
+  const [pendingCadence, setPendingCadence] = React.useState<ReturnType<
+    typeof normalizeReviewCadence
+  > | null>(null);
+  const currentPlan = planFor(campaign);
+  const [rollingTarget, setRollingTarget] = React.useState(
+    currentPlan.target != null ? String(currentPlan.target) : "",
+  );
+  React.useEffect(() => {
+    setRollingTarget(currentPlan.target != null ? String(currentPlan.target) : "");
+  }, [campaign.id, currentPlan.target]);
 
   const period = React.useMemo(
     () =>
@@ -83,20 +93,112 @@ export function CampaignReviewSection({
     ? advanceReviewDate(decisionInstant, cadence, zone)
     : NaN;
 
-  function changeCadence(next: ReturnType<typeof normalizeReviewCadence>) {
+  async function changeCadence(next: ReturnType<typeof normalizeReviewCadence>) {
     if (locked) return;
-    if (
+    const result = await awaitChange(
       updateCampaign(campaign.id, {
         reviewCadence: next,
         nextReviewAt: advanceReviewDate(now, next, zone),
-      })
-    ) {
-      toast.success(`Review cadence set to ${reviewCadenceLabel(next)}.`);
+      }),
+    );
+    if (!result.ok) {
+      toast.error(result.error ?? "Could not update review cadence.");
+      return;
     }
+    toast.success(`Review cadence set to ${reviewCadenceLabel(next)}.`);
   }
 
-  function quickLogReview() {
+  async function saveRollingTarget() {
     if (locked) return;
+    const trimmed = rollingTarget.trim();
+    const value = trimmed === "" ? undefined : Number(trimmed);
+    if (value != null && (!Number.isFinite(value) || value <= 0)) {
+      setRollingTarget(currentPlan.target != null ? String(currentPlan.target) : "");
+      toast.error("Rolling target must be a positive number.");
+      return;
+    }
+    if (value === currentPlan.target) return;
+    if (isLiveMode) {
+      const plan = planFor(campaign);
+      const updatedPlan = {
+        ...plan,
+        target: value,
+        history: [
+          ...plan.history,
+          { at: now, actor, revision: plan.revision, brief: campaign.brief },
+        ],
+        revision: plan.revision + 1,
+      };
+      const result = await awaitChange(
+        updateCampaign(campaign.id, {
+          plan: updatedPlan,
+          brief: {
+            ...campaign.brief,
+            targetRevenue: value == null ? "" : value + " " + plan.metric,
+          },
+        }),
+      );
+      if (!result.ok) {
+        toast.error(result.error ?? "Could not update rolling target.");
+        return;
+      }
+      toast.success(
+        value == null ? "Rolling target cleared." : `Rolling target set to ${value} ${currentPlan.metric}.`,
+      );
+      return;
+    }
+    mutate("Updated rolling target · " + campaign.name, (d) => {
+      if (!["owner", "editor"].includes(d.actor)) throw Error("Editing access required.");
+      const current = d.campaigns.find((item) => item.id === campaign.id);
+      if (!current) throw Error("Campaign unavailable.");
+      const plan = planFor(current);
+      current.plan = {
+        ...plan,
+        target: value,
+        history: [
+          ...plan.history,
+          { at: d.now, actor: d.actor, revision: plan.revision, brief: current.brief },
+        ],
+        revision: plan.revision + 1,
+      };
+      current.brief.targetRevenue = value == null ? "" : value + " " + plan.metric;
+    });
+    toast.success(
+      value == null ? "Rolling target cleared." : `Rolling target set to ${value} ${currentPlan.metric}.`,
+    );
+  }
+
+  async function quickLogReview() {
+    if (locked) return;
+    if (isLiveMode) {
+      const activeCadence = reviewCadenceFor(campaign);
+      const nextAt = advanceReviewDate(now, activeCadence, zone);
+      const decision = {
+        id: crypto.randomUUID(),
+        at: now,
+        actor,
+        owner: planFor(campaign).owner,
+        decision: "Period reviewed · no changes logged",
+        nextAt,
+        cadence: activeCadence,
+      };
+      const result = await awaitChange(
+        updateCampaign(campaign.id, {
+          reviewCadence: activeCadence,
+          nextReviewAt: nextAt,
+          settings: {
+            ...((campaign as unknown as { settings?: Record<string, unknown> }).settings ?? {}),
+            reviewDecisions: [...(campaign.reviewDecisions ?? []), decision],
+          },
+        }),
+      );
+      if (!result.ok) {
+        toast.error(result.error ?? "Could not log review.");
+        return;
+      }
+      toast.success(`Review logged. Next review ${dayAt(nextAt, zone)}.`);
+      return;
+    }
     const ok = mutate("Logged review · " + campaign.name, (d) => {
       if (!["owner", "editor"].includes(d.actor))
         throw Error("Editing access required.");
@@ -126,7 +228,7 @@ export function CampaignReviewSection({
     }
   }
 
-  function logDecision() {
+  async function logDecision() {
     if (locked) return;
     if (!decisionText.trim()) {
       setDecisionError("Enter a decision.");
@@ -138,6 +240,38 @@ export function CampaignReviewSection({
     }
     if (!Number.isFinite(decisionInstant)) {
       setDecisionError("Choose a valid decision date in the campaign timezone.");
+      return;
+    }
+    if (isLiveMode) {
+      const activeCadence = reviewCadenceFor(campaign);
+      const nextAt = advanceReviewDate(decisionInstant, activeCadence, zone);
+      const decision = {
+        id: crypto.randomUUID(),
+        at: decisionInstant,
+        actor,
+        owner: decisionOwner.trim(),
+        decision: decisionText.trim(),
+        nextAt,
+        cadence: activeCadence,
+      };
+      const result = await awaitChange(
+        updateCampaign(campaign.id, {
+          reviewCadence: activeCadence,
+          nextReviewAt: nextAt,
+          settings: {
+            ...((campaign as unknown as { settings?: Record<string, unknown> }).settings ?? {}),
+            reviewDecisions: [...(campaign.reviewDecisions ?? []), decision],
+          },
+        }),
+      );
+      if (!result.ok) {
+        setDecisionError(result.error ?? "Could not log decision.");
+        return;
+      }
+      setDecisionOpen(false);
+      setDecisionText("");
+      setDecisionError("");
+      toast.success("Decision logged");
       return;
     }
     const ok = mutate("Logged review decision · " + campaign.name, (d) => {
@@ -241,7 +375,7 @@ export function CampaignReviewSection({
             value={cadence}
             disabled={locked}
             onChange={(event) =>
-              changeCadence(
+              setPendingCadence(
                 event.target.value as ReturnType<typeof normalizeReviewCadence>,
               )
             }
@@ -296,23 +430,49 @@ export function CampaignReviewSection({
           </>
         )}
         {openEnded && (
-          <label className="grid gap-1">
-            <span className="font-medium text-muted-foreground">Unused budget</span>
-            <select
-              aria-label="Carry-over policy"
-              className={fieldClass + " w-40"}
-              value={campaign.carryOverPolicy ?? "reset"}
-              disabled={locked}
-              onChange={(event) =>
-                updateCampaign(campaign.id, {
-                  carryOverPolicy: event.target.value as "reset" | "carry_over",
-                })
-              }
-            >
-              <option value="reset">Resets monthly</option>
-              <option value="carry_over">Carries over</option>
-            </select>
-          </label>
+          <>
+            <label className="grid gap-1">
+              <span className="font-medium text-muted-foreground">Rolling target</span>
+              <Input
+                type="number"
+                min={0}
+                aria-label="Rolling target"
+                className="w-36"
+                disabled={locked}
+                value={rollingTarget}
+                onChange={(event) => setRollingTarget(event.target.value)}
+                onBlur={saveRollingTarget}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    saveRollingTarget();
+                  }
+                }}
+              />
+            </label>
+            <label className="grid gap-1">
+              <span className="font-medium text-muted-foreground">Unused budget</span>
+              <select
+                aria-label="Carry-over policy"
+                className={fieldClass + " w-40"}
+                value={campaign.carryOverPolicy ?? "reset"}
+                disabled={locked}
+                onChange={async (event) => {
+                  const result = await awaitChange(
+                    updateCampaign(campaign.id, {
+                      carryOverPolicy: event.target.value as "reset" | "carry_over",
+                    }),
+                  );
+                  if (!result.ok) {
+                    toast.error(result.error ?? "Could not update carry-over policy.");
+                  }
+                }}
+              >
+                <option value="reset">Resets monthly</option>
+                <option value="carry_over">Carries over</option>
+              </select>
+            </label>
+          </>
         )}
       </div>
 
@@ -431,6 +591,49 @@ export function CampaignReviewSection({
           </p>
         )}
       </div>
+
+      <Dialog
+        open={pendingCadence !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingCadence(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Change review cadence?</DialogTitle>
+            <DialogDescription>{campaign.name}</DialogDescription>
+          </DialogHeader>
+          {pendingCadence ? (
+            <div className="space-y-3 text-xs">
+              <p>
+                Next review moves from <strong>{formatZoned(campaign.nextReviewAt ?? now, zone)}</strong>{" "}
+                to{" "}
+                <strong>
+                  {formatZoned(advanceReviewDate(now, pendingCadence, zone), zone)}
+                </strong>{" "}
+                using the {reviewCadenceLabel(pendingCadence).toLowerCase()} cadence.
+              </p>
+              <div className="rounded-lg border bg-secondary/15 p-3 text-muted-foreground">
+                {decisions.length} prior review decision{decisions.length === 1 ? "" : "s"} and
+                completed occurrences stay unchanged. Only future reviews follow the new cadence.
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingCadence(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (pendingCadence) changeCadence(pendingCadence);
+                setPendingCadence(null);
+              }}
+            >
+              Change cadence
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={decisionOpen} onOpenChange={setDecisionOpen}>
         <DialogContent className="sm:max-w-lg">

@@ -377,7 +377,7 @@ test("A07: new agency account onboards with first client, adds a second, isolate
   await page.getByLabel("Contact email (optional)", { exact: true }).fill("hello@lumina.example");
   await page.getByRole("button", { name: "Create agency", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/agency/overview");
-  await expect(page.locator(".lab-content h1")).toHaveText("Agency Overview");
+  await expect(page.locator(".lab-content h1")).toHaveText("Vessel Overview");
   await expect(page.getByRole("button", { name: "Switch organisation" }).first()).toContainText(
     "Nova Creative",
   );
@@ -432,7 +432,7 @@ test("A07: new agency account onboards with first client, adds a second, isolate
   await page.goto(NORMAL_DEMO + "/growth/campaigns");
   await page.waitForURL((url) => url.pathname === "/growth/onboarding");
   await expect(
-    page.getByRole("heading", { level: 1, name: "How will you use Growth?" }),
+    page.getByRole("heading", { level: 1, name: "How will you use Ripple?" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "For myself" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open personal workspace" })).toHaveCount(0);
@@ -468,11 +468,11 @@ test("A07: new agency account onboards with first client, adds a second, isolate
   await expect(billing).toContainText("Payer");
   await expect(billing).toContainText("Nova Creative");
   await expect(billing).toContainText("No invoices yet. Your first paid invoice will appear here.");
-  await expect(billing).not.toContainText("KasiTek Agency");
+  await expect(billing).not.toContainText("KasiTek Vessel");
   await expect(billing).not.toContainText("INV-2026-0113");
   await page.getByRole("button", { name: "Switch organisation" }).first().click();
   await expect(page.getByRole("menuitem", { name: /Nova Creative/ })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: /KasiTek Agency/ })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: /KasiTek Vessel/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   // Switch between the new clients and keep seeded agency clients isolated.
@@ -506,7 +506,7 @@ test("A07: new agency account onboards with first client, adds a second, isolate
 
   await page.goto(NORMAL_DEMO + "/agency/clients/harbor/overview");
   await page.waitForURL((url) => url.pathname === "/agency/overview");
-  await expect(page.locator(".lab-content h1")).toHaveText("Agency Overview");
+  await expect(page.locator(".lab-content h1")).toHaveText("Vessel Overview");
   await expect(page.locator(".lab-content")).not.toContainText("Harbor & Co");
   await expect(page.locator(".lab-content")).toContainText("Lumina Dental");
   await expect(page.locator(".lab-content")).toContainText("Pineapple Bakery");
@@ -571,7 +571,7 @@ test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and 
   ).toBeVisible();
   await page.goto(NORMAL_DEMO + "/catalog");
   await expect(page).toHaveURL(NORMAL_DEMO + "/");
-  await page.getByRole("button", { name: "Try Growth demo" }).click();
+  await page.getByRole("button", { name: "Try Ripple demo" }).click();
   await page.waitForURL(NORMAL_DEMO + "/growth/campaigns");
   await expectNoLabControls(page);
 
@@ -589,7 +589,7 @@ test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and 
   await expect(growthTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
   await growthTryDemo.click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/");
-  await page.getByRole("link", { name: "Resume Growth" }).click();
+  await page.getByRole("link", { name: "Resume Ripple" }).click();
   await page.waitForURL(NORMAL_DEMO + "/growth/campaigns");
   await expectNoLabControls(page);
   await page.goto(GROWTH + "/growth/catalog");
@@ -604,9 +604,9 @@ test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and 
   await expect(agencyTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
   await agencyTryDemo.click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/");
-  await page.getByRole("link", { name: "Resume Agency" }).click();
+  await page.getByRole("link", { name: "Resume Vessel" }).click();
   await page.waitForURL(NORMAL_DEMO + "/agency/overview");
-  await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");
+  await expect(page.locator(".lab-content h1")).toContainText("Vessel Overview");
   await expectNoLabControls(page);
   await page.goto(AGENCY + "/agency/catalog");
   await expect(page).toHaveURL(AGENCY + "/agency");
@@ -649,7 +649,7 @@ test("A14: Demo Lab exposes scenarios, clock, injections and reset that preserve
       "Visitor",
       "Blank account",
       "Trial ending",
-      "Agency at client capacity",
+      "Vessel at client capacity",
       "Missed payment",
     ]),
   );
@@ -777,16 +777,17 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
 
   // Content journey.
   await page.goto(NORMAL_DEMO + "/growth/content");
-  await expect(page.locator(".lab-content h1")).toHaveText("Content");
+  await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
   const contentNav = page.locator(".lab-content-nav");
-  await contentNav.getByRole("link", { name: "Content", exact: true }).click();
+  await contentNav.getByRole("tab", { name: "All content", exact: true }).click();
   await expect(page.locator(".lab-content")).toContainText("A little ritual for warmer mornings");
   await page.getByRole("button", { name: "Create content" }).click();
   await expect(page.locator(".lab-content")).toContainText("Choose a format");
   await page.getByRole("button", { name: /Social post/ }).click();
-  await expect(page.getByLabel("Internal title")).toBeVisible();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page.locator(".lab-content h1")).toHaveText("Content");
+  await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
+  await expect(page.getByLabel("Shared caption")).toBeVisible();
+  await page.getByRole("button", { name: /Back/ }).click();
+  await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
 
   // Inbox journey.
   await page.goto(NORMAL_DEMO + "/growth/inbox");
@@ -838,13 +839,13 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   // Product switch into Agency client review.
-  await page.getByRole("button", { name: "Switch product, current Growth" }).click();
-  await page.getByRole("menuitem", { name: /Agency/ }).click();
+  await page.getByRole("button", { name: "Switch product, current Ripple" }).click();
+  await page.getByRole("menuitem", { name: /Vessel/ }).click();
   await page.waitForURL(NORMAL_DEMO + "/agency/overview");
-  await expect(page.locator(".lab-content h1")).toContainText("Agency Overview");
+  await expect(page.locator(".lab-content h1")).toContainText("Vessel Overview");
 
   await page.goto(NORMAL_DEMO + "/agency/clients/harbor/content?view=reviews");
-  await expect(page.locator(".lab-content h1")).toHaveText("Content");
+  await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
   await expect(page.locator(".lab-content")).toContainText("Reviews ·");
   const reviewRow = page
     .locator(".editorial-row", { hasText: "VIP Early Access · WhatsApp Drop" })
@@ -870,7 +871,7 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
         return data.deliverables.find((item) => item.id === "del_bf_vip_wa")?.status ?? null;
       }),
     )
-    .toBe("approved");
+    .toBe("needs_review");
 
   expect(requests.external).toEqual([]);
   expect(requests.api).toEqual([]);

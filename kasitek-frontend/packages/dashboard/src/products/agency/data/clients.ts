@@ -11,7 +11,7 @@ export type AgencyClient = {
   lastActivity: string;
 };
 
-export const AGENCY_NAME = "KasiTek Agency";
+export const AGENCY_NAME = "KasiTek Vessel";
 
 export const agencyClients: AgencyClient[] = [
   {

@@ -870,7 +870,7 @@ export function CalendarStoreProvider({ children }: { children: React.ReactNode 
         description: booking.notes,
         start: booking.scheduledStart,
         end: booking.scheduledEnd,
-        location: "Growth booking",
+        location: "Ripple booking",
       }));
     downloadIcs(items, "growth-bookings.ics");
     toast.success("Calendar exported.");

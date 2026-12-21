@@ -1,6 +1,12 @@
 import type { WorkNotification } from "../data/work";
 import { resolveTimeZone } from "../lib/timezone";
+import { currentReviewStage } from "./editorial";
 import { dayAt, type LabState } from "./lab-state";
+import {
+  filterAccessibleItems,
+  marketingCan,
+  type MarketingPermissionScope,
+} from "./marketing-permissions";
 import { campaignHref, type WorkRouteContext } from "./work-bridge-route";
 
 const MINUTE = 60_000;
@@ -80,15 +86,53 @@ function campaignResultsHref(route: WorkRouteContext, campaignId: string) {
   return campaignHref(route, campaignId, "Results");
 }
 
+function defaultNotificationScope(
+  state: LabState,
+  route: WorkRouteContext,
+): MarketingPermissionScope {
+  if (state?.actor === "client") {
+    const clientId = route.clientId ?? "client";
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "reviewer",
+      assignedClientId: clientId,
+      clientId,
+      policy: state?.library?.policy,
+    };
+  }
+  if (state?.actor === "editor" || state?.actor === "reviewer") {
+    return {
+      signedIn: true,
+      workspaceKind: "organization",
+      role: "member",
+      clientId: route.clientId ?? undefined,
+    };
+  }
+  return {
+    signedIn: true,
+    workspaceKind: route.product === "agency" ? "organization" : "personal",
+    role: "owner",
+    clientId: route.clientId ?? undefined,
+  };
+}
+
 export function deriveMarketingNotifications({
   state,
   route,
   workspaceTimeZone,
+  permissionScope,
 }: {
   state: LabState;
   route: WorkRouteContext;
   workspaceTimeZone?: string;
+  permissionScope?: MarketingPermissionScope;
 }): WorkNotification[] {
+  const scope: MarketingPermissionScope = permissionScope
+    ? { ...permissionScope, clientId: permissionScope.clientId ?? route.clientId ?? undefined }
+    : defaultNotificationScope(state, route);
+  if (!marketingCan(scope, "view")) return [];
+
   const zone = resolveTimeZone(workspaceTimeZone, "Africa/Johannesburg");
   const now = Number.isFinite(state?.now) ? state.now : Date.now();
   const today = dayAt(now, zone);
@@ -98,11 +142,17 @@ export function deriveMarketingNotifications({
       contact,
     ]),
   );
-  const deliverables = Array.isArray(state?.deliverables) ? state.deliverables : [];
+  const rawDeliverables = Array.isArray(state?.deliverables) ? state.deliverables : [];
+  const deliverables = filterAccessibleItems(
+    scope,
+    rawDeliverables as Array<(typeof rawDeliverables)[number] & { clientId?: string }>,
+  );
   const deliverableById = new Map(deliverables.map((item) => [item.id, item]));
   const items: Array<WorkNotification & { at: number }> = [];
 
-  for (const outcome of Array.isArray(state?.outcomes) ? state.outcomes : []) {
+  const clientView = state?.actor === "client" || scope.role === "reviewer";
+
+  for (const outcome of clientView ? [] : Array.isArray(state?.outcomes) ? state.outcomes : []) {
     if (outcome.kind !== "reply") continue;
     const contact = contacts.get(outcome.contactId);
     const item = deliverableById.get(outcome.deliverableId);
@@ -124,6 +174,7 @@ export function deriveMarketingNotifications({
 
   for (const item of deliverables) {
     if (item.status !== "needs_review") continue;
+    if (clientView && currentReviewStage(state.library.policy, item) !== "client") continue;
     const due = item.editorial?.due ?? "";
     const isoDue = /^\d{4}-\d{2}-\d{2}$/.test(due);
     const overdue = Boolean(isoDue && due < today);
@@ -144,7 +195,7 @@ export function deriveMarketingNotifications({
     });
   }
 
-  for (const attempt of Array.isArray(state?.delivery?.attempts)
+  for (const attempt of !clientView && Array.isArray(state?.delivery?.attempts)
     ? state.delivery.attempts
     : []) {
     if (!["failed", "unknown", "held"].includes(attempt.status)) continue;
@@ -166,7 +217,7 @@ export function deriveMarketingNotifications({
     });
   }
 
-  for (const followUp of Array.isArray(state?.followUps) ? state.followUps : []) {
+  for (const followUp of !clientView && Array.isArray(state?.followUps) ? state.followUps : []) {
     if (followUp.status !== "pending" || followUp.dueAt > now) continue;
     const contact = contacts.get(followUp.contactId);
     items.push({
@@ -183,7 +234,7 @@ export function deriveMarketingNotifications({
     });
   }
 
-  if (state?.delivery?.soldOut) {
+  if (!clientView && state?.delivery?.soldOut) {
     items.push({
       id: "market:soldout",
       title: "Sold out",
@@ -198,7 +249,7 @@ export function deriveMarketingNotifications({
     });
   }
 
-  for (const campaign of Array.isArray(state?.campaigns) ? state.campaigns : []) {
+  for (const campaign of !clientView && Array.isArray(state?.campaigns) ? state.campaigns : []) {
     if (campaign.cancelled || campaign.status === "completed") continue;
     const paused =
       campaign.status === "paused" || Boolean(campaign.emergencyPaused);
@@ -217,7 +268,7 @@ export function deriveMarketingNotifications({
     });
   }
 
-  for (const campaign of Array.isArray(state?.campaigns) ? state.campaigns : []) {
+  for (const campaign of !clientView && Array.isArray(state?.campaigns) ? state.campaigns : []) {
     if (campaign.cancelled || campaign.status === "completed" || !campaign.liveStats) continue;
     const percent = budgetPercent(campaign.liveStats);
     if (percent === null) continue;

@@ -37,6 +37,8 @@ export type CampaignStatus = "ongoing" | "scheduled" | "planning" | "paused" | "
 
 export type CampaignMode = "ongoing" | "multi_phase" | "quick_send";
 
+export type CampaignSetupStep = "type" | "goal" | "channels" | "details" | "review";
+
 export type CampaignDuration = "fixed" | "open";
 
 export type CampaignReviewCadence = "weekly" | "fortnightly" | "monthly";
@@ -255,6 +257,8 @@ export type MarketingCampaign = {
   mode: CampaignMode;
   status: CampaignStatus;
   duration?: CampaignDuration;
+  setupComplete?: boolean;
+  setupStep?: CampaignSetupStep;
   startMonth: string;
   dateRange: string;
   nextActionLabel: string;
@@ -313,6 +317,53 @@ export type CampaignPlaybook = {
   gateCount: number;
   defaultOffer: string;
   defaultCode: string;
+};
+
+
+export type SocialAccount = {
+  id: string;
+  connectionId: string;
+  workspaceId: string;
+  clientId?: string;
+  clientName?: string;
+  provider: "instagram" | "facebook" | "linkedin";
+  providerLabel: string;
+  externalId: string;
+  handle: string;
+  displayName: string;
+  status: "connected" | "expired" | "disconnected";
+  statusReason?: string;
+  initials: string;
+  reconnectable: boolean;
+};
+
+export type ContentMediaMeta = {
+  url?: string;
+  poster?: string;
+  alt?: string;
+  tag?: "photo" | "video" | "brand";
+  duration?: string;
+};
+
+export type ContentItemMeta = {
+  updatedAt: number;
+  updatedBy: string;
+};
+
+export type ResolvedTarget = {
+  target: import("./editorial").CreativeTarget;
+  account?: SocialAccount;
+  format: string;
+  crop: string;
+  caption: string;
+  mediaIds: string[];
+  link: string;
+  time: string;
+  overrides: import("./editorial").TargetOverrideKey[];
+  identityChanged: boolean;
+  identityChangedLabel?: string;
+  blockers: string[];
+  approximation: string;
 };
 
 export type MarketingWorkspaceContext = {
