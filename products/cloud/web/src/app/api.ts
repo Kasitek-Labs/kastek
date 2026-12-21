@@ -30,12 +30,6 @@ export class CloudApiError extends Error {
   }
 }
 
-export interface CloudAuthConfig {
-  mode: string;
-  loginUrl: string;
-  logoutUrl: string;
-}
-
 export interface CloudHostVerificationResponse {
   ok: boolean;
   category: CloudHostCheckCategory;
@@ -78,7 +72,6 @@ const hostPath = (workspaceId: string, hostId: string) =>
   `${workspacePath(workspaceId)}/hosts/${encodeURIComponent(hostId)}`;
 
 export const cloudApi = {
-  authConfig: () => request<CloudAuthConfig>("/api/auth/config"),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST", body: "{}" }),
   session: () => request<CloudSessionResponse>("/api/v1/session"),
   listWorkspaces: () => request<{ workspaces: CloudWorkspace[] }>("/api/v1/workspaces"),

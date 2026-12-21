@@ -2,23 +2,27 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CloudInferenceStatus, CloudWorkspace } from "@kasitek-labs/contracts";
 import { buildCloudApp } from "../src/app.js";
-import { loadCloudConfig } from "../src/config.js";
 import { MemoryCloudStore } from "../src/store/memory.js";
 import type { FetchLike } from "../src/hosts/verify.js";
+import {
+  sessionHeaders,
+  testAccount,
+  testConfig as baseTestConfig,
+} from "./helpers.js";
 
 const secretKey = "b".repeat(64);
 const upstreamSecret = "sk-or-v1-platform-secret-sentinel";
 const UPSTREAM_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 function testConfig(overrides: Record<string, string> = {}) {
-  return loadCloudConfig({
-    NODE_ENV: "test",
-    CLOUD_STORE: "memory",
-    CLOUD_SECRET_KEY: secretKey,
-    CLOUD_OPENROUTER_API_KEY: upstreamSecret,
-    CLOUD_PUBLIC_URL: "http://127.0.0.1:4160",
-    ...overrides,
-  });
+  return baseTestConfig(
+    {
+      CLOUD_OPENROUTER_API_KEY: upstreamSecret,
+      CLOUD_PUBLIC_URL: "http://127.0.0.1:4160",
+      ...overrides,
+    },
+    secretKey,
+  );
 }
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -63,7 +67,7 @@ async function setup(options: {
     store,
     fetchImpl: options.fetchImpl ?? defaultFetch,
   });
-  const headers = { "x-cloud-account-email": "owner@example.com", "x-cloud-account-name": "Owner" };
+  const headers = sessionHeaders("owner@example.com", "Owner");
   const session = await app.inject({ method: "GET", url: "/api/v1/session", headers });
   assert.equal(session.statusCode, 200);
   const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
@@ -106,16 +110,11 @@ async function requestInference(
 test("managed inference reports missing platform key and fails closed without leaking configuration", async () => {
   const store = new MemoryCloudStore();
   const app = await buildCloudApp({
-    config: loadCloudConfig({
-      NODE_ENV: "test",
-      CLOUD_STORE: "memory",
-      CLOUD_SECRET_KEY: secretKey,
-      CLOUD_PUBLIC_URL: "http://127.0.0.1:4160",
-    }),
+    config: testConfig({ CLOUD_OPENROUTER_API_KEY: "" }),
     store,
   });
   try {
-    const headers = { "x-cloud-account-email": "owner@example.com" };
+    const headers = sessionHeaders("owner@example.com");
     const session = await app.inject({ method: "GET", url: "/api/v1/session", headers });
     const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
     const status = await app.inject({
@@ -171,7 +170,6 @@ test("managed inference forwards only fixed model/endpoint, reports actual model
       {
         cookie: "cloud_session=must-not-forward",
         "x-workspace-id": "another-workspace",
-        "x-cloud-account-email": "attacker@example.com",
       },
     );
     assert.equal(response.statusCode, 200, response.body);
@@ -192,6 +190,19 @@ test("managed inference forwards only fixed model/endpoint, reports actual model
     assert.equal(upstreamHeaders.get("cookie"), null);
     assert.doesNotMatch(JSON.stringify(Object.fromEntries(upstreamHeaders.entries())), /ksi_/);
     assert.equal(call.init?.redirect, "manual");
+
+    const spoofedInference = await requestInference(
+      app,
+      token,
+      {
+        model: "openrouter/free",
+        messages: [{ role: "user", content: "Hello there" }],
+      },
+      { "x-cloud-account-email": "attacker@example.com" },
+    );
+    assert.equal(spoofedInference.statusCode, 403);
+    assert.equal((spoofedInference.json() as { error: { code: string } }).error.code, "IMPERSONATION_NOT_ALLOWED");
+    assert.equal(calls.length, 1);
 
     const status = await app.inject({
       method: "GET",
@@ -226,9 +237,12 @@ test("managed inference enforces grant authentication, revocation, expiry, works
   const { app, store, headers, workspaceId } = await setup();
   try {
     const body = { model: "openrouter/free", messages: [{ role: "user", content: "Hi" }] };
-    const noAuth = await requestInference(app, null, body, { "x-cloud-account-email": "owner@example.com" });
+    const noAuth = await requestInference(app, null, body);
     assert.equal(noAuth.statusCode, 401);
     assert.equal((noAuth.json() as { error: { code: string } }).error.code, "AUTH_REQUIRED");
+    const spoofed = await requestInference(app, null, body, { "x-cloud-account-email": "owner@example.com" });
+    assert.equal(spoofed.statusCode, 403);
+    assert.equal((spoofed.json() as { error: { code: string } }).error.code, "IMPERSONATION_NOT_ALLOWED");
     const bad = await requestInference(app, "ksi_not-a-real-token", body);
     assert.equal(bad.statusCode, 401);
     assert.equal((bad.json() as { error: { code: string } }).error.code, "INVALID_GRANT");
@@ -282,14 +296,9 @@ test("managed inference enforces grant authentication, revocation, expiry, works
     assert.equal(tooHigh.statusCode, 400);
     assert.equal((tooHigh.json() as { error: { code: string } }).error.code, "QUOTA_LIMIT_OUT_OF_RANGE");
 
-    const memberAccount = await store.ensureAccount({
-      issuer: "development",
-      subject: "member@example.com",
-      email: "member@example.com",
-      displayName: "Member",
-    });
+    const memberAccount = await testAccount(store, "member@example.com", "Member");
     const memberWorkspace = await store.createWorkspace(memberAccount.id, "Member workspace", "member");
-    const memberHeaders = { "x-cloud-account-email": "member@example.com" };
+    const memberHeaders = sessionHeaders("member@example.com", "Member");
     const forbiddenGrant = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${memberWorkspace.id}/inference/grants`,
@@ -554,7 +563,7 @@ test("managed inference enforces workspace quotas, rate limit, concurrency and g
     assert.equal(after.allowance.concurrency.active, 0);
 
     // A second workspace is bounded by the global daily capacity of 5.
-    const secondHeaders = { "x-cloud-account-email": "second@example.com" };
+    const secondHeaders = sessionHeaders("second@example.com");
     const secondSession = await app.inject({ method: "GET", url: "/api/v1/session", headers: secondHeaders });
     const secondWorkspaceId = (secondSession.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
     const secondGrant = await createGrant(app, secondHeaders, secondWorkspaceId);

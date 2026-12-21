@@ -6,7 +6,7 @@ import { useCloud } from "@/app/session";
 import { SettingsTabs } from "./SettingsTabs";
 
 export function SettingsPage() {
-  const { account, workspaces, activeWorkspace, createWorkspace, refresh, theme, setTheme, authConfig, logout } =
+  const { account, workspaces, activeWorkspace, createWorkspace, refresh, theme, setTheme, logout } =
     useCloud();
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -80,11 +80,7 @@ export function SettingsPage() {
             </div>
           </div>
           <div className="callout callout-info" style={{ marginTop: 14 }}>
-            <div>
-              {authConfig?.mode === "ory"
-                ? "Signed in with KasiTek Identity."
-                : "Development sign-in."}
-            </div>
+            <div>Signed in with KasiTek Identity.</div>
           </div>
         </div>
 

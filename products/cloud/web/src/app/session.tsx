@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import type { CloudAccount, CloudWorkspace } from "@kasitek-labs/contracts";
-import { CloudApiError, cloudApi, errorMessage, type CloudAuthConfig } from "./api";
+import { CloudApiError, cloudApi, errorMessage } from "./api";
 import { clearAllDirectCredentials } from "./nexusTransport";
 
 export type ThemeMode = "light" | "dark";
@@ -27,7 +27,6 @@ interface CloudContextValue {
   refreshVersion: number;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
-  authConfig: CloudAuthConfig | null;
   logout: () => Promise<void>;
 }
 
@@ -51,20 +50,12 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [theme, setThemeState] = useState<ThemeMode>(initialTheme);
-  const [authConfig, setAuthConfig] = useState<CloudAuthConfig | null>(null);
   const accountIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
-
-  useEffect(() => {
-    cloudApi
-      .authConfig()
-      .then((config) => setAuthConfig(config))
-      .catch(() => setAuthConfig(null));
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -158,10 +149,9 @@ export function CloudProvider({ children }: { children: ReactNode }) {
       refreshVersion,
       theme,
       setTheme: setThemeState,
-      authConfig,
       logout,
     };
-  }, [account, activeWorkspaceId, authConfig, createWorkspace, error, loading, logout, refresh, refreshVersion, selectWorkspace, theme, unauthenticated, workspaces]);
+  }, [account, activeWorkspaceId, createWorkspace, error, loading, logout, refresh, refreshVersion, selectWorkspace, theme, unauthenticated, workspaces]);
 
   return <CloudContext.Provider value={value}>{children}</CloudContext.Provider>;
 }

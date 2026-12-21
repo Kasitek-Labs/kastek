@@ -7,7 +7,7 @@ description: Fix common Nexus connection, agent, run, approval and usage problem
 
 ## I cannot sign in to Nexus
 
-Customer sign-in is still being rolled out. Public documentation cannot issue accounts or credentials. Contact [contact@kasitek.co.za](mailto:contact@kasitek.co.za) for preview access. Do not use local development identity headers against a production workspace.
+Nexus requires the shared KasiTek Ory sign-in locally and in hosted deployments; there is no development identity mode or identity-header fallback. Public documentation cannot issue accounts or credentials. Contact [contact@kasitek.co.za](mailto:contact@kasitek.co.za) for preview access.
 
 ## "Nexus API unavailable"
 

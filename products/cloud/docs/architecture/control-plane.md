@@ -8,7 +8,7 @@ Nexus (formerly KasiTek Cloud) is the commercial control plane for Agent Servers
 
 | Area | Owner | Notes |
 | --- | --- | --- |
-| Accounts, workspaces, memberships | Cloud API | Development auth for now; Ory required before production |
+| Accounts, workspaces, memberships | Cloud API | Shared KasiTek Ory login required locally and in production |
 | Agent Server connections (`hosts`) | Cloud API | External URL + encrypted credential, health, version, capabilities |
 | Managed deployments | Cloud API | Deployment records now; provisioning worker later |
 | Usage and audit | Cloud API | `cloud_control.usage_events` and `audit_events` |
@@ -41,12 +41,11 @@ Credentials are encrypted with AES-256-GCM using `CLOUD_SECRET_KEY`. The API nev
 
 ## Authentication
 
-Development auth (`CLOUD_AUTH_MODE=development`) resolves an account from optional request headers. Production refuses development auth at startup; the Ory session adapter is the next auth milestone.
+Nexus requires shared KasiTek Ory authorization-code login with PKCE locally and in production. The Ory callback verifies the ID token and sets an HttpOnly signed session cookie; startup fails closed without the configured Ory client and session secret. There is no development identity mode, header login, local sign-in fallback or bypass. Requests carrying `x-cloud-account-*` identity headers are rejected with `403 IMPERSONATION_NOT_ALLOWED`, while Agent Server connection credentials and workspace-scoped inference grants keep their separate authentication paths.
 
 ## Next steps
 
-1. Wire Ory session verification and remove development auth.
-2. Integrate `services/billing` signed entitlement snapshots and plan gates.
-3. Add managed deployment provisioning and host handoff on completion.
-4. Add member invitations/RBAC routes and UI.
-5. Add background health checks and usage event ingestion.
+1. Integrate `services/billing` signed entitlement snapshots and plan gates.
+2. Add managed deployment provisioning and host handoff on completion.
+3. Add member invitations/RBAC routes and UI.
+4. Add background health checks and usage event ingestion.

@@ -93,6 +93,7 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 | `labs-admin` | authorization code + refresh | browser |
 | `agency-partner` | authorization code + refresh | browser |
 | `spectra` | authorization code + refresh | browser |
+| `nexus` | authorization code + refresh | browser |
 | `agents-execution` | client credentials | service |
 
 `spectra` uses `SPECTRA_ORY_CLIENT_ID=spectra` and a dedicated
@@ -100,6 +101,14 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 Its local redirect URIs are `http://localhost:3180/api/auth/callback` and
 `http://localhost:4180/api/auth/callback`; production uses
 `https://spectra.kasitek.co.za/api/auth/callback`.
+
+`nexus` uses `CLOUD_ORY_CLIENT_ID=nexus` and a dedicated
+`CLOUD_ORY_CLIENT_SECRET` (`HYDRA_CLIENT_SECRET_NEXUS` when registering). Its
+local redirect URIs are `http://localhost:3160/api/auth/callback` and
+`http://127.0.0.1:3160/api/auth/callback`; production uses
+`https://nexus.kasitek.co.za/api/auth/callback`. Nexus requires this Ory client
+locally and in production; there is no development auth mode or local identity
+fallback, and startup fails closed without it.
 
 ```sh
 HYDRA_ADMIN_URL=http://127.0.0.1:4445 node register-clients.mjs

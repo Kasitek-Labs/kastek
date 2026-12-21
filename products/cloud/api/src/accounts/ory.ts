@@ -139,7 +139,7 @@ export function createOryAuth(options: {
 }): OryAuth {
   const { config, store, fetchImpl } = options;
   const ory = config.ory;
-  if (!ory || !config.sessionSecret) throw new Error("Ory auth configuration is incomplete");
+  if (!ory || !config.sessionSecret) throw new Error("Shared KasiTek Ory login configuration is required");
   const secret = config.sessionSecret;
   const frontendOrigin = config.frontendUrl ? new URL(config.frontendUrl).origin : null;
 
@@ -276,7 +276,7 @@ export function createOryAuth(options: {
 
   const registerRoutes = (app: FastifyInstance): void => {
     app.get("/api/auth/config", async () => ({
-      mode: config.authMode,
+      mode: "ory",
       loginUrl: "/api/auth/login",
       logoutUrl: "/api/auth/logout",
     }));
@@ -284,9 +284,6 @@ export function createOryAuth(options: {
     app.get("/api/auth/login", async (request, reply) => {
       const query = request.query as { returnTo?: string };
       const returnTo = sanitizeReturnTo(query.returnTo);
-      if (!ory) {
-        return redirectToFrontend(reply, returnTo);
-      }
       let discovery: Discovery;
       try {
         discovery = await loadDiscovery();
@@ -332,7 +329,6 @@ export function createOryAuth(options: {
     });
 
     app.get("/api/auth/callback", async (request, reply) => {
-      if (!ory) return reply.code(404).send({ error: { code: "NOT_FOUND", message: "Ory auth is not configured" } });
       reply.header("cache-control", "no-store");
       const query = request.query as { code?: string; state?: string; error?: string };
       if (query.error) {

@@ -17,9 +17,9 @@ upstream URL.
   token (`ksi_…`). A SHA-256 hash and display prefix are stored in
   `cloud_control.inference_grants`; the raw token is returned once on creation.
 - Grants are bound to one workspace server-side. The inference route has no
-  workspace parameter and ignores workspace/identity headers such as
-  `x-workspace-id` and `x-cloud-account-email`. Development identity headers do
-  not authenticate inference requests.
+  workspace parameter and ignores workspace headers such as `x-workspace-id`.
+  `x-cloud-account-*` identity headers are rejected with `403`, and no identity
+  header authenticates inference requests; only the workspace grant token does.
 - Request bodies are narrowed to OpenAI-compatible chat fields. Forbidden
   fields (`provider`, `models`, `route`, `transforms`, `plugins`, `endpoint`,
   `base_url`, `api_key`, `fallbacks`) and any model other than

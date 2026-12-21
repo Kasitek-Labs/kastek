@@ -32,9 +32,9 @@ async function screenshot(page, name) {
 }
 
 /**
- * Completes the hosted sign-in flow. In development mode the identity
- * redirect returns immediately; with Ory enabled the Hydra/Kratos login form
- * appears and uses the supplied test identity.
+ * Completes the shared KasiTek Ory sign-in flow through the Hydra/Kratos login
+ * form using the supplied test identity. Hosted and local Nexus require Ory;
+ * there is no development identity fallback.
  */
 async function completeSignIn(page) {
   const identifier = page.locator("input[name=identifier]");
@@ -167,11 +167,21 @@ if (!baseUrl) {
       await page.waitForTimeout(800);
       await screenshot(page, "browser-01-signed-in");
 
+      const authConfigResponse = await page.request.get(`${baseUrl}/api/auth/config`);
+      assert.equal(authConfigResponse.status(), 200);
+      assert.equal((await authConfigResponse.json()).mode, "ory");
+
       const sessionResponse = await page.request.get(`${baseUrl}/api/v1/session`);
       assert.equal(sessionResponse.status(), 200);
       const session = await sessionResponse.json();
       assert.ok(session.account?.email, "Session must expose an account");
       assert.ok(session.workspaces?.length >= 1, "Session must expose a workspace");
+
+      const spoofed = await page.request.get(`${baseUrl}/api/v1/session`, {
+        headers: { "x-cloud-account-email": "spoofed@example.test" },
+      });
+      assert.equal(spoofed.status(), 403);
+      assert.equal((await spoofed.json()).error.code, "IMPERSONATION_NOT_ALLOWED");
 
       const cookies = await context.cookies(baseUrl);
       const sessionCookie = cookies.find((cookie) => cookie.name === "kasitek_cloud_session");
@@ -187,6 +197,11 @@ if (!baseUrl) {
       for (const secret of [localServerKey, remoteServerKey, "access_token", "refresh_token", "id_token", "ory_ac_"]) {
         assert.equal(serialized.includes(secret), false, `Browser storage must not contain ${secret}`);
       }
+      assert.equal(
+        Object.keys(storage.local).some((key) => /dev.?identity|dev.?account/i.test(key)),
+        false,
+        "Browser storage must not contain development identity state",
+      );
 
       // Fresh workspace per run so repeated runs never collide on connection names.
       deviceId = await page.evaluate(() => localStorage.getItem("kasitek-cloud:device-id"));
