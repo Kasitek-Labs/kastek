@@ -103,6 +103,7 @@
 }
 
 .evals-landing h1 {
+  color: #191b12;
   font-size: min(7.85vw, 150px);
   font-weight: 515;
   letter-spacing: -.079em;
@@ -116,6 +117,7 @@
 }
 
 .evals-landing p {
+  color: #191b12;
   max-width: 29em;
   font-size: clamp(17px, 1.43vw, 26px);
   line-height: 1.41;
