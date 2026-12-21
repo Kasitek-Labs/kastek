@@ -29,7 +29,7 @@ function useDirectSession() {
   const { revokeDirect } = useSpectra();
   const navigate = useNavigate();
   return (caught: unknown) => {
-    if (caught instanceof DirectError && caught.code === "unauthorized") {
+    if (caught instanceof DirectError && ["unauthorized", "revoked", "reauth_required"].includes(caught.code)) {
       revokeDirect();
       navigate("/servers?revoked=1");
     }
@@ -103,6 +103,9 @@ function DirectSummary({
 /* ---------------------------------------------------------------- workspace */
 
 function DirectWorkspace({ connection, token }: DirectContextProps) {
+  const { activeDirectPermissions } = useSpectra();
+  const canRun = activeDirectPermissions.includes("run");
+  const canWrite = activeDirectPermissions.includes("write");
   const handle = useDirectSession();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -250,6 +253,10 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
     event.preventDefault();
     const detail = detailQuery.data;
     if (!detail || !chosenTarget) return;
+    if (!canRun) {
+      setRunError("This pairing does not include the run permission.");
+      return;
+    }
     setStarting(true);
     setNotice(null);
     setRunError(null);
@@ -433,8 +440,8 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                 <input type="number" min={1} max={10} value={trials} onChange={(event) => setTrials(event.target.value)} />
               </label>
               <div className="page-actions">
-                <button type="submit" className="btn btn-primary" disabled={starting || !detail || !chosenTarget}>
-                  {starting ? "Starting run on server…" : "Run suite on this server"}
+                <button type="submit" className="btn btn-primary" disabled={starting || !detail || !chosenTarget || !canRun}>
+                  {starting ? "Starting run on server…" : canRun ? "Run suite on this server" : "Read-only pairing"}
                 </button>
                 {runId && runStatus && !["completed", "failed", "cancelled"].includes(runStatus.status) ? (
                   <button type="button" className="btn btn-danger" onClick={stopRun}>
@@ -496,8 +503,8 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                     <span>Baseline label on your server</span>
                     <input type="text" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="e.g. good sample baseline" maxLength={200} />
                   </label>
-                  <button type="button" className="btn" onClick={() => setConfirmPromote(true)} disabled={promoting}>
-                    {promoting ? "Saving…" : "Promote to baseline"}
+                  <button type="button" className="btn" onClick={() => setConfirmPromote(true)} disabled={promoting || !canWrite}>
+                    {promoting ? "Saving…" : canWrite ? "Promote to baseline" : "Read-only pairing"}
                   </button>
                 </div>
               ) : null}
@@ -1091,15 +1098,15 @@ export function DirectBaselinesPage() {
 /* --------------------------------------------------------------- connection */
 
 function DirectConnectionView({ connection, token }: DirectContextProps) {
-  const { disconnectDirect, forgetDirect } = useSpectra();
+  const { activeDirectPermissions, disconnectDirect, revokePairing, rotateBrowserKey } = useSpectra();
   const handle = useDirectSession();
   const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
-  const [confirmForget, setConfirmForget] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
 
   const test = async () => {
-    setBusy(true);
+    setBusy("test");
     setNotice(null);
     try {
       const caps = await directApi.capabilities(connection, token);
@@ -1111,9 +1118,39 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
       const handled = handle(caught);
       setNotice({ tone: "error", text: errorText(handled) });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
+
+  const rotate = async () => {
+    setBusy("rotate");
+    setNotice(null);
+    try {
+      await rotateBrowserKey(connection.id);
+      setNotice({ tone: "success", text: "Browser DPoP key rotated. The next request uses the new key." });
+    } catch (caught) {
+      const handled = handle(caught);
+      setNotice({ tone: "error", text: errorText(handled) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const revoke = async () => {
+    setBusy("revoke");
+    setNotice(null);
+    try {
+      await revokePairing(connection.id);
+      setConfirmRevoke(false);
+    } catch (caught) {
+      const handled = handle(caught);
+      setNotice({ tone: "error", text: errorText(handled) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const permissions = activeDirectPermissions.length ? activeDirectPermissions : connection.permissions;
 
   return (
     <div className="page">
@@ -1126,15 +1163,18 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
           </p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn btn-small" onClick={test} disabled={busy}>
-            {busy ? "Testing…" : "Test connection"}
+          <button type="button" className="btn btn-small" onClick={test} disabled={busy !== null}>
+            {busy === "test" ? "Testing…" : "Test connection"}
+          </button>
+          <button type="button" className="btn btn-small" onClick={() => void rotate()} disabled={busy !== null}>
+            {busy === "rotate" ? "Rotating…" : "Rotate browser key"}
           </button>
         </div>
       </header>
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <section className="panel">
         <div className="panel-head">
-          <h2>Saved non-secret metadata</h2>
+          <h2>Saved pairing metadata</h2>
         </div>
         <dl className="meta-grid">
           <div>
@@ -1148,6 +1188,22 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
           <div>
             <dt>Workspace</dt>
             <dd>{connection.workspaceName}</dd>
+          </div>
+          <div>
+            <dt>Spectra workspace</dt>
+            <dd className="mono">{connection.workspaceId}</dd>
+          </div>
+          <div>
+            <dt>Server identity</dt>
+            <dd className="mono">{connection.serverId}</dd>
+          </div>
+          <div>
+            <dt>Server key thumbprint</dt>
+            <dd className="mono">{connection.serverKeyThumbprint}</dd>
+          </div>
+          <div>
+            <dt>Permissions</dt>
+            <dd>{permissions.join(", ") || "read"}</dd>
           </div>
           <div>
             <dt>API version</dt>
@@ -1171,8 +1227,7 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
           ))}
         </div>
         <p className="muted small">
-          The API token is held in memory only and is not shown here or stored in browser storage. Cache keys and saved metadata are scoped to this
-          server URL and workspace.
+          Access tokens are held in memory only and renew from Spectra with this browser&apos;s non-extractable DPoP key. Neither tokens nor raw keys are stored in browser storage or cookies.
         </p>
       </section>
       <section className="panel">
@@ -1193,26 +1248,24 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
           <button
             type="button"
             className="btn btn-danger"
-            onClick={() => setConfirmForget(true)}
+            onClick={() => setConfirmRevoke(true)}
+            disabled={busy !== null}
           >
-            Forget connection
+            Revoke pairing
           </button>
         </div>
-        <p className="muted small">Disconnecting wipes the in-memory token and leaves your server data and saved metadata untouched.</p>
+        <p className="muted small">Disconnect clears memory and keeps the saved pairing for reconnect. Revoke pairing deletes it on both sides.</p>
       </section>
-      {confirmForget ? (
+      {confirmRevoke ? (
         <ConfirmDialog
-          title={`Forget "${connection.name}"?`}
-          confirmLabel="Forget connection"
+          title={`Revoke pairing "${connection.name}"?`}
+          confirmLabel="Revoke pairing"
           danger
-          onCancel={() => setConfirmForget(false)}
-          onConfirm={() => {
-            setConfirmForget(false);
-            forgetDirect(connection.id);
-            navigate("/servers");
-          }}
+          busy={busy === "revoke"}
+          onCancel={() => setConfirmRevoke(false)}
+          onConfirm={() => void revoke()}
         >
-          This removes the saved non-secret metadata from this browser. Nothing on the server is deleted.
+          This removes the pairing on the evaluation server and in this Spectra workspace, and deletes the saved connection and browser key. Pair again with a new one-time code.
         </ConfirmDialog>
       ) : null}
     </div>

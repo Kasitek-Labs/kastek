@@ -4,8 +4,8 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    # Keep API errors out of the SPA fallback, including the bare /api path.
-    location ~ ^(?:/api(?:/|$)|/health$) {
+    # Keep API errors and pairing discovery/JWKS out of the SPA fallback.
+    location ~ ^(?:/api(?:/|$)|/health$|/\.well-known/spectra-server-pairing(?:/|$)) {
         proxy_pass ${SPECTRA_API_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;

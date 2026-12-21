@@ -14,6 +14,9 @@ const configurationSchema = z.object({
   SPECTRA_ORY_CLIENT_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_ORY_CLIENT_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_ORY_REDIRECT_URI: z.preprocess(emptyToUndefined, z.url().optional()),
+  SPECTRA_PAIRING_ISSUER: z.preprocess(emptyToUndefined, z.url().optional()),
+  SPECTRA_PAIRING_ACCESS_TTL_SECONDS: z.coerce.number().int().min(30).max(300).default(120),
+  SPECTRA_PAIRING_PRIVATE_JWKS: z.preprocess(emptyToUndefined, z.string().min(2).optional()),
   SPECTRA_CORE_API_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   SPECTRA_CORE_SERVICE_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_SECRET_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
@@ -62,6 +65,9 @@ export interface SpectraConfig {
   ory: SpectraOryConfig | null;
   core: SpectraCoreConfig | null;
   secretKey: string | null;
+  pairingIssuer: string;
+  pairingAccessTokenTtlSeconds: number;
+  pairingPrivateJwks: Array<Record<string, unknown>> | null;
   artifactDir: string;
   allowHttpTargets: boolean;
   allowPrivateTargets: boolean;
@@ -117,6 +123,42 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, 
   if (parsed.NODE_ENV === "production" && !parsed.SPECTRA_FRONTEND_URL) {
     throw new Error("SPECTRA_FRONTEND_URL is required in production");
   }
+  let pairingPrivateJwks: Array<Record<string, unknown>> | null = null;
+  if (parsed.SPECTRA_PAIRING_PRIVATE_JWKS) {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(parsed.SPECTRA_PAIRING_PRIVATE_JWKS);
+    } catch {
+      throw new Error("SPECTRA_PAIRING_PRIVATE_JWKS must be a JSON array of ES256 private JWKs");
+    }
+    if (!Array.isArray(decoded) || decoded.length === 0 || decoded.some((entry) => !entry || typeof entry !== "object" || Array.isArray(entry))) {
+      throw new Error("SPECTRA_PAIRING_PRIVATE_JWKS must contain at least one ES256 private JWK");
+    }
+    pairingPrivateJwks = decoded as Array<Record<string, unknown>>;
+  }
+  const pairingIssuerRaw =
+    parsed.SPECTRA_PAIRING_ISSUER
+    ?? (parsed.SPECTRA_FRONTEND_URL ? new URL(parsed.SPECTRA_FRONTEND_URL).origin : `http://127.0.0.1:${parsed.PORT}`);
+  let pairingIssuerUrl: URL;
+  try {
+    pairingIssuerUrl = new URL(pairingIssuerRaw);
+  } catch {
+    throw new Error("SPECTRA_PAIRING_ISSUER must be a valid URL");
+  }
+  if (pairingIssuerUrl.username || pairingIssuerUrl.password || pairingIssuerUrl.search || pairingIssuerUrl.hash) {
+    throw new Error("SPECTRA_PAIRING_ISSUER must be a plain origin URL without credentials, query or fragment");
+  }
+  if (pairingIssuerUrl.protocol !== "https:" && pairingIssuerUrl.protocol !== "http:") {
+    throw new Error("SPECTRA_PAIRING_ISSUER must use HTTP or HTTPS");
+  }
+  const pairingLoopback = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(pairingIssuerUrl.hostname);
+  if (parsed.NODE_ENV === "production" && pairingIssuerUrl.protocol !== "https:") {
+    throw new Error("SPECTRA_PAIRING_ISSUER must use HTTPS in production");
+  }
+  if (pairingIssuerUrl.protocol === "http:" && !pairingLoopback) {
+    throw new Error("SPECTRA_PAIRING_ISSUER must use HTTPS except on loopback development origins");
+  }
+  const pairingIssuer = `${pairingIssuerUrl.origin}${pairingIssuerUrl.pathname.replace(/\/+$/, "")}`;
   const sessionSecret = parsed.SPECTRA_SESSION_SECRET ?? parsed.SPECTRA_SECRET_KEY ?? null;
   if (requireOry && (!sessionSecret || sessionSecret.length < 32)) {
     throw new Error("SPECTRA_SESSION_SECRET (32+ characters) is required for shared KasiTek Ory login");
@@ -170,6 +212,9 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, 
     ory,
     core,
     secretKey: parsed.SPECTRA_SECRET_KEY ?? null,
+    pairingIssuer,
+    pairingAccessTokenTtlSeconds: parsed.SPECTRA_PAIRING_ACCESS_TTL_SECONDS,
+    pairingPrivateJwks,
     artifactDir: parsed.SPECTRA_ARTIFACT_DIR ?? ".runtime/spectra/artifacts",
     allowHttpTargets: parsed.SPECTRA_ALLOW_HTTP_TARGETS === "true",
     allowPrivateTargets: parsed.SPECTRA_ALLOW_PRIVATE_TARGETS === "true",

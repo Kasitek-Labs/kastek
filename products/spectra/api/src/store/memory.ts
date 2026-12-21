@@ -13,10 +13,12 @@ import type {
   CreateTargetInput,
   EnsureAccountInput,
   InvitationRecord,
+  PairingSigningKeyRecord,
   PromoteBaselineInput,
   RunEventRecord,
   RunRecord,
   SecretRecord,
+  ServerPairingRecord,
   SpectraAccount,
   SpectraWorkspace,
   SuiteCase,
@@ -69,6 +71,9 @@ export class MemorySpectraStore implements SpectraStore {
   private readonly artifacts = new Map<string, ArtifactRecord>();
   private audit: Array<AuditRecord & { workspaceId: string }> = [];
   private workflows = new Map<string, WorkflowRecord>();
+  private serverPairings = new Map<string, ServerPairingRecord>();
+  private pairingReplay = new Map<string, string>();
+  private pairingSigningKeys = new Map<string, PairingSigningKeyRecord>();
   private auditId = 0;
 
   async ensureAccount(input: EnsureAccountInput): Promise<SpectraAccount> {
@@ -98,6 +103,13 @@ export class MemorySpectraStore implements SpectraStore {
   async getAccount(accountId: string): Promise<SpectraAccount | null> {
     for (const account of this.accounts.values()) {
       if (account.id === accountId) return this.publicAccount(account);
+    }
+    return null;
+  }
+
+  async getAccountIdentity(accountId: string): Promise<{ issuer: string; subject: string } | null> {
+    for (const account of this.accounts.values()) {
+      if (account.id === accountId) return { issuer: account.issuer, subject: account.subject };
     }
     return null;
   }
@@ -1034,6 +1046,64 @@ export class MemorySpectraStore implements SpectraStore {
 
   async deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean> {
     return this.workflows.delete(this.workflowKey(workspaceId, collection, id));
+  }
+
+  async createServerPairing(record: ServerPairingRecord): Promise<ServerPairingRecord> {
+    this.serverPairings.set(record.id, clone(record));
+    return clone(record);
+  }
+
+  async getServerPairing(id: string): Promise<ServerPairingRecord | null> {
+    const record = this.serverPairings.get(id);
+    return record ? clone(record) : null;
+  }
+
+  async listServerPairings(workspaceId: string): Promise<ServerPairingRecord[]> {
+    return [...this.serverPairings.values()]
+      .filter((record) => record.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((record) => clone(record));
+  }
+
+  async updateServerPairing(id: string, patch: Partial<ServerPairingRecord>): Promise<ServerPairingRecord | null> {
+    const existing = this.serverPairings.get(id);
+    if (!existing) return null;
+    const next = clone({ ...existing, ...patch, id: existing.id, workspaceId: existing.workspaceId });
+    this.serverPairings.set(id, next);
+    return clone(next);
+  }
+
+  async consumePairingReplay(scope: string, jtiHash: string, expiresAt: string): Promise<boolean> {
+    const key = `${scope}\u0000${jtiHash}`;
+    if (this.pairingReplay.has(key)) return false;
+    this.pairingReplay.set(key, expiresAt);
+    return true;
+  }
+
+  async prunePairingReplay(now: string): Promise<void> {
+    const cutoff = Date.parse(now);
+    for (const [key, expiresAt] of this.pairingReplay.entries()) {
+      if (Date.parse(expiresAt) <= cutoff) this.pairingReplay.delete(key);
+    }
+  }
+
+  async listPairingSigningKeys(): Promise<PairingSigningKeyRecord[]> {
+    return [...this.pairingSigningKeys.values()]
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((record) => clone(record));
+  }
+
+  async savePairingSigningKey(record: PairingSigningKeyRecord): Promise<PairingSigningKeyRecord> {
+    this.pairingSigningKeys.set(record.kid, clone(record));
+    return clone(record);
+  }
+
+  async updatePairingSigningKey(kid: string, patch: Partial<PairingSigningKeyRecord>): Promise<PairingSigningKeyRecord | null> {
+    const existing = this.pairingSigningKeys.get(kid);
+    if (!existing) return null;
+    const next = clone({ ...existing, ...patch, kid: existing.kid });
+    this.pairingSigningKeys.set(kid, next);
+    return clone(next);
   }
 
   async close(): Promise<void> {

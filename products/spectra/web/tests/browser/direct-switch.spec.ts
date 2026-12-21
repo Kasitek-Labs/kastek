@@ -1,26 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import { shot } from "./artifacts";
 import { startDirectFixture, type DirectFixture } from "./direct-fixture";
+import { pairFixture, reconnectSavedPairing, signInForDirect } from "./direct-pairing";
 
-async function connectNew(page: Page, fixture: DirectFixture, name: string): Promise<void> {
-  await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-  await page.getByLabel("Display name (optional)").fill(name);
-  await page.getByLabel("Server URL").fill(fixture.baseUrl);
-  await page.getByLabel("API token").fill(fixture.token);
-  await page.getByRole("button", { name: "Test connection and open workspace" }).click();
-  await page.waitForURL("**/direct");
+async function connectNew(page: Page, fixture: DirectFixture, name: string, workspaceId: string): Promise<void> {
+  await page.goto("/servers");
+  await page.getByRole("heading", { name: "Pair a Spectra evaluation server" }).waitFor();
+  await pairFixture(page, fixture, { name, workspaceId });
   await page.locator(".direct-name", { hasText: name }).waitFor();
 }
 
 async function reconnectSaved(page: Page, fixture: DirectFixture, name: string, workspaceName: string): Promise<void> {
-  await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-  const row = page.locator(".connection-row", { hasText: name });
-  await row.getByRole("button", { name: "Reconnect…" }).click();
-  await row.getByLabel(`API token for ${name}`).fill(fixture.token);
-  await row.getByRole("button", { name: "Test & reconnect" }).click();
-  await page.waitForURL("**/direct");
-  await page.locator(".direct-name", { hasText: name }).waitFor();
-  await page.getByRole("heading", { name: workspaceName }).waitFor();
+  await reconnectSavedPairing(page, name, workspaceName);
+  void fixture;
 }
 
 test("direct server switching keeps overlapping IDs isolated, guards edits and drops mid-run state", async ({ page }) => {
@@ -34,8 +26,8 @@ test("direct server switching keeps overlapping IDs isolated, guards edits and d
     workspaceName: "Server B workspace",
   });
   try {
-    await page.goto("/servers");
-    await connectNew(page, fixtureA, "Server A");
+    const { workspaceId } = await signInForDirect(page);
+    await connectNew(page, fixtureA, "Server A", workspaceId);
     await page.getByRole("heading", { name: "Server A workspace" }).waitFor();
 
     await test.step("edit and publish a profile on A, then protect unsaved edits on server switch", async () => {
@@ -67,7 +59,7 @@ test("direct server switching keeps overlapping IDs isolated, guards edits and d
     });
 
     await test.step("connect server B with overlapping resource IDs and verify isolated catalog data", async () => {
-      await connectNew(page, fixtureB, "Server B");
+      await connectNew(page, fixtureB, "Server B", workspaceId);
       await page.getByRole("heading", { name: "Server B workspace" }).waitFor();
       await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
       await page.waitForURL("**/direct/profiles");
@@ -158,11 +150,13 @@ test("direct server switching keeps overlapping IDs isolated, guards edits and d
 });
 
 test("direct connection failure explains CORS and local-network permission recovery", async ({ page }) => {
+  await signInForDirect(page);
   await page.goto("/servers");
-  await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
+  await page.getByRole("heading", { name: "Pair a Spectra evaluation server" }).waitFor();
   await page.route("**/api/capabilities", (route) => route.abort());
   await page.getByLabel("Server URL").fill("http://127.0.0.1:4320");
-  await page.getByRole("button", { name: "Test connection and open workspace" }).click();
+  await page.getByLabel("Pairing code").fill("spc_any_code_for_network_failure");
+  await page.getByRole("button", { name: "Pair server and open workspace" }).click();
   const alert = page.getByRole("alert").filter({ hasText: /Could not reach the self-hosted server/ });
   await alert.waitFor();
   await alert.getByText(/allow local network permission/i).waitFor();

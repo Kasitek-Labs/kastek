@@ -14,18 +14,25 @@ import {
   type SessionResponse,
 } from "../lib/managed";
 import {
+  DirectError,
   clearAllDirectTokens,
   clearDirectToken,
   getActiveDirectId,
+  getDirectPermissions,
   getDirectToken,
   loadDirectConnections,
+  pairDirectConnection,
+  purgeLegacyConsoleCredentials,
+  purgeOrphanedBrowserKeys,
+  reconnectDirectConnection,
   removeDirectConnection,
+  revokeDirectPairing,
+  rotateDirectBrowserKey,
   setActiveDirectId,
-  setDirectToken,
-  testDirectConnection,
   upsertDirectConnection,
   type StorageLike,
 } from "../lib/direct";
+import { deleteDpopKey } from "../lib/dpop";
 import type { DirectConnection } from "../lib/types";
 
 type Workspace = SessionResponse["workspaces"][number];
@@ -65,14 +72,18 @@ export interface SpectraContextValue {
   directConnections: DirectConnection[];
   activeDirect: DirectConnection | null;
   activeDirectToken: string | null;
+  activeDirectPermissions: string[];
   directTokenVersion: number;
   directRevoked: boolean;
-  connectDirect: (input: { name?: string; baseUrl: string; token: string }) => Promise<DirectConnection>;
-  reconnectDirect: (connection: DirectConnection, token: string) => Promise<DirectConnection>;
+  directNotice: { tone: "success" | "warning" | "error"; text: string } | null;
+  connectDirect: (input: { name?: string; baseUrl: string; code: string }) => Promise<DirectConnection>;
+  reconnectDirect: (connection: DirectConnection) => Promise<DirectConnection>;
   disconnectDirect: () => void;
   forgetDirect: (connectionId: string) => void;
   revokeDirect: () => void;
-  openDirect: (connectionId: string, token: string) => Promise<DirectConnection>;
+  revokePairing: (connectionId: string) => Promise<{ serverRevoked: boolean; spectraRevoked: boolean; errors: string[] }>;
+  rotateBrowserKey: (connectionId: string) => Promise<DirectConnection>;
+  openDirect: (connectionId: string) => Promise<DirectConnection>;
 }
 
 const SpectraContext = createContext<SpectraContextValue | null>(null);
@@ -90,6 +101,7 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
   const [activeDirectId, setActiveDirectIdState] = useState<string | null>(() => getActiveDirectId());
   const [directTokenVersion, setDirectTokenVersion] = useState(0);
   const [directRevoked, setDirectRevoked] = useState(false);
+  const [directNotice, setDirectNotice] = useState<{ tone: "success" | "warning" | "error"; text: string } | null>(null);
 
   const storage = (): StorageLike | null => {
     try {
@@ -98,6 +110,46 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
       return null;
     }
   };
+
+  const restoreDirectSession = useCallback(async () => {
+    const activeId = getActiveDirectId(storage());
+    const connections = loadDirectConnections(storage());
+    setDirectConnections(connections);
+    if (!activeId) {
+      setActiveDirectIdState(null);
+      return;
+    }
+    const connection = connections.find((item) => item.id === activeId);
+    if (!connection) {
+      setActiveDirectId(null, storage());
+      setActiveDirectIdState(null);
+      return;
+    }
+    try {
+      const result = await reconnectDirectConnection(connection);
+      const next = upsertDirectConnection(result.connection, storage());
+      setDirectConnections(next);
+      setActiveDirectId(result.connection.id, storage());
+      setActiveDirectIdState(result.connection.id);
+      setDirectRevoked(false);
+      setDirectTokenVersion((value) => value + 1);
+    } catch (error) {
+      clearDirectToken(activeId);
+      if (error instanceof DirectError && error.code === "revoked") {
+        setDirectConnections(loadDirectConnections(storage()));
+        setActiveDirectId(null, storage());
+        setActiveDirectIdState(null);
+        setDirectRevoked(true);
+      } else {
+        // Keep saved pairing metadata for an explicit reconnect once signed in. Transient
+        // network failures retain the active pointer so a later reload can recover offline.
+        const transient = error instanceof DirectError && ["network", "local_network_denied"].includes(error.code);
+        if (!transient) setActiveDirectId(null, storage());
+        setActiveDirectIdState(null);
+      }
+      setDirectTokenVersion((value) => value + 1);
+    }
+  }, []);
 
   const loadSession = useCallback(async () => {
     try {
@@ -115,19 +167,24 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
       });
       setUnauthenticated(false);
       setBootError(null);
+      await restoreDirectSession();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setAccount(null);
         setWorkspaces([]);
         setActiveWorkspaceId(null);
         setUnauthenticated(true);
+        clearAllDirectTokens();
+        setDirectConnections(loadDirectConnections(storage()));
+        setActiveDirectIdState(null);
+        setDirectTokenVersion((value) => value + 1);
       } else {
         setBootError(errorMessage(error));
       }
     } finally {
       setBooting(false);
     }
-  }, []);
+  }, [restoreDirectSession]);
 
   const refreshSession = useCallback(async () => {
     await loadSession();
@@ -135,33 +192,44 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    purgeLegacyConsoleCredentials();
     (async () => {
-      await loadSession();
-      if (cancelled) return;
+      try {
+        await loadSession();
+        if (cancelled) return;
+        const connections = loadDirectConnections(storage());
+        void purgeOrphanedBrowserKeys(connections);
+      } catch (error) {
+        if (cancelled) return;
+        setBootError(errorMessage(error));
+        setBooting(false);
+      }
     })();
     return () => {
       cancelled = true;
     };
   }, [loadSession]);
 
-  // A direct token never survives a reload: drop a stale active pointer but keep saved metadata.
-  useEffect(() => {
-    if (activeDirectId && !getDirectToken(activeDirectId)) {
-      setActiveDirectId(null, storage());
-      setActiveDirectIdState(null);
-    }
-    // Run once on boot.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const clearDirectMemory = useCallback((clearActivePointer: boolean) => {
+    const id = activeDirectId ?? getActiveDirectId(storage());
+    if (id) clearDirectToken(id);
+    clearAllDirectTokens();
+    if (clearActivePointer) setActiveDirectId(null, storage());
+    setDirectConnections(loadDirectConnections(storage()));
+    setActiveDirectIdState(null);
+    setDirectTokenVersion((value) => value + 1);
+  }, [activeDirectId]);
 
   const selectWorkspace = useCallback((workspaceId: string) => {
     setActiveWorkspaceId((previous) => {
       if (previous === workspaceId) return previous;
       if (account) writeSavedWorkspace(account.id, workspaceId);
+      clearDirectMemory(true);
+      setDirectRevoked(false);
       setEpoch((value) => value + 1);
       return workspaceId;
     });
-  }, [account]);
+  }, [account, clearDirectMemory]);
 
   const createWorkspace = useCallback(async (name: string) => {
     const { workspace } = await managedApi.createWorkspace(name);
@@ -175,12 +243,11 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
     setWorkspaces([]);
     setActiveWorkspaceId(null);
     setUnauthenticated(true);
-    clearAllDirectTokens();
-    setDirectTokenVersion((value) => value + 1);
-    setActiveDirectId(null, storage());
-    setActiveDirectIdState(null);
+    clearDirectMemory(true);
+    setDirectRevoked(false);
+    setDirectNotice(null);
     setEpoch((value) => value + 1);
-  }, []);
+  }, [clearDirectMemory]);
 
   const logout = useCallback(async () => {
     try {
@@ -196,53 +263,55 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
     [directConnections, activeDirectId],
   );
   const activeDirectToken = activeDirectId ? getDirectToken(activeDirectId) : null;
+  const activeDirectPermissions = useMemo(() => {
+    void directTokenVersion;
+    return activeDirectId ? getDirectPermissions(activeDirectId) ?? [] : [];
+  }, [activeDirectId, directTokenVersion]);
 
-  const connectDirect = useCallback(async (input: { name?: string; baseUrl: string; token: string }) => {
-    const result = await testDirectConnection(input);
+  const connectDirect = useCallback(async (input: { name?: string; baseUrl: string; code: string }) => {
+    const workspace = workspaces.find((item) => item.id === activeWorkspaceId);
+    if (!workspace) throw new DirectError("invalid_workspace", "Sign in to a Spectra workspace before pairing a server");
+    const result = await pairDirectConnection({ ...input, workspaceId: workspace.id });
     const previousId = getActiveDirectId(storage());
     if (previousId && previousId !== result.connection.id) clearDirectToken(previousId);
     const next = upsertDirectConnection(result.connection, storage());
     setDirectConnections(next);
-    setDirectToken(result.connection.id, result.token);
     setActiveDirectId(result.connection.id, storage());
     setActiveDirectIdState(result.connection.id);
     setDirectRevoked(false);
+    setDirectNotice(null);
     setDirectTokenVersion((value) => value + 1);
     return result.connection;
-  }, []);
+  }, [activeWorkspaceId, workspaces]);
 
-  const reconnectDirect = useCallback(async (connection: DirectConnection, token: string) => {
-    const result = await testDirectConnection({ name: connection.name, baseUrl: connection.baseUrl, token });
+  const reconnectDirect = useCallback(async (connection: DirectConnection) => {
+    const result = await reconnectDirectConnection(connection);
     const previousId = getActiveDirectId(storage());
     if (previousId && previousId !== result.connection.id) clearDirectToken(previousId);
-    // Keep the same server-scoped cache id (normalized base URL).
     const next = upsertDirectConnection(result.connection, storage());
     setDirectConnections(next);
-    setDirectToken(result.connection.id, result.token);
     setActiveDirectId(result.connection.id, storage());
     setActiveDirectIdState(result.connection.id);
     setDirectRevoked(false);
+    setDirectNotice(null);
     setDirectTokenVersion((value) => value + 1);
     return result.connection;
   }, []);
 
-  const openDirect = useCallback(async (connectionId: string, token: string) => {
+  const openDirect = useCallback(async (connectionId: string) => {
     const existing = loadDirectConnections(storage()).find((item) => item.id === connectionId);
-    if (!existing) throw new Error("Saved connection not found");
-    return await reconnectDirect(existing, token);
+    if (!existing) throw new DirectError("not_found", "Saved pairing not found");
+    return await reconnectDirect(existing);
   }, [reconnectDirect]);
 
   const disconnectDirect = useCallback(() => {
-    const id = activeDirectId;
-    if (id) clearDirectToken(id);
-    setActiveDirectId(null, storage());
-    setActiveDirectIdState(null);
+    clearDirectMemory(true);
     setDirectRevoked(false);
-    setDirectTokenVersion((value) => value + 1);
-  }, [activeDirectId]);
+  }, [clearDirectMemory]);
 
   const forgetDirect = useCallback((connectionId: string) => {
     clearDirectToken(connectionId);
+    void deleteDpopKey(connectionId);
     const next = removeDirectConnection(connectionId, storage());
     setDirectConnections(next);
     if (activeDirectId === connectionId) {
@@ -253,11 +322,40 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
   }, [activeDirectId]);
 
   const revokeDirect = useCallback(() => {
-    if (activeDirectId) clearDirectToken(activeDirectId);
-    setActiveDirectId(null, storage());
-    setActiveDirectIdState(null);
+    clearDirectMemory(true);
     setDirectRevoked(true);
+  }, [clearDirectMemory]);
+
+  const revokePairing = useCallback(async (connectionId: string) => {
+    const connection = loadDirectConnections(storage()).find((item) => item.id === connectionId);
+    if (!connection) throw new DirectError("not_found", "Saved pairing not found");
+    const result = await revokeDirectPairing(connection);
+    clearDirectToken(connectionId);
+    if (activeDirectId === connectionId) {
+      setActiveDirectId(null, storage());
+      setActiveDirectIdState(null);
+    }
+    setDirectConnections(loadDirectConnections(storage()));
+    setDirectRevoked(false);
+    setDirectNotice(
+      result.serverRevoked && result.spectraRevoked
+        ? { tone: "success", text: "Pairing revoked on both sides." }
+        : { tone: "warning", text: result.errors[0] ?? "Pairing was removed from this browser but one endpoint did not confirm revocation." },
+    );
     setDirectTokenVersion((value) => value + 1);
+    return result;
+  }, [activeDirectId]);
+
+  const rotateBrowserKey = useCallback(async (connectionId: string) => {
+    const connection = loadDirectConnections(storage()).find((item) => item.id === connectionId);
+    if (!connection) throw new DirectError("not_found", "Saved pairing not found");
+    const result = await rotateDirectBrowserKey(connection);
+    const next = upsertDirectConnection(result.connection, storage());
+    setDirectConnections(next);
+    if (activeDirectId === result.connection.id) {
+      setActiveDirectIdState(result.connection.id);
+    }
+    return result.connection;
   }, [activeDirectId]);
 
   const activeWorkspace = useMemo(
@@ -281,13 +379,17 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
     directConnections,
     activeDirect,
     activeDirectToken,
+    activeDirectPermissions,
     directTokenVersion,
     directRevoked,
+    directNotice,
     connectDirect,
     reconnectDirect,
     disconnectDirect,
     forgetDirect,
     revokeDirect,
+    revokePairing,
+    rotateBrowserKey,
     openDirect,
   };
 

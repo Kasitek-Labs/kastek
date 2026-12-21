@@ -9,10 +9,12 @@ import type {
   CreateTargetInput,
   EnsureAccountInput,
   InvitationRecord,
+  PairingSigningKeyRecord,
   PromoteBaselineInput,
   RunEventRecord,
   RunRecord,
   SecretRecord,
+  ServerPairingRecord,
   SpectraAccount,
   SpectraWorkspace,
   SuiteCase,
@@ -57,6 +59,7 @@ export interface CreateArtifactInput {
 export interface SpectraStore {
   ensureAccount(input: EnsureAccountInput): Promise<SpectraAccount>;
   getAccount(accountId: string): Promise<SpectraAccount | null>;
+  getAccountIdentity(accountId: string): Promise<{ issuer: string; subject: string } | null>;
   ensurePersonalWorkspace(accountId: string): Promise<SpectraWorkspace>;
   createWorkspace(accountId: string, name: string): Promise<SpectraWorkspace>;
   listWorkspaces(accountId: string): Promise<SpectraWorkspace[]>;
@@ -131,6 +134,16 @@ export interface SpectraStore {
   getWorkflow(workspaceId: string, collection: string, id: string): Promise<WorkflowRecord | null>;
   putWorkflow(workspaceId: string, collection: string, id: string, data: Record<string, unknown>): Promise<WorkflowRecord>;
   deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean>;
+
+  createServerPairing(record: ServerPairingRecord): Promise<ServerPairingRecord>;
+  getServerPairing(id: string): Promise<ServerPairingRecord | null>;
+  listServerPairings(workspaceId: string): Promise<ServerPairingRecord[]>;
+  updateServerPairing(id: string, patch: Partial<ServerPairingRecord>): Promise<ServerPairingRecord | null>;
+  consumePairingReplay(scope: string, jtiHash: string, expiresAt: string): Promise<boolean>;
+  prunePairingReplay(now: string): Promise<void>;
+  listPairingSigningKeys(): Promise<PairingSigningKeyRecord[]>;
+  savePairingSigningKey(record: PairingSigningKeyRecord): Promise<PairingSigningKeyRecord>;
+  updatePairingSigningKey(kid: string, patch: Partial<PairingSigningKeyRecord>): Promise<PairingSigningKeyRecord | null>;
 
   close(): Promise<void>;
 }

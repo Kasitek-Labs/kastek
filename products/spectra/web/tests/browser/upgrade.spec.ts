@@ -1,14 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { shot } from "./artifacts";
 import { startDirectFixture, type DirectFixture } from "./direct-fixture";
+import { pairFixture, signInForDirect } from "./direct-pairing";
 
-async function reconnectSaved(page: Page, fixture: DirectFixture, name: string): Promise<void> {
-  await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-  const row = page.locator(".connection-row", { hasText: name });
-  await row.getByRole("button", { name: "Reconnect…" }).click();
-  await row.getByLabel(`API token for ${name}`).fill(fixture.token);
-  await row.getByRole("button", { name: "Test & reconnect" }).click();
-  await page.waitForURL("**/direct");
+async function waitForRestoredDirect(page: Page, name: string): Promise<void> {
+  await page.locator(".direct-name", { hasText: name }).waitFor();
+  expect(page.url()).toContain("/direct");
 }
 
 async function editProfileDescription(page: Page, description: string, expectedRevision: string): Promise<void> {
@@ -53,13 +50,8 @@ test("direct workspace upgrade, reconnect, post-upgrade plan execution and backu
   const port = Number(new URL(fixture.baseUrl).port);
   let replacement: DirectFixture | null = null;
   try {
-    await page.goto("/servers");
-    await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-    await page.getByLabel("Display name (optional)").fill(connectionName);
-    await page.getByLabel("Server URL").fill(fixture.baseUrl);
-    await page.getByLabel("API token").fill(token);
-    await page.getByRole("button", { name: "Test connection and open workspace" }).click();
-    await page.waitForURL("**/direct");
+    const { workspaceId } = await signInForDirect(page, { email: `upgrade.${Date.now()}@example.com`, name: "Upgrade User" });
+    await pairFixture(page, fixture, { name: connectionName, workspaceId });
     await page.getByRole("heading", { name: "Upgrade direct workspace" }).waitFor();
     expect(page.url()).toContain("/direct");
 
@@ -111,11 +103,9 @@ test("direct workspace upgrade, reconnect, post-upgrade plan execution and backu
     });
     fixture = replacement;
 
-    await test.step("upgrade server: reload forces reconnect and all pre-upgrade data remains editable", async () => {
+    await test.step("upgrade server: reload restores the saved pairing and all pre-upgrade data remains editable", async () => {
       await page.reload();
-      await page.waitForURL("**/servers");
-      await reconnectSaved(page, fixture, connectionName);
-      await page.getByRole("heading", { name: "Upgrade direct workspace" }).waitFor();
+      await waitForRestoredDirect(page, connectionName);
       await page.getByRole("link", { name: "Connection details" }).click();
       await page.waitForURL("**/direct/connection");
       await page.locator(".meta-grid").getByText("0.3.0-upgraded").waitFor();
@@ -159,9 +149,7 @@ test("direct workspace upgrade, reconnect, post-upgrade plan execution and backu
       });
       fixture = replacement;
       await page.reload();
-      await page.waitForURL("**/servers");
-      await reconnectSaved(page, fixture, connectionName);
-      await page.getByRole("heading", { name: "Upgrade direct workspace" }).waitFor();
+      await waitForRestoredDirect(page, connectionName);
 
       await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
       await page.waitForURL("**/direct/profiles");

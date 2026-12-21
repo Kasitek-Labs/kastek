@@ -3,26 +3,52 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useSpectra } from "../state/session";
 import { Brand, errorText, formatDate, Notice } from "../components/ui";
 import { ConfirmDialog } from "../components/workflow";
-import { DirectError } from "../lib/direct";
+import { DirectError, normalizeServerUrl } from "../lib/direct";
 import type { DirectConnection } from "../lib/types";
 
+function permissionLabel(permissions: string[]): string {
+  if (permissions.includes("manage")) return "manage";
+  if (permissions.includes("write")) return "write";
+  if (permissions.includes("run")) return "run";
+  return "read";
+}
+
 function SavedConnectionRow({ connection }: { connection: DirectConnection }) {
-  const { activeDirect, activeDirectToken, reconnectDirect, forgetDirect, disconnectDirect } = useSpectra();
+  const { activeDirect, activeDirectToken, reconnectDirect, forgetDirect, disconnectDirect, revokePairing } = useSpectra();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const [token, setToken] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
   const isActive = activeDirect?.id === connection.id && Boolean(activeDirectToken);
 
-  const reconnect = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy("reconnect");
+  const reconnect = async () => {
+    setBusy("connect");
     setError(null);
+    setNotice(null);
     try {
-      await reconnectDirect(connection, token);
+      await reconnectDirect(connection);
       navigate("/direct");
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const revoke = async () => {
+    setBusy("revoke");
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await revokePairing(connection.id);
+      setConfirmRevoke(false);
+      if (!result.serverRevoked || !result.spectraRevoked) {
+        setError(result.errors[0] ?? "Pairing was removed from this browser but one endpoint did not confirm revocation.");
+      } else {
+        setNotice("Pairing revoked on both sides.");
+      }
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -39,8 +65,10 @@ function SavedConnectionRow({ connection }: { connection: DirectConnection }) {
             <code className="direct-url">{connection.baseUrl}</code>
           </div>
           <div className="muted small">
-            {connection.workspaceName} · API {connection.apiVersion}
-            {connection.serverVersion ? ` · server ${connection.serverVersion}` : ""} · last connected {formatDate(connection.lastConnectedAt)}
+            {connection.workspaceName} · permissions {permissionLabel(connection.permissions)} · last connected {formatDate(connection.lastConnectedAt)}
+          </div>
+          <div className="muted small">
+            server <code>{connection.serverId}</code> · key <code>{connection.serverKeyThumbprint.slice(0, 12)}…</code>
           </div>
         </div>
         <div className="page-actions">
@@ -54,42 +82,36 @@ function SavedConnectionRow({ connection }: { connection: DirectConnection }) {
               </button>
             </>
           ) : (
-            <button type="button" className="btn btn-small btn-primary" onClick={() => setOpen((value) => !value)}>
-              {open ? "Cancel" : "Reconnect…"}
+            <button type="button" className="btn btn-small btn-primary" onClick={() => void reconnect()} disabled={busy === "connect"}>
+              {busy === "connect" ? "Connecting…" : "Connect"}
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-small btn-ghost"
-            onClick={() => setConfirmForget(true)}
-          >
+          <button type="button" className="btn btn-small btn-danger" onClick={() => setConfirmRevoke(true)} disabled={busy !== null}>
+            Revoke pairing
+          </button>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => setConfirmForget(true)} disabled={busy !== null}>
             Forget
           </button>
         </div>
       </div>
-      {open && !isActive ? (
-        <form className="run-form run-form-inline reconnect-form" onSubmit={reconnect}>
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          <label className="field field-grow">
-            <span>API token for {connection.name}</span>
-            <input
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              placeholder="Required if EVALS_API_TOKEN is set; left blank otherwise"
-            />
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={busy === "reconnect"}>
-            {busy === "reconnect" ? "Testing…" : "Test & reconnect"}
-          </button>
-          <span className="muted small">Token stays in memory for this tab only.</span>
-        </form>
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      {notice ? <Notice tone="success">{notice}</Notice> : null}
+      {confirmRevoke ? (
+        <ConfirmDialog
+          title={`Revoke pairing "${connection.name}"?`}
+          confirmLabel="Revoke pairing"
+          danger
+          busy={busy === "revoke"}
+          onCancel={() => setConfirmRevoke(false)}
+          onConfirm={() => void revoke()}
+        >
+          This removes the pairing on the evaluation server and in this Spectra workspace. The saved connection and browser key are deleted; pair again with a new one-time code.
+        </ConfirmDialog>
       ) : null}
       {confirmForget ? (
         <ConfirmDialog
-          title={`Forget saved connection "${connection.name}"?`}
-          confirmLabel="Forget connection"
+          title={`Forget "${connection.name}"?`}
+          confirmLabel="Forget"
           danger
           onCancel={() => setConfirmForget(false)}
           onConfirm={() => {
@@ -97,7 +119,7 @@ function SavedConnectionRow({ connection }: { connection: DirectConnection }) {
             forgetDirect(connection.id);
           }}
         >
-          Server data is not deleted. Only saved non-secret metadata in this browser is removed.
+          Removes this browser’s saved pairing metadata and key. The pairing on the evaluation server is not revoked.
         </ConfirmDialog>
       ) : null}
     </li>
@@ -109,31 +131,35 @@ export function ServersPage() {
     directConnections,
     activeDirect,
     activeDirectToken,
+    activeWorkspace,
     connectDirect,
     disconnectDirect,
     unauthenticated,
-    account,
     directRevoked,
+    directNotice,
   } = useSpectra();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const revoked = params.get("revoked") === "1" || directRevoked;
+  const pairingRevoked = params.get("revoked") === "2" || directNotice?.tone === "success";
 
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:4320");
-  const [token, setToken] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAdvancedHelp, setShowAdvancedHelp] = useState(false);
   const directActive = Boolean(activeDirect && activeDirectToken);
+  const issuerUrl = typeof window !== "undefined" ? window.location.origin : "https://spectra.example";
+  const workspaceId = activeWorkspace?.id ?? "<workspace-id>";
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      // Explicit test: /api/capabilities and /api/workspace must both succeed before saving metadata or opening the workspace.
-      await connectDirect({ name: name.trim() || undefined, baseUrl, token });
+      normalizeServerUrl(baseUrl);
+      await connectDirect({ name: name.trim() || undefined, baseUrl, code });
       navigate("/direct");
     } catch (caught) {
       setError(caught instanceof DirectError || caught instanceof Error ? caught.message : String(caught));
@@ -170,19 +196,22 @@ export function ServersPage() {
         <div className="page-head">
           <div>
             <span className="eyebrow">Direct mode</span>
-            <h1>Connect a self-hosted Spectra server</h1>
+            <h1>Pair a Spectra evaluation server</h1>
             <p className="muted">
-              Run the open-source <code>evals serve</code> server on your own machine or network and connect this browser to it. In direct mode
-              the browser talks only to your server: suites, runs, baselines, credentials and exports stay on your infrastructure.
+              Pair this browser with an <code>evals serve</code> instance using a one-time code. Browser requests use short-lived DPoP-bound tokens issued by Spectra for your signed-in workspace identity.
             </p>
           </div>
         </div>
 
         {revoked ? (
           <Notice tone="warning">
-            The self-hosted server rejected the saved credentials, so the direct session was closed. Reconnect below with a valid API token.
+            {directRevoked
+              ? "This pairing was revoked or is no longer valid. Pair the server again with a new one-time code."
+              : "Your Spectra session needs sign-in to renew the paired server. Sign in and connect the saved pairing again."}
           </Notice>
         ) : null}
+        {pairingRevoked ? <Notice tone="success">{directNotice?.text ?? "Pairing revoked on both sides."}</Notice> : null}
+        {directNotice && directNotice.tone !== "success" ? <Notice tone={directNotice.tone}>{directNotice.text}</Notice> : null}
         {directActive && activeDirect ? (
           <Notice tone="success">
             Direct workspace active: <strong>{activeDirect.name}</strong> at <code>{activeDirect.baseUrl}</code>.{" "}
@@ -201,12 +230,9 @@ export function ServersPage() {
         <div className="servers-grid">
           <section className="panel">
             <div className="panel-head">
-              <h2>New connection</h2>
+              <h2>New pairing</h2>
             </div>
-            <p className="muted small">
-              The connection is tested explicitly before anything is saved: Spectra checks API version 1.0, required capabilities and workspace
-              access.
-            </p>
+            <p className="muted small">Create a one-time code on the evaluation server, then enter it here while signed in to the target workspace.</p>
             {error ? <Notice tone="error">{error}</Notice> : null}
             <form className="form-stack" onSubmit={submit}>
               <label className="field">
@@ -226,19 +252,20 @@ export function ServersPage() {
                 <small className="muted">Use HTTPS for remote servers. Loopback HTTP is allowed for local development.</small>
               </label>
               <label className="field">
-                <span>API token</span>
+                <span>Pairing code</span>
                 <input
                   type="password"
                   autoComplete="off"
-                  value={token}
-                  onChange={(event) => setToken(event.target.value)}
-                  placeholder="Required when EVALS_API_TOKEN is set"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  required
+                  placeholder="spc_…"
                 />
-                <small className="muted">Held in memory for this tab only. Never written to browser storage or cookies.</small>
+                <small className="muted">One-time code from <code>evals pairing init</code>. Never stored.</small>
               </label>
               <div className="page-actions">
                 <button type="submit" className="btn btn-primary btn-large" disabled={busy}>
-                  {busy ? "Testing connection…" : "Test connection and open workspace"}
+                  {busy ? "Pairing server…" : "Pair server and open workspace"}
                 </button>
               </div>
             </form>
@@ -246,15 +273,14 @@ export function ServersPage() {
 
           <section className="panel">
             <div className="panel-head">
-              <h2>Saved connections</h2>
+              <h2>Saved pairings</h2>
               <span className="muted small">{directConnections.length} saved</span>
             </div>
             <p className="muted small">
-              Only non-secret metadata is saved (server URL, version, capability list, workspace name). Tokens are memory-only, so after a page
-              reload you reconnect explicitly.
+              Only non-secret pairing metadata is saved. The non-extractable browser key stays in IndexedDB; access tokens are memory-only and renew for this signed-in workspace.
             </p>
             {directConnections.length === 0 ? (
-              <p className="muted">No self-hosted servers saved yet.</p>
+              <p className="muted">No paired servers yet.</p>
             ) : (
               <ul className="connection-list">
                 {directConnections.map((connection) => (
@@ -269,47 +295,44 @@ export function ServersPage() {
           <div className="panel-head">
             <h2>Run the server</h2>
             <button type="button" className="btn btn-small" onClick={() => setShowAdvancedHelp((value) => !value)}>
-              {showAdvancedHelp ? "Hide details" : "CORS, auth & permissions"}
+              {showAdvancedHelp ? "Hide details" : "Pairing, CORS & limits"}
             </button>
           </div>
-          <pre className="code-block">{`# In a checkout of Kasitek-Labs/evals (open-source, account-free)
-pnpm --filter @kasitek/evals-server build
-EVALS_API_TOKEN=choose-a-token \\
-EVALS_CORS_ORIGINS=${typeof window !== "undefined" ? window.location.origin : "http://localhost:3180"} \\
-node packages/cli/dist/cli.js serve --data-dir ./spectra-workspace --port 4320`}</pre>
-          <p className="muted small">
-            The server prints its URL. Existing workspaces, profiles, regression plans and results are served from <code>--data-dir</code>; no
-            account or KasiTek session is required to run it.
-          </p>
+          <pre className="code-block">{`# Evaluation server data root: ./spectra-workspace
+EVALS_CORS_ORIGINS=${issuerUrl} \\
+node packages/cli/dist/cli.js serve --data-dir ./spectra-workspace --port 4320
+
+# In another terminal: approve the exact issuer, workspace and local ceiling
+node packages/cli/dist/cli.js pairing init \\
+  --issuer ${issuerUrl} \\
+  --workspace ${workspaceId} \\
+  --permissions read,run \\
+  --data-dir ./spectra-workspace`}</pre>
+          <p className="muted small">The command prints a one-time code. The server needs no tunnel and no static console token.</p>
           {showAdvancedHelp ? (
             <div className="help-grid">
               <div>
-                <h3>Authentication</h3>
+                <h3>Pairing</h3>
                 <p className="muted small">
-                  Set <code>EVALS_API_TOKEN</code> on the server and paste the same value as the API token here. Requests send{" "}
-                  <code>Authorization: Bearer …</code>. Revoking or rotating the token makes the next direct request fail with 401 and closes
-                  the direct session; reconnect with the new token.
+                  Each code expires and works once. The evaluation server verifies Spectra&apos;s short-lived ES256 tokens against its pinned issuer, exact workspace and server identity, then enforces the local permission ceiling.
+                </p>
+              </div>
+              <div>
+                <h3>DPoP &amp; storage</h3>
+                <p className="muted small">
+                  Requests carry a per-request DPoP proof signed by a non-extractable browser key. Refreshing or signing back in renews access without pasting a key; logout and server switches clear memory. Pairings are revoked on both sides manually or from <code>evals pairing revoke</code>.
                 </p>
               </div>
               <div>
                 <h3>CORS</h3>
                 <p className="muted small">
-                  The browser calls your server directly, so add this page’s origin to <code>EVALS_CORS_ORIGINS</code> (comma-separated). A CORS
-                  failure is reported as “could not reach the server”.
+                  Add this page&apos;s origin to <code>EVALS_CORS_ORIGINS</code> (comma-separated). A CORS failure is reported as “could not reach the server”.
                 </p>
               </div>
               <div>
-                <h3>Privacy boundary</h3>
+                <h3>SDK keys</h3>
                 <p className="muted small">
-                  The hosted API never receives direct workspace content and never proxies requests to your localhost. Disconnecting or forgetting
-                  a connection does not delete anything on the server.
-                </p>
-              </div>
-              <div>
-                <h3>Browser network permission</h3>
-                <p className="muted small">
-                  When this page is served over HTTPS, browsers may ask for local network access before connecting to a loopback or LAN server.
-                  Allow it for the origin you trust; the connection test fails closed if permission is denied.
+                  <code>EVALS_API_TOKEN</code> remains for standalone SDK and CLI clients. The browser console no longer accepts static server API tokens; legacy saved console metadata is purged and requires pairing.
                 </p>
               </div>
             </div>

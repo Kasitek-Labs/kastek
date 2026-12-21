@@ -3,6 +3,8 @@ export { loadSpectraConfig, decodeSecretKey } from "./config.js";
 export type { SpectraConfig, SpectraOryConfig, SpectraCoreConfig, SpectraObjectStorageConfig, SpectraMaintenanceMode } from "./config.js";
 export { createSpectraStore, MemorySpectraStore, PostgresSpectraStore, schemaDirectory } from "./store/index.js";
 export type { SpectraStore, CreateInvitationInput, CreateArtifactInput } from "./store/types.js";
+export { createPairingService, registerPairingRoutes, PAIRING_DISCOVERY_PATH, PAIRING_JWKS_PATH } from "./pairing.js";
+export type { PairingService, PairingRouteOptions } from "./pairing.js";
 export { FileEvidenceStore, S3EvidenceStore, createEvidenceStore } from "./evidence.js";
 export type { EvidenceStore } from "./evidence.js";
 export {

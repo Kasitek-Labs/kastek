@@ -25,6 +25,8 @@ import {
   workflowErrorMessage,
 } from "../src/lib/workflow";
 import type { DirectConnection } from "../src/lib/types";
+import { clearAllDirectTokens, setDirectToken } from "../src/lib/direct";
+import { createMemoryDpopKeyStore, generateDpopKey, setDpopKeyStore, storeDpopKey } from "../src/lib/dpop";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -32,13 +34,20 @@ afterEach(() => {
 });
 
 const directConnection: DirectConnection = {
-  id: "http://127.0.0.1:4320",
+  id: "pair-workflow",
+  pairingId: "pair-workflow",
+  workspaceId: "11111111-1111-4111-8111-111111111111",
   name: "Local",
   baseUrl: "http://127.0.0.1:4320",
   apiVersion: "1.0",
   serverVersion: "0.2.0",
   workspaceName: "Local workspace",
+  serverId: "esrv_workflow",
+  serverName: "Workflow fixture",
+  serverKeyThumbprint: "workflow-thumbprint",
+  issuer: "http://127.0.0.1:3180",
   capabilities: ["profiles", "datasets", "regressionPlans"],
+  permissions: ["read", "run", "write"],
   lastConnectedAt: "2026-12-20T00:00:00.000Z",
 };
 
@@ -459,7 +468,12 @@ test("managed workflow client issues workspace-scoped requests and surfaces API 
   assert.equal(calls.at(-1)!.url.endsWith("/connections/health?id=agent-c2"), true);
 });
 
-test("direct workflow client preserves bearer security and maps legacy routes", async () => {
+test("direct workflow client uses DPoP-paired security and maps legacy routes", async () => {
+  setDpopKeyStore(createMemoryDpopKeyStore());
+  clearAllDirectTokens();
+  const key = await generateDpopKey();
+  await storeDpopKey({ pairingId: directConnection.id, privateKey: key.privateKey, publicJwk: key.publicJwk, createdAt: new Date().toISOString() });
+  setDirectToken(directConnection.id, "secret-token", Date.now() + 120_000, directConnection.permissions);
   const calls: Array<{ url: string; init: RequestInit }> = [];
   globalThis.fetch = recordFetch((url) => {
     if (url.includes("/api/agent-profiles/summaries")) return jsonResponse({ summaries: [{ profile: { id: "p1", title: "P1", revision: 1 }, lifecycle: { status: "published", suites: [] }, hasDraft: false }] });
@@ -492,7 +506,8 @@ test("direct workflow client preserves bearer security and maps legacy routes", 
   assert.equal(call.url, "http://127.0.0.1:4320/api/agent-profiles/summaries?includeArchived=1");
   assert.equal(call.init.credentials, "omit");
   assert.equal(call.init.redirect, "error");
-  assert.equal((call.init.headers as Record<string, string>).authorization, "Bearer secret-token");
+  assert.equal((call.init.headers as Record<string, string>).authorization, "DPoP secret-token");
+  assert.match((call.init.headers as Record<string, string>).dpop, /^eyJ/);
   assert.equal(call.init.cache, "no-store");
 
   const presets = await client.listPlanPresets();
