@@ -183,7 +183,7 @@ approved ceiling.
 - **Rotation**: New pairing codes for the same local tenant/Cloud issuer/workspace
   atomically revoke the old active local pairing when the new one completes. Cloud
   re-pairing updates the existing link id. Agent Server identity signing keys can be
-  rotated with `pnpm pairing key/rotate` without breaking active Cloud tokens. Cloud
+  rotated with `pnpm pairing rotate-key` without breaking active Cloud tokens. Cloud
   signing keys rotate by publishing the new key in `CLOUD_TOKEN_SIGNING_KEY` and
   keeping previous public keys in `CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS`; Agent Servers
   refresh JWKS on an unknown `kid`.
