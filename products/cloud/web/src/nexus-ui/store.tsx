@@ -77,7 +77,7 @@ function legacyRouteFromQuery(): string | null {
   const params = new URLSearchParams(window.location.search);
   if ([...params.keys()].length === 0) return null;
   const agent = params.get("agent");
-  if (agent) return `/agents/${encodeURIComponent(agent)}/playground`;
+  if (agent) return `/agents/${encodeURIComponent(agent)}/chat`;
   if (params.get("session") || params.get("conversation")) return "/activity";
   const view = params.get("view");
   if (!view) return null;
@@ -1151,7 +1151,7 @@ export function AgentsUiRuntimeProvider({
         const changes: string[] = [];
         if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
         if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
-        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model connection updated");
+        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model provider updated");
         if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
         if (JSON.stringify(draft.builtinTools ?? []) !== JSON.stringify(agent.builtinTools ?? [])) changes.push("Tools updated");
         if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
@@ -1228,7 +1228,7 @@ export function AgentsUiRuntimeProvider({
         const changes: string[] = [];
         if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
         if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
-        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model connection updated");
+        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model provider updated");
         if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
         if (JSON.stringify(draft.builtinTools ?? []) !== JSON.stringify(agent.builtinTools ?? [])) changes.push("Tools updated");
         if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
@@ -1685,12 +1685,21 @@ export function AgentsUiRuntimeProvider({
                 : {}),
             }
           : undefined;
+      const errorRaw = asObject(testRun.error);
+      const runError =
+        Object.keys(errorRaw).length > 0
+          ? {
+              ...(typeof errorRaw.code === "string" ? { code: errorRaw.code } : {}),
+              ...(typeof errorRaw.message === "string" ? { message: errorRaw.message } : {}),
+            }
+          : undefined;
       return {
         output: typeof testRun.output === "string" ? testRun.output : "(no output returned)",
         status: String(testRun.status ?? "completed"),
         ...(typeof testRun.runId === "string" ? { runId: testRun.runId } : {}),
         ...(typeof testRun.id === "string" ? { testRunId: testRun.id } : {}),
         ...(provider ? { provider } : {}),
+        ...(runError ? { error: runError } : {}),
       };
     },
     [loadAgentDetail, runtimeMode],

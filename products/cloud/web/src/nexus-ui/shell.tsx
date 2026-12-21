@@ -85,6 +85,7 @@ export interface ShellServerOptionGroup {
 }
 
 export interface ShellServerContext {
+  workspace?: ReactNode;
   icon?: ReactNode;
   label: string;
   meta?: string;
@@ -97,6 +98,7 @@ export interface ShellServerContext {
 }
 
 export interface ShellAccount {
+  onBilling?: () => void;
   name: string;
   detail?: string;
   title?: string;
@@ -163,6 +165,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
   const sidebarId = useId();
+  const accountPanel = useId();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -206,25 +209,11 @@ export function AppShell({
 
       <aside id={sidebarId} className={cx("shell-sidebar", mobileOpen && "is-open")} aria-label={navLabel}>
         <div className="shell-brand-row">
-          {brand.onSelect ? (
-            <button type="button" className="shell-brand" onClick={brand.onSelect} title={[brand.name, brand.product].filter(Boolean).join(" · ")}>
-              <span className="brand-mark" aria-hidden="true">
-                {brand.mark ?? <NexusMark />}
-              </span>
-              <span className="shell-brand-copy">
-                <span className="shell-brand-name">{brand.name}</span>
-              </span>
-            </button>
-          ) : (
-            <div className="shell-brand">
-              <span className="brand-mark" aria-hidden="true">
-                {brand.mark ?? <NexusMark />}
-              </span>
-              <span className="shell-brand-copy">
-                <span className="shell-brand-name">{brand.name}</span>
-              </span>
-            </div>
-          )}
+          <button type="button" className="shell-brand" onClick={brand.onSelect}
+            aria-label={brand.name} title={brand.name} disabled={!brand.onSelect}>
+            <span className="brand-mark" aria-hidden="true">{brand.mark ?? <NexusMark />}</span>
+          </button>
+          {server.workspace ?? <span className="shell-brand-copy">{brand.name}</span>}
           <button
             type="button"
             className="icon-btn shell-collapse-btn"
@@ -327,7 +316,8 @@ export function AppShell({
             <button
               type="button"
               className="shell-account-btn"
-              onClick={account.onSelect}
+              popoverTarget={accountPanel}
+              aria-label={account.name}
               title={account.title ?? account.name}
               disabled={!account.onSelect}
             >
@@ -337,17 +327,15 @@ export function AppShell({
                 {account.detail ? <span className="shell-account-detail">{account.detail}</span> : null}
               </span>
             </button>
-            {onSignOut ? (
-              <button
-                type="button"
-                className="icon-btn shell-signout"
-                onClick={onSignOut}
-                aria-label="Sign out"
-                title="Sign out"
-              >
-                <LogOut size={15} />
-              </button>
-            ) : null}
+            <div id={accountPanel} popover="auto" className="nexus-profile"
+              onClick={event => {
+                event.currentTarget.hidePopover();
+                setMobileOpen(false);
+              }}>
+              <button type="button" onClick={account.onSelect}>Account &amp; settings</button>
+              {account.onBilling && <button type="button" onClick={account.onBilling}>Billing &amp; usage</button>}
+              {onSignOut && <button type="button" onClick={onSignOut}><LogOut size={14} /> Sign out</button>}
+            </div>
           </div>
         </div>
       </aside>

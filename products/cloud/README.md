@@ -34,4 +34,4 @@ For Postgres persistence, create a dedicated database, copy `api/.env.example` t
 - The control plane owns accounts, workspaces, memberships, paired server connection records, managed deployment records, usage aggregation and entitlement links.
 - Agent configuration, conversations, runs, knowledge, memory, tools and channels stay in the Agent Server. The control plane talks to paired servers through short-lived Cloud-signed delegated tokens (direct browser DPoP or authenticated gateway) and never stores a permanent Agent Server API key for a paired link.
 - `services/billing` remains the financial system of record. `CLOUD_BILLING_*` wiring is scaffolded but not yet connected.
-- See [Secure server pairing](docs/secure-server-pairing.md) and [docs/architecture/control-plane.md](docs/architecture/control-plane.md) for the target shape and verification commands.
+- See [Secure server pairing](docs/secure-server-pairing.md), [Persistent Chat](docs/architecture/persistent-chat.md) and [docs/architecture/control-plane.md](docs/architecture/control-plane.md) for the target shape and verification commands.

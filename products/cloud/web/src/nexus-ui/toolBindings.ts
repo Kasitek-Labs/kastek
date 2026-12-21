@@ -41,7 +41,13 @@ export interface WorkspaceToolRecord {
   latest_version?: number | null;
 }
 
-export type BuiltinToolId = "web_search" | "web_fetch" | "system_health";
+export type BuiltinToolId =
+  | "web_search"
+  | "web_fetch"
+  | "system_health"
+  | "current_time"
+  | "calculate"
+  | "json_extract";
 
 export interface BuiltinToolOption {
   id: BuiltinToolId;
@@ -53,6 +59,21 @@ export const BUILTIN_TOOLS: readonly BuiltinToolOption[] = [
   { id: "web_search", label: "Web search", description: "Search the live web." },
   { id: "web_fetch", label: "Web fetch", description: "Read a public web page." },
   { id: "system_health", label: "System health", description: "Inspect service health." },
+  {
+    id: "current_time",
+    label: "Current time",
+    description: "Get the current time in any timezone, with date math.",
+  },
+  {
+    id: "calculate",
+    label: "Calculator",
+    description: "Evaluate arithmetic, percentages and totals safely.",
+  },
+  {
+    id: "json_extract",
+    label: "JSON extract",
+    description: "Extract values from JSON with dot and bracket paths.",
+  },
 ];
 
 export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
@@ -211,7 +232,222 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     setupNote: "Requires an Asana app client ID and secret.",
     icon: { text: "A", color: "#f06a6a" },
   },
+  {
+    id: "vercel",
+    name: "Vercel",
+    description: "Inspect projects, deployments, logs, and analytics.",
+    category: "Developer",
+    serverUrl: "https://mcp.vercel.com",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://vercel.com/docs/mcp/vercel-mcp",
+    risk: "medium",
+    requiresSetup: false,
+    icon: { text: "V", color: "#000000" },
+  },
+  {
+    id: "cloudflare",
+    name: "Cloudflare",
+    description: "Manage Workers, KV, R2, D1, and DNS resources.",
+    category: "Developer",
+    serverUrl: "https://mcp.cloudflare.com/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://developers.cloudflare.com/agents/model-context-protocol/",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "C", color: "#f38020" },
+  },
+  {
+    id: "neon",
+    name: "Neon",
+    description: "Manage Postgres projects, branches, and databases.",
+    category: "Developer",
+    serverUrl: "https://mcp.neon.tech/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://neon.com/docs/ai/neon-mcp-server",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "N", color: "#00e599" },
+  },
+  {
+    id: "posthog",
+    name: "PostHog",
+    description: "Query product analytics, flags, and experiments.",
+    category: "Developer",
+    serverUrl: "https://mcp.posthog.com/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://posthog.com/docs/model-context-protocol",
+    risk: "medium",
+    requiresSetup: false,
+    icon: { text: "P", color: "#1d4aff" },
+  },
+  {
+    id: "gitlab",
+    name: "GitLab",
+    description: "Work with projects, merge requests, issues, and pipelines.",
+    category: "Developer",
+    serverUrl: "https://gitlab.com/api/v4/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://docs.gitlab.com/user/model_context_protocol/",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "G", color: "#fc6d26" },
+  },
+  {
+    id: "datadog",
+    name: "Datadog",
+    description: "Search logs, metrics, monitors, and incidents.",
+    category: "Developer",
+    serverUrl: "https://mcp.datadoghq.com/v1/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://docs.datadoghq.com/mcp_server/",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "D", color: "#632ca6" },
+  },
+  {
+    id: "hubspot",
+    name: "HubSpot",
+    description: "Search and manage CRM contacts, companies, deals, and tickets.",
+    category: "CRM & Support",
+    serverUrl: "https://mcp.hubspot.com",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://developers.hubspot.com/docs/guides/apps/mcp/overview",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "H", color: "#ff7a59" },
+  },
+  {
+    id: "paypal",
+    name: "PayPal",
+    description: "Query payments, invoices, subscriptions, and disputes.",
+    category: "Data & payments",
+    serverUrl: "https://mcp.paypal.com/mcp",
+    auth: "oauth",
+    registration: "pre_registered",
+    docsUrl: "https://developer.paypal.com/community/blog/paypal-mcp-server/",
+    risk: "high",
+    requiresSetup: true,
+    setupNote:
+      "Requires a PayPal developer app client ID and secret with the MCP features enabled.",
+    icon: { text: "P", color: "#003087" },
+  },
+  {
+    id: "clickup",
+    name: "ClickUp",
+    description: "Manage tasks, docs, spaces, and time tracking.",
+    category: "Productivity",
+    serverUrl: "https://mcp.clickup.com/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://help.clickup.com/hc/en-us/articles/42911096375831-ClickUp-MCP",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "C", color: "#7b68ee" },
+  },
+  {
+    id: "monday",
+    name: "monday.com",
+    description: "Manage boards, items, workspaces, and updates.",
+    category: "Productivity",
+    serverUrl: "https://mcp.monday.com/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://developer.monday.com/apps/docs/mondaycom-mcp",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "M", color: "#ff3d57" },
+  },
+  {
+    id: "airtable",
+    name: "Airtable",
+    description: "Search, read, and update bases, tables, and records.",
+    category: "Productivity",
+    serverUrl: "https://mcp.airtable.com/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://support.airtable.com/docs/airtable-mcp-server",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "A", color: "#18bfff" },
+  },
+  {
+    id: "box",
+    name: "Box",
+    description: "Search and manage files, folders, and Box AI content.",
+    category: "Productivity",
+    serverUrl: "https://mcp.box.com",
+    auth: "oauth",
+    registration: "pre_registered",
+    docsUrl: "https://developer.box.com/guides/box-mcp/remote/",
+    risk: "high",
+    requiresSetup: true,
+    setupNote:
+      "Requires a Box OAuth app client ID and secret configured for the remote MCP server. Register the callback URL shown here.",
+    icon: { text: "B", color: "#0061d5" },
+  },
+  {
+    id: "zapier",
+    name: "Zapier",
+    description: "Connect to thousands of apps through Zapier automations.",
+    category: "Automation",
+    serverUrl: "https://mcp.zapier.com/api/mcp/mcp",
+    auth: "oauth",
+    registration: "auto",
+    docsUrl: "https://docs.zapier.com/mcp/home",
+    risk: "high",
+    requiresSetup: false,
+    icon: { text: "Z", color: "#ff4f00" },
+  },
 ];
+
+export const ALL_TOOL_CATEGORY = "All";
+
+const PREFERRED_TOOL_CATEGORIES = [
+  "Productivity",
+  "Developer",
+  "CRM & Support",
+  "Communication",
+  "Data & payments",
+  "Automation",
+] as const;
+
+/** Dynamic category list for the Connect tool picker, in a stable readable order. */
+export function toolCatalogueCategories(
+  entries: readonly McpCatalogueItem[],
+): string[] {
+  const found = [...new Set(entries.map((entry) => entry.category.trim()).filter(Boolean))];
+  const preferred = PREFERRED_TOOL_CATEGORIES.filter((category) => found.includes(category));
+  const remaining = found
+    .filter((category) => !(PREFERRED_TOOL_CATEGORIES as readonly string[]).includes(category))
+    .sort((a, b) => a.localeCompare(b));
+  return [ALL_TOOL_CATEGORY, ...preferred, ...remaining];
+}
+
+/** Search + category filter shared by the Connect tool modal and unit tests. */
+export function filterToolCatalogue(
+  entries: readonly McpCatalogueItem[],
+  options: { search?: string; category?: string } = {},
+): McpCatalogueItem[] {
+  const query = (options.search ?? "").trim().toLowerCase();
+  const category = (options.category ?? ALL_TOOL_CATEGORY).trim();
+  return entries.filter((entry) => {
+    if (category && category !== ALL_TOOL_CATEGORY && entry.category !== category) {
+      return false;
+    }
+    if (!query) return true;
+    return [entry.name, entry.category, entry.description, entry.id]
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  });
+}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)

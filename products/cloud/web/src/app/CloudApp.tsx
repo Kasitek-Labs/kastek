@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
-  ArrowUpRight,
   BarChart3,
   LayoutDashboard,
   Plug,
@@ -25,12 +24,11 @@ import { CloudLanding } from "./CloudLanding";
 import { NexusGetStarted, NexusLogin } from "./NexusAuth";
 import {
   NexusMark,
-  buildCloudNavGroups,
   buildCloudServerContext,
   openHostTarget,
   pickOverviewHost,
 } from "./nav";
-import { directCredentialForHost } from "./hostVerification";
+import { nexusNavigation } from "./navigation";
 import { useCloud } from "./session";
 import { OverviewPage } from "../features/OverviewPage";
 import { HostsPage } from "../features/HostsPage";
@@ -59,12 +57,13 @@ export function CloudApp() {
     setTheme,
     logout,
   } = useCloud();
-  const [hosts, setHosts] = useState<CloudHost[]>([]);
+  const [loadedHosts, setHosts] = useState<CloudHost[]>([]);
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
+  const hosts = useMemo(() => loadedHosts.filter(h => h.workspaceId === activeWorkspace?.id), [loadedHosts, activeWorkspace?.id]);
   const workspaceMatch = WORKSPACE_PATH.exec(location.pathname);
   const inWorkspace = Boolean(workspaceMatch);
 
@@ -112,7 +111,7 @@ export function CloudApp() {
     const pages: Array<{ label: string; hint: string; icon: ShellIcon; to: string }> = [
       { label: "Overview", hint: "Nexus", icon: LayoutDashboard, to: "/overview" },
       { label: "Deployments", hint: "Nexus", icon: Rocket, to: "/deployments" },
-      { label: "Usage", hint: "Nexus", icon: BarChart3, to: "/usage" },
+      { label: "Billing & usage", hint: "Workspace", icon: BarChart3, to: "/usage" },
       { label: "Connections", hint: "Settings", icon: Server, to: "/settings/connections" },
       { label: "Connect Agent Server", hint: "Settings", icon: Plug, to: "/settings/connections/connect" },
       { label: "Settings", hint: "Nexus", icon: Settings, to: "/settings" },
@@ -210,37 +209,25 @@ export function CloudApp() {
   }
 
   if (inWorkspace && workspaceMatch?.[1]) {
-    return <HostWorkspacePage hostId={decodeURIComponent(workspaceMatch[1])} hosts={hosts} />;
+    return <HostWorkspacePage key={`${activeWorkspace?.id}:${workspaceMatch[1]}`} hostId={decodeURIComponent(workspaceMatch[1])} hosts={hosts} />;
   }
 
   const displayName = account?.displayName || account?.email || "Workspace owner";
 
-  const navGroups = buildCloudNavGroups(location.pathname, (to) => navigate(to));
-  const overviewHost =
-    location.pathname === "/overview" ? pickOverviewHost(hosts, selectedHostId) : null;
+  const selected = hosts.find(h => h.id === selectedHostId && h.endpointUrl) ?? pickOverviewHost(hosts);
+  const navGroups = nexusNavigation(location.pathname, navigate, selected ? {
+    path: "", go: next => navigate(`/settings/connections/${selected.id}/workspace${next}`),
+  } : undefined);
   const server: ShellServerContext = buildCloudServerContext({
     workspace: activeWorkspace,
     workspaces,
     hosts,
-    activeHost: overviewHost,
-    cloudScope: true,
+    activeHost: selected,
     onSelectWorkspace: selectWorkspace,
-    onSelectCloud: () => navigate("/overview"),
     onSelectHost: (host) => openHostTarget(host, navigate),
     onConnect: () => navigate("/settings/connections/connect"),
     onManageConnections: () => navigate("/settings/connections"),
   });
-  const headerActions =
-    overviewHost && (overviewHost.routingMode !== "direct" || directCredentialForHost(overviewHost)) ? (
-      <Link
-        to={`/settings/connections/${overviewHost.id}/workspace/overview`}
-        className="btn btn-primary btn-sm"
-        aria-label="Open workspace" title="Open workspace"
-      >
-        <span className="cloud-open-label">Open workspace</span>
-        <ArrowUpRight size={14} />
-      </Link>
-    ) : undefined;
   return (
     <AppShell
       brand={{ name: "Nexus", product: "AI Agents Platform", mark: <NexusMark size={20} />, onSelect: () => navigate("/overview") }}
@@ -251,12 +238,12 @@ export function CloudApp() {
         detail: account?.email,
         title: account?.email,
         onSelect: () => navigate("/settings"),
+        onBilling: () => navigate("/usage"),
       }}
       theme={theme}
       onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
       onSignOut={() => void logout()}
       productSwitcher={<ProductSwitcher />}
-      headerActions={headerActions}
       onSearch={() => setPaletteOpen(true)}
       searchLabel="Search Nexus…"
       navLabel="Workspace navigation"
@@ -270,15 +257,15 @@ export function CloudApp() {
         ) : null
       }
     >
-      <Routes>
+      <Routes key={activeWorkspace?.id}>
         <Route path="/overview" element={<OverviewPage selectedHostId={selectedHostId} />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/settings" element={<SettingsPage serverId={selected?.id} />} />
         <Route path="/settings/connections" element={<HostsPage />} />
         <Route path="/settings/connections/connect" element={<ConnectHostPage />} />
         <Route path="/settings/connections/:hostId" element={<HostDetailPage />} />
         <Route path="/settings/connections/:hostId/workspace/*" element={<HostWorkspacePage hosts={hosts} />} />
         <Route path="/deployments" element={<DeploymentsPage />} />
-        <Route path="/usage" element={<UsagePage />} />
+        <Route path="/usage" element={<UsagePage serverId={selected?.id} />} />
         <Route path="/hosts" element={<Navigate to="/settings/connections" replace />} />
         <Route path="/hosts/connect" element={<Navigate to="/settings/connections/connect" replace />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />

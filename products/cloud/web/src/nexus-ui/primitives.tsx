@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -80,12 +81,16 @@ export function Modal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
+      const autofocusTarget = dialog.querySelector<HTMLElement>(
+        "[data-dialog-autofocus], [autofocus]",
+      );
+      if (autofocusTarget && autofocusTarget !== document.activeElement) autofocusTarget.focus();
     }
     if (!open && dialog.open) {
       if (typeof dialog.close === "function") dialog.close();

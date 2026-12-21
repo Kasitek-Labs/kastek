@@ -1,13 +1,23 @@
-import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
 import { Button, Field } from "@/nexus-ui";
 import { errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { SettingsTabs } from "./SettingsTabs";
 
-export function SettingsPage() {
+export function SettingsPage({ serverId }: { serverId?: string }) {
   const { account, workspaces, activeWorkspace, createWorkspace, refresh, theme, setTheme, logout } =
     useCloud();
+  const [params, setParams] = useSearchParams();
+  const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!params.has("newWorkspace")) return;
+    nameInput.current?.focus();
+    const next = new URLSearchParams(params);
+    next.delete("newWorkspace");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +52,7 @@ export function SettingsPage() {
         </div>
       </div>
 
-      <SettingsTabs />
+      <SettingsTabs serverId={serverId} />
 
       <div className="section-grid">
         <div className="card card-pad">
@@ -90,7 +100,7 @@ export function SettingsPage() {
           </h2>
           <form className="cloud-form" onSubmit={submit}>
             <Field label="Workspace name">
-              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Acme Support" maxLength={80} />
+              <input ref={nameInput} value={name} onChange={(event) => setName(event.target.value)} placeholder="Acme Support" maxLength={80} />
             </Field>
             {error ? (
               <div className="callout callout-danger">

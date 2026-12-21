@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Bot,
+  Check,
   Clock3,
   Plus,
   Search,
@@ -9,7 +10,7 @@ import {
 import { useAgentsUi } from "../context";
 import { errorMessage } from "../api";
 import type { AgentFixture, AgentStatus } from "../types";
-import { Badge, Button, EmptyState, Field, Modal } from "../primitives";
+import { Badge, Button, EmptyState, Field, Modal, cx } from "../primitives";
 import { ModelBindingPicker } from "./ModelBindingPicker";
 import { ToolBindingPicker } from "./ToolBindingPicker";
 
@@ -142,7 +143,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
       return;
     }
     if (runtimeMode === "live" && !model.trim()) {
-      setFormError("Select a model connection and model, or ask an admin to connect a provider first.");
+      setFormError("Select a provider and model, or ask an admin to connect a provider first.");
       return;
     }
     setCreating(true);
@@ -160,7 +161,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
       });
       setDialogOpen(false);
       pushToast(`${agent.name} created as a draft. Test it before deploying.`);
-      navigate(`/agents/${agent.id}/playground`);
+      navigate(`/agents/${agent.id}/chat`);
     } catch (error) {
       setFormError(errorMessage(error));
     } finally {
@@ -309,7 +310,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
                   <tr
                     key={agent.id}
                     className="clickable"
-                    onClick={() => navigate(`/agents/${agent.id}/playground`)}
+                    onClick={() => navigate(`/agents/${agent.id}/chat`)}
                   >
                     <td>
                       <div className="agent-name-cell">
@@ -354,7 +355,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
                         variant="ghost"
                         onClick={(event) => {
                           event.stopPropagation();
-                          navigate(`/agents/${agent.id}/playground`);
+                          navigate(`/agents/${agent.id}/chat`);
                         }}
                       >
                         Open Playground
@@ -367,14 +368,6 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
           </table>
         </div>
       )}
-
-      <div className="callout callout-info" style={{ marginTop: 18 }}>
-        <Bot size={16} />
-        <div>
-          <strong>All agents are the same inventory.</strong> Projects only filter and group agents. An ungrouped agent
-          and an agent created by Growth or the SDK appear here with the same IDs and actions.
-        </div>
-      </div>
 
       <NewAgentDialog
         open={dialogOpen}
@@ -403,6 +396,12 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
     </>
   );
 }
+
+const NEW_AGENT_STEPS = [
+  { id: "basics", label: "Basics" },
+  { id: "model", label: "Model" },
+  { id: "tools", label: "Tools" },
+] as const;
 
 function NewAgentDialog({
   open,
@@ -451,72 +450,170 @@ function NewAgentDialog({
   onSubmit: () => void;
   submitting?: boolean;
 }) {
+  const [step, setStep] = useState(0);
+  const [maxStep, setMaxStep] = useState(0);
+  const [stepError, setStepError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setStep(0);
+    setMaxStep(0);
+    setStepError("");
+  }, [open]);
+
+  const goTo = (next: number) => {
+    if (submitting) return;
+    setStepError("");
+    setStep(next);
+  };
+
+  const next = () => {
+    if (step === 0 && !name.trim()) {
+      setStepError("Name is required.");
+      return;
+    }
+    if (step === 1 && runtimeMode === "live" && !model.trim()) {
+      setStepError("Select a model.");
+      return;
+    }
+    setStepError("");
+    const following = Math.min(step + 1, NEW_AGENT_STEPS.length - 1);
+    setMaxStep((current) => Math.max(current, following));
+    setStep(following);
+  };
+
+  const lastStep = step === NEW_AGENT_STEPS.length - 1;
+  const nameError = step === 0 && stepError && !name.trim() ? stepError : undefined;
+
   return (
     <Modal
       open={open}
       title="New agent"
-      description="Start with the basics. Model, tools and knowledge can be refined in Configure."
       onClose={onClose}
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={onSubmit} disabled={submitting}>
-            {submitting ? "Creating…" : "Create draft"}
-          </Button>
-        </>
+        <div className="agent-step-foot">
+          {step > 0 ? (
+            <Button variant="ghost" onClick={() => goTo(step - 1)} disabled={submitting}>
+              Back
+            </Button>
+          ) : null}
+          <div className="row" style={{ gap: 8, marginLeft: "auto" }}>
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
+              Cancel
+            </Button>
+            {lastStep ? (
+              <Button variant="primary" onClick={onSubmit} disabled={submitting}>
+                {submitting ? "Creating…" : "Create draft"}
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={next} disabled={submitting}>
+                Next
+              </Button>
+            )}
+          </div>
+        </div>
       }
     >
-      <Field label="Name" error={formError}>
-        <input
-          className="text-input"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Renewal Specialist"
-          autoFocus
-        />
-      </Field>
-      <Field label="Project" optional hint="Projects group agents for filtering. You can leave this ungrouped or move it later.">
-        <select className="select-input" value={project} onChange={(event) => setProject(event.target.value)} style={{ width: "100%" }}>
-          <option value="">No project (ungrouped)</option>
-          {projectNames.map((item) => (
-            <option key={item} value={item}>{item}</option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Instructions" optional hint="What should this agent do, and what should it never do without review?">
-        <textarea
-          className="textarea-input"
-          value={instructions}
-          onChange={(event) => setInstructions(event.target.value)}
-          placeholder="You are a careful assistant for..."
-          rows={4}
-        />
-      </Field>
-      <ModelBindingPicker
-        value={{ connectionId: connectionId || null, model }}
-        onChange={(next) => {
-          setConnectionId(next.connectionId ?? "");
-          setModel(next.model);
-        }}
-        runtimeMode={runtimeMode}
-        disabled={submitting}
-        allowUnbound={false}
-        onNavigate={onNavigate}
-      />
-      <Field label="Tools" optional>
-        <ToolBindingPicker
-          compact
-          toolIds={toolIds}
-          builtinTools={builtinTools}
+      <ol className="agent-steps" aria-label="Steps">
+        {NEW_AGENT_STEPS.map((item, index) => {
+          const active = index === step;
+          const done = index < step;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                className={cx("agent-step", active && "is-active", done && "is-done")}
+                aria-current={active ? "step" : undefined}
+                disabled={index > maxStep || submitting}
+                onClick={() => goTo(index)}
+              >
+                <span className="agent-step-index" aria-hidden="true">
+                  {done ? <Check size={11} /> : index + 1}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {step === 0 ? (
+        <>
+          <Field label="Name" error={nameError}>
+            <input
+              className="text-input"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (stepError) setStepError("");
+              }}
+              placeholder="Agent name"
+              autoFocus
+            />
+          </Field>
+          <Field label="Project" optional>
+            <select
+              className="select-input"
+              value={project}
+              onChange={(event) => setProject(event.target.value)}
+              style={{ width: "100%" }}
+            >
+              <option value="">No project</option>
+              {projectNames.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Instructions" optional>
+            <textarea
+              className="textarea-input"
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
+              placeholder="You are a careful assistant for…"
+              rows={4}
+            />
+          </Field>
+        </>
+      ) : null}
+      {step === 1 ? (
+        <ModelBindingPicker
+          value={{ connectionId: connectionId || null, model }}
           onChange={(next) => {
-            setToolIds(next.toolIds);
-            setBuiltinTools(next.builtinTools);
+            setConnectionId(next.connectionId ?? "");
+            setModel(next.model);
+            if (stepError) setStepError("");
           }}
           runtimeMode={runtimeMode}
           disabled={submitting}
+          allowUnbound={false}
           onNavigate={onNavigate}
         />
-      </Field>
+      ) : null}
+      {step === 2 ? (
+        <Field label="Tools" optional>
+          <ToolBindingPicker
+            compact
+            toolIds={toolIds}
+            builtinTools={builtinTools}
+            onChange={(next) => {
+              setToolIds(next.toolIds);
+              setBuiltinTools(next.builtinTools);
+            }}
+            runtimeMode={runtimeMode}
+            disabled={submitting}
+            onNavigate={onNavigate}
+          />
+        </Field>
+      ) : null}
+      {stepError && !nameError ? (
+        <div className="callout callout-danger" role="alert" style={{ marginTop: 10 }}>
+          {stepError}
+        </div>
+      ) : null}
+      {formError ? (
+        <div className="callout callout-danger" role="alert" style={{ marginTop: 10 }}>
+          {formError}
+        </div>
+      ) : null}
     </Modal>
   );
 }

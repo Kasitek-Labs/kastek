@@ -58,6 +58,9 @@ async function setup(options: {
   const calls: Array<{ url: string; init?: RequestInit; body: string }> = [];
   const defaultFetch: FetchLike = async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === "https://openrouter.ai/api/v1/models") {
+      return jsonResponse({ data: [] });
+    }
     const body = typeof init?.body === "string" ? init.body : "";
     calls.push({ url, ...(init ? { init } : {}), body });
     return jsonResponse(completion());
@@ -141,7 +144,7 @@ test("managed inference reports missing platform key and fails closed without le
   }
 });
 
-test("managed inference forwards only fixed model/endpoint, reports actual model and redacts usage", async () => {
+test("managed inference forwards only free models to the fixed endpoint, reports actual model and redacts usage", async () => {
   const { app, store, headers, workspaceId, calls } = await setup();
   try {
     const statusBefore = await app.inject({
@@ -365,6 +368,164 @@ test("managed inference rejects paid model overrides, arbitrary fields and unsaf
       messages: [{ role: "user", content: "x".repeat(200_000) }],
     });
     assert.equal(tooLarge.statusCode, 413);
+  } finally {
+    await app.close();
+  }
+});
+
+test("managed inference lists free OpenRouter chat models, caches them and forwards a selected free model", async () => {
+  const calls: Array<{ url: string; body: string; authorization: string | null }> = [];
+  let modelListFetches = 0;
+  const fetchImpl: FetchLike = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === "https://openrouter.ai/api/v1/models") {
+      modelListFetches += 1;
+      return jsonResponse({
+        data: [
+          {
+            id: "openrouter/free",
+            name: "Free Models Router",
+            pricing: { prompt: "0", completion: "0" },
+            architecture: { output_modalities: ["text"] },
+            context_length: 200_000,
+          },
+          {
+            id: "meta-llama/llama-3.3-70b-instruct:free",
+            name: "Meta: Llama 3.3 70B Instruct (free)",
+            pricing: { prompt: "0", completion: "0" },
+            architecture: { output_modalities: ["text"] },
+            context_length: 131_072,
+          },
+          {
+            id: "google/lyria-4",
+            name: "Google: Lyria 4",
+            pricing: { prompt: "0", completion: "0" },
+            architecture: { output_modalities: ["text", "audio"] },
+            context_length: 1_048_576,
+          },
+          {
+            id: "openai/gpt-4.1",
+            name: "OpenAI: GPT-4.1",
+            pricing: { prompt: "0.000001", completion: "0.000002" },
+            architecture: { output_modalities: ["text"] },
+            context_length: 1_047_576,
+          },
+        ],
+      });
+    }
+    calls.push({
+      url,
+      body: typeof init?.body === "string" ? init.body : "",
+      authorization: new Headers(init?.headers).get("authorization"),
+    });
+    return jsonResponse(completion());
+  };
+  const { app, headers, workspaceId } = await setup({ fetchImpl });
+  try {
+    const { token } = await createGrant(app, headers, workspaceId);
+    const models = await app.inject({
+      method: "GET",
+      url: "/v1/inference/models",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(models.statusCode, 200, models.body);
+    const listed = models.json() as {
+      defaultModel: string;
+      models: Array<{ id: string; name: string; free: boolean; contextLength?: number }>;
+    };
+    assert.equal(listed.defaultModel, "openrouter/free");
+    assert.deepEqual(
+      listed.models.map((model) => model.id),
+      ["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free"],
+    );
+    assert.equal(listed.models[0]?.free, true);
+    assert.equal(listed.models[0]?.contextLength, 200_000);
+    assert.equal(listed.models[1]?.name, "Meta: Llama 3.3 70B Instruct (free)");
+    assert.equal(listed.models[1]?.contextLength, 131_072);
+
+    const unauth = await app.inject({ method: "GET", url: "/v1/inference/models" });
+    assert.equal(unauth.statusCode, 401);
+
+    const selected = "meta-llama/llama-3.3-70b-instruct:free";
+    const response = await requestInference(app, token, {
+      model: selected,
+      messages: [{ role: "user", content: "Hello free model" }],
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.headers["x-kasitek-requested-model"], selected);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.url, UPSTREAM_URL);
+    assert.equal(JSON.parse(calls[0]!.body).model, selected);
+    assert.equal(calls[0]?.authorization, `Bearer ${upstreamSecret}`);
+
+    const status = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/inference`,
+      headers,
+    });
+    const after = (status.json() as { inference: CloudInferenceStatus }).inference;
+    assert.equal(after.lastRequest?.requestedModel, selected);
+    assert.equal(after.lastRequest?.actualModel, "meta-llama/actual-free-model");
+
+    const unlisted = await requestInference(app, token, {
+      model: "paid/model:free",
+      messages: [{ role: "user", content: "Hi" }],
+    });
+    assert.equal(unlisted.statusCode, 400);
+    assert.equal((unlisted.json() as { error: { code: string } }).error.code, "MODEL_NOT_ALLOWED");
+    assert.equal(calls.length, 1);
+
+    // The cached list serves the second lookup without refetching OpenRouter.
+    const second = await app.inject({
+      method: "GET",
+      url: "/v1/inference/models",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(second.statusCode, 200);
+    assert.equal(modelListFetches, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("managed inference falls back to the default free model when the model list is unavailable", async () => {
+  const calls: string[] = [];
+  const fetchImpl: FetchLike = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === "https://openrouter.ai/api/v1/models") {
+      return jsonResponse({ error: "unavailable" }, 503);
+    }
+    const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { model?: string };
+    calls.push(String(body.model));
+    return jsonResponse(completion());
+  };
+  const { app, headers, workspaceId } = await setup({ fetchImpl });
+  try {
+    const { token } = await createGrant(app, headers, workspaceId);
+    const models = await app.inject({
+      method: "GET",
+      url: "/v1/inference/models",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(models.statusCode, 200, models.body);
+    const listed = models.json() as { defaultModel: string; models: Array<{ id: string }> };
+    assert.equal(listed.defaultModel, "openrouter/free");
+    assert.deepEqual(listed.models.map((model) => model.id), ["openrouter/free"]);
+
+    const rejected = await requestInference(app, token, {
+      model: "meta-llama/llama-3.3-70b-instruct:free",
+      messages: [{ role: "user", content: "Hi" }],
+    });
+    assert.equal(rejected.statusCode, 400);
+    assert.equal((rejected.json() as { error: { code: string } }).error.code, "MODEL_NOT_ALLOWED");
+    assert.equal(calls.length, 0);
+
+    const fallback = await requestInference(app, token, {
+      messages: [{ role: "user", content: "Hi" }],
+    });
+    assert.equal(fallback.statusCode, 200, fallback.body);
+    assert.deepEqual(calls, ["openrouter/free"]);
+    assert.equal(fallback.headers["x-kasitek-requested-model"], "openrouter/free");
   } finally {
     await app.close();
   }

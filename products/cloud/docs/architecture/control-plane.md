@@ -12,7 +12,7 @@ Nexus (formerly KasiTek Cloud) is the commercial control plane for Agent Servers
 | Agent Server connections (`hosts`) | Cloud API | Paired external URL + server identity, workspace/issuer binding, local ceiling; no stored static credential. See [Secure server pairing](../secure-server-pairing.md). |
 | Managed deployments | Cloud API | Deployment records now; provisioning worker later |
 | Usage and audit | Cloud API | `cloud_control.usage_events` and `audit_events` |
-| Managed platform inference | Cloud API | Module in `products/cloud/api/src/inference`; fixed free OpenRouter route, scoped workspace grants, durable bounded accounting. See [Managed inference](../managed-inference.md). |
+| Managed platform inference | Cloud API | Module in `products/cloud/api/src/inference`; free OpenRouter models (default `openrouter/free`), scoped workspace grants, durable bounded accounting. See [Managed inference](../managed-inference.md). |
 | Billing and plans | `services/billing` | Cloud API verifies entitlements; never stores payment state |
 | Agent runtime and configuration | Agent Server (`Kasitek-Labs/agents`) | Reached over HTTP; never copied into this backend |
 | Commercial client | `products/cloud/web` | React/Vite app seeded from the Agents console UI |
@@ -33,6 +33,8 @@ DPoP-bound short-lived tokens; remote HTTPS servers exchange and proxy through t
 gateway. Every issuance checks the shared KasiTek Ory session and live workspace
 membership/role. No agent data is persisted in the control-plane database; records hold
 connection metadata and stable references only.
+
+Chat content, transcripts and Draft/Live history stay on the Agent Server; Nexus Chat reads and writes them only through the paired host transport. See [Persistent Chat](persistent-chat.md).
 
 Legacy external links are migrated to `pairing_status = 'unpaired'` with their stored
 credential cleared and remain visible as **Re-pair required**. Legacy `/hosts/test` and

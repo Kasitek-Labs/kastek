@@ -53,6 +53,7 @@ export function effectiveInferenceLimits(
 }
 
 export interface SanitizedInferenceRequest {
+  model: string;
   upstreamBody: Record<string, unknown>;
   stream: boolean;
   maxOutputTokens: number;
@@ -199,13 +200,14 @@ function sanitizeTools(raw: unknown): { ok: true; tools: Array<Record<string, un
 
 /**
  * Validate and narrow an OpenAI-compatible chat completion request to the
- * fields the hosted free endpoint understands. The upstream model and URL are
- * always fixed; request payloads cannot select a paid model, provider routing,
- * arbitrary upstream endpoint or extra credentials.
+ * fields the hosted free endpoint understands. Only free OpenRouter models are
+ * accepted (defaulting to openrouter/free); request payloads cannot select a
+ * paid model, provider routing, arbitrary upstream endpoint or extra credentials.
  */
 export function sanitizeInferenceChatRequest(
   body: unknown,
   config: CloudInferenceConfig,
+  allowedFreeModels?: ReadonlySet<string>,
 ): SanitizeInferenceResult {
   if (!isRecord(body)) {
     return { ok: false, status: 400, code: "INVALID_REQUEST", message: "Request body must be a JSON object" };
@@ -221,16 +223,28 @@ export function sanitizeInferenceChatRequest(
       };
     }
   }
+  let requestedModel = MANAGED_INFERENCE_MODEL;
   if (body.model !== undefined) {
-    if (typeof body.model !== "string" || body.model.trim() !== MANAGED_INFERENCE_MODEL) {
+    const candidate = typeof body.model === "string" ? body.model.trim() : "";
+    if (!candidate || candidate.length > 200) {
       return {
         ok: false,
         status: 400,
         code: "MODEL_NOT_ALLOWED",
-        message: `Nexus Default only serves ${MANAGED_INFERENCE_MODEL}`,
+        message: "Nexus Default only serves free OpenRouter models",
         details: { allowedModel: MANAGED_INFERENCE_MODEL },
       };
     }
+    if (candidate !== MANAGED_INFERENCE_MODEL && !allowedFreeModels?.has(candidate)) {
+      return {
+        ok: false,
+        status: 400,
+        code: "MODEL_NOT_ALLOWED",
+        message: "Nexus Default only serves free OpenRouter models",
+        details: { allowedModel: MANAGED_INFERENCE_MODEL },
+      };
+    }
+    requestedModel = candidate;
   }
   const messagesResult = sanitizeMessages(body.messages, config.maxMessages);
   if (!messagesResult.ok) {
@@ -260,7 +274,7 @@ export function sanitizeInferenceChatRequest(
     requestedMax !== undefined ? Math.trunc(requestedMax) : config.defaultMaxOutputTokens,
   );
   const upstreamBody: Record<string, unknown> = {
-    model: MANAGED_INFERENCE_MODEL,
+    model: requestedModel,
     messages: messagesResult.messages,
     stream,
     max_tokens: maxOutputTokens,
@@ -339,7 +353,7 @@ export function sanitizeInferenceChatRequest(
   }
   return {
     ok: true,
-    request: { upstreamBody, stream, maxOutputTokens, estimatedInputTokens },
+    request: { model: requestedModel, upstreamBody, stream, maxOutputTokens, estimatedInputTokens },
   };
 }
 

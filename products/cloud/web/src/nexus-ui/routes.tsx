@@ -22,8 +22,8 @@ const EvaluationsScreen = lazy(() => import("./features/ResourceScreens").then((
 const UsageScreen = lazy(() => import("./features/ResourceScreens").then((module) => ({ default: module.UsageScreen })));
 const MemoryScreen = lazy(() => import("./features/MemoryScreen").then((module) => ({ default: module.MemoryScreen })));
 
-type AgentTab = "playground" | "configure" | "activity" | "versions";
-const agentTabs: AgentTab[] = ["playground", "configure", "activity", "versions"];
+type AgentTab = "chat" | "configure" | "activity" | "versions";
+const agentTabs: AgentTab[] = ["chat", "configure", "activity", "versions"];
 const developerTabs: DeveloperTab[] = ["quickstart", "api-keys", "webhooks", "documentation"];
 const settingsTabs: SettingsTab[] = ["account", "team", "governance", "system"];
 
@@ -33,6 +33,14 @@ function RouteRedirect({ to }: { to: string }) {
     navigate(to);
   }, [navigate, to]);
   return <ProvidersScreen />;
+}
+
+function LegacyPlaygroundRedirect({ to }: { to: string }) {
+  const { navigate } = useAgentsUi();
+  useEffect(() => {
+    navigate(to);
+  }, [navigate, to]);
+  return <div className="empty-state" role="status"><h3>Opening chat…</h3></div>;
 }
 
 function normalizePath(route: string): string {
@@ -56,8 +64,12 @@ export function AgentsRouteView({ route }: { route: string }) {
       case "agents": {
         const agentId = segments[1];
         if (!agentId) return <AgentsDirectory autoOpenCreate={search.get("new") === "1"} />;
-        const rawTab = segments[2] as AgentTab | undefined;
-        const tab: AgentTab = rawTab && agentTabs.includes(rawTab) ? rawTab : "playground";
+        const rawTab = segments[2];
+        if (rawTab === "playground") {
+          const query = queryString ? `?${queryString}` : "";
+          return <LegacyPlaygroundRedirect to={`/agents/${encodeURIComponent(agentId)}/chat${query}`} />;
+        }
+        const tab: AgentTab = rawTab && agentTabs.includes(rawTab as AgentTab) ? (rawTab as AgentTab) : "chat";
         return <AgentDetail agentId={decodeURIComponent(agentId)} tab={tab} />;
       }
       case "approvals":

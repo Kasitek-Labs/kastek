@@ -1,0 +1,37 @@
+# Nexus Chat (persistent agent chat)
+
+Owner: Nexus web platform. Status: implemented behind the Chat UI rollback flag; local/pilot verified with isolated services.
+
+## UX contract
+
+- **Chat is the first agent tab.** Configure, Activity and Versions remain. `/agents/{id}/chat` is canonical; old `/agents/{id}/playground` links redirect to Chat. Debugging stays available on demand through Activity links (header button and side panel).
+- **Mode default and labels.** Deployed agents default to Live; Draft-only agents default to Draft. The last mode per agent is remembered per identity. Switching mode is explicit and starts a new chat context; mode is never changed silently while a chat is open. Live actions and Draft sandbox are labelled with distinct callouts.
+- **History sidebar.** Collapsible on desktop and a drawer on mobile, with New chat, search, Active/Archived filter, recency groups (Today/Yesterday/Previous 7 days/Older), active selection, inline rename, archive/restore and confirmed delete. Composer remains visible; messages get the main area.
+- **URLs and refresh.** The selected chat and mode are in the URL (`?chat=<sessionId>&mode=live|draft`). Refresh restores the chat after authorization; browser Back/Forward updates selection. Entry without a chat link opens the most recent chat when present. Unavailable/deleted/foreign chats show an explicit unavailable state instead of a blank chat.
+- **Chat rendering and controls.** Markdown/code copy, searchable model picker with per-chat selection, Stop, Retry on failed turns (distinct attempt, no duplicate user message), reconnect banner/button, older-message pagination with scroll preservation, accessible live log announcements and keyboard/focus support.
+- **Distinct states.** Loading, offline, unauthorized/revoked access, empty and unavailable history are separate states. Identity/transport changes immediately clear visible chats/messages and reload for the new identity. Older servers without chat history get an explicit "Temporary chat" label.
+
+## Persistence and auth boundaries
+
+Nexus keeps only in-memory caches of chat summaries/messages. Saved chats live on the connected Agent Server (`/v1/sessions`). Cloud remains the account/workspace/host-routing layer and proxies paired requests with short-lived DPoP tokens; no chat content is copied into the Cloud control plane. Agent Server derives ownership from the verified Cloud/issuer/workspace/subject subject, not rotating tokens or pairing IDs. Embedded browser sessions use host-verified business subjects or are isolated by service principal.
+
+Draft mode uses durable `/v1/sessions?mode=draft` history with the latest saved draft each turn and temporary sandbox resources; it never moves messages into Live when the draft is published/deployed. Draft execution strips memory bindings; memory-enabled recall stays opt-in.
+
+## Feature flag and rollback
+
+The new Chat UI is enabled by default. Roll back per browser without dropping saved data:
+
+- `localStorage.setItem("nexus.chat.ui", "off")`, or
+- append `?legacyChat=1` to the agent page.
+
+The legacy in-memory Playground renders behind this switch and the saved chat rows/transcripts remain on Agent Server for compatible reads. `/playground` routes still redirect to `/chat`.
+
+## Pilot and measurement
+
+Pilot locally with Lina and an isolated second account on isolated Agent Server/Postgres services (no production changes or pushes). Measure save failures, duplicate sends/idempotency replays, `CHAT_BUSY`, reconnect failures/successes, list/detail latency, stop/delete outcomes — never log message content, titles, prompts or provider secrets.
+
+## Verification
+
+- `pnpm --filter @kasitek/cloud-web typecheck`, `test`, `build`.
+- Real browser E2E: `products/cloud/web/tests/browser/chat.browser.test.mjs` (isolated Vite fixture + real isolated Agent Server/Postgres + Playwright; requires `CHAT_E2E_DATABASE_URL`). Covers desktop/mobile, reload, two chats with different models, history actions, Draft, reload mid-stream/reconnect, Stop, Retry, ownership isolation/identity reset/revoked access and long transcript pagination/scroll preservation.
+- Legacy rollback regression: `products/cloud/web/tests/browser/playground.browser.test.mjs`.

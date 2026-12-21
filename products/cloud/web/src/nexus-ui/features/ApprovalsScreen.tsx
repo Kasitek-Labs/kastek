@@ -191,7 +191,7 @@ export function ApprovalsScreen() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={() => navigate(`/agents/${agent.id}/playground`)}
+                      onClick={() => navigate(`/agents/${agent.id}/chat`)}
                     >
                       Open {agent.name}
                     </Button>

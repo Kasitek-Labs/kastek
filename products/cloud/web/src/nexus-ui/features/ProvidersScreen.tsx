@@ -20,7 +20,6 @@ import { apiV1, errorMessage } from "../api";
 import { Badge, Button, Field, Modal, PasswordField } from "../primitives";
 import {
   clearProviderModelCache,
-  createProviderConnection,
   deleteProviderConnection,
   endpointHost,
   fetchLegacyProviders,
@@ -36,7 +35,6 @@ import {
   setDefaultProviderBinding,
   setProviderConnectionStatus,
   testProviderConnection,
-  updateProviderConnection,
   useTransportEpoch,
   type LegacyProviderSummary,
   type ProviderCatalogue,
@@ -49,6 +47,7 @@ import {
   type ProviderDefaultBinding,
 } from "../providerConnections";
 import { BrandTile, ModelBindingPicker } from "./ModelBindingPicker";
+import { ConnectionFormDialog, submitProviderConnection, type ConnectionFormPayload } from "./ProviderConnectionDialog";
 import { PlatformInferenceCard } from "./PlatformInferenceCard";
 import { usePlatformInference } from "../platformInference";
 import { ProviderIcon } from "../ProviderIcon";
@@ -359,17 +358,7 @@ export function ProvidersPanel() {
     setFormDialog({ kind: "connect", brandId: brand.id, presetId: primary });
   };
 
-  const handleFormSubmit = async (payload: {
-    kind: "connect" | "edit";
-    connectionId?: string;
-    name: string;
-    presetId: string;
-    baseUrl: string;
-    apiKey: string;
-    settings: Record<string, string>;
-    model?: string;
-    idempotencyKey?: string;
-  }): Promise<void> => {
+  const handleFormSubmit = async (payload: ConnectionFormPayload): Promise<void> => {
     const preset = presetById.get(payload.presetId);
     if (!preset) throw new Error("Unknown provider preset");
     if (runtimeMode === "fixture") {
@@ -428,29 +417,11 @@ export function ProvidersPanel() {
       return;
     }
     if (payload.kind === "connect") {
-      const input = {
-        name: payload.name,
-        presetId: payload.presetId,
-        ...(payload.baseUrl.trim() ? { baseUrl: payload.baseUrl.trim() } : {}),
-        ...(payload.apiKey.trim() ? { apiKey: payload.apiKey.trim() } : {}),
-        ...(Object.keys(payload.settings).length ? { settings: payload.settings } : {}),
-        ...(payload.model?.trim()
-          ? { model: payload.model.trim(), setDefault: !defaultBinding }
-          : {}),
-      };
-      await createProviderConnection(input, payload.idempotencyKey);
-      clearProviderModelCache();
+      await submitProviderConnection(payload, { defaultBinding });
       pushToast(`${payload.name} connected. Agents can now select its models.`);
     } else if (payload.connectionId) {
       const existing = connections.find((entry) => entry.id === payload.connectionId);
-      await updateProviderConnection(payload.connectionId, {
-        name: payload.name,
-        baseUrl: payload.baseUrl,
-        ...(payload.apiKey.trim() ? { apiKey: payload.apiKey.trim() } : {}),
-        settings: payload.settings,
-        ...(existing ? { version: existing.version } : {}),
-      });
-      clearProviderModelCache(payload.connectionId);
+      await submitProviderConnection(payload, { defaultBinding, existingConnection: existing });
       pushToast(`${payload.name} updated.`);
     }
     setFormDialog(null);
@@ -1069,434 +1040,6 @@ export function ProvidersPanel() {
 }
 
 // ---------------------------------------------------------------------------
-// Connection create/edit dialog
-// ---------------------------------------------------------------------------
-
-function uniqueConnectionName(base: string, existing: string[]): string {
-  const taken = new Set(existing.map((name) => name.trim().toLowerCase()));
-  if (!taken.has(base.trim().toLowerCase())) return base;
-  for (let index = 2; index < 100; index += 1) {
-    const candidate = `${base} ${index}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
-  return `${base} ${Date.now().toString(36)}`;
-}
-
-function ConnectionFormDialog({
-  mode,
-  brand,
-  presets,
-  initialPresetId,
-  connection,
-  existingNames,
-  hasDefaultBinding,
-  localEndpointsApproved,
-  onClose,
-  onSubmit,
-}: {
-  mode: "connect" | "edit";
-  brand?: ProviderCatalogueBrand;
-  presets: ProviderCataloguePreset[];
-  initialPresetId: string;
-  connection: ProviderConnection | null;
-  existingNames: string[];
-  hasDefaultBinding: boolean;
-  localEndpointsApproved: boolean;
-  onClose: () => void;
-  onSubmit: (payload: {
-    kind: "connect" | "edit";
-    connectionId?: string;
-    name: string;
-    presetId: string;
-    baseUrl: string;
-    apiKey: string;
-    settings: Record<string, string>;
-    model?: string;
-    idempotencyKey?: string;
-  }) => Promise<void>;
-}) {
-  const idPrefix = useId();
-  const idempotencyKey = useRef(
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `pc-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
-  const initialPreset = presets.find((preset) => preset.id === initialPresetId) ?? presets[0];
-  const [presetId, setPresetId] = useState(initialPreset?.id ?? initialPresetId);
-  const preset = presets.find((entry) => entry.id === presetId) ?? initialPreset;
-  const presetDefaultBase = preset?.defaultBaseUrl ?? "";
-  const connectionBaseDiffers =
-    mode === "edit" && connection ? connection.baseUrl !== presetDefaultBase : false;
-  const initialSettings = connection?.settings ?? {};
-  const [name, setName] = useState(
-    mode === "edit" && connection
-      ? connection.name
-      : uniqueConnectionName(brand?.name ?? preset?.brandName ?? "Provider", existingNames),
-  );
-  const [baseUrl, setBaseUrl] = useState(mode === "edit" && connection ? connection.baseUrl : "");
-  const [apiKey, setApiKey] = useState("");
-  const [settings, setSettings] = useState<Record<string, string>>(initialSettings);
-  const [model, setModel] = useState("");
-  const [advancedOpen, setAdvancedOpen] = useState(
-    Boolean(preset?.isCustom || connectionBaseDiffers || Object.keys(initialSettings).length > 0),
-  );
-  const [testState, setTestState] = useState<
-    | { status: "idle" }
-    | { status: "testing" }
-    | { status: "success"; result: ProviderConnectionTestResult }
-    | { status: "error"; message: string }
-  >({ status: "idle" });
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const setSetting = (key: string, value: string) => {
-    setSettings((current) => {
-      const next = { ...current };
-      if (value.trim()) next[key] = value;
-      else delete next[key];
-      return next;
-    });
-  };
-
-  const changePreset = (nextId: string) => {
-    setPresetId(nextId);
-    // Changing destination clears typed sensitive input.
-    setApiKey("");
-    setBaseUrl("");
-    setSettings({});
-    setTestState({ status: "idle" });
-    setFormError(null);
-    const nextPreset = presets.find((entry) => entry.id === nextId);
-    setAdvancedOpen(Boolean(nextPreset?.isCustom));
-  };
-
-  const destinationChanged =
-    mode === "edit" &&
-    connection !== null &&
-    preset !== undefined &&
-    (presetId !== connection.presetId ||
-      (baseUrl.trim() || presetDefaultBase) !== connection.baseUrl);
-
-  const fields = preset?.configurableFields ?? [];
-  const baseUrlField = fields.find((field) => field.key === "baseUrl");
-  const apiKeyField = fields.find((field) => field.key === "apiKey");
-  const extraFields = fields.filter((field) => field.key !== "baseUrl" && field.key !== "apiKey");
-  const primaryExtraFields = extraFields.filter((field) => !field.advanced);
-  const advancedExtraFields = extraFields.filter((field) => field.advanced);
-  const effectiveBaseUrl = (baseUrl.trim() || presetDefaultBase).replace(/\/+$/, "");
-  const isLocalOrCustom =
-    Boolean(preset?.apiKeyOptional) ||
-    Boolean(preset?.isCustom) ||
-    /^http:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(effectiveBaseUrl);
-
-  const validate = (forSave: boolean): string | null => {
-    if (forSave && !name.trim()) return "Connection name is required.";
-    if (!preset) return "Select a provider.";
-    if (baseUrlField?.required && !(baseUrl.trim() || presetDefaultBase)) {
-      return "Endpoint URL is required for this provider.";
-    }
-    try {
-      if (effectiveBaseUrl) new URL(effectiveBaseUrl);
-    } catch {
-      return "Endpoint URL must be a valid URL including http:// or https://.";
-    }
-    for (const field of extraFields) {
-      if (field.required && !settings[field.key]?.trim()) {
-        return `${field.label} is required.`;
-      }
-    }
-    if (forSave) {
-      const existingKey = mode === "edit" && Boolean(connection?.hasApiKey || connection?.hasSecretReference);
-      if (baseUrlField?.required && !baseUrl.trim() && !presetDefaultBase) {
-        return "Endpoint URL is required for this provider.";
-      }
-      if (!preset.apiKeyOptional && !apiKey.trim()) {
-        if (!existingKey) return "Paste the provider API key.";
-        if (destinationChanged) return "Enter a new API key because the provider or endpoint changed.";
-      }
-    }
-    return null;
-  };
-
-  const runTest = async () => {
-    const validation = validate(false);
-    if (validation) {
-      setTestState({ status: "error", message: validation });
-      return;
-    }
-    if (!preset) return;
-    setTestState({ status: "testing" });
-    setFormError(null);
-    const payloadSettings = Object.fromEntries(
-      Object.entries(settings).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value),
-    );
-    const input = {
-      ...(mode === "edit" && connection ? { connectionId: connection.id } : {}),
-      presetId,
-      ...(effectiveBaseUrl ? { baseUrl: effectiveBaseUrl } : {}),
-      ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-      ...(Object.keys(payloadSettings).length ? { settings: payloadSettings } : {}),
-    };
-    try {
-      const result = await testProviderConnection(input);
-      setTestState({ status: "success", result });
-    } catch (error) {
-      const code = providerErrorCode(error);
-      setTestState({
-        status: "error",
-        message: `${providerErrorMessage(error)}${code ? ` (${code})` : ""}`,
-      });
-    }
-  };
-
-  const submit = async () => {
-    if (saving) return;
-    const validation = validate(true);
-    if (validation) {
-      setFormError(validation);
-      return;
-    }
-    if (!preset) return;
-    setSaving(true);
-    setFormError(null);
-    const payloadSettings = Object.fromEntries(
-      Object.entries(settings).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value),
-    );
-    try {
-      await onSubmit({
-        kind: mode,
-        ...(mode === "edit" && connection ? { connectionId: connection.id } : {}),
-        name: name.trim(),
-        presetId,
-        baseUrl: effectiveBaseUrl,
-        apiKey: apiKey.trim(),
-        settings: payloadSettings,
-        ...(mode === "connect" && !hasDefaultBinding && model.trim() ? { model: model.trim() } : {}),
-        ...(mode === "connect" ? { idempotencyKey: idempotencyKey.current } : {}),
-      });
-    } catch (error) {
-      const code = providerErrorCode(error);
-      const status = providerErrorStatus(error);
-      setFormError(
-        `${providerErrorMessage(error)}${code ? ` (${code})` : ""}${status === 409 ? " Reload the connection before saving again." : ""}`,
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const title = mode === "edit" ? `Edit ${connection?.name ?? "connection"}` : `Connect ${brand?.name ?? preset?.brandName ?? "provider"}`;
-  return (
-    <Modal
-      open
-      title={title}
-      onClose={() => {
-        if (!saving) onClose();
-      }}
-      size="md"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button variant="secondary" onClick={() => void runTest()} disabled={saving || testState.status === "testing"}>
-            {testState.status === "testing" ? "Testing…" : "Test connection"}
-          </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={saving}>
-            {saving ? "Saving…" : mode === "edit" ? "Save changes" : "Connect"}
-          </Button>
-        </>
-      }
-    >
-      <div className="stack" style={{ gap: 12 }}>
-        {mode === "connect" && presets.length > 1 ? (
-          <Field label="Protocol variant">
-            <select
-              className="select-input"
-              aria-label="Protocol variant"
-              value={presetId}
-              onChange={(event) => changePreset(event.target.value)}
-              disabled={saving}
-            >
-              {presets.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.variantName || entry.displayName} — {entry.protocol}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
-
-        {isLocalOrCustom ? (
-          <div className="callout callout-info">
-            <ShieldCheck size={16} />
-            <div>
-              Localhost refers to the Agent Server.
-              {!localEndpointsApproved ? <> Enable <span className="mono">PROVIDER_ALLOW_LOCAL_ENDPOINTS=true</span> for private endpoints.</> : null}
-            </div>
-          </div>
-        ) : null}
-
-        <Field label="Connection name">
-          <input
-            className="text-input"
-            aria-label="Connection name"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              if (formError) setFormError(null);
-            }}
-            placeholder={brand?.name ?? "e.g. Production account"}
-            autoFocus
-            disabled={saving}
-          />
-        </Field>
-
-        {primaryExtraFields.map((field) => renderExtraField(field, settings[field.key] ?? "", setSetting, `${idPrefix}-${field.key}`, saving, testState.status === "testing"))}
-
-        {apiKeyField ? (
-          <PasswordField
-            key={`${presetId}-${connection?.id ?? "new"}-${apiKeyField.key}`}
-            id={`${idPrefix}-api-key`}
-            label={apiKeyField.label || "API key"}
-            value={apiKey}
-            onChange={(value) => {
-              setApiKey(value);
-              if (formError) setFormError(null);
-            }}
-            autoComplete="off"
-            optional={preset?.apiKeyOptional}
-            placeholder={
-              mode === "edit" && connection?.hasApiKey
-                ? destinationChanged
-                  ? "Destination changed — enter a new key"
-                  : "Saved key — leave blank to keep it"
-                : mode === "edit" && connection?.hasSecretReference
-                  ? "Saved secret reference — enter a new key to replace it"
-                  : preset?.apiKeyOptional
-                    ? "Optional for this provider"
-                    : "Paste the provider API key"
-            }
-            hint={mode === "edit" && destinationChanged ? "Enter a new key for this endpoint." : undefined}
-          />
-        ) : null}
-
-        <div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            aria-expanded={advancedOpen}
-            onClick={() => setAdvancedOpen((value) => !value)}
-          >
-            {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Advanced
-          </button>
-        </div>
-        {advancedOpen ? (
-          <div className="stack" style={{ gap: 12 }}>
-            {baseUrlField ? (
-              <Field
-                label={baseUrlField.label || "Endpoint URL"}
-                optional={!baseUrlField.required && Boolean(preset?.defaultBaseUrl)}
-                hint={
-                  preset?.defaultBaseUrl
-                    ? `Leave blank to use ${preset.defaultBaseUrl}.`
-                    : baseUrlField.description
-                }
-                error={
-                  baseUrlField.required && !baseUrl.trim() && !presetDefaultBase
-                    ? baseUrlField.description ?? "Endpoint URL is required."
-                    : undefined
-                }
-              >
-                <input
-                  className="text-input"
-                  aria-label={baseUrlField.label || "Endpoint URL"}
-                  value={baseUrl}
-                  onChange={(event) => {
-                    if (event.target.value !== baseUrl && apiKey) setApiKey("");
-                    setBaseUrl(event.target.value);
-                    if (formError) setFormError(null);
-                  }}
-                  placeholder={preset?.defaultBaseUrl || "https://gateway.example.com/v1"}
-                  disabled={saving}
-                />
-              </Field>
-            ) : null}
-            {advancedExtraFields.map((field) =>
-              renderExtraField(field, settings[field.key] ?? "", setSetting, `${idPrefix}-${field.key}`, saving, testState.status === "testing"),
-            )}
-            {mode === "connect" && !hasDefaultBinding ? (
-              <Field
-                label="Default model"
-                optional
-              >
-                <input
-                  className="text-input"
-                  aria-label="Default model"
-                  value={model}
-                  onChange={(event) => setModel(event.target.value)}
-                  placeholder="Model ID"
-                  disabled={saving}
-                />
-              </Field>
-            ) : null}
-          </div>
-        ) : null}
-
-        {testState.status === "success" ? (
-          <div className="callout callout-info" role="status">
-            <CheckCircle2 size={16} />
-            <div>
-              Connection verified · {testState.result.models} model{testState.result.models === 1 ? "" : "s"}
-              {testState.result.truncated ? " (list truncated)" : ""} · {testState.result.latencyMs} ms
-            </div>
-          </div>
-        ) : testState.status === "error" ? (
-          <div className="callout callout-warning" role="alert">
-            <AlertTriangle size={16} />
-            <div>{testState.message}</div>
-          </div>
-        ) : null}
-
-        {formError ? (
-          <div className="callout callout-warning" role="alert">
-            <AlertTriangle size={16} />
-            <div>{formError}</div>
-          </div>
-        ) : null}
-      </div>
-    </Modal>
-  );
-}
-
-function renderExtraField(
-  field: ProviderCatalogueField,
-  value: string,
-  setSetting: (key: string, value: string) => void,
-  id: string,
-  saving: boolean,
-  testing: boolean,
-) {
-  return (
-    <Field
-      key={field.key}
-      label={field.label}
-      optional={!field.required}
-      hint={field.description}
-    >
-      <input
-        id={id}
-        className="text-input"
-        value={value}
-        onChange={(event) => setSetting(field.key, event.target.value)}
-        placeholder={field.placeholder}
-        disabled={saving || testing}
-      />
-    </Field>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Rotate, default, and lifecycle dialogs
 // ---------------------------------------------------------------------------
 
@@ -1606,11 +1149,11 @@ function SetDefaultDialog({
   const submit = async () => {
     if (busy) return;
     if (!value.connectionId) {
-      setError("Select a connection.");
+      setError("Select a provider.");
       return;
     }
     if (!value.model.trim()) {
-      setError("Select or enter a model for the default binding.");
+      setError("Select or enter a model.");
       return;
     }
     setBusy(true);
@@ -1628,7 +1171,7 @@ function SetDefaultDialog({
     <Modal
       open
       title="Change workspace default"
-      description="Choose the connection and exact model preselected for new drafts. Published agents keep their own bindings."
+      description="Preselected for new drafts. Published agents keep their own bindings."
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -1692,6 +1235,35 @@ function ConnectionActionDialog({
   const blockedDelete = action === "delete" && Boolean(
     dependencies && (dependencies.inUse || dependencies.defaultBinding),
   );
+  const hasAffectedWork = Boolean(
+    dependencies &&
+      (dependencies.drafts.length > 0 ||
+        dependencies.versions.length > 0 ||
+        dependencies.deployments.length > 0 ||
+        dependencies.queuedRuns > 0),
+  );
+  const draftGroups = new Map<string, number>();
+  for (const draft of dependencies?.drafts ?? []) {
+    draftGroups.set(draft.agentName, (draftGroups.get(draft.agentName) ?? 0) + 1);
+  }
+  const versionGroups = new Map<string, { count: number; latest: number }>();
+  for (const version of dependencies?.versions ?? []) {
+    const existing = versionGroups.get(version.agentName);
+    versionGroups.set(version.agentName, {
+      count: (existing?.count ?? 0) + 1,
+      latest: Math.max(existing?.latest ?? 0, version.version),
+    });
+  }
+  const affectedRows = [
+    ...[...draftGroups.entries()].map(([agentName, count]) => ({
+      key: `draft:${agentName}`,
+      label: `Draft · ${agentName}${count > 1 ? ` ×${count}` : ""}`,
+    })),
+    ...[...versionGroups.entries()].map(([agentName, group]) => ({
+      key: `version:${agentName}`,
+      label: `${agentName} · ${group.count > 1 ? `${group.count} published versions` : `v${group.latest}`}`,
+    })),
+  ].slice(0, 8);
   const title =
     action === "delete"
       ? `Disconnect ${connection.name}?`
@@ -1700,9 +1272,9 @@ function ConnectionActionDialog({
         : `Enable ${connection.name}?`;
   const description =
     action === "delete"
-      ? "Deleting removes this connection and its encrypted credential. Referenced connections cannot be deleted."
+      ? "This removes the connection and its encrypted credential."
       : action === "disable"
-        ? "Disabled connections cannot be used by agents. Explicitly bound agents fail closed until you re-enable the connection or rebind them."
+        ? "Disabled connections cannot be used by agents until re-enabled or rebound."
         : "Re-enabling restores this connection for exactly the agents bound to it.";
   return (
     <Modal
@@ -1745,62 +1317,61 @@ function ConnectionActionDialog({
             </div>
           ) : dependencies ? (
             <>
-              {dependencies.defaultBinding ? (
+              {action === "delete" && (dependencies.defaultBinding || hasAffectedWork) ? (
                 <div className="callout callout-warning">
                   <AlertTriangle size={16} />
                   <div>
-                    This connection is the workspace default. Set another default connection/model before deleting it.
+                    {dependencies.defaultBinding && hasAffectedWork
+                      ? "This is the workspace default and is used by the items below. Choose another default and reassign them before disconnecting."
+                      : dependencies.defaultBinding
+                        ? "This is the workspace default. Choose another default before disconnecting."
+                        : "Reassign the affected items below before disconnecting."}
                   </div>
                 </div>
               ) : null}
-              <div className="provider-dependency-summary">
-                <Badge tone={dependencies.drafts.length ? "warning" : "neutral"}>
-                  {dependencies.drafts.length} draft{dependencies.drafts.length === 1 ? "" : "s"}
-                </Badge>
-                <Badge tone={dependencies.versions.length ? "warning" : "neutral"}>
-                  {dependencies.versions.length} published version{dependencies.versions.length === 1 ? "" : "s"}
-                </Badge>
-                <Badge tone={dependencies.deployments.length ? "warning" : "neutral"}>
-                  {dependencies.deployments.length} deployment{dependencies.deployments.length === 1 ? "" : "s"}
-                </Badge>
-                <Badge tone={dependencies.queuedRuns ? "warning" : "neutral"}>
-                  {dependencies.queuedRuns} queued/running
-                </Badge>
-              </div>
-              {dependencies.drafts.length > 0 || dependencies.versions.length > 0 ? (
-                <div className="provider-dependency-list">
-                  {dependencies.drafts.slice(0, 5).map((draft) => (
-                    <div key={draft.id} className="cell-sub">
-                      Draft · {draft.agentName}
+              {action === "disable" && hasAffectedWork ? (
+                <div className="callout callout-warning">
+                  <AlertTriangle size={16} />
+                  <div>
+                    Disabling blocks the items below until this connection is re-enabled or they are rebound.
+                  </div>
+                </div>
+              ) : null}
+              {hasAffectedWork ? (
+                <>
+                  <div className="provider-dependency-summary">
+                    {dependencies.drafts.length > 0 ? (
+                      <Badge tone="warning">
+                        {dependencies.drafts.length} draft{dependencies.drafts.length === 1 ? "" : "s"}
+                      </Badge>
+                    ) : null}
+                    {dependencies.versions.length > 0 ? (
+                      <Badge tone="warning">
+                        {dependencies.versions.length} published version{dependencies.versions.length === 1 ? "" : "s"}
+                      </Badge>
+                    ) : null}
+                    {dependencies.deployments.length > 0 ? (
+                      <Badge tone="warning">
+                        {dependencies.deployments.length} deployment{dependencies.deployments.length === 1 ? "" : "s"}
+                      </Badge>
+                    ) : null}
+                    {dependencies.queuedRuns > 0 ? (
+                      <Badge tone="warning">{dependencies.queuedRuns} queued/running</Badge>
+                    ) : null}
+                  </div>
+                  {affectedRows.length > 0 ? (
+                    <div className="provider-dependency-list">
+                      {affectedRows.map((row) => (
+                        <div key={row.key} className="cell-sub">
+                          {row.label}
+                        </div>
+                      ))}
+                      {draftGroups.size + versionGroups.size > affectedRows.length ? (
+                        <div className="cell-sub">…and more</div>
+                      ) : null}
                     </div>
-                  ))}
-                  {dependencies.versions.slice(0, 5).map((version) => (
-                    <div key={version.id} className="cell-sub">
-                      {version.agentName} · v{version.version}
-                    </div>
-                  ))}
-                  {dependencies.drafts.length + dependencies.versions.length > 10 ? (
-                    <div className="cell-sub">…and more affected items</div>
                   ) : null}
-                </div>
-              ) : null}
-              {action === "delete" && (dependencies.inUse || dependencies.defaultBinding) ? (
-                <div className="callout callout-warning">
-                  <AlertTriangle size={16} />
-                  <div>
-                    Reassign affected drafts and published versions to another connection (and change the default if
-                    needed) before disconnecting this connection.
-                  </div>
-                </div>
-              ) : null}
-              {action === "disable" && dependencies.inUse ? (
-                <div className="callout callout-warning">
-                  <AlertTriangle size={16} />
-                  <div>
-                    Disabling will surface actionable errors for the listed agents and queued work until the connection
-                    is re-enabled or those agents are rebound.
-                  </div>
-                </div>
+                </>
               ) : null}
             </>
           ) : null}

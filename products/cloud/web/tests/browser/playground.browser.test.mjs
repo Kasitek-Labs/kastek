@@ -115,7 +115,7 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
       await page.route("https://tracker.example/**", async (route) => {
         await route.fulfill({ status: 200, contentType: "image/png", body: ONE_PIXEL_PNG });
       });
-      await page.goto(`${fixtureOrigin}/tests/fixtures/playground/index.html?theme=${theme}`, {
+      await page.goto(`${fixtureOrigin}/tests/fixtures/playground/index.html?theme=${theme}&legacyChat=1`, {
         waitUntil: "networkidle",
       });
       await page.locator(".pg-chat-title").waitFor({ timeout: 15_000 });

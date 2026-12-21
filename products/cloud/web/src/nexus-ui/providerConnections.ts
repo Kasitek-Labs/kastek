@@ -556,9 +556,12 @@ export function endpointHost(baseUrl: string): string {
 
 export function formatContextLength(value: number | null | undefined): string | null {
   if (!value || !Number.isFinite(value)) return null;
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M context`;
-  if (value >= 1_000) return `${Math.round(value / 1000)}k context`;
-  return `${value} context`;
+  if (value >= 1_000_000) {
+    const rounded = Math.round((value / 1_000_000) * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}M`;
+  }
+  if (value >= 1_000) return `${Math.round(value / 1000)}k`;
+  return `${value}`;
 }
 
 export function capabilityLabel(value: boolean | null | undefined): string {

@@ -7,7 +7,6 @@ import { cloudApi, errorMessage } from "@/app/api";
 import { routingLabel } from "@/app/nav";
 import { useCloud } from "@/app/session";
 import { formatDate, hostStatusLabel, hostStatusTone } from "./common";
-import { SettingsTabs } from "./SettingsTabs";
 
 export function HostsPage() {
   const { activeWorkspace, refreshVersion } = useCloud();
@@ -50,7 +49,7 @@ export function HostsPage() {
     <div className="cloud-stack">
       <div className="page-head">
         <div className="page-title-block">
-          <h1 className="page-title">Settings</h1>
+          <h1 className="page-title">Servers</h1>
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={load}>
@@ -64,7 +63,7 @@ export function HostsPage() {
         </div>
       </div>
 
-      <SettingsTabs />
+
 
       {hosts === null ? (
         <div className="cloud-empty-loading">Loading connections…</div>
@@ -85,7 +84,7 @@ export function HostsPage() {
       ) : (
         <div className="list-panel">
           <div className="list-panel-head row-between">
-            <span>Connections</span>
+            <span>Servers</span>
             <span className="cloud-panel-meta">
               {connected} connected · {hosts.length} total
             </span>

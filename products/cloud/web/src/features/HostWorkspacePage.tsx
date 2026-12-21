@@ -1,3 +1,4 @@
+import { nexusNavigation, serverTarget } from "@/app/navigation";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -6,7 +7,6 @@ import {
   Bot,
   Plus,
   Server,
-  Settings,
 } from "lucide-react";
 import type { CloudHost } from "@kasitek-labs/contracts";
 import {
@@ -14,8 +14,6 @@ import {
   Button,
   CommandPalette,
   EmptyState,
-  ShellOptionRow,
-  buildWorkspaceNavGroups,
   workspaceRouteTitle,
   type ShellCommandEntry,
   type ShellIcon,
@@ -27,7 +25,7 @@ import { useAgentsUi } from "@/nexus-ui/context";
 import { AgentsRouteView } from "@/nexus-ui/routes";
 import { AgentsUiRuntimeProvider } from "@/nexus-ui/store";
 import { cloudApi, errorMessage } from "@/app/api";
-import { NexusMark, hostDescription, openHostTarget } from "@/app/nav";
+import { NexusMark, buildCloudServerContext, openHostTarget } from "@/app/nav";
 import {
   clearDirectCredential,
   createNexusTransport,
@@ -214,7 +212,7 @@ function WorkspaceSkeleton({ title }: { title: string }) {
 }
 
 function WorkspaceFallback({
-  host,
+  host: loadedHost,
   hostId,
   hosts,
   children,
@@ -228,19 +226,20 @@ function WorkspaceFallback({
   const navigate = useNavigate();
   const location = useLocation();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const host = loadedHost ?? hosts.find(item => item.id === hostId) ?? null;
   const basePath = basePathFor(hostId);
   const path = location.pathname.startsWith(`${basePath}/`)
     ? location.pathname.slice(basePath.length)
     : "/overview";
   const displayName = cloud.account?.displayName || cloud.account?.email || "Workspace owner";
 
-  const navGroups: ShellNavGroup[] = buildHostNavGroups({
+  const navGroups: ShellNavGroup[] = nexusNavigation("", navigate, host?.endpointUrl ? {
     path,
-    navigateHost: (next) => navigate(`${basePath}${next}`),
-  });
+    go: (next) => navigate(`${basePath}${next}`),
+  } : undefined);
   const server = buildHostServerContext({
     host,
-    hostId,
+    path,
     hosts,
     workspace: cloud.activeWorkspace,
     workspaces: cloud.workspaces,
@@ -262,6 +261,7 @@ function WorkspaceFallback({
         detail: cloud.account?.email,
         title: cloud.account?.email,
         onSelect: () => navigate("/settings"),
+        onBilling: () => navigate("/usage"),
       }}
       theme={cloud.theme}
       onToggleTheme={() => cloud.setTheme(cloud.theme === "dark" ? "light" : "dark")}
@@ -285,25 +285,9 @@ function WorkspaceFallback({
   );
 }
 
-function buildHostNavGroups({
-  path,
-  navigateHost,
-  pendingApprovals,
-}: {
-  path: string;
-  navigateHost: (next: string) => void;
-  pendingApprovals?: number;
-}): ShellNavGroup[] {
-  return buildWorkspaceNavGroups(path, navigateHost, { pendingApprovals }).map((group, index) =>
-    index === 0
-      ? { ...group, id: "agent-server", label: "Agent Server" }
-      : { ...group, id: group.id ?? `group-${index}` },
-  );
-}
-
 function buildHostServerContext({
   host,
-  hostId,
+  path,
   hosts,
   workspace,
   workspaces,
@@ -311,96 +295,19 @@ function buildHostServerContext({
   onNavigate,
 }: {
   host: CloudHost | null;
-  hostId: string;
+  path: string;
   hosts: CloudHost[];
   workspace: ReturnType<typeof useCloud>["activeWorkspace"];
   workspaces: ReturnType<typeof useCloud>["workspaces"];
   onSelectWorkspace: (workspaceId: string) => void;
   onNavigate: (to: string) => void;
 }): ShellServerContext {
-  const workspaceOption = {
-    id: "workspace",
-    label: "Workspace overview",
-    description: workspace?.name ?? "Deployments, usage & settings",
-    icon: <NexusMark size={14} />,
-    active: false,
-    onSelect: () => onNavigate("/overview"),
-  };
-  const serverOptions = [
-    ...hosts.map((item) => ({
-      id: item.id,
-      label: item.name,
-      description: `${hostDescription(item)}${item.endpointUrl ? ` · ${item.endpointUrl}` : ""}`,
-      icon: <Server size={14} />,
-      tone: hostStatusTone(item.status),
-      active: item.id === hostId,
-      onSelect: () => openHostTarget(item, onNavigate),
-    })),
-    {
-      id: "connect-server",
-      label: "Connect server",
-      description: "Add a local or remote Nexus server",
-      icon: <Plus size={14} />,
-      active: false,
-      onSelect: () => onNavigate("/settings/connections/connect"),
-    },
-    {
-      id: "manage-connections",
-      label: "Manage connections",
-      description: "Test, reauthorise or remove saved links",
-      icon: <Settings size={14} />,
-      active: false,
-      onSelect: () => onNavigate("/settings/connections"),
-    },
-  ];
-
-  return {
-    icon: <Server size={13} />,
-    label: host?.name ?? "Agent Server",
-    meta: host?.endpointUrl?.replace(/^https?:\/\//, ""),
-    tone: host ? hostStatusTone(host.status) : "neutral",
-    groups: [
-      { label: "Workspace", options: [workspaceOption] },
-      { label: "Agent Servers", options: serverOptions },
-    ],
-    children: (
-      <>
-        {workspaces.length > 1 ? (
-          <ShellOptionRow label="Workspace">
-            <select
-              className="cloud-shell-select"
-              aria-label="Workspace"
-              value={workspace?.id ?? ""}
-              onChange={(event) => onSelectWorkspace(event.target.value)}
-            >
-              {workspaces.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </ShellOptionRow>
-        ) : null}
-        {workspaces.length > 1 && workspace ? (
-          <div className="cloud-shell-context">
-            <span className="cloud-shell-context-role">{workspace.role}</span>
-            <span className="mono">{workspace.slug}</span>
-          </div>
-        ) : null}
-        {hostId ? (
-          <div className="cloud-shell-context">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => onNavigate(`/settings/connections/${hostId}`)}
-            >
-              Connection details
-            </button>
-          </div>
-        ) : null}
-      </>
-    ),
-  };
+  return buildCloudServerContext({
+    workspace, workspaces, hosts, activeHost: host, onSelectWorkspace,
+    onSelectHost: item => item.endpointUrl ? onNavigate(serverTarget(item.id, path)) : openHostTarget(item, onNavigate),
+    onConnect: () => onNavigate("/settings/connections/connect"),
+    onManageConnections: () => onNavigate("/settings/connections"),
+  });
 }
 
 function buildWorkspacePalette(
@@ -473,19 +380,19 @@ function HostWorkspaceBody({
 
   const navGroups = useMemo<ShellNavGroup[]>(
     () =>
-      buildHostNavGroups({
+      nexusNavigation("", reactNavigate, {
         path,
-        navigateHost: (next) => navigate(next),
+        go: (next) => navigate(next),
         pendingApprovals,
       }),
-    [navigate, path, pendingApprovals],
+    [navigate, path, pendingApprovals, reactNavigate],
   );
 
   const server = useMemo<ShellServerContext>(
     () =>
       buildHostServerContext({
         host,
-        hostId: host.id,
+        path,
         hosts,
         workspace: cloud.activeWorkspace,
         workspaces: cloud.workspaces,
@@ -495,7 +402,7 @@ function HostWorkspaceBody({
         },
         onNavigate: reactNavigate,
       }),
-    [cloud, host, hosts, reactNavigate],
+    [cloud, host, hosts, reactNavigate, path],
   );
 
   const paletteEntries = useMemo(() => {
@@ -519,11 +426,11 @@ function HostWorkspaceBody({
         hint: item.endpointUrl ? "Open workspace" : "Connection details",
         kind: "server",
         icon: Server as ShellIcon,
-        onSelect: () => openHostTarget(item, reactNavigate),
+        onSelect: () => item.endpointUrl ? reactNavigate(serverTarget(item.id, path)) : openHostTarget(item, reactNavigate),
       });
     }
     return entries;
-  }, [hosts, navGroups, reactNavigate]);
+  }, [hosts, navGroups, reactNavigate, path]);
 
   const displayName = cloud.account?.displayName || cloud.account?.email || "Workspace owner";
 
@@ -537,6 +444,7 @@ function HostWorkspaceBody({
         detail: cloud.account?.email,
         title: cloud.account?.email,
         onSelect: () => reactNavigate("/settings"),
+        onBilling: () => reactNavigate("/usage"),
       }}
       theme={cloud.theme}
       onToggleTheme={() => cloud.setTheme(cloud.theme === "dark" ? "light" : "dark")}

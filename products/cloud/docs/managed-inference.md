@@ -4,9 +4,11 @@ Status: current as of 2026-12-20.
 
 Hosted Nexus provides one bounded free inference route through the Cloud API.
 The module lives inside `products/cloud/api`; there is no separate inference
-service. It serves the fixed OpenRouter model `openrouter/free` through the
-fixed upstream endpoint `https://openrouter.ai/api/v1/chat/completions`. There
-is no automatic paid fallback, no paid model override and no caller-supplied
+service. It serves free OpenRouter chat models, defaulting to the
+`openrouter/free` router, through the fixed upstream endpoint
+`https://openrouter.ai/api/v1/chat/completions`. The free chat model list is
+read from `https://openrouter.ai/api/v1/models` and cached in memory. There is
+no automatic paid fallback, no paid model override and no caller-supplied
 upstream URL.
 
 ## Security model
@@ -23,7 +25,9 @@ upstream URL.
 - Request bodies are narrowed to OpenAI-compatible chat fields. Forbidden
   fields (`provider`, `models`, `route`, `transforms`, `plugins`, `endpoint`,
   `base_url`, `api_key`, `fallbacks`) and any model other than
-  `openrouter/free` are rejected. Upstream redirects are never followed.
+  `openrouter/free` or a model in the discovered free OpenRouter chat list are
+  rejected. If the free list cannot be fetched, only `openrouter/free` is
+  accepted. Upstream redirects are never followed.
 - Only the platform key is sent upstream. Caller cookies, bearer grants and
   other credentials are not forwarded.
 - Stored request accounting contains tokens, status, duration, model IDs and an
@@ -44,6 +48,7 @@ membership. Grant/revoke/policy mutations require workspace `owner` or `admin`.
 | `POST` | `/api/v1/workspaces/:workspaceId/inference/grants` | Create a scoped grant (`inference:invoke`). Returns the raw token once. |
 | `POST` | `/api/v1/workspaces/:workspaceId/inference/grants/:grantId/revoke` | Revoke a grant immediately. |
 | `PUT` | `/api/v1/workspaces/:workspaceId/inference/policy` | Enable/disable workspace entitlement or set bounded limit overrides. |
+| `GET` | `/v1/inference/models` | Free OpenRouter chat models authenticated by grant Bearer token, default `openrouter/free` first. |
 | `POST` | `/v1/inference/chat/completions` | OpenAI-compatible inference proxy authenticated by grant Bearer token. |
 
 Inference errors use `{ error: { code, message, details? } }` with
@@ -146,7 +151,8 @@ Postgres store starts.
    `POST /api/v1/workspaces/:id/inference/grants` (authenticated KasiTek session)
    and create a provider connection on the Agent Server with
    `presetId: "kasitek-auto"`, `apiKey: <grant>`,
-   `model: "openrouter/free"`. The upstream OpenRouter key is never configured
+   `model: "openrouter/free"` (or another `:free` model from
+   `GET /v1/inference/models`). The upstream OpenRouter key is never configured
    on the Agent Server.
 
 ## Rollback
@@ -180,17 +186,19 @@ Postgres store starts.
 Tests use a controlled fake upstream and mocked cloud endpoints; no live user
 prompts or paid OpenRouter calls are made.
 
-- `products/cloud/api/tests/inference.test.ts`: fixed endpoint/model,
-  authorization/negative authorization, unredeemable/revoked/expired grants,
-  role/workspace isolation, model restriction, secret redaction, streaming and
-  tool calls, cancellation, timeout, quota/rate/concurrency/global races,
-  upstream failure mapping and no paid fallback.
+- `products/cloud/api/tests/inference.test.ts`: fixed endpoint, free model
+  discovery and fallback, authorization/negative authorization,
+  unredeemable/revoked/expired grants, role/workspace isolation, model
+  restriction, secret redaction, streaming and tool calls, cancellation,
+  timeout, quota/rate/concurrency/global races, upstream failure mapping and no
+  paid fallback.
 - `products/cloud/api/tests/inference.postgres.test.ts` (with
   `CLOUD_TEST_DATABASE_URL`): two store instances sharing Postgres prove atomic
   accounting, durable allowance/actual model, hashed grant storage and stale
   reservation reclaim.
 - Agent Server `test/managed-inference.test.ts`: opt-in config, fixed
-  endpoint/model, BYOK/default isolation, streaming tool calls, cancellation,
-  redacted errors and preflight checks.
+  endpoint, free model listing, default and explicit free model selection,
+  BYOK/default isolation, streaming tool calls, cancellation, redacted errors
+  and preflight checks.
 - `products/cloud/web/tests/platform-inference.test.ts`: UI status, error,
   quota and cancellation labels.

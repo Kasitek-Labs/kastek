@@ -9,6 +9,7 @@ import {
   buildWorkspaceToolChoices,
   mcpStatusLabel,
   normalizeMcpConnection,
+  type BuiltinToolOption,
   type McpConnectionRecord,
   type WorkspaceToolRecord,
 } from "../toolBindings";
@@ -26,9 +27,38 @@ const FIXTURE_TOOLS: WorkspaceToolRecord[] = [
 export interface WorkspaceToolCatalogState {
   tools: WorkspaceToolRecord[];
   mcpConnections: McpConnectionRecord[];
+  builtinTools: BuiltinToolOption[];
   loading: boolean;
   error: string | null;
   reload: () => void;
+}
+
+function normalizeBuiltinToolOptions(payload: unknown): BuiltinToolOption[] {
+  const raw = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === "object" && Array.isArray((payload as { tools?: unknown }).tools)
+      ? (payload as { tools: unknown[] }).tools
+      : [];
+  const options: BuiltinToolOption[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.id !== "string" || !record.id.trim()) continue;
+    const id = record.id.trim();
+    const fallback = BUILTIN_TOOLS.find((item) => item.id === id);
+    options.push({
+      id: id as BuiltinToolOption["id"],
+      label:
+        typeof record.label === "string" && record.label.trim()
+          ? record.label.trim()
+          : fallback?.label ?? id,
+      description:
+        typeof record.description === "string" && record.description.trim()
+          ? record.description.trim()
+          : fallback?.description ?? "",
+    });
+  }
+  return options.length > 0 ? options : [...BUILTIN_TOOLS];
 }
 
 export function useWorkspaceToolCatalog(runtimeMode: "fixture" | "live"): WorkspaceToolCatalogState {
@@ -36,6 +66,7 @@ export function useWorkspaceToolCatalog(runtimeMode: "fixture" | "live"): Worksp
   const [reloadTick, setReloadTick] = useState(0);
   const [tools, setTools] = useState<WorkspaceToolRecord[]>(runtimeMode === "fixture" ? FIXTURE_TOOLS : []);
   const [mcpConnections, setMcpConnections] = useState<McpConnectionRecord[]>([]);
+  const [builtinTools, setBuiltinTools] = useState<BuiltinToolOption[]>([...BUILTIN_TOOLS]);
   const [loading, setLoading] = useState(runtimeMode === "live");
   const [error, setError] = useState<string | null>(null);
 
@@ -43,6 +74,7 @@ export function useWorkspaceToolCatalog(runtimeMode: "fixture" | "live"): Worksp
     if (runtimeMode === "fixture") {
       setTools(FIXTURE_TOOLS);
       setMcpConnections([]);
+      setBuiltinTools([...BUILTIN_TOOLS]);
       setLoading(false);
       setError(null);
       return;
@@ -55,11 +87,13 @@ export function useWorkspaceToolCatalog(runtimeMode: "fixture" | "live"): Worksp
       apiV1<{ connections?: Array<Record<string, unknown>> }>("GET", "/v1/mcp/connections").catch(() => ({
         connections: [],
       })),
+      apiV1<unknown>("GET", "/v1/tools/builtin").catch(() => ({ tools: [...BUILTIN_TOOLS] })),
     ])
-      .then(([toolsRes, mcpRes]) => {
+      .then(([toolsRes, mcpRes, builtinRes]) => {
         if (cancelled) return;
         setTools(Array.isArray(toolsRes.tools) ? toolsRes.tools : []);
         setMcpConnections((mcpRes.connections ?? []).map(normalizeMcpConnection));
+        setBuiltinTools(normalizeBuiltinToolOptions(builtinRes));
         setError(null);
       })
       .catch((cause) => {
@@ -76,7 +110,7 @@ export function useWorkspaceToolCatalog(runtimeMode: "fixture" | "live"): Worksp
 
   const reload = useCallback(() => setReloadTick((value) => value + 1), []);
 
-  return { tools, mcpConnections, loading, error, reload };
+  return { tools, mcpConnections, builtinTools, loading, error, reload };
 }
 
 export function ToolBindingPicker({
@@ -250,7 +284,7 @@ export function ToolBindingPicker({
       <div className="tool-picker-section">
         <span className="tool-picker-section-label">Built-in tools</span>
         <div className="tool-picker-list">
-          {BUILTIN_TOOLS.map((item) => (
+          {catalog.builtinTools.map((item) => (
             <label
               key={item.id}
               className={`tool-picker-row${disabled ? " is-disabled" : ""}`}

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type {
   CloudInferenceAllowance,
@@ -23,6 +23,7 @@ import type {
   InferencePolicyOverrides,
   InferencePolicyRecord,
 } from "./types.js";
+import { createFreeModelCatalog } from "./free-models.js";
 import {
   MANAGED_INFERENCE_LABEL,
   MANAGED_INFERENCE_MODEL,
@@ -237,6 +238,63 @@ export function registerInferenceRoutes(
 ): void {
   const { config, store, principalFor, fetchImpl } = options;
   const inferenceConfig = config.inference;
+  const freeModels = createFreeModelCatalog({ fetchImpl });
+
+  const requireInferenceAccess = async (
+    request: FastifyRequest,
+  ): Promise<{ grant: InferenceGrantRecord; policy: InferencePolicyRecord | null; apiKey: string }> => {
+    const token = parseBearerToken(request.headers.authorization);
+    const grant = await store.findInferenceGrantByTokenHash(sha256Hex(token));
+    if (!grant) {
+      throw new CloudHttpError(401, "INVALID_GRANT", "The inference grant is invalid");
+    }
+    if (grant.scope !== "inference:invoke") {
+      throw new CloudHttpError(403, "INVALID_GRANT_SCOPE", "The inference grant does not allow inference");
+    }
+    if (grant.revokedAt) {
+      throw new CloudHttpError(403, "GRANT_REVOKED", "The inference grant has been revoked");
+    }
+    if (Date.parse(grant.expiresAt) <= Date.now()) {
+      throw new CloudHttpError(401, "GRANT_EXPIRED", "The inference grant has expired");
+    }
+    if (!inferenceConfig.enabled) {
+      throw new CloudHttpError(503, "INFERENCE_DISABLED", "Platform inference is disabled");
+    }
+    const apiKey = inferenceConfig.openRouterApiKey;
+    if (!apiKey) {
+      throw new CloudHttpError(
+        503,
+        "INFERENCE_NOT_CONFIGURED",
+        "Platform inference is not configured: CLOUD_OPENROUTER_API_KEY is missing",
+      );
+    }
+    const policy = await store.getInferencePolicy(grant.workspaceId);
+    if (policy && policy.enabled === false) {
+      throw new CloudHttpError(403, "INFERENCE_NOT_ENTITLED", "Platform inference is disabled for this workspace");
+    }
+    return { grant, policy, apiKey };
+  };
+
+  app.get("/v1/inference/models", async (request, reply) => {
+    await requireInferenceAccess(request);
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    let models: Array<{ id: string; name: string; contextLength?: number }>;
+    try {
+      models = await freeModels.list({ refresh: query.refresh === "true" || query.refresh === "1" });
+    } catch {
+      models = [{ id: MANAGED_INFERENCE_MODEL, name: "Nexus Default" }];
+    }
+    reply.header("cache-control", "no-store");
+    return {
+      defaultModel: MANAGED_INFERENCE_MODEL,
+      models: models.map((model) => ({
+        id: model.id,
+        name: model.name,
+        free: true,
+        ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
+      })),
+    };
+  });
 
   app.get("/api/v1/workspaces/:workspaceId/inference", async (request): Promise<{ inference: CloudInferenceStatus }> => {
     const account = await principalFor(request);
@@ -370,41 +428,33 @@ export function registerInferenceRoutes(
       const requestId = randomUUID();
       const startedAt = Date.now();
       reply.header("x-kasitek-request-id", requestId);
-      const token = parseBearerToken(request.headers.authorization);
-      const grant = await store.findInferenceGrantByTokenHash(sha256Hex(token));
-      if (!grant) {
-        throw new CloudHttpError(401, "INVALID_GRANT", "The inference grant is invalid");
+      const { grant, policy, apiKey } = await requireInferenceAccess(request);
+      const bodyRecord =
+        request.body && typeof request.body === "object" && !Array.isArray(request.body)
+          ? (request.body as Record<string, unknown>)
+          : null;
+      const rawRequestedModel =
+        typeof bodyRecord?.model === "string" ? bodyRecord.model.trim() : "";
+      let allowedFreeModels: ReadonlySet<string> | undefined;
+      if (rawRequestedModel && rawRequestedModel !== MANAGED_INFERENCE_MODEL) {
+        try {
+          allowedFreeModels = await freeModels.allowedModelIds();
+        } catch {
+          allowedFreeModels = new Set();
+        }
       }
-      if (grant.scope !== "inference:invoke") {
-        throw new CloudHttpError(403, "INVALID_GRANT_SCOPE", "The inference grant does not allow inference");
-      }
-      if (grant.revokedAt) {
-        throw new CloudHttpError(403, "GRANT_REVOKED", "The inference grant has been revoked");
-      }
-      if (Date.parse(grant.expiresAt) <= Date.now()) {
-        throw new CloudHttpError(401, "GRANT_EXPIRED", "The inference grant has expired");
-      }
-      if (!inferenceConfig.enabled) {
-        throw new CloudHttpError(503, "INFERENCE_DISABLED", "Platform inference is disabled");
-      }
-      if (!inferenceConfig.openRouterApiKey) {
-        throw new CloudHttpError(
-          503,
-          "INFERENCE_NOT_CONFIGURED",
-          "Platform inference is not configured: CLOUD_OPENROUTER_API_KEY is missing",
-        );
-      }
-      const policy = await store.getInferencePolicy(grant.workspaceId);
-      if (policy && policy.enabled === false) {
-        throw new CloudHttpError(403, "INFERENCE_NOT_ENTITLED", "Platform inference is disabled for this workspace");
-      }
-      const sanitized = sanitizeInferenceChatRequest(request.body, inferenceConfig);
+      const sanitized = sanitizeInferenceChatRequest(
+        request.body,
+        inferenceConfig,
+        allowedFreeModels,
+      );
       if (!sanitized.ok) {
         throw new CloudHttpError(sanitized.status, sanitized.code, sanitized.message, {
           ...(sanitized.details ? { details: sanitized.details } : {}),
         });
       }
       const prepared = sanitized.request;
+      const requestedModel = prepared.model;
       const workspaceLimits = effectiveInferenceLimits(inferenceConfig, policy);
       const now = new Date();
       const reservationExpiresAt = new Date(now.getTime() + inferenceConfig.requestTimeoutMs + 10_000);
@@ -414,7 +464,7 @@ export function registerInferenceRoutes(
         workspaceId: grant.workspaceId,
         grantId: grant.id,
         accountId: grant.createdByAccountId,
-        requestedModel: MANAGED_INFERENCE_MODEL,
+        requestedModel,
         stream: prepared.stream,
         estimatedInputTokens: prepared.estimatedInputTokens,
         maxOutputTokens: prepared.maxOutputTokens,
@@ -481,7 +531,7 @@ export function registerInferenceRoutes(
       try {
         upstream = await fetchImpl(inferenceConfig.upstreamUrl, {
           method: "POST",
-          headers: upstreamInferenceHeaders(inferenceConfig.openRouterApiKey, prepared.stream),
+          headers: upstreamInferenceHeaders(apiKey, prepared.stream),
           body: JSON.stringify(prepared.upstreamBody),
           signal: controller.signal,
           redirect: "manual",
@@ -604,7 +654,7 @@ export function registerInferenceRoutes(
           });
           throw new CloudHttpError(502, "INFERENCE_UPSTREAM_INVALID_RESPONSE", "The free model returned an invalid response");
         }
-        const actualModel = extractActualModel(payload, MANAGED_INFERENCE_MODEL);
+        const actualModel = extractActualModel(payload, requestedModel);
         const tokens = resolveTokenAccounting(
           parseUpstreamUsage((payload as Record<string, unknown>).usage),
           prepared.estimatedInputTokens,
@@ -633,7 +683,7 @@ export function registerInferenceRoutes(
           .header("cache-control", "no-store")
           .header("x-kasitek-request-id", requestId)
           .header("x-kasitek-model", actualModel)
-          .header("x-kasitek-requested-model", MANAGED_INFERENCE_MODEL);
+          .header("x-kasitek-requested-model", requestedModel);
         return reply.send(responsePayload);
       }
 
@@ -699,7 +749,7 @@ export function registerInferenceRoutes(
         .header("cache-control", "no-store")
         .header("x-accel-buffering", "no")
         .header("x-kasitek-request-id", requestId)
-        .header("x-kasitek-requested-model", MANAGED_INFERENCE_MODEL);
+        .header("x-kasitek-requested-model", requestedModel);
       if (inspector.model) reply.header("x-kasitek-model", inspector.model);
 
       const streamError = { status: "completed" as "completed" | "failed" | "cancelled", code: null as string | null };
@@ -754,7 +804,7 @@ export function registerInferenceRoutes(
               prepared.estimatedInputTokens,
               inspector.outputChars,
             );
-            const actualModel = inspector.model ?? MANAGED_INFERENCE_MODEL;
+            const actualModel = inspector.model ?? requestedModel;
             try {
               await finalizeOnce({
                 status: streamError.status,

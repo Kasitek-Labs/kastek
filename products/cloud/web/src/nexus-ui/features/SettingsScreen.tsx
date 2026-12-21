@@ -1,3 +1,5 @@
+import { SettingsTabs } from "@/features/SettingsTabs";
+import { useLocation } from "react-router-dom";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
@@ -24,13 +26,15 @@ const settingsTabs: Array<{ id: SettingsTab; label: string }> = [
 
 export function SettingsScreen({ tab }: { tab: SettingsTab }) {
   const { navigate } = useAgentsUi();
+  const serverId = useLocation().pathname.split("/")[3];
   return (
     <>
       <div className="page-head">
         <div className="page-title-block">
-          <h1 className="page-title">Settings</h1>
+          <h1 className="page-title">Server settings</h1>
         </div>
       </div>
+      <SettingsTabs serverId={serverId} />
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
           {settingsTabs.map((item) => (

@@ -37,6 +37,8 @@ export const NEXUS_PAIRING_PERMISSIONS = [
   "memory:write",
   "approvals:write",
   "projects:read",
+  "web:search",
+  "agents:delegate",
 ] as const;
 
 export const NEXUS_PAIRING_PERMISSION_SET = new Set<string>(NEXUS_PAIRING_PERMISSIONS);

@@ -17,12 +17,11 @@ import {
   Send,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Square,
   UploadCloud,
   Wrench,
 } from "lucide-react";
-import { useAgentsUi } from "../context";
+import { useAgentsUi, type PlaygroundRunResult } from "../context";
 import { ApiError, apiV1, errorMessage, getNexusTransport, notifyUnauthorized, subscribeNexusTransport } from "../api";
 import { openConsoleStream, type ConsoleStreamHandle } from "../stream";
 import type { AgentFixture, PlaygroundModelSelection } from "../types";
@@ -34,6 +33,7 @@ import { resolveToolLabel } from "../toolBindings";
 import { agentStatusMeta, statusTone } from "./AgentsDirectory";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
+import { AgentChat } from "./AgentChat";
 import {
   activeThreadOf,
   addThread,
@@ -58,7 +58,7 @@ import {
 } from "./playgroundChat";
 import "../styles/playground-chat.css";
 
-type AgentTab = "playground" | "configure" | "activity" | "versions";
+type AgentTab = "chat" | "playground" | "configure" | "activity" | "versions";
 
 subscribeNexusTransport(clearPlaygroundState);
 if (typeof window !== "undefined") {
@@ -123,6 +123,38 @@ interface PlaygroundActiveRun {
   abort: AbortController;
 }
 
+function draftRunErrorText(error: PlaygroundRunResult["error"] | undefined): string {
+  const raw = error?.message?.trim();
+  if (!raw) return "The model request failed. Try another model or openrouter/free.";
+  const jsonStart = raw.indexOf("{");
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(raw.slice(jsonStart)) as {
+        error?: { code?: unknown; message?: unknown };
+      };
+      const code = typeof parsed.error?.code === "string" ? parsed.error.code : error?.code;
+      const message = typeof parsed.error?.message === "string" ? parsed.error.message.trim() : "";
+      if (code === "MODEL_NOT_ALLOWED") return "This model is not available for Nexus Default.";
+      if (code === "INFERENCE_UPSTREAM_REJECTED" || code === "UPSTREAM_REJECTED") {
+        return "OpenRouter could not serve this model right now. Try another free model or openrouter/free.";
+      }
+      if (message) return message;
+    } catch {
+      // Keep the raw message when the provider body is truncated.
+    }
+  }
+  if (raw.includes("INFERENCE_UPSTREAM_REJECTED") || raw.includes("The free model could not complete this request")) {
+    return "OpenRouter could not serve this model right now. Try another free model or openrouter/free.";
+  }
+  if (
+    error?.code === "RETRYABLE_OPERATION_ERROR" ||
+    /transient HTTP 50[234]/.test(raw)
+  ) {
+    return "The model is temporarily unavailable. Try again or switch to openrouter/free.";
+  }
+  return raw.length > 240 ? `${raw.slice(0, 240)}…` : raw;
+}
+
 export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }) {
   const {
     allAgents,
@@ -144,6 +176,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     runtimeMode,
     permissions,
     pushToast,
+    session,
   } = useAgentsUi();
   const agent = allAgents.find((item) => item.id === agentId);
   const [detailLoading, setDetailLoading] = useState(true);
@@ -151,6 +184,9 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
   const [deployOpen, setDeployOpen] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [deployError, setDeployError] = useState<string | null>(null);
+  const [deployBlockers, setDeployBlockers] = useState<
+    Array<{ code?: string; message: string; remedy?: string }>
+  >([]);
   const [rollbackVersion, setRollbackVersion] = useState<number | null>(null);
   const [rollbackBusy, setRollbackBusy] = useState(false);
   const [rollbackError, setRollbackError] = useState<string | null>(null);
@@ -287,11 +323,22 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     runtimeMode === "fixture" ? canEdit : permissions.deploy && (agent.can?.deploy ?? true);
   const canTest = runtimeMode === "fixture" ? canEdit : permissions.test && (agent.can?.test ?? true);
   const canInvoke = runtimeMode === "fixture" ? canEdit : permissions.invoke && (agent.can?.invoke ?? true);
+  const activeTab: AgentTab = tab === "playground" ? "chat" : tab;
+  const legacyChatUi =
+    typeof window !== "undefined" &&
+    (new URLSearchParams(window.location.search).get("legacyChat") === "1" ||
+      (() => {
+        try {
+          return window.localStorage.getItem("nexus.chat.ui") === "off";
+        } catch {
+          return false;
+        }
+      })());
   const tabs: Array<{ id: AgentTab; label: string; icon: typeof Play }> = [
-    { id: "playground", label: "Playground", icon: Play },
+    { id: "chat", label: "Chat", icon: MessageSquare },
     { id: "configure", label: "Configure", icon: Settings2 },
-    { id: "activity", label: "Activity", icon: MessageSquare },
-    { id: "versions", label: "Versions", icon: History },
+    { id: "activity", label: "Activity", icon: History },
+    { id: "versions", label: "Versions", icon: ShieldCheck },
   ];
 
   const applySaveResult = (result: Awaited<ReturnType<typeof saveAgentDraft>>) => {
@@ -424,14 +471,9 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
           <h1 className="page-title">{agent.name}</h1>
           <div className="agent-summary-bar">
             {meta.badge}
-            {agent.project ? <Badge tone="neutral">{agent.project}</Badge> : <Badge tone="neutral">Ungrouped</Badge>}
+            {agent.project ? <Badge tone="neutral">{agent.project}</Badge> : null}
             <span className="muted" style={{ fontSize: 12.5 }}>
-              {agent.source === "Growth"
-                ? "Created by Growth"
-                : agent.source === "API"
-                  ? "Created by API key"
-                  : "Created in console"}{" "}
-              · Updated {agent.updatedAt}
+              Updated {agent.updatedAt}
             </span>
           </div>
         </div>
@@ -460,6 +502,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               variant="primary"
               onClick={() => {
                 setDeployError(null);
+                setDeployBlockers([]);
                 setDeployOpen(true);
               }}
               disabled={!canDeploy || Boolean(agent.blocker)}
@@ -470,9 +513,6 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
           ) : (
             <Badge tone="success"><Check size={12} /> Live is up to date</Badge>
           )}
-          <Button variant="secondary" onClick={() => navigate("/agents")}>
-            Back to agents
-          </Button>
         </div>
       </div>
 
@@ -510,8 +550,8 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               key={item.id}
               type="button"
               role="tab"
-              aria-selected={tab === item.id}
-              className={`tab ${tab === item.id ? "active" : ""}`}
+              aria-selected={activeTab === item.id}
+              className={`tab ${activeTab === item.id ? "active" : ""}`}
               onClick={() => navigate(`/agents/${agent.id}/${item.id}`)}
             >
               <Icon size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
@@ -521,16 +561,25 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         })}
       </div>
 
-      {tab === "playground" && (
-        <AgentPlayground
-          key={`${runtimeMode}:${agent.id}`}
-          agent={agent}
-          canTest={canTest}
-          canInvoke={canInvoke}
-          runtimeMode={runtimeMode}
-          runDraftTest={runDraftTest}
-        />
-      )}
+      {activeTab === "chat" &&
+        (legacyChatUi ? (
+          <AgentPlayground
+            key={`${runtimeMode}:${session?.tenantId ?? "anon"}:${session?.principalId ?? "anon"}:${agent.id}`}
+            agent={agent}
+            canTest={canTest}
+            canInvoke={canInvoke}
+            runtimeMode={runtimeMode}
+            runDraftTest={runDraftTest}
+          />
+        ) : (
+          <AgentChat
+            key={`${runtimeMode}:${session?.tenantId ?? "anon"}:${session?.principalId ?? "anon"}:${agent.id}`}
+            agent={agent}
+            canTest={canTest}
+            canInvoke={canInvoke}
+            runtimeMode={runtimeMode}
+          />
+        ))}
       {tab === "configure" && configDraft && (
         <>
           {conflict ? (
@@ -618,15 +667,18 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         submitting={deploying}
         error={deployError}
         runtimeMode={runtimeMode}
+        blockers={deployBlockers}
         onClose={() => {
           if (deploying) return;
           setDeployOpen(false);
           setDeployError(null);
+          setDeployBlockers([]);
         }}
         onConfirm={() => {
           if (!canDeploy || deploying) return;
           setDeploying(true);
           setDeployError(null);
+          setDeployBlockers([]);
           setDeployOpen(true);
           void deployAgent(agent.id).then((result) => {
             setDeploying(false);
@@ -634,6 +686,18 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               setDeployOpen(false);
               pushToast(`${agent.name} Live is now v${result.version}.`);
             } else {
+              const rawBlockers = result.details?.blockers;
+              setDeployBlockers(
+                Array.isArray(rawBlockers)
+                  ? rawBlockers
+                      .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
+                      .map((entry) => ({
+                        ...(typeof entry.code === "string" ? { code: entry.code } : {}),
+                        message: typeof entry.message === "string" ? entry.message : "Deployment requirement is not met.",
+                        ...(typeof entry.remedy === "string" ? { remedy: entry.remedy } : {}),
+                      }))
+                  : [],
+              );
               setDeployError(
                 `${result.message}${result.code ? ` (${result.code})` : ""}${result.requestId ? ` · request ${result.requestId}` : ""}`,
               );
@@ -802,13 +866,7 @@ function AgentPlayground({
     draftId: string | null,
     content: string,
     options?: { model?: PlaygroundModelSelection | null },
-  ) => Promise<{
-    output: string;
-    status: string;
-    runId?: string;
-    testRunId?: string;
-    provider?: PlaygroundProviderInfo;
-  }>;
+  ) => Promise<PlaygroundRunResult>;
 }) {
   const { pushToast, session } = useAgentsUi();
   const connectionInfo = useProviderConnectionNames(runtimeMode);
@@ -1368,6 +1426,7 @@ function AgentPlayground({
         let status: string;
         let resultProvider: PlaygroundProviderInfo | undefined;
         let runId: string | undefined;
+        let runError: PlaygroundRunResult["error"];
         if (runtimeMode === "fixture") {
           await new Promise((resolve) => window.setTimeout(resolve, 550));
           if (requestSeqRef.current !== requestId) return;
@@ -1383,17 +1442,20 @@ function AgentPlayground({
           status = result.status;
           resultProvider = result.provider;
           runId = result.runId;
+          runError = result.error;
         }
         setRunState(false);
+        const failed = status === "failed";
         updateThreadState("draft", threadId, (current) => ({
           ...current,
           ...(resultProvider ? { actualProvider: resultProvider } : {}),
+          ...(failed ? { error: draftRunErrorText(runError) } : { error: null }),
           messages: current.messages.map((message) =>
             message.id === assistantId
               ? {
                   ...message,
                   content: output,
-                  status: "done",
+                  status: failed ? "failed" : "done",
                   trace: `Draft v${agent.draftVersion}${resultProvider?.actualModel ? ` · ${resultProvider.actualModel}` : resultProvider?.model ? ` · ${resultProvider.model}` : thread.modelOverride?.model ? ` · ${thread.modelOverride.model}` : ` · ${agent.model}`}${runId ? ` · run ${runId.slice(0, 8)}` : ""} · ${status}`,
                 }
               : message,
@@ -1499,15 +1561,12 @@ function AgentPlayground({
             <strong>Live v{agent.liveVersion} session.</strong> Uses the real deployment and policies.
           </div>
         </div>
-      ) : (
+      ) : agent.blocker ? (
         <div className="callout callout-warning">
-          <ShieldCheck size={16} />
-          <div>
-            <strong>Draft v{agent.draftVersion} · test mode.</strong> Writes are simulated.
-            {agent.blocker ? ` ${agent.blocker}` : ""}
-          </div>
+          <AlertTriangle size={16} />
+          <div>{agent.blocker}</div>
         </div>
-      )}
+      ) : null}
 
       {!canTest ? (
         <div className="callout callout-info">
@@ -1763,7 +1822,7 @@ function AgentPlayground({
                         : undefined
                 }
               >
-                Live v{agent.liveVersion ?? "—"}
+                {agent.liveVersion ? `Live v${agent.liveVersion}` : "Live"}
               </button>
             </div>
             {mode === "live" && runtimeMode === "live" ? (
@@ -1832,21 +1891,19 @@ function AgentPlayground({
                   />
                 </span>
               </div>
-              <div className="kv-row">
-                <span className="kv-key">Live model</span>
-                <span className="kv-val">
-                  {agent.liveVersion ? (
+              {agent.liveVersion ? (
+                <div className="kv-row">
+                  <span className="kv-key">Live model</span>
+                  <span className="kv-val">
                     <ModelBindingSummary
                       model={agent.liveModel}
                       connectionId={agent.liveConnectionId}
                       names={connectionNames}
                       fallback="Not recorded"
                     />
-                  ) : (
-                    <span className="muted">Not deployed</span>
-                  )}
-                </span>
-              </div>
+                  </span>
+                </div>
+              ) : null}
               {activeProvider?.model ? (
                 <div className="kv-row">
                   <span className="kv-key">Actual model</span>
@@ -1868,16 +1925,17 @@ function AgentPlayground({
                   </span>
                 </div>
               ) : null}
-              <div className="kv-row"><span className="kv-key">Tools</span><span className="kv-val">{attachedToolIds.length} attached</span></div>
-              <div className="kv-row"><span className="kv-key">Knowledge</span><span className="kv-val">{agent.knowledge.length} collections</span></div>
-              <div className="kv-row"><span className="kv-key">Side effects</span><span className="kv-val">Simulated · approval required</span></div>
+              {agent.knowledge.length > 0 ? (
+                <div className="kv-row">
+                  <span className="kv-key">Knowledge</span>
+                  <span className="kv-val">{agent.knowledge.length} collections</span>
+                </div>
+              ) : null}
             </div>
           </section>
-          <section className="card card-pad">
-            <h2 className="card-title" style={{ marginBottom: 8 }}>Attached tools</h2>
-            {attachedToolIds.length === 0 ? (
-              <p className="muted" style={{ fontSize: 12.5 }}>No tools attached to this draft yet.</p>
-            ) : (
+          {attachedToolIds.length > 0 ? (
+            <section className="card card-pad">
+              <h2 className="card-title" style={{ marginBottom: 8 }}>Attached tools</h2>
               <ul className="plain-list">
                 {attachedToolIds.map((toolId) => (
                   <li key={toolId} className="row" style={{ fontSize: 12.5 }}>
@@ -1886,8 +1944,8 @@ function AgentPlayground({
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          ) : null}
         </aside>
       </div>
     </div>
@@ -1984,7 +2042,7 @@ function AgentConfigure({
       <div className="row-between">
         <div>
           <h2 className="card-title">Configuration</h2>
-          <p className="card-subtitle">Autosaves to Draft v{agent.draftVersion}. Deploy to change Live.</p>
+          <p className="card-subtitle">Autosaves to Draft v{agent.draftVersion}</p>
         </div>
         <div className="row wrap">
           {canEdit && (agent.status === "live_with_changes" || agent.liveVersion === null) ? (
@@ -2019,7 +2077,6 @@ function AgentConfigure({
           <h3 className="card-title" style={{ marginBottom: 12 }}>Role and model</h3>
           <Field
             label="Instructions"
-            hint="Role prompt."
             error={!draft.instructions.trim() ? "Instructions cannot be empty." : undefined}
           >
             <textarea
@@ -2045,7 +2102,7 @@ function AgentConfigure({
           <Field
             label="Project group"
             optional
-            hint="Optional. Agents with deployment history cannot be moved."
+            hint="Agents with deployment history cannot be moved."
             error={moveError ?? undefined}
           >
             <div className="row wrap">
@@ -2085,10 +2142,7 @@ function AgentConfigure({
           <Field
             label="Memory binding"
             optional
-            hint={
-              memoryBindingsError ??
-              "Leave empty for no managed memory."
-            }
+            hint={memoryBindingsError ?? undefined}
           >
             <div className="row wrap">
               <select
@@ -2111,12 +2165,6 @@ function AgentConfigure({
               </select>
             </div>
           </Field>
-          <div className="muted-box">
-            <div className="row" style={{ fontSize: 12.5 }}>
-              <Sparkles size={15} color="var(--accent)" />
-              <span>Playground tests use Draft v{agent.draftVersion} with simulated writes.</span>
-            </div>
-          </div>
         </section>
         <div className="stack">
           <section className="card card-pad">
@@ -2132,7 +2180,6 @@ function AgentConfigure({
           </section>
           <section className="card card-pad">
             <h3 className="card-title" style={{ marginBottom: 10 }}>Knowledge</h3>
-            <p className="card-subtitle" style={{ marginBottom: 8 }}>Searched before the model answers.</p>
             {knowledgeOptions.length === 0 ? (
               <p className="muted" style={{ fontSize: 12.5 }}>
                 No collections yet.
@@ -2336,12 +2383,6 @@ function AgentVersions({
 }) {
   return (
     <div className="stack">
-      <div className="callout callout-info">
-        <History size={16} />
-        <div>
-          Versions are immutable. Rollbacks change only this agent&apos;s Live version.
-        </div>
-      </div>
       <div className="table-wrap">
         <table>
           <thead>
@@ -2403,6 +2444,7 @@ function DeployDialog({
   canDeploy,
   submitting,
   error,
+  blockers,
   runtimeMode,
   onClose,
   onConfirm,
@@ -2412,6 +2454,7 @@ function DeployDialog({
   canDeploy: boolean;
   submitting: boolean;
   error: string | null;
+  blockers: Array<{ code?: string; message: string; remedy?: string }>;
   runtimeMode: "fixture" | "live";
   onClose: () => void;
   onConfirm: () => void;
@@ -2450,6 +2493,16 @@ function DeployDialog({
           <AlertTriangle size={16} />
           <div>
             <strong>Deploy rejected. Live is unchanged.</strong> {error}
+            {blockers.length > 0 ? (
+              <ul className="plain-list" style={{ marginTop: 8 }}>
+                {blockers.map((blocker, index) => (
+                  <li key={`${blocker.code ?? "blocker"}-${index}`}>
+                    {blocker.message}
+                    {blocker.remedy ? <span className="cell-sub"> {blocker.remedy}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
         </div>
       ) : null}

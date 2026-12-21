@@ -91,6 +91,7 @@ export interface PlaygroundRunResult {
   status: string;
   runId?: string;
   testRunId?: string;
+  error?: { code?: string; message?: string };
   provider?: {
     model?: string;
     actualModel?: string;

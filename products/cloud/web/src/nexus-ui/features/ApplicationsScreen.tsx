@@ -20,16 +20,19 @@ import { Badge, Button, EmptyState, Field, Modal, PasswordField, cx } from "../p
 import { ToolIcon } from "../ToolIcon";
 import { endpointHost, useTransportEpoch } from "../providerConnections";
 import {
+  ALL_TOOL_CATEGORY,
   FALLBACK_MCP_CATALOGUE,
+  filterToolCatalogue,
   mcpStatusLabel,
   mcpStatusTone,
   normalizeMcpConnection,
   suggestConnectionName,
+  toolCatalogueCategories,
   type McpCatalogueItem,
   type McpConnectionRecord,
 } from "../toolBindings";
 
-type ToolsTab = "connected" | "http" | "apps";
+type ToolsTab = "discover" | "connected" | "http" | "apps";
 
 interface DiscoverySummary {
   added: string[];
@@ -83,7 +86,7 @@ function credentialTone(status: ApplicationFixture["credentialStatus"]) {
 export function ApplicationsScreen() {
   const { applications, navigate, role, pushToast, fixtureMode, runtimeMode, isAdmin, refresh } = useAgentsUi();
   const epoch = useTransportEpoch();
-  const [tab, setTab] = useState<ToolsTab>("connected");
+  const [tab, setTab] = useState<ToolsTab>("discover");
   const [filter, setFilter] = useState<"all" | "attention" | "connected">("all");
   const canManage = runtimeMode === "fixture" ? role !== "member" : isAdmin;
 
@@ -94,9 +97,14 @@ export function ApplicationsScreen() {
   const [mcpError, setMcpError] = useState<string | null>(null);
   const [mcpBusyId, setMcpBusyId] = useState<string | null>(null);
 
+  // Inline Discover catalogue state
+  const [discoverSearch, setDiscoverSearch] = useState("");
+  const [discoverCategory, setDiscoverCategory] = useState(ALL_TOOL_CATEGORY);
+
   // Picker modal state
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState("");
+  const [pickerCategory, setPickerCategory] = useState(ALL_TOOL_CATEGORY);
   const pickerInputRef = useRef<HTMLInputElement>(null);
 
   // Catalogue connection modal state
@@ -224,22 +232,44 @@ export function ApplicationsScreen() {
     return () => window.clearTimeout(id);
   }, [pickerOpen]);
 
-  const filteredCatalogue = useMemo(() => {
-    const query = pickerSearch.trim().toLowerCase();
-    if (!query) return catalogue;
-    return catalogue.filter((entry) =>
-      [entry.name, entry.category, entry.description, entry.id].join(" ").toLowerCase().includes(query),
-    );
-  }, [catalogue, pickerSearch]);
+  const pickerCategories = useMemo(() => toolCatalogueCategories(catalogue), [catalogue]);
+  const discoverCategories = pickerCategories;
+
+  const filteredCatalogue = useMemo(
+    () => filterToolCatalogue(catalogue, { search: pickerSearch, category: pickerCategory }),
+    [catalogue, pickerSearch, pickerCategory],
+  );
+  const filteredDiscoverCatalogue = useMemo(
+    () => filterToolCatalogue(catalogue, { search: discoverSearch, category: discoverCategory }),
+    [catalogue, discoverSearch, discoverCategory],
+  );
+  const showDiscoverCustomCards = useMemo(() => {
+    if (discoverCategory !== ALL_TOOL_CATEGORY) return { mcp: false, http: false };
+    const query = discoverSearch.trim().toLowerCase();
+    if (!query) return { mcp: true, http: true };
+    return {
+      mcp: "custom mcp server".includes(query),
+      http: "http connection api".includes(query),
+    };
+  }, [discoverCategory, discoverSearch]);
+  const connectionCountsByCatalogue = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const connection of mcpConnections) {
+      if (!connection.catalogueId) continue;
+      counts.set(connection.catalogueId, (counts.get(connection.catalogueId) ?? 0) + 1);
+    }
+    return counts;
+  }, [mcpConnections]);
 
   const showCustomCards = useMemo(() => {
+    if (pickerCategory !== ALL_TOOL_CATEGORY) return { mcp: false, http: false };
     const query = pickerSearch.trim().toLowerCase();
     if (!query) return { mcp: true, http: true };
     return {
       mcp: "custom mcp server".includes(query),
       http: "http connection api".includes(query),
     };
-  }, [pickerSearch]);
+  }, [pickerCategory, pickerSearch]);
 
   const openConnectPicker = () => {
     if (!canManage) {
@@ -247,6 +277,7 @@ export function ApplicationsScreen() {
       return;
     }
     setPickerSearch("");
+    setPickerCategory(ALL_TOOL_CATEGORY);
     setPickerOpen(true);
   };
 
@@ -632,6 +663,15 @@ export function ApplicationsScreen() {
         <button
           type="button"
           role="tab"
+          aria-selected={tab === "discover"}
+          className={cx("pill-filter", tab === "discover" && "active")}
+          onClick={() => setTab("discover")}
+        >
+          Discover<span className="faint"> {catalogue.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === "connected"}
           className={cx("pill-filter", tab === "connected" && "active")}
           onClick={() => setTab("connected")}
@@ -657,6 +697,231 @@ export function ApplicationsScreen() {
           Apps{manifests.length > 0 ? <span className="faint"> {manifests.length}</span> : null}
         </button>
       </div>
+
+      {tab === "discover" ? (
+        <div className="stack" style={{ gap: 18 }}>
+          {mcpError ? (
+            <div className="callout callout-warning" role="alert">
+              <AlertTriangle size={16} />
+              <div>{mcpError}</div>
+            </div>
+          ) : null}
+
+          {mcpConnections.length > 0 ? (
+            <section className="tool-catalogue-section">
+              <div className="tool-catalogue-section-head">
+                <h2 className="card-title">
+                  Installed <span className="faint">{mcpConnections.length}</span>
+                </h2>
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => setTab("connected")}
+                >
+                  Manage
+                </button>
+              </div>
+              <div className="tool-installed-grid">
+                {mcpConnections.map((connection) => (
+                  <button
+                    key={connection.id}
+                    type="button"
+                    className="tool-installed-card"
+                    onClick={() => setTab("connected")}
+                  >
+                    <span className="tool-catalogue-icon" aria-hidden="true">
+                      <ToolIcon
+                        id={connection.catalogueId}
+                        name={connection.name}
+                        iconData={connection.iconData}
+                        size={22}
+                      />
+                    </span>
+                    <span className="tool-installed-main">
+                      <span className="cell-title">{connection.name}</span>
+                      <span className="cell-sub">
+                        {endpointHost(connection.serverUrl)}
+                        {connection.toolCount > 0
+                          ? ` · ${connection.toolCount} tool${connection.toolCount === 1 ? "" : "s"}`
+                          : ""}
+                      </span>
+                    </span>
+                    <span className="tool-installed-meta">
+                      <Badge tone={mcpStatusTone(connection.status)}>
+                        {mcpStatusLabel(connection.status)}
+                      </Badge>
+                      <ChevronRight size={14} color="var(--muted)" aria-hidden="true" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          <section className="tool-catalogue-section">
+            <div className="tool-catalogue-toolbar">
+              <div className="search-field">
+                <Search aria-hidden="true" />
+                <input
+                  className="search-input"
+                  type="search"
+                  placeholder="Search connectors"
+                  aria-label="Search connectors"
+                  value={discoverSearch}
+                  onChange={(event) => setDiscoverSearch(event.target.value)}
+                />
+              </div>
+              <div className="row wrap" style={{ gap: 6 }}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!canManage}
+                  onClick={() => {
+                    setMcpFormError(null);
+                    setMcpCreateOpen(true);
+                  }}
+                >
+                  <Plus size={14} /> Custom MCP
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!canManage}
+                  onClick={() => {
+                    setHttpError(null);
+                    setHttpOpen(true);
+                  }}
+                >
+                  <Plus size={14} /> HTTP
+                </Button>
+              </div>
+            </div>
+
+            <div
+              className="row wrap"
+              role="group"
+              aria-label="Filter connectors by category"
+              style={{ gap: 6 }}
+            >
+              {discoverCategories.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className={cx("pill-filter", discoverCategory === category && "active")}
+                  aria-pressed={discoverCategory === category}
+                  onClick={() => setDiscoverCategory(category)}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
+
+            <div className="tool-catalogue-section-head" style={{ marginTop: 4 }}>
+              <h2 className="card-title">
+                All connectors{" "}
+                <span className="faint">
+                  {filteredDiscoverCatalogue.length +
+                    (showDiscoverCustomCards.mcp ? 1 : 0) +
+                    (showDiscoverCustomCards.http ? 1 : 0)}
+                </span>
+              </h2>
+            </div>
+
+            <div className="tool-catalogue-grid" aria-label="Default tool connectors">
+              {filteredDiscoverCatalogue.map((entry) => {
+                const installedCount = connectionCountsByCatalogue.get(entry.id) ?? 0;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className="tool-catalogue-card"
+                    disabled={!canManage}
+                    title={
+                      canManage
+                        ? `Connect ${entry.name}`
+                        : "Owner or admin access is required to connect a tool"
+                    }
+                    onClick={() => openCatalogueForm(entry)}
+                  >
+                    <span className="tool-catalogue-icon" aria-hidden="true">
+                      <ToolIcon id={entry.id} name={entry.name} size={24} />
+                    </span>
+                    <span className="tool-catalogue-main">
+                      <span className="tool-catalogue-name">
+                        {entry.name}
+                        {installedCount > 0 ? (
+                          <span className="tool-catalogue-installed">
+                            Connected ×{installedCount}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="tool-catalogue-desc">{entry.description}</span>
+                    </span>
+                    <span className="tool-catalogue-action" aria-hidden="true">
+                      <Plus size={16} />
+                    </span>
+                  </button>
+                );
+              })}
+              {showDiscoverCustomCards.mcp ? (
+                <button
+                  type="button"
+                  className="tool-catalogue-card"
+                  disabled={!canManage}
+                  onClick={() => {
+                    setMcpFormError(null);
+                    setMcpCreateOpen(true);
+                  }}
+                >
+                  <span className="tool-catalogue-icon" aria-hidden="true">
+                    <ToolIcon id="custom-mcp" name="Custom MCP" size={24} />
+                  </span>
+                  <span className="tool-catalogue-main">
+                    <span className="tool-catalogue-name">Custom MCP</span>
+                    <span className="tool-catalogue-desc">
+                      Connect any remote MCP server by URL.
+                    </span>
+                  </span>
+                  <span className="tool-catalogue-action" aria-hidden="true">
+                    <Plus size={16} />
+                  </span>
+                </button>
+              ) : null}
+              {showDiscoverCustomCards.http ? (
+                <button
+                  type="button"
+                  className="tool-catalogue-card"
+                  disabled={!canManage}
+                  onClick={() => {
+                    setHttpError(null);
+                    setHttpOpen(true);
+                  }}
+                >
+                  <span className="tool-catalogue-icon" aria-hidden="true">
+                    <ToolIcon id="http" name="HTTP connection" size={24} />
+                  </span>
+                  <span className="tool-catalogue-main">
+                    <span className="tool-catalogue-name">HTTP connection</span>
+                    <span className="tool-catalogue-desc">
+                      Connect an internal or external HTTP API.
+                    </span>
+                  </span>
+                  <span className="tool-catalogue-action" aria-hidden="true">
+                    <Plus size={16} />
+                  </span>
+                </button>
+              ) : null}
+              {filteredDiscoverCatalogue.length === 0 &&
+              !showDiscoverCustomCards.mcp &&
+              !showDiscoverCustomCards.http ? (
+                <div className="provider-picker-empty muted" role="status">
+                  No matching connectors
+                </div>
+              ) : null}
+            </div>
+          </section>
+        </div>
+      ) : null}
 
       {tab === "connected" ? (
         <div className="stack">
@@ -1062,6 +1327,24 @@ export function ApplicationsScreen() {
               onChange={(event) => setPickerSearch(event.target.value)}
             />
           </div>
+          <div
+            className="row wrap"
+            role="group"
+            aria-label="Filter tools by category"
+            style={{ gap: 6 }}
+          >
+            {pickerCategories.map((category) => (
+              <button
+                key={category}
+                type="button"
+                className={cx("pill-filter", pickerCategory === category && "active")}
+                aria-pressed={pickerCategory === category}
+                onClick={() => setPickerCategory(category)}
+              >
+                {category}
+              </button>
+            ))}
+          </div>
           <div className="provider-picker-grid" role="list" aria-label="Tools catalogue">
             {filteredCatalogue.map((entry) => (
               <button
@@ -1168,14 +1451,23 @@ export function ApplicationsScreen() {
                 <option value="bearer">Bearer token</option>
               </select>
             </Field>
+            {catAuthType === "oauth" && !selectedCatalogue.requiresSetup ? (
+              <div className="callout callout-info">
+                <ShieldCheck size={16} />
+                <div>
+                  One-click OAuth: saving opens the provider consent screen for authorization.
+                </div>
+              </div>
+            ) : null}
             {catAuthType === "oauth" && selectedCatalogue.requiresSetup ? (
               <>
-                {selectedCatalogue.setupNote ? (
-                  <div className="callout callout-info">
-                    <ShieldCheck size={16} />
-                    <div>{selectedCatalogue.setupNote}</div>
+                <div className="callout callout-info">
+                  <ShieldCheck size={16} />
+                  <div>
+                    OAuth app setup required: {selectedCatalogue.setupNote ??
+                      "enter the provider OAuth client credentials below."}
                   </div>
-                ) : null}
+                </div>
                 <div className="section-grid">
                   <Field label="OAuth client ID" optional>
                     <input
@@ -2052,7 +2344,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
                   type="button"
                   className="muted-box row-between"
                   style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                  onClick={() => navigate(`/agents/${agent.id}/playground`)}
+                  onClick={() => navigate(`/agents/${agent.id}/chat`)}
                 >
                   <span>
                     <span className="cell-title" style={{ display: "block" }}>{agent.name}</span>
