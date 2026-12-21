@@ -174,9 +174,12 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await shot(page, "managed-01e-target-authored");
     await page.getByRole("link", { name: "Use in run", exact: true }).click();
     await page.waitForURL("**/runs?target=*");
-    await expect(page.getByLabel("Run target")).toHaveValue(createdTargetId);
-    await page.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
+    const runDialog = page.getByRole("dialog", { name: "New run" });
+    await runDialog.waitFor();
+    await expect(runDialog.getByLabel("Run target")).toHaveValue(createdTargetId);
+    await runDialog.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
     await shot(page, "managed-01f-run-target-preselected");
+    await runDialog.getByRole("button", { name: "Close" }).click();
     await page.getByRole("link", { name: "Suites", exact: true }).click();
     await page.waitForURL("**/suites");
   });
@@ -373,7 +376,13 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     // Reopen the baseline run and rerun the same suite against the broken variant.
     await page.getByRole("link", { name: "Runs", exact: true }).click();
     await page.waitForURL("**/runs");
-    await page.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
+    await page.getByRole("heading", { name: "Runs", level: 1 }).waitFor();
+    await page.getByRole("button", { name: "New run" }).click();
+    const runDialog = page.getByRole("dialog", { name: "New run" });
+    await runDialog.waitFor();
+    await runDialog.getByRole("tab", { name: /Regression plan/ }).waitFor();
+    await runDialog.getByRole("tab", { name: "Quick run" }).waitFor();
+    await runDialog.getByRole("button", { name: "Close" }).click();
     await page.locator(".data-table tbody tr a").first().click();
     await page.waitForURL(/\/runs\/[0-9a-f-]+$/);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });

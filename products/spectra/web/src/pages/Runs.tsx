@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSpectra } from "../state/session";
+import { useWorkflow } from "../state/workflow";
 import { errorMessage, hasRole, managedApi, streamRunEvents } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
-import type { Baseline, CaseComparison, Grader, RunComparison, RunEvent, SuitePreviewResult, Trial } from "../lib/types";
+import {
+  filterRuns,
+  indexExecutionsByRunId,
+  resolveRunOrigin,
+  type RunOriginFilter,
+} from "../lib/runs-ledger";
+import type { Baseline, CaseComparison, Grader, RunComparison, RunEvent, Trial } from "../lib/types";
 import {
   EmptyState,
   ErrorBanner,
@@ -16,6 +23,7 @@ import {
   StatusPill,
 } from "../components/ui";
 import { ConfirmDialog, downloadTextFile, JsonPreview } from "../components/workflow";
+import { useNewRunModal } from "../components/NewRunModal";
 import {
   ComparisonInspect,
   TrialInspectList,
@@ -38,14 +46,19 @@ export function graderSummary(grader: Grader | undefined): string {
 
 export function RunsPage() {
   const { activeWorkspace, epoch } = useSpectra();
+  const { client, sourceKey } = useWorkflow();
+  const { openNewRun, runsVersion } = useNewRunModal();
   const workspaceId = activeWorkspace!.id;
   const navigate = useNavigate();
   const canRun = hasRole(activeWorkspace!.role, "runner");
 
   const [tick, setTick] = useState(0);
-  const runsQuery = useQuery(["runs", workspaceId, epoch, tick], (signal) => managedApi.runs(workspaceId, 100, signal));
-  const suitesQuery = useQuery(["runs-suites", workspaceId, epoch], (signal) => managedApi.suites(workspaceId, signal));
-  const targetsQuery = useQuery(["runs-targets", workspaceId, epoch], (signal) => managedApi.targets(workspaceId, signal));
+  const runsQuery = useQuery(["runs", workspaceId, epoch, runsVersion, tick], (signal) => managedApi.runs(workspaceId, 100, signal));
+  const executionsQuery = useQuery(
+    ["runs-executions", sourceKey, epoch, runsVersion, tick],
+    (signal) => client.listExecutions({ limit: 100 }, signal).catch(() => []),
+    true,
+  );
 
   const runs = runsQuery.data?.runs ?? [];
   const hasActive = runs.some((run) => run.status === "queued" || run.status === "running");
@@ -55,47 +68,80 @@ export function RunsPage() {
     return () => clearTimeout(timer);
   }, [hasActive, tick]);
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedTarget = searchParams.get("target") ?? "";
-  const suites = suitesQuery.data?.suites ?? [];
-  const targets = targetsQuery.data?.targets ?? [];
-  const [suiteId, setSuiteId] = useState("");
-  const [targetId, setTargetId] = useState(requestedTarget);
+  const requestedSuite = searchParams.get("suite") ?? "";
+  const openedForQueryRef = useRef<string>("");
   useEffect(() => {
-    if (requestedTarget) setTargetId(requestedTarget);
-  }, [requestedTarget]);
+    const queryKey = requestedTarget || requestedSuite ? `${requestedTarget}|${requestedSuite}` : "";
+    if (!queryKey) {
+      openedForQueryRef.current = "";
+      return;
+    }
+    if (openedForQueryRef.current === queryKey) return;
+    openedForQueryRef.current = queryKey;
+    openNewRun({
+      tab: "quick",
+      targetId: requestedTarget || undefined,
+      suiteId: requestedSuite || undefined,
+      onClose: () => setSearchParams({}, { replace: true }),
+    });
+  }, [openNewRun, requestedSuite, requestedTarget, setSearchParams]);
+
+  const needsStarterSample = canRun && runsQuery.data !== undefined && runs.length === 0;
+  const suitesQuery = useQuery(
+    ["runs-starter-suites", workspaceId, epoch],
+    (signal) => managedApi.suites(workspaceId, signal),
+    needsStarterSample,
+  );
+  const targetsQuery = useQuery(
+    ["runs-starter-targets", workspaceId, epoch],
+    (signal) => managedApi.targets(workspaceId, signal),
+    needsStarterSample,
+  );
+  const sampleSuite = useMemo(
+    () => (suitesQuery.data?.suites ?? []).find((suite) => suite.sample) ?? suitesQuery.data?.suites[0] ?? null,
+    [suitesQuery.data],
+  );
+  const sampleTarget = useMemo(
+    () =>
+      (targetsQuery.data?.targets ?? []).find(
+        (target) => target.sample && (target.config as { variant?: string }).variant === "good",
+      ) ?? null,
+    [targetsQuery.data],
+  );
+
   const [statusFilter, setStatusFilter] = useState("all");
-  const [busy, setBusy] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [originFilter, setOriginFilter] = useState<RunOriginFilter>("all");
+  const [searchText, setSearchText] = useState("");
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const [sampleError, setSampleError] = useState<string | null>(null);
 
-  const chosenSuite = suites.find((suite) => suite.id === suiteId) ?? suites[0] ?? null;
-  const chosenTarget = targets.find((target) => target.id === targetId) ?? targets[0] ?? null;
+  const executionByRunId = useMemo(
+    () => indexExecutionsByRunId(executionsQuery.data ?? []),
+    [executionsQuery.data],
+  );
   const visibleRuns = useMemo(
-    () => (statusFilter === "all" ? runs : runs.filter((run) => run.status === statusFilter)),
-    [runs, statusFilter],
-  );
-  const previewQuery = useQuery(
-    ["run-plan-preview", workspaceId, chosenSuite?.id ?? "", chosenSuite?.version ?? 0],
-    (signal) =>
-      managedApi.previewSuite(
-        workspaceId,
-        { name: chosenSuite!.name, description: chosenSuite!.description, cases: chosenSuite!.cases },
-        signal,
-      ),
-    canRun && Boolean(chosenSuite),
+    () => filterRuns(runs, executionByRunId, { status: statusFilter, origin: originFilter, query: searchText }),
+    [runs, executionByRunId, statusFilter, originFilter, searchText],
   );
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!chosenSuite || !chosenTarget) return;
-    setBusy(true);
-    setSubmitError(null);
+  const clearFilters = () => {
+    setStatusFilter("all");
+    setOriginFilter("all");
+    setSearchText("");
+  };
+
+  const trySampleRun = async () => {
+    if (!sampleSuite || !sampleTarget || !canRun) return;
+    setSampleBusy(true);
+    setSampleError(null);
     try {
-      const result = await managedApi.submitRun(workspaceId, chosenSuite.id, chosenTarget.id, newIdempotencyKey());
+      const result = await managedApi.submitRun(workspaceId, sampleSuite.id, sampleTarget.id, newIdempotencyKey());
       navigate(`/runs/${result.run.id}`);
     } catch (caught) {
-      setSubmitError(errorMessage(caught));
-      setBusy(false);
+      setSampleError(errorMessage(caught));
+      setSampleBusy(false);
     }
   };
 
@@ -103,80 +149,38 @@ export function RunsPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <span className="eyebrow">Runs</span>
-          <h1>Evaluations</h1>
-          <p className="muted">Runs and pinned configuration revisions.</p>
+          <h1>Runs</h1>
+          <p className="muted">Execution history across quick runs, regression plans, and CI.</p>
         </div>
-        <button type="button" className="btn btn-small" onClick={runsQuery.reload}>
-          Refresh
-        </button>
       </header>
 
-      {canRun ? (
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Submit a run</h2>
-          </div>
-          {submitError ? <Notice tone="error">{submitError}</Notice> : null}
-          <form className="run-form run-form-inline" onSubmit={submit}>
-            <label className="field">
-              <span>Suite</span>
-              <select aria-label="Run suite" value={chosenSuite?.id ?? ""} onChange={(event) => setSuiteId(event.target.value)}>
-                {suites.map((suite) => (
-                  <option key={suite.id} value={suite.id}>
-                    {suite.name} · v{suite.version}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Target</span>
-              <select aria-label="Run target" value={chosenTarget?.id ?? ""} onChange={(event) => setTargetId(event.target.value)}>
-                {targets.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy || !chosenSuite || !chosenTarget || (previewQuery.data ? !previewQuery.data.ok : false)}
-            >
-              {busy ? "Submitting…" : "Run evaluation"}
-            </button>
-          </form>
-          <div className="run-plan-preview">
-            <h3>Compiled plan preview</h3>
-            {previewQuery.loading && !previewQuery.data ? <Loading label="Compiling canonical plan preview…" /> : null}
-            {previewQuery.error ? <ErrorBanner error={previewQuery.error} onRetry={previewQuery.reload} /> : null}
-            {previewQuery.data ? (
-              <>
-                <p className={previewQuery.data.ok ? "muted small" : "muted small"}>
-                  {previewQuery.data.ok
-                    ? `Ready: ${previewQuery.data.trialIds.length} planned trial(s)${previewQuery.data.digest ? ` · plan digest ${previewQuery.data.digest.slice(0, 16)}…` : ""}`
-                    : "Plan compilation found blockers. Resolve them in the suite before submitting."}
-                </p>
-                {previewQuery.data.blockers.length > 0 ? (
-                  <Notice tone="error">
-                    <strong>Blockers:</strong> {previewQuery.data.blockers.map((blocker) => blocker.message).join(" ")}
-                  </Notice>
-                ) : null}
-                {previewQuery.data.warnings.length > 0 ? (
-                  <Notice tone="warning">
-                    <strong>Warnings:</strong> {previewQuery.data.warnings.map((warning) => warning.message).join(" ")}
-                  </Notice>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
+      {sampleError ? <Notice tone="error">{sampleError}</Notice> : null}
 
       <section className="panel">
         <div className="panel-head">
           <h2>Run history</h2>
+        </div>
+        <div className="runs-toolbar">
+          <input
+            type="search"
+            className="runs-search"
+            aria-label="Search runs"
+            placeholder="Search suite, target, plan, or run ID…"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+          />
+          <label className="inline-filter">
+            <span className="muted small">Origin</span>
+            <select
+              aria-label="Filter by origin"
+              value={originFilter}
+              onChange={(event) => setOriginFilter(event.target.value as RunOriginFilter)}
+            >
+              <option value="all">All origins</option>
+              <option value="plan">Regression plan</option>
+              <option value="quick">Quick run</option>
+            </select>
+          </label>
           <label className="inline-filter">
             <span className="muted small">Status</span>
             <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
@@ -192,46 +196,89 @@ export function RunsPage() {
         <ErrorBanner error={runsQuery.error} onRetry={runsQuery.reload} />
         {runsQuery.loading && !runsQuery.data ? (
           <Loading />
+        ) : runs.length === 0 ? (
+          <EmptyState title="No runs yet">
+            <span>Launch a regression plan or run a quick evaluation to start tracking results and baselines.</span>
+            {canRun ? (
+              <div className="empty-actions">
+                <button type="button" className="btn btn-primary" onClick={() => openNewRun()}>
+                  New run
+                </button>
+                {sampleSuite && sampleTarget ? (
+                  <button type="button" className="btn" onClick={trySampleRun} disabled={sampleBusy}>
+                    {sampleBusy ? "Starting…" : "Try sample run"}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </EmptyState>
         ) : visibleRuns.length === 0 ? (
-          <EmptyState title="No runs match">Submit a run above or clear the status filter.</EmptyState>
+          <EmptyState title="No matching runs">
+            <span>No runs match your current search or filters.</span>
+            <div className="empty-actions">
+              <button type="button" className="btn" onClick={clearFilters}>
+                Clear filters
+              </button>
+            </div>
+          </EmptyState>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>Run</th>
+                  <th>Origin</th>
                   <th>Suite</th>
                   <th>Target</th>
                   <th>Status</th>
-                  <th>Cases</th>
                   <th>Pass rate</th>
                   <th>Cost</th>
                   <th>Created</th>
                 </tr>
               </thead>
               <tbody>
-                {visibleRuns.map((run) => (
-                  <tr key={run.id}>
-                    <td>
-                      <Link to={`/runs/${run.id}`} className="mono">
-                        {run.id.slice(0, 8)}
-                      </Link>
-                    </td>
-                    <td>
-                      {run.suiteSnapshot.name} <span className="muted">v{run.suiteVersion}</span>
-                    </td>
-                    <td>{run.targetSnapshot.name}</td>
-                    <td>
-                      <StatusPill status={run.status} />
-                    </td>
-                    <td>
-                      {run.completedCases}/{run.totalCases}
-                    </td>
-                    <td>{run.passRate === null ? "—" : `${run.passedCases}/${run.totalCases} · ${formatPercent(run.passRate)}`}</td>
-                    <td>{formatUsd(run.costUsd)}</td>
-                    <td>{formatDate(run.createdAt)}</td>
-                  </tr>
-                ))}
+                {visibleRuns.map((run) => {
+                  const origin = resolveRunOrigin(run, executionByRunId);
+                  return (
+                    <tr key={run.id}>
+                      <td>
+                        <Link to={`/runs/${run.id}`} className="mono">
+                          {run.id.slice(0, 8)}
+                        </Link>
+                      </td>
+                      <td>
+                        <span className="origin-cell">
+                          {origin.kind === "plan" && origin.planId ? (
+                            <Link
+                              to={`/plans/${encodeURIComponent(origin.planId)}`}
+                              className="chip origin-link"
+                              title={`Regression plan r${origin.planRevision ?? 1}`}
+                            >
+                              Plan: {origin.planName}
+                            </Link>
+                          ) : (
+                            <span className="chip">Quick run</span>
+                          )}
+                          {run.executionMode === "private" ? <span className="chip">Private</span> : null}
+                        </span>
+                      </td>
+                      <td>
+                        {run.suiteSnapshot.name} <span className="muted">v{run.suiteVersion}</span>
+                      </td>
+                      <td>{run.targetSnapshot.name}</td>
+                      <td>
+                        <StatusPill status={run.status} />
+                      </td>
+                      <td>
+                        {run.passRate === null
+                          ? `${run.completedCases}/${run.totalCases}`
+                          : `${formatPercent(run.passRate)} · ${run.passedCases}/${run.totalCases}`}
+                      </td>
+                      <td>{formatUsd(run.costUsd)}</td>
+                      <td>{formatDate(run.createdAt)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -5,6 +5,7 @@ import { useWorkflow } from "./state/workflow";
 import { Brand, Loading, RolePill, SpectraMark } from "./components/ui";
 import { Icon } from "./components/Icon";
 import { ConfirmDialog, SearchPalette, type PaletteLink } from "./components/workflow";
+import { NewRunModalProvider, useNewRunModal } from "./components/NewRunModal";
 import { LandingPage } from "./pages/Landing";
 import { LoginPage } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
@@ -63,8 +64,19 @@ function BootScreen() {
 }
 
 function ManagedShell() {
+  const { activeWorkspace } = useSpectra();
+  if (!activeWorkspace) return <Navigate to="/login" replace />;
+  return (
+    <NewRunModalProvider>
+      <ManagedShellContent />
+    </NewRunModalProvider>
+  );
+}
+
+function ManagedShellContent() {
   const { account, workspaces, activeWorkspace, selectWorkspace, logout } = useSpectra();
-  const { dirty, setDirty } = useWorkflow();
+  const { canRun, dirty, setDirty } = useWorkflow();
+  const { openNewRun } = useNewRunModal();
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
@@ -75,34 +87,29 @@ function ManagedShell() {
 
   const navGroups: NavGroup[] = [
     {
-      label: "Workspace",
+      label: "Evaluate",
       items: [
         { to: "/overview", label: "Overview", icon: "House" },
         { to: "/runs", label: "Runs", icon: "Play" },
         { to: "/baselines", label: "Baselines", icon: "Archive" },
-        { to: "/suites", label: "Suites", icon: "Layers" },
+        { to: "/triage", label: "Regressions & triage", icon: "GitBranch" },
       ],
     },
     {
-      label: "Authoring",
+      label: "Author",
       items: [
+        { to: "/suites", label: "Suites", icon: "Layers" },
         { to: "/profiles", label: "Agent profiles", icon: "Bot" },
         { to: "/plans", label: "Regression plans", icon: "FlaskConical" },
         { to: "/library", label: "Library", icon: "Library" },
       ],
     },
     {
-      label: "Trust & evidence",
+      label: "Infrastructure",
       items: [
-        { to: "/triage", label: "Regressions & triage", icon: "GitBranch" },
-        { to: "/captures", label: "Captures & evidence", icon: "ShieldCheck" },
-      ],
-    },
-    {
-      label: "Connections",
-      items: [
-        { to: "/connections", label: "Connections & runners", icon: "Plug" },
         { to: "/targets", label: "Targets", icon: "Crosshair" },
+        { to: "/connections", label: "Connections & runners", icon: "Plug" },
+        { to: "/captures", label: "Captures & evidence", icon: "ShieldCheck" },
         { to: "/servers", label: "Self-hosted servers", icon: "Globe" },
         { to: "/settings", label: "Settings", icon: "Settings" },
       ],
@@ -224,10 +231,16 @@ function ManagedShell() {
           <button type="button" className="btn btn-small btn-ghost topbar-icon" aria-label="Refresh workspace" onClick={() => navigate(0)}>
             <Icon name="RefreshCw" />
           </button>
-          <Link to="/overview" className="btn btn-small btn-primary">
+          <button
+            type="button"
+            className="btn btn-small btn-primary"
+            onClick={() => openNewRun()}
+            disabled={!canRun}
+            title={canRun ? "Start a new run" : `Your ${activeWorkspace.role} role cannot start runs`}
+          >
             <Icon name="Plus" />
             New run
-          </Link>
+          </button>
         </div>
         <div className="main-inner" key={`${activeWorkspace.id}-${activeWorkspace.role}`}>
           <Outlet />
@@ -287,34 +300,29 @@ function DirectShell() {
   if (!activeDirect || !activeDirectToken) return <Navigate to="/servers" replace />;
   const navGroups: NavGroup[] = [
     {
-      label: "Workspace",
+      label: "Evaluate",
       items: [
         { to: "/direct", label: "Workspace", icon: "House", end: true },
         { to: "/direct/results", label: "Results & compare", icon: "GitCompare" },
         { to: "/direct/baselines", label: "Baselines", icon: "Archive" },
+        { to: "/direct/triage", label: "Regressions & triage", icon: "GitBranch" },
       ],
     },
     {
-      label: "Authoring",
+      label: "Author",
       items: [
         { to: "/direct/suites", label: "Suites", icon: "Layers" },
-        { to: "/direct/targets", label: "Targets", icon: "Crosshair" },
         { to: "/direct/profiles", label: "Agent profiles", icon: "Bot" },
         { to: "/direct/plans", label: "Regression plans", icon: "FlaskConical" },
         { to: "/direct/library", label: "Library", icon: "Library" },
       ],
     },
     {
-      label: "Trust & evidence",
+      label: "Infrastructure",
       items: [
-        { to: "/direct/triage", label: "Regressions & triage", icon: "GitBranch" },
-        { to: "/direct/captures", label: "Capture review", icon: "ShieldCheck" },
-      ],
-    },
-    {
-      label: "Connections",
-      items: [
+        { to: "/direct/targets", label: "Targets", icon: "Crosshair" },
         { to: "/direct/connections", label: "Connections", icon: "Plug" },
+        { to: "/direct/captures", label: "Capture review", icon: "ShieldCheck" },
         { to: "/direct/connection", label: "Connection details", icon: "Settings" },
         { to: "/servers", label: "Switch server", icon: "Globe" },
       ],
