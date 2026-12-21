@@ -3,6 +3,11 @@ import "../../../src/nexus-ui/styles/app.css";
 import { AgentDetail } from "../../../src/nexus-ui/features/AgentDetail";
 import { AgentsUiProvider, type AgentsUiStore } from "../../../src/nexus-ui/context";
 import { setNexusTransport } from "../../../src/nexus-ui/api";
+import {
+  PLAYGROUND_FIXTURE_CATALOGUE,
+  PLAYGROUND_FIXTURE_CONNECTIONS,
+  PLAYGROUND_FIXTURE_MODELS,
+} from "../../../src/nexus-ui/features/playgroundModels";
 
 const params = new URLSearchParams(window.location.search);
 document.documentElement.dataset.theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -40,12 +45,54 @@ const longMarkdown = `${Array.from(
 ).join("\n\n")}\n\n**End of long stream**`;
 
 const mockState = {
-  draftTestCalls: [] as Array<{ agentId: string; draftId: string | null; content: string }>,
+  draftTestCalls: [] as Array<{
+    agentId: string;
+    draftId: string | null;
+    content: string;
+    model: { connectionId: string; model: string } | null;
+  }>,
   sessionCreateBodies: [] as Array<{ sessionId: string; body: Record<string, unknown> }>,
+  sessionPatchBodies: [] as Array<{ sessionId: string; body: Record<string, unknown> }>,
   messageRequests: [] as Array<{ sessionId: string; body: Record<string, unknown>; runId: string }>,
   streamRequests: [] as string[],
   cancels: [] as string[],
+  modelListRequests: [] as string[],
   toasts: [] as string[],
+};
+const fixtureConnections = [
+  ...PLAYGROUND_FIXTURE_CONNECTIONS,
+  {
+    ...PLAYGROUND_FIXTURE_CONNECTIONS[1]!,
+    id: "pc_openrouter",
+    name: "OpenRouter",
+    presetId: "openrouter",
+    brandId: "openrouter",
+    brandName: "OpenRouter",
+    displayName: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    defaultModel: "openai/gpt-4.1-mini",
+    isDefault: false,
+  },
+];
+const fixtureModelsByConnection: typeof PLAYGROUND_FIXTURE_MODELS = {
+  ...PLAYGROUND_FIXTURE_MODELS,
+  pc_openrouter: [
+    { id: "openai/gpt-4.1-mini", name: "OpenAI: GPT-4.1 mini", contextLength: 128_000 },
+    { id: "anthropic/claude-sonnet-4", name: "Anthropic: Claude Sonnet 4", contextLength: 200_000 },
+  ],
+};
+const openaiPageOne = [
+  { id: "gpt-4.1-mini", name: "GPT-4.1 mini", contextLength: 128_000 },
+];
+const openaiPageTwo = [
+  { id: "gpt-4.1", name: "GPT-4.1", contextLength: 1_047_576 },
+];
+const fixtureDefault = {
+  connectionId: "pc_fixture_nexus",
+  connectionName: "Nexus Default",
+  presetId: "kasitek-auto",
+  model: "openrouter/free",
+  updatedAt: "2026-01-01T00:00:00.000Z",
 };
 (window as unknown as { __chatMock: typeof mockState }).__chatMock = mockState;
 
@@ -154,6 +201,17 @@ function createEventStream(
           }
           emit("run.completed", { runId });
         } else {
+          const request = mockState.messageRequests.find((item) => item.runId === runId);
+          const requestedModel =
+            typeof request?.body.model === "string" ? request.body.model : undefined;
+          if (requestedModel) {
+            emit("provider.resolved", {
+              runId,
+              model: requestedModel,
+              connectionId: "pc_fixture_openai",
+              presetId: "openai",
+            });
+          }
           await wait(30);
           emit("text.delta", { runId, delta: `Live reply for **${content.slice(0, 40)}**` });
           await wait(30);
@@ -178,22 +236,84 @@ async function mockFetch(input: RequestInfo | URL, init: RequestInit = {}): Prom
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
   const method = (init.method ?? "GET").toUpperCase();
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
-  if (url.endsWith("/v1/capabilities")) {
-    return jsonResponse({ providerConnections: { supported: false, canManage: false } });
+  const parsedUrl = new URL(url, "http://fixture.local");
+  const pathname = parsedUrl.pathname;
+  if (pathname === "/v1/capabilities") {
+    return jsonResponse({
+      providerCatalogue: PLAYGROUND_FIXTURE_CATALOGUE,
+      providerConnections: {
+        version: 1,
+        supported: true,
+        canManage: true,
+        localEndpointsApproved: true,
+        defaultBinding: true,
+        authorModelSelection: true,
+        managedInference: { configured: true, presetId: "kasitek-auto", model: "openrouter/free" },
+      },
+    });
   }
-  if (url.endsWith("/v1/tools") || url.endsWith("/v1/tools/builtin")) {
+  if (pathname === "/v1/provider-connections" && method === "GET") {
+    return jsonResponse({
+      connections: fixtureConnections,
+      default: fixtureDefault,
+      canManage: true,
+      version: 1,
+    });
+  }
+  const modelsMatch = /^\/v1\/provider-connections\/([^/]+)\/models$/.exec(pathname);
+  if (modelsMatch && method === "GET") {
+    const connectionId = decodeURIComponent(modelsMatch[1]!);
+    const cursor = parsedUrl.searchParams.get("cursor");
+    mockState.modelListRequests.push(`${connectionId}${cursor ? `?cursor=${cursor}` : ""}`);
+    if (connectionId === "pc_fixture_openai") {
+      if (cursor === "openai-page-2") {
+        return jsonResponse({
+          connectionId,
+          models: openaiPageTwo,
+          pagination: { total: 2, limit: 200, hasMore: false, nextCursor: null },
+          fetchedAt: new Date().toISOString(),
+          cached: false,
+          credentialVersion: 1,
+          truncated: false,
+          manualModelEntry: true,
+        });
+      }
+      return jsonResponse({
+        connectionId,
+        models: openaiPageOne,
+        pagination: { total: 2, limit: 200, hasMore: true, nextCursor: "openai-page-2" },
+        fetchedAt: new Date().toISOString(),
+        cached: false,
+        credentialVersion: 1,
+        truncated: false,
+        manualModelEntry: true,
+      });
+    }
+    const models = fixtureModelsByConnection[connectionId] ?? [];
+    return jsonResponse({
+      connectionId,
+      models,
+      pagination: { total: models.length, limit: 200, hasMore: false, nextCursor: null },
+      fetchedAt: new Date().toISOString(),
+      cached: false,
+      credentialVersion: 1,
+      truncated: false,
+      manualModelEntry: connectionId !== "pc_fixture_nexus",
+    });
+  }
+  if (pathname === "/v1/tools" || pathname === "/v1/tools/builtin") {
     return jsonResponse({ tools: [] });
   }
-  if (url.endsWith("/v1/mcp/connections")) {
+  if (pathname === "/v1/mcp/connections") {
     return jsonResponse({ connections: [] });
   }
-  if (url.endsWith("/v1/sessions") && method === "POST") {
+  if (pathname === "/v1/sessions" && method === "POST") {
     sessionCounter += 1;
     const sessionId = `sess-test-${sessionCounter}`;
     mockState.sessionCreateBodies.push({ sessionId, body: body ?? {} });
     return jsonResponse({ sessionId });
   }
-  const messageMatch = /\/v1\/sessions\/([^/]+)\/messages$/.exec(url);
+  const messageMatch = /^\/v1\/sessions\/([^/]+)\/messages$/.exec(pathname);
   if (messageMatch && method === "POST") {
     runCounter += 1;
     const runId = `run-${runCounter}`;
@@ -203,6 +323,12 @@ async function mockFetch(input: RequestInfo | URL, init: RequestInit = {}): Prom
       runId,
     });
     return jsonResponse({ runId });
+  }
+  const sessionMatch = /^\/v1\/sessions\/([^/]+)$/.exec(pathname);
+  if (sessionMatch && method === "PATCH") {
+    const sessionId = decodeURIComponent(sessionMatch[1]!);
+    mockState.sessionPatchBodies.push({ sessionId, body: body ?? {} });
+    return jsonResponse({ session: { session_id: sessionId, model: body?.model ?? null } });
   }
   const cancelMatch = /\/v1\/runs\/([^/]+)\/cancel$/.exec(url);
   if (cancelMatch && method === "POST") {
@@ -247,9 +373,9 @@ const fixtureAgent = {
   draftChanges: ["Draft changes pending"],
   updatedAt: "Just now",
   model: "openai/gpt-4.1-mini",
-  connectionId: null,
+  connectionId: "pc_fixture_openai",
   liveModel: "openai/gpt-4.1-mini",
-  liveConnectionId: null,
+  liveConnectionId: "pc_fixture_openai",
   instructions: "Help customers.",
   tools: [],
   builtinTools: [],
@@ -312,8 +438,14 @@ const store = {
   discardDraft: async () => ({ ok: true }),
   deleteAgent: async () => ({ ok: true }),
   moveAgent: async () => ({ ok: true }),
-  runDraftTest: async (agentId: string, draftId: string | null, content: string) => {
-    mockState.draftTestCalls.push({ agentId, draftId, content });
+  runDraftTest: async (
+    agentId: string,
+    draftId: string | null,
+    content: string,
+    options?: { model?: { connectionId: string; model: string } | null },
+  ) => {
+    const selectedModel = options?.model ?? null;
+    mockState.draftTestCalls.push({ agentId, draftId, content, model: selectedModel });
     const hasContext = content.includes("<conversation_context>");
     const latest = content.includes("<latest_user_message>")
       ? content.split("<latest_user_message>\n")[1]?.split("\n</latest_user_message>")[0] ?? content
@@ -324,19 +456,26 @@ const store = {
       draftFailOnceUsed = true;
       throw new Error("Draft fixture failure");
     }
+    const provider = selectedModel
+      ? {
+          model: selectedModel.model,
+          actualModel: selectedModel.model,
+          connectionId: selectedModel.connectionId,
+        }
+      : { model: "openai/gpt-4.1-mini", actualModel: "openai/gpt-4.1-mini-2026" };
     if (latest.trim() === "all markdown") {
       return {
         output: `**Draft reply**\n\n${richMarkdown}`,
         status: "completed",
         runId: `draft-run-${mockState.draftTestCalls.length}`,
-        provider: { model: "openai/gpt-4.1-mini", actualModel: "openai/gpt-4.1-mini-2026" },
+        provider,
       };
     }
     return {
       output: `**Draft reply**\n\n| Context | Value |\n| --- | --- |\n| Mode | ${hasContext ? "follow-up" : "fresh"} |\n\n\`\`\`txt\n${hasContext ? "bounded-context" : "isolated-first"}\n\`\`\``,
       status: "completed",
       runId: `draft-run-${mockState.draftTestCalls.length}`,
-      provider: { model: "openai/gpt-4.1-mini", actualModel: "openai/gpt-4.1-mini-2026" },
+      provider,
     };
   },
 };

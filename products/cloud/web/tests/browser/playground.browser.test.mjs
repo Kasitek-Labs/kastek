@@ -264,6 +264,7 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
           await page.getByRole("group", { name: "Test mode" }).getByRole("button", { name: "Draft v3" }).isDisabled(),
           true,
         );
+        assert.equal(await page.locator(".pg-model-trigger").isDisabled(), true);
         await page.getByRole("button", { name: "New chat" }).waitFor({ state: "visible" });
         await page.waitForFunction(
           () => !Array.from(document.querySelectorAll("button")).find((button) => button.textContent?.includes("New chat"))?.disabled,
@@ -314,7 +315,9 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         assert.ok(await assistant.locator(".pg-code-block").count());
         assert.ok(await assistant.locator(".pg-image-prompt").count());
         await assistant.locator("details.pg-trace summary").click();
-        assert.match(await assistant.locator(".pg-trace-body").innerText(), /completed/);
+        const traceText = await assistant.locator(".pg-trace-body").innerText();
+        assert.match(traceText, /completed/);
+        assert.match(traceText, /served openai\/gpt-live-2026/);
 
         let snapshot = await page.evaluate(() => window.__chatMock);
         assert.equal(snapshot.sessionCreateBodies.length, 1);
@@ -322,7 +325,7 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         assert.deepEqual(snapshot.sessionCreateBodies[0].body.memorySubject, { type: "customer", id: "c42" });
         assert.equal(snapshot.messageRequests[0].sessionId, "sess-test-1");
         assert.equal(snapshot.messageRequests[0].body.content, "stream all");
-        await page.getByText("openai/gpt-live-2026", { exact: false }).first().waitFor();
+        await page.locator(".pg-aside .kv-val", { hasText: "openai/gpt-live-2026" }).first().waitFor();
 
         // Follow-up reuses the same real session.
         await textarea.fill("follow up live");
@@ -353,7 +356,7 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         await page.locator(".pg-chat-title").filter({ hasText: "stream all" }).waitFor();
         assert.equal(await page.getByLabel("Memory subject type").inputValue(), "customer");
         assert.equal(await page.getByLabel("Memory subject ID").inputValue(), "c42");
-        await page.getByText("openai/gpt-live-2026", { exact: false }).first().waitFor();
+        await page.locator(".pg-aside .kv-val", { hasText: "openai/gpt-live-2026" }).first().waitFor();
         await textarea.fill("again first");
         await textarea.press("Enter");
         await page.waitForFunction(() => window.__chatMock.messageRequests.length === 4);
@@ -473,6 +476,318 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
           return log.scrollHeight - log.scrollTop - log.clientHeight < 90;
         }, undefined, { timeout: 5_000 });
         await page.locator(".pg-jump").waitFor({ state: "detached", timeout: 5_000 });
+        assert.deepEqual(pageErrors, []);
+        assert.deepEqual(consoleErrors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("in-chat model picker filters, paginates, switches and isolates per chat", async () => {
+      const { context, page, pageErrors, consoleErrors } = await openFixture();
+      try {
+        const trigger = page.locator(".pg-model-trigger");
+        const textarea = page.getByLabel("Test message");
+        await trigger.waitFor();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: openai/gpt-4.1-mini");
+        assert.ok(await trigger.locator(".provider-icon svg").count(), "current model shows a provider icon");
+        await textarea.fill("typing survives model switch");
+
+        await trigger.click();
+        const popover = page.locator(".pg-model-popover");
+        await popover.waitFor();
+        const freeRow = popover.locator(".pg-model-option", {
+          hasText: "meta-llama/llama-3.3-70b-instruct:free",
+        });
+        await freeRow.waitFor();
+        const geometry = await page.evaluate(() => {
+          const pop = document.querySelector(".pg-model-popover").getBoundingClientRect();
+          const trig = document.querySelector(".pg-model-trigger").getBoundingClientRect();
+          return {
+            popTop: pop.top,
+            popBottom: pop.bottom,
+            popLeft: pop.left,
+            popRight: pop.right,
+            trigTop: trig.top,
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight,
+          };
+        });
+        assert.ok(geometry.popBottom <= geometry.trigTop, "picker opens upward from the composer trigger");
+        assert.ok(geometry.popTop >= 0 && geometry.popLeft >= 0);
+        assert.ok(geometry.popRight <= geometry.viewportWidth + 1);
+        assert.ok(geometry.popBottom <= geometry.viewportHeight);
+
+        assert.deepEqual(
+          await popover.locator(".pg-model-group-name").allInnerTexts(),
+          ["Nexus", "OpenAI", "OpenRouter"],
+        );
+        assert.equal(await popover.locator(".pg-model-group-head .provider-icon svg").count(), 3);
+        const defaultOption = popover.locator(".pg-model-default-option");
+        assert.equal(await defaultOption.getAttribute("aria-selected"), "true");
+        assert.match(await defaultOption.innerText(), /Agent model/);
+        assert.match(await defaultOption.innerText(), /openai\/gpt-4\.1-mini/);
+        assert.match(await freeRow.innerText(), /Free/);
+        assert.match(await freeRow.innerText(), /131k/);
+        assert.equal(await freeRow.locator(".pg-model-option-sub").count(), 0, "model labels do not repeat names");
+        assert.ok(await popover.locator(".pg-model-option", { hasText: "openrouter/free" }).count());
+
+        // Pagination loads the next model page for a provider account.
+        const modelIds = () => popover.locator(".pg-model-option-id").allInnerTexts();
+        assert.equal((await modelIds()).includes("gpt-4.1"), false);
+        await popover.getByRole("button", { name: "Load more OpenAI models" }).click();
+        await page.waitForFunction(() => {
+          return Array.from(document.querySelectorAll(".pg-model-option-id")).some(
+            (node) => node.textContent === "gpt-4.1",
+          );
+        });
+        const paginatedIds = await modelIds();
+        assert.ok(paginatedIds.includes("gpt-4.1-mini"));
+        assert.ok(paginatedIds.includes("gpt-4.1"));
+        assert.ok(
+          (await page.evaluate(() => window.__chatMock.modelListRequests)).includes(
+            "pc_fixture_openai?cursor=openai-page-2",
+          ),
+        );
+
+        // Search filters providers/models, shows the empty state and supports keyboard selection.
+        const search = popover.getByRole("searchbox", { name: "Search models" });
+        await search.fill("llama");
+        await page.waitForFunction(() => document.querySelectorAll(".pg-model-group").length === 1);
+        assert.deepEqual(await popover.locator(".pg-model-group-name").allInnerTexts(), ["Nexus"]);
+        assert.equal(await popover.locator(".pg-model-option", { hasText: "openrouter/free" }).count(), 0);
+        assert.equal(
+          await popover.locator(".pg-model-option", { hasText: "meta-llama/llama-3.3-70b-instruct:free" }).count(),
+          1,
+        );
+        await search.fill("no-such-model");
+        await popover.getByText("No models match “no-such-model”.").waitFor();
+        await search.fill("llama");
+        await search.press("ArrowDown");
+        await page.waitForFunction(() => {
+          const input = document.querySelector(".pg-model-search input");
+          return Boolean(input?.getAttribute("aria-activedescendant")?.endsWith("-option-1"));
+        });
+        await search.press("Enter");
+        await popover.waitFor({ state: "detached" });
+        await page.waitForFunction(() => {
+          return (
+            document.querySelector(".pg-model-trigger")?.getAttribute("aria-label") ===
+            "Model: meta-llama/llama-3.3-70b-instruct:free"
+          );
+        });
+        assert.equal(
+          await trigger.getAttribute("aria-label"),
+          "Model: meta-llama/llama-3.3-70b-instruct:free",
+        );
+        assert.equal(await textarea.inputValue(), "typing survives model switch", "typing is preserved");
+        assert.ok(await trigger.locator(".provider-icon svg").count());
+
+        await trigger.click();
+        await popover.waitFor();
+        await popover.locator(".pg-model-option", { hasText: "meta-llama/llama-3.3-70b-instruct:free" }).waitFor();
+        assert.equal(await popover.locator(".pg-model-default-option").getAttribute("aria-selected"), "false");
+        assert.match(await popover.locator(".pg-model-default-option").innerText(), /Reset to agent model/);
+        assert.match(
+          await popover.locator(".pg-model-option[aria-selected='true']").innerText(),
+          /meta-llama\/llama-3\.3-70b-instruct:free/,
+        );
+        await page.keyboard.press("Escape");
+        await popover.waitFor({ state: "detached" });
+
+        // Selected model reaches the draft test-run call and stays visible in the trace.
+        await textarea.focus();
+        await textarea.fill("free model prompt");
+        await textarea.press("Enter");
+        await page.waitForFunction(() => window.__chatMock.draftTestCalls.length === 1);
+        let snapshot = await page.evaluate(() => window.__chatMock);
+        assert.equal(snapshot.draftTestCalls[0].content, "free model prompt");
+        assert.deepEqual(snapshot.draftTestCalls[0].model, {
+          connectionId: "pc_fixture_nexus",
+          model: "meta-llama/llama-3.3-70b-instruct:free",
+        });
+        const assistant = page.locator(".pg-msg.assistant").last();
+        await assistant.locator(".pg-markdown").waitFor({ timeout: 10_000 });
+        await assistant.locator("details.pg-trace summary").click();
+        const trace = await assistant.locator(".pg-trace-body").innerText();
+        assert.match(trace, /meta-llama\/llama-3\.3-70b-instruct:free/);
+        assert.match(trace, /completed/);
+
+        // New chats inherit the agent model; existing threads retain their choice.
+        await page.getByRole("button", { name: "New chat" }).click();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: openai/gpt-4.1-mini");
+        await textarea.fill("new chat default");
+        await textarea.press("Enter");
+        await page.waitForFunction(() => window.__chatMock.draftTestCalls.length === 2);
+        snapshot = await page.evaluate(() => window.__chatMock);
+        assert.equal(snapshot.draftTestCalls[1].content, "new chat default");
+        assert.equal(snapshot.draftTestCalls[1].model, null);
+        await page.locator(".pg-msg.assistant").last().locator(".pg-markdown").waitFor({ timeout: 10_000 });
+
+        await page.getByRole("button", { name: "Conversation history" }).click();
+        await page.locator(".pg-history-menu .pg-history-item", { hasText: "free model prompt" }).click();
+        await page.locator(".pg-chat-title").filter({ hasText: "free model prompt" }).waitFor();
+        assert.equal(
+          await trigger.getAttribute("aria-label"),
+          "Model: meta-llama/llama-3.3-70b-instruct:free",
+        );
+        assert.equal(await page.locator(".pg-msg.user").count(), 1, "history stays intact");
+
+        // Reset returns the chat to the agent model and sends no override.
+        await trigger.click();
+        await popover.waitFor();
+        await popover.locator(".pg-model-default-option").click();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: openai/gpt-4.1-mini");
+        await textarea.fill("after reset");
+        await textarea.press("Enter");
+        await page.waitForFunction(() => window.__chatMock.draftTestCalls.length === 3);
+        snapshot = await page.evaluate(() => window.__chatMock);
+        assert.match(snapshot.draftTestCalls[2].content, /<latest_user_message>\nafter reset\n<\/latest_user_message>/);
+        assert.equal(snapshot.draftTestCalls[2].model, null);
+        await page.locator(".pg-msg.assistant").last().locator(".pg-markdown").waitFor({ timeout: 10_000 });
+
+        assert.deepEqual(pageErrors, []);
+        assert.deepEqual(consoleErrors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("live per-session model selection reaches sessions and resets to deployed model", async () => {
+      const { context, page, pageErrors, consoleErrors } = await openFixture();
+      try {
+        const trigger = page.locator(".pg-model-trigger");
+        const textarea = page.getByLabel("Test message");
+        await page.getByRole("group", { name: "Test mode" }).getByRole("button", { name: "Live v2" }).click();
+        await page.getByText("Live v2 session.").waitFor();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: openai/gpt-4.1-mini");
+
+        await trigger.click();
+        const popover = page.locator(".pg-model-popover");
+        await popover.waitFor();
+        await popover
+          .locator(".pg-model-option")
+          .filter({ hasText: /^gpt-4\.1-mini/ })
+          .waitFor();
+        assert.deepEqual(
+          await popover.locator(".pg-model-group-name").allInnerTexts(),
+          ["OpenAI"],
+          "Live selection stays within the deployed provider connection",
+        );
+        await popover.getByRole("button", { name: "Load more OpenAI models" }).click();
+        await page.waitForFunction(() => {
+          return Array.from(document.querySelectorAll(".pg-model-option-id")).some(
+            (node) => node.textContent === "gpt-4.1",
+          );
+        });
+        const gpt41Row = popover
+          .locator(".pg-model-option")
+          .filter({ hasText: /^gpt-4\.1(?!-)/ });
+        await gpt41Row.click();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: gpt-4.1");
+
+        await textarea.fill("live selected");
+        await textarea.press("Enter");
+        await page.waitForFunction(() => window.__chatMock.messageRequests.length === 1);
+        await page.getByRole("button", { name: "Stop" }).waitFor({ state: "detached", timeout: 10_000 });
+        let snapshot = await page.evaluate(() => window.__chatMock);
+        assert.equal(snapshot.sessionCreateBodies[0].body.model, "gpt-4.1");
+        assert.equal(snapshot.messageRequests[0].body.model, "gpt-4.1");
+        assert.equal(snapshot.sessionPatchBodies.length, 0);
+        const assistant = page.locator(".pg-msg.assistant").last();
+        await assistant.locator(".pg-markdown").waitFor({ timeout: 10_000 });
+        await assistant.locator("details.pg-trace summary").click();
+        const trace = await assistant.locator(".pg-trace-body").innerText();
+        assert.match(trace, /gpt-4\.1/);
+        assert.match(trace, /completed/);
+
+        // New live chats start from the deployed model; the first chat keeps its choice.
+        await page.getByRole("button", { name: "New chat" }).click();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: openai/gpt-4.1-mini");
+        await page.getByRole("button", { name: "Conversation history" }).click();
+        await page.locator(".pg-history-menu .pg-history-item", { hasText: "live selected" }).click();
+        await page.locator(".pg-chat-title").filter({ hasText: "live selected" }).waitFor();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: gpt-4.1");
+
+        // Reset clears the server-side session model before the next turn.
+        await trigger.click();
+        await popover.waitFor();
+        await popover.locator(".pg-model-default-option").click();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: openai/gpt-4.1-mini");
+        await textarea.fill("live reset");
+        await textarea.press("Enter");
+        await page.waitForFunction(() => window.__chatMock.messageRequests.length === 2);
+        await page.getByRole("button", { name: "Stop" }).waitFor({ state: "detached", timeout: 10_000 });
+        snapshot = await page.evaluate(() => window.__chatMock);
+        assert.equal(snapshot.sessionCreateBodies.length, 1);
+        assert.equal(snapshot.sessionPatchBodies.length, 1);
+        assert.equal(snapshot.sessionPatchBodies[0].body.model, null);
+        assert.equal(snapshot.messageRequests[1].body.model, undefined);
+        assert.equal(snapshot.messageRequests[1].sessionId, "sess-test-1");
+
+        assert.deepEqual(pageErrors, []);
+        assert.deepEqual(consoleErrors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("model picker stays inside small dark viewport bounds", async () => {
+      const { context, page, pageErrors, consoleErrors } = await openFixture({
+        viewport: { width: 390, height: 844 },
+        theme: "dark",
+      });
+      try {
+        const trigger = page.locator(".pg-model-trigger");
+        const textarea = page.getByLabel("Test message");
+        await trigger.waitFor();
+        await textarea.fill("mobile typing preserved");
+        await trigger.click();
+        const popover = page.locator(".pg-model-popover");
+        await popover.waitFor();
+        await popover.locator(".pg-model-option", { hasText: "openrouter/free" }).waitFor();
+        const layout = await page.evaluate(() => {
+          const triggerRect = document.querySelector(".pg-model-trigger").getBoundingClientRect();
+          const popoverElement = document.querySelector(".pg-model-popover");
+          const popoverRect = popoverElement.getBoundingClientRect();
+          const composerRect = document.querySelector(".pg-composer").getBoundingClientRect();
+          const textareaRect = document.querySelector(".pg-composer textarea").getBoundingClientRect();
+          const style = getComputedStyle(popoverElement);
+          return {
+            documentWidth: document.documentElement.scrollWidth,
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight,
+            popLeft: popoverRect.left,
+            popRight: popoverRect.right,
+            popTop: popoverRect.top,
+            popBottom: popoverRect.bottom,
+            triggerTop: triggerRect.top,
+            triggerLeft: triggerRect.left,
+            triggerRight: triggerRect.right,
+            composerLeft: composerRect.left,
+            composerRight: composerRect.right,
+            textareaWidth: textareaRect.width,
+            background: style.backgroundColor,
+          };
+        });
+        assert.ok(layout.documentWidth <= layout.viewportWidth + 1, "page must not overflow horizontally");
+        assert.ok(layout.popLeft >= 0 && layout.popRight <= layout.viewportWidth + 1);
+        assert.ok(layout.popTop >= 0 && layout.popBottom <= layout.triggerTop);
+        assert.ok(layout.triggerLeft >= layout.composerLeft && layout.triggerRight <= layout.composerRight + 1);
+        assert.ok(layout.textareaWidth >= 60, "composer input keeps usable width beside the model button");
+        assert.notEqual(layout.background, "rgb(255, 255, 255)");
+
+        await popover.locator(".pg-model-option", { hasText: "openrouter/free" }).click();
+        assert.equal(await trigger.getAttribute("aria-label"), "Model: openrouter/free");
+        assert.equal(await textarea.inputValue(), "mobile typing preserved");
+        const after = await page.evaluate(() => ({
+          documentWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+          triggerRight: document.querySelector(".pg-model-trigger").getBoundingClientRect().right,
+          composerRight: document.querySelector(".pg-composer").getBoundingClientRect().right,
+        }));
+        assert.ok(after.documentWidth <= after.viewportWidth + 1);
+        assert.ok(after.triggerRight <= after.composerRight + 1);
         assert.deepEqual(pageErrors, []);
         assert.deepEqual(consoleErrors, []);
       } finally {

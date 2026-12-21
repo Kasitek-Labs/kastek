@@ -1,3 +1,5 @@
+import type { PlaygroundModelSelection } from "../types";
+
 export type PlaygroundMode = "draft" | "live";
 export type PlaygroundChatRole = "user" | "assistant";
 export type PlaygroundMessageStatus = "pending" | "streaming" | "done" | "stopped" | "failed";
@@ -32,6 +34,8 @@ export interface PlaygroundThread {
   error: string | null;
   lastPrompt: string | null;
   actualProvider: PlaygroundProviderInfo | null;
+  /** Per-chat model selection. Null inherits the agent/deployed model. */
+  modelOverride: PlaygroundModelSelection | null;
   memory: PlaygroundMemorySettings;
   /** Real Agent Server session ID for this Live conversation. */
   sessionId: string | null;
@@ -70,6 +74,7 @@ export function createThread(overrides: Partial<PlaygroundThread> = {}): Playgro
     error: overrides.error ?? null,
     lastPrompt: overrides.lastPrompt ?? null,
     actualProvider: overrides.actualProvider ?? null,
+    modelOverride: overrides.modelOverride ?? null,
     memory: { ...createEmptyMemorySettings(), ...(overrides.memory ?? {}) },
     sessionId: overrides.sessionId ?? null,
     createdAt: overrides.createdAt ?? now,
@@ -136,7 +141,8 @@ export function isThreadPristine(thread: PlaygroundThread): boolean {
     thread.error === null &&
     thread.lastPrompt === null &&
     thread.sessionId === null &&
-    thread.actualProvider === null
+    thread.actualProvider === null &&
+    thread.modelOverride === null
   );
 }
 

@@ -48,6 +48,10 @@ Assistant messages render CommonMark and GFM with `react-markdown` and `remark-g
 
 Draft test runs start a fresh sandbox session on every `/v1/agent-drafts/:id/test-runs` request. The first prompt in a thread is sent verbatim; follow-up prompts include bounded recent context from that same thread only (up to 8 messages, 6000 characters total, 1600 characters per message). Live conversations reuse their per-thread session ID across messages.
 
+The composer includes a compact per-chat model picker next to Send. Each thread owns its model choice; new chats start on the agent's model and any thread can reset to it. The picker opens upward, groups active provider accounts by provider with brand icons, lists discovered models with context sizes and free badges, supports search, pagination, keyboard navigation, loading/error/empty states and stays within mobile viewport bounds in light and dark themes. It reuses `/v1/capabilities`, `/v1/provider-connections` and `/v1/provider-connections/:id/models`, including Nexus Default's `openrouter/free` and discovered free models.
+
+Draft selection is passed only to the sandbox test-run request (`model: { connectionId, model }`). The Agent Server validates the tenant-owned active connection, capabilities and managed free-model restrictions on an ephemeral execution config; stored drafts, versions, deployments and workspace defaults are unchanged. Live selection is available only within the pinned deployment connection through the session model override API, resets to the deployed model with `model: null`, and otherwise renders the deployed model read-only. Serving/requested models stay visible in message traces.
+
 ## Verify
 
 ```sh
@@ -57,4 +61,4 @@ pnpm --filter @kasitek/cloud-web test:browser
 pnpm --filter @kasitek/cloud-web build
 ```
 
-`test:browser` includes an isolated Playwright fixture under `tests/fixtures/playground/` that verifies Markdown rendering, XSS handling, click-to-load images, IME/keyboard behavior, draft context isolation, per-thread Live sessions, stop/retry, autoscroll and a small dark viewport without using live workspace services.
+`test:browser` includes an isolated Playwright fixture under `tests/fixtures/playground/` that verifies Markdown rendering, XSS handling, click-to-load images, IME/keyboard behavior, draft context isolation, per-thread Live sessions, stop/retry, autoscroll, model picking/filtering/pagination/keyboard selection, per-chat model isolation and reset, Live session model overrides, and a small dark viewport without using live workspace services.

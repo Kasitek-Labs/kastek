@@ -42,6 +42,7 @@ import type {
   ApprovalFixture,
   DeliveryFixture,
   MemberFixture,
+  PlaygroundModelSelection,
   ProjectFixture,
   RunFixture,
   WebhookEndpointFixture,
@@ -1636,11 +1637,23 @@ export function AgentsUiRuntimeProvider({
   );
 
   const runDraftTest = useCallback(
-    async (agentId: string, draftId: string | null, content: string): Promise<PlaygroundRunResult> => {
+    async (
+      agentId: string,
+      draftId: string | null,
+      content: string,
+      options: { model?: PlaygroundModelSelection | null } = {},
+    ): Promise<PlaygroundRunResult> => {
+      const modelOverride =
+        options.model && options.model.connectionId && options.model.model
+          ? { connectionId: options.model.connectionId, model: options.model.model }
+          : null;
       if (runtimeMode === "fixture") {
         return {
           output: "Draft fixture test completed. Writes and external actions are simulated.",
           status: "completed",
+          ...(modelOverride
+            ? { provider: { model: modelOverride.model, connectionId: modelOverride.connectionId } }
+            : {}),
         };
       }
       let effectiveDraftId = draftId;
@@ -1654,7 +1667,7 @@ export function AgentsUiRuntimeProvider({
       const response = await apiV1<{ testRun?: Record<string, unknown> }>(
         "POST",
         `/v1/agent-drafts/${encodeURIComponent(effectiveDraftId)}/test-runs`,
-        { mode: "fixture", content },
+        { mode: "fixture", content, ...(modelOverride ? { model: modelOverride } : {}) },
       );
       const testRun = asObject(response.testRun);
       const providerRaw = asObject(testRun.provider);

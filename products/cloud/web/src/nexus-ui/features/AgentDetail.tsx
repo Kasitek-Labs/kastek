@@ -25,7 +25,7 @@ import {
 import { useAgentsUi } from "../context";
 import { ApiError, apiV1, errorMessage, getNexusTransport, notifyUnauthorized, subscribeNexusTransport } from "../api";
 import { openConsoleStream, type ConsoleStreamHandle } from "../stream";
-import type { AgentFixture } from "../types";
+import type { AgentFixture, PlaygroundModelSelection } from "../types";
 import { Badge, Button, Field, Modal } from "../primitives";
 import { useProviderConnectionNames } from "../providerConnections";
 import { ModelBindingPicker, ModelBindingSummary } from "./ModelBindingPicker";
@@ -33,6 +33,7 @@ import { ToolBindingPicker, useWorkspaceToolCatalog } from "./ToolBindingPicker"
 import { resolveToolLabel } from "../toolBindings";
 import { agentStatusMeta, statusTone } from "./AgentsDirectory";
 import { MarkdownContent } from "./MarkdownContent";
+import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
 import {
   activeThreadOf,
   addThread,
@@ -796,7 +797,12 @@ function AgentPlayground({
   canTest: boolean;
   canInvoke: boolean;
   runtimeMode: "fixture" | "live";
-  runDraftTest: (agentId: string, draftId: string | null, content: string) => Promise<{
+  runDraftTest: (
+    agentId: string,
+    draftId: string | null,
+    content: string,
+    options?: { model?: PlaygroundModelSelection | null },
+  ) => Promise<{
     output: string;
     status: string;
     runId?: string;
@@ -1017,6 +1023,24 @@ function AgentPlayground({
     });
   };
 
+  const liveTrace = (provider: PlaygroundProviderInfo | null | undefined, suffix?: string): string => {
+    const base = `Live v${agent.liveVersion ?? "—"}`;
+    const served = provider?.actualModel ?? provider?.model;
+    const requested = provider?.model;
+    const modelPart =
+      provider?.actualModel && requested && provider.actualModel !== requested
+        ? `served ${provider.actualModel} · requested ${requested}`
+        : served ?? "";
+    return [base, modelPart, suffix].filter(Boolean).join(" · ");
+  };
+
+  const liveOverrideFor = (thread: PlaygroundThread): string | null => {
+    const override = thread.modelOverride;
+    if (!override?.model) return null;
+    if (!agent.liveConnectionId || override.connectionId !== agent.liveConnectionId) return null;
+    return override.model;
+  };
+
   const stopActiveRun = () => {
     const active = activeRunRef.current;
     if (!active) return;
@@ -1072,6 +1096,7 @@ function AgentPlayground({
         : text;
     const memory = { ...thread.memory };
     const existingSessionId = thread.sessionId;
+    const liveModelOverride = promptMode === "live" ? liveOverrideFor(thread) : null;
     requestSeqRef.current += 1;
     const requestId = requestSeqRef.current;
     setRunState(true);
@@ -1090,6 +1115,7 @@ function AgentPlayground({
     try {
       if (promptMode === "live") {
         let sessionId = existingSessionId;
+        let createdSession = false;
         if (!sessionId) {
           const trimmedType = memory.subjectType.trim();
           const trimmedId = memory.subjectId.trim();
@@ -1102,6 +1128,7 @@ function AgentPlayground({
             {
               agentId: agent.id,
               title: "Playground Live conversation",
+              ...(liveModelOverride ? { model: liveModelOverride } : {}),
               ...(trimmedType && trimmedId
                 ? { memorySubject: { type: trimmedType, id: trimmedId } }
                 : {}),
@@ -1112,6 +1139,7 @@ function AgentPlayground({
           const returnedSessionId = session.sessionId ?? session.session?.sessionId ?? session.id;
           if (!returnedSessionId) throw new Error("The server did not return a session ID.");
           sessionId = returnedSessionId;
+          createdSession = true;
           const createdSessionId = returnedSessionId;
           updateThreadState("live", threadId, (current) => ({
             ...current,
@@ -1119,10 +1147,18 @@ function AgentPlayground({
             updatedAt: Date.now(),
           }));
         }
+        if (!createdSession && sessionId) {
+          await apiV1(
+            "PATCH",
+            `/v1/sessions/${encodeURIComponent(sessionId)}`,
+            { model: liveModelOverride },
+          );
+          if (requestSeqRef.current !== requestId) return;
+        }
         const sent = await apiV1<{ runId?: string }>(
           "POST",
           `/v1/sessions/${encodeURIComponent(sessionId)}/messages`,
-          { content: text },
+          { content: text, ...(liveModelOverride ? { model: liveModelOverride } : {}) },
         );
         if (requestSeqRef.current !== requestId) return;
         const runId = sent.runId;
@@ -1202,7 +1238,7 @@ function AgentPlayground({
               const toolState = type.split(".")[1] ?? "event";
               patchMessage("live", threadId, assistantId, (message) => ({
                 ...message,
-                trace: `Live v${agent.liveVersion ?? "—"} · ${toolName} ${toolState}`,
+                trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · ${toolName} ${toolState}`,
               }));
             } else if (type.includes("approval") || type.includes("interaction")) {
               patchMessage("live", threadId, assistantId, (message) => ({
@@ -1221,21 +1257,24 @@ function AgentPlayground({
                   ? { credentialVersion: frameData.credentialVersion }
                   : {}),
               };
-              updateThreadState("live", threadId, (current) => ({
-                ...current,
-                actualProvider: { ...(current.actualProvider ?? {}), ...provider },
-                messages: provider.model
-                  ? current.messages.map((message) =>
-                      message.id === assistantId
-                        ? {
-                            ...message,
-                            trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · ${provider.model}`,
-                          }
-                        : message,
-                    )
-                  : current.messages,
-                updatedAt: Date.now(),
-              }));
+              updateThreadState("live", threadId, (current) => {
+                const mergedProvider = { ...(current.actualProvider ?? {}), ...provider };
+                return {
+                  ...current,
+                  actualProvider: mergedProvider,
+                  messages: provider.model
+                    ? current.messages.map((message) =>
+                        message.id === assistantId
+                          ? {
+                              ...message,
+                              trace: liveTrace(mergedProvider, `streaming · run ${runId.slice(0, 8)}`),
+                            }
+                          : message,
+                      )
+                    : current.messages,
+                  updatedAt: Date.now(),
+                };
+              });
             } else if (type === "provider.served") {
               const servedModel =
                 typeof frameData.actualModel === "string"
@@ -1244,23 +1283,27 @@ function AgentPlayground({
                     ? frameData.model
                     : undefined;
               if (servedModel) {
-                updateThreadState("live", threadId, (current) => ({
-                  ...current,
-                  actualProvider: {
-                    ...(current.actualProvider ?? {}),
-                    model: servedModel,
+                updateThreadState("live", threadId, (current) => {
+                  const previous = current.actualProvider ?? {};
+                  const mergedProvider: PlaygroundProviderInfo = {
+                    ...previous,
+                    model: previous.model ?? servedModel,
                     actualModel: servedModel,
-                  },
-                  messages: current.messages.map((message) =>
-                    message.id === assistantId
-                      ? {
-                          ...message,
-                          trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · served ${servedModel}`,
-                        }
-                      : message,
-                  ),
-                  updatedAt: Date.now(),
-                }));
+                  };
+                  return {
+                    ...current,
+                    actualProvider: mergedProvider,
+                    messages: current.messages.map((message) =>
+                      message.id === assistantId
+                        ? {
+                            ...message,
+                            trace: liveTrace(mergedProvider, `streaming · run ${runId.slice(0, 8)}`),
+                          }
+                        : message,
+                    ),
+                    updatedAt: Date.now(),
+                  };
+                });
               }
             } else if (type === "run.completed") {
               const active = activeRunRef.current;
@@ -1275,7 +1318,7 @@ function AgentPlayground({
                     ? {
                         ...message,
                         status: "done",
-                        trace: `Live v${agent.liveVersion ?? "—"} · completed · run ${runId.slice(0, 8)}`,
+                        trace: liveTrace(current.actualProvider, `completed · run ${runId.slice(0, 8)}`),
                       }
                     : message,
                 ),
@@ -1298,7 +1341,10 @@ function AgentPlayground({
                           ? {
                               ...message,
                               status: (failed ? "failed" : "stopped") as "failed" | "stopped",
-                              trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · ${type.replace("run.", "")} · run ${runId.slice(0, 8)}`,
+                              trace: liveTrace(
+                                current.actualProvider,
+                                `${type.replace("run.", "")} · run ${runId.slice(0, 8)}`,
+                              ),
                             }
                           : message,
                       );
@@ -1329,7 +1375,9 @@ function AgentPlayground({
             "I can prepare that against the current draft. Any write action is simulated in this test conversation and will ask for approval first.";
           status = "completed";
         } else {
-          const result = await runDraftTest(agent.id, agent.draftId ?? null, draftContent);
+          const result = await runDraftTest(agent.id, agent.draftId ?? null, draftContent, {
+            model: thread.modelOverride,
+          });
           if (requestSeqRef.current !== requestId) return;
           output = result.output;
           status = result.status;
@@ -1346,7 +1394,7 @@ function AgentPlayground({
                   ...message,
                   content: output,
                   status: "done",
-                  trace: `Draft v${agent.draftVersion}${resultProvider?.actualModel ? ` · ${resultProvider.actualModel}` : resultProvider?.model ? ` · ${resultProvider.model}` : ""}${runId ? ` · run ${runId.slice(0, 8)}` : ""} · ${status}`,
+                  trace: `Draft v${agent.draftVersion}${resultProvider?.actualModel ? ` · ${resultProvider.actualModel}` : resultProvider?.model ? ` · ${resultProvider.model}` : thread.modelOverride?.model ? ` · ${thread.modelOverride.model}` : ` · ${agent.model}`}${runId ? ` · run ${runId.slice(0, 8)}` : ""} · ${status}`,
                 }
               : message,
           ),
@@ -1647,6 +1695,26 @@ function AgentPlayground({
                 event.preventDefault();
                 if (!runningRef.current) send();
               }}
+            />
+            <PlaygroundModelPicker
+              mode={mode}
+              runtimeMode={runtimeMode}
+              agentModel={{ connectionId: agent.connectionId ?? null, model: agent.model }}
+              liveModel={
+                agent.liveVersion
+                  ? { connectionId: agent.liveConnectionId ?? null, model: agent.liveModel ?? null }
+                  : null
+              }
+              selection={activeThread.modelOverride}
+              onChange={(next) => {
+                updateActive((thread) => ({ ...thread, modelOverride: next }));
+                window.requestAnimationFrame(() => composerRef.current?.focus());
+              }}
+              disabled={
+                running ||
+                composerDisabled ||
+                (mode === "live" && runtimeMode === "fixture")
+              }
             />
             {running && mode === "live" ? (
               <Button variant="secondary" onClick={stopActiveRun}>

@@ -6,6 +6,7 @@ import type {
   ApprovalFixture,
   DeliveryFixture,
   MemberFixture,
+  PlaygroundModelSelection,
   ProjectFixture,
   RunFixture,
   WebhookEndpointFixture,
@@ -185,7 +186,12 @@ export interface AgentsUiStore {
     toolIds?: string[];
     builtinTools?: string[];
   }) => Promise<AgentFixture>;
-  runDraftTest: (agentId: string, draftId: string | null, content: string) => Promise<PlaygroundRunResult>;
+  runDraftTest: (
+    agentId: string,
+    draftId: string | null,
+    content: string,
+    options?: { model?: PlaygroundModelSelection | null },
+  ) => Promise<PlaygroundRunResult>;
   decideApproval: (id: string, decision: "approved" | "rejected", response?: Record<string, unknown>) => Promise<ActionResult>;
   reconnectApplication: (id: string) => Promise<ActionResult>;
   connectApplication: (input: {
