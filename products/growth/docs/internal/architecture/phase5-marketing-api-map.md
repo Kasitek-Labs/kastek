@@ -18,6 +18,14 @@ fake provider boundary. No external send, production migration, deployment, or
 live pilot has been executed. Real external pilot execution and production
 rollout (LI10) and QA05 still require separate, explicit owner approval.
 
+## Social composer
+
+The editor displays the resolved caption, link and media for a single target.
+Edits to an existing account-specific value stay with that account. With multiple
+targets, the main fields edit the common values and Customise edits one account.
+Opening Browse media, Campaign or Organisation leaves the draft unchanged.
+The same controls use the existing product adapter in each environment.
+
 ## Canonical data ownership
 
 | Layer | Owns | Isolation boundary |

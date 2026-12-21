@@ -1,6 +1,11 @@
 import * as React from "react";
 
-import type { MarketingDeliverable as Item, ResolvedTarget } from "./marketing-types";
+import { Facebook, Instagram, LinkedinBrand } from "@/shared/icons";
+import type {
+  MarketingDeliverable as Item,
+  ResolvedTarget,
+  SocialAccount,
+} from "./marketing-types";
 import type { LabState } from "./lab-state";
 import {
   socialAccountLabel as accountLabel,
@@ -8,6 +13,67 @@ import {
   socialMediaUrl as prototypeMediaUrl,
   resolvedSocialTargets as resolvedTargets,
 } from "./social-studio";
+
+function accountInitials(
+  account?: { initials?: string; displayName?: string; handle?: string },
+  fallback?: string,
+) {
+  const existing = account?.initials?.trim();
+  if (existing) return existing;
+  const source = (account?.displayName || account?.handle || fallback || "Account").replace(
+    /^@/,
+    "",
+  );
+  const parts = source.split(/[\s._-]+/).filter(Boolean);
+  if (!parts.length) return "AC";
+  return ((parts[0]?.[0] ?? "A") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "")).toUpperCase();
+}
+
+function PlatformIcon({
+  provider,
+  size = 12,
+}: {
+  provider: SocialAccount["provider"];
+  size?: number;
+}) {
+  if (provider === "instagram") return <Instagram size={size} />;
+  if (provider === "facebook") return <Facebook size={size} />;
+  return <LinkedinBrand size={size} />;
+}
+
+function AccountAvatar({
+  account,
+  fallback,
+  provider,
+  small = false,
+}: {
+  account?: SocialAccount;
+  fallback?: string;
+  provider?: SocialAccount["provider"];
+  small?: boolean;
+}) {
+  const avatarUrl = (account as (SocialAccount & { avatarUrl?: string }) | undefined)?.avatarUrl;
+  const initials = accountInitials(
+    account ?? {
+      initials: "",
+      displayName: fallback,
+      handle: fallback ?? provider ?? "Account",
+    },
+    fallback,
+  );
+  return (
+    <span className={"cs-avatar" + (small ? " cs-avatar-sm" : "")} aria-hidden="true">
+      {avatarUrl ? <img src={avatarUrl} alt="" /> : initials}
+    </span>
+  );
+}
+
+function providerName(provider: SocialAccount["provider"], account?: SocialAccount) {
+  if (account?.providerLabel) return account.providerLabel;
+  if (provider === "linkedin") return "LinkedIn";
+  if (provider === "facebook") return "Facebook Page";
+  return "Instagram";
+}
 
 function aspectValue(crop: string) {
   if (crop === "4:5") return "4 / 5";
@@ -76,18 +142,31 @@ export function PreviewCard({
   const clipped = caption.length > 140 && !expanded;
   const mediaIds = resolved.mediaIds;
   const timeLabel = resolved.time || "No time";
-  const contentIssues = resolved.blockers.filter((blocker) =>
-    /caption|media|Carousel|carousel|crop|Story|Reel|link|format|supported|Facebook|Instagram|image|video|LinkedIn/i.test(
-      blocker,
-    ),
+  const hasAuthoredContent = Boolean(
+    item.title.trim() ||
+      item.body.trim() ||
+      item.editorial?.mediaIds?.length ||
+      item.editorial?.targets?.some(
+        (target) =>
+          target.overrides.caption !== undefined ||
+          (target.overrides.mediaIds?.length ?? 0) > 0,
+      ),
   );
+  const contentIssues =
+    item.status !== "draft" || hasAuthoredContent
+      ? resolved.blockers.filter((blocker) =>
+          /caption|media|Carousel|carousel|crop|Story|Reel|link|format|supported|Facebook|Instagram|image|video|LinkedIn/i.test(
+            blocker,
+          ),
+        )
+      : [];
   const isFacebook = target.provider === "facebook";
   const isLinkCard = isFacebook && resolved.format === "Link card";
   const isDocument = target.provider === "linkedin" && resolved.format === "Document";
   const isCarousel = isDocument || resolved.format === "Carousel";
   const slides = isCarousel ? mediaIds : mediaIds.slice(0, 1);
   const handle = account?.handle ?? target.boundHandle;
-  const providerLabel = account?.providerLabel ?? (target.provider === "linkedin" ? "LinkedIn" : isFacebook ? "Facebook Page" : "Instagram");
+  const providerLabel = providerName(target.provider, account);
 
   return (
     <article
@@ -97,14 +176,12 @@ export function PreviewCard({
       data-crop={resolved.crop}
     >
       <header className="cs-preview-card-head">
-        <div className="cs-avatar" aria-hidden="true">
-          {account?.initials ?? providerLabel.slice(0, 2)}
-        </div>
+        <AccountAvatar account={account} fallback={target.boundHandle} provider={target.provider} />
         <div className="min-w-0">
           <div className="cs-preview-handle">{handle}</div>
-          <div className="cs-preview-sub">
-            {providerLabel}
-            {account ? ` · ${account.connectionId} · ${account.externalId}` : ""}
+          <div className="cs-preview-sub cs-preview-platform">
+            <PlatformIcon provider={target.provider} />
+            <span>{providerLabel}</span>
           </div>
         </div>
         <span className="cs-pill cs-pill-muted">{resolved.format}</span>
@@ -263,13 +340,19 @@ export function PreviewPanel({
               className={"cs-preview-tab" + (active ? " is-active" : "")}
               onClick={() => onSelectAccount?.(id)}
             >
-              <span className="cs-avatar cs-avatar-sm" aria-hidden="true">
-                {entry.account?.initials ?? "??"}
-              </span>
+              <AccountAvatar
+                account={entry.account}
+                fallback={entry.target.boundHandle}
+                provider={entry.target.provider}
+                small
+              />
               <span className="min-w-0">
                 <span className="block truncate">{entry.account?.handle ?? entry.target.boundHandle}</span>
-                <span className="block truncate text-[11px] opacity-70">
-                  {entry.account?.providerLabel ?? entry.target.provider} · {entry.format}
+                <span className="cs-preview-tab-meta block truncate text-[11px] opacity-70">
+                  <PlatformIcon provider={entry.target.provider} />
+                  <span>
+                    {providerName(entry.target.provider, entry.account)} · {entry.format}
+                  </span>
                 </span>
               </span>
             </button>

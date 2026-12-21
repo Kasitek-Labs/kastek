@@ -170,7 +170,7 @@ test("Quick push public social opens the composer without contacts or WhatsApp a
   const composer = page.getByRole("region", { name: "Content composer" });
   await expect(composer).toBeVisible();
   await page
-    .getByLabel("Shared caption")
+    .getByLabel("Caption", { exact: true })
     .fill("Public social post with no contacts configured.");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
@@ -361,10 +361,13 @@ test("Cross-client linking only lists work from the current client scope", async
   const external = watchExternal(page);
   await reset(page, "/growth/content");
   await page.getByRole("button", { name: "New content" }).click();
-  await page.getByRole("button", { name: "Add Iced Pour-Over Morning Ritual" }).click();
-  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
+  await page.getByRole("button", { name: "Browse media" }).click();
+  const mediaDialog = page.getByRole("dialog", { name: "Media library" });
+  await mediaDialog.getByRole("button", { name: /^Select Iced Pour-Over Morning Ritual/ }).click();
+  await mediaDialog.getByRole("button", { name: "Done" }).click();
+  await page.locator("summary", { hasText: "Organisation" }).click();
   await page.getByLabel("Internal title").fill("Growth-only secret draft");
-  await page.getByLabel("Shared caption").fill("Only the Growth workspace owns this draft.");
+  await page.getByLabel("Caption", { exact: true }).fill("Only the Growth workspace owns this draft.");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
 
@@ -446,9 +449,9 @@ test("Planned launch coordinates phases and identifies missing assets and approv
   await stage(page, "Content");
   await page.getByRole("button", { name: "Create new", exact: true }).click();
   await page.getByRole("button", { name: /Social post/ }).click();
-  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
+  await page.locator("summary", { hasText: "Organisation" }).click();
   await page.getByLabel("Internal title").fill("Menu launch hero");
-  await page.getByLabel("Shared caption").fill("Seasonal plates and a fresh roast, ready this week.");
+  await page.getByLabel("Caption", { exact: true }).fill("Seasonal plates and a fresh roast, ready this week.");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
 

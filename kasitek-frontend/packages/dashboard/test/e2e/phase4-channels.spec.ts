@@ -51,11 +51,13 @@ test("social draft previews content and blocks submission until caption and medi
   await expect(submit).toBeDisabled();
   const accountCheck = page.getByLabel("Accounts").getByRole("checkbox", { name: /Instagram/i }).first();
   if (!(await accountCheck.isChecked())) await accountCheck.check();
-  await page.getByPlaceholder("Write the shared caption").fill("Fresh single-origin drop");
-  await page.getByText("Organisation, timing and series").click();
+  await page.getByPlaceholder("Write a caption").fill("Fresh single-origin drop");
+  await page.locator("summary", { hasText: "Organisation" }).click();
   await page.getByPlaceholder("Internal title").fill("Single origin post");
-  const addMedia = page.getByRole("button", { name: /^Add /i }).first();
-  if (await addMedia.isVisible()) await addMedia.click();
+  await page.getByRole("button", { name: "Browse media" }).click();
+  const mediaDialog = page.getByRole("dialog", { name: "Media library" });
+  await mediaDialog.getByRole("button", { name: /^Select / }).first().click();
+  await mediaDialog.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("complementary", { name: "Preview" })).toContainText("Fresh single-origin drop");
 });
