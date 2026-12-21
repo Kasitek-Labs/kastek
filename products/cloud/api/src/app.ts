@@ -11,6 +11,8 @@ import { registerDeploymentRoutes } from "./deployments/routes.js";
 import { registerEntitlementRoutes } from "./entitlements/routes.js";
 import { registerUsageRoutes } from "./usage/routes.js";
 import { registerInferenceRoutes } from "./inference/routes.js";
+import { registerNexusPairingRoutes } from "./pairing/routes.js";
+import { PairingHttpError, createCloudTokenAuthority } from "./pairing/tokens.js";
 import { CloudHttpError } from "./http/errors.js";
 import { DuplicateResourceError, NotFoundError } from "./store/errors.js";
 import type { FetchLike } from "./hosts/verify.js";
@@ -30,6 +32,18 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
 
   const oryAuth = createOryAuth({ config, store, fetchImpl });
   const principalFor = oryAuth.principalFor;
+  const tokens = await createCloudTokenAuthority(config);
+
+  app.get("/.well-known/nexus/jwks.json", async (_request, reply) => {
+    reply.header("cache-control", "public, max-age=60");
+    return tokens.jwks();
+  });
+  app.get("/.well-known/nexus/configuration", async () => ({
+    issuer: tokens.issuer,
+    jwks_uri: `${tokens.issuer}/.well-known/nexus/jwks.json`,
+    product: "nexus",
+    pairing_token_ttl_seconds: 300,
+  }));
 
   app.addHook("onRequest", async (request, reply) => {
     const impersonationHeader = Object.keys(request.headers).some((name) =>
@@ -62,8 +76,9 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
     done(null, body);
   });
 
-  registerHostRoutes(app, { config, store, principalFor, fetchImpl });
-  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl });
+  registerHostRoutes(app, { config, store, principalFor, fetchImpl, tokens });
+  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl, tokens });
+  registerNexusPairingRoutes(app, { config, store, principalFor, fetchImpl, tokens });
   registerDeploymentRoutes(app, { store, principalFor });
   registerEntitlementRoutes(app, { config, store, principalFor });
   registerUsageRoutes(app, { store, principalFor });
@@ -77,6 +92,11 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
           message: "Request validation failed",
           issues: error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
         },
+      });
+    }
+    if (error instanceof PairingHttpError) {
+      return reply.code(error.statusCode).send({
+        error: { code: error.code, message: error.message },
       });
     }
     if (error instanceof CloudHttpError) {

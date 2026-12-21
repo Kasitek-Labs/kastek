@@ -26,7 +26,8 @@ import {
 } from "@/nexus-ui";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
-import { directCredentialForHost, fetchHostJson } from "@/app/hostVerification";
+import { fetchHostJson, isDirectHostPaired } from "@/app/hostVerification";
+import type { CloudHostView } from "@/app/pairingTypes";
 import { hostDescription, pickOverviewHost } from "@/app/nav";
 import { useCloud } from "@/app/session";
 import {
@@ -250,7 +251,7 @@ function parseGatewayUsage(payload: unknown): OverviewUsageView | null {
 }
 
 async function fetchHostOverview(host: CloudHost): Promise<HostOverview> {
-  if (host.routingMode === "direct" && !directCredentialForHost(host)) {
+  if (host.routingMode === "direct" && !isDirectHostPaired(host as CloudHostView)) {
     return { host, agents: [], runs: [], pendingApprovals: 0, usage: null, warning: null };
   }
   const [agentsResult, activityResult, approvalsResult, usageResult] = await Promise.allSettled([
@@ -383,12 +384,14 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
   if (data.hostOverview) {
     const { host, agents, runs, pendingApprovals, usage, warning } = data.hostOverview;
     const hostBase = `/settings/connections/${host.id}/workspace`;
-    if (host.routingMode === "direct" && !directCredentialForHost(host)) {
+    if (host.routingMode === "direct" && !isDirectHostPaired(host as CloudHostView)) {
       return (
         <div className="card card-pad cloud-credential-prompt">
           <h1 className="page-title">{host.name}</h1>
           <span className="cell-sub mono">{host.endpointUrl}</span>
-          <Link className="btn btn-primary" to={hostBase + "/overview"}>Reconnect server</Link>
+          <Link className="btn btn-primary" to={`/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl ?? "")}&name=${encodeURIComponent(host.name)}`}>
+            Re-pair server
+          </Link>
         </div>
       );
     }

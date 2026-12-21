@@ -2,17 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   clearAllDirectCredentials,
-  clearDirectCredential,
   createNexusTransport,
-  directRequestHeaders,
-  getDirectCredential,
-  setDirectCredential,
 } from "../src/app/nexusTransport.ts";
 import {
   normalizeEndpointInput,
+  routingModeForEndpoint,
   validateEndpointForRouting,
   verifyDirectHost,
 } from "../src/app/hostVerification.ts";
+import {
+  purgeLegacyDirectCredentials,
+  createDpopKey,
+  createDpopProof,
+  clearAllPairedAccess,
+} from "../src/app/nexusPairing.ts";
 import { setNexusTransport, subscribeNexusTransport } from "../src/nexus-ui/api.ts";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -25,12 +28,68 @@ function jsonResponse(status: number, body: unknown): Response {
 const validCapabilities = {
   tenantId: "tenant-local",
   principalId: "principal-local",
-  role: "admin",
+  role: "user",
   resourceKinds: ["agents", "runs"],
   defaultScope: { projectId: "default" },
   serverVersion: "1.2.3",
   apiVersion: "1.0",
 };
+
+function directHost(id = "host-1") {
+  return {
+    id,
+    workspaceId: "ws-1",
+    name: "Local",
+    kind: "external" as const,
+    endpointUrl: "http://127.0.0.1:4300",
+    routingMode: "direct" as const,
+    deviceId: "device-1",
+    status: "connected" as const,
+    version: "1.2.3",
+    capabilities: ["agents", "runs"],
+    serverIdentity: null,
+    lastCheck: null,
+    lastCheckedAt: null,
+    hasCredential: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    pairingId: "pair_1",
+    pairingStatus: "active" as const,
+    serverId: "srv_1",
+    serverOrigin: "http://127.0.0.1:4300",
+    permissionCeiling: ["agents:read"],
+    cloudIssuer: "http://127.0.0.1:4160",
+  };
+}
+
+function installFakeBrowserWindow() {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+    removeItem: (key: string) => {
+      values.delete(key);
+    },
+  };
+  const scope = globalThis as typeof globalThis & {
+    window?: { localStorage: typeof storage; sessionStorage: typeof storage; location: { origin: string } };
+  };
+  const previousWindow = scope.window;
+  scope.window = {
+    localStorage: storage,
+    sessionStorage: storage,
+    location: { origin: "http://127.0.0.1:3160" },
+  };
+  return {
+    values,
+    restore() {
+      if (previousWindow === undefined) delete scope.window;
+      else scope.window = previousWindow;
+    },
+  };
+}
 
 test("binding a new transport notifies subscribers so per-connection caches can be cleared", () => {
   let changes = 0;
@@ -42,7 +101,6 @@ test("binding a new transport notifies subscribers so per-connection caches can 
     hostId: "host-1",
     endpointUrl: "http://127.0.0.1:4300",
     routingMode: "direct",
-    credential: "secret-token",
   });
   setNexusTransport(transport);
   setNexusTransport(null);
@@ -52,27 +110,26 @@ test("binding a new transport notifies subscribers so per-connection caches can 
   assert.equal(changes, 2);
 });
 
-test("direct transport targets the server origin with in-memory bearer and omitted cookies", () => {
+test("direct transport targets the server origin with no static headers and omitted cookies", () => {
   const transport = createNexusTransport({
     workspaceId: "ws-1",
     hostId: "host-1",
     endpointUrl: "http://127.0.0.1:4300/",
     routingMode: "direct",
-    credential: "secret-token",
   });
   assert.equal(transport.apiUrl("/v1/auth/me"), "http://127.0.0.1:4300/v1/auth/me");
   assert.equal(transport.uiUrl("/ui/session"), "http://127.0.0.1:4300/ui/session");
-  assert.deepEqual(transport.headers?.(), { authorization: "Bearer secret-token" });
+  assert.deepEqual(transport.headers?.(), {});
   assert.equal(transport.credentials, "omit");
+  assert.equal(typeof transport.fetchImpl, "function");
 });
 
-test("proxy transport targets the cloud host gateway without forwarding browser credentials", () => {
+test("proxy transport targets the cloud host gateway with cookies and no shared credential", () => {
   const transport = createNexusTransport({
     workspaceId: "ws 1",
     hostId: "host/1",
     endpointUrl: "https://agents.example.com",
     routingMode: "proxy",
-    credential: "must-not-be-sent",
   });
   assert.equal(
     transport.apiUrl("/v1/auth/me"),
@@ -86,19 +143,69 @@ test("proxy transport targets the cloud host gateway without forwarding browser 
   assert.equal(transport.credentials, "include");
 });
 
-test("direct credentials are scoped by workspace and host and never cross connections", () => {
-  clearAllDirectCredentials();
-  setDirectCredential("ws-a", "host-1", "token-a");
-  setDirectCredential("ws-b", "host-1", "token-b");
-  setDirectCredential("ws-a", "host-2", "token-c");
-  assert.equal(getDirectCredential("ws-a", "host-1"), "token-a");
-  assert.equal(getDirectCredential("ws-b", "host-1"), "token-b");
-  assert.equal(getDirectCredential("ws-a", "host-2"), "token-c");
-  clearDirectCredential("ws-a", "host-1");
-  assert.equal(getDirectCredential("ws-a", "host-1"), null);
-  assert.equal(getDirectCredential("ws-b", "host-1"), "token-b");
-  clearAllDirectCredentials();
-  assert.equal(getDirectCredential("ws-a", "host-2"), null);
+test("legacy kasitek-cloud:direct-credentials storage is purged and never rewritten", () => {
+  const browser = installFakeBrowserWindow();
+  try {
+    browser.values.set("kasitek-cloud:direct-credentials", JSON.stringify({ "ws-1:host-1": "raw-server-key" }));
+    purgeLegacyDirectCredentials();
+    assert.equal(browser.values.has("kasitek-cloud:direct-credentials"), false);
+
+    browser.values.set("kasitek-cloud:direct-credentials", JSON.stringify({ "ws-1:host-1": "old-token" }));
+    clearAllDirectCredentials();
+    assert.equal(browser.values.has("kasitek-cloud:direct-credentials"), false);
+    assert.equal(
+      [...browser.values.values()].some((value) => value.includes("old-token") || value.includes("raw-server-key")),
+      false,
+    );
+  } finally {
+    browser.restore();
+  }
+});
+
+test("browser DPoP keys are non-extractable and every proof includes method, URI, iat, jti and ath", async () => {
+  const key = await createDpopKey();
+  assert.equal(key.privateKey.extractable, false);
+  assert.equal(key.publicJwk.d, undefined);
+  assert.equal(key.publicJwk.kty, "EC");
+  assert.equal(key.publicJwk.crv, "P-256");
+  assert.ok(key.thumbprint.length > 20);
+
+  const token = "short-lived-access-token";
+  const proof = await createDpopProof(key, {
+    method: "GET",
+    url: "http://127.0.0.1:4300/v1/workspace/agents?limit=20#fragment",
+    token,
+  });
+  const [headerPart, payloadPart, signaturePart] = proof.split(".");
+  assert.ok(headerPart && payloadPart && signaturePart);
+  const header = JSON.parse(Buffer.from(headerPart!, "base64url").toString("utf8"));
+  const payload = JSON.parse(Buffer.from(payloadPart!, "base64url").toString("utf8"));
+  assert.equal(header.typ, "dpop+jwt");
+  assert.equal(header.alg, "ES256");
+  assert.deepEqual(header.jwk, key.publicJwk);
+  assert.equal(header.jwk.d, undefined);
+  assert.equal(payload.htm, "GET");
+  assert.equal(payload.htu, "http://127.0.0.1:4300/v1/workspace/agents");
+  assert.ok(Math.abs(payload.iat - Math.floor(Date.now() / 1000)) <= 2);
+  assert.ok(typeof payload.jti === "string" && payload.jti.length >= 8);
+  assert.equal(
+    payload.ath,
+    (await import("node:crypto")).createHash("sha256").update(token).digest("base64url"),
+  );
+  const cryptoKey = await crypto.subtle.importKey(
+    "jwk",
+    { ...header.jwk, ext: true },
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"],
+  );
+  const verified = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" },
+    cryptoKey,
+    Buffer.from(signaturePart!, "base64url"),
+    new TextEncoder().encode(`${headerPart}.${payloadPart}`),
+  );
+  assert.equal(verified, true);
 });
 
 test("routing validation rejects loopback proxy, private proxy and remote plain HTTP", () => {
@@ -109,60 +216,130 @@ test("routing validation rejects loopback proxy, private proxy and remote plain 
   assert.throws(() => validateEndpointForRouting("http://agents.example.com", "direct"), /loopback/i);
   assert.doesNotThrow(() => validateEndpointForRouting("https://agents.example.com", "proxy"));
   assert.doesNotThrow(() => validateEndpointForRouting("http://127.0.0.1:4300", "direct"));
-  assert.doesNotThrow(() => validateEndpointForRouting("https://192.168.1.20:4300", "direct"));
+  assert.equal(routingModeForEndpoint("http://127.0.0.1:4300"), "direct");
+  assert.equal(routingModeForEndpoint("https://192.168.1.20:4300"), "direct");
+  assert.equal(routingModeForEndpoint("https://agents.example.com"), "proxy");
 });
 
-test("endpoint normalization rejects embedded credentials and query strings", () => {
+test("endpoint normalization rejects embedded credentials, paths and query strings", () => {
   assert.equal(normalizeEndpointInput(" http://127.0.0.1:4300/ "), "http://127.0.0.1:4300");
   assert.throws(() => normalizeEndpointInput("http://user:pass@127.0.0.1:4300"), /credentials/i);
   assert.throws(() => normalizeEndpointInput("http://127.0.0.1:4300?token=secret"), /query or fragment/i);
+  assert.throws(() => normalizeEndpointInput("http://127.0.0.1:4300/prefix"), /without a path/i);
   assert.throws(() => normalizeEndpointInput("ftp://127.0.0.1:4300"), /http or https/i);
 });
 
-test("direct capability verification returns server identity and capabilities", async () => {
-  let capturedHeaders: HeadersInit | undefined;
-  const verification = await verifyDirectHost(
-    "http://127.0.0.1:4300",
-    "local-key",
-    async (_input, init) => {
-      capturedHeaders = init?.headers;
-      assert.equal(init?.credentials, "omit");
-      assert.equal(init?.redirect, "error");
-      return jsonResponse(200, validCapabilities);
-    },
-  );
-  assert.equal(verification.ok, true);
-  assert.equal(verification.category, "ok");
-  assert.equal(verification.version, "1.2.3");
-  assert.deepEqual(verification.capabilities, ["agents", "runs"]);
-  assert.equal(verification.serverIdentity?.tenantId, "tenant-local");
-  assert.equal((capturedHeaders as Record<string, string>).authorization, "Bearer local-key");
-  assert.deepEqual(directRequestHeaders(null), {});
+test("direct verification renews a short-lived token in memory with DPoP and sends no bearer server key", async () => {
+  const browser = installFakeBrowserWindow();
+  clearAllPairedAccess();
+  const requests: Array<{ url: string; headers: Headers }> = [];
+  const originalFetch = globalThis.fetch;
+  const tokenRequests: Array<{ dpop: string | null; body: string }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const headers = new Headers(init?.headers);
+    requests.push({ url, headers });
+    if (url.endsWith("/pairing/token")) {
+      tokenRequests.push({ dpop: headers.get("dpop"), body: String(init?.body ?? "") });
+      assert.match(headers.get("dpop") ?? "", /^[^.]+\.[^.]+\.[^.]+$/);
+      assert.equal(headers.get("authorization"), null);
+      return jsonResponse(200, {
+        accessToken: `short-lived-token-${tokenRequests.length}`,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      });
+    }
+    assert.match(url, /^http:\/\/127\.0\.0\.1:4300\/v1\/capabilities$/);
+    assert.match(headers.get("authorization") ?? "", /^DPoP short-lived-token-/);
+    assert.match(headers.get("dpop") ?? "", /^[^.]+\.[^.]+\.[^.]+$/);
+    assert.equal(headers.get("authorization")?.includes("local-key"), false);
+    return jsonResponse(200, validCapabilities);
+  }) as typeof fetch;
+  try {
+    const verification = await verifyDirectHost("ws-1", directHost());
+    assert.equal(verification.ok, true);
+    assert.equal(verification.category, "ok");
+    assert.equal(verification.version, "1.2.3");
+    assert.deepEqual(verification.capabilities, ["agents", "runs"]);
+    assert.equal(verification.serverIdentity?.tenantId, "tenant-local");
+    assert.equal(tokenRequests.length, 1);
+    assert.equal(tokenRequests[0]!.body, "{}");
+    // No token or credential was written to browser storage.
+    assert.equal(browser.values.size, 0);
+    assert.equal(
+      [...browser.values.values()].some((value) => value.includes("short-lived-token")),
+      false,
+    );
+
+    // Second call reuses the in-memory token until it approaches expiry.
+    const second = await verifyDirectHost("ws-1", directHost());
+    assert.equal(second.ok, true);
+    assert.equal(tokenRequests.length, 1);
+
+    // Clearing memory forces a new token renewal, as logout/workspace switch does.
+    clearAllPairedAccess();
+    const third = await verifyDirectHost("ws-1", directHost());
+    assert.equal(third.ok, true);
+    assert.equal(tokenRequests.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearAllPairedAccess();
+    browser.restore();
+  }
 });
 
-test("direct verification categorizes auth, incompatibility, wrong service, timeout and unavailable", async () => {
-  const unauthorized = await verifyDirectHost("http://127.0.0.1:4300", null, async () => jsonResponse(401, {}));
-  assert.equal(unauthorized.category, "unauthorized");
-  const forbidden = await verifyDirectHost("http://127.0.0.1:4300", "key", async () => jsonResponse(403, {}));
-  assert.equal(forbidden.category, "forbidden");
-  const wrongService = await verifyDirectHost("http://127.0.0.1:4300", "key", async () => jsonResponse(404, {}));
-  assert.equal(wrongService.category, "wrong_service");
-  const wrongShape = await verifyDirectHost("http://127.0.0.1:4300", "key", async () =>
-    jsonResponse(200, { ok: true }),
-  );
-  assert.equal(wrongShape.category, "wrong_service");
-  const incompatible = await verifyDirectHost("http://127.0.0.1:4300", "key", async () =>
-    jsonResponse(200, { ...validCapabilities, apiVersion: "2.0" }),
-  );
-  assert.equal(incompatible.category, "incompatible");
-  const timeout = await verifyDirectHost("http://127.0.0.1:4300", "key", async () => {
-    throw new DOMException("timed out", "TimeoutError");
-  });
-  assert.equal(timeout.category, "timeout");
-  const unavailable = await verifyDirectHost("http://127.0.0.1:4300", "key", async () => {
-    throw new TypeError("fetch failed");
-  });
-  assert.equal(unavailable.category, "unavailable");
-  const invalid = await verifyDirectHost("http://agents.example.com", "key", async () => jsonResponse(200, validCapabilities));
-  assert.equal(invalid.category, "invalid_config");
+test("direct verification categorizes revocation, incompatibility, wrong service, timeout and unavailable", async () => {
+  const browser = installFakeBrowserWindow();
+  clearAllPairedAccess();
+  const originalFetch = globalThis.fetch;
+  let mode = "ok";
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith("/pairing/token")) {
+      if (mode === "session-revoked") return jsonResponse(401, { error: { code: "UNAUTHORIZED", message: "Sign in required" } });
+      return jsonResponse(200, {
+        accessToken: "token-1",
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      });
+    }
+    if (mode === "unauthorized") return jsonResponse(401, {});
+    if (mode === "forbidden") return jsonResponse(403, {});
+    if (mode === "wrong-service") return jsonResponse(404, {});
+    if (mode === "wrong-shape") return jsonResponse(200, { ok: true });
+    if (mode === "incompatible") return jsonResponse(200, { ...validCapabilities, apiVersion: "2.0" });
+    if (mode === "timeout") throw new DOMException("timed out", "TimeoutError");
+    if (mode === "unavailable") throw new TypeError("fetch failed");
+    return jsonResponse(200, validCapabilities);
+  }) as typeof fetch;
+  try {
+    mode = "unauthorized";
+    assert.equal((await verifyDirectHost("ws-1", directHost("h1"))).category, "unauthorized");
+    clearAllPairedAccess();
+    mode = "session-revoked";
+    assert.equal((await verifyDirectHost("ws-1", directHost("h2"))).category, "unauthorized");
+    clearAllPairedAccess();
+    mode = "forbidden";
+    assert.equal((await verifyDirectHost("ws-1", directHost("h3"))).category, "forbidden");
+    clearAllPairedAccess();
+    mode = "wrong-service";
+    assert.equal((await verifyDirectHost("ws-1", directHost("h4"))).category, "wrong_service");
+    clearAllPairedAccess();
+    mode = "wrong-shape";
+    assert.equal((await verifyDirectHost("ws-1", directHost("h5"))).category, "wrong_service");
+    clearAllPairedAccess();
+    mode = "incompatible";
+    assert.equal((await verifyDirectHost("ws-1", directHost("h6"))).category, "incompatible");
+    clearAllPairedAccess();
+    mode = "timeout";
+    assert.equal((await verifyDirectHost("ws-1", directHost("h7"))).category, "timeout");
+    clearAllPairedAccess();
+    mode = "unavailable";
+    assert.equal((await verifyDirectHost("ws-1", directHost("h8"))).category, "unavailable");
+    clearAllPairedAccess();
+    const invalid = { ...directHost("h9"), endpointUrl: "http://agents.example.com" };
+    assert.equal((await verifyDirectHost("ws-1", invalid)).category, "invalid_config");
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearAllPairedAccess();
+    browser.restore();
+  }
 });

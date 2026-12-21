@@ -9,7 +9,7 @@ Nexus (formerly KasiTek Cloud) is the commercial control plane for Agent Servers
 | Area | Owner | Notes |
 | --- | --- | --- |
 | Accounts, workspaces, memberships | Cloud API | Shared KasiTek Ory login required locally and in production |
-| Agent Server connections (`hosts`) | Cloud API | External URL + encrypted credential, health, version, capabilities |
+| Agent Server connections (`hosts`) | Cloud API | Paired external URL + server identity, workspace/issuer binding, local ceiling; no stored static credential. See [Secure server pairing](../secure-server-pairing.md). |
 | Managed deployments | Cloud API | Deployment records now; provisioning worker later |
 | Usage and audit | Cloud API | `cloud_control.usage_events` and `audit_events` |
 | Managed platform inference | Cloud API | Module in `products/cloud/api/src/inference`; fixed free OpenRouter route, scoped workspace grants, durable bounded accounting. See [Managed inference](../managed-inference.md). |
@@ -21,23 +21,39 @@ Nexus (formerly KasiTek Cloud) is the commercial control plane for Agent Servers
 
 A workspace has many hosts. A host is either:
 
-- `external`: a customer-operated Agent Server at an origin URL with an optional encrypted bearer credential.
+- `external`: a customer-operated Agent Server connected through secure pairing. Its
+  record binds the Agent Server's signed identity, the exact Cloud issuer/workspace,
+  the paired server origin, the local permission ceiling and optional pending pairing
+  state. No static Agent Server credential is stored.
 - `managed`: an Agent Server instance provisioned by KasiTek. Provisioning will create or attach a host record when the deployment becomes ready.
 
-Connection checks call `GET /health` on the host origin. Listing agents calls `GET /v1/agents` with the stored credential. No agent data is persisted in the control-plane database; records hold connection metadata and stable references only.
+A workspace owner/admin initiates pairing with a single-use code created by the Agent
+Server administrator CLI. Local/private servers exchange directly from the browser with
+DPoP-bound short-lived tokens; remote HTTPS servers exchange and proxy through the Cloud
+gateway. Every issuance checks the shared KasiTek Ory session and live workspace
+membership/role. No agent data is persisted in the control-plane database; records hold
+connection metadata and stable references only.
+
+Legacy external links are migrated to `pairing_status = 'unpaired'` with their stored
+credential cleared and remain visible as **Re-pair required**. Legacy `/hosts/test` and
+`/hosts/external` credential writes return `410 PAIRING_REQUIRED`. See
+[Secure server pairing](../secure-server-pairing.md).
 
 ## Data
 
 Fresh schema: `cloud_control`. Migrations start at `schema/001_init.sql`.
 
 - `accounts`, `workspaces`, `workspace_members`
-- `hosts`
+- `hosts` (pairing fields added in `004_host_pairing.sql`; `credential_ciphertext` is cleared and unused for paired hosts)
+- `pending_pairings`
 - `deployments`
 - `usage_events`
 - `audit_events`
 - `schema_migrations`
 
-Credentials are encrypted with AES-256-GCM using `CLOUD_SECRET_KEY`. The API never returns credential ciphertext or plaintext.
+Cloud signing keys are configured by `CLOUD_TOKEN_SIGNING_KEY` (ES256 private JWK, required
+in production) and published at `/.well-known/nexus/jwks.json`. `CLOUD_SECRET_KEY` is no
+longer used to store host credentials.
 
 ## Authentication
 

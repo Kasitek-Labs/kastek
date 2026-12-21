@@ -17,6 +17,8 @@ import type {
   EnsureAccountInput,
   HostPatch,
   HostRecord,
+  PendingPairingInput,
+  PendingPairingRecord,
 } from "./types.js";
 import type {
   CreateInferenceGrantInput,
@@ -62,8 +64,72 @@ interface HostRow {
   server_identity: unknown;
   last_check: unknown;
   last_checked_at: Date | null;
+  pairing_id: string | null;
+  pairing_status: HostRecord["pairingStatus"];
+  server_id: string | null;
+  server_origin: string | null;
+  server_public_jwk: unknown;
+  permission_ceiling: unknown;
+  cloud_issuer: string | null;
   created_at: Date;
   updated_at: Date;
+}
+
+interface PendingPairingRow {
+  id: string;
+  workspace_id: string;
+  account_id: string;
+  routing_mode: "direct" | "proxy";
+  name: string;
+  endpoint_url: string;
+  device_id: string | null;
+  pairing_id: string;
+  server_id: string;
+  server_origin: string;
+  server_public_jwk: unknown;
+  cloud_issuer: string;
+  cloud_workspace_id: string;
+  permission_ceiling: unknown;
+  permissions: unknown;
+  grant_jti: string;
+  code_hash: string;
+  dpop_jkt: string;
+  expires_at: Date | string;
+  used_at: Date | string | null;
+  created_at: Date | string;
+}
+
+function mapPendingPairing(row: PendingPairingRow): PendingPairingRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    accountId: row.account_id,
+    routingMode: row.routing_mode,
+    name: row.name,
+    endpointUrl: row.endpoint_url,
+    deviceId: row.device_id,
+    pairingId: row.pairing_id,
+    serverId: row.server_id,
+    serverOrigin: row.server_origin,
+    serverPublicJwk:
+      row.server_public_jwk && typeof row.server_public_jwk === "object"
+        ? (row.server_public_jwk as Record<string, unknown>)
+        : {},
+    cloudIssuer: row.cloud_issuer,
+    cloudWorkspaceId: row.cloud_workspace_id,
+    permissionCeiling: Array.isArray(row.permission_ceiling)
+      ? row.permission_ceiling.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    permissions: Array.isArray(row.permissions)
+      ? row.permissions.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    grantJti: row.grant_jti,
+    codeHash: row.code_hash,
+    dpopJkt: row.dpop_jkt,
+    expiresAt: requiredTimestamp(row.expires_at),
+    usedAt: timestamp(row.used_at),
+    createdAt: requiredTimestamp(row.created_at),
+  };
 }
 
 interface DeploymentRow {
@@ -228,6 +294,18 @@ function mapHost(row: HostRow): HostRecord {
     lastCheck,
     lastCheckedAt: timestamp(row.last_checked_at),
     hasCredential: Boolean(row.credential_ciphertext),
+    pairingId: row.pairing_id ?? null,
+    pairingStatus: row.pairing_status ?? "unpaired",
+    serverId: row.server_id ?? null,
+    serverOrigin: row.server_origin ?? null,
+    serverPublicJwk:
+      row.server_public_jwk && typeof row.server_public_jwk === "object" && !Array.isArray(row.server_public_jwk)
+        ? (row.server_public_jwk as Record<string, unknown>)
+        : null,
+    permissionCeiling: Array.isArray(row.permission_ceiling)
+      ? row.permission_ceiling.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    cloudIssuer: row.cloud_issuer ?? null,
     createdAt: requiredTimestamp(row.created_at),
     updatedAt: requiredTimestamp(row.updated_at),
   };
@@ -343,11 +421,87 @@ export class PostgresCloudStore implements CloudStore {
     }
   }
 
+  async addWorkspaceMember(workspaceId: string, accountId: string, role: CloudWorkspaceRole): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO cloud_control.workspace_members (workspace_id, account_id, role)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = EXCLUDED.role`,
+      [workspaceId, accountId, role],
+    );
+  }
+
+  async removeWorkspaceMember(workspaceId: string, accountId: string): Promise<void> {
+    await this.pool.query(
+      `DELETE FROM cloud_control.workspace_members WHERE workspace_id = $1 AND account_id = $2`,
+      [workspaceId, accountId],
+    );
+  }
+
+  async createPendingPairing(input: PendingPairingInput): Promise<PendingPairingRecord> {
+    const rows = await this.query<PendingPairingRow>(
+      `INSERT INTO cloud_control.pending_pairings(
+         id, workspace_id, account_id, routing_mode, name, endpoint_url, device_id, pairing_id,
+         server_id, server_origin, server_public_jwk, cloud_issuer, cloud_workspace_id,
+         permission_ceiling, permissions, grant_jti, code_hash, dpop_jkt, expires_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14::jsonb, $15::jsonb, $16, $17, $18, $19::timestamptz)
+       RETURNING *`,
+      [
+        input.id,
+        input.workspaceId,
+        input.accountId,
+        input.routingMode,
+        input.name,
+        input.endpointUrl,
+        input.deviceId,
+        input.pairingId,
+        input.serverId,
+        input.serverOrigin,
+        JSON.stringify(input.serverPublicJwk),
+        input.cloudIssuer,
+        input.cloudWorkspaceId,
+        JSON.stringify(input.permissionCeiling),
+        JSON.stringify(input.permissions),
+        input.grantJti,
+        input.codeHash,
+        input.dpopJkt,
+        input.expiresAt,
+      ],
+    );
+    return mapPendingPairing(rows[0]!);
+  }
+
+  async getPendingPairing(workspaceId: string, pendingId: string): Promise<PendingPairingRecord | null> {
+    const rows = await this.query<PendingPairingRow>(
+      `SELECT * FROM cloud_control.pending_pairings WHERE workspace_id = $1 AND id = $2`,
+      [workspaceId, pendingId],
+    );
+    return rows[0] ? mapPendingPairing(rows[0]) : null;
+  }
+
+  async consumePendingPairing(
+    workspaceId: string,
+    pendingId: string,
+    accountId: string,
+  ): Promise<PendingPairingRecord | null> {
+    const rows = await this.query<PendingPairingRow>(
+      `UPDATE cloud_control.pending_pairings
+       SET used_at = now()
+       WHERE workspace_id = $1 AND id = $2 AND account_id = $3
+         AND used_at IS NULL AND expires_at > now()
+       RETURNING *`,
+      [workspaceId, pendingId, accountId],
+    );
+    return rows[0] ? mapPendingPairing(rows[0]) : null;
+  }
+
+  private readonly hostColumns = `id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
+              credential_ciphertext, status, version, capabilities, server_identity, last_check,
+              last_checked_at, pairing_id, pairing_status, server_id, server_origin, server_public_jwk,
+              permission_ceiling, cloud_issuer, created_at, updated_at`;
+
   async listHosts(workspaceId: string): Promise<HostRecord[]> {
     const rows = await this.query<HostRow>(
-      `SELECT id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
-              credential_ciphertext, status, version, capabilities, server_identity, last_check,
-              last_checked_at, created_at, updated_at
+      `SELECT ${this.hostColumns}
        FROM cloud_control.hosts
        WHERE workspace_id = $1
        ORDER BY created_at ASC`,
@@ -358,9 +512,7 @@ export class PostgresCloudStore implements CloudStore {
 
   async getHost(workspaceId: string, hostId: string): Promise<HostRecord | null> {
     const rows = await this.query<HostRow>(
-      `SELECT id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
-              credential_ciphertext, status, version, capabilities, server_identity, last_check,
-              last_checked_at, created_at, updated_at
+      `SELECT ${this.hostColumns}
        FROM cloud_control.hosts
        WHERE workspace_id = $1 AND id = $2`,
       [workspaceId, hostId],
@@ -371,9 +523,7 @@ export class PostgresCloudStore implements CloudStore {
 
   async findHostByEndpoint(workspaceId: string, ownerAccountId: string, endpointUrl: string): Promise<HostRecord | null> {
     const rows = await this.query<HostRow>(
-      `SELECT id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
-              credential_ciphertext, status, version, capabilities, server_identity, last_check,
-              last_checked_at, created_at, updated_at
+      `SELECT ${this.hostColumns}
        FROM cloud_control.hosts
        WHERE workspace_id = $1 AND owner_account_id = $2 AND endpoint_url = $3
        LIMIT 1`,
@@ -389,11 +539,10 @@ export class PostgresCloudStore implements CloudStore {
         `INSERT INTO cloud_control.hosts
            (id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
             credential_ciphertext, status, version, capabilities, server_identity, last_check,
-            last_checked_at, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15, $16, $16)
-         RETURNING id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
-                   credential_ciphertext, status, version, capabilities, server_identity, last_check,
-                   last_checked_at, created_at, updated_at`,
+            last_checked_at, pairing_id, pairing_status, server_id, server_origin, server_public_jwk,
+            permission_ceiling, cloud_issuer, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14::jsonb, $15, $16, $17, $18, $19, $20::jsonb, $21::jsonb, $22, $23, $23)
+         RETURNING ${this.hostColumns}`,
         [
           randomUUID(),
           input.workspaceId,
@@ -410,6 +559,13 @@ export class PostgresCloudStore implements CloudStore {
           JSON.stringify(input.serverIdentity),
           JSON.stringify(input.lastCheck),
           input.lastCheckedAt,
+          input.pairingId ?? null,
+          input.pairingStatus ?? "unpaired",
+          input.serverId ?? null,
+          input.serverOrigin ?? null,
+          JSON.stringify(input.serverPublicJwk ?? null),
+          JSON.stringify(input.permissionCeiling ?? []),
+          input.cloudIssuer ?? null,
           new Date().toISOString(),
         ],
       );
@@ -437,11 +593,17 @@ export class PostgresCloudStore implements CloudStore {
            device_id = CASE WHEN $17::boolean THEN $18 ELSE device_id END,
            owner_account_id = CASE WHEN $19::boolean THEN $20 ELSE owner_account_id END,
            routing_mode = COALESCE($21, routing_mode),
+           pairing_id = CASE WHEN $22::boolean THEN $23 ELSE pairing_id END,
+           pairing_status = COALESCE($24, pairing_status),
+           server_id = CASE WHEN $25::boolean THEN $26 ELSE server_id END,
+           server_origin = CASE WHEN $27::boolean THEN $28 ELSE server_origin END,
+           server_public_jwk = CASE WHEN $29::boolean THEN $30::jsonb ELSE server_public_jwk END,
+           permission_ceiling = CASE WHEN $31::boolean THEN $32::jsonb ELSE permission_ceiling END,
+           cloud_issuer = CASE WHEN $33::boolean THEN $34 ELSE cloud_issuer END,
+           endpoint_url = CASE WHEN $35::boolean THEN $36 ELSE endpoint_url END,
            updated_at = now()
        WHERE workspace_id = $1 AND id = $2
-       RETURNING id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,
-                 credential_ciphertext, status, version, capabilities, server_identity, last_check,
-                 last_checked_at, created_at, updated_at`,
+       RETURNING ${this.hostColumns}`,
       [
         workspaceId,
         hostId,
@@ -464,6 +626,21 @@ export class PostgresCloudStore implements CloudStore {
         "ownerAccountId" in patch,
         patch.ownerAccountId ?? null,
         patch.routingMode ?? null,
+        "pairingId" in patch,
+        patch.pairingId ?? null,
+        patch.pairingStatus ?? null,
+        "serverId" in patch,
+        patch.serverId ?? null,
+        "serverOrigin" in patch,
+        patch.serverOrigin ?? null,
+        "serverPublicJwk" in patch,
+        JSON.stringify(patch.serverPublicJwk ?? null),
+        "permissionCeiling" in patch,
+        JSON.stringify(patch.permissionCeiling ?? []),
+        "cloudIssuer" in patch,
+        patch.cloudIssuer ?? null,
+        "endpointUrl" in patch,
+        patch.endpointUrl ?? null,
       ],
     );
       const row = rows[0];

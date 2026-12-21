@@ -1,0 +1,282 @@
+---
+owner: platform-engineering
+status: current
+last_reviewed: 2026-12-21
+---
+
+# Secure Agent Server pairing
+
+Nexus connects to an Agent Server through durable, short-lived, sender-constrained
+delegated access instead of a static Agent Server API key. A browser can only connect
+after an Agent Server administrator approves an exact pairing code for one Cloud
+issuer, one Cloud workspace, one server origin and a local permission ceiling.
+
+The browser never receives the Agent Server administrator key. Cloud never stores a
+permanent Agent Server API key for a paired connection. Standalone `/v1` SDK Bearer
+API keys, UI login keys and embedded browser-session tokens on the Agent Server keep
+their existing behavior.
+
+## Components and trust boundaries
+
+| Component | Responsibility |
+| --- | --- |
+| Agent Server admin CLI / API | Creates a single-use pairing code bound to the exact Cloud issuer, Cloud workspace, server origin, product `nexus`, permission ceiling and <= 5 minute TTL. |
+| Agent Server identity | Persistent ES256 server key in `nexus_server_identity`. Publishes a signed `nexus-pairing-info` assertion and signs a `nexus-pairing-receipt` after accepting a Cloud grant. |
+| Cloud control plane | Verifies the shared KasiTek Ory session and live workspace membership/role before every pairing step and token issuance. Signs short-lived ES256 tokens and publishes its public keys at `/.well-known/nexus/jwks.json`. |
+| Browser client | Generates a non-extractable ECDSA P-256 key in page memory and sends an RFC 9449 DPoP proof with every direct request. Holds short-lived access tokens in memory only. |
+| Cloud gateway | For remote HTTPS servers, exchanges the pairing code server-to-server and proxies each request with the signed-in user's own short-lived DPoP-bound delegated token. |
+
+Server identity and Cloud issuer are verified independently:
+
+- The Agent Server signs its pairing assertion with its persistent key and checks the
+  Cloud issuer, server audience, workspace, pairing id, product, permission ceiling,
+  DPoP binding and single-use code on exchange.
+- Cloud verifies the Agent Server's signed assertion and receipt with the key pinned
+  at pairing time, and checks the exact issuer, workspace, pairing id, server origin
+  and grant `jti`. Client-supplied verification metadata (`clientVerification`) can
+  never set server identity, keys, version or capabilities.
+- Cloud token signing keys are refreshed from the configured issuer's JWKS when a new
+  `kid` appears, so Cloud signing key rotation works without re-pairing. The Agent
+  Server keeps pinned Cloud keys for offline token verification for the short token
+  lifetime.
+
+## Pairing lifecycle
+
+### Administrator approval
+
+The Agent Server administrator runs the setup CLI (or `POST /v1/pairing/requests`
+with an administrator API key):
+
+```bash
+cd agents
+AGENTS_API_URL=http://127.0.0.1:3100 \
+AGENTS_ADMIN_API_KEY="$ADMIN_KEY" \
+pnpm pairing create \
+  --cloud-issuer https://nexus.example.com \
+  --cloud-workspace "<cloud-workspace-id>" \
+  --server-url https://agents.example.com \
+  --permissions agents:read,runs:read,sessions:write,sessions:read \
+  --ttl-seconds 300 \
+  --yes
+```
+
+The CLI prints the approvals and confirms interactively unless `--yes` is given. The
+code has 256 bits of entropy, is shown once, is stored only as a SHA-256 hash on the
+Agent Server, is single-use and expires in at most 300 seconds. `POST /v1/pairing/inspect`
+returns a signed assertion for the code without consuming it; `POST /v1/pairing/complete`
+consumes it atomically.
+
+Other CLI commands: `pnpm pairing list`, `pnpm pairing revoke <pairingId>` and
+`pnpm pairing rotate-key`.
+
+### Direct local/private flow
+
+Used for loopback and private-network Agent Servers (and plain HTTP on loopback
+development servers):
+
+1. The signed-in Cloud owner/admin enters the server URL and pairing code. The browser
+   calls the Agent Server `/v1/pairing/inspect`, which returns a signed pairing info
+   assertion.
+2. The browser sends the assertion and its DPoP proof to Cloud
+   `POST /api/v1/workspaces/:workspaceId/hosts/pairing/start`. Cloud verifies the
+   Ory session, live owner/admin role, assertion signature, exact issuer, workspace and
+   origin, then signs a <= 5 minute `nexus-pairing-grant` bound to `sub`, `aud=serverId`,
+   `workspace`, `pairing`, `product`, scoped permissions and `cnf.jkt` (the browser key).
+3. The browser calls the Agent Server `/v1/pairing/complete` with the grant and a DPoP
+   proof including `ath`. The Agent Server verifies the Cloud signature with its pinned
+   Cloud keys, checks the claim bindings, consumes the code, records the individual
+   non-admin principal for the Cloud subject and returns a signed pairing receipt.
+4. The browser sends the receipt to Cloud `.../pairing/finalize`. Cloud verifies the
+   receipt with the pinned server key, consumes the pending pairing once and creates or
+   updates the paired host record. Re-pairing an endpoint updates the existing link id
+   and revokes any previously active local pairing for the same issuer/workspace/tenant.
+
+### Remote gateway flow
+
+Used for public HTTPS Agent Servers:
+
+1. The browser submits the URL and code to Cloud `.../pairing/start` with
+   `routingMode: "proxy"`.
+2. Cloud verifies the Ory session and live owner/admin role, then calls the Agent
+   Server `/v1/pairing/inspect` and `/v1/pairing/complete` itself using its own
+   short-lived gateway DPoP key bound to the grant (`cnf.jkt`).
+3. Cloud verifies the signed pairing receipt and saves the paired host. No static
+   credential is stored. The browser never needs direct network access to the remote
+   server.
+
+### Token issuance and use
+
+Direct browser clients renew tokens through
+`POST /api/v1/workspaces/:workspaceId/hosts/:hostId/pairing/token` with a DPoP proof
+over the Cloud request. Cloud re-reads live workspace membership and role before signing
+a `nexus-delegated-access` token of at most 300 seconds.
+
+Direct requests carry `Authorization: DPoP <token>` and a fresh `DPoP` proof containing
+`htm`, `htu`, `iat`, `jti` and `ath`. The Agent Server verifies:
+
+- Cloud JWT signature (with issuer/audience checks), issuer equals the paired Cloud
+  issuer, audience equals the server's own persistent `serverId`, workspace, pairing,
+  product, lifetime <= 300 seconds and permissions within the local ceiling.
+- DPoP proof type/algorithm, public EC P-256 key, `cnf.jkt` thumbprint match, method,
+  exact configured server origin + path, `ath`, `iat` skew (60 seconds), `jti` length and
+  single-use replay protection persisted in `nexus_dpop_replays`.
+- The pairing is still active and the individual Cloud subject identity is active.
+- Every request maps the Cloud subject to its own non-admin local principal
+  (`role = "user"`) with grants equal to the intersection of the token permissions and
+  the server-approved ceiling. A paired user is never mapped to a shared server admin.
+
+Proxy requests mint a new per-user delegated token on every request after re-reading
+live membership/role; Cloud sends `Authorization: DPoP <token>` plus a proof signed by
+its gateway key. No shared server credential is stored or forwarded.
+
+### Local permission and stream enforcement
+
+Paired tokens are checked against a route permission boundary for `/v1` and the
+remaining `/ui` SSE protocol endpoints (activity, run events, timelines and evaluation
+run events). Server administration routes (API keys, users, enterprise providers,
+operator grants, template references, private connectors, provider connections,
+webhook management, outbox and release/approval policies) are denied to paired tokens
+even if the Cloud role is owner/admin. Streams re-check the pairing active state and
+token expiry on their refresh loop and close with `authorization_lost` when revoked or
+expired. The local permission ceiling always wins over the Cloud workspace role:
+members receive only the read/invoke subset; owner/admin roles receive only the
+approved ceiling.
+
+## Claims
+
+| Token | Type / token_use | Lifetime | Key claims |
+| --- | --- | --- | --- |
+| Pairing grant | `nexus-pairing-grant` | <= 300 s | `aud=serverId`, `workspace`, `pairing`, `product=nexus`, `sub`, `permissions`, `cnf.jkt`, `jti` |
+| Pairing info | JWS, type claim `nexus-pairing-info` | <= code expiry | `iss/aud`, `pairingId`, `serverId`, `serverOrigin`, `cloudIssuer`, `cloudWorkspaceId`, `permissionCeiling`, `codeExpiresAt` |
+| Pairing receipt | JWS, type claim `nexus-pairing-receipt` | <= 10 min | Matching pairing/server/issuer/workspace/origin, `grantJti`, `permissionCeiling`, `permissions` |
+| Delegated access | `nexus-delegated-access` | <= 300 s | `aud=serverId`, `sub`, `workspace`, `pairing`, `product=nexus`, `permissions`, `channel`, `cnf.jkt`, `jti` |
+| Revocation grant | `nexus-pairing-revoke` | <= 300 s | `aud=serverId`, `sub`, `workspace`, `pairing`, `cnf.jkt` |
+
+## Browser persistence and upgrade safety
+
+- The old `kasitek-cloud:direct-credentials` localStorage key is purged on module load,
+  sign-out, account change, workspace switch and disconnect. Raw server keys, access
+  tokens, refresh tokens and ID tokens are never written to localStorage or
+  sessionStorage.
+- DPoP private keys are generated with `extractable: false` and exist only in page
+  memory. Short-lived access tokens are cached in memory and renewed through the
+  HttpOnly Cloud session cookie. A same-tab reload or re-login creates a fresh key and
+  renews a token; no credential needs to be persisted.
+- Sign-out and workspace switch clear in-memory tokens and keys. A 401/revocation
+  response invalidates the in-memory access for that connection and the workspace shell
+  shows the recovery panel with a Re-pair action.
+
+## Disconnect, revocation, rotation, renewal and offline behavior
+
+- **Disconnect direct link**: Cloud issues a short-lived DPoP-bound revocation grant
+  to the owner/admin browser; the browser calls the Agent Server `/v1/pairing/revoke`;
+  Cloud then removes the link. If the local server is unreachable, the UI fails closed
+  and does not claim the server pairing was revoked; the administrator can revoke it
+  with `pnpm pairing revoke <id>`.
+- **Disconnect proxy link**: Cloud signs a revocation grant with its gateway key and
+  calls the remote `/v1/pairing/revoke` while deleting the link. If the remote server is
+  unreachable, Cloud still removes the link (no new tokens can be issued); existing
+  tokens expire within five minutes and the server admin can revoke the pairing locally.
+- **Server-side revoke**: An Agent Server admin can revoke any pairing immediately
+  (`POST /v1/pairing/:id/revoke` or CLI); existing tokens and open streams stop within
+  the next stream refresh (<= ~0.5 s) or immediately on the next request.
+- **Rotation**: New pairing codes for the same local tenant/Cloud issuer/workspace
+  atomically revoke the old active local pairing when the new one completes. Cloud
+  re-pairing updates the existing link id. Agent Server identity signing keys can be
+  rotated with `pnpm pairing key/rotate` without breaking active Cloud tokens. Cloud
+  signing keys rotate by publishing the new key in `CLOUD_TOKEN_SIGNING_KEY` and
+  keeping previous public keys in `CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS`; Agent Servers
+  refresh JWKS on an unknown `kid`.
+- **Offline**: A direct Agent Server that is temporarily unreachable shows an offline
+  state and recovers after restart with the durable pairing (server identity persists
+  in Postgres). An offline Agent Server cannot verify tokens issued while it was down
+  until it returns; no offline token cache is written in the browser.
+
+## Legacy links and migration
+
+Cloud schema migration `004_host_pairing.sql` adds pairing columns and pending-pairing
+state, clears `credential_ciphertext` for every existing external link, marks legacy
+links `pairing_status = 'unpaired'` and `status = 'disabled'`, and preserves host ids,
+names, endpoints and connection selections. The Cloud API rejects `/hosts/test` and
+`/hosts/external` with `410 PAIRING_REQUIRED`, ignores stored credentials, and returns
+`409 HOST_REPAIR_REQUIRED` for proxy/check/agents operations on unpaired links. The UI
+shows **Re-pair required** and links to the pairing flow prefilled with the existing
+endpoint and name; completing a new pairing updates the same Cloud link id. The legacy
+`hosts/credentials.ts` module was removed.
+
+Agent Server migration `0069_nexus_pairing.sql` adds `nexus_server_identity`,
+`nexus_pairings`, `nexus_pairing_identities` and `nexus_dpop_replays`. It does not
+alter standalone API keys, UI sessions or embedded browser sessions.
+
+## Configuration
+
+Cloud API:
+
+- `CLOUD_PUBLIC_URL`: exact public HTTPS origin used as token `iss` and in discovery.
+- `CLOUD_TOKEN_SIGNING_KEY`: private ES256 JWK JSON for durable Cloud token signing.
+  Required in production; development/test generates an ephemeral key when omitted.
+- `CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS`: optional JSON array of previous public JWKs to
+  publish during Cloud key rotation.
+- `CLOUD_ORY_*` and `CLOUD_SESSION_SECRET`: unchanged shared KasiTek Ory login.
+
+Agent Server:
+
+- `PUBLIC_BASE_URL`: exact public origin for pairing (validated against `serverUrl`);
+  HTTPS, or HTTP on loopback for local development.
+- `SECRETS_KEY`: encrypts the persistent Agent Server signing key at rest (and other
+  existing secrets).
+- `CORS_ALLOWED_ORIGINS`: must include the hosted Nexus frontend origin for
+  browser-direct pairing and DPoP requests. The server permits the `dpop` header.
+
+## Verification
+
+- Cloud API: `pnpm --filter @kasitek/cloud-api test` (pairing grants, DPoP proof
+  validation, issuer/workspace/ceiling/origin checks, forged/expired assertions,
+  single-use finalize, live membership/role changes, proxy per-user DPoP, revocation,
+  legacy link rejection).
+- Cloud Postgres migration/store:
+  `CLOUD_PAIRING_TEST_DATABASE_URL=<dedicated-db> pnpm --filter @kasitek/cloud-api test`
+  exercises `tests/pairing.postgres.test.ts` (first four schema files, legacy host
+  cleanup, pending pairing single-use, membership roles).
+- Agent Server: `DATABASE_URL=<dedicated-test-db> pnpm vitest run test/nexus-pairing.test.ts`
+  (admin CLI/API, signed inspect/receipt, wrong issuer/audience/workspace/ceiling,
+  forged/expired tokens, DPoP replay/URI/method/ath/iat, individual identities,
+  admin route denial, stream auth/reauthorization, Cloud JWKS key rotation, local
+  re-pair rotation, server key rotation, Cloud revocation grant replay).
+- Browser integration (real local Cloud, two real Agent Servers, two Postgres
+  databases, HTTPS gateway fixture, test OIDC provider, Chromium):
+  `PAIRING_E2E_PG_ADMIN_URL=<postgres-admin-url> pnpm --filter @kasitek/cloud-web test:browser`
+  covers OIDC sign-in, legacy storage purge, direct and proxy connect, DPoP-only
+  requests, same-tab reload, logout/login, offline/restart, server-side revocation,
+  re-pair rotation, disconnect on both sides, and secret-free browser storage.
+- Web unit tests: `pnpm --filter @kasitek/cloud-web test` cover non-extractable keys,
+  DPoP proof claims/verification, token renewal in memory, legacy purge and categories.
+
+## Release record
+
+```text
+Change: Secure durable Nexus Agent Server pairing replaces static Agent Server credentials.
+Owner: Platform engineering.
+Risk: high (authentication boundary and credential removal).
+Affected services and user surfaces: Cloud API, Nexus web client, Agent Server API/CLI/migrations, Postgres cloud control schema.
+Platform release version or release ID: not set by this change; commit/migration ids are the identifiers.
+API/schema/migration changes: Cloud 004_host_pairing.sql (additive + legacy credential cleanup); Agent Server 0069_nexus_pairing.sql (additive); new /v1/pairing routes and Cloud host pairing/token/revoke routes; legacy /hosts/test and /hosts/external return 410.
+Feature flag or rollout method: no flag; deploy migration first, then Cloud API and Agent Server, then web. Legacy links remain visible in Re-pair required state.
+Analytics events and success metrics: audit events host.pairing_started, host.paired, host.repaired, host.token_issued, host.disconnected, host.deleted and Agent Server nexus.pairing.* audit rows. Success is a completed pairing, token renewal, and zero stored host credentials.
+Logs, metrics, dashboards, and alerts: existing structured request logs and Cloud/Agent audit tables; tokens, codes and keys are never logged. No new dashboards; watch 401/403 pairing error codes and pairing failures. Redaction evidence is covered by unit and browser storage assertions.
+User, API, internal, and operational documentation: products/cloud/docs/secure-server-pairing.md, products/cloud/README.md, products/cloud/docs/architecture/control-plane.md, products/cloud/api/.env.example, agents/docs/operations/secure-pairing.md, agents/.env.example, products/growth/docs/internal/architecture/nexus-server-pairing.md.
+Validation evidence: Cloud API tests, Postgres pairing test, Agent Server nexus-pairing tests, Cloud web unit tests, and the real browser integration test listed above.
+Rollback or disable plan: roll back web and Cloud/Agent Server code together; keep the additive tables. Legacy credential columns are cleared, so rolling back to static-credential Cloud code requires re-issuing credentials explicitly; do not restore legacy links silently. Short-lived Cloud tokens expire within five minutes; revoke pairings with the CLI for immediate cutoff.
+Post-release review date: 2027-01-21 (or before production promotion).
+```
+
+## Known limits
+
+- The Cloud Ory session cookie is a signed, HttpOnly cookie with a fixed expiry; logout
+  clears it in the browser and pairing renewal checks live membership/role, but a
+  previously captured session cookie is not individually denylisted. Pairing tokens are
+  still limited to five minutes and Agent Server-side revocation is immediate.
+- Direct disconnect requires the local Agent Server to be reachable for two-sided
+  revocation; otherwise use `pnpm pairing revoke` on the server (the UI fails closed).
+- No invitation/membership management UI was added; live membership/role behavior was
+  verified through the store/API tests and browser flow for the authenticated owner.

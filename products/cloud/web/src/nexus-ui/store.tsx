@@ -981,6 +981,12 @@ export function AgentsUiRuntimeProvider({
         await loadLiveData();
       } catch (error) {
         if (cancelled) return;
+        if (error instanceof ApiError && error.status === 401) {
+          setSession(null);
+          setAuthNotice(error.message || "Your session expired or was revoked. Sign in again or re-pair the server.");
+          setConnectionState("unauthenticated");
+          return;
+        }
         setConnectionState("offline");
         setLoadError(errorMessage(error));
       }

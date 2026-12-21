@@ -31,6 +31,7 @@ This is the canonical home for private Kasitek documentation.
 - [Agents implementation status](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/source-boundary.md)
 - [Documentation Maintenance](./operations/documentation-maintenance.md)
 - [Shared workspace email connections](./architecture/shared-workspace-email-connections.md)
+- [Nexus server pairing](./architecture/nexus-server-pairing.md)
 
 ## Structure
 

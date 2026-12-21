@@ -5,7 +5,7 @@ Cloud). Public guides are at `https://docs.kasitek.co.za/nexus/` and source in
 `apps/docs/src/content/docs/nexus/`.
 
 - `web/`: React 19 + Vite hosted Nexus client (`@kasitek/cloud-web`). The Nexus screens live in `web/src/nexus-ui/`, migrated from the retired `@kasitek/agents-ui` package; the Agents repository now ships only the headless server/API/SDK.
-- `api/`: control-plane backend (`@kasitek/cloud-api`) for accounts, workspaces, Agent Server connections, managed deployments, managed platform inference ("Nexus Default"), usage and billing entitlements. See [docs/managed-inference.md](docs/managed-inference.md) for inference setup, quotas, grants and rollback.
+- `api/`: control-plane backend (`@kasitek/cloud-api`) for accounts, workspaces, paired Agent Server connections, managed deployments, managed platform inference ("Nexus Default"), usage and billing entitlements. See [docs/managed-inference.md](docs/managed-inference.md) for inference setup, quotas, grants and rollback and [docs/secure-server-pairing.md](docs/secure-server-pairing.md) for pairing, DPoP, revocation and rotation.
 
 ## Local development
 
@@ -16,7 +16,7 @@ pnpm dev:cloud-api
 pnpm dev:cloud
 ```
 
-Shared KasiTek Ory sign-in is required locally and in production. Set `CLOUD_ORY_ISSUER`, `CLOUD_ORY_CLIENT_ID`, `CLOUD_ORY_CLIENT_SECRET`, `CLOUD_ORY_REDIRECT_URI`, `CLOUD_FRONTEND_URL` and a 32+ character `CLOUD_SESSION_SECRET` (or a 32+ byte `CLOUD_SECRET_KEY`). Startup fails closed if the Ory client settings are missing. Nexus has no development identity mode, fallback header login or local sign-in bypass; requests carrying `x-cloud-account-*` identity headers are rejected. The local Hydra client is registered from `infra/identity-ory` as `nexus`.
+Shared KasiTek Ory sign-in is required locally and in production. Set `CLOUD_ORY_ISSUER`, `CLOUD_ORY_CLIENT_ID`, `CLOUD_ORY_CLIENT_SECRET`, `CLOUD_ORY_REDIRECT_URI`, `CLOUD_FRONTEND_URL`, a 32+ character `CLOUD_SESSION_SECRET` (or a 32+ byte `CLOUD_SECRET_KEY`) and `CLOUD_PUBLIC_URL` (the token issuer). Production also requires `CLOUD_TOKEN_SIGNING_KEY` (ES256 private JWK JSON); `CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS` can publish previous keys during rotation. Startup fails closed if the Ory client or production signing key settings are missing. Nexus has no development identity mode, fallback header login or local sign-in bypass; requests carrying `x-cloud-account-*` identity headers are rejected. The local Hydra client is registered from `infra/identity-ory` as `nexus`.
 
 ## Backend commands
 
@@ -27,11 +27,11 @@ pnpm --filter @kasitek/cloud-api build
 pnpm --filter @kasitek/cloud-api migrate
 ```
 
-For Postgres persistence, create a dedicated database, copy `api/.env.example` to `api/.env`, set `CLOUD_STORE=postgres`, `CLOUD_DATABASE_URL`, and a 32-byte `CLOUD_SECRET_KEY` (`openssl rand -hex 32`), then run the migration command. Migrations live in `api/schema/` and apply in filename order.
+For Postgres persistence, create a dedicated database, copy `api/.env.example` to `api/.env`, set `CLOUD_STORE=postgres`, `CLOUD_DATABASE_URL`, and a 32-byte `CLOUD_SECRET_KEY` (`openssl rand -hex 32`), then run the migration command. Migrations live in `api/schema/` and apply in filename order. Migration `004_host_pairing.sql` disables and clears credentials from legacy console links so they re-pair safely.
 
 ## Boundaries
 
-- The control plane owns accounts, workspaces, memberships, server connection records, managed deployment records, usage aggregation and entitlement links.
-- Agent configuration, conversations, runs, knowledge, memory, tools and channels stay in the Agent Server. The control plane talks to servers through their HTTP endpoints (`/health`, `/v1/agents`) and stores only encrypted connection credentials.
+- The control plane owns accounts, workspaces, memberships, paired server connection records, managed deployment records, usage aggregation and entitlement links.
+- Agent configuration, conversations, runs, knowledge, memory, tools and channels stay in the Agent Server. The control plane talks to paired servers through short-lived Cloud-signed delegated tokens (direct browser DPoP or authenticated gateway) and never stores a permanent Agent Server API key for a paired link.
 - `services/billing` remains the financial system of record. `CLOUD_BILLING_*` wiring is scaffolded but not yet connected.
-- See [docs/architecture/control-plane.md](docs/architecture/control-plane.md) for the target shape.
+- See [Secure server pairing](docs/secure-server-pairing.md) and [docs/architecture/control-plane.md](docs/architecture/control-plane.md) for the target shape and verification commands.

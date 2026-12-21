@@ -70,38 +70,50 @@ async function completeSignIn(page) {
   throw new Error(`Sign-in did not complete; current URL: ${page.url()}`);
 }
 
-async function connectDirectInApp(page, { name, endpointUrl, credential, expectedAgent, forbiddenAgent }) {
-  await page.locator("button.shell-server[aria-haspopup=\"true\"]").click();
-  await page.waitForSelector(".shell-popover");
-  await page.locator(".shell-popover").getByRole("button", { name: /^Connect server/ }).click();
-  await page.waitForURL(/\/settings\/connections\/connect/, { timeout: 10_000 });
-  await page.waitForTimeout(300);
+async function resolveCloudIssuer() {
+  try {
+    const response = await fetch(`${baseUrl}/.well-known/nexus/configuration`);
+    if (response.ok) {
+      const payload = await response.json();
+      if (typeof payload.issuer === "string" && payload.issuer) return payload.issuer.replace(/\/+$/, "");
+    }
+  } catch {
+    // Fall back to the browser origin when the hosted deployment serves the Cloud API on the same origin.
+  }
+  return baseUrl;
+}
 
-  const connectButton = page.getByRole("button", { name: "Connect", exact: true });
-  assert.equal(await connectButton.isDisabled(), true, "Connect must be disabled before testing");
+async function createPairingCode(serverUrl, adminKey, workspaceId, cloudIssuer, serverBaseUrl = serverUrl) {
+  const response = await fetch(`${serverUrl}/v1/pairing/requests`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${adminKey}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      cloudIssuer,
+      cloudWorkspaceId: workspaceId,
+      serverUrl: serverBaseUrl,
+      product: "nexus",
+      permissions: ["agents:read", "runs:read", "sessions:write", "sessions:read"],
+    }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  assert.ok(response.ok, `Creating pairing code failed (${response.status}): ${JSON.stringify(payload)}`);
+  assert.match(payload.code, /^nxp_/);
+  return { code: payload.code, pairingId: payload.pairing?.id };
+}
+
+async function connectDirectInApp(page, { name, endpointUrl, code, expectedAgent, forbiddenAgent }) {
+  await page.goto(`${baseUrl}/settings/connections/connect`, { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
   await page.locator("input").nth(0).fill(name);
   await page.locator("input").nth(1).fill(endpointUrl);
-  await page.locator("input[type=password]").fill(credential);
-  assert.equal(await connectButton.isDisabled(), true, "Connect must stay disabled until a test passes");
-
-  await page.getByRole("button", { name: "Test connection" }).click();
-  await page.waitForSelector(".cloud-test-result");
-  const testText = await page.locator(".cloud-test-result").innerText();
-  assert.match(testText, /Connection verified/);
-  assert.equal(await connectButton.isDisabled(), false);
-
-  await connectButton.click();
-  await page.waitForURL(/\/workspace\/overview/, { timeout: 20_000 });
-  await page.getByText(expectedAgent, { exact: false }).first().waitFor({ timeout: 20_000 });
+  await page.locator("input[type=password]").fill(code);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.waitForURL(/\/workspace\/overview/, { timeout: 30_000 });
+  await page.getByText(expectedAgent, { exact: false }).first().waitFor({ timeout: 30_000 });
   if (forbiddenAgent) {
     assert.equal(await page.getByText(forbiddenAgent, { exact: false }).count(), 0);
   }
   return page.url().match(/connections\/([^/]+)\/workspace/)?.[1];
-}
-
-async function reconnectDirect(page, credential) {
-  await page.locator("input[type=password]").fill(credential);
-  await page.getByRole("button", { name: "Reconnect" }).click();
 }
 
 if (!baseUrl) {
@@ -113,6 +125,7 @@ if (!baseUrl) {
     let page;
     let errors = [];
     let workspaceId = "";
+    let cloudIssuer = "";
     let deviceId = "";
     let localHostId = "";
     let remoteHostId = "";
@@ -212,42 +225,39 @@ if (!baseUrl) {
       });
       assert.ok(created.ok(), `Creating test workspace failed with HTTP ${created.status()}`);
       workspaceId = (await created.json()).workspace.id;
+      cloudIssuer = await resolveCloudIssuer();
       await page.evaluate((id) => localStorage.setItem("kasitek-cloud:workspace", id), workspaceId);
       await page.reload({ waitUntil: "networkidle" });
       await page.waitForTimeout(600);
     });
 
-    test("test-before-save rejects a bad credential, recovers, and connects isolated local and remote servers", async () => {
+    test("invalid pairing code fails cleanly and paired local and remote servers connect", async () => {
       await page.goto(`${baseUrl}/settings/connections/connect`, { waitUntil: "networkidle" });
       await page.waitForTimeout(400);
       const connectButton = page.getByRole("button", { name: "Connect", exact: true });
-      assert.equal(await connectButton.isDisabled(), true);
-
       await page.locator("input").nth(0).fill(localName);
       await page.locator("input").nth(1).fill(localServerUrl);
-      await page.locator("input[type=password]").fill("wrong-credential");
-      await page.getByRole("button", { name: "Test connection" }).click();
-      await page.waitForSelector(".cloud-test-result");
-      const failedText = await page.locator(".cloud-test-result").innerText();
-      assert.match(failedText, /Credential rejected/);
-      assert.equal(await connectButton.isDisabled(), true, "Failed test must not enable Connect");
-
-      await page.locator("input[type=password]").fill(localServerKey);
-      await page.getByRole("button", { name: "Test connection" }).click();
-      await page.waitForSelector(".cloud-test-result.ok");
-      assert.match(await page.locator(".cloud-test-result").innerText(), /Connection verified/);
+      await page.locator("input[type=password]").fill("nxp_invalid_pairing_code_0000000000");
       await connectButton.click();
-      await page.waitForURL(/\/workspace\/overview/, { timeout: 20_000 });
-      await page.getByText(localAgent.name, { exact: false }).first().waitFor({ timeout: 20_000 });
+      const alert = page.locator("[role=alert]");
+      await alert.waitFor({ timeout: 15_000 });
+      assert.match(await alert.innerText(), /Pairing code|invalid|rejected/i);
+
+      const localPairing = await createPairingCode(localServerUrl, localServerKey, workspaceId, cloudIssuer);
+      await page.locator("input[type=password]").fill(localPairing.code);
+      await connectButton.click();
+      await page.waitForURL(/\/workspace\/overview/, { timeout: 30_000 });
+      await page.getByText(localAgent.name, { exact: false }).first().waitFor({ timeout: 30_000 });
       assert.equal(await page.getByText(remoteAgent.name, { exact: false }).count(), 0);
       localHostId = page.url().match(/connections\/([^/]+)\/workspace/)?.[1] ?? "";
       assert.ok(localHostId);
       await screenshot(page, "browser-02-local-connected");
 
+      const remotePairing = await createPairingCode(remoteServerUrl, remoteServerKey, workspaceId, cloudIssuer);
       remoteHostId = await connectDirectInApp(page, {
         name: remoteName,
         endpointUrl: remoteServerUrl,
-        credential: remoteServerKey,
+        code: remotePairing.code,
         expectedAgent: remoteAgent.name,
         forbiddenAgent: localAgent.name,
       });
@@ -256,7 +266,7 @@ if (!baseUrl) {
       await screenshot(page, "browser-03-remote-connected");
     });
 
-    test("server switcher persists selection and reload requires re-entering the browser-direct credential", async () => {
+    test("server switcher persists selection and reload restores the paired session without stored credentials", async () => {
       await page.locator("button.shell-server[aria-haspopup=\"true\"]").click();
       await page.waitForSelector(".shell-popover");
       await page.locator(".shell-popover").getByRole("button", { name: new RegExp(`^${escapeRegex(localName)}`) }).click();
@@ -272,13 +282,14 @@ if (!baseUrl) {
       assert.equal((await selectionResponse.json()).hostId, localHostId);
 
       await page.reload({ waitUntil: "networkidle" });
-      await page.getByText(`Reconnect to ${localName}`, { exact: false }).waitFor({ timeout: 15_000 });
-      await reconnectDirect(page, "wrong-credential");
-      await page.locator("[role=alert]").waitFor({ timeout: 10_000 });
-      assert.match(await page.locator("[role=alert]").innerText(), /rejected|Credential/i);
-      await reconnectDirect(page, localServerKey);
       await page.getByText(localAgent.name, { exact: false }).first().waitFor({ timeout: 20_000 });
-      await screenshot(page, "browser-04-reconnected");
+      assert.equal(await page.getByText(`Reconnect to ${localName}`, { exact: false }).count(), 0);
+      const storage = await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
+      assert.equal(storage.includes("kasitek-cloud:direct-credentials"), false, "Legacy credential storage must be purged");
+      assert.equal(storage.includes(localServerKey), false, "Raw server keys must not be persisted in the browser");
+      assert.equal(/eyJ[A-Za-z0-9_-]+\./.test(storage), false, "Access tokens must stay in memory only");
+      assert.equal(await page.getByText(remoteAgent.name, { exact: false }).count(), 0);
+      await screenshot(page, "browser-04-reloaded");
     });
 
     test("menu navigation and product switcher work from the workspace shell", async () => {
@@ -308,8 +319,6 @@ if (!baseUrl) {
         `${baseUrl}/settings/connections/${localHostId}/workspace/agents/${localAgent.id}/configure`,
         { waitUntil: "networkidle" },
       );
-      await page.getByText(`Reconnect to ${localName}`, { exact: false }).waitFor({ timeout: 15_000 });
-      await reconnectDirect(page, localServerKey);
       const instructions = page.locator('textarea[aria-label="Instructions"]');
       await instructions.waitFor({ timeout: 20_000 });
       const original = await instructions.inputValue();
@@ -371,24 +380,27 @@ if (!baseUrl) {
       await page.unroute(
         (url) => url.origin === new URL(localServerUrl).origin && url.pathname === "/v1/workspace/agents",
       );
-      await page.getByRole("button", { name: "Re-enter credential" }).click();
-      await page.getByText(`Reconnect to ${localName}`, { exact: false }).waitFor({ timeout: 15_000 });
-      await reconnectDirect(page, localServerKey);
-      await page.getByText(localAgent.name, { exact: false }).first().waitFor({ timeout: 20_000 });
+      await page.getByRole("button", { name: "Re-pair server" }).click();
+      await page.waitForURL(/\/settings\/connections\/connect/, { timeout: 10_000 });
+      const rePair = await createPairingCode(localServerUrl, localServerKey, workspaceId, cloudIssuer);
+      await page.locator("input[type=password]").fill(rePair.code);
+      await page.getByRole("button", { name: "Connect", exact: true }).click();
+      await page.waitForURL(/\/workspace\/overview/, { timeout: 30_000 });
+      await page.getByText(localAgent.name, { exact: false }).first().waitFor({ timeout: 30_000 });
     });
 
-    test("disconnecting a browser forgets its credential and selection but keeps the saved link and server data", async () => {
+    test("disconnecting revokes the pairing on both sides, removes the link and keeps server data", async () => {
       await page.goto(`${baseUrl}/settings/connections/${localHostId}`, { waitUntil: "networkidle" });
-      await page.getByRole("button", { name: "Disconnect this browser" }).waitFor({ timeout: 15_000 });
-      await page.getByRole("button", { name: "Disconnect this browser" }).click();
+      await page.getByRole("button", { name: "Disconnect", exact: true }).first().waitFor({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Disconnect", exact: true }).first().click();
       const dialog = page.getByRole("dialog", { name: new RegExp(`Disconnect ${escapeRegex(localName)}`) });
       await dialog.waitFor({ timeout: 5_000 });
-      assert.match(await dialog.innerText(), /not changed/);
-      await dialog.getByRole("button", { name: "Disconnect browser" }).click();
+      assert.match(await dialog.innerText(), /both sides|not changed/i);
+      await dialog.getByRole("button", { name: "Disconnect", exact: true }).click();
       await page.waitForURL(`${baseUrl}/settings/connections`, { timeout: 15_000 });
       await page.waitForTimeout(800);
       const body = await page.locator("body").innerText();
-      assert.match(body, new RegExp(escapeRegex(localName)));
+      assert.equal(body.includes(localName), false, "Disconnected link should be removed from Cloud");
       assert.match(body, new RegExp(escapeRegex(remoteName)));
       const storage = await page.evaluate(() =>
         JSON.stringify({
@@ -396,13 +408,20 @@ if (!baseUrl) {
           session: Object.fromEntries(Object.entries(sessionStorage)),
         }),
       );
-      assert.equal(storage.includes(localServerKey), false, "Disconnecting must forget the browser credential");
+      assert.equal(storage.includes("kasitek-cloud:direct-credentials"), false);
+      assert.equal(storage.includes(localServerKey), false, "Disconnecting must forget browser access");
       const stillThere = await fetchServerJson(
         localServerUrl,
         localServerKey,
         `/v1/workspace/agents/${localAgent.id}`,
       );
       assert.ok(stillThere?.agent?.id || stillThere?.id, "Disconnecting must not delete server data");
+      const pairingsResponse = await fetch(`${localServerUrl}/v1/pairing`, {
+        headers: { authorization: `Bearer ${localServerKey}` },
+      });
+      assert.ok(pairingsResponse.ok);
+      const pairings = (await pairingsResponse.json()).pairings;
+      assert.ok(pairings.some((pairing) => pairing.status === "revoked"), "Disconnect must revoke the Agent Server pairing");
       await screenshot(page, "browser-08-after-disconnect");
     });
 
@@ -421,7 +440,6 @@ if (!baseUrl) {
       await page.waitForURL(`${baseUrl}/settings/connections`, { timeout: 30_000 });
       await page.waitForTimeout(1000);
       const body = await page.locator("body").innerText();
-      assert.match(body, new RegExp(escapeRegex(localName)));
       assert.match(body, new RegExp(escapeRegex(remoteName)));
       const session = await (await page.request.get(`${baseUrl}/api/v1/session`)).json();
       assert.ok(session.account?.email);

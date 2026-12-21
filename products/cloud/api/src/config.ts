@@ -15,6 +15,8 @@ const configurationSchema = z.object({
   CLOUD_ORY_CLIENT_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CLOUD_ORY_REDIRECT_URI: z.preprocess(emptyToUndefined, z.url().optional()),
   CLOUD_SECRET_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+  CLOUD_TOKEN_SIGNING_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CLOUD_BILLING_SERVICE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CLOUD_BILLING_SERVICE_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
   CLOUD_BILLING_SNAPSHOT_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
@@ -149,6 +151,10 @@ export interface CloudConfig {
   sessionSecret: string;
   ory: CloudOryConfig;
   secretKey: string | null;
+  /** ES256 private JWK used to sign short-lived Nexus pairing and delegated tokens. */
+  tokenSigningKey: string | null;
+  /** Optional JSON array of previous public JWKs kept in JWKS during key rotation. */
+  tokenPreviousPublicKeys: string | null;
   publicUrl: string;
   billing: {
     configured: boolean;
@@ -184,6 +190,11 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
   };
   if (parsed.NODE_ENV === "production" && !parsed.CLOUD_FRONTEND_URL) {
     throw new Error("CLOUD_FRONTEND_URL is required in production");
+  }
+  if (parsed.NODE_ENV === "production" && !parsed.CLOUD_TOKEN_SIGNING_KEY) {
+    throw new Error(
+      "CLOUD_TOKEN_SIGNING_KEY is required in production for Nexus server pairing (ES256 private JWK JSON)",
+    );
   }
   const sessionSecret = parsed.CLOUD_SESSION_SECRET ?? parsed.CLOUD_SECRET_KEY ?? null;
   if (!sessionSecret || sessionSecret.length < 32) {
@@ -233,6 +244,8 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
     sessionSecret,
     ory,
     secretKey: parsed.CLOUD_SECRET_KEY ?? null,
+    tokenSigningKey: parsed.CLOUD_TOKEN_SIGNING_KEY ?? null,
+    tokenPreviousPublicKeys: parsed.CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS ?? null,
     publicUrl,
     billing: {
       configured: Boolean(

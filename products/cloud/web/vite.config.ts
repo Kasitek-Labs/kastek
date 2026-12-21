@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/api": { target: apiTarget, changeOrigin: false },
         "/health": { target: apiTarget, changeOrigin: false },
+        "/.well-known/nexus": { target: apiTarget, changeOrigin: false },
       },
     },
     preview: { host: "127.0.0.1", port: 3160, strictPort: true },

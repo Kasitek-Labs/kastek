@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowUpRight, Plus, RefreshCw, Server } from "lucide-react";
-import type { CloudHost } from "@kasitek-labs/contracts";
+import type { CloudHostView } from "@/app/pairingTypes";
 import { Badge, Button, EmptyState } from "@/nexus-ui";
 import { cloudApi, errorMessage } from "@/app/api";
 import { routingLabel } from "@/app/nav";
@@ -12,7 +12,7 @@ import { SettingsTabs } from "./SettingsTabs";
 export function HostsPage() {
   const { activeWorkspace, refreshVersion } = useCloud();
   const navigate = useNavigate();
-  const [hosts, setHosts] = useState<CloudHost[] | null>(null);
+  const [hosts, setHosts] = useState<CloudHostView[] | null>(null);
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,9 +114,19 @@ export function HostsPage() {
                 <Badge tone="neutral">{host.kind === "external" ? "External" : "Managed"}</Badge>
                 <Badge tone="neutral">{routingLabel(host.routingMode)}</Badge>
                 <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
+                {host.kind === "external" && host.pairingStatus !== "active" ? (
+                  <Badge tone="warning">Re-pair required</Badge>
+                ) : null}
                 {host.endpointUrl ? (
-                  <Link to={`/settings/connections/${host.id}/workspace`} className="btn btn-secondary btn-sm">
-                    Open workspace
+                  <Link
+                    to={
+                      host.kind === "external" && host.pairingStatus !== "active"
+                        ? `/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl)}&name=${encodeURIComponent(host.name)}`
+                        : `/settings/connections/${host.id}/workspace`
+                    }
+                    className="btn btn-secondary btn-sm"
+                  >
+                    {host.kind === "external" && host.pairingStatus !== "active" ? "Re-pair" : "Open workspace"}
                     <ArrowUpRight size={13} />
                   </Link>
                 ) : null}

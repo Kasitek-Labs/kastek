@@ -1,8 +1,18 @@
 import type { CloudHostRoutingMode } from "@kasitek-labs/contracts";
 import type { NexusTransport } from "@/nexus-ui/api";
+import {
+  clearAllPairedAccess,
+  clearPairedAccess,
+  directDpopFetch,
+  purgeLegacyDirectCredentials,
+} from "./nexusPairing";
 
 const DEVICE_ID_KEY = "kasitek-cloud:device-id";
 let memoryDeviceId: string | null = null;
+
+// Upgrade safety: static Agent Server credentials from older builds are
+// removed before any connection state is loaded.
+purgeLegacyDirectCredentials();
 
 /** Non-secret browser/device identifier used to scope local connections and selection. */
 export function getDeviceId(): string {
@@ -27,29 +37,14 @@ export function getDeviceId(): string {
   return memoryDeviceId;
 }
 
-function credentialKey(workspaceId: string, hostId: string): string {
-  return `${workspaceId}:${hostId}`;
-}
-
-const directCredentials = new Map<string, string>();
-
-/** Browser-direct credentials stay in memory only and are never persisted or sent to the control plane. */
-export function getDirectCredential(workspaceId: string, hostId: string): string | null {
-  return directCredentials.get(credentialKey(workspaceId, hostId)) ?? null;
-}
-
-export function setDirectCredential(workspaceId: string, hostId: string, credential: string): void {
-  const trimmed = credential.trim();
-  if (trimmed) directCredentials.set(credentialKey(workspaceId, hostId), trimmed);
-  else directCredentials.delete(credentialKey(workspaceId, hostId));
-}
-
+/** Forget in-memory DPoP keys and access tokens for one connection. */
 export function clearDirectCredential(workspaceId: string, hostId: string): void {
-  directCredentials.delete(credentialKey(workspaceId, hostId));
+  clearPairedAccess(workspaceId, hostId);
 }
 
+/** Forget all in-memory DPoP keys/access tokens and purge legacy storage. */
 export function clearAllDirectCredentials(): void {
-  directCredentials.clear();
+  clearAllPairedAccess();
 }
 
 export interface ConnectionContext {
@@ -57,7 +52,6 @@ export interface ConnectionContext {
   hostId: string;
   endpointUrl: string;
   routingMode: CloudHostRoutingMode;
-  credential?: string | null;
 }
 
 function trimTrailingSlash(value: string): string {
@@ -76,14 +70,25 @@ function normalizeUiPath(path: string): string {
 
 /** Build one immutable transport for a single workspace connection. */
 export function createNexusTransport(context: ConnectionContext): NexusTransport {
-  const credential = context.credential?.trim() ?? "";
   if (context.routingMode === "direct") {
     const base = trimTrailingSlash(context.endpointUrl);
     return {
       apiUrl: (path) => `${base}${normalizeApiPath(path)}`,
       uiUrl: (path) => `${base}${normalizeUiPath(path)}`,
-      headers: () => directRequestHeaders(credential),
+      // Each request gets a fresh DPoP proof and a short-lived token renewed
+      // in memory through the Cloud session cookie. Nothing is persisted.
+      headers: () => ({}),
       credentials: "omit",
+      fetchImpl: (input, init) =>
+        directDpopFetch(
+          {
+            workspaceId: context.workspaceId,
+            hostId: context.hostId,
+            endpointUrl: base,
+          },
+          input,
+          init,
+        ),
     };
   }
   const serverBase = `/api/v1/workspaces/${encodeURIComponent(context.workspaceId)}/hosts/${encodeURIComponent(context.hostId)}/server`;
@@ -92,12 +97,6 @@ export function createNexusTransport(context: ConnectionContext): NexusTransport
     uiUrl: (path) => `${serverBase}${normalizeUiPath(path)}`,
     credentials: "include",
   };
-}
-
-/** Direct browser calls used for connection checks and read-only host summaries. */
-export function directRequestHeaders(credential?: string | null): Record<string, string> {
-  const trimmed = credential?.trim();
-  return trimmed ? { authorization: `Bearer ${trimmed}` } : {};
 }
 
 export function directApiUrl(endpointUrl: string, path: string): string {
