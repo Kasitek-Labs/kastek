@@ -3,11 +3,11 @@ import { test } from "node:test";
 import { Pool } from "pg";
 import type { CloudInferenceStatus, CloudWorkspace } from "@kasitek-labs/contracts";
 import { buildCloudApp } from "../src/app.js";
-import { loadCloudConfig } from "../src/config.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { schemaDirectory } from "../src/store/index.js";
 import { PostgresCloudStore } from "../src/store/postgres.js";
 import type { FetchLike } from "../src/hosts/verify.js";
+import { sessionHeaders, testConfig as baseTestConfig } from "./helpers.js";
 
 const databaseUrl = process.env.CLOUD_TEST_DATABASE_URL ?? null;
 
@@ -35,26 +35,27 @@ test(
   );
   const storeA = new PostgresCloudStore(poolA);
   const storeB = new PostgresCloudStore(poolB);
-  const config = loadCloudConfig({
-    NODE_ENV: "test",
-    CLOUD_STORE: "postgres",
-    CLOUD_DATABASE_URL: databaseUrl,
-    CLOUD_SECRET_KEY: "c".repeat(64),
-    CLOUD_PUBLIC_URL: "http://127.0.0.1:4160",
-    CLOUD_OPENROUTER_API_KEY: upstreamSecret,
-    CLOUD_INFERENCE_WORKSPACE_DAILY_REQUESTS: "3",
-    CLOUD_INFERENCE_MAX_WORKSPACE_DAILY_REQUESTS: "3",
-    CLOUD_INFERENCE_GLOBAL_DAILY_REQUESTS: "5",
-    CLOUD_INFERENCE_WORKSPACE_REQUESTS_PER_MINUTE: "100",
-    CLOUD_INFERENCE_MAX_WORKSPACE_REQUESTS_PER_MINUTE: "100",
-    CLOUD_INFERENCE_GLOBAL_REQUESTS_PER_MINUTE: "100",
-    CLOUD_INFERENCE_WORKSPACE_MAX_CONCURRENT: "2",
-    CLOUD_INFERENCE_MAX_WORKSPACE_MAX_CONCURRENT: "2",
-    CLOUD_INFERENCE_GLOBAL_MAX_CONCURRENT: "10",
-    CLOUD_INFERENCE_WORKSPACE_DAILY_TOKENS: "100000",
-    CLOUD_INFERENCE_MAX_WORKSPACE_DAILY_TOKENS: "100000",
-    CLOUD_INFERENCE_GLOBAL_DAILY_TOKENS: "100000",
-  });
+  const config = baseTestConfig(
+    {
+      CLOUD_STORE: "postgres",
+      CLOUD_DATABASE_URL: databaseUrl,
+      CLOUD_PUBLIC_URL: "http://127.0.0.1:4160",
+      CLOUD_OPENROUTER_API_KEY: upstreamSecret,
+      CLOUD_INFERENCE_WORKSPACE_DAILY_REQUESTS: "3",
+      CLOUD_INFERENCE_MAX_WORKSPACE_DAILY_REQUESTS: "3",
+      CLOUD_INFERENCE_GLOBAL_DAILY_REQUESTS: "5",
+      CLOUD_INFERENCE_WORKSPACE_REQUESTS_PER_MINUTE: "100",
+      CLOUD_INFERENCE_MAX_WORKSPACE_REQUESTS_PER_MINUTE: "100",
+      CLOUD_INFERENCE_GLOBAL_REQUESTS_PER_MINUTE: "100",
+      CLOUD_INFERENCE_WORKSPACE_MAX_CONCURRENT: "2",
+      CLOUD_INFERENCE_MAX_WORKSPACE_MAX_CONCURRENT: "2",
+      CLOUD_INFERENCE_GLOBAL_MAX_CONCURRENT: "10",
+      CLOUD_INFERENCE_WORKSPACE_DAILY_TOKENS: "100000",
+      CLOUD_INFERENCE_MAX_WORKSPACE_DAILY_TOKENS: "100000",
+      CLOUD_INFERENCE_GLOBAL_DAILY_TOKENS: "100000",
+    },
+    "c".repeat(64),
+  );
 
   let releaseGate: (() => void) | null = null;
   const gate = new Promise<void>((resolve) => {
@@ -81,7 +82,7 @@ test(
   const appA = await buildCloudApp({ config, store: storeA, fetchImpl });
   const appB = await buildCloudApp({ config, store: storeB, fetchImpl });
   try {
-    const headers = { "x-cloud-account-email": `pg-${Date.now()}@example.com` };
+    const headers = sessionHeaders(`pg-${Date.now()}@example.com`);
     const session = await appA.inject({ method: "GET", url: "/api/v1/session", headers });
     assert.equal(session.statusCode, 200);
     const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;

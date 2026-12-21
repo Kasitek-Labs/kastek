@@ -29,7 +29,7 @@ Open `http://127.0.0.1:3160`. The Vite dev server proxies `/api` and `/health` t
 
 - `/`: Nexus landing page
 - `/get-started`: entry page linking to sign-in
-- `/login`: sign-in flow (Ory / development auth)
+- `/login`: shared KasiTek Ory sign-in (required locally and in production)
 - `/overview`: workspace overview
 - `/settings/connections`: connected and managed Agent Servers
 - `/settings/connections/connect`: connect and test an external local or remote Agent Server

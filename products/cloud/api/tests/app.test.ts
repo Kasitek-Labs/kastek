@@ -6,16 +6,19 @@ import { buildCloudApp } from "../src/app.js";
 import { loadCloudConfig } from "../src/config.js";
 import { MemoryCloudStore } from "../src/store/memory.js";
 import type { FetchLike } from "../src/hosts/verify.js";
+import {
+  TEST_CLIENT_ID,
+  TEST_CLIENT_SECRET,
+  TEST_ISSUER,
+  TEST_SESSION_SECRET,
+  sessionHeaders,
+  testConfig as baseTestConfig,
+} from "./helpers.js";
 
 const secretKey = "a".repeat(64);
 
 function testConfig(overrides: Record<string, string> = {}) {
-  return loadCloudConfig({
-    NODE_ENV: "test",
-    CLOUD_STORE: "memory",
-    CLOUD_SECRET_KEY: secretKey,
-    ...overrides,
-  });
+  return baseTestConfig(overrides, secretKey);
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -35,17 +38,25 @@ function capabilities(overrides: Record<string, unknown> = {}) {
   };
 }
 
-test("cloud API exposes health and creates a default workspace for a development account", async () => {
+test("cloud API exposes health and creates a default workspace for a KasiTek Ory account", async () => {
   const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore() });
   try {
     const health = await app.inject({ method: "GET", url: "/health" });
     assert.equal(health.statusCode, 200);
     assert.deepEqual(health.json(), { status: "ok" });
 
+    const authConfig = await app.inject({ method: "GET", url: "/api/auth/config" });
+    assert.equal(authConfig.statusCode, 200);
+    assert.deepEqual(authConfig.json(), {
+      mode: "ory",
+      loginUrl: "/api/auth/login",
+      logoutUrl: "/api/auth/logout",
+    });
+
     const session = await app.inject({
       method: "GET",
       url: "/api/v1/session",
-      headers: { "x-cloud-account-email": "owner@example.com", "x-cloud-account-name": "Owner" },
+      headers: sessionHeaders("owner@example.com", "Owner"),
     });
     assert.equal(session.statusCode, 200);
     const payload = session.json() as { account: { email: string; displayName: string }; workspaces: CloudWorkspace[] };
@@ -57,7 +68,7 @@ test("cloud API exposes health and creates a default workspace for a development
     const replay = await app.inject({
       method: "GET",
       url: "/api/v1/session",
-      headers: { "x-cloud-account-email": "owner@example.com" },
+      headers: sessionHeaders("owner@example.com", "Owner"),
     });
     assert.equal((replay.json() as { workspaces: CloudWorkspace[] }).workspaces.length, 1);
   } finally {
@@ -68,7 +79,7 @@ test("cloud API exposes health and creates a default workspace for a development
 test("cloud API creates workspaces and isolates them per account", async () => {
   const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore() });
   try {
-    const ownerHeaders = { "x-cloud-account-email": "owner@example.com" };
+    const ownerHeaders = sessionHeaders("owner@example.com");
     const created = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",
@@ -83,7 +94,7 @@ test("cloud API creates workspaces and isolates them per account", async () => {
     const other = await app.inject({
       method: "GET",
       url: `/api/v1/workspaces/${workspace.id}/hosts`,
-      headers: { "x-cloud-account-email": "other@example.com" },
+      headers: sessionHeaders("other@example.com"),
     });
     assert.equal(other.statusCode, 404);
 
@@ -125,7 +136,7 @@ test("cloud API tests, connects, reconnects and checks a proxied remote Agent Se
     fetchImpl,
   });
   try {
-    const headers = { "x-cloud-account-email": "owner@example.com" };
+    const headers = sessionHeaders("owner@example.com");
     const session = await app.inject({ method: "GET", url: "/api/v1/session", headers });
     const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
 
@@ -286,8 +297,8 @@ test("direct connections are browser-tested, never proxied or contacted by the b
   };
   const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore(), fetchImpl });
   try {
-    const owner = { "x-cloud-account-email": "owner@example.com" };
-    const other = { "x-cloud-account-email": "other@example.com" };
+    const owner = sessionHeaders("owner@example.com");
+    const other = sessionHeaders("other@example.com");
     const session = await app.inject({ method: "GET", url: "/api/v1/session", headers: owner });
     const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
 
@@ -469,7 +480,7 @@ test("cloud API proxies host-scoped Agent Server API and stream routes with the 
   };
   const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore(), fetchImpl });
   try {
-    const headers = { "x-cloud-account-email": "owner@example.com" };
+    const headers = sessionHeaders("owner@example.com");
     const session = await app.inject({ method: "GET", url: "/api/v1/session", headers });
     const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
     const connected = await app.inject({
@@ -514,7 +525,7 @@ test("cloud API proxies host-scoped Agent Server API and stream routes with the 
     assert.equal(blocked.statusCode, 400);
 
     // Another account cannot use the host or its proxy.
-    const other = { "x-cloud-account-email": "other@example.com" };
+    const other = sessionHeaders("other@example.com");
     const otherAgents = await app.inject({
       method: "GET",
       url: `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/v1/workspace/agents?limit=200`,
@@ -526,7 +537,7 @@ test("cloud API proxies host-scoped Agent Server API and stream routes with the 
   }
 });
 
-test("Ory mode rejects development identity headers and runs the PKCE login callback", async () => {
+test("Ory login rejects identity headers, rejects failed closed config and runs the PKCE callback", async () => {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const jwk = publicKey.export({ format: "jwk" }) as Record<string, unknown>;
   const issuer = "https://auth.example.test";
@@ -576,7 +587,6 @@ test("Ory mode rejects development identity headers and runs the PKCE login call
   };
 
   const config = testConfig({
-    CLOUD_AUTH_MODE: "ory",
     CLOUD_ORY_ISSUER: issuer,
     CLOUD_ORY_CLIENT_ID: clientId,
     CLOUD_ORY_CLIENT_SECRET: clientSecret,
@@ -586,11 +596,11 @@ test("Ory mode rejects development identity headers and runs the PKCE login call
   });
   const app = await buildCloudApp({ config, store: new MemoryCloudStore(), fetchImpl });
   try {
-    // Development identity headers are refused outside development mode.
+    // Spoofed identity headers are rejected even when a valid session cookie is present.
     const spoofed = await app.inject({
       method: "GET",
       url: "/api/v1/session",
-      headers: { "x-cloud-account-email": "owner@example.com" },
+      headers: { ...sessionHeaders("owner@example.com"), "x-cloud-account-email": "owner@example.com" },
     });
     assert.equal(spoofed.statusCode, 403);
     assert.equal((spoofed.json() as { error: { code: string } }).error.code, "IMPERSONATION_NOT_ALLOWED");
@@ -676,7 +686,6 @@ test("Ory mode rejects development identity headers and runs the PKCE login call
       NODE_ENV: "production",
       CLOUD_STORE: "postgres",
       CLOUD_DATABASE_URL: "postgres://localhost/cloud",
-      CLOUD_AUTH_MODE: "ory",
       CLOUD_ORY_ISSUER: issuer,
       CLOUD_ORY_CLIENT_ID: clientId,
       CLOUD_ORY_CLIENT_SECRET: clientSecret,
@@ -684,14 +693,46 @@ test("Ory mode rejects development identity headers and runs the PKCE login call
       CLOUD_FRONTEND_URL: "https://cloud.example.com",
       CLOUD_SESSION_SECRET: "s".repeat(48),
     });
-    assert.equal(productionConfig.authMode, "ory");
-    assert.throws(() =>
-      loadCloudConfig({
-        NODE_ENV: "production",
-        CLOUD_STORE: "postgres",
-        CLOUD_DATABASE_URL: "postgres://localhost/cloud",
-        CLOUD_AUTH_MODE: "development",
-      }),
+    assert.equal(productionConfig.ory.clientId, clientId);
+
+    const requiredEnvironment = {
+      NODE_ENV: "development",
+      CLOUD_STORE: "memory",
+      CLOUD_SECRET_KEY: secretKey,
+      CLOUD_ORY_ISSUER: TEST_ISSUER,
+      CLOUD_ORY_CLIENT_ID: TEST_CLIENT_ID,
+      CLOUD_ORY_CLIENT_SECRET: TEST_CLIENT_SECRET,
+      CLOUD_ORY_REDIRECT_URI: "http://localhost:4160/api/auth/callback",
+      CLOUD_SESSION_SECRET: TEST_SESSION_SECRET,
+    };
+    for (const key of [
+      "CLOUD_ORY_ISSUER",
+      "CLOUD_ORY_CLIENT_ID",
+      "CLOUD_ORY_CLIENT_SECRET",
+      "CLOUD_ORY_REDIRECT_URI",
+    ]) {
+      assert.throws(
+        () => loadCloudConfig({ ...requiredEnvironment, [key]: "" }),
+        /Shared KasiTek Ory login is required/,
+      );
+    }
+    assert.throws(
+      () => loadCloudConfig({ ...requiredEnvironment, CLOUD_SESSION_SECRET: "too-short" }),
+      /CLOUD_SESSION_SECRET/,
+    );
+    assert.throws(
+      () =>
+        loadCloudConfig({
+          NODE_ENV: "development",
+          CLOUD_STORE: "memory",
+          CLOUD_SECRET_KEY: secretKey,
+          CLOUD_AUTH_MODE: "development",
+        }),
+      /Shared KasiTek Ory login is required/,
+    );
+    assert.equal(
+      loadCloudConfig({ ...requiredEnvironment, CLOUD_AUTH_MODE: "development" }).ory.clientId,
+      TEST_CLIENT_ID,
     );
   } finally {
     await app.close();
@@ -701,7 +742,7 @@ test("Ory mode rejects development identity headers and runs the PKCE login call
 test("cloud API records managed deployment requests and exposes usage and entitlement surfaces", async () => {
   const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore() });
   try {
-    const headers = { "x-cloud-account-email": "owner@example.com" };
+    const headers = sessionHeaders("owner@example.com");
     const session = await app.inject({ method: "GET", url: "/api/v1/session", headers });
     const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
 

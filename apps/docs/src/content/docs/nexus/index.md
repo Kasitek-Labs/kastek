@@ -32,7 +32,7 @@ Nexus does not store agent configuration, conversations, runs, knowledge or tool
 
 You need:
 
-- A Nexus workspace. If you do not have one yet, ask your KasiTek contact for preview access. Customer sign-in is being rolled out; do not use local development identity headers as production onboarding.
+- A Nexus workspace. If you do not have one yet, ask your KasiTek contact for preview access. Hosted and local Nexus both use the shared KasiTek Ory sign-in; there is no separate development identity or fallback login. Local development points at the local Ory stack using the deployment instructions in the product repository, not production credentials in this public guide.
 - The origin of an Agent Server you are allowed to connect, for example `https://agents.example.com`.
 - A bearer credential for that server if it requires authentication. Keep it in a secret manager; never paste credentials into docs, tickets or chat.
 

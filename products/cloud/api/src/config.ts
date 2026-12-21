@@ -8,7 +8,6 @@ const configurationSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(4160),
   CLOUD_STORE: z.enum(["postgres", "memory"]).optional(),
   CLOUD_DATABASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  CLOUD_AUTH_MODE: z.enum(["development", "ory"]).default("development"),
   CLOUD_FRONTEND_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CLOUD_SESSION_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
   CLOUD_ORY_ISSUER: z.preprocess(emptyToUndefined, z.url().optional()),
@@ -146,10 +145,9 @@ export interface CloudConfig {
   port: number;
   store: "postgres" | "memory";
   databaseUrl: string | null;
-  authMode: "development" | "ory";
   frontendUrl: string | null;
-  sessionSecret: string | null;
-  ory: CloudOryConfig | null;
+  sessionSecret: string;
+  ory: CloudOryConfig;
   secretKey: string | null;
   publicUrl: string;
   billing: {
@@ -161,9 +159,6 @@ export interface CloudConfig {
 
 export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): CloudConfig {
   const parsed = configurationSchema.parse(environment);
-  if (parsed.NODE_ENV === "production" && parsed.CLOUD_AUTH_MODE === "development") {
-    throw new Error("Development auth cannot be used in production; configure CLOUD_AUTH_MODE=ory");
-  }
   if (parsed.NODE_ENV === "production" && parsed.CLOUD_STORE === "memory") {
     throw new Error("CLOUD_STORE=memory cannot be used in production");
   }
@@ -175,27 +170,24 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
     const bytes = decodeSecretKey(parsed.CLOUD_SECRET_KEY);
     if (bytes.length !== 32) throw new Error("CLOUD_SECRET_KEY must decode to 32 bytes");
   }
-  let ory: CloudOryConfig | null = null;
-  if (parsed.CLOUD_AUTH_MODE === "ory") {
-    if (!parsed.CLOUD_ORY_ISSUER || !parsed.CLOUD_ORY_CLIENT_ID || !parsed.CLOUD_ORY_CLIENT_SECRET || !parsed.CLOUD_ORY_REDIRECT_URI) {
-      throw new Error(
-        "CLOUD_ORY_ISSUER, CLOUD_ORY_CLIENT_ID, CLOUD_ORY_CLIENT_SECRET and CLOUD_ORY_REDIRECT_URI are required for CLOUD_AUTH_MODE=ory",
-      );
-    }
-    ory = {
-      issuer: parsed.CLOUD_ORY_ISSUER.replace(/\/+$/, ""),
-      clientId: parsed.CLOUD_ORY_CLIENT_ID,
-      clientSecret: parsed.CLOUD_ORY_CLIENT_SECRET,
-      redirectUri: parsed.CLOUD_ORY_REDIRECT_URI,
-      scopes: "openid profile email",
-    };
+  if (!parsed.CLOUD_ORY_ISSUER || !parsed.CLOUD_ORY_CLIENT_ID || !parsed.CLOUD_ORY_CLIENT_SECRET || !parsed.CLOUD_ORY_REDIRECT_URI) {
+    throw new Error(
+      "Shared KasiTek Ory login is required: set CLOUD_ORY_ISSUER, CLOUD_ORY_CLIENT_ID, CLOUD_ORY_CLIENT_SECRET and CLOUD_ORY_REDIRECT_URI",
+    );
   }
+  const ory: CloudOryConfig = {
+    issuer: parsed.CLOUD_ORY_ISSUER.replace(/\/+$/, ""),
+    clientId: parsed.CLOUD_ORY_CLIENT_ID,
+    clientSecret: parsed.CLOUD_ORY_CLIENT_SECRET,
+    redirectUri: parsed.CLOUD_ORY_REDIRECT_URI,
+    scopes: "openid profile email",
+  };
   if (parsed.NODE_ENV === "production" && !parsed.CLOUD_FRONTEND_URL) {
     throw new Error("CLOUD_FRONTEND_URL is required in production");
   }
-  const sessionSecret = parsed.CLOUD_SESSION_SECRET ?? (parsed.CLOUD_AUTH_MODE === "ory" ? parsed.CLOUD_SECRET_KEY : undefined) ?? null;
-  if (parsed.CLOUD_AUTH_MODE === "ory" && (!sessionSecret || sessionSecret.length < 32)) {
-    throw new Error("CLOUD_SESSION_SECRET (32+ characters) is required for CLOUD_AUTH_MODE=ory");
+  const sessionSecret = parsed.CLOUD_SESSION_SECRET ?? parsed.CLOUD_SECRET_KEY ?? null;
+  if (!sessionSecret || sessionSecret.length < 32) {
+    throw new Error("CLOUD_SESSION_SECRET (32+ characters) is required for shared KasiTek Ory login");
   }
   const publicUrl = (parsed.CLOUD_PUBLIC_URL ?? `http://${parsed.HOST}:${parsed.PORT}`).replace(/\/+$/, "");
   const openRouterApiKey = parsed.CLOUD_INFERENCE_OPENROUTER_API_KEY ?? parsed.CLOUD_OPENROUTER_API_KEY ?? null;
@@ -237,7 +229,6 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
     port: parsed.PORT,
     store,
     databaseUrl: parsed.CLOUD_DATABASE_URL ?? null,
-    authMode: parsed.CLOUD_AUTH_MODE,
     frontendUrl: parsed.CLOUD_FRONTEND_URL ? parsed.CLOUD_FRONTEND_URL.replace(/\/+$/, "") : null,
     sessionSecret,
     ory,

@@ -16,7 +16,7 @@ pnpm dev:cloud-api
 pnpm dev:cloud
 ```
 
-Set `CLOUD_AUTH_MODE=ory` with the Ory issuer/client/session settings for shared KasiTek sign-in. Development auth accepts optional `x-cloud-account-email` and `x-cloud-account-name` headers and otherwise uses `owner@kasitek.local`; it is rejected when `NODE_ENV=production`. The web client never sends development identity headers outside development mode.
+Shared KasiTek Ory sign-in is required locally and in production. Set `CLOUD_ORY_ISSUER`, `CLOUD_ORY_CLIENT_ID`, `CLOUD_ORY_CLIENT_SECRET`, `CLOUD_ORY_REDIRECT_URI`, `CLOUD_FRONTEND_URL` and a 32+ character `CLOUD_SESSION_SECRET` (or a 32+ byte `CLOUD_SECRET_KEY`). Startup fails closed if the Ory client settings are missing. Nexus has no development identity mode, fallback header login or local sign-in bypass; requests carrying `x-cloud-account-*` identity headers are rejected. The local Hydra client is registered from `infra/identity-ory` as `nexus`.
 
 ## Backend commands
 
