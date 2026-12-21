@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigat
 import { useSpectra } from "./state/session";
 import { useWorkflow } from "./state/workflow";
 import { Brand, Loading, RolePill, SpectraMark } from "./components/ui";
+import { Icon } from "./components/Icon";
 import { ConfirmDialog, SearchPalette, type PaletteLink } from "./components/workflow";
 import { LandingPage } from "./pages/Landing";
 import { LoginPage } from "./pages/Login";
@@ -24,6 +25,7 @@ import { ConnectionsPage } from "./pages/workflows/Connections";
 interface NavItem {
   to: string;
   label: string;
+  icon: string;
   end?: boolean;
 }
 
@@ -65,6 +67,7 @@ function ManagedShell() {
   const { dirty, setDirty } = useWorkflow();
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [pendingNav, setPendingNav] = useState<string | null>(null);
   const [pendingWorkspace, setPendingWorkspace] = useState<string | null>(null);
   useSearchShortcut(searchOpen, setSearchOpen);
@@ -74,34 +77,34 @@ function ManagedShell() {
     {
       label: "Workspace",
       items: [
-        { to: "/overview", label: "Overview" },
-        { to: "/runs", label: "Runs" },
-        { to: "/baselines", label: "Baselines" },
-        { to: "/suites", label: "Suites" },
+        { to: "/overview", label: "Overview", icon: "House" },
+        { to: "/runs", label: "Runs", icon: "Play" },
+        { to: "/baselines", label: "Baselines", icon: "Archive" },
+        { to: "/suites", label: "Suites", icon: "Layers" },
       ],
     },
     {
       label: "Authoring",
       items: [
-        { to: "/profiles", label: "Agent profiles" },
-        { to: "/plans", label: "Regression plans" },
-        { to: "/library", label: "Library" },
+        { to: "/profiles", label: "Agent profiles", icon: "Bot" },
+        { to: "/plans", label: "Regression plans", icon: "FlaskConical" },
+        { to: "/library", label: "Library", icon: "Library" },
       ],
     },
     {
       label: "Trust & evidence",
       items: [
-        { to: "/triage", label: "Regressions & triage" },
-        { to: "/captures", label: "Captures & evidence" },
+        { to: "/triage", label: "Regressions & triage", icon: "GitBranch" },
+        { to: "/captures", label: "Captures & evidence", icon: "ShieldCheck" },
       ],
     },
     {
       label: "Connections",
       items: [
-        { to: "/connections", label: "Connections & runners" },
-        { to: "/targets", label: "Targets" },
-        { to: "/servers", label: "Self-hosted servers" },
-        { to: "/settings", label: "Settings" },
+        { to: "/connections", label: "Connections & runners", icon: "Plug" },
+        { to: "/targets", label: "Targets", icon: "Crosshair" },
+        { to: "/servers", label: "Self-hosted servers", icon: "Globe" },
+        { to: "/settings", label: "Settings", icon: "Settings" },
       ],
     },
   ];
@@ -120,7 +123,7 @@ function ManagedShell() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${navOpen ? "nav-open" : ""}`}>
       <aside className="sidebar">
         <Link to="/overview" className="sidebar-brand">
           <Brand />
@@ -151,11 +154,12 @@ function ManagedShell() {
           </select>
           <div className="workspace-meta">
             <RolePill role={activeWorkspace.role} />
-            <span className="muted small">{activeWorkspace.kind === "personal" ? "Personal workspace" : "Team workspace"}</span>
+            <span className="muted small">{activeWorkspace.kind === "personal" ? "Personal" : "Team"}</span>
           </div>
         </div>
         <button type="button" className="search-trigger" onClick={() => setSearchOpen(true)}>
-          <span>Search…</span>
+          <Icon name="Search" />
+          <span>Search</span>
           <kbd>⌘K</kbd>
         </button>
         <nav className="sidebar-nav" aria-label="Spectra workspace">
@@ -170,12 +174,16 @@ function ManagedShell() {
                   onClick={(event) => {
                     if (dirty) {
                       event.preventDefault();
+                      setNavOpen(false);
                       setPendingNav(item.to);
+                      return;
                     }
+                    setNavOpen(false);
                   }}
                   className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
                 >
-                  {item.label}
+                  <Icon name={item.icon} />
+                  <span>{item.label}</span>
                 </NavLink>
               ))}
             </div>
@@ -193,7 +201,7 @@ function ManagedShell() {
           </div>
           <button
             type="button"
-            className="btn btn-ghost btn-small"
+            className="btn btn-ghost btn-small sign-out"
             onClick={() => {
               if (dirty) setPendingNav("__logout__");
               else signOut();
@@ -203,9 +211,23 @@ function ManagedShell() {
           </button>
         </div>
       </aside>
+      <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} />
       <main className="main">
-        <div className="managed-banner">
-          <span className="dot-live" aria-hidden="true" /> Managed workspace · {activeWorkspace.name}
+        <div className="console-topbar">
+          <button type="button" className="btn btn-small nav-toggle" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
+            <Icon name="Menu" />
+          </button>
+          <div className="managed-banner">
+            <span className="dot-live" aria-hidden="true" /> Managed workspace · {activeWorkspace.name}
+          </div>
+          <span className="spacer" />
+          <button type="button" className="btn btn-small btn-ghost topbar-icon" aria-label="Refresh workspace" onClick={() => navigate(0)}>
+            <Icon name="RefreshCw" />
+          </button>
+          <Link to="/overview" className="btn btn-small btn-primary">
+            <Icon name="Plus" />
+            New run
+          </Link>
         </div>
         <div className="main-inner" key={`${activeWorkspace.id}-${activeWorkspace.role}`}>
           <Outlet />
@@ -258,6 +280,7 @@ function DirectShell() {
   const { dirty, setDirty } = useWorkflow();
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [pendingNav, setPendingNav] = useState<string | null>(null);
   useSearchShortcut(searchOpen, setSearchOpen);
   void directTokenVersion;
@@ -266,34 +289,34 @@ function DirectShell() {
     {
       label: "Workspace",
       items: [
-        { to: "/direct", label: "Workspace", end: true },
-        { to: "/direct/results", label: "Results & compare" },
-        { to: "/direct/baselines", label: "Baselines" },
+        { to: "/direct", label: "Workspace", icon: "House", end: true },
+        { to: "/direct/results", label: "Results & compare", icon: "GitCompare" },
+        { to: "/direct/baselines", label: "Baselines", icon: "Archive" },
       ],
     },
     {
       label: "Authoring",
       items: [
-        { to: "/direct/suites", label: "Suites" },
-        { to: "/direct/targets", label: "Targets" },
-        { to: "/direct/profiles", label: "Agent profiles" },
-        { to: "/direct/plans", label: "Regression plans" },
-        { to: "/direct/library", label: "Library" },
+        { to: "/direct/suites", label: "Suites", icon: "Layers" },
+        { to: "/direct/targets", label: "Targets", icon: "Crosshair" },
+        { to: "/direct/profiles", label: "Agent profiles", icon: "Bot" },
+        { to: "/direct/plans", label: "Regression plans", icon: "FlaskConical" },
+        { to: "/direct/library", label: "Library", icon: "Library" },
       ],
     },
     {
       label: "Trust & evidence",
       items: [
-        { to: "/direct/triage", label: "Regressions & triage" },
-        { to: "/direct/captures", label: "Capture review" },
+        { to: "/direct/triage", label: "Regressions & triage", icon: "GitBranch" },
+        { to: "/direct/captures", label: "Capture review", icon: "ShieldCheck" },
       ],
     },
     {
       label: "Connections",
       items: [
-        { to: "/direct/connections", label: "Connections" },
-        { to: "/direct/connection", label: "Connection details" },
-        { to: "/servers", label: "Switch server" },
+        { to: "/direct/connections", label: "Connections", icon: "Plug" },
+        { to: "/direct/connection", label: "Connection details", icon: "Settings" },
+        { to: "/servers", label: "Switch server", icon: "Globe" },
       ],
     },
   ];
@@ -302,19 +325,20 @@ function DirectShell() {
   );
 
   return (
-    <div className="app-shell direct-shell">
+    <div className={`app-shell direct-shell ${navOpen ? "nav-open" : ""}`}>
       <aside className="sidebar">
         <Link to="/direct" className="sidebar-brand">
           <Brand />
         </Link>
-        <div className="workspace-block">
+        <div className="workspace-block direct-workspace">
           <span className="direct-chip">Direct connection</span>
           <strong className="direct-name">{activeDirect.name}</strong>
           <code className="direct-url">{activeDirect.baseUrl}</code>
           <span className="muted small">{activeDirect.workspaceName}</span>
         </div>
         <button type="button" className="search-trigger" onClick={() => setSearchOpen(true)}>
-          <span>Search…</span>
+          <Icon name="Search" />
+          <span>Search</span>
           <kbd>⌘K</kbd>
         </button>
         <nav className="sidebar-nav" aria-label="Self-hosted server">
@@ -329,24 +353,26 @@ function DirectShell() {
                   onClick={(event) => {
                     if (dirty) {
                       event.preventDefault();
+                      setNavOpen(false);
                       setPendingNav(item.to);
+                      return;
                     }
+                    setNavOpen(false);
                   }}
                   className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
                 >
-                  {item.label}
+                  <Icon name={item.icon} />
+                  <span>{item.label}</span>
                 </NavLink>
               ))}
             </div>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <p className="small muted sidebar-note">
-            Browser talks only to your server. Hosted storage receives no workspace content in direct mode.
-          </p>
+          <p className="small muted sidebar-note">Workspace data stays on your server.</p>
           <button
             type="button"
-            className="btn btn-small"
+            className="btn btn-small sign-out"
             onClick={() => {
               if (dirty) setPendingNav("__disconnect__");
               else {
@@ -359,9 +385,19 @@ function DirectShell() {
           </button>
         </div>
       </aside>
+      <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} />
       <main className="main">
-        <div className="managed-banner direct-banner">
-          <span className="dot-direct" aria-hidden="true" /> Direct · {activeDirect.baseUrl} · API {activeDirect.apiVersion}
+        <div className="console-topbar">
+          <button type="button" className="btn btn-small nav-toggle" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
+            <Icon name="Menu" />
+          </button>
+          <div className="managed-banner direct-banner">
+            <span className="dot-direct" aria-hidden="true" /> Direct · {activeDirect.baseUrl} · API {activeDirect.apiVersion}
+          </div>
+          <span className="spacer" />
+          <button type="button" className="btn btn-small btn-ghost topbar-icon" aria-label="Refresh workspace" onClick={() => navigate(0)}>
+            <Icon name="RefreshCw" />
+          </button>
         </div>
         <div className="main-inner" key={`${activeDirect.id}-${directTokenVersion}`}>
           <Outlet />

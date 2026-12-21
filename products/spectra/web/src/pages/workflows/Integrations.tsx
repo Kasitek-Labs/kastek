@@ -878,8 +878,8 @@ export function IntegrationsPanel() {
     <div className="stack">
       <PageIntro eyebrow="Settings" title="Tools, MCP & web search">
         {mode === "direct"
-          ? "Configure tools, MCP connections and web search credentials on your self-hosted server. Secrets remain on that host."
-          : "Configure encrypted tool credentials, MCP servers (including OAuth), and web search provider keys for this workspace."}
+          ? "Tools, web search and MCP on your server."
+          : "Tools, web search and MCP connections."}
       </PageIntro>
       {!canEdit ? (
         <Notice tone="info">Your role can inspect integration configuration but cannot change settings.</Notice>

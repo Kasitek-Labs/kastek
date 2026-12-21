@@ -105,7 +105,7 @@ export function RunsPage() {
         <div>
           <span className="eyebrow">Runs</span>
           <h1>Evaluations</h1>
-          <p className="muted">Every submission pins its suite version, target snapshot and policy at queue time.</p>
+          <p className="muted">Runs and pinned configuration revisions.</p>
         </div>
         <button type="button" className="btn btn-small" onClick={runsQuery.reload}>
           Refresh

@@ -560,7 +560,7 @@ export function CapturesPage() {
         title={mode === "managed" ? "Captures & evidence" : "Capture review"}
       >
         {mode === "managed"
-          ? "Turn trial evidence into redacted captures with provenance, review draft cases, publish with explicit confirmation, and rerun captured cases."
+          ? "Redacted captures, published cases and reruns."
           : "Review redacted trial captures and add captured tasks to suites on your direct server."}
       </PageIntro>
       <CapabilityBanner />

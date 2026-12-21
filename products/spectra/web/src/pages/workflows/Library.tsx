@@ -846,8 +846,8 @@ export function LibraryPage() {
         title={mode === "managed" ? "Datasets, graders & target trust" : "Datasets & target capabilities"}
       >
         {mode === "managed"
-          ? "Versioned datasets, qualified deterministic graders, and target trust checks shared across regression plans."
-          : "Direct server datasets and target metadata. Grader CRUD and hosted target trust checks are not available in direct mode."}
+          ? "Versioned datasets, graders and target trust."
+          : "Datasets and target capabilities on your server."}
       </PageIntro>
       <CapabilityBanner />
       {client.capabilities.graders ? (
