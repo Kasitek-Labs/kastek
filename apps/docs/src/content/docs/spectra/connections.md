@@ -33,7 +33,7 @@ Use **Settings** to manage model provider connections, tool definitions, web sea
 
 For hosted workspaces that execute on your infrastructure, open **Connections & runners** and create a private runner pairing. Pair an outbound worker with the short-lived grant, review which inputs leave the workspace and which results return, and revoke or reassign the runner when needed.
 
-A revoked or disconnected private runner cannot claim more work. Execution does not silently fall back to managed workers, and the UI highlights the inputs and results boundary.
+A revoked or disconnected private runner cannot claim more work. Execution does not silently fall back to managed workers, and the UI highlights the inputs and results boundary. Paired runners upload sanitized canonical execution evidence (ATIF trajectory, tool calls, metrics and verifier results) with each trial result, so private trials remain fully inspectable on the hosted run; legacy runners that do not upload evidence fall back to bounded response-only replay. Oversized evidence is omitted with a visible truncation reason instead of exceeding the upload bound.
 
 ## Self-hosted Spectra server
 

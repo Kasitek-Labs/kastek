@@ -50,6 +50,7 @@ description: Resolve common Spectra sign-in, run, target, evidence and self-host
 - A queued or running trial may not have a trajectory yet. Wait for terminal status or read the partial state shown by the trial.
 - Fixture and plain HTTP targets return only a final answer unless they report structured telemetry; their trajectory view explains that no immutable artifact was captured.
 - Partial or converted evidence lists warnings and conversion losses next to its coverage. A missing field is unknown, not zero.
+- Verification assertions distinguish failed conditions from permission failures, interrupted checks, unavailable evidence and verifier errors. An inconclusive assertion is not shown as passing.
 - Historical runs without ATIF v1.8 or v2 artifacts remain readable; their switches are shown as unavailable rather than synthesized.
 
 ## Evidence download is denied
