@@ -7,6 +7,7 @@ export { FileEvidenceStore, S3EvidenceStore, createEvidenceStore } from "./evide
 export type { EvidenceStore } from "./evidence.js";
 export {
   createRunEvidence,
+  resolveAgentConnectionCredential,
   runWorkerOnce,
   startWorkerLoop,
   compareRunToBaseline,
@@ -22,6 +23,7 @@ export {
   isPrivateAddress,
   HTTP_TRIAL_COST_USD,
   FIXTURE_TRIAL_COST_USD,
+  NEXUS_TRIAL_RESERVATION_USD,
   estimateTrialCostUsd,
   TargetExecutionError,
   compareRunToBaseline as compareRuns,

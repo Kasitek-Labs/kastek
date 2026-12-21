@@ -18,6 +18,7 @@ import type {
   FixtureTargetConfig,
   Grader,
   HttpTargetConfig,
+  NexusTargetConfig,
   RunComparison,
   RunRecord,
   SafeTargetSnapshot,
@@ -106,9 +107,12 @@ export async function executeTarget(
 
 export const HTTP_TRIAL_COST_USD = 0.001;
 export const FIXTURE_TRIAL_COST_USD = 0;
+export const NEXUS_TRIAL_RESERVATION_USD = 0.003;
 
-export function estimateTrialCostUsd(targetKind: "fixture" | "http-json"): number {
-  return targetKind === "http-json" ? HTTP_TRIAL_COST_USD : FIXTURE_TRIAL_COST_USD;
+export function estimateTrialCostUsd(targetKind: "fixture" | "http-json" | "nexus"): number {
+  if (targetKind === "http-json") return HTTP_TRIAL_COST_USD;
+  if (targetKind === "nexus") return NEXUS_TRIAL_RESERVATION_USD;
+  return FIXTURE_TRIAL_COST_USD;
 }
 
 /** Grade through the canonical text grader mapping. */
@@ -309,9 +313,40 @@ export function previewHostedSuite(input: { name?: string; description?: string;
   };
 }
 
-export function validateTargetConfig(kind: TargetConfig extends never ? never : "fixture" | "http-json", config: unknown): TargetConfig {
+export function validateTargetConfig(kind: "fixture" | "http-json" | "nexus", config: unknown): TargetConfig {
   if (!config || typeof config !== "object") throw Object.assign(new Error("Target config is required"), { statusCode: 400 });
   const raw = config as Record<string, unknown>;
+  if (kind === "nexus") {
+    const requiredString = (key: string, max = 120) => {
+      if (typeof raw[key] !== "string" || !raw[key].trim()) {
+        throw Object.assign(new Error(`Nexus target requires ${key}`), { statusCode: 400 });
+      }
+      return raw[key].trim().slice(0, max);
+    };
+    const connectionId = requiredString("connectionId");
+    const agentId = requiredString("agentId");
+    const versionId = requiredString("versionId");
+    const deploymentId = requiredString("deploymentId");
+    const model = typeof raw.model === "string" && raw.model.trim() ? raw.model.trim().slice(0, 200) : undefined;
+    const timeoutMs = typeof raw.timeoutMs === "number" && Number.isFinite(raw.timeoutMs)
+      ? Math.min(Math.max(Math.round(raw.timeoutMs), 500), 300_000)
+      : undefined;
+    const baseUrl = typeof raw.baseUrl === "string" && raw.baseUrl.trim() ? raw.baseUrl.trim().slice(0, 2000) : undefined;
+    const agentName = typeof raw.agentName === "string" && raw.agentName.trim() ? raw.agentName.trim().slice(0, 200) : undefined;
+    const agentVersion = typeof raw.agentVersion === "number" && Number.isFinite(raw.agentVersion) ? raw.agentVersion : undefined;
+    const normalized: NexusTargetConfig = {
+      connectionId,
+      agentId,
+      versionId,
+      deploymentId,
+      ...(model ? { model } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(agentName ? { agentName } : {}),
+      ...(agentVersion !== undefined ? { agentVersion } : {}),
+    };
+    return normalized;
+  }
   if (kind === "fixture") {
     const variant = raw.variant === "broken" ? "broken" : "good";
     const responses: Record<string, string> = {};

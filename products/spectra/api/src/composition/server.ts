@@ -2,7 +2,7 @@ import { decodeSecretKey, loadSpectraConfig } from "../config.js";
 import { buildSpectraApp } from "../app.js";
 import { createSpectraStore } from "../store/index.js";
 import { createEvidenceStore } from "../evidence.js";
-import { startWorkerLoop, type WorkerLoop } from "../worker.js";
+import { resolveAgentConnectionCredential, startWorkerLoop, type WorkerLoop } from "../worker.js";
 import { decryptSecret } from "../crypto.js";
 
 async function main(): Promise<void> {
@@ -28,6 +28,8 @@ async function main(): Promise<void> {
         if (!ciphertext || !secretKey) return null;
         return decryptSecret(ciphertext, secretKey);
       },
+      resolveConnection: (workspaceId, connectionId) =>
+        resolveAgentConnectionCredential(store, secretKey, workspaceId, connectionId),
     });
   }
 

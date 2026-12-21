@@ -206,7 +206,12 @@ function jobPayload(run: Record<string, unknown>, trial: Record<string, unknown>
   const config = asRecord(target.config);
   // Target credentials stay local to the runner. The hosted server never sends
   // workspace secret values; a secretRef is only the runner-local credential name.
-  const credentialMode = target.kind === "http-json" ? "runner-local" : "none";
+  const credentialMode = target.kind === "http-json" || target.kind === "nexus" ? "runner-local" : "none";
+  const localCredentialRef = target.kind === "http-json" && typeof config.secretRef === "string"
+    ? config.secretRef
+    : target.kind === "nexus" && typeof config.connectionId === "string"
+      ? `nexus_${config.connectionId}`
+      : null;
   return {
     trialId: trial.id,
     runId: run.id,
@@ -218,7 +223,7 @@ function jobPayload(run: Record<string, unknown>, trial: Record<string, unknown>
     grader: trial.grader,
     executionMode: "private",
     credentialMode,
-    localCredentialRef: credentialMode === "runner-local" && typeof config.secretRef === "string" ? config.secretRef : null,
+    localCredentialRef,
     planId: `run:${String(run.id)}:${String(trial.caseId)}:1`,
     suite: run.suiteSnapshot,
     target: { id: target.id, name: target.name, kind: target.kind, config },
@@ -459,7 +464,8 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: WorkflowDeps): 
     const jobs: Array<Record<string, unknown>> = [];
     for (const run of runs) {
       const target = asRecord(run.targetSnapshot);
-      const credentialMode = target.kind === "http-json" ? "runner-local" : "none";
+      const targetConfig = asRecord(target.config);
+      const credentialMode = target.kind === "http-json" || target.kind === "nexus" ? "runner-local" : "none";
       for (const trial of await deps.store.getTrials(run.id)) {
         const terminal = ["passed", "failed", "error", "cancelled"].includes(trial.status);
         const canonical = asRecord((trial as unknown as Record<string, unknown>).canonical);
@@ -480,6 +486,11 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: WorkflowDeps): 
             targetName: typeof target.name === "string" ? target.name : run.targetId,
             targetKind: typeof target.kind === "string" ? target.kind : "unknown",
             credentialMode,
+            localCredentialRef: target.kind === "http-json" && typeof targetConfig.secretRef === "string"
+              ? targetConfig.secretRef
+              : target.kind === "nexus" && typeof targetConfig.connectionId === "string"
+                ? `nexus_${targetConfig.connectionId}`
+                : null,
             planId: `run:${run.id}:${trial.caseId}:1`,
           },
           returned: terminal

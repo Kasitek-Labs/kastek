@@ -94,9 +94,25 @@ export interface HttpTargetConfig {
   timeoutMs?: number;
 }
 
-export type TargetKind = "fixture" | "http-json";
+export interface NexusTargetConfig {
+  /** Authorized agent-server connection; raw keys are never stored on the target/run. */
+  connectionId: string;
+  agentId: string;
+  /** Immutable published agent version id. */
+  versionId: string;
+  /** Deployment pinned to versionId; sessions are created against this immutable binding. */
+  deploymentId: string;
+  model?: string;
+  timeoutMs?: number;
+  /** Safe connection URL snapshot for display / private runner dispatch (never a credential). */
+  baseUrl?: string;
+  agentName?: string;
+  agentVersion?: number;
+}
 
-export type TargetConfig = FixtureTargetConfig | HttpTargetConfig;
+export type TargetKind = "fixture" | "http-json" | "nexus";
+
+export type TargetConfig = FixtureTargetConfig | HttpTargetConfig | NexusTargetConfig;
 
 export interface TargetRecord {
   id: string;

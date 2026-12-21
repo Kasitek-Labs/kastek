@@ -12,6 +12,7 @@ overrides:
   '@kasitek/evals-contracts': file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz
   '@kasitek/evals-core': file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz
   '@kasitek/evals-host': file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz
+  '@kasitek/evals-targets': file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz
 
 importers:
 
@@ -1194,6 +1195,9 @@ importers:
       '@kasitek/evals-host':
         specifier: file:../vendor/kasitek-evals-host-0.2.0.tgz
         version: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz
+      '@kasitek/evals-targets':
+        specifier: file:../vendor/kasitek-evals-targets-0.2.0.tgz
+        version: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz
       fastify:
         specifier: 5.12.5
         version: 5.12.5
@@ -2869,15 +2873,19 @@ packages:
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
   '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz':
-    resolution: {integrity: sha512-G98ui5OS9WUuu1qKWtAhoBzIzNwgQ9AAUU7U+Rrz5CTn2/tCeLVpqR2CBett/WXyhnj9mIiiCfDL4kxYs2X1Vg==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
+    resolution: {integrity: sha512-W8EXAc/xaVPvM2bdPD57n6F1ElMFoxHEZeqA4ACXMC5FQ+BkfYPkKXObxCFCp2aZ7F5HOf6kpZuDUkO3OCEp+A==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-core@file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz':
-    resolution: {integrity: sha512-5XCqT6xkhuP8Gtw6BiYmjN6goi40/rPVpgpozzyJHL//wPJ8RJUAyMT1Cv0Fyo1Gf84nhwpByYaScGiR380ooA==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
+    resolution: {integrity: sha512-z2KhZ1jLRPhK6PanmD90QZkC4WeQvVg6aDxPP4O0l8vRGhh6KGWCdZnTWpbCYKM9ZuPzQUKWMvF1YpT+it5Opg==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-host@file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz':
-    resolution: {integrity: sha512-y08j820JWPYiJg4zRI3qQhA/BhcaoPPr4Jcl23XcwS1CTqDUZLDR3maz9w4AIGWoh59ygvhOWcYGR3z4iskd2Q==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    resolution: {integrity: sha512-q98uJ9PqLVJkvxlB3lHbkP5RJXs9pEqmhZogfJypMmv0uk8Yc0mZCSotTLVTMjrDHbHtK6iQfBte4PAgVG8uNA==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    version: 0.2.0
+
+  '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
+    resolution: {integrity: sha512-szX6S096O0V2BneZg0M6zh301Qp9YRC07ZC4X72EaXjGCmZPXpj9PVoeGpjgFTGpopJr6fO4psHdphKIamqPng==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
     version: 0.2.0
 
   '@mdx-js/mdx@3.1.1':
@@ -6112,6 +6120,9 @@ packages:
 
   ajv@8.18.0:
     resolution: {integrity: sha512-PlXPeEWMXMZ7sPYOHqmDyCJzcfNrUr3fGNKtezX14ykXOEIvyK81d+qydx89KY5O71FKMPaQ2vBfBFI5NHR63A==}
+
+  ajv@8.20.0:
+    resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
 
   am-i-vibing@0.5.0:
     resolution: {integrity: sha512-KLcsDhqf1XRrJmJr+9I/C0EX2K+sGrAGZFgkmd84c8TJO9zJBu+/kFInjazu1KfJWFhWDKdRWkpBzEs7s35DVA==}
@@ -12186,7 +12197,9 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
-  '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz': {}
+  '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz':
+    dependencies:
+      ajv: 8.20.0
 
   '@kasitek/evals-core@file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz':
     dependencies:
@@ -12206,6 +12219,12 @@ snapshots:
       '@kasitek/evals-core': file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz
     transitivePeerDependencies:
       - pg-native
+
+  '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
+    dependencies:
+      '@kasitek/evals-contracts': file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz
+      ajv: 8.20.0
+      yaml: 2.9.1
 
   '@mdx-js/mdx@3.1.1':
     dependencies:
@@ -15650,6 +15669,13 @@ snapshots:
       require-from-string: 2.0.2
 
   ajv@8.18.0:
+    dependencies:
+      fast-deep-equal: 3.1.3
+      fast-uri: 3.1.8
+      json-schema-traverse: 1.0.0
+      require-from-string: 2.0.2
+
+  ajv@8.20.0:
     dependencies:
       fast-deep-equal: 3.1.3
       fast-uri: 3.1.8
