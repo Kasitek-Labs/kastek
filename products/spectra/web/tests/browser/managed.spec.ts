@@ -513,6 +513,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(afterTrials).toEqual(beforeTrials);
 
     await page.goto(`/runs/${brokenRunId}`);
+    await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.getByRole("heading", { name: "Linked regressions" }).waitFor();
     await expect(page.locator(".evidence-regressions")).toContainText("States the refund window");
     await expect(page.locator(".evidence-regressions")).toContainText("waived");
@@ -693,6 +694,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await expect(page.getByRole("button", { name: "Approve run as baseline" })).toBeVisible();
 
     await page.goto(`/runs/${brokenRunId}`);
+    await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.getByLabel("Compare baseline run").waitFor();
     expect(await page.getByLabel("Compare baseline run").locator("option").count()).toBeGreaterThan(1);
 

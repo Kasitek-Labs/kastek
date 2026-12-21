@@ -950,7 +950,7 @@ export function RunDetailPage() {
             {linkedRegressions.length === 0 ? (
               <p className="muted small">No regression records linked to this run yet. Sync from the run comparison on the regressions page.</p>
             ) : (
-              <ul className="simple-list">
+              <ul className="simple-list evidence-regressions">
                 {linkedRegressions.map((regression) => (
                   <li key={String(regression.id)}>
                     <span>
