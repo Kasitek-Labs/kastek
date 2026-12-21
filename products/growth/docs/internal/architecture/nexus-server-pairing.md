@@ -65,6 +65,8 @@ the Agent Server operator guide lives in the Agents repository at
   `permission_ceiling`, `cloud_issuer`), creates `pending_pairings`, clears
   `credential_ciphertext` for external links, marks legacy links `unpaired`/`disabled`
   while preserving ids/names/endpoints/selections, and adds a uniqueness guard.
+- Cloud migration `005_browser_proof_replay.sql` adds a shared replay table.
+  All Cloud API instances must use the same database to enforce single use.
 - Agent migration `0069_nexus_pairing.sql`: `nexus_server_identity`, `nexus_pairings`,
   `nexus_pairing_identities`, `nexus_dpop_replays`.
 - Cloud endpoints: `/.well-known/nexus/jwks.json`,
@@ -131,7 +133,7 @@ Owner: Platform engineering.
 Risk: high — authentication boundary change and credential removal.
 Affected services and user surfaces: Nexus Cloud API/web, Agent Server API/CLI/migrations, Postgres schemas cloud_control and Agents.
 Platform release version or release ID: recorded by the release tag/commit after the change; no release tag created here.
-API/schema/migration changes: Cloud 004_host_pairing.sql; Agents 0069_nexus_pairing.sql; new pairing/token/revoke endpoints; legacy credential endpoints return 410.
+Apply Cloud migrations 004_host_pairing.sql and 005_browser_proof_replay.sql and Agents migration 0069_nexus_pairing.sql. The new pairing, token and revocation endpoints replace legacy credential endpoints, which return 410.
 Feature flag or rollout method: no feature flag. Apply migrations first, deploy Cloud API and Agent Server together, then web. Legacy links show Re-pair required and keep ids/selections.
 Analytics events and success metrics: Cloud audit events host.pairing_started, host.paired, host.repaired, host.token_issued, host.disconnected, host.deleted; Agent audit nexus.pairing.created/completed/revoked and nexus.server_key.rotated. Success: pairing completes, renewal succeeds, zero stored host credentials.
 Logs, metrics, dashboards, and alerts: existing structured request logs and audit tables; no codes, keys or tokens logged. Watch 401/403 pairing error codes and refresh failures. No new dashboards required.

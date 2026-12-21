@@ -437,6 +437,17 @@ export class PostgresCloudStore implements CloudStore {
     );
   }
 
+  async consumeBrowserProof(hash: string, ttlSeconds: number): Promise<boolean> {
+    await this.query("DELETE FROM cloud_control.browser_proofs WHERE expires_at <= now()", []);
+    const rows = await this.query<{ proof_hash: string }>(
+      `INSERT INTO cloud_control.browser_proofs (proof_hash, expires_at)
+       VALUES ($1, now() + $2::integer * interval '1 second')
+       ON CONFLICT DO NOTHING RETURNING proof_hash`,
+      [hash, ttlSeconds],
+    );
+    return rows.length === 1;
+  }
+
   async createPendingPairing(input: PendingPairingInput): Promise<PendingPairingRecord> {
     const rows = await this.query<PendingPairingRow>(
       `INSERT INTO cloud_control.pending_pairings(

@@ -306,6 +306,10 @@ test("direct pairing binds server identity, workspace, issuer, DPoP key and perm
     // Issuing a browser access token requires a DPoP proof and binds the key.
     const hostId = String(finalized.host.id);
     const tokenPath = `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/pairing/token`;
+    const otherDevice = await app.inject({
+      method: "POST", url: tokenPath, headers: { ...ownerHeaders, "x-cloud-device-id": "different" }, payload: {},
+    });
+    assert.equal(otherDevice.statusCode, 404);
     const noProof = await app.inject({ method: "POST", url: tokenPath, headers: ownerHeaders, payload: {} });
     assert.equal(noProof.statusCode, 401);
     assert.equal((noProof.json() as { error: { code: string } }).error.code, "DPOP_PROOF_INVALID");
@@ -323,16 +327,22 @@ test("direct pairing binds server identity, workspace, issuer, DPoP key and perm
       payload: {},
     });
     assert.equal(wrongUri.statusCode, 401);
+    const issueProof = await dpopProof(browser, { method: "POST", url: `https://cloud.example.test${tokenPath}` });
     const issued = await app.inject({
       method: "POST",
       url: tokenPath,
       headers: {
         ...ownerHeaders,
-        dpop: await dpopProof(browser, { method: "POST", url: `https://cloud.example.test${tokenPath}` }),
+        dpop: issueProof,
       },
       payload: {},
     });
     assert.equal(issued.statusCode, 200, issued.body);
+    const duplicate = await app.inject({
+      method: "POST", url: tokenPath, headers: { ...ownerHeaders, dpop: issueProof }, payload: {},
+    });
+    assert.equal(duplicate.statusCode, 401);
+    assert.equal(duplicate.json().error.code, "DPOP_REPLAY");
     const access = (issued.json() as { accessToken: string }).accessToken;
     const claims = decodeJwt(access);
     assert.equal(claims.type, "nexus-delegated-access");
@@ -531,7 +541,7 @@ test("pairing tokens follow live membership and role changes, and revocation blo
       displayName: "Member",
     });
     await store.addWorkspaceMember(workspaceId, memberAccount.id, "member");
-    const memberHeaders = sessionHeaders("member@example.com", "Member", { origin: "https://cloud.example.test" });
+    const memberHeaders = sessionHeaders("member@example.com", "Member", { "x-cloud-device-id": "device-1", origin: "https://cloud.example.test" });
     const memberKey = await browserKey();
     const tokenPath = `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/pairing/token`;
     const issue = async (headers: Record<string, string>, key: BrowserKey) =>

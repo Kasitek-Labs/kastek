@@ -177,6 +177,18 @@ export class MemoryCloudStore implements CloudStore {
     this.memberships.delete(this.memberKey(workspaceId, accountId));
   }
 
+  private readonly browserProofs = new Map<string, number>();
+
+  async consumeBrowserProof(hash: string, ttlSeconds: number): Promise<boolean> {
+    const time = Date.now();
+    for (const [key, expiry] of this.browserProofs) {
+      if (expiry <= time) this.browserProofs.delete(key);
+    }
+    if (this.browserProofs.has(hash)) return false;
+    this.browserProofs.set(hash, time + ttlSeconds * 1000);
+    return true;
+  }
+
   async createPendingPairing(input: PendingPairingInput): Promise<PendingPairingRecord> {
     const record: PendingPairingRecord = { ...input, usedAt: null, createdAt: now() };
     this.pendingPairings.set(record.id, record);

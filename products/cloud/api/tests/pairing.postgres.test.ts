@@ -79,6 +79,9 @@ test("cloud pairing migration clears legacy credentials and Postgres store persi
     await pool.query("DROP SCHEMA IF EXISTS cloud_control CASCADE");
     await runMigrations(pool, schemaDirectory);
     const store = new PostgresCloudStore(pool);
+    const other = new PostgresCloudStore(pool);
+    const results = await Promise.all([store.consumeBrowserProof("proof", 121), other.consumeBrowserProof("proof", 121)]);
+    assert.equal(results.filter(Boolean).length, 1);
     {
       const owner = await store.ensureAccount({
         issuer: "https://auth.example.test",

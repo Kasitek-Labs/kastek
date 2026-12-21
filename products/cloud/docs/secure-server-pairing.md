@@ -204,6 +204,13 @@ shows **Re-pair required** and links to the pairing flow prefilled with the exis
 endpoint and name; completing a new pairing updates the same Cloud link id. The legacy
 `hosts/credentials.ts` module was removed.
 
+Apply Cloud migration `005_browser_proof_replay.sql` before starting the API.
+All instances share a short-lived record of the digest of each browser key
+thumbprint and proof ID. Only the first request using that proof can succeed.
+Local links also require the saved device identifier for token renewal, pairing
+details and revocation. The identifier is a visibility filter. Authentication
+still requires a valid session and current workspace membership.
+
 Agent Server migration `0069_nexus_pairing.sql` adds `nexus_server_identity`,
 `nexus_pairings`, `nexus_pairing_identities` and `nexus_dpop_replays`. It does not
 alter standalone API keys, UI sessions or embedded browser sessions.
@@ -260,7 +267,7 @@ Owner: Platform engineering.
 Risk: high (authentication boundary and credential removal).
 Affected services and user surfaces: Cloud API, Nexus web client, Agent Server API/CLI/migrations, Postgres cloud control schema.
 Platform release version or release ID: not set by this change; commit/migration ids are the identifiers.
-API/schema/migration changes: Cloud 004_host_pairing.sql (additive + legacy credential cleanup); Agent Server 0069_nexus_pairing.sql (additive); new /v1/pairing routes and Cloud host pairing/token/revoke routes; legacy /hosts/test and /hosts/external return 410.
+Cloud migrations 004_host_pairing.sql and 005_browser_proof_replay.sql add pairing, remove legacy credentials and prevent proof reuse. Agent Server migration 0069_nexus_pairing.sql adds pairing support. The new pairing, token and revocation routes replace /hosts/test and /hosts/external, which return 410.
 Feature flag or rollout method: no flag; deploy migration first, then Cloud API and Agent Server, then web. Legacy links remain visible in Re-pair required state.
 Analytics events and success metrics: audit events host.pairing_started, host.paired, host.repaired, host.token_issued, host.disconnected, host.deleted and Agent Server nexus.pairing.* audit rows. Success is a completed pairing, token renewal, and zero stored host credentials.
 Logs, metrics, dashboards, and alerts: existing structured request logs and Cloud/Agent audit tables; tokens, codes and keys are never logged. No new dashboards; watch 401/403 pairing error codes and pairing failures. Redaction evidence is covered by unit and browser storage assertions.

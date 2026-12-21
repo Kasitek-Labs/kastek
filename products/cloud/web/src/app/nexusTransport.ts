@@ -4,38 +4,9 @@ import {
   clearAllPairedAccess,
   clearPairedAccess,
   directDpopFetch,
-  purgeLegacyDirectCredentials,
 } from "./nexusPairing";
 
-const DEVICE_ID_KEY = "kasitek-cloud:device-id";
-let memoryDeviceId: string | null = null;
-
-// Upgrade safety: static Agent Server credentials from older builds are
-// removed before any connection state is loaded.
-purgeLegacyDirectCredentials();
-
-/** Non-secret browser/device identifier used to scope local connections and selection. */
-export function getDeviceId(): string {
-  if (typeof window === "undefined") return "server";
-  try {
-    const stored = window.localStorage.getItem(DEVICE_ID_KEY);
-    if (stored && stored.length <= 128) return stored;
-  } catch {
-    // Storage can be unavailable in private contexts; fall back to memory.
-  }
-  if (!memoryDeviceId) {
-    memoryDeviceId =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `device-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  }
-  try {
-    window.localStorage.setItem(DEVICE_ID_KEY, memoryDeviceId);
-  } catch {
-    // Keep the in-memory id for this tab.
-  }
-  return memoryDeviceId;
-}
+export { getDeviceId } from "./nexusPairing";
 
 /** Forget in-memory DPoP keys and access tokens for one connection. */
 export function clearDirectCredential(workspaceId: string, hostId: string): void {

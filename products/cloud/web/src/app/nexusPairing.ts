@@ -24,9 +24,35 @@ export function purgeLegacyDirectCredentials(): void {
   }
 }
 
-// Purge the old raw-credential persistence immediately on module load, which
-// covers upgrades where a previous version saved static server keys.
+const DEVICE_ID_KEY = "kasitek-cloud:device-id";
+let memoryDeviceId: string | null = null;
+
+// Upgrade safety: static Agent Server credentials from older builds are
+// removed before any connection state is loaded.
 purgeLegacyDirectCredentials();
+
+/** Non-secret browser/device identifier used to scope local connections and selection. */
+export function getDeviceId(): string {
+  if (typeof window === "undefined") return "server";
+  try {
+    const stored = window.localStorage.getItem(DEVICE_ID_KEY);
+    if (stored && stored.length <= 128) return stored;
+  } catch {
+    // Storage can be unavailable in private contexts; fall back to memory.
+  }
+  if (!memoryDeviceId) {
+    memoryDeviceId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `device-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+  try {
+    window.localStorage.setItem(DEVICE_ID_KEY, memoryDeviceId);
+  } catch {
+    // Keep the in-memory id for this tab.
+  }
+  return memoryDeviceId;
+}
 
 export class PairingClientError extends Error {
   readonly status: number;
@@ -223,19 +249,18 @@ async function renewDirectAccessToken(
         accept: "application/json",
         "content-type": "application/json",
         dpop: proof,
+        "x-cloud-device-id": getDeviceId(),
       },
       body: "{}",
       credentials: "include",
       cache: "no-store",
+      redirect: "error",
     });
   } catch {
     throw new PairingClientError(0, "NETWORK_ERROR", "Unable to reach Nexus to renew the server session.");
   }
   if (!response.ok) {
     const error = await parseErrorResponse(response);
-    if ([401, 403, 404, 409].includes(response.status)) {
-      clearPairedAccess(workspaceId, hostId);
-    }
     throw error;
   }
   const payload = (await response.json()) as { accessToken?: unknown; expiresAt?: unknown };
@@ -259,15 +284,23 @@ async function getDirectAccessState(
     const cached = accessStates.get(id);
     if (cached && cached.expiresAtMs > Date.now() + 15_000) return cached;
   }
-  const key = await getOrCreateHostKey(workspaceId, hostId);
+  const pendingKey = getOrCreateHostKey(workspaceId, hostId);
+  const key = await pendingKey;
+  const assertCurrent = () => {
+    if (dpopKeys.get(id) !== pendingKey) {
+      throw new PairingClientError(401, "SESSION_CHANGED", "The server session has changed.");
+    }
+  };
+  assertCurrent();
   try {
     const fresh = await renewDirectAccessToken(workspaceId, hostId, key);
+    assertCurrent();
     accessStates.set(id, fresh);
     return fresh;
   } catch (error) {
     // Host-scoped key is single-use for this memory session; drop it on
     // invalidation so a renewed session starts with a fresh key.
-    if (error instanceof PairingClientError && [401, 403, 404, 409].includes(error.status)) {
+    if (dpopKeys.get(id) === pendingKey && error instanceof PairingClientError && [401, 403, 404, 409].includes(error.status)) {
       clearPairedAccess(workspaceId, hostId);
     }
     throw error;
@@ -286,14 +319,20 @@ export async function directDpopFetch(
   init: RequestInit = {},
 ): Promise<Response> {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  if (new URL(url).origin !== new URL(context.endpointUrl).origin) {
+    throw new Error("Request destination does not match the paired server.");
+  }
+  const id = scopeKey(context.workspaceId, context.hostId);
   const method = (init.method ?? "GET").toUpperCase();
   const attempt = async (state: AccessState): Promise<Response> => {
     const headers = new Headers(init.headers ?? undefined);
     headers.delete("authorization");
     headers.set("authorization", `DPoP ${state.token}`);
     headers.set("dpop", await createDpopProof(state.key, { method, url, token: state.token }));
+    if (accessStates.get(id)?.key !== state.key) throw new DOMException("Session changed", "AbortError");
     return fetch(url, {
       ...init,
+      redirect: "error",
       method,
       headers,
       credentials: "omit",
@@ -327,7 +366,6 @@ export async function directDpopFetch(
         code === "WORKSPACE_MISMATCH" ||
         code === "AUDIENCE_MISMATCH"
       ) {
-        clearPairedAccess(context.workspaceId, context.hostId);
         return new Response(await response.text(), {
           status: 401,
           headers: response.headers,
@@ -346,11 +384,11 @@ export async function directDpopFetch(
     throw error;
   }
   response = await normalizeRevokedResponse(response);
-  if (response.status === 401) {
+  if (response.status === 401 && accessStates.get(id) === state) {
     clearPairedAccess(context.workspaceId, context.hostId);
     try {
-      const fresh = await getDirectAccessState(context.workspaceId, context.hostId, true);
-      response = await attempt(fresh);
+      state = await getDirectAccessState(context.workspaceId, context.hostId, true);
+      response = await attempt(state);
     } catch (error) {
       if (error instanceof PairingClientError) {
         if (error.status === 0) throw new Error(error.message);
@@ -363,7 +401,7 @@ export async function directDpopFetch(
       throw error;
     }
     response = await normalizeRevokedResponse(response);
-    if (response.status === 401) clearPairedAccess(context.workspaceId, context.hostId);
+    if (response.status === 401 && accessStates.get(id) === state) clearPairedAccess(context.workspaceId, context.hostId);
   }
   return response;
 }

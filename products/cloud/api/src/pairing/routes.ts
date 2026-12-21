@@ -8,6 +8,7 @@ import type { CloudStore, HostRecord, PendingPairingRecord } from "../store/type
 import type { PrincipalResolver } from "../accounts/session.js";
 import { CloudHttpError } from "../http/errors.js";
 import { DuplicateResourceError, NotFoundError } from "../store/errors.js";
+import { hostVisibleTo, requestDeviceId } from "../hosts/routes.js";
 import type { FetchLike } from "../hosts/verify.js";
 import { normalizeEndpointUrl, validateEndpointForRouting } from "../hosts/verify.js";
 import { publicHost, type PublicCloudHost } from "../hosts/public.js";
@@ -48,15 +49,6 @@ const finalizePairingSchema = z.object({
   pendingId: z.string().trim().uuid(),
   receipt: z.string().trim().min(20).max(20000),
 });
-
-function deviceIdFromRequest(request: FastifyRequest): string | null {
-  const header = request.headers["x-cloud-device-id"];
-  const value = Array.isArray(header) ? header[0] : header;
-  if (typeof value === "string" && value.trim() && value.length <= 128) return value.trim();
-  const query = request.query as { deviceId?: unknown } | undefined;
-  if (typeof query?.deviceId === "string" && query.deviceId.trim()) return query.deviceId.trim().slice(0, 128);
-  return null;
-}
 
 function dpopHeader(request: FastifyRequest): string | undefined {
   const value = request.headers.dpop;
@@ -404,6 +396,19 @@ export function registerNexusPairingRoutes(
   },
 ): void {
   const { store, principalFor, fetchImpl, tokens } = options;
+  async function consumeProof(request: FastifyRequest) {
+    const proof = await tokens.verifyBrowserDpopProof(dpopHeader(request), {
+      method: request.method,
+      path: pairingPath(request),
+      requireAth: false,
+    });
+    // A proof can be issued up to one skew window ahead and accepted one window later.
+    const digest = sha256Hex(JSON.stringify([proof.jkt, proof.payload.jti]));
+    if (!(await store.consumeBrowserProof(digest, 2 * DPOP_PROOF_MAX_AGE_SECONDS + 1))) {
+      throw new CloudHttpError(401, "DPOP_REPLAY", "This proof has already been used");
+    }
+    return proof;
+  }
 
   const pendingGrantToken = async (input: {
     account: CloudAccount;
@@ -449,18 +454,13 @@ export function registerNexusPairingRoutes(
     } catch (error) {
       throw new CloudHttpError(400, "INVALID_HOST_CONFIG", error instanceof Error ? error.message : "Invalid routing configuration");
     }
-    const deviceId = input.deviceId ?? deviceIdFromRequest(request) ?? "default";
-    const path = pairingPath(request);
+    const deviceId = input.deviceId ?? requestDeviceId(request) ?? "default";
 
     if (routingMode === "direct") {
       if (!input.serverInfo) {
         throw new CloudHttpError(422, "SERVER_INFO_REQUIRED", "Inspect the Agent Server pairing code from this browser first");
       }
-      const proof = await tokens.verifyBrowserDpopProof(dpopHeader(request), {
-        method: request.method,
-        path,
-        requireAth: false,
-      });
+      const proof = await consumeProof(request);
       const info = await verifyPairingInfo(tokens, input.serverInfo, { workspaceId, endpointOrigin: endpointUrl });
       const permissions = permissionsForRole(workspace.role, info.permissionCeiling);
       if (permissions.length === 0) {
@@ -698,16 +698,12 @@ export function registerNexusPairingRoutes(
     const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
     const workspace = await liveWorkspace(store, account.id, workspaceId);
     const host = await store.getHost(workspaceId, hostId);
-    if (!host) throw new NotFoundError(`Host ${hostId} was not found`);
+    if (!host || !hostVisibleTo(host, account.id, requestDeviceId(request))) throw new NotFoundError(`Host ${hostId} was not found`);
     requireActivePairedHost(host);
     if (host.routingMode !== "direct") {
       throw new CloudHttpError(409, "HOST_NOT_DIRECT", "Only browser-direct connections issue browser tokens");
     }
-    const proof = await tokens.verifyBrowserDpopProof(dpopHeader(request), {
-      method: request.method,
-      path: pairingPath(request),
-      requireAth: false,
-    });
+    const proof = await consumeProof(request);
     const issued = await issueDelegatedAccessToken(tokens, {
       account,
       workspace,
@@ -738,15 +734,11 @@ export function registerNexusPairingRoutes(
     const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
     const workspace = await liveWorkspaceWithRole(store, account.id, workspaceId, ["owner", "admin"]);
     const host = await store.getHost(workspaceId, hostId);
-    if (!host) throw new NotFoundError(`Host ${hostId} was not found`);
+    if (!host || !hostVisibleTo(host, account.id, requestDeviceId(request))) throw new NotFoundError(`Host ${hostId} was not found`);
     if (host.routingMode !== "direct") {
       throw new CloudHttpError(409, "HOST_NOT_DIRECT", "Only browser-direct connections use browser revocation tokens");
     }
-    const proof = await tokens.verifyBrowserDpopProof(dpopHeader(request), {
-      method: request.method,
-      path: pairingPath(request),
-      requireAth: false,
-    });
+    const proof = await consumeProof(request);
     const signed = await signRevocationToken(tokens, {
       account,
       workspace,
@@ -761,7 +753,7 @@ export function registerNexusPairingRoutes(
     const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
     await liveWorkspace(store, account.id, workspaceId);
     const host = await store.getHost(workspaceId, hostId);
-    if (!host) throw new NotFoundError(`Host ${hostId} was not found`);
+    if (!host || !hostVisibleTo(host, account.id, requestDeviceId(request))) throw new NotFoundError(`Host ${hostId} was not found`);
     return {
       host: publicHost(host),
       pairing: host.pairingId

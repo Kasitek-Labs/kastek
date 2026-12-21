@@ -264,7 +264,7 @@ test("direct verification renews a short-lived token in memory with DPoP and sen
     assert.equal(tokenRequests.length, 1);
     assert.equal(tokenRequests[0]!.body, "{}");
     // No token or credential was written to browser storage.
-    assert.equal(browser.values.size, 0);
+    assert.deepEqual([...browser.values.keys()], ["kasitek-cloud:device-id"]);
     assert.equal(
       [...browser.values.values()].some((value) => value.includes("short-lived-token")),
       false,
@@ -339,6 +339,26 @@ test("direct verification categorizes revocation, incompatibility, wrong service
     assert.equal((await verifyDirectHost("ws-1", invalid)).category, "invalid_config");
   } finally {
     globalThis.fetch = originalFetch;
+    clearAllPairedAccess();
+    browser.restore();
+  }
+});
+
+test("logout invalidates a pending token renewal before it can reach the server", async () => {
+  const browser = installFakeBrowserWindow();
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    clearAllPairedAccess();
+    return jsonResponse(200, { accessToken: "discard-me", expiresAt: new Date(Date.now() + 60000).toISOString() });
+  };
+  try {
+    const verification = await verifyDirectHost("ws-1", directHost());
+    assert.equal(verification.ok, false);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = original;
     clearAllPairedAccess();
     browser.restore();
   }

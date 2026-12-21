@@ -143,6 +143,7 @@ export interface CloudStore {
   createWorkspace(accountId: string, name: string, role?: CloudWorkspaceRole): Promise<CloudWorkspace>;
   addWorkspaceMember(workspaceId: string, accountId: string, role: CloudWorkspaceRole): Promise<void>;
   removeWorkspaceMember(workspaceId: string, accountId: string): Promise<void>;
+  consumeBrowserProof(hash: string, ttlSeconds: number): Promise<boolean>;
   createPendingPairing(input: PendingPairingInput): Promise<PendingPairingRecord>;
   getPendingPairing(workspaceId: string, pendingId: string): Promise<PendingPairingRecord | null>;
   consumePendingPairing(workspaceId: string, pendingId: string, accountId: string): Promise<PendingPairingRecord | null>;
