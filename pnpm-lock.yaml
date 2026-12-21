@@ -2873,11 +2873,11 @@ packages:
     version: 0.2.0
 
   '@kasitek/evals-core@file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz':
-    resolution: {integrity: sha512-KdWBA9Jrblms6+D7kPDh/AfXeUueTJZ0sN41fYrPUrT5Vm0nqerZgRZDEVqKTbxCFdwyvDw5lZBYDcugRP3m+Q==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
+    resolution: {integrity: sha512-IP9FNhNZQUCJvfoP1nTWjtFMZOHLMRX81F8nn9nhbCL22O1HUGqzaiHZcpmsg/Ap2xfiAt7tF4fr1igGLNT48w==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-host@file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz':
-    resolution: {integrity: sha512-QefuEE8T4eK2qY0DcTOGlfMcF625U/pH7qvJ+6DB37RAi80yJKRKqBxRZNulhdqIPaHM1/gAzG7csN0Gb2jQ9Q==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    resolution: {integrity: sha512-qHH6ht0OMdr7o8AkZHqTkvGymcNDp/doISmKoOnvI+KREYpaYoPNr7dQY9dyn1xSPkXuWYpX7Q+8Me4NhxFNZQ==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
