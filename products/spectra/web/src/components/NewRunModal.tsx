@@ -15,6 +15,7 @@ import { errorMessage, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { resolveInitialNewRunTab, type NewRunTab } from "../lib/runs-ledger";
 import { EmptyState, ErrorBanner, Loading, Modal, Notice } from "./ui";
+import type { NexusTargetConfig, Target } from "../lib/types";
 
 export interface NewRunModalOptions {
   tab?: NewRunTab;
@@ -32,6 +33,18 @@ interface NewRunModalContextValue {
 }
 
 const NewRunModalContext = createContext<NewRunModalContextValue | null>(null);
+
+function targetOptionLabel(target: Target): string {
+  if (target.kind === "fixture") {
+    return `${target.name} · sample ${(target.config as { variant?: string }).variant ?? "fixture"}`;
+  }
+  if (target.kind === "nexus") {
+    const config = target.config as NexusTargetConfig;
+    const revision = config.agentVersion !== undefined ? `v${config.agentVersion}` : `revision ${config.versionId.slice(0, 8)}`;
+    return `Nexus · ${config.agentName ?? config.agentId} · ${revision}`;
+  }
+  return `${target.name} · HTTP JSON`;
+}
 
 function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -423,11 +436,29 @@ function NewRunModalDialog({
             >
               {targets.map((target) => (
                 <option key={target.id} value={target.id}>
-                  {target.name} · {target.kind === "fixture" ? `sample ${(target.config as { variant?: string }).variant ?? "fixture"}` : "HTTP JSON"}
+                  {targetOptionLabel(target)}
                 </option>
               ))}
             </select>
           </label>
+
+          {chosenTarget?.kind === "nexus" ? (() => {
+            const config = chosenTarget.config as NexusTargetConfig;
+            const runners = activeRunners.find((runner) => runner.id === runnerId);
+            return (
+              <Notice tone="info">
+                <strong>Nexus execution target:</strong> {config.agentName ?? config.agentId} ·{" "}
+                {config.agentVersion !== undefined ? `revision v${config.agentVersion}` : `revision ${config.versionId.slice(0, 8)}`} · deployment{" "}
+                <span className="mono">{config.deploymentId.slice(0, 8)}</span>
+                {config.model ? ` · model ${config.model}` : ""} · server <span className="mono">{config.baseUrl ?? config.connectionId}</span>
+                <br />
+                <span className="muted small">
+                  Isolated temporary session per trial · execution:{" "}
+                  {runners ? `private runner ${runners.name}` : "hosted managed worker (localhost/private servers require assigning a private runner)"}
+                </span>
+              </Notice>
+            );
+          })() : null}
 
           {chosenSuite ? (
             <div className="new-run-summary">

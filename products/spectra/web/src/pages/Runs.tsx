@@ -269,7 +269,12 @@ export function RunsPage() {
                       <td>
                         {run.suiteSnapshot.name} <span className="muted">v{run.suiteVersion}</span>
                       </td>
-                      <td>{run.targetSnapshot.name}</td>
+                      <td>
+                        <span className={`kind-badge kind-${run.targetSnapshot.kind}`}>
+                          {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP" : "Fixture"}
+                        </span>{" "}
+                        {run.targetSnapshot.name}
+                      </td>
                       <td>
                         <StatusPill status={run.status} />
                       </td>
@@ -612,9 +617,27 @@ export function RunDetailPage() {
             <span className="mono">{run.id.slice(0, 8)}</span> <StatusPill status={run.status} />
           </h1>
           <p className="muted">
-            {run.suiteSnapshot.name} v{run.suiteVersion} · {run.targetSnapshot.name} (
-            {run.targetSnapshot.kind === "http-json" ? "HTTP JSON" : "sample fixture"})
+            {run.suiteSnapshot.name} v{run.suiteVersion} · {run.targetSnapshot.name}{" "}
+            <span className={`kind-badge kind-${run.targetSnapshot.kind}`}>
+              {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP JSON" : "Sample fixture"}
+            </span>
+            {run.executionMode === "private" || run.privateRunnerId ? <span className="chip">private runner</span> : null}
           </p>
+          {run.targetSnapshot.kind === "nexus" ? (() => {
+            const config = rec(run.targetSnapshot.config);
+            return (
+              <p className="muted small" data-testid="nexus-run-identity">
+                Agent <strong>{String(config.agentName ?? config.agentId ?? "Nexus agent")}</strong> ·{" "}
+                {config.agentVersion !== undefined ? `revision v${String(config.agentVersion)}` : `revision ${String(config.versionId ?? "").slice(0, 8)}`} · deployment{" "}
+                <span className="mono">{String(config.deploymentId ?? "").slice(0, 8)}</span> · server <span className="mono">{String(config.baseUrl ?? config.connectionId ?? "")}</span>
+                {config.model ? ` · model ${String(config.model)}` : ""}
+              </p>
+            );
+          })() : (
+            <p className="muted small">
+              {run.targetSnapshot.kind === "fixture" ? "Scripted fixture target — no live model or tool calls." : "HTTP JSON target — internal model calls only known when reported."}
+            </p>
+          )}
         </div>
         <div className="page-actions">
           {canRun && active ? (
@@ -699,7 +722,13 @@ export function RunDetailPage() {
         <div className="stat-card">
           <span className="stat-label">Cost</span>
           <strong>{formatUsd(run.costUsd)}</strong>
-          <small>{run.targetSnapshot.kind === "http-json" ? "HTTP trials metered at $0.001" : "Sample fixture (no charge)"}</small>
+          <small>
+            {run.targetSnapshot.kind === "http-json"
+              ? "HTTP trials metered at $0.001 platform fee (not inference spend)"
+              : run.targetSnapshot.kind === "nexus"
+                ? "Provider-incurred cost reported by Nexus trials where available"
+                : "Sample fixture (no charge)"}
+          </small>
         </div>
         <div className="stat-card">
           <span className="stat-label">Submitted</span>
@@ -814,6 +843,11 @@ export function RunDetailPage() {
             <TrialInspectList
               trials={filteredTrials.map((trial) => inspectionTrialFromManaged(trial, graderSummary(trial.grader)))}
               classificationsByCase={classificationByCase}
+              onDownloadTrajectory={(inspectionTrial) => {
+                void managedApi
+                  .downloadTrialTrajectory(workspaceId, run.id, inspectionTrial.id, "atif-v2")
+                  .catch((caught) => setNotice({ tone: "error", text: errorMessage(caught) }));
+              }}
             />
           )}
         </section>

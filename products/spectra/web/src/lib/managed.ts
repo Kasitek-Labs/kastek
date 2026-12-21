@@ -15,6 +15,8 @@ import type {
   WorkflowSuiteRevision,
   Target,
   TargetKind,
+  TrialTrajectoryResponse,
+  AgentServerDetail,
   Usage,
   WorkspaceLimits,
   WorkspaceRole,
@@ -267,6 +269,16 @@ export const managedApi = {
     }),
   run: (workspaceId: string, runId: string, signal?: AbortSignal) =>
     request<RunDetail>(`/api/workspaces/${workspaceId}/runs/${runId}`, { signal }),
+  trialTrajectory: (workspaceId: string, runId: string, trialId: string, signal?: AbortSignal) =>
+    request<TrialTrajectoryResponse>(
+      `/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/trials/${encodeURIComponent(trialId)}/trajectory`,
+      { signal },
+    ),
+  downloadTrialTrajectory: (workspaceId: string, runId: string, trialId: string, format: "atif-v2" | "atif-v2-events", filename?: string) =>
+    download(
+      `/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/trials/${encodeURIComponent(trialId)}/trajectory?format=${format}`,
+      filename ?? `trial-${trialId}-${format}.jsonl`,
+    ),
   cancelRun: (workspaceId: string, runId: string) =>
     request<{ run: Run }>(`/api/workspaces/${workspaceId}/runs/${runId}/cancel`, { method: "POST", body: {} }),
   runEvents: (workspaceId: string, runId: string, after = 0, signal?: AbortSignal) =>
@@ -615,6 +627,11 @@ export const managedApi = {
   connectionAgents: (workspaceId: string, connectionId: string, signal?: AbortSignal) =>
     request<{ agents: Array<Record<string, any>> }>(
       `/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}/agents`,
+      { signal },
+    ),
+  agentServerAgentDetail: (workspaceId: string, connectionId: string, agentId: string, signal?: AbortSignal) =>
+    request<AgentServerDetail>(
+      `/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}/agents/${encodeURIComponent(agentId)}`,
       { signal },
     ),
   providerModels: (workspaceId: string, connectionId: string, signal?: AbortSignal) =>

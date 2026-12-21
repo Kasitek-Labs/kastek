@@ -2765,3 +2765,25 @@ pre {
   border-color: rgba(255, 255, 255, 0.24);
   color: #fff;
 }
+
+/* Trajectory inspection */
+.trajectory-details > summary { cursor: pointer; padding: 0.35rem 0; font-weight: 500; }
+.trajectory-view { display: flex; flex-direction: column; gap: 0.85rem; padding-top: 0.4rem; }
+.trajectory-header { display: flex; flex-direction: column; gap: 0.5rem; }
+.trajectory-badges, .coverage-row, .trajectory-metrics { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.trajectory-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.5rem; }
+.trajectory-summary-grid > div { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.65rem; border: 1px solid var(--border, #2a2a2a); border-radius: 8px; }
+.coverage-chip.cov-ok { border-color: rgba(70, 200, 120, 0.45); }
+.coverage-chip.cov-partial { border-color: rgba(230, 180, 60, 0.5); }
+.coverage-chip.cov-missing { border-color: rgba(230, 90, 90, 0.55); }
+.trajectory-filters { margin-top: 0.25rem; }
+.trajectory-steps { display: flex; flex-direction: column; gap: 0.65rem; }
+.trajectory-step { border: 1px solid var(--border, #2a2a2a); border-radius: 10px; padding: 0.65rem 0.75rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.trajectory-step-error { border-color: rgba(230, 90, 90, 0.55); }
+.trajectory-step-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem; align-items: center; }
+.trajectory-step-title { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.trajectory-message { margin: 0; white-space: pre-wrap; }
+.trajectory-actions { display: flex; flex-direction: column; gap: 0.45rem; padding-left: 0.5rem; border-left: 2px solid var(--border, #2a2a2a); }
+.trajectory-action { border: 1px solid var(--border, #2a2a2a); border-radius: 8px; padding: 0.5rem 0.6rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.trajectory-action-error { border-color: rgba(230, 90, 90, 0.5); }
+.trajectory-action-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem; align-items: center; }

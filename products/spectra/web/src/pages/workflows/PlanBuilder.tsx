@@ -32,6 +32,15 @@ function splitList(raw: string): string[] {
     .filter(Boolean);
 }
 
+function planTargetLabel(target: Record<string, unknown>): string {
+  const config = asRecord(target.config);
+  if (target.kind === "nexus") {
+    const revision = config.agentVersion !== undefined ? `v${String(config.agentVersion)}` : `rev ${String(config.versionId ?? "").slice(0, 8)}`;
+    return `${String(target.name ?? target.id)} · Nexus ${String(config.agentName ?? config.agentId ?? "agent")} · ${revision} · deployment ${String(config.deploymentId ?? "").slice(0, 8)}`;
+  }
+  return `${String(target.name ?? target.id)} (${String(target.id ?? "")}) · ${String(target.kind ?? "")}`;
+}
+
 export interface PlanBuilderProps {
   mode: WorkflowMode;
   config: JsonObject;
@@ -230,13 +239,26 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
               <option value="">Select target…</option>
               {targets.map((target) => (
                 <option key={target.id} value={target.id}>
-                  {target.name} ({target.id}) · {target.kind}
+                  {planTargetLabel(target as unknown as Record<string, unknown>)}
                 </option>
               ))}
               {current.targetId && !targets.some((target) => target.id === current.targetId) ? (
                 <option value={String(current.targetId)}>{String(current.targetId)}</option>
               ) : null}
             </select>
+            {(() => {
+              const selected = targets.find((target) => target.id === String(current.targetId ?? ""));
+              if (!selected || selected.kind !== "nexus") return null;
+              const config = asRecord(selected.config);
+              return (
+                <small className="muted">
+                  Pinned Nexus target: {String(config.agentName ?? config.agentId ?? "agent")} ·{" "}
+                  {config.agentVersion !== undefined ? `revision v${String(config.agentVersion)}` : `revision ${String(config.versionId ?? "").slice(0, 8)}`} · deployment{" "}
+                  {String(config.deploymentId ?? "").slice(0, 8)} · {String(config.baseUrl ?? config.connectionId ?? "")}
+                  {config.model ? ` · model ${String(config.model)}` : ""}
+                </small>
+              );
+            })()}
           </label>
           <label className="field" style={{ minWidth: 150 }}>
             <span>Max regressed cases</span>
@@ -439,7 +461,7 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             <option value="">Select target…</option>
             {targets.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.name} ({item.id}) · {item.kind}
+                {planTargetLabel(item as unknown as Record<string, unknown>)}
               </option>
             ))}
             {target.targetId && !targets.some((item) => item.id === target.targetId) ? (
