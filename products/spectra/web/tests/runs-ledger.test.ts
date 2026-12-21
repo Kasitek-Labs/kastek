@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  countTrialOutcomes,
   filterRuns,
+  filterTrialsByStatus,
   indexExecutionsByRunId,
+  isTrialFailed,
+  isTrialPassed,
   resolveInitialNewRunTab,
   resolveRunOrigin,
 } from "../src/lib/runs-ledger";
-import type { Run, WorkflowExecution } from "../src/lib/types";
+import type { Run, Trial, WorkflowExecution } from "../src/lib/types";
 
 function makeRun(overrides: Partial<Run> = {}): Run {
   const id = overrides.id ?? "run-1";
@@ -158,4 +162,59 @@ test("resolveInitialNewRunTab respects explicit tab, preselected IDs, and active
     resolveInitialNewRunTab({ activePlanCount: 0 }),
     "quick",
   );
+});
+
+function makeTrial(overrides: Partial<Trial> = {}): Trial {
+  return {
+    id: overrides.id ?? "trial-1",
+    runId: "run-1",
+    caseId: overrides.caseId ?? "case-1",
+    caseTitle: overrides.caseTitle ?? "Case 1",
+    position: overrides.position ?? 0,
+    input: "hello",
+    expected: "world",
+    grader: { type: "contains", value: "world" },
+    status: "passed",
+    attempt: 1,
+    actual: "world",
+    grades: [],
+    passed: true,
+    latencyMs: 12,
+    costUsd: 0,
+    error: null,
+    startedAt: null,
+    completedAt: null,
+    ...overrides,
+  };
+}
+
+test("trial outcome helpers classify, filter, and count outcomes accurately", () => {
+  const passed = makeTrial({ id: "t-passed", status: "passed", passed: true });
+  const failed = makeTrial({ id: "t-failed", status: "failed", passed: false });
+  const errored = makeTrial({ id: "t-error", status: "error", passed: null });
+  const passedFalseFlag = makeTrial({ id: "t-flag", status: "completed" as Trial["status"], passed: false });
+  const queued = makeTrial({ id: "t-queued", status: "queued", passed: null });
+  const running = makeTrial({ id: "t-running", status: "running", passed: null });
+  const cancelled = makeTrial({ id: "t-cancelled", status: "cancelled", passed: null });
+
+  assert.equal(isTrialPassed(passed), true);
+  assert.equal(isTrialFailed(passed), false);
+  assert.equal(isTrialFailed(failed), true);
+  assert.equal(isTrialPassed(failed), false);
+  assert.equal(isTrialFailed(errored), true);
+  assert.equal(isTrialPassed(errored), false);
+  assert.equal(isTrialFailed(passedFalseFlag), true);
+  assert.equal(isTrialPassed(passedFalseFlag), false);
+  assert.equal(isTrialFailed(queued), false);
+  assert.equal(isTrialPassed(queued), false);
+  assert.equal(isTrialFailed(running), false);
+  assert.equal(isTrialPassed(running), false);
+  assert.equal(isTrialFailed(cancelled), false);
+  assert.equal(isTrialPassed(cancelled), false);
+
+  const trials = [passed, failed, errored, queued, running, cancelled];
+  assert.deepEqual(filterTrialsByStatus(trials, "all").map((t) => t.id), trials.map((t) => t.id));
+  assert.deepEqual(filterTrialsByStatus(trials, "failed").map((t) => t.id), ["t-failed", "t-error"]);
+  assert.deepEqual(filterTrialsByStatus(trials, "passed").map((t) => t.id), ["t-passed"]);
+  assert.deepEqual(countTrialOutcomes(trials), { total: 6, passed: 1, failed: 2 });
 });

@@ -1,7 +1,9 @@
-import type { Run, WorkflowExecution } from "./types";
+import type { Run, Trial, WorkflowExecution } from "./types";
 
 export type NewRunTab = "plan" | "quick";
 export type RunOriginFilter = "all" | "plan" | "quick";
+export type RunDetailTab = "cases" | "compare" | "evidence";
+export type CaseStatusFilter = "all" | "failed" | "passed";
 
 export interface RunOriginInfo {
   kind: "plan" | "quick";
@@ -83,4 +85,28 @@ export function resolveInitialNewRunTab(options: {
   if (options.planId) return "plan";
   if (options.targetId || options.suiteId) return "quick";
   return options.activePlanCount > 0 ? "plan" : "quick";
+}
+
+export function isTrialFailed(trial: Pick<Trial, "status" | "passed">): boolean {
+  return trial.status === "failed" || trial.status === "error" || trial.passed === false;
+}
+
+export function isTrialPassed(trial: Pick<Trial, "status" | "passed">): boolean {
+  return !isTrialFailed(trial) && (trial.status === "passed" || trial.passed === true);
+}
+
+export function filterTrialsByStatus(trials: Trial[], filter: CaseStatusFilter): Trial[] {
+  if (filter === "failed") return trials.filter(isTrialFailed);
+  if (filter === "passed") return trials.filter(isTrialPassed);
+  return trials;
+}
+
+export function countTrialOutcomes(trials: Trial[]): { total: number; passed: number; failed: number } {
+  let passed = 0;
+  let failed = 0;
+  for (const trial of trials) {
+    if (isTrialFailed(trial)) failed += 1;
+    else if (isTrialPassed(trial)) passed += 1;
+  }
+  return { total: trials.length, passed, failed };
 }

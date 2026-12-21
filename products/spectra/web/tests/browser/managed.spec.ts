@@ -347,14 +347,16 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.goto(`/runs/${runId}`);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
     await page.getByText("3/3 cases passed").waitFor();
-    await page.getByLabel("Baseline label").fill("browser good baseline");
-    await page.getByRole("button", { name: "Promote run to baseline" }).click();
+    await page.getByRole("button", { name: "Promote to baseline" }).click();
     const promoteDialog = page.getByRole("dialog", { name: "Promote run to baseline?" });
     await promoteDialog.waitFor();
+    await promoteDialog.getByLabel("Baseline label").fill("browser good baseline");
     await promoteDialog.getByRole("button", { name: "Promote to baseline" }).click();
     await page.getByText("Baseline saved: browser good baseline").waitFor();
+    await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.getByText("Active baseline for this suite: browser good baseline").waitFor();
     await page.reload();
+    await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.getByText("Active baseline for this suite: browser good baseline").waitFor();
     await shot(page, "managed-05-baseline-promoted");
 
@@ -386,21 +388,23 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.locator(".data-table tbody tr a").first().click();
     await page.waitForURL(/\/runs\/[0-9a-f-]+$/);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
-    await page.getByLabel("Rerun target").selectOption({ label: brokenTargetName });
+    await page.getByRole("button", { name: "Rerun" }).click();
+    const rerunDialog = page.getByRole("dialog", { name: "Rerun suite" });
+    await rerunDialog.waitFor();
+    await rerunDialog.getByLabel("Rerun target").selectOption({ label: brokenTargetName });
     const previousUrl = page.url();
-    await page.getByRole("button", { name: "Rerun with selected target" }).click();
+    await rerunDialog.getByRole("button", { name: "Rerun with selected target" }).click();
     await page.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && url.toString() !== previousUrl, { timeout: 20_000 });
     brokenRunId = page.url().split("/").pop()!;
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
     await page.getByText("Completed with failures: 1 of 3 case(s) did not pass.").waitFor();
+    await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.locator(".compare-case.cmp-regressed").waitFor({ timeout: 20_000 });
     await expect(page.locator(".compare-case.cmp-regressed")).toHaveCount(1);
     const comparisonText = await page.locator(".compare-case.cmp-regressed").innerText();
     expect(comparisonText).toContain("States the refund window");
     expect(comparisonText).toContain("Refunds are available within 14 days.");
     await page.getByText("1 regressed").first().waitFor();
-    await page.getByText("Retention & privacy").waitFor();
-    await page.getByText("Copy CI command").waitFor();
     const [compareDownload] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Export comparison JSON" }).click(),
@@ -409,6 +413,9 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     const compareExport = JSON.parse(readFileSync(comparePath, "utf8")) as { compatible: boolean; summary: { regressed: number } };
     expect(compareExport.compatible).toBe(true);
     expect(compareExport.summary.regressed).toBe(1);
+    await page.getByRole("tab", { name: /Evidence & CI/ }).click();
+    await page.getByText("Retention & privacy").waitFor();
+    await page.getByText("Copy CI command").waitFor();
     await page.getByRole("button", { name: "Preview evidence report" }).click();
     const evidencePreviewDialog = page.getByRole("dialog", { name: "Evidence report preview" });
     await evidencePreviewDialog.waitFor();
@@ -440,8 +447,10 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(JSON.parse(readFileSync(artifactPath, "utf8")).schemaVersion).toBe("spectra.evidence.v1");
 
     await page.reload();
-    await page.locator(".compare-case.cmp-regressed").waitFor();
     await page.getByText("Completed with failures: 1 of 3 case(s) did not pass.").waitFor();
+    await page.getByRole("tab", { name: /Compare & regressions/ }).click();
+    await page.locator(".compare-case.cmp-regressed").waitFor();
+    await page.getByRole("tab", { name: /Evidence & CI/ }).click();
     await page.locator(".artifact-row").first().waitFor();
     await shot(page, "managed-07-run-reloaded");
   });

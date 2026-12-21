@@ -2709,3 +2709,59 @@ pre {
   margin-top: 4px;
   flex-wrap: wrap;
 }
+
+/* run detail tabs and case outcome filter */
+.run-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.35;
+  background: rgba(255, 255, 255, 0.08);
+  color: #bdbdc4;
+}
+
+.tab-badge-danger {
+  background: rgba(255, 128, 103, 0.16);
+  color: #ffb3a2;
+}
+
+.case-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.case-filter-btn {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12.5px var(--sans);
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.case-filter-btn:hover {
+  color: #d8d8dd;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.case-filter-btn.active {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
