@@ -48,39 +48,49 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       goodBaselineRunId = managedPage.url().split("/").pop()!;
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
       await managedPage.getByText("3/3 cases passed").waitFor();
-      await managedPage.getByLabel("Baseline label").fill("rehearsal good baseline");
-      await managedPage.getByRole("button", { name: "Promote run to baseline" }).click();
+      await managedPage.getByRole("button", { name: "Promote to baseline" }).click();
       const dialog = managedPage.getByRole("dialog", { name: "Promote run to baseline?" });
+      await dialog.getByLabel("Baseline label").fill("rehearsal good baseline");
       await dialog.getByRole("button", { name: "Promote to baseline" }).click();
       await managedPage.getByText("Baseline saved: rehearsal good baseline").waitFor();
       await managedPage.reload();
+      await managedPage.getByRole("tab", { name: /Compare & regressions/ }).click();
       await managedPage.getByText("Active baseline for this suite: rehearsal good baseline").waitFor();
       await shot(managedPage, "rehearsal-managed-01-baseline");
     });
 
     await test.step("managed: broken rerun → regression → reload", async () => {
+      await managedPage.getByRole("button", { name: "Rerun" }).click();
+      const rerunDialog = managedPage.getByRole("dialog", { name: "Rerun suite" });
+      await rerunDialog.waitFor();
       const brokenTarget = await optionValue(managedPage, "Rerun target", "broken");
-      await managedPage.getByLabel("Rerun target").selectOption(brokenTarget);
-      await managedPage.getByRole("button", { name: "Rerun with selected target" }).click();
+      await rerunDialog.getByLabel("Rerun target").selectOption(brokenTarget);
+      await rerunDialog.getByRole("button", { name: "Rerun with selected target" }).click();
       await managedPage.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && !url.toString().endsWith(goodBaselineRunId));
       brokenRunId = managedPage.url().split("/").pop()!;
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
+      await managedPage.getByRole("tab", { name: /Compare & regressions/ }).click();
       await managedPage.locator(".compare-case.cmp-regressed").waitFor({ timeout: 20_000 });
       await expect(managedPage.locator(".compare-case.cmp-regressed")).toHaveCount(1);
       await managedPage.reload();
-      await managedPage.locator(".compare-case.cmp-regressed").waitFor({ timeout: 20_000 });
       await managedPage.getByText("Completed with failures: 1 of 3 case(s) did not pass.").waitFor();
+      await managedPage.getByRole("tab", { name: /Compare & regressions/ }).click();
+      await managedPage.locator(".compare-case.cmp-regressed").waitFor({ timeout: 20_000 });
       await shot(managedPage, "rehearsal-managed-02-regression");
     });
 
     await test.step("managed: fix rerun → triage resolve → reload", async () => {
+      await managedPage.getByRole("button", { name: "Rerun" }).click();
+      const rerunDialog = managedPage.getByRole("dialog", { name: "Rerun suite" });
+      await rerunDialog.waitFor();
       const goodTarget = await optionValue(managedPage, "Rerun target", "good");
-      await managedPage.getByLabel("Rerun target").selectOption(goodTarget);
-      await managedPage.getByRole("button", { name: "Rerun with selected target" }).click();
+      await rerunDialog.getByLabel("Rerun target").selectOption(goodTarget);
+      await rerunDialog.getByRole("button", { name: "Rerun with selected target" }).click();
       await managedPage.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && !url.toString().endsWith(brokenRunId));
       fixedRunId = managedPage.url().split("/").pop()!;
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
       await managedPage.getByText("3/3 cases passed").waitFor();
+      await managedPage.getByRole("tab", { name: /Compare & regressions/ }).click();
       await expect(managedPage.locator(".compare-case.cmp-regressed")).toHaveCount(0);
       await managedPage.locator(".compare-case.cmp-pass").first().waitFor({ timeout: 20_000 });
       await expect(managedPage.locator(".compare-case.cmp-pass")).toHaveCount(3);
@@ -117,12 +127,13 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
     await test.step("managed: promote fixed baseline → reload → rollback → reload", async () => {
       await managedPage.goto(`/runs/${fixedRunId}`);
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
-      await managedPage.getByLabel("Baseline label").fill("rehearsal fixed baseline");
-      await managedPage.getByRole("button", { name: "Promote run to baseline" }).click();
+      await managedPage.getByRole("button", { name: "Promote to baseline" }).click();
       const promote = managedPage.getByRole("dialog", { name: "Promote run to baseline?" });
+      await promote.getByLabel("Baseline label").fill("rehearsal fixed baseline");
       await promote.getByRole("button", { name: "Promote to baseline" }).click();
       await managedPage.getByText("Baseline saved: rehearsal fixed baseline").waitFor();
       await managedPage.reload();
+      await managedPage.getByRole("tab", { name: /Compare & regressions/ }).click();
       await managedPage.getByText("Active baseline for this suite: rehearsal fixed baseline").waitFor();
 
       await managedPage.getByRole("link", { name: "Baselines", exact: true }).click();

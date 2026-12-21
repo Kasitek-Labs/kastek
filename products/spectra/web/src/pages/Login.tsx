@@ -35,9 +35,6 @@ export function LoginPage() {
     <SpectraAuthShell>
       <p className="spectra-auth-eyebrow">Sign in</p>
       <h1>Sign in to Spectra</h1>
-      <p className="spectra-auth-description">
-        Use your KasiTek account. Spectra checks its own workspace permissions after sign-in.
-      </p>
       {providerError ? <Notice tone="warning">Sign-in was cancelled. You can try again below.</Notice> : null}
       {params.get("invite") ? (
         <Notice tone="info">

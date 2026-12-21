@@ -1,13 +1,30 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export function SpectraMark({ size = 28 }: { size?: number }) {
-  return <img src="/spectra-mark.svg" alt="" aria-hidden="true" width={size} height={size} className="spectra-mark" />;
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 210 210"
+      width={size}
+      height={size}
+      aria-hidden="true"
+      className="spectra-mark"
+      focusable="false"
+    >
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        transform="translate(3.0 13.0)"
+        d="M31 60C25 54 97 -5 164 1C179 3 62 61 31 60Z M9 97C4 88 145 24 190 20C212 20 40 104 9 97Z M0 132C-2 119 168 47 202 49C215 54 33 137 0 132Z M12 164C6 154 164 86 197 86C199 98 45 168 12 164Z M42 182C24 178 154 125 176 124C176 138 93 191 42 182Z"
+      />
+    </svg>
+  );
 }
 
 export function Brand() {
   return (
     <span className="brand">
-      <SpectraMark size={26} />
+      <SpectraMark size={24} />
       <span className="brand-name">Spectra</span>
       <span className="brand-by">by KasiTek</span>
     </span>

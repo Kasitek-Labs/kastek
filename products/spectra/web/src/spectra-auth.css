@@ -107,20 +107,12 @@
 }
 
 .spectra-auth h1 {
+  color: #191b12;
   font-size: clamp(36px, 5.2vw, 52px);
   font-weight: 515;
   letter-spacing: -.065em;
   line-height: 1.02;
   text-wrap: balance;
-}
-
-.spectra-auth .spectra-auth-description {
-  margin-top: 16px;
-  color: #3c3e30;
-  font-size: clamp(16px, 1.4vw, 19px);
-  line-height: 1.45;
-  letter-spacing: -.025em;
-  text-wrap: pretty;
 }
 
 .spectra-auth .spectra-auth-primary {
