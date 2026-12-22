@@ -11,6 +11,7 @@ import { registerAssistantChannelRoutes } from "./assistant-channels.js";
 import { registerAuthRoutes } from "./auth.js";
 import { registerBillingRoutes } from "./billing.js";
 import { registerBookingRoutes } from "./bookings.js";
+import { registerCaptionAssistRoutes } from "./caption-assist.js";
 import { registerCommunicationsRoutes } from "./communications.js";
 import { registerConnectionRoutes } from "./connections.js";
 import { registerCustomerRoutes } from "./customers.js";
@@ -127,6 +128,7 @@ export const MARKETING_CONTENT_ROUTES: RouteRegistrar[] = [
   registerWhatsappMarketingRoutes,
   registerSocialRoutes,
   registerMarketingRoutes,
+  registerCaptionAssistRoutes,
   registerEmailRoutes,
 ];
 

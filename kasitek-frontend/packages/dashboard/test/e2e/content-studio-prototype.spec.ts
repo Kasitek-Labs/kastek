@@ -386,6 +386,156 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(composer.locator(".cs-preview-caption")).toContainText("Updated coffee post");
   });
 
+  test("inline AI caption assist and platform tailoring apply only explicitly", async ({
+    page,
+  }) => {
+    await freshFixture(page, "ripple-coffee");
+    await openComposerItem(page, "Cold brew launch");
+    const composer = page.getByRole("region", { name: "Content composer" });
+    const originalCaption = await composer.getByLabel("Caption", { exact: true }).inputValue();
+
+    await composer.getByRole("button", { name: "AI assist", exact: false }).click();
+    await expect(
+      composer.getByRole("region", { name: "AI caption assistant" }),
+    ).toBeVisible();
+    await composer.getByLabel("Direction").fill("friendly cold brew launch");
+    await composer.getByRole("button", { name: "Generate caption" }).click();
+    const generated = await composer.getByLabel("Generated caption").inputValue();
+    expect(generated.toLowerCase()).toContain("friendly cold brew launch");
+    await composer.getByRole("button", { name: "Use caption" }).click();
+    await expect(composer.getByLabel("Caption", { exact: true })).toHaveValue(generated);
+    await page.getByText("Caption applied").waitFor();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(composer.getByLabel("Caption", { exact: true })).toHaveValue(originalCaption);
+
+    await composer.getByRole("button", { name: /Tailor per platform/ }).click();
+    await expect(composer.getByRole("region", { name: "Tailor captions" })).toBeVisible();
+    await composer.getByRole("button", { name: "Generate tailored captions" }).click();
+    await expect(
+      composer.getByRole("checkbox", { name: /Apply tailored caption to @fieldwork\.coffee/ }),
+    ).toBeChecked();
+    await expect(
+      composer.getByRole("checkbox", { name: /Apply tailored caption to Fieldwork Coffee Page/ }),
+    ).toBeChecked();
+    await composer.getByRole("button", { name: "Apply selected" }).click();
+    const overrides = await page.evaluate(() => {
+      const state = JSON.parse(
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
+      );
+      const item = state.deliverables.find(
+        (entry: { title: string }) => entry.title === "Cold brew launch",
+      );
+      return item.editorial.targets.map(
+        (target: { overrides: { caption?: string } }) => target.overrides.caption,
+      );
+    });
+    expect(overrides.filter(Boolean)).toHaveLength(2);
+
+    // A per-account tailor action only changes that account.
+    const igCustomise = await openCustomise(page, "@fieldwork.coffee");
+    await igCustomise.getByRole("button", { name: "Tailor for Instagram" }).click();
+    await expect(composer.getByRole("region", { name: "Tailor captions" })).toBeVisible();
+    await composer.getByLabel("Direction").fill("short story version");
+    await composer.getByRole("button", { name: "Generate tailored captions" }).click();
+    await expect(composer.getByRole("region", { name: "Tailor captions" })).toContainText(
+      "@fieldwork.coffee",
+    );
+    await composer.getByRole("button", { name: "Apply", exact: true }).click();
+    const tailored = await page.evaluate(() => {
+      const state = JSON.parse(
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
+      );
+      const item = state.deliverables.find(
+        (entry: { title: string }) => entry.title === "Cold brew launch",
+      );
+      return item.editorial.targets.map(
+        (target: { accountId: string; overrides: { caption?: string } }) => [
+          target.accountId,
+          target.overrides.caption,
+        ],
+      );
+    });
+    const coffeeCaption = tailored.find(([id]: [string, string]) => id === "acct_ig_fieldwork")?.[1];
+    expect(coffeeCaption?.toLowerCase()).toContain("short story version");
+  });
+
+  test("existing custom captions are protected when tailoring in bulk", async ({ page }) => {
+    await freshFixture(page, "ripple-coffee");
+    await openComposerItem(page, "Festive gift tin");
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await composer.getByRole("button", { name: /Tailor per platform/ }).click();
+    await composer.getByRole("button", { name: "Generate tailored captions" }).click();
+    await expect(composer.getByRole("region", { name: "Tailor captions" })).toContainText(
+      "Already customised",
+    );
+    const fbCheckbox = composer.getByRole("checkbox", {
+      name: /Apply tailored caption to Fieldwork Coffee Page/,
+    });
+    await expect(fbCheckbox).not.toBeChecked();
+    const before = await page.evaluate(() => {
+      const state = JSON.parse(
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
+      );
+      const item = state.deliverables.find(
+        (entry: { title: string }) => entry.title === "Festive gift tin",
+      );
+      return item.editorial.targets.find(
+        (target: { accountId: string }) => target.accountId === "acct_fb_fieldwork",
+      ).overrides.caption;
+    });
+    expect(before).toBeTruthy();
+    await fbCheckbox.check();
+    await composer.getByRole("button", { name: "Apply selected" }).click();
+    const after = await page.evaluate(() => {
+      const state = JSON.parse(
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
+      );
+      const item = state.deliverables.find(
+        (entry: { title: string }) => entry.title === "Festive gift tin",
+      );
+      return item.editorial.targets.find(
+        (target: { accountId: string }) => target.accountId === "acct_fb_fieldwork",
+      ).overrides.caption;
+    });
+    expect(after).not.toBe(before);
+  });
+
+  test("caption assistant stays usable on a narrow composer", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await freshFixture(page, "ripple-coffee");
+    await openComposerItem(page, "Cold brew launch");
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await composer.getByRole("button", { name: "AI assist", exact: false }).click();
+    await expect(
+      composer.getByRole("region", { name: "AI caption assistant" }),
+    ).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(2);
+  });
+
+  test("microphone denial leaves the typed direction usable", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: async () => {
+            throw new DOMException("Permission denied", "NotAllowedError");
+          },
+        },
+      });
+    });
+    await freshFixture(page, "ripple-coffee");
+    await openComposerItem(page, "Cold brew launch");
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await composer.getByRole("button", { name: "AI assist", exact: false }).click();
+    await composer.getByRole("button", { name: "Record direction" }).click();
+    await expect(composer.getByRole("alert")).toContainText("Microphone permission was denied");
+    await composer.getByLabel("Direction").fill("friendly launch direction");
+    await expect(composer.getByLabel("Direction")).toHaveValue("friendly launch direction");
+  });
+
   test("shared copy, per-account overrides, reset one override, IG carousel and FB link card previews", async ({
     page,
   }) => {

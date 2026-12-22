@@ -30,6 +30,9 @@ import type {
   SocialAccount,
 } from "./marketing-types";
 import { dayLabel } from "./editorial";
+import { CaptionAssistantPanel } from "./caption-assistant-panel";
+import type { CaptionAssistMedia, CaptionAssistRequest } from "./caption-assistant";
+import { captionLimitFor } from "./caption-assistant";
 import {
   socialAccountLabel as accountLabel,
   socialAccountFor as accountFor,
@@ -248,6 +251,11 @@ export function SocialComposer({
   const [reviewNote, setReviewNote] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [mediaOverrideTarget, setMediaOverrideTarget] = React.useState<string | null>(null);
+  const [captionAssistant, setCaptionAssistant] = React.useState<{
+    mode: "base" | "tailor";
+    targetAccountId?: string;
+  } | null>(null);
+  const [tailoredFromCaption, setTailoredFromCaption] = React.useState<string | null>(null);
 
   React.useEffect(
     () => () => {
@@ -423,6 +431,108 @@ export function SocialComposer({
   function resetMainCaption() {
     if (!singleTarget) return;
     resetOverride(singleTarget.accountId, "caption");
+  }
+
+  function captionAssistRequestFor(
+    mode: "base" | "tailor",
+    targetAccountId?: string,
+  ): CaptionAssistRequest {
+    const targetEntry = targetAccountId
+      ? resolved.find((entry) => entry.target.accountId === targetAccountId)
+      : undefined;
+    const mediaIds = targetEntry ? targetEntry.mediaIds : mainMediaIds;
+    const media: CaptionAssistMedia[] = mediaIds
+      .map((id) => {
+        const asset = state.media.find((entry) => entry.id === id);
+        if (!asset) return null;
+        const meta = state.mediaMeta[asset.id];
+        return {
+          assetId: asset.id,
+          name: asset.name,
+          kind: asset.kind,
+          altText: meta?.alt,
+          duration: meta?.duration,
+        };
+      })
+      .filter((entry) => entry !== null);
+    return {
+      mode,
+      baseCaption: captionValue,
+      media,
+      link: targetEntry?.link ?? mainLink,
+      accounts: resolved.map((entry) => ({
+        accountId: entry.target.accountId,
+        handle: entry.account?.handle ?? entry.target.boundHandle,
+        platform: entry.target.provider,
+        format: entry.format,
+        captionLimit: captionLimitFor(entry.target.provider, entry.format),
+        hasCustomCaption: entry.target.overrides.caption !== undefined,
+      })),
+      campaign: campaign
+        ? {
+            name: campaign.name,
+            offer: campaign.brief.offerSummary,
+            goal: campaign.brief.goal,
+            audience: campaign.brief.intendedAudience,
+          }
+        : undefined,
+      targetAccountId,
+    };
+  }
+
+  function openCaptionAssistant(mode: "base" | "tailor", targetAccountId?: string) {
+    setCaptionAssistant({ mode, targetAccountId });
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById("cs-caption-assist")
+        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function applyCaptionAssistantBase(caption: string) {
+    const previous = captionValue;
+    updateCaption(caption);
+    toast.success("Caption applied", {
+      action: {
+        label: "Undo",
+        onClick: () => updateCaption(previous),
+      },
+    });
+    setCaptionAssistant(null);
+  }
+
+  function applyCaptionAssistantTailored(items: Array<{ accountId: string; caption: string }>) {
+    const previous = items.map((item) => ({
+      accountId: item.accountId,
+      caption: resolved.find((entry) => entry.target.accountId === item.accountId)?.target
+        .overrides.caption,
+    }));
+    update((draft) => {
+      for (const item of items) {
+        const target = draft.editorial?.targets?.find(
+          (entry) => entry.accountId === item.accountId,
+        );
+        if (target) target.overrides.caption = item.caption;
+      }
+    });
+    setTailoredFromCaption(captionValue);
+    toast.success("Tailored captions applied", {
+      action: {
+        label: "Undo",
+        onClick: () =>
+          update((draft) => {
+            for (const item of previous) {
+              const target = draft.editorial?.targets?.find(
+                (entry) => entry.accountId === item.accountId,
+              );
+              if (!target) continue;
+              if (item.caption === undefined) delete target.overrides.caption;
+              else target.overrides.caption = item.caption;
+            }
+          }),
+      },
+    });
+    setCaptionAssistant(null);
   }
 
   function updateMainLink(value: string) {
@@ -1095,11 +1205,38 @@ export function SocialComposer({
             <div className="cs-field">
               <div className="cs-field-head">
                 <label htmlFor="cs-shared-caption">Caption</label>
-                {singleTarget && singleTarget.overrides.caption !== undefined && !readOnly ? (
-                  <button type="button" className="cs-link-btn" onClick={resetMainCaption}>
-                    Reset caption
-                  </button>
-                ) : null}
+                <div className="cs-caption-actions">
+                  {!readOnly ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cs-link-btn cs-ai-trigger"
+                        aria-expanded={captionAssistant?.mode === "base"}
+                        onClick={() => openCaptionAssistant("base")}
+                      >
+                        ✦ AI assist
+                      </button>
+                      {resolved.length > 1 ? (
+                        <button
+                          type="button"
+                          className="cs-link-btn"
+                          aria-expanded={captionAssistant?.mode === "tailor"}
+                          onClick={() => openCaptionAssistant("tailor")}
+                        >
+                          ✦{" "}
+                          {tailoredFromCaption && captionValue !== tailoredFromCaption
+                            ? "Re-tailor per platform"
+                            : "Tailor per platform"}
+                        </button>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {singleTarget && singleTarget.overrides.caption !== undefined && !readOnly ? (
+                    <button type="button" className="cs-link-btn" onClick={resetMainCaption}>
+                      Reset caption
+                    </button>
+                  ) : null}
+                </div>
               </div>
               <textarea
                 id="cs-shared-caption"
@@ -1110,6 +1247,21 @@ export function SocialComposer({
                 placeholder="Write a caption"
                 onChange={(event) => updateCaption(event.target.value)}
               />
+              {captionAssistant ? (
+                <div id="cs-caption-assist">
+                  <CaptionAssistantPanel
+                    mode={captionAssistant.mode}
+                    request={captionAssistRequestFor(
+                      captionAssistant.mode,
+                      captionAssistant.targetAccountId,
+                    )}
+                    remote={store.isLiveMode}
+                    onClose={() => setCaptionAssistant(null)}
+                    onApplyBase={applyCaptionAssistantBase}
+                    onApplyTailored={applyCaptionAssistantTailored}
+                  />
+                </div>
+              ) : null}
             </div>
 
             {showLinkField ? (
@@ -1388,15 +1540,28 @@ export function SocialComposer({
                           <div className="cs-field cs-field-wide">
                             <div className="cs-field-head">
                               <label htmlFor={`cs-caption-${target.accountId}`}>Caption</label>
-                              {target.overrides.caption !== undefined && !readOnly ? (
-                                <button
-                                  type="button"
-                                  className="cs-link-btn"
-                                  onClick={() => resetOverride(target.accountId, "caption")}
-                                >
-                                  Reset caption
-                                </button>
-                              ) : null}
+                              <div className="cs-row">
+                                {!readOnly ? (
+                                  <button
+                                    type="button"
+                                    className="cs-link-btn"
+                                    onClick={() =>
+                                      openCaptionAssistant("tailor", target.accountId)
+                                    }
+                                  >
+                                    ✦ Tailor for {platformLabel(target.provider, account)}
+                                  </button>
+                                ) : null}
+                                {target.overrides.caption !== undefined && !readOnly ? (
+                                  <button
+                                    type="button"
+                                    className="cs-link-btn"
+                                    onClick={() => resetOverride(target.accountId, "caption")}
+                                  >
+                                    Reset caption
+                                  </button>
+                                ) : null}
+                              </div>
                             </div>
                             <textarea
                               id={`cs-caption-${target.accountId}`}
