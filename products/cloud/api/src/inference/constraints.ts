@@ -10,12 +10,6 @@ import type { CloudInferenceConfig } from "../config.js";
  * do not understand `constraints` keep working: the legacy `contextLength`
  * per model and the route-level checks are unchanged.
  *
- * This file is also the cross-repository contract fixture. Agent Server keeps
- * a mirrored copy in `packages/core/src/provider-catalog/constraints.ts` and
- * both test suites assert they produce identical payloads
- * (`products/cloud/api/tests/inference-constraints.test.ts` and
- * `agents/test/cloud-constraints-parity.test.ts`). Change one, change both.
- *
  * Bump this version for any semantic change (new accounting, stricter
  * bounds, or a field changing meaning). Agents must treat an unknown version
  * as unknown limits, not as "no limits" — see the Agent Server resolver.
@@ -55,11 +49,11 @@ export interface ManagedInferenceConstraints {
   provider: "kasitek-cloud";
   defaultModel: string;
   /**
-   * The gateway's per-model estimate is `ceil(serialized bytes / 4)` over the
-   * normalized `{ messages, tools }` request. `bytesPerToken` documents that
+   * The gateway's per-model estimate is `ceil(serialized UTF-16 code units / 4)` over the
+   * normalized `{ messages, tools }` request. `accountingCodeUnitsPerToken` documents that
    * so a client can reproduce it exactly with its own estimator.
    */
-  accountingBytesPerToken: number;
+  accountingCodeUnitsPerToken: number;
   /**
    * Route-level bounds. `null` means the gateway does not limit the field
    * (e.g. output when the caller omits `max_tokens`).
@@ -72,9 +66,9 @@ export interface ManagedInferenceConstraints {
   }>;
 }
 
-export const MANAGED_INFERENCE_BYTES_PER_TOKEN = 4;
+export const MANAGED_INFERENCE_CODE_UNITS_PER_TOKEN = 4;
 
-/** Tools accepted by `sanitizeTools` (hard-coded in the sanitizer). */
+/** Tools accepted by `sanitizeTools`. */
 export const SANITIZE_MAX_TOOLS = 128;
 
 /**
@@ -109,7 +103,7 @@ export function managedInferenceConstraints(
     accounting: MANAGED_INFERENCE_ACCOUNTING,
     provider: "kasitek-cloud",
     defaultModel: config.model,
-    accountingBytesPerToken: MANAGED_INFERENCE_BYTES_PER_TOKEN,
+    accountingCodeUnitsPerToken: MANAGED_INFERENCE_CODE_UNITS_PER_TOKEN,
     limits: {
       maxInputTokens: boundedPositive(config.maxInputTokens),
       maxRequestBytes: boundedPositive(config.maxRequestBytes),

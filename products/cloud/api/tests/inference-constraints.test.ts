@@ -77,7 +77,7 @@ interface ConstraintsPayload {
   version: number;
   accounting: string;
   defaultModel: string;
-  accountingBytesPerToken: number;
+  accountingCodeUnitsPerToken: number;
   limits: Record<string, number | null>;
   models: Array<{ id: string; contextWindow: number | null }>;
 }
@@ -107,7 +107,7 @@ test("models discovery advertises versioned route constraints from the enforced 
     assert.equal(constraints.version, MANAGED_INFERENCE_CONSTRAINTS_VERSION);
     assert.equal(constraints.accounting, MANAGED_INFERENCE_ACCOUNTING);
     assert.equal(constraints.defaultModel, "openrouter/free");
-    assert.equal(constraints.accountingBytesPerToken, 4);
+    assert.equal(constraints.accountingCodeUnitsPerToken, 4);
     // Defaults from `loadCloudConfig`; these are the values the request path
     // enforces, not copies maintained in a second place.
     const config = loadCloudConfig({
