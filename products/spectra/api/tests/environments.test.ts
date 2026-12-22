@@ -249,3 +249,113 @@ test("evaluation environments: offline preview uses host capabilities without pr
     else process.env.EVALS_HOST_BINDINGS_FILE = previousBindings;
   }
 });
+
+test("regression plans validate pinned evaluation environments and flag environment conflicts", async () => {
+  const { app } = await createTestApp();
+  const { base, headers } = await workspaceBase(app, "env-plan-owner@example.com");
+  const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites as any[];
+  const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets as any[];
+  const suiteId = suites[0].id;
+  const goodId = targets.find((target) => target.config.variant === "good").id;
+
+  const env = await app.inject({ method: "POST", url: `${base}/environments`, headers, payload: ephemeralDefinition({ id: "env-plan-ephemeral", name: "Plan ephemeral" }) });
+  assert.equal(env.statusCode, 201, env.body);
+  const connected = await app.inject({
+    method: "POST",
+    url: `${base}/environments`,
+    headers,
+    payload: {
+      id: "env-plan-connected",
+      name: "Plan connected",
+      lifecycle: "connected",
+      adapter: { id: "nexus-agent-server" },
+      connectionRef: "conn-missing",
+    },
+  });
+  assert.equal(connected.statusCode, 201, connected.body);
+
+  await app.inject({ method: "POST", url: `${base}/profiles`, headers, payload: { id: "env-plan-profile", name: "Env plan profile", targetId: goodId } });
+  await app.inject({ method: "POST", url: `${base}/profiles/env-plan-profile/publish`, headers, payload: {} });
+  await app.inject({ method: "POST", url: `${base}/profiles/env-plan-profile/suites`, headers, payload: { suiteId, action: "attach" } });
+
+  const planPayload = {
+    id: "env-plan",
+    name: "Environment plan",
+    kind: "agent-change",
+    profileId: "env-plan-profile",
+    profileRevision: 1,
+    suiteIds: [suiteId],
+    targetId: goodId,
+    environment: { id: "env-plan-ephemeral", revision: 1 },
+  };
+  const created = await app.inject({ method: "POST", url: `${base}/regression-plans`, headers, payload: planPayload });
+  assert.equal(created.statusCode, 201, created.body);
+  assert.deepEqual(created.json().plan.config.environment, { id: "env-plan-ephemeral", revision: 1 });
+  assert.deepEqual(created.json().plan.pins.environment, { id: "env-plan-ephemeral", revision: 1 });
+
+  // Missing pinned environment revision is a blocker.
+  const missingRevision = await app.inject({
+    method: "POST",
+    url: `${base}/regression-plans`,
+    headers,
+    payload: { ...planPayload, id: "env-plan-missing-rev", name: "Missing rev", environment: { id: "env-plan-ephemeral", revision: 9 } },
+  });
+  assert.equal(missingRevision.statusCode, 400);
+  assert.match(missingRevision.json().error.message, /revision 9 does not exist/);
+
+  // Connected environment cannot be paired with a sample fixture target.
+  const connectedMismatch = await app.inject({
+    method: "POST",
+    url: `${base}/regression-plans`,
+    headers,
+    payload: { ...planPayload, id: "env-plan-connected", name: "Connected mismatch", environment: { id: "env-plan-connected" } },
+  });
+  assert.equal(connectedMismatch.statusCode, 400);
+  assert.match(connectedMismatch.json().error.message, /connected via conn-missing/);
+
+  // Changing the environment preview is caught by plan freshness because the environment is pinned.
+  const previewBefore = await app.inject({ method: "POST", url: `${base}/regression-plans/preview`, headers, payload: { ...planPayload, environment: { id: "env-plan-ephemeral", revision: 1 } } });
+  assert.equal(previewBefore.statusCode, 200);
+  assert.equal(previewBefore.json().valid, true);
+  assert.equal(previewBefore.json().preview.effectivePlan.environment.lifecycle, "ephemeral");
+
+  const latestPlan = await app.inject({
+    method: "POST",
+    url: `${base}/regression-plans`,
+    headers,
+    payload: { ...planPayload, id: "env-plan-latest", name: "Latest env plan", environment: { id: "env-plan-ephemeral" } },
+  });
+  assert.equal(latestPlan.statusCode, 201, latestPlan.body);
+  assert.deepEqual(latestPlan.json().plan.pins.environment, { id: "env-plan-ephemeral", revision: 1 });
+  assert.deepEqual(latestPlan.json().plan.config.environment, { id: "env-plan-ephemeral" });
+
+  const addedNoise = await app.inject({
+    method: "PUT",
+    url: `${base}/environments/env-plan-ephemeral`,
+    headers,
+    payload: ephemeralDefinition({ name: "Plan ephemeral r2" }),
+  });
+  assert.equal(addedNoise.statusCode, 200);
+  const saved = await app.inject({ method: "GET", url: `${base}/regression-plans/env-plan-latest`, headers });
+  assert.equal(saved.json().plan.freshness.stale, true);
+  assert.match(saved.json().plan.freshness.changedInputs.join(" "), /environment selection changed/i);
+  const savedPinned = await app.inject({ method: "GET", url: `${base}/regression-plans/env-plan`, headers });
+  assert.equal(savedPinned.json().plan.freshness.stale, false);
+
+  // Launch records the environment reference in execution inputs.
+  const launched = await app.inject({ method: "POST", url: `${base}/plan-executions`, headers, payload: { planId: "env-plan" } });
+  assert.equal(launched.statusCode, 202, launched.body);
+  assert.deepEqual(launched.json().execution.inputs.environment, { id: "env-plan-ephemeral", revision: 1 });
+
+  // Archived environments block validation.
+  await app.inject({ method: "POST", url: `${base}/environments/env-plan-ephemeral/archive`, headers, payload: {} });
+  const archived = await app.inject({
+    method: "POST",
+    url: `${base}/regression-plans/validate`,
+    headers,
+    payload: { ...planPayload, environment: { id: "env-plan-ephemeral", revision: 1 } },
+  });
+  assert.equal(archived.statusCode, 200);
+  assert.equal(archived.json().valid, false);
+  assert.match(archived.json().blockers.join(" "), /archived/);
+});
