@@ -58,7 +58,7 @@ export function metaScopesForRequest(target: string, requested: string[]): strin
 export function instagramScopesForRequest(requested: string[]): string[] { return requested.length ? requiredScopes('InstagramDirect', requested) : ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_messages', 'instagram_business_manage_comments', 'instagram_business_manage_insights']; }
 export async function syncPermissionInventory(pool: Pool, orgId: string): Promise<void> { const tx = await pool.connect(); try {
     await tx.query('BEGIN');
-    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', ['ExternalConnectionPermission', orgId]);
+    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['connections:' + orgId]);
     const { rows } = await tx.query<{
         id: string;
         provider: string;
