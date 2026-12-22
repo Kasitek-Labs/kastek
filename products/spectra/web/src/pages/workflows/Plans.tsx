@@ -131,6 +131,8 @@ export function PlansPage() {
   const [profileRevision, setProfileRevision] = useState(() => launchParams.get("profileRevision") ?? "");
   const [suiteIds, setSuiteIds] = useState(() => launchParams.get("suiteIds") ?? "");
   const [targetId, setTargetId] = useState("");
+  const [environmentId, setEnvironmentId] = useState("");
+  const [environmentRevision, setEnvironmentRevision] = useState("");
   const [kind, setKind] = useState("");
   const [jsonText, setJsonText] = useState("{\n  \"id\": \"custom-plan\",\n  \"name\": \"Custom plan\",\n  \"comparisonMode\": \"agent-change\"\n}");
   const [importOpen, setImportOpen] = useState(false);
@@ -170,6 +172,18 @@ export function PlansPage() {
           ...(suiteIds.trim() ? { suiteIds: suiteIds.split(",").map((item) => item.trim()).filter(Boolean) } : {}),
           ...(targetId.trim() ? { targetId: targetId.trim() } : {}),
           ...(kind.trim() ? { kind: kind.trim() } : {}),
+          ...(environmentId.trim()
+            ? {
+                extra: {
+                  environment: {
+                    id: environmentId.trim(),
+                    ...(environmentRevision.trim() && Number.isInteger(Number(environmentRevision)) && Number(environmentRevision) > 0
+                      ? { revision: Number(environmentRevision) }
+                      : {}),
+                  },
+                },
+              }
+            : {}),
         }),
       "Regression plan created.",
     );
@@ -411,6 +425,16 @@ export function PlansPage() {
                   <label className="field field-grow">
                     <span>Kind / comparison mode</span>
                     <input value={kind} onChange={(event) => setKind(event.target.value)} placeholder="agent-change" />
+                  </label>
+                </div>
+                <div className="field-row">
+                  <label className="field field-grow">
+                    <span>Evaluation environment ID (optional)</span>
+                    <input value={environmentId} onChange={(event) => setEnvironmentId(event.target.value)} placeholder="env-nexus-ephemeral" />
+                  </label>
+                  <label className="field" style={{ minWidth: 170 }}>
+                    <span>Environment revision (optional)</span>
+                    <input type="number" min={1} step={1} value={environmentRevision} onChange={(event) => setEnvironmentRevision(event.target.value)} placeholder="latest" />
                   </label>
                 </div>
                 <ActionFeedback error={action.error} />

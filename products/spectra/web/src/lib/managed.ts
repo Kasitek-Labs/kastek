@@ -419,6 +419,51 @@ export const managedApi = {
       body: {},
     }),
 
+  /* ------------------------------------------------- evaluation environments */
+  environments: (workspaceId: string, includeArchived = false, signal?: AbortSignal) =>
+    request<{ environments: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/environments${includeArchived ? "?includeArchived=1" : ""}`,
+      { signal },
+    ),
+  environment: (workspaceId: string, environmentId: string, revision?: number, signal?: AbortSignal) =>
+    request<{ environment: Record<string, any>; revisions: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/environments/${encodeURIComponent(environmentId)}${revision !== undefined ? `?revision=${revision}` : ""}`,
+      { signal },
+    ),
+  createEnvironment: (workspaceId: string, body: Record<string, unknown>) =>
+    request<{ environment: Record<string, any>; createdRevision: boolean }>(
+      `/api/workspaces/${workspaceId}/environments`,
+      { method: "POST", body },
+    ),
+  updateEnvironment: (workspaceId: string, environmentId: string, body: Record<string, unknown>) =>
+    request<{ environment: Record<string, any>; createdRevision: boolean }>(
+      `/api/workspaces/${workspaceId}/environments/${encodeURIComponent(environmentId)}`,
+      { method: "PUT", body },
+    ),
+  archiveEnvironment: (workspaceId: string, environmentId: string, reason?: string) =>
+    request<{ environment: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/environments/${encodeURIComponent(environmentId)}/archive`,
+      { method: "POST", body: reason ? { reason } : {} },
+    ),
+  previewEnvironment: (workspaceId: string, environmentId: string, body: Record<string, unknown> = {}, signal?: AbortSignal) =>
+    request<{ preview: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/environments/${encodeURIComponent(environmentId)}/preview`,
+      { method: "POST", body, signal },
+    ),
+  environmentLeases: (workspaceId: string, filters: { executionId?: string; environmentId?: string; status?: string; limit?: number } = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) if (value) params.set(key, String(value));
+    const query = params.toString();
+    return request<{ leases: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/environment-leases${query ? `?${query}` : ""}`, { signal });
+  },
+  environmentLease: (workspaceId: string, leaseId: string, signal?: AbortSignal) =>
+    request<{ lease: Record<string, any> }>(`/api/workspaces/${workspaceId}/environment-leases/${encodeURIComponent(leaseId)}`, { signal }),
+  environmentQuarantines: (workspaceId: string, status?: string, signal?: AbortSignal) =>
+    request<{ quarantines: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/environment-quarantines${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      { signal },
+    ),
+
   /* ------------------------------------------------------------- plans */
   planPresets: (workspaceId: string, signal?: AbortSignal) =>
     request<{ presets: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/regression-plans/presets`, { signal }),

@@ -1002,3 +1002,111 @@ export interface ConnectionsOverview {
   oauth: { supported: boolean; replacement?: string };
 }
 
+
+/* --------------------------------------------------- evaluation environments */
+
+export type EvaluationEnvironmentLifecycle = "connected" | "ephemeral" | "persistent";
+export type EvaluationEnvironmentStatus = "draft" | "published" | "archived";
+
+export interface EvaluationEnvironmentAdapter {
+  id: string;
+  capabilities?: string[];
+}
+
+export interface EvaluationEnvironmentDefinition {
+  schemaVersion: "1.0";
+  id: string;
+  name: string;
+  description?: string;
+  workspaceId: string;
+  lifecycle: EvaluationEnvironmentLifecycle;
+  adapter: EvaluationEnvironmentAdapter;
+  runtimeRef?: string;
+  runtimeDigest?: string;
+  connectionRef?: string;
+  testOnly?: boolean;
+  reset?: { mode: "none" | "fresh" | "verified-reset" };
+  policy?: JsonObject;
+  resourceLimits?: JsonObject;
+  retention?: JsonObject;
+  tags?: string[];
+  metadata?: JsonObject;
+  raw?: JsonObject;
+}
+
+export interface EvaluationEnvironmentRecord {
+  id: string;
+  name: string;
+  revision: number;
+  status: EvaluationEnvironmentStatus;
+  workspaceId: string;
+  contentHash: string;
+  definition: EvaluationEnvironmentDefinition;
+  lifecycle: EvaluationEnvironmentLifecycle;
+  adapterId: string;
+  description?: string;
+  runtimeRef?: string;
+  runtimeDigest?: string;
+  connectionRef?: string;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+  raw: JsonObject;
+}
+
+export interface EvaluationEnvironmentPreview {
+  ok: boolean;
+  environmentId: string;
+  name?: string;
+  revision?: number;
+  lifecycle?: EvaluationEnvironmentLifecycle;
+  status?: string;
+  runner: { runnerId: string; placement: string } | null;
+  provisioning: false;
+  blockers: string[];
+  warnings: string[];
+  capabilities: Array<Record<string, unknown>>;
+  binding?: Record<string, unknown>;
+  revisions: number[];
+  raw: JsonObject;
+}
+
+export interface EnvironmentLeaseRecord {
+  id: string;
+  workspaceId: string;
+  environmentId: string;
+  environmentRevision: number;
+  lifecycle?: string;
+  executionId: string;
+  jobId: string;
+  arm: string;
+  attempt: number;
+  phase: string;
+  provider: string;
+  scopeId: string;
+  cleanupStatus: string;
+  resetStatus?: string;
+  error?: string;
+  endpoint?: { baseUrl?: string; hostPort?: number; workdir?: string };
+  resources: Array<Record<string, unknown>>;
+  acquiredAt: string;
+  expiresAt: string;
+  updatedAt: string;
+  raw: JsonObject;
+}
+
+export interface EnvironmentQuarantineRecord {
+  id: string;
+  workspaceId: string;
+  provider: string;
+  resourceId: string;
+  scopeId?: string;
+  leaseId?: string;
+  reason: string;
+  status: "active" | "released";
+  cleanupVerified: boolean;
+  createdAt: string;
+  updatedAt: string;
+  releasedAt?: string;
+  raw: JsonObject;
+}
