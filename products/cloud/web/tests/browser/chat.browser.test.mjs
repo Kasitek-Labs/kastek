@@ -209,7 +209,6 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
     test("live chat creates two chats, keeps per-chat models, restores on reload and supports history actions", async () => {
       const { context, page } = await openFixture();
       try {
-        await page.getByText("Live actions.").waitFor();
         await sendMessage(page, "Chat A alpha");
         await page.locator(".pg-msg.assistant .pg-markdown").last().getByText("Reply: Chat A alpha").waitFor({ timeout: 15_000 });
         const chatA = await waitForChatId(page);
@@ -254,7 +253,9 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         // Rename chat A.
         await page.locator(".chat-history-select", { hasText: "Chat A alpha" }).click();
         const rowAEl = page.locator(".chat-history-row", { hasText: "Chat A alpha" });
-        await rowAEl.getByRole("button", { name: "Rename chat" }).click();
+        await rowAEl.hover();
+        await rowAEl.getByRole("button", { name: "Chat actions" }).click();
+        await rowAEl.getByRole("menuitem", { name: "Rename chat" }).click();
         const titleInput = page.getByLabel("Chat title");
         await titleInput.fill("Renamed alpha");
         await titleInput.press("Enter");
@@ -265,14 +266,22 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
 
         // Archive, view archived, restore, delete.
         const renamedRow = page.locator(".chat-history-row", { hasText: "Renamed alpha" });
-        await renamedRow.getByRole("button", { name: "Archive chat" }).click();
+        await renamedRow.hover();
+        await renamedRow.getByRole("button", { name: "Chat actions" }).click();
+        await renamedRow.getByRole("menuitem", { name: "Archive chat" }).click();
         await page.locator(".chat-history-title", { hasText: "Renamed alpha" }).waitFor({ state: "detached", timeout: 5000 });
         await page.getByRole("tab", { name: "Archived" }).click();
         await page.locator(".chat-history-title", { hasText: "Renamed alpha" }).waitFor({ timeout: 5000 });
-        await page.locator(".chat-history-row", { hasText: "Renamed alpha" }).getByRole("button", { name: "Restore chat" }).click();
+        const archivedRow = page.locator(".chat-history-row", { hasText: "Renamed alpha" });
+        await archivedRow.hover();
+        await archivedRow.getByRole("button", { name: "Chat actions" }).click();
+        await archivedRow.getByRole("menuitem", { name: "Restore chat" }).click();
         await page.getByRole("tab", { name: "Active" }).click();
         await page.locator(".chat-history-title", { hasText: "Renamed alpha" }).waitFor({ timeout: 5000 });
-        await page.locator(".chat-history-row", { hasText: "Renamed alpha" }).getByRole("button", { name: "Delete chat" }).click();
+        const restoredRow = page.locator(".chat-history-row", { hasText: "Renamed alpha" });
+        await restoredRow.hover();
+        await restoredRow.getByRole("button", { name: "Chat actions" }).click();
+        await restoredRow.getByRole("menuitem", { name: "Delete chat" }).click();
         await page.locator("dialog[open]").getByRole("button", { name: "Delete chat" }).click();
         await page.locator(".chat-history-title", { hasText: "Renamed alpha" }).waitFor({ state: "detached", timeout: 5000 });
         assert.equal((await api("GET", `/v1/sessions/${encodeURIComponent(chatA)}`)).status, 404);
@@ -302,6 +311,32 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         const detail = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
         assert.equal(detail.body.session.mode, "draft");
         assert.equal(detail.body.session.deploymentId, null);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("generates a model title after a meaningful turn and refreshes the sidebar without reload", async () => {
+      const { context, page } = await openFixture();
+      try {
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        await sendMessage(page, "Hey wassup");
+        await page.locator(".pg-msg.assistant .pg-markdown").last().getByText("Reply: Hey wassup").waitFor({ timeout: 15_000 });
+        await page.locator(".pg-chat-title").filter({ hasText: "Hey wassup" }).waitFor();
+        const chatId = await waitForChatId(page);
+        const greeting = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`, undefined, serverInfo.ownerKey);
+        assert.equal(greeting.status, 200);
+        assert.equal(greeting.body.session.titleManual, false);
+        assert.equal(greeting.body.session.titlePending, true);
+
+        await sendMessage(page, "auto title topic");
+        await page.locator(".pg-msg.assistant .pg-markdown").last().getByText("Reply: auto title topic").waitFor({ timeout: 15_000 });
+        await page.locator(".chat-history-title", { hasText: "Generated Launch Plan" }).waitFor({ timeout: 10_000 });
+        await page.locator(".pg-chat-title", { hasText: "Generated Launch Plan" }).waitFor({ timeout: 10_000 });
+        const detailed = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`, undefined, serverInfo.ownerKey);
+        assert.equal(detailed.status, 200);
+        assert.equal(detailed.body.session.title, "Generated Launch Plan");
+        assert.equal(detailed.body.session.titlePending, false);
       } finally {
         await context.close();
       }

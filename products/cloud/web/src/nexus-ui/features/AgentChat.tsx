@@ -19,6 +19,7 @@ import {
   History,
   Menu,
   MessageSquare,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
@@ -54,6 +55,7 @@ interface ChatSummary {
   sessionId?: string;
   title?: string | null;
   titleManual?: boolean;
+  titlePending?: boolean;
   mode?: ChatMode;
   archivedAt?: string | null;
   revision?: number;
@@ -297,6 +299,7 @@ export function AgentChat({
   const [pendingProvider, setPendingProvider] = useState<Record<string, any> | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [openMenuChatId, setOpenMenuChatId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChatSummary | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
@@ -344,6 +347,24 @@ export function AgentChat({
     },
     [modeStorageKey],
   );
+
+  useEffect(() => {
+    if (!openMenuChatId) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".chat-history-actions")) return;
+      setOpenMenuChatId(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenuChatId(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openMenuChatId]);
 
   const chatPath = useCallback(
     (chatId: string | null, nextMode: ChatMode) => {
@@ -537,6 +558,54 @@ export function AgentChat({
     [rememberMode],
   );
 
+  const titleRefreshTimers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const titleRefreshToken = useRef(0);
+  const clearTitleRefresh = useCallback(() => {
+    titleRefreshToken.current += 1;
+    for (const timer of titleRefreshTimers.current) clearTimeout(timer);
+    titleRefreshTimers.current = [];
+  }, []);
+  useEffect(() => () => clearTitleRefresh(), [clearTitleRefresh]);
+  const scheduleTitleRefresh = useCallback(
+    (chatId: string) => {
+      clearTitleRefresh();
+      const token = titleRefreshToken.current;
+      const delays = [600, 1500, 3000, 5000, 8000, 12000, 15000, 18000];
+      const check = async (index: number) => {
+        if (titleRefreshToken.current !== token) return;
+        try {
+          const response = await apiV1<ChatDetail>(
+            "GET",
+            `/v1/sessions/${encodeURIComponent(chatId)}`,
+            undefined,
+            { skipUnauthorizedHandler: true },
+          );
+          if (titleRefreshToken.current !== token) return;
+          if (response.session?.titlePending !== true) {
+            refreshList();
+            if (selectedChatIdRef.current === chatId && !runningRef.current) {
+              void loadChatDetail(chatId).catch(() => undefined);
+            }
+            return;
+          }
+        } catch {
+          // Transient errors: try again on the next delayed poll.
+        }
+        if (index + 1 < delays.length) {
+          const timer = setTimeout(() => {
+            void check(index + 1);
+          }, delays[index + 1]!);
+          titleRefreshTimers.current.push(timer);
+        }
+      };
+      const timer = setTimeout(() => {
+        void check(0);
+      }, delays[0]!);
+      titleRefreshTimers.current.push(timer);
+    },
+    [clearTitleRefresh, loadChatDetail, refreshList],
+  );
+
   // Attach SSE stream for a run, resuming from the last stored cursor.
   const attachRunStream = useCallback(
     (runId: string, chatId: string, assistantId: string) => {
@@ -637,6 +706,7 @@ export function AgentChat({
             setAnnouncement("Assistant replied.");
             void loadChatDetail(chatId).catch(() => undefined);
             refreshList();
+            scheduleTitleRefresh(chatId);
           } else if (type === "run.failed") {
             if (streamRunIdRef.current !== runId) return;
             clearCursor(runId);
@@ -679,7 +749,7 @@ export function AgentChat({
       });
       streamRef.current = handle;
     },
-    [closeStream, loadChatDetail, offline, refreshList],
+    [closeStream, loadChatDetail, offline, refreshList, scheduleTitleRefresh],
   );
 
   // Load the selected chat whenever selection changes.
@@ -918,6 +988,7 @@ export function AgentChat({
     const text = rawText.trim();
     if (!text || runningRef.current || sending) return;
     if (composerDisabled) return;
+    clearTitleRefresh();
     const chatIdAtStart = selectedChatIdRef.current;
     const clientRequestId = options.clientRequestId ?? newClientRequestId();
     const appendUser = options.appendUser !== false;
@@ -998,6 +1069,7 @@ export function AgentChat({
         setAnnouncement(status === "failed" ? "" : "Assistant replied.");
         await refreshChatAndList(chatId);
         setLastAttempt(null);
+        if (status !== "failed") scheduleTitleRefresh(chatId);
       }
     } catch (error) {
       setRunning(false);
@@ -1073,6 +1145,7 @@ export function AgentChat({
         runningRef.current = false;
         setSending(false);
         await refreshChatAndList(chatId);
+        if (status !== "failed") scheduleTitleRefresh(chatId);
       }
     } catch (error) {
       setRunning(false);
@@ -1386,8 +1459,12 @@ export function AgentChat({
               {group.items.map((chat) => {
                 const active = chat.id === selectedChatId;
                 const isRenaming = renamingId === chat.id;
+                const menuOpen = openMenuChatId === chat.id;
                 return (
-                  <div key={chat.id} className={`chat-history-row${active ? " active" : ""}`}>
+                  <div
+                    key={chat.id}
+                    className={`chat-history-row${active ? " active" : ""}${menuOpen ? " menu-open" : ""}`}
+                  >
                     {isRenaming ? (
                       <form
                         className="chat-rename-form"
@@ -1428,50 +1505,83 @@ export function AgentChat({
                           </span>
                         </button>
                         <div className="chat-history-actions">
-                          {archivedView ? (
-                            <button
-                              type="button"
-                              className="chat-icon-btn"
-                              aria-label="Restore chat"
-                              title="Restore chat"
-                              onClick={() => void restoreChat(chat)}
-                            >
-                              <ArchiveRestore size={13} />
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="chat-icon-btn"
-                                aria-label="Rename chat"
-                                title="Rename chat"
-                                onClick={() => {
-                                  setRenamingId(chat.id);
-                                  setRenameValue(chat.title ?? "");
-                                }}
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className="chat-icon-btn"
-                                aria-label="Archive chat"
-                                title="Archive chat"
-                                onClick={() => void archiveChat(chat)}
-                              >
-                                <Archive size={13} />
-                              </button>
-                            </>
-                          )}
                           <button
                             type="button"
-                            className="chat-icon-btn chat-delete-btn"
-                            aria-label="Delete chat"
-                            title="Delete chat"
-                            onClick={() => setDeleteTarget(chat)}
+                            className="chat-icon-btn"
+                            aria-label="Chat actions"
+                            aria-haspopup="menu"
+                            aria-expanded={menuOpen}
+                            title="More actions"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setOpenMenuChatId((current) => (current === chat.id ? null : chat.id));
+                            }}
                           >
-                            <Trash2 size={13} />
+                            <MoreHorizontal size={14} />
                           </button>
+                          {menuOpen ? (
+                            <div className="chat-history-menu" role="menu">
+                              {archivedView ? (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="chat-history-menu-item"
+                                  aria-label="Restore chat"
+                                  onClick={() => {
+                                    setOpenMenuChatId(null);
+                                    void restoreChat(chat);
+                                  }}
+                                >
+                                  <ArchiveRestore size={13} />
+                                  <span>Restore</span>
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="chat-history-menu-item"
+                                    aria-label="Rename chat"
+                                    onClick={() => {
+                                      setOpenMenuChatId(null);
+                                      setRenamingId(chat.id);
+                                      setRenameValue(chat.title ?? "");
+                                    }}
+                                  >
+                                    <Pencil size={13} />
+                                    <span>Rename</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="chat-history-menu-item"
+                                    aria-label="Archive chat"
+                                    onClick={() => {
+                                      setOpenMenuChatId(null);
+                                      void archiveChat(chat);
+                                    }}
+                                  >
+                                    <Archive size={13} />
+                                    <span>Archive</span>
+                                  </button>
+                                </>
+                              )}
+                              <div className="chat-history-menu-divider" role="separator" />
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="chat-history-menu-item is-danger"
+                                aria-label="Delete chat"
+                                onClick={() => {
+                                  setOpenMenuChatId(null);
+                                  setDeleteTarget(chat);
+                                }}
+                              >
+                                <Trash2 size={13} />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          ) : null}
                         </div>
                       </>
                     )}

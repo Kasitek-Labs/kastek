@@ -46,6 +46,18 @@ class ChatE2EModel {
   calls: unknown[] = [];
   async generate(request: Record<string, any>, options?: Record<string, any>) {
     this.calls.push(request);
+    const instructions = typeof request.systemInstructions === "string" ? request.systemInstructions : "";
+    if (instructions.includes("You name chat sessions")) {
+      const firstMessage = Array.isArray(request.messages) ? request.messages[0]?.content : "";
+      const match = /User message:\n([^\n]+)/.exec(typeof firstMessage === "string" ? firstMessage : "");
+      const topic = match?.[1]?.trim() ?? "Chat";
+      return {
+        content: topic.includes("auto title topic") ? "Generated Launch Plan" : topic,
+        toolCalls: [],
+        finishReason: "stop",
+        usage: { inputTokens: 8, outputTokens: 4, totalTokens: 12 },
+      };
+    }
     const messages = Array.isArray(request.messages) ? request.messages : [];
     const lastUser = [...messages].reverse().find((message: any) => message.role === "user");
     const prompt = typeof lastUser?.content === "string" ? lastUser.content : "";
@@ -99,8 +111,14 @@ const app = buildApp({
   db,
   config: serverConfig,
   modelFactory: () => model as never,
+  generateSessionTitles: true,
 });
-const executor = new LocalRunExecutor({ db, config: serverConfig, modelFactory: () => model as never });
+const executor = new LocalRunExecutor({
+  db,
+  config: serverConfig,
+  modelFactory: () => model as never,
+  generateSessionTitles: true,
+});
 
 let agentId = "";
 // Test-only seed route for the long transcript browser scenario.
