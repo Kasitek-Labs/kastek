@@ -5,6 +5,7 @@ import { managedApi, errorMessage, hasRole } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { EmptyState, ErrorBanner, formatDate, formatPercent, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
 import { Icon } from "../components/Icon";
+import { defaultSuite, defaultTarget, targetOptionLabel } from "../lib/targets";
 
 export function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -23,18 +24,15 @@ export function OverviewPage() {
 
   const suites = suitesQuery.data?.suites ?? [];
   const targets = targetsQuery.data?.targets ?? [];
-  const defaultSuite = useMemo(() => suites.find((suite) => suite.sample) ?? suites[0] ?? null, [suites]);
-  const defaultTarget = useMemo(
-    () => targets.find((target) => target.sample && (target.config as { variant?: string }).variant === "good") ?? targets[0] ?? null,
-    [targets],
-  );
+  const defaultSuiteChoice = useMemo(() => defaultSuite(suites), [suites]);
+  const defaultTargetChoice = useMemo(() => defaultTarget(targets), [targets]);
 
   const [suiteId, setSuiteId] = useState("");
   const [targetId, setTargetId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const chosenSuite = suites.find((suite) => suite.id === suiteId) ?? defaultSuite;
-  const chosenTarget = targets.find((target) => target.id === targetId) ?? defaultTarget;
+  const chosenSuite = suites.find((suite) => suite.id === suiteId) ?? defaultSuiteChoice;
+  const chosenTarget = targets.find((target) => target.id === targetId) ?? defaultTargetChoice;
   const usage = usageQuery.data?.usage;
   const canRun = hasRole(activeWorkspace!.role, "runner");
 
@@ -71,7 +69,11 @@ export function OverviewPage() {
       <section className="hero-panel overview-run">
         <div className="panel-head">
           <h2>Run an evaluation</h2>
-          <span className="muted small">Sample suite · three support-reply cases</span>
+          <span className="muted small">
+            {chosenSuite
+              ? `${chosenSuite.name} · ${chosenSuite.cases.length} case${chosenSuite.cases.length === 1 ? "" : "s"}`
+              : "No suite yet"}
+          </span>
         </div>
         <form className="run-form" onSubmit={submit}>
           <label className="field">
@@ -99,7 +101,7 @@ export function OverviewPage() {
             >
               {targets.map((target) => (
                 <option key={target.id} value={target.id}>
-                  {target.name} · {target.kind === "fixture" ? `sample ${(target.config as { variant?: string }).variant}` : "HTTP JSON"}
+                  {targetOptionLabel(target)}
                 </option>
               ))}
             </select>
@@ -109,8 +111,11 @@ export function OverviewPage() {
           </button>
           {!canRun ? <span className="muted small">Your {activeWorkspace!.role} role can read results but cannot start runs.</span> : null}
         </form>
+        {chosenTarget?.kind === "fixture" ? (
+          <p className="muted small">Sample fixture — no live model or tool calls.</p>
+        ) : null}
         <div className="hero-panel-links">
-          <Link to="/targets/new">Connect an HTTP agent</Link>
+          <Link to="/targets/new">Connect an agent</Link>
           <span aria-hidden="true">·</span>
           <Link to="/suites">Edit the suite</Link>
           <span aria-hidden="true">·</span>
