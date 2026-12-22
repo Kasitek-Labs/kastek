@@ -41,7 +41,7 @@
     "@kasitek-labs/server-support": "workspace:*",
     "@kasitek/evals-host": "0.2.0",
     "@kasitek/evals-targets": "0.2.0",
-    "fastify": "5.12.5",
+    "fastify": "5.12.6",
     "pg": "^8.16.3",
     "zod": "^4.0.0",
     "jose": "6.1.0"
