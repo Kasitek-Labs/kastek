@@ -2,9 +2,18 @@
 
 KasiTek products send optional, privacy-first anonymous product telemetry so maintainers can understand release adoption, feature usage, performance, and crash diagnostics. This system is separate from agent execution observability (ATIF trajectories, OpenTelemetry/OTLP traces and evaluation evidence) and must never share its endpoint, storage or consent setting.
 
-## Status: client foundation, ingestion pending
+## Status: service and dashboard ready, no default endpoint
 
-The shared contract and client are in place. Ingestion is not deployed yet: the client has **no default endpoint** and performs **zero outbound requests** unless `KASITEK_TELEMETRY_ENDPOINT` (or the client `endpoint` option) is explicitly configured. Debug mode can audit payloads locally without sending them.
+The shared contract, opt-out client, ingestion service (`services/product-telemetry`), PostgreSQL
+store and internal admin dashboard (`apps/admin-site` → `/telemetry`) are implemented and tested. The
+service has no public default endpoint yet: clients perform **zero outbound telemetry requests**
+unless an operator explicitly sets `KASITEK_TELEMETRY_ENDPOINT` (or the client `endpoint` option).
+Debug mode can audit payloads locally without sending them.
+
+Deployment configuration for Google Cloud (Cloud Run + Cloud SQL + Secret Manager) lives in
+[`infra/gcp/product-telemetry`](../infra/gcp/product-telemetry/README.md). The admin dashboard reads
+aggregates through an authenticated server-side proxy and stays in an explicit unconfigured state
+until `PRODUCT_TELEMETRY_URL` and `PRODUCT_TELEMETRY_ADMIN_SECRET` are set on the admin-site server.
 
 ## What may be sent (strict allowlist)
 

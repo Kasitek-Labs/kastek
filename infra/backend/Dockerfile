@@ -10,7 +10,8 @@ RUN case "$SERVICE_PACKAGE:$SERVICE_PATH" in \
       @kasitek/agency-tenants:products/agency/api|\
       @kasitek/billing:services/billing|\
       @kasitek/analytics:services/analytics|\
-      @kasitek/operations:services/operations) ;; \
+      @kasitek/operations:services/operations|\
+      @kasitek/product-telemetry:services/product-telemetry) ;; \
       *) echo 'Unsupported backend package/path pair' >&2; exit 1 ;; \
     esac \
     && pnpm --filter @kasitek/workspace --filter "$SERVICE_PACKAGE..." install --frozen-lockfile \

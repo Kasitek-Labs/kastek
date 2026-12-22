@@ -1,0 +1,21 @@
+# Optional: copy to the repository root as `.gcloudignore`.
+#
+# `gcloud builds submit` uploads the source snapshot before Cloud Build runs the
+# Dockerfile. Without a `.gcloudignore`, gcloud falls back to `.gitignore`; this
+# file keeps that behaviour and additionally excludes local runtime state that
+# must never reach Cloud Build.
+#
+# Build-context filtering for the image itself is handled separately by
+# infra/backend/Dockerfile.dockerignore.
+#!include:.gitignore
+
+.artifacts/
+.runtime/
+.local/
+.data/
+.audit/
+.env
+.env.*
+**/*.log
+**/*.pem
+**/*.key

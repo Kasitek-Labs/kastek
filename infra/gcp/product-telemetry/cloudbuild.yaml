@@ -1,0 +1,104 @@
+# Build and deploy the anonymous product-telemetry service to Cloud Run.
+#
+# Run from the monorepo root:
+#   gcloud builds submit --config infra/gcp/product-telemetry/cloudbuild.yaml \
+#     --substitutions=_REGION=europe-west1,_ARTIFACT_REPOSITORY=kasitek,\
+#     _CLOUD_SQL_INSTANCE=PROJECT:REGION:INSTANCE,\
+#     _RUNTIME_SERVICE_ACCOUNT=product-telemetry-run,\
+#     _DATABASE_SECRET=product-telemetry-database-url,\
+#     _ADMIN_SECRET=product-telemetry-admin-secret
+#
+# Prerequisites are documented in infra/gcp/product-telemetry/README.md. The
+# Cloud Build service account needs Artifact Registry Writer, Cloud Run Admin,
+# Cloud SQL Client and Secret Manager Secret Accessor, plus actAs on the
+# runtime service account.
+substitutions:
+  _REGION: europe-west1
+  _SERVICE: product-telemetry
+  _ARTIFACT_REPOSITORY: kasitek
+  _CLOUD_SQL_INSTANCE: ""
+  _RUNTIME_SERVICE_ACCOUNT: product-telemetry-run
+  _DATABASE_SECRET: product-telemetry-database-url
+  _ADMIN_SECRET: product-telemetry-admin-secret
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  - id: build-image
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --file=infra/backend/Dockerfile
+      - --build-arg=SERVICE_PACKAGE=@kasitek/product-telemetry
+      - --build-arg=SERVICE_PATH=services/product-telemetry
+      - --tag=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/${_SERVICE}:$BUILD_ID
+      - .
+
+  - id: push-image
+    name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/${_SERVICE}:$BUILD_ID
+
+  - id: deploy-migration-job
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - deploy
+      - ${_SERVICE}-migrate
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/${_SERVICE}:$BUILD_ID
+      - --region=${_REGION}
+      - --service-account=${_RUNTIME_SERVICE_ACCOUNT}@$PROJECT_ID.iam.gserviceaccount.com
+      - --command=node
+      - --args=dist/migrate-main.js
+      - --set-env-vars=PRODUCT_TELEMETRY_STORE=postgres
+      - --set-secrets=PRODUCT_TELEMETRY_DATABASE_URL=${_DATABASE_SECRET}:latest
+      - --add-cloudsql-instances=${_CLOUD_SQL_INSTANCE}
+      - --max-retries=0
+      - --task-timeout=600s
+      - --quiet
+
+  - id: run-migration
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - execute
+      - ${_SERVICE}-migrate
+      - --region=${_REGION}
+      - --wait
+      - --quiet
+
+  - id: deploy-service
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/${_SERVICE}:$BUILD_ID
+      - --region=${_REGION}
+      - --platform=managed
+      - --allow-unauthenticated
+      - --service-account=${_RUNTIME_SERVICE_ACCOUNT}@$PROJECT_ID.iam.gserviceaccount.com
+      - --port=8080
+      - --command=node
+      - --args=dist/api-main.js
+      - --set-env-vars=HOST=0.0.0.0,PRODUCT_TELEMETRY_STORE=postgres,PRODUCT_TELEMETRY_RATE_LIMIT_PER_MIN=120,PRODUCT_TELEMETRY_MAX_BATCH=50,PRODUCT_TELEMETRY_MAX_BODY_BYTES=16384
+      - --set-secrets=PRODUCT_TELEMETRY_DATABASE_URL=${_DATABASE_SECRET}:latest,PRODUCT_TELEMETRY_ADMIN_SECRET=${_ADMIN_SECRET}:latest
+      - --add-cloudsql-instances=${_CLOUD_SQL_INSTANCE}
+      - --startup-probe=httpGet.path=/health,timeoutSeconds=3,periodSeconds=5,failureThreshold=12
+      - --cpu=1
+      - --memory=512Mi
+      - --concurrency=80
+      - --min-instances=0
+      - --max-instances=10
+      - --timeout=60s
+      - --quiet
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/${_SERVICE}:$BUILD_ID
