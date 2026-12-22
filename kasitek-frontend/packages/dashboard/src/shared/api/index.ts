@@ -33,6 +33,10 @@ export {
   type ConnectionPermissionDto,
 } from "./domains/connections";
 export {
+  captionAssistApi,
+  type CaptionAssistResponse,
+} from "./domains/caption-assist";
+export {
   inboxApi,
   type InboxAttachmentDto,
   type InboxConversationDto,

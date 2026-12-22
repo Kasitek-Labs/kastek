@@ -291,7 +291,6 @@ export function socialContentBlockers(
   item: Item,
 ) {
   const list: string[] = [];
-  if (!item.title.trim()) list.push("Add an internal title.");
   if (!item.body.trim()) list.push("Add a caption.");
   const targets = item.editorial?.targets ?? [];
   if (!targets.length) list.push("Select at least one account.");

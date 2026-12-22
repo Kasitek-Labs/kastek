@@ -203,6 +203,11 @@ export const ANALYTICS_PATHS = {
   query: "/api/analytics/query",
 } as const;
 
+export const CAPTION_ASSIST_PATHS = {
+  generate: "/api/caption-assist/generate",
+  transcribe: "/api/caption-assist/transcribe",
+} as const;
+
 export const BOOKING_PATHS = {
   list: "/api/bookings",
   byId: "/api/bookings/:id",

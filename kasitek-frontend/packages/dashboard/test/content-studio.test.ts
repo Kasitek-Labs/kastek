@@ -19,6 +19,7 @@ import {
   resolveSocialTarget,
   resolvedSocialTargets,
   socialAccountIdentityChanged,
+  socialContentBlockers,
   socialMediaUsage,
   socialReviewNeedsRefresh,
   socialReviewStateLabel,
@@ -254,6 +255,16 @@ test("expired and renamed accounts block only their own destination", () => {
   assert.equal(renamedResolved.target.boundHandle, "@fieldwork.coffee");
   assert.ok(renamedResolved.blockers.some((blocker) => /Account identity changed/.test(blocker)));
   assert.equal(renamedResolved.blockers.some((blocker) => /Access expired/.test(blocker)), false);
+});
+
+test("social posts do not require an internal title for review or scheduling", () => {
+  const coffee = seedContentFixtureState("ripple-coffee");
+  const draft = structuredClone(
+    coffee.deliverables.find((entry) => entry.id === "coffee_draft_cold_brew")!,
+  );
+  draft.title = "";
+  assert.equal(socialContentBlockers(coffee, draft).includes("Add an internal title."), false);
+  assert.equal(socialScheduleBlockers(coffee, draft).includes("Add an internal title."), false);
 });
 
 test("schedule timing uses the workspace timezone and reports review blockers", () => {

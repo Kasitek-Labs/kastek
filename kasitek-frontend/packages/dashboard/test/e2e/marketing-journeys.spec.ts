@@ -157,15 +157,17 @@ test("Content variants keep identity through calendar moves and review", async (
   await reset(page, "/growth/content");
   await page.getByRole("button", { name: "Create content" }).first().click();
   await page.getByRole("button", { name: /Social post/ }).click();
-  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
   await page.getByLabel("Internal title").fill("Summer menu idea");
   const firstDay = await localDay(page, 2);
   await page.getByLabel("Target date").fill(firstDay);
-  await page.getByLabel(/Shared time/).fill("09:00");
+  await page.getByLabel(/^Time ·/).fill("09:00");
   await page
-    .getByLabel("Shared caption")
+    .getByLabel("Caption", { exact: true })
     .fill("Bright, seasonal and made for slow afternoons. Meet the summer menu.");
-  await page.locator(".cs-quick-add").first().click();
+  await page.getByRole("button", { name: "Browse media" }).click();
+  const mediaDialog = page.getByRole("dialog", { name: "Media library" });
+  await mediaDialog.getByRole("button", { name: /^Select / }).first().click();
+  await mediaDialog.getByRole("button", { name: "Done" }).click();
   await page.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" }).check();
   await page.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).check();
   await page.getByRole("button", { name: "Save draft" }).click();
@@ -493,15 +495,17 @@ test("Scenario 1: Independent series drafts without a campaign and moves single 
 
   const seriesCard = page.locator(".lab-glass-card", { hasText: "Weekly Roast Note" }).first();
   await seriesCard.getByRole("button", { name: "Draft edition" }).click();
-  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
   await page.getByLabel("Internal title").fill("Weekly Roast Note · Issue 1");
   const firstDay = await localDay(page, 2);
   await page.getByLabel("Target date").fill(firstDay);
-  await page.getByLabel(/Shared time/).fill("09:00");
+  await page.getByLabel(/^Time ·/).fill("09:00");
   await page
-    .getByLabel("Shared caption")
+    .getByLabel("Caption", { exact: true })
     .fill("Fresh washed Ethiopian lots cupping on Monday morning.");
-  await page.locator(".cs-quick-add").first().click();
+  await page.getByRole("button", { name: "Browse media" }).click();
+  const mediaDialog = page.getByRole("dialog", { name: "Media library" });
+  await mediaDialog.getByRole("button", { name: /^Select / }).first().click();
+  await mediaDialog.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
 
@@ -567,11 +571,13 @@ test("Scenario 2: Public-only social promotion skips audience and recovers singl
   // Complete social post, approve, and publish with one destination simulated failing
   await page.goto(currentUrl);
   await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
-  await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
   await page
-    .getByLabel("Shared caption")
+    .getByLabel("Caption", { exact: true })
     .fill("Drop in Saturday 10:00–15:00 for a complimentary flight.");
-  await page.locator(".cs-quick-add").first().click();
+  await page.getByRole("button", { name: "Browse media" }).click();
+  const mediaDialog = page.getByRole("dialog", { name: "Media library" });
+  await mediaDialog.getByRole("button", { name: /^Select / }).first().click();
+  await mediaDialog.getByRole("button", { name: "Done" }).click();
   await page.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" }).check();
   await page.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).check();
   await page.getByRole("button", { name: "Request review" }).click();

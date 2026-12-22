@@ -163,6 +163,10 @@ export const growthApiRoutes = {
     catalog: "/api/analytics/catalog",
     query: "/api/analytics/query",
   },
+  captionAssist: {
+    generate: "/api/caption-assist/generate",
+    transcribe: "/api/caption-assist/transcribe",
+  },
 } as const;
 
 export const agencyApiRoutes = {

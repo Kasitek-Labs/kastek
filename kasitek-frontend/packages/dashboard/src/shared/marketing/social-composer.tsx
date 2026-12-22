@@ -2,19 +2,37 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+
+import { Facebook, Instagram, LinkedinBrand } from "@/shared/icons";
+import {
   FACEBOOK_FORMATS,
   INSTAGRAM_FORMATS,
   LINKEDIN_FORMATS,
   TARGET_CROPS,
   currentReviewStage,
   defaultTargetCrop,
-  defaultTargetFormat,
   switchTargetFormat,
   type CreativeTarget,
   type TargetOverrideKey,
 } from "./editorial";
-import type { CampaignPhaseKey, MarketingCampaign, MarketingDeliverable as Item, SharedMediaAsset } from "./marketing-types";
+import type {
+  CampaignPhaseKey,
+  MarketingCampaign,
+  MarketingDeliverable as Item,
+  SharedMediaAsset,
+  SocialAccount,
+} from "./marketing-types";
 import { dayLabel } from "./editorial";
+import { CaptionAssistantPanel } from "./caption-assistant-panel";
+import type { CaptionAssistMedia, CaptionAssistRequest } from "./caption-assistant";
+import { captionLimitFor } from "./caption-assistant";
 import {
   socialAccountLabel as accountLabel,
   socialAccountFor as accountFor,
@@ -24,7 +42,6 @@ import {
   formatSocialSchedule as formatSchedule,
   makeSocialTarget as makeTarget,
   socialMediaUsage as mediaUsage,
-  socialOverrideLabel as overrideLabel,
   socialMediaPoster as prototypeMediaPoster,
   socialMediaUrl as prototypeMediaUrl,
   resolveSocialTarget as resolvePrototypeTarget,
@@ -95,6 +112,67 @@ function readFileDataUrl(file: File) {
   });
 }
 
+function accountInitials(
+  account?: { initials?: string; displayName?: string; handle?: string },
+  fallbackHandle?: string,
+) {
+  const existing = account?.initials?.trim();
+  if (existing) return existing;
+  const source = (account?.displayName || account?.handle || fallbackHandle || "Account").replace(
+    /^@/,
+    "",
+  );
+  const parts = source.split(/[\s._-]+/).filter(Boolean);
+  if (!parts.length) return "AC";
+  return ((parts[0]?.[0] ?? "A") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "")).toUpperCase();
+}
+
+function platformLabel(provider: SocialAccount["provider"], account?: SocialAccount) {
+  if (account?.providerLabel) return account.providerLabel;
+  if (provider === "linkedin") return "LinkedIn";
+  if (provider === "facebook") return "Facebook Page";
+  return "Instagram";
+}
+
+function PlatformIcon({
+  provider,
+  size = 14,
+}: {
+  provider: SocialAccount["provider"];
+  size?: number;
+}) {
+  if (provider === "instagram") return <Instagram size={size} />;
+  if (provider === "facebook") return <Facebook size={size} />;
+  return <LinkedinBrand size={size} />;
+}
+
+function AccountAvatar({
+  account,
+  fallbackHandle,
+  provider,
+  small = false,
+}: {
+  account?: SocialAccount;
+  fallbackHandle?: string;
+  provider?: SocialAccount["provider"];
+  small?: boolean;
+}) {
+  const avatarUrl = (account as (SocialAccount & { avatarUrl?: string }) | undefined)?.avatarUrl;
+  const initials = accountInitials(
+    account ?? {
+      initials: "",
+      displayName: fallbackHandle,
+      handle: fallbackHandle ?? provider ?? "Account",
+    },
+    fallbackHandle,
+  );
+  return (
+    <span className={"cs-avatar" + (small ? " cs-avatar-sm" : "")} aria-hidden="true">
+      {avatarUrl ? <img src={avatarUrl} alt="" /> : initials}
+    </span>
+  );
+}
+
 export function SocialComposer({
   itemId,
   newContext,
@@ -151,6 +229,10 @@ export function SocialComposer({
   );
   const [mobilePane, setMobilePane] = React.useState<"edit" | "preview">("edit");
   const [mediaSearch, setMediaSearch] = React.useState("");
+  const [mediaPickerOpen, setMediaPickerOpen] = React.useState(false);
+  const browseMediaRef = React.useRef<HTMLButtonElement | null>(null);
+  const [linkOpen, setLinkOpen] = React.useState(false);
+  const [openTargets, setOpenTargets] = React.useState<Record<string, boolean>>({});
   const [mediaTab, setMediaTab] = React.useState<"all" | "photo" | "video" | "brand" | "archived">(
     "all",
   );
@@ -169,6 +251,11 @@ export function SocialComposer({
   const [reviewNote, setReviewNote] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [mediaOverrideTarget, setMediaOverrideTarget] = React.useState<string | null>(null);
+  const [captionAssistant, setCaptionAssistant] = React.useState<{
+    mode: "base" | "tailor";
+    targetAccountId?: string;
+  } | null>(null);
+  const [tailoredFromCaption, setTailoredFromCaption] = React.useState<string | null>(null);
 
   React.useEffect(
     () => () => {
@@ -207,8 +294,17 @@ export function SocialComposer({
   const campaign = state.campaigns.find((entry) => entry.id === item.campaignId);
   const series = state.series.find((entry) => entry.id === item.seriesId);
   const sharedMediaIds = item.editorial?.mediaIds ?? [];
-  const captionOverrides = targets.filter((target) => target.overrides.caption !== undefined).length;
-  const mediaOverrides = targets.filter((target) => target.overrides.mediaIds !== undefined).length;
+  const singleResolved = resolved.length === 1 ? resolved[0] : null;
+  const singleTarget = singleResolved?.target;
+  const hasSchedule =
+    Boolean(item.scheduledDate) ||
+    targets.some((target) => target.overrides.time !== undefined) ||
+    (Boolean(item.scheduledTime) && item.scheduledTime !== "09:00");
+  const mainMediaIds = singleResolved ? singleResolved.mediaIds : sharedMediaIds;
+  const mainLink = singleResolved ? singleResolved.link : (item.destinationUrl ?? "");
+  const captionValue = singleResolved ? singleResolved.caption : item.body;
+  const showWarnings = item.status !== "draft" || hasSchedule;
+  const showScheduleSummary = hasSchedule || item.status !== "draft";
   const selectedPreview =
     resolved.find((entry) => entry.target.accountId === previewAccountId) ?? resolved[0];
 
@@ -263,35 +359,239 @@ export function SocialComposer({
     });
   }
 
-  function toggleSharedMedia(mediaId: string) {
+  function updateMainMediaList(mutator: (list: string[]) => string[]) {
+    if (readOnly) return;
+    if (singleTarget && singleTarget.overrides.mediaIds !== undefined) {
+      const list = [...(singleTarget.overrides.mediaIds ?? [])];
+      setOverride(singleTarget.accountId, "mediaIds", mutator(list));
+      return;
+    }
+    update((draft) => {
+      draft.editorial!.mediaIds = mutator([...(draft.editorial?.mediaIds ?? [])]);
+    });
+  }
+
+  function toggleMainMedia(mediaId: string) {
     if (readOnly) return;
     if (state.library.archived.includes(mediaId)) return;
-    update((draft) => {
-      const list = draft.editorial?.mediaIds ?? [];
-      draft.editorial!.mediaIds = list.includes(mediaId)
-        ? list.filter((id) => id !== mediaId)
-        : [...list, mediaId];
-    });
+    updateMainMediaList((list) =>
+      list.includes(mediaId) ? list.filter((id) => id !== mediaId) : [...list, mediaId],
+    );
   }
 
-  function moveSharedMedia(index: number, direction: -1 | 1) {
+  function moveMainMedia(index: number, direction: -1 | 1) {
     if (readOnly) return;
     const nextIndex = index + direction;
-    if (nextIndex < 0 || nextIndex >= sharedMediaIds.length) return;
-    update((draft) => {
-      const list = [...(draft.editorial?.mediaIds ?? [])];
+    if (nextIndex < 0 || nextIndex >= mainMediaIds.length) return;
+    updateMainMediaList((list) => {
+      if (index < 0 || index >= list.length) return list;
       const [entry] = list.splice(index, 1);
       list.splice(nextIndex, 0, entry);
-      draft.editorial!.mediaIds = list;
+      return list;
     });
   }
 
-  function makeCover(mediaId: string) {
+  function makeMainCover(mediaId: string) {
+    if (readOnly) return;
+    updateMainMediaList((list) => [mediaId, ...list.filter((id) => id !== mediaId)]);
+  }
+
+  function resetMainMedia() {
+    if (!singleTarget) return;
+    resetOverride(singleTarget.accountId, "mediaIds");
+    setMediaOverrideTarget(null);
+  }
+
+  function appendMediaToItem(mediaId: string) {
+    const latest = itemRef.current;
+    if (!latest || readOnly) return;
+    const next = structuredClone(latest);
+    next.editorial = { ...(next.editorial ?? {}) };
+    const nextTargets = next.editorial.targets ?? [];
+    if (nextTargets.length === 1 && nextTargets[0].overrides.mediaIds !== undefined) {
+      nextTargets[0].overrides.mediaIds = [...(nextTargets[0].overrides.mediaIds ?? []), mediaId];
+    } else {
+      next.editorial.mediaIds = [...(next.editorial.mediaIds ?? []), mediaId];
+    }
+    const result = store.saveItem(next);
+    if (result.ok && !itemId && !store.isLiveMode) onDraftCreated?.(next.id);
+  }
+
+  function updateCaption(value: string) {
+    if (readOnly) return;
+    if (singleTarget && singleTarget.overrides.caption !== undefined) {
+      setOverride(singleTarget.accountId, "caption", value);
+      return;
+    }
+    update((draft) => {
+      draft.body = value;
+    });
+  }
+
+  function resetMainCaption() {
+    if (!singleTarget) return;
+    resetOverride(singleTarget.accountId, "caption");
+  }
+
+  function captionAssistRequestFor(
+    mode: "base" | "tailor",
+    targetAccountId?: string,
+  ): CaptionAssistRequest {
+    const mediaForIds = (mediaIds: string[]): CaptionAssistMedia[] =>
+      mediaIds
+        .map((id) => {
+          const asset = state.media.find((entry) => entry.id === id);
+          if (!asset) return null;
+          const meta = state.mediaMeta[asset.id];
+          return {
+            assetId: asset.id,
+            name: asset.name,
+            kind: asset.kind,
+            altText: meta?.alt,
+            duration: meta?.duration,
+          };
+        })
+        .filter((entry) => entry !== null);
+    const targetEntry = targetAccountId
+      ? resolved.find((entry) => entry.target.accountId === targetAccountId)
+      : undefined;
+    const mediaIds = targetEntry ? targetEntry.mediaIds : mainMediaIds;
+    return {
+      mode,
+      baseCaption: captionValue,
+      media: mediaForIds(mediaIds),
+      link: targetEntry?.link ?? mainLink,
+      accounts: resolved.map((entry) => ({
+        accountId: entry.target.accountId,
+        handle: entry.account?.handle ?? entry.target.boundHandle,
+        platform: entry.target.provider,
+        format: entry.format,
+        captionLimit: captionLimitFor(entry.target.provider, entry.format),
+        hasCustomCaption: entry.target.overrides.caption !== undefined,
+        media: mediaForIds(entry.mediaIds),
+        link: entry.link || undefined,
+      })),
+      campaign: campaign
+        ? {
+            name: campaign.name,
+            offer: campaign.brief.offerSummary,
+            goal: campaign.brief.goal,
+            audience: campaign.brief.intendedAudience,
+          }
+        : undefined,
+      targetAccountId,
+    };
+  }
+
+  function openCaptionAssistant(mode: "base" | "tailor", targetAccountId?: string) {
+    setCaptionAssistant({ mode, targetAccountId });
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById("cs-caption-assist")
+        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function applyCaptionAssistantBase(caption: string) {
+    const previous = captionValue;
+    updateCaption(caption);
+    toast.success("Caption applied", {
+      action: {
+        label: "Undo",
+        onClick: () => updateCaption(previous),
+      },
+    });
+    setCaptionAssistant(null);
+  }
+
+  function applyCaptionAssistantTailored(items: Array<{ accountId: string; caption: string }>) {
+    const previous = items.map((item) => ({
+      accountId: item.accountId,
+      caption: resolved.find((entry) => entry.target.accountId === item.accountId)?.target
+        .overrides.caption,
+    }));
+    update((draft) => {
+      for (const item of items) {
+        const target = draft.editorial?.targets?.find(
+          (entry) => entry.accountId === item.accountId,
+        );
+        if (target) target.overrides.caption = item.caption;
+      }
+    });
+    setTailoredFromCaption(captionValue);
+    toast.success("Tailored captions applied", {
+      action: {
+        label: "Undo",
+        onClick: () =>
+          update((draft) => {
+            for (const item of previous) {
+              const target = draft.editorial?.targets?.find(
+                (entry) => entry.accountId === item.accountId,
+              );
+              if (!target) continue;
+              if (item.caption === undefined) delete target.overrides.caption;
+              else target.overrides.caption = item.caption;
+            }
+          }),
+      },
+    });
+    setCaptionAssistant(null);
+  }
+
+  function updateMainLink(value: string) {
+    if (readOnly) return;
+    if (singleTarget && singleTarget.overrides.link !== undefined) {
+      setOverride(singleTarget.accountId, "link", value);
+      return;
+    }
+    update((draft) => {
+      draft.destinationUrl = value;
+    });
+  }
+
+  function clearMainLink() {
+    if (readOnly) return;
+    if (singleTarget && singleTarget.overrides.link !== undefined) {
+      setOverride(singleTarget.accountId, "link", "");
+    } else {
+      update((draft) => {
+        draft.destinationUrl = "";
+      });
+    }
+    setLinkOpen(false);
+  }
+
+  function resetMainLink() {
+    if (!singleTarget) return;
+    resetOverride(singleTarget.accountId, "link");
+    if (!itemRef.current?.destinationUrl) setLinkOpen(false);
+  }
+
+  function updateMainTime(value: string) {
+    if (readOnly) return;
+    if (singleTarget && singleTarget.overrides.time !== undefined) {
+      setOverride(singleTarget.accountId, "time", value);
+      return;
+    }
+    update((draft) => {
+      draft.scheduledTime = value;
+    });
+  }
+
+  function resetMainTime() {
+    if (!singleTarget) return;
+    resetOverride(singleTarget.accountId, "time");
+  }
+
+  function clearSchedule() {
     if (readOnly) return;
     update((draft) => {
-      const list = [...(draft.editorial?.mediaIds ?? [])];
-      const rest = list.filter((id) => id !== mediaId);
-      draft.editorial!.mediaIds = [mediaId, ...rest];
+      draft.scheduledDate = "";
+      draft.scheduledDayLabel = "Unscheduled";
+      draft.scheduledTime = "";
+      for (const target of draft.editorial?.targets ?? []) {
+        delete target.overrides.time;
+      }
     });
   }
 
@@ -300,7 +600,12 @@ export function SocialComposer({
     update((draft) => {
       draft.body = template.body;
       if (template.headline !== undefined) draft.headline = template.headline;
-      if (template.mediaIds?.length) draft.editorial!.mediaIds = [...template.mediaIds];
+      const draftTargets = draft.editorial?.targets ?? [];
+      if (draftTargets.length === 1) delete draftTargets[0].overrides.caption;
+      if (template.mediaIds?.length) {
+        draft.editorial!.mediaIds = [...template.mediaIds];
+        if (draftTargets.length === 1) delete draftTargets[0].overrides.mediaIds;
+      }
     });
     setNotice({ tone: "success", text: `Applied template · ${template.name}` });
   }
@@ -313,15 +618,7 @@ export function SocialComposer({
       setNotice({ tone: "error", text: result.error ?? "Upload failed." });
       return;
     }
-    if (!readOnly) {
-      const latest = itemRef.current;
-      if (latest) {
-        const next = structuredClone(latest);
-        next.editorial = { ...(next.editorial ?? {}) };
-        next.editorial.mediaIds = [...(next.editorial.mediaIds ?? []), result.asset.id];
-        store.saveItem(next);
-      }
-    }
+    appendMediaToItem(result.asset.id);
     setUpload({ name: file.name, progress: 100, status: "done" });
   }
 
@@ -387,12 +684,7 @@ export function SocialComposer({
         },
         storedData,
       );
-      if (!readOnly) {
-        const next = structuredClone(item!);
-        next.editorial = { ...(next.editorial ?? {}) };
-        next.editorial.mediaIds = [...(next.editorial.mediaIds ?? []), id];
-        store.saveItem(next);
-      }
+      appendMediaToItem(id);
       setUpload({ name: file.name, progress: 100, status: "done" });
     } catch (error) {
       setUpload({ name: file.name, progress: 55, status: "failed" });
@@ -563,12 +855,50 @@ export function SocialComposer({
       );
     });
 
-  const selectedAssets = sharedMediaIds
+  const selectedAssets = mainMediaIds
     .map((id) => state.media.find((asset) => asset.id === id))
     .filter((asset): asset is SharedMediaAsset => Boolean(asset));
 
   const timeLabel = formatSchedule(state, item);
   const timezone = state.workspaceMeta?.timezone ?? store.workspaceTimeZone;
+
+  const singleHandle = singleResolved
+    ? singleResolved.account?.handle ?? singleResolved.target.boundHandle
+    : "";
+  const providerFormatsFor = (provider: CreativeTarget["provider"]) =>
+    provider === "linkedin"
+      ? LINKEDIN_FORMATS
+      : provider === "instagram"
+        ? INSTAGRAM_FORMATS
+        : FACEBOOK_FORMATS;
+  const showLinkField = linkOpen || Boolean(mainLink);
+  const uploadRow = upload ? (
+    <div className="cs-upload-row" role="status">
+      <div className="cs-upload-name">{upload.name}</div>
+      <div className="cs-upload-bar" aria-hidden="true">
+        <span style={{ width: `${upload.progress}%` }} />
+      </div>
+      <div className="cs-upload-status">
+        {upload.status === "uploading" ? `Uploading… ${upload.progress}%` : null}
+        {upload.status === "failed" ? (
+          <>
+            Upload failed
+            <button
+              type="button"
+              className="cs-link-btn"
+              onClick={() => {
+                const file = uploadFile.current;
+                if (file) beginUpload(file, true);
+              }}
+            >
+              Retry
+            </button>
+          </>
+        ) : null}
+        {upload.status === "done" ? "Uploaded" : null}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <section className="cs-composer" aria-label="Content composer">
@@ -577,7 +907,23 @@ export function SocialComposer({
           ← Back
         </button>
         <div className="cs-composer-title">
-          <h2>{item.title || (itemId ? "Untitled draft" : "New content")}</h2>
+          {readOnly ? (
+            <h2>{item.title || (itemId ? "Untitled draft" : "New post")}</h2>
+          ) : (
+            <input
+              id="cs-internal-title"
+              type="text"
+              className="cs-title-input"
+              aria-label="Internal title"
+              placeholder={itemId ? "Untitled draft" : "New post"}
+              value={item.title}
+              onChange={(event) =>
+                update((draft) => {
+                  draft.title = event.target.value;
+                })
+              }
+            />
+          )}
           <span className="cs-muted">
             {socialRoleLabel(state, state.actor)} · {item.status.replace(/_/g, " ")}
           </span>
@@ -654,73 +1000,62 @@ export function SocialComposer({
         </div>
       ) : null}
 
-      <div className="cs-context-row">
-        {campaign ? (
-          <span className="cs-context-chip">
-            Campaign · {campaign.name}
-            {!readOnly ? (
-              <button
-                type="button"
-                aria-label="Remove campaign context"
-                onClick={() => setCampaignDialogOpen(true)}
-              >
-                ×
-              </button>
-            ) : null}
-          </span>
-        ) : null}
-        {series ? (
-          <span className="cs-context-chip">
-            Series · {series.name}
-            {!readOnly ? (
-              <button
-                type="button"
-                aria-label="Remove series context"
-                onClick={() =>
-                  update((draft) => {
-                    draft.seriesId = undefined;
-                  })
-                }
-              >
-                ×
-              </button>
-            ) : null}
-          </span>
-        ) : null}
-        {item.scheduledDate ? (
-          <span className="cs-context-chip">
-            Date · {dayLabel(item.scheduledDate)} {item.scheduledTime}
-            {!readOnly ? (
-              <button
-                type="button"
-                aria-label="Remove date context"
-                onClick={() =>
-                  update((draft) => {
-                    draft.scheduledDate = "";
-                    draft.scheduledDayLabel = "Unscheduled";
-                  })
-                }
-              >
-                ×
-              </button>
-            ) : null}
-          </span>
-        ) : null}
-        {targets.length ? (
-          <span className="cs-context-chip">
-            {targets.length} account{targets.length === 1 ? "" : "s"}
-          </span>
-        ) : (
-          <span className="cs-context-chip cs-context-warn">No accounts selected</span>
-        )}
-      </div>
+      {campaign || series || item.scheduledDate ? (
+        <div className="cs-context-row">
+          {campaign ? (
+            <span className="cs-context-chip">
+              Campaign · {campaign.name}
+              {!readOnly ? (
+                <button
+                  type="button"
+                  aria-label="Remove campaign context"
+                  onClick={() => setCampaignDialogOpen(true)}
+                >
+                  ×
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+          {series ? (
+            <span className="cs-context-chip">
+              Series · {series.name}
+              {!readOnly ? (
+                <button
+                  type="button"
+                  aria-label="Remove series context"
+                  onClick={() =>
+                    update((draft) => {
+                      draft.seriesId = undefined;
+                    })
+                  }
+                >
+                  ×
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+          {item.scheduledDate ? (
+            <span className="cs-context-chip">
+              Date · {dayLabel(item.scheduledDate)} {item.scheduledTime}
+              {!readOnly ? (
+                <button
+                  type="button"
+                  aria-label="Remove date context"
+                  onClick={clearSchedule}
+                >
+                  ×
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="cs-composer-grid">
         <div className={"cs-composer-editor" + (mobilePane === "preview" ? " cs-hide-mobile" : "")}>
           <section className="cs-panel" aria-label="Accounts">
             <div className="cs-panel-head">
               <h3>Publish to</h3>
-              <span className="cs-muted">Choose each account separately</span>
             </div>
             <div className="cs-account-grid">
               {state.socialAccounts.map((account) => {
@@ -731,7 +1066,9 @@ export function SocialComposer({
                   <div
                     key={account.id}
                     className={
-                      "cs-account-card" + (selected ? " is-selected" : "") + (account.status !== "connected" ? " is-attention" : "")
+                      "cs-account-card" +
+                      (selected ? " is-selected" : "") +
+                      (account.status !== "connected" ? " is-attention" : "")
                     }
                   >
                     <label className="cs-account-check">
@@ -742,30 +1079,28 @@ export function SocialComposer({
                         aria-label={`${account.providerLabel} ${account.handle}`}
                         onChange={() => toggleAccount(account.id)}
                       />
-                      <span className="cs-avatar cs-avatar-sm" aria-hidden="true">
-                        {account.initials}
-                      </span>
-                      <span className="min-w-0">
+                      <AccountAvatar account={account} small />
+                      <span className="cs-account-copy">
                         <span className="cs-account-name">{account.handle}</span>
-                        <span className="cs-account-meta">
-                          {account.providerLabel}
-                          {account.clientName ? ` · ${account.clientName}` : ""} · {account.connectionId} ·{" "}
-                          {account.externalId}
+                        <span className="cs-account-platform">
+                          <PlatformIcon provider={account.provider} size={12} />
+                          <span>{platformLabel(account.provider, account)}</span>
                         </span>
                       </span>
                     </label>
-                    <div className="cs-account-tags">
-                      {account.status === "connected" ? (
-                        <span className="cs-pill cs-pill-success">Connected</span>
-                      ) : (
-                        <span className="cs-pill cs-pill-warning">
-                          {account.status === "expired" ? "Expired" : "Disconnected"}
-                        </span>
-                      )}
-                      {selected && resolvedTarget?.identityChanged ? (
-                        <span className="cs-pill cs-pill-warning">Identity changed</span>
-                      ) : null}
-                    </div>
+                    {account.status !== "connected" ||
+                    (selected && resolvedTarget?.identityChanged) ? (
+                      <div className="cs-account-tags">
+                        {account.status !== "connected" ? (
+                          <span className="cs-pill cs-pill-warning">
+                            {account.status === "expired" ? "Expired" : "Disconnected"}
+                          </span>
+                        ) : null}
+                        {selected && resolvedTarget?.identityChanged ? (
+                          <span className="cs-pill cs-pill-warning">Identity changed</span>
+                        ) : null}
+                      </div>
+                    ) : null}
                     {selected && resolvedTarget ? (
                       <div className="cs-account-actions">
                         {account.status === "expired" || account.status === "disconnected" ? (
@@ -799,26 +1134,20 @@ export function SocialComposer({
                 <p className="cs-muted">No accounts connected in this workspace yet.</p>
               ) : null}
             </div>
-            {state.socialAccounts.some((account) => account.status !== "connected") ? (
-              <p className="cs-hint">
-                Expired accounts stay visible on existing drafts. Reconnect before scheduling; other
-                destinations remain eligible.
-              </p>
-            ) : null}
           </section>
 
-          <section className="cs-panel" aria-label="Media and caption">
+          <section className="cs-panel" aria-label="Media">
             <div className="cs-panel-head">
-              <h3>Media and caption</h3>
-              <span className="cs-muted">
-                {selectedAssets.length} selected · shared across {targets.length || 0} account
-                {targets.length === 1 ? "" : "s"}
-              </span>
+              <h3>Media</h3>
+              {singleTarget && singleTarget.overrides.mediaIds !== undefined && !readOnly ? (
+                <button type="button" className="cs-link-btn" onClick={resetMainMedia}>
+                  Reset media
+                </button>
+              ) : null}
             </div>
-
-            <div className="cs-quick-media" aria-label="Media summary">
+            <div className="cs-quick-media" aria-label="Selected media">
               {selectedAssets.length ? (
-                selectedAssets.slice(0, 4).map((asset, index) => {
+                selectedAssets.map((asset, index) => {
                   const meta = state.mediaMeta[asset.id];
                   const isVideo = meta?.tag === "video" || asset.kind === "Video";
                   return (
@@ -839,96 +1168,22 @@ export function SocialComposer({
                   );
                 })
               ) : (
-                <div className="cs-quick-empty">
-                  <span className="cs-muted">No media selected</span>
-                  {state.media
-                    .filter((asset) => !state.library.archived.includes(asset.id))
-                    .slice(0, 3)
-                    .map((asset) => (
-                      <button
-                        key={asset.id}
-                        type="button"
-                        className="cs-quick-thumb cs-quick-add"
-                        disabled={readOnly}
-                        aria-label={`Add ${asset.name}`}
-                        title={`Add ${asset.name}`}
-                        onClick={() => toggleSharedMedia(asset.id)}
-                      >
-                        {prototypeMediaPoster(state, asset.id) ? (
-                          <img src={prototypeMediaUrl(state, asset.id)} alt="" />
-                        ) : null}
-                        <span aria-hidden="true">+</span>
-                      </button>
-                    ))}
-                </div>
+                <span className="cs-muted">No media selected</span>
               )}
-              <button
-                type="button"
-                className="cs-btn cs-btn-sm"
-                onClick={() =>
-                  document
-                    .getElementById("cs-media-browser")
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }
-              >
-                Browse media
-              </button>
             </div>
-
-            <div className="cs-field">
-              <label htmlFor="cs-shared-caption">Shared caption</label>
-              <textarea
-                id="cs-shared-caption"
-                className="cs-textarea"
-                rows={4}
-                value={item.body}
-                disabled={readOnly}
-                placeholder="Write the shared caption"
-                onChange={(event) =>
-                  update((draft) => {
-                    draft.body = event.target.value;
-                  })
-                }
-              />
-              <p className="cs-hint">
-                {targets.length
-                  ? captionOverrides
-                    ? `${targets.length - captionOverrides} of ${targets.length} accounts use this shared caption; ${captionOverrides} use custom copy.`
-                    : `Shared caption applies to all ${targets.length} account${targets.length === 1 ? "" : "s"}.`
-                  : "Write once, then choose accounts to preview or publish."}
-              </p>
-            </div>
-
-            <div className="cs-field">
-              <label htmlFor="cs-shared-link">Shared link</label>
-              <input
-                id="cs-shared-link"
-                className="cs-input"
-                value={item.destinationUrl ?? ""}
-                disabled={readOnly}
-                placeholder="https://"
-                onChange={(event) =>
-                  update((draft) => {
-                    draft.destinationUrl = event.target.value;
-                  })
-                }
-              />
-            </div>
-            <div className="cs-media-library" id="cs-media-browser">
-              <div className="cs-media-toolbar">
-                <input
-                  className="cs-input"
-                  value={mediaSearch}
-                  onChange={(event) => setMediaSearch(event.target.value)}
-                  placeholder="Search media"
-                  aria-label="Search media"
-                />
-                <label className="cs-btn cs-btn-ghost cs-upload-btn">
+            <div className="cs-media-actions">
+              {mediaPickerOpen ? null : (
+                <label
+                  className={
+                    "cs-btn cs-btn-sm cs-upload-btn" + (readOnly ? " is-disabled" : "")
+                  }
+                >
                   Upload media
                   <input
                     type="file"
                     accept="image/*,video/*"
                     aria-label="Upload media"
+                    disabled={readOnly}
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.target.value = "";
@@ -936,667 +1191,544 @@ export function SocialComposer({
                     }}
                   />
                 </label>
-              </div>
-              <div className="cs-media-tabs" role="tablist" aria-label="Media type">
-                {(["all", "photo", "video", "brand", "archived"] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={mediaTab === tab}
-                    className={mediaTab === tab ? "is-active" : ""}
-                    onClick={() => setMediaTab(tab)}
-                  >
-                    {tab === "all"
-                      ? "All"
-                      : tab === "photo"
-                        ? "Photos"
-                        : tab === "video"
-                          ? "Videos"
-                          : tab === "brand"
-                            ? "Brand"
-                            : "Archived"}
-                  </button>
-                ))}
-              </div>
+              )}
+              <button
+                ref={browseMediaRef}
+                type="button"
+                className="cs-btn cs-btn-sm"
+                onClick={() => setMediaPickerOpen(true)}
+              >
+                Browse media
+              </button>
+            </div>
+            {mediaPickerOpen ? null : uploadRow}
+          </section>
 
-              {upload ? (
-                <div className="cs-upload-row" role="status">
-                  <div className="cs-upload-name">{upload.name}</div>
-                  <div className="cs-upload-bar" aria-hidden="true">
-                    <span style={{ width: `${upload.progress}%` }} />
-                  </div>
-                  <div className="cs-upload-status">
-                    {upload.status === "uploading" ? `Uploading… ${upload.progress}%` : null}
-                    {upload.status === "failed" ? (
-                      <>
-                        Upload failed
+          <section className="cs-panel" aria-label="Caption and link">
+            <div className="cs-field">
+              <div className="cs-field-head">
+                <label htmlFor="cs-shared-caption">Caption</label>
+                <div className="cs-caption-actions">
+                  {!readOnly ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cs-link-btn cs-ai-trigger"
+                        aria-expanded={captionAssistant?.mode === "base"}
+                        onClick={() => openCaptionAssistant("base")}
+                      >
+                        ✦ AI assist
+                      </button>
+                      {resolved.length > 1 ? (
                         <button
                           type="button"
                           className="cs-link-btn"
-                          onClick={() => {
-                            const file = uploadFile.current;
-                            if (file) beginUpload(file, true);
-                          }}
+                          aria-expanded={captionAssistant?.mode === "tailor"}
+                          onClick={() => openCaptionAssistant("tailor")}
                         >
-                          Retry
+                          ✦{" "}
+                          {tailoredFromCaption && captionValue !== tailoredFromCaption
+                            ? "Re-tailor per platform"
+                            : "Tailor per platform"}
                         </button>
-                      </>
-                    ) : null}
-                    {upload.status === "done" ? "Uploaded" : null}
-                  </div>
-                </div>
-              ) : null}
-
-              {selectedAssets.length ? (
-                <div className="cs-selected-media">
-                  <div className="cs-subhead">Selected order</div>
-                  {selectedAssets.map((asset, index) => {
-                    const meta = state.mediaMeta[asset.id];
-                    return (
-                      <div key={asset.id} className="cs-selected-row">
-                        <div className="cs-thumb">
-                          {prototypeMediaPoster(state, asset.id) ? (
-                            <img
-                              src={
-                                meta?.tag === "video"
-                                  ? prototypeMediaPoster(state, asset.id)
-                                  : prototypeMediaUrl(state, asset.id)
-                              }
-                              alt=""
-                            />
-                          ) : null}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="cs-selected-name">
-                            {asset.name}
-                            {index === 0 ? <span className="cs-pill cs-pill-info">Cover</span> : null}
-                            {meta?.tag === "video" ? (
-                              <span className="cs-pill cs-pill-muted">Video</span>
-                            ) : null}
-                          </div>
-                          <input
-                            className="cs-input cs-input-sm"
-                            value={meta?.alt ?? ""}
-                            disabled={readOnly}
-                            placeholder="Alt text"
-                            aria-label={`Alt text for ${asset.name}`}
-                            onChange={(event) =>
-                              store.updateMediaMeta(asset.id, { alt: event.target.value })
-                            }
-                          />
-                        </div>
-                        <div className="cs-selected-actions">
-                          <button
-                            type="button"
-                            className="cs-link-btn"
-                            disabled={readOnly || index === 0}
-                            onClick={() => moveSharedMedia(index, -1)}
-                          >
-                            Move up
-                          </button>
-                          <button
-                            type="button"
-                            className="cs-link-btn"
-                            disabled={readOnly || index === selectedAssets.length - 1}
-                            onClick={() => moveSharedMedia(index, 1)}
-                          >
-                            Move down
-                          </button>
-                          <button
-                            type="button"
-                            className="cs-link-btn"
-                            disabled={readOnly || index === 0}
-                            onClick={() => makeCover(asset.id)}
-                          >
-                            Make cover
-                          </button>
-                          <button
-                            type="button"
-                            className="cs-link-btn"
-                            disabled={readOnly}
-                            onClick={() => toggleSharedMedia(asset.id)}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
-
-              <div className="cs-media-grid" aria-label="Media library">
-                {mediaItems.map((asset) => {
-                  const meta = state.mediaMeta[asset.id];
-                  const archived = state.library.archived.includes(asset.id);
-                  const selectedIndex = sharedMediaIds.indexOf(asset.id);
-                  const isVideo = meta?.tag === "video" || asset.kind === "Video";
-                  const usage = mediaUsage(state, asset.id);
-                  return (
-                    <div
-                      key={asset.id}
-                      className={
-                        "cs-media-card" +
-                        (selectedIndex >= 0 ? " is-selected" : "") +
-                        (archived ? " is-archived" : "")
-                      }
-                    >
-                      <button
-                        type="button"
-                        className="cs-media-select"
-                        disabled={readOnly || archived}
-                        aria-label={`${selectedIndex >= 0 ? "Remove" : "Select"} ${asset.name}`}
-                        aria-pressed={selectedIndex >= 0}
-                        onClick={() => toggleSharedMedia(asset.id)}
-                      >
-                        <span className="cs-media-thumb">
-                          {prototypeMediaPoster(state, asset.id) ? (
-                            <img
-                              src={
-                                isVideo
-                                  ? prototypeMediaPoster(state, asset.id)
-                                  : prototypeMediaUrl(state, asset.id)
-                              }
-                              alt={meta?.alt || asset.name}
-                            />
-                          ) : (
-                            <span className="cs-media-placeholder">{asset.kind}</span>
-                          )}
-                          {selectedIndex >= 0 ? (
-                            <span className="cs-media-order">{selectedIndex + 1}</span>
-                          ) : null}
-                          {isVideo ? (
-                            <span className="cs-media-video">
-                              ▶ {meta?.duration ?? "Video"}
-                            </span>
-                          ) : null}
-                          {meta?.tag === "brand" ? (
-                            <span className="cs-media-brand">Brand</span>
-                          ) : null}
-                        </span>
-                        <span className="cs-media-name">{asset.name}</span>
-                        <span className="cs-media-meta">
-                          {asset.dimensions} · {archived ? "Archived" : asset.kind}
-                        </span>
-                      </button>
-                      {!archived ? (
-                        <button
-                          type="button"
-                          className="cs-link-btn cs-media-archive"
-                          onClick={() => setArchiveCandidate(asset.id)}
-                        >
-                          Archive
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="cs-link-btn cs-media-archive"
-                          onClick={() => store.archiveMedia(asset.id, false)}
-                        >
-                          Restore
-                        </button>
-                      )}
-                      {archiveCandidate === asset.id ? (
-                        <div className="cs-archive-confirm" role="dialog" aria-label="Archive media">
-                          <p>
-                            Used in {usage.total} item{usage.total === 1 ? "" : "s"} ({usage.drafts}{" "}
-                            draft{usage.drafts === 1 ? "" : "s"}, {usage.scheduled} scheduled,{" "}
-                            {usage.published} published). Existing content keeps this asset; it is
-                            removed from new selections.
-                          </p>
-                          <div className="cs-row">
-                            <button
-                              type="button"
-                              className="cs-btn cs-btn-danger cs-btn-sm"
-                              onClick={() => {
-                                store.archiveMedia(asset.id, true);
-                                setArchiveCandidate(null);
-                              }}
-                            >
-                              Archive
-                            </button>
-                            <button
-                              type="button"
-                              className="cs-btn cs-btn-ghost cs-btn-sm"
-                              onClick={() => setArchiveCandidate(null)}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
                       ) : null}
-                    </div>
-                  );
-                })}
-                {!mediaItems.length ? (
-                  <p className="cs-muted">
-                    {mediaSearch
-                      ? "No media matches this search."
-                      : mediaTab === "archived"
-                        ? "No archived media."
-                        : "No media in this view."}
-                  </p>
-                ) : null}
+                    </>
+                  ) : null}
+                  {singleTarget && singleTarget.overrides.caption !== undefined && !readOnly ? (
+                    <button type="button" className="cs-link-btn" onClick={resetMainCaption}>
+                      Reset caption
+                    </button>
+                  ) : null}
+                </div>
               </div>
-              {state.library.templates.length ? (
-                <div className="cs-templates">
-                  <div className="cs-subhead">Templates</div>
-                  <div className="cs-template-row">
-                    {state.library.templates.map((template) => (
-                      <button
-                        key={template.id}
-                        type="button"
-                        className="cs-template-btn"
-                        disabled={readOnly}
-                        onClick={() => applyTemplate(template)}
-                      >
-                        {template.name}
-                      </button>
-                    ))}
-                  </div>
+              <textarea
+                id="cs-shared-caption"
+                className="cs-textarea"
+                rows={4}
+                value={captionValue}
+                disabled={readOnly}
+                placeholder="Write a caption"
+                onChange={(event) => updateCaption(event.target.value)}
+              />
+              {captionAssistant ? (
+                <div id="cs-caption-assist">
+                  <CaptionAssistantPanel
+                    mode={captionAssistant.mode}
+                    request={captionAssistRequestFor(
+                      captionAssistant.mode,
+                      captionAssistant.targetAccountId,
+                    )}
+                    remote={store.isLiveMode}
+                    onClose={() => setCaptionAssistant(null)}
+                    onApplyBase={applyCaptionAssistantBase}
+                    onApplyTailored={applyCaptionAssistantTailored}
+                  />
                 </div>
               ) : null}
             </div>
 
+            {showLinkField ? (
+              <div className="cs-field">
+                <div className="cs-field-head">
+                  <label htmlFor="cs-shared-link">Link</label>
+                  <div className="cs-row">
+                    {singleTarget && singleTarget.overrides.link !== undefined && !readOnly ? (
+                      <button type="button" className="cs-link-btn" onClick={resetMainLink}>
+                        Reset link
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="cs-link-btn"
+                      disabled={readOnly}
+                      onClick={clearMainLink}
+                    >
+                      Remove link
+                    </button>
+                  </div>
+                </div>
+                <input
+                  id="cs-shared-link"
+                  className="cs-input"
+                  value={mainLink}
+                  disabled={readOnly}
+                  placeholder="https://"
+                  onChange={(event) => updateMainLink(event.target.value)}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="cs-link-btn cs-add-link"
+                disabled={readOnly}
+                onClick={() => setLinkOpen(true)}
+              >
+                Add link
+              </button>
+            )}
           </section>
 
-          {targets.length ? (
-            <section className="cs-panel" aria-label="Account overrides">
-              <div className="cs-panel-head">
-                <h3>Account overrides</h3>
-                <span className="cs-muted">Shared changes apply unless overridden</span>
+          {singleResolved && singleTarget ? (
+            <section
+              className="cs-panel cs-single-target cs-target-card"
+              data-account={singleHandle}
+              aria-label="Format and crop"
+            >
+              <div className="cs-single-grid">
+                <div className="cs-field">
+                  <div className="cs-field-head">
+                    <label htmlFor="cs-format">Format</label>
+                    {singleTarget.overrides.format !== undefined && !readOnly ? (
+                      <button
+                        type="button"
+                        className="cs-link-btn"
+                        onClick={() =>
+                          updateTarget(singleTarget.accountId, (draft) =>
+                            switchTargetFormat(draft, undefined, item.editorial?.placement),
+                          )
+                        }
+                      >
+                        Reset format
+                      </button>
+                    ) : null}
+                  </div>
+                  <select
+                    id="cs-format"
+                    className="cs-select"
+                    aria-label={`Format for ${singleHandle}`}
+                    value={singleResolved.format}
+                    disabled={readOnly}
+                    onChange={(event) =>
+                      updateTarget(singleTarget.accountId, (draft) =>
+                        switchTargetFormat(draft, event.target.value, item.editorial?.placement),
+                      )
+                    }
+                  >
+                    {providerFormatsFor(singleTarget.provider).map((format) => (
+                      <option key={format} value={format}>
+                        {format}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="cs-field">
+                  <div className="cs-field-head">
+                    <label htmlFor="cs-crop">Crop</label>
+                    {singleTarget.overrides.crop !== undefined && !readOnly ? (
+                      <button
+                        type="button"
+                        className="cs-link-btn"
+                        onClick={() => resetOverride(singleTarget.accountId, "crop")}
+                      >
+                        Reset crop
+                      </button>
+                    ) : null}
+                  </div>
+                  <select
+                    id="cs-crop"
+                    className="cs-select"
+                    aria-label={`Crop for ${singleHandle}`}
+                    value={singleResolved.crop}
+                    disabled={readOnly}
+                    onChange={(event) =>
+                      setOverride(singleTarget.accountId, "crop", event.target.value)
+                    }
+                  >
+                    {TARGET_CROPS.map((crop) => (
+                      <option key={crop} value={crop}>
+                        {crop}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+              {(showWarnings ||
+                singleResolved.identityChanged ||
+                (singleResolved.account !== undefined &&
+                  singleResolved.account.status !== "connected")) &&
+              singleResolved.blockers.length ? (
+                <div className="cs-alert cs-alert-warning" role="alert">
+                  <ul>
+                    {singleResolved.blockers.map((blocker) => (
+                      <li key={blocker}>{blocker}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
+          {resolved.length > 1 ? (
+            <section className="cs-panel cs-customise-panel" aria-label="Customise">
               {resolved.map((entry) => {
                 const account = entry.account;
                 const target = entry.target;
-                const overrides = entry.overrides;
-                const providerFormats =
-                  target.provider === "linkedin" ? LINKEDIN_FORMATS : target.provider === "instagram" ? INSTAGRAM_FORMATS : FACEBOOK_FORMATS;
-                const defaultFormat = defaultTargetFormat(target.provider, item.editorial?.placement);
-                const defaultCrop = defaultTargetCrop(target.provider, entry.format);
+                const handle = account?.handle ?? target.boundHandle;
+                const providerFormats = providerFormatsFor(target.provider);
+                const isOpen = Boolean(openTargets[target.accountId]);
+                const mediaList = target.overrides.mediaIds ?? entry.mediaIds ?? sharedMediaIds;
                 const mediaOpen =
-                  target.overrides.mediaIds !== undefined || mediaOverrideTarget === target.accountId;
+                  target.overrides.mediaIds !== undefined ||
+                  mediaOverrideTarget === target.accountId;
                 return (
-                  <div
+                  <details
                     key={target.accountId}
-                    className="cs-target-card"
-                    data-account={account?.handle ?? target.boundHandle}
+                    className="cs-target-card cs-customise"
+                    data-account={handle}
+                    onToggle={(event) => {
+                      const open = event.currentTarget.open;
+                      setOpenTargets((previous) =>
+                        Boolean(previous[target.accountId]) === open
+                          ? previous
+                          : { ...previous, [target.accountId]: open },
+                      );
+                    }}
                   >
-                    <div className="cs-target-head">
-                      <div className="min-w-0">
-                        <div className="cs-account-name">
-                          {account?.providerLabel ?? target.provider} · {account?.handle ?? target.boundHandle}
+                    <summary className="cs-customise-summary">
+                      <AccountAvatar
+                        account={account}
+                        fallbackHandle={target.boundHandle}
+                        provider={target.provider}
+                        small
+                      />
+                      <span className="cs-account-copy">
+                        <span className="cs-account-name">{handle}</span>
+                        <span className="cs-account-platform">
+                          <PlatformIcon provider={target.provider} size={12} />
+                          <span>{platformLabel(target.provider, account)}</span>
+                        </span>
+                      </span>
+                      <span className="cs-customise-label">Customise</span>
+                    </summary>
+                    {isOpen ? (
+                      <div className="cs-customise-body">
+                        <div className="cs-target-head">
+                          <div className="cs-row">
+                            {!readOnly ? (
+                              <button
+                                type="button"
+                                className="cs-link-btn"
+                                aria-label={`Remove ${handle} from this content`}
+                                onClick={() => toggleAccount(target.accountId)}
+                              >
+                                Remove account
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="cs-account-meta">
-                          {account?.connectionId ?? target.connectionId} ·{" "}
-                          {account?.externalId ?? target.boundExternalId}
-                        </div>
-                      </div>
-                      <div className="cs-row">
-                        {overrides.map((key) => (
-                          <span key={key} className="cs-pill cs-pill-info">
-                            {overrideLabel(key)}
-                          </span>
-                        ))}
-                        {!readOnly ? (
-                          <button
-                            type="button"
-                            className="cs-link-btn"
-                            aria-label={`Remove ${account?.handle ?? target.boundHandle} from this content`}
-                            onClick={() => toggleAccount(target.accountId)}
-                          >
-                            Remove account
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
 
-                    {entry.blockers.length ? (
-                      <div className="cs-alert cs-alert-warning" role="alert">
-                        <ul>
-                          {entry.blockers.map((blocker) => (
-                            <li key={blocker}>{blocker}</li>
-                          ))}
-                        </ul>
-                        {account?.status !== "connected" ? (
-                          <button
-                            type="button"
-                            className="cs-link-btn"
-                            onClick={() => store.reconnectAccount(target.accountId)}
-                          >
-                            Reconnect {account?.handle ?? target.boundHandle}
-                          </button>
-                        ) : null}
-                        {entry.identityChanged ? (
-                          <button
-                            type="button"
-                            className="cs-link-btn"
-                            onClick={() => {
-                              const result = store.confirmAccountIdentity(item.id, target.accountId);
-                              if (!result.ok)
-                                setNotice({ tone: "error", text: result.error ?? "Could not confirm account." });
-                            }}
-                          >
-                            Confirm changed external account
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    <div className="cs-override-grid">
-                      <div className="cs-field">
-                        <label>
-                          Format
-                          {target.overrides.format !== undefined ? (
-                            <span className="cs-override-tag">Custom</span>
-                          ) : null}
-                        </label>
-                        <div className="cs-field-row">
-                          <select
-                            className="cs-select"
-                            aria-label={`Format for ${account?.handle ?? target.boundHandle}`}
-                            value={entry.format}
-                            disabled={readOnly}
-                            onChange={(event) =>
-                              updateTarget(target.accountId, (draft) => switchTargetFormat(draft, event.target.value, item.editorial?.placement))
-                            }
-                          >
-                            {providerFormats.map((format) => (
-                              <option key={format} value={format}>
-                                {format}
-                              </option>
-                            ))}
-                          </select>
-                          {target.overrides.format !== undefined && !readOnly ? (
-                            <button
-                              type="button"
-                              className="cs-link-btn"
-                              onClick={() => updateTarget(target.accountId, (draft) => switchTargetFormat(draft, undefined, item.editorial?.placement))}
-                            >
-                              Reset format
-                            </button>
-                          ) : null}
-                        </div>
-                        {defaultFormat && target.overrides.format === undefined ? (
-                          <span className="cs-hint">Using shared format · {defaultFormat}</span>
-                        ) : null}
-                      </div>
-
-                      <div className="cs-field">
-                        <label>
-                          Crop
-                          {target.overrides.crop !== undefined ? (
-                            <span className="cs-override-tag">Custom</span>
-                          ) : null}
-                        </label>
-                        <div className="cs-field-row">
-                          <select
-                            className="cs-select"
-                            aria-label={`Crop for ${account?.handle ?? target.boundHandle}`}
-                            value={entry.crop}
-                            disabled={readOnly}
-                            onChange={(event) =>
-                              setOverride(target.accountId, "crop", event.target.value)
-                            }
-                          >
-                            {TARGET_CROPS.map((crop) => (
-                              <option key={crop} value={crop}>
-                                {crop}
-                              </option>
-                            ))}
-                          </select>
-                          {target.overrides.crop !== undefined && !readOnly ? (
-                            <button
-                              type="button"
-                              className="cs-link-btn"
-                              onClick={() => resetOverride(target.accountId, "crop")}
-                            >
-                              Reset crop
-                            </button>
-                          ) : null}
-                        </div>
-                        {target.overrides.crop === undefined ? (
-                          <span className="cs-hint">Using default · {defaultCrop}</span>
-                        ) : null}
-                      </div>
-
-                      <div className="cs-field cs-field-wide">
-                        <label>
-                          Caption
-                          {target.overrides.caption !== undefined ? (
-                            <span className="cs-override-tag">Custom</span>
-                          ) : null}
-                        </label>
-                        <div className="cs-field-row">
-                          <textarea
-                            className="cs-textarea"
-                            rows={3}
-                            aria-label={`Caption for ${account?.handle ?? target.boundHandle}`}
-                            value={entry.caption}
-                            disabled={readOnly}
-                            placeholder="Shared caption"
-                            onChange={(event) =>
-                              setOverride(target.accountId, "caption", event.target.value)
-                            }
-                          />
-                          {target.overrides.caption !== undefined && !readOnly ? (
-                            <button
-                              type="button"
-                              className="cs-link-btn"
-                              onClick={() => resetOverride(target.accountId, "caption")}
-                            >
-                              Reset caption
-                            </button>
-                          ) : null}
-                        </div>
-                        {target.overrides.caption === undefined ? (
-                          <span className="cs-hint">Using shared caption</span>
-                        ) : null}
-                      </div>
-
-                      <div className="cs-field">
-                        <label>
-                          Link
-                          {target.overrides.link !== undefined ? (
-                            <span className="cs-override-tag">Custom</span>
-                          ) : null}
-                        </label>
-                        <div className="cs-field-row">
-                          <input
-                            className="cs-input"
-                            aria-label={`Link for ${account?.handle ?? target.boundHandle}`}
-                            value={entry.link}
-                            disabled={readOnly}
-                            placeholder="https://"
-                            onChange={(event) =>
-                              setOverride(target.accountId, "link", event.target.value)
-                            }
-                          />
-                          {target.overrides.link !== undefined && !readOnly ? (
-                            <button
-                              type="button"
-                              className="cs-link-btn"
-                              onClick={() => resetOverride(target.accountId, "link")}
-                            >
-                              Reset link
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <div className="cs-field">
-                        <label>
-                          Time
-                          {target.overrides.time !== undefined ? (
-                            <span className="cs-override-tag">Custom</span>
-                          ) : null}
-                        </label>
-                        <div className="cs-field-row">
-                          <input
-                            type="time"
-                            className="cs-input"
-                            aria-label={`Time for ${account?.handle ?? target.boundHandle}`}
-                            value={entry.time}
-                            disabled={readOnly}
-                            onChange={(event) =>
-                              setOverride(target.accountId, "time", event.target.value)
-                            }
-                          />
-                          {target.overrides.time !== undefined && !readOnly ? (
-                            <button
-                              type="button"
-                              className="cs-link-btn"
-                              onClick={() => resetOverride(target.accountId, "time")}
-                            >
-                              Reset time
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <div className="cs-field cs-field-wide">
-                        <label>
-                          Media
-                          {target.overrides.mediaIds !== undefined ? (
-                            <span className="cs-override-tag">Custom</span>
-                          ) : null}
-                        </label>
-                        <div className="cs-field-row">
-                          {target.overrides.mediaIds === undefined ? (
-                            <button
-                              type="button"
-                              className="cs-link-btn"
-                              disabled={readOnly}
-                              onClick={() => {
-                                setOverride(target.accountId, "mediaIds", [...sharedMediaIds]);
-                                setMediaOverrideTarget(target.accountId);
-                              }}
-                            >
-                              Customize media for {account?.handle ?? target.boundHandle}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="cs-link-btn"
-                              disabled={readOnly}
-                              onClick={() => {
-                                resetOverride(target.accountId, "mediaIds");
-                                setMediaOverrideTarget(null);
-                              }}
-                            >
-                              Reset media
-                            </button>
-                          )}
-                        </div>
-                        {mediaOpen ? (
-                          <div className="cs-override-media-grid">
-                            {state.media
-                              .filter((asset) => !state.library.archived.includes(asset.id))
-                              .map((asset) => {
-                                const list =
-                                  target.overrides.mediaIds ??
-                                  entry.mediaIds ??
-                                  sharedMediaIds;
-                                const active = list.includes(asset.id);
-                                return (
-                                  <button
-                                    key={asset.id}
-                                    type="button"
-                                    className={"cs-mini-media" + (active ? " is-selected" : "")}
-                                    disabled={readOnly}
-                                    aria-pressed={active}
-                                    aria-label={`${active ? "Remove" : "Add"} ${asset.name} for ${account?.handle ?? target.boundHandle}`}
-                                    onClick={() =>
-                                      setOverride(
-                                        target.accountId,
-                                        "mediaIds",
-                                        active
-                                          ? list.filter((id) => id !== asset.id)
-                                          : [...list, asset.id],
-                                      )
-                                    }
-                                  >
-                                    {prototypeMediaPoster(state, asset.id) ? (
-                                      <img
-                                        src={prototypeMediaUrl(state, asset.id)}
-                                        alt=""
-                                      />
-                                    ) : null}
-                                    <span>{asset.name}</span>
-                                  </button>
-                                );
-                              })}
+                        {(showWarnings ||
+                          entry.identityChanged ||
+                          (account !== undefined && account.status !== "connected")) &&
+                        entry.blockers.length ? (
+                          <div className="cs-alert cs-alert-warning" role="alert">
+                            <ul>
+                              {entry.blockers.map((blocker) => (
+                                <li key={blocker}>{blocker}</li>
+                              ))}
+                            </ul>
                           </div>
                         ) : null}
-                        {target.overrides.mediaIds === undefined ? (
-                          <span className="cs-hint">
-                            Using shared media · {sharedMediaIds.length} selected
-                          </span>
-                        ) : (
-                          <span className="cs-hint">
-                            Custom media · {entry.mediaIds.length} selected
-                          </span>
-                        )}
+
+                        <div className="cs-override-grid">
+                          <div className="cs-field">
+                            <div className="cs-field-head">
+                              <label htmlFor={`cs-format-${target.accountId}`}>Format</label>
+                              {target.overrides.format !== undefined && !readOnly ? (
+                                <button
+                                  type="button"
+                                  className="cs-link-btn"
+                                  onClick={() =>
+                                    updateTarget(target.accountId, (draft) =>
+                                      switchTargetFormat(
+                                        draft,
+                                        undefined,
+                                        item.editorial?.placement,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  Reset format
+                                </button>
+                              ) : null}
+                            </div>
+                            <select
+                              id={`cs-format-${target.accountId}`}
+                              className="cs-select"
+                              aria-label={`Format for ${handle}`}
+                              value={entry.format}
+                              disabled={readOnly}
+                              onChange={(event) =>
+                                updateTarget(target.accountId, (draft) =>
+                                  switchTargetFormat(
+                                    draft,
+                                    event.target.value,
+                                    item.editorial?.placement,
+                                  ),
+                                )
+                              }
+                            >
+                              {providerFormats.map((format) => (
+                                <option key={format} value={format}>
+                                  {format}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="cs-field">
+                            <div className="cs-field-head">
+                              <label htmlFor={`cs-crop-${target.accountId}`}>Crop</label>
+                              {target.overrides.crop !== undefined && !readOnly ? (
+                                <button
+                                  type="button"
+                                  className="cs-link-btn"
+                                  onClick={() => resetOverride(target.accountId, "crop")}
+                                >
+                                  Reset crop
+                                </button>
+                              ) : null}
+                            </div>
+                            <select
+                              id={`cs-crop-${target.accountId}`}
+                              className="cs-select"
+                              aria-label={`Crop for ${handle}`}
+                              value={entry.crop}
+                              disabled={readOnly}
+                              onChange={(event) =>
+                                setOverride(target.accountId, "crop", event.target.value)
+                              }
+                            >
+                              {TARGET_CROPS.map((crop) => (
+                                <option key={crop} value={crop}>
+                                  {crop}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="cs-field cs-field-wide">
+                            <div className="cs-field-head">
+                              <label htmlFor={`cs-caption-${target.accountId}`}>Caption</label>
+                              <div className="cs-row">
+                                {!readOnly ? (
+                                  <button
+                                    type="button"
+                                    className="cs-link-btn"
+                                    onClick={() =>
+                                      openCaptionAssistant("tailor", target.accountId)
+                                    }
+                                  >
+                                    ✦ Tailor for {platformLabel(target.provider, account)}
+                                  </button>
+                                ) : null}
+                                {target.overrides.caption !== undefined && !readOnly ? (
+                                  <button
+                                    type="button"
+                                    className="cs-link-btn"
+                                    onClick={() => resetOverride(target.accountId, "caption")}
+                                  >
+                                    Reset caption
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                            <textarea
+                              id={`cs-caption-${target.accountId}`}
+                              className="cs-textarea"
+                              rows={3}
+                              aria-label={`Caption for ${handle}`}
+                              value={entry.caption}
+                              disabled={readOnly}
+                              placeholder="Caption"
+                              onChange={(event) =>
+                                setOverride(target.accountId, "caption", event.target.value)
+                              }
+                            />
+                          </div>
+
+                          <div className="cs-field">
+                            <div className="cs-field-head">
+                              <label htmlFor={`cs-link-${target.accountId}`}>Link</label>
+                              {target.overrides.link !== undefined && !readOnly ? (
+                                <button
+                                  type="button"
+                                  className="cs-link-btn"
+                                  onClick={() => resetOverride(target.accountId, "link")}
+                                >
+                                  Reset link
+                                </button>
+                              ) : null}
+                            </div>
+                            <input
+                              id={`cs-link-${target.accountId}`}
+                              className="cs-input"
+                              aria-label={`Link for ${handle}`}
+                              value={entry.link}
+                              disabled={readOnly}
+                              placeholder="https://"
+                              onChange={(event) =>
+                                setOverride(target.accountId, "link", event.target.value)
+                              }
+                            />
+                          </div>
+
+                          <div className="cs-field">
+                            <div className="cs-field-head">
+                              <label htmlFor={`cs-time-${target.accountId}`}>Time</label>
+                              {target.overrides.time !== undefined && !readOnly ? (
+                                <button
+                                  type="button"
+                                  className="cs-link-btn"
+                                  onClick={() => resetOverride(target.accountId, "time")}
+                                >
+                                  Reset time
+                                </button>
+                              ) : null}
+                            </div>
+                            <input
+                              id={`cs-time-${target.accountId}`}
+                              type="time"
+                              className="cs-input"
+                              aria-label={`Time for ${handle}`}
+                              value={entry.time}
+                              disabled={readOnly}
+                              onChange={(event) =>
+                                setOverride(target.accountId, "time", event.target.value)
+                              }
+                            />
+                          </div>
+
+                          <div className="cs-field cs-field-wide">
+                            <div className="cs-field-head">
+                              <label>Media</label>
+                              {target.overrides.mediaIds !== undefined && !readOnly ? (
+                                <button
+                                  type="button"
+                                  className="cs-link-btn"
+                                  onClick={() => {
+                                    resetOverride(target.accountId, "mediaIds");
+                                    setMediaOverrideTarget(null);
+                                  }}
+                                >
+                                  Reset media
+                                </button>
+                              ) : null}
+                            </div>
+                            {target.overrides.mediaIds === undefined ? (
+                              <div className="cs-field-row">
+                                <button
+                                  type="button"
+                                  className="cs-link-btn"
+                                  disabled={readOnly}
+                                  aria-label={`Change media for ${handle}`}
+                                  onClick={() => {
+                                    setOverride(target.accountId, "mediaIds", [...sharedMediaIds]);
+                                    setMediaOverrideTarget(target.accountId);
+                                  }}
+                                >
+                                  Change media
+                                </button>
+                              </div>
+                            ) : null}
+                            {mediaOpen ? (
+                              <div className="cs-override-media-grid">
+                                {state.media
+                                  .filter((asset) => !state.library.archived.includes(asset.id))
+                                  .map((asset) => {
+                                    const active = mediaList.includes(asset.id);
+                                    return (
+                                      <button
+                                        key={asset.id}
+                                        type="button"
+                                        className={
+                                          "cs-mini-media" + (active ? " is-selected" : "")
+                                        }
+                                        disabled={readOnly}
+                                        aria-pressed={active}
+                                        aria-label={`${active ? "Remove" : "Add"} ${asset.name} for ${handle}`}
+                                        onClick={() =>
+                                          setOverride(
+                                            target.accountId,
+                                            "mediaIds",
+                                            active
+                                              ? mediaList.filter((id) => id !== asset.id)
+                                              : [...mediaList, asset.id],
+                                          )
+                                        }
+                                      >
+                                        {prototypeMediaPoster(state, asset.id) ? (
+                                          <img src={prototypeMediaUrl(state, asset.id)} alt="" />
+                                        ) : null}
+                                        <span>{asset.name}</span>
+                                      </button>
+                                    );
+                                  })}
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
+                    ) : null}
+                  </details>
                 );
               })}
             </section>
           ) : null}
 
-          <details className="cs-panel cs-more">
-            <summary>Organisation, timing and series</summary>
-            <div className="cs-more-body">
-              <div className="cs-field">
-                <label htmlFor="cs-internal-title">Internal title</label>
-                <input
-                  id="cs-internal-title"
-                  className="cs-input"
-                  value={item.title}
-                  disabled={readOnly}
-                  placeholder="Internal title"
-                  onChange={(event) =>
-                    update((draft) => {
-                      draft.title = event.target.value;
-                    })
-                  }
-                />
+          <section className="cs-panel cs-schedule-fields" aria-label="Schedule">
+            <div className="cs-panel-head">
+              <h3>Schedule</h3>
+              <div className="cs-schedule-head-actions">
+                {hasSchedule && !readOnly ? (
+                  <button type="button" className="cs-link-btn" onClick={clearSchedule}>
+                    Remove schedule
+                  </button>
+                ) : null}
+                <span className="cs-muted">{timezone}</span>
               </div>
-              <div className="cs-field">
-                <CampaignLinkSelect
-                  id="cs-campaign"
-                  label="Campaign"
-                  campaignId={item.campaignId}
-                  item={item}
-                  disabled={readOnly}
-                  className="contents"
-                  onApply={applyCampaignLink}
-                  onCopy={copyCampaign}
-                />
-              </div>
-              <div className="cs-field">
-                <label htmlFor="cs-series">Series</label>
-                <select
-                  id="cs-series"
-                  className="cs-select"
-                  value={item.seriesId ?? ""}
-                  disabled={readOnly}
-                  onChange={(event) =>
-                    update((draft) => {
-                      draft.seriesId = event.target.value || undefined;
-                    })
-                  }
-                >
-                  <option value="">None</option>
-                  {state.series.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            </div>
+            <div className="cs-schedule-row">
               <div className="cs-field">
                 <label htmlFor="cs-date">Target date</label>
                 <input
@@ -1614,94 +1746,141 @@ export function SocialComposer({
                 />
               </div>
               <div className="cs-field">
-                <label htmlFor="cs-time">Shared time · {timezone}</label>
+                <div className="cs-field-head">
+                  <label htmlFor="cs-time">Time · {timezone}</label>
+                  {singleTarget && singleTarget.overrides.time !== undefined && !readOnly ? (
+                    <button type="button" className="cs-link-btn" onClick={resetMainTime}>
+                      Reset time
+                    </button>
+                  ) : null}
+                </div>
                 <input
                   id="cs-time"
                   type="time"
                   className="cs-input"
-                  value={item.scheduledTime}
+                  value={singleResolved ? singleResolved.time : item.scheduledTime}
                   disabled={readOnly}
-                  onChange={(event) =>
-                    update((draft) => {
-                      draft.scheduledTime = event.target.value;
-                    })
-                  }
+                  onChange={(event) => updateMainTime(event.target.value)}
                 />
               </div>
+            </div>
+          </section>
+
+          <details className="cs-panel cs-more cs-campaign-series">
+            <summary>
+              <span>Campaign &amp; series</span>
+              <span className="cs-more-summary">
+                {[campaign?.name, series?.name].filter(Boolean).join(" · ") || "None"}
+              </span>
+            </summary>
+            <div className="cs-more-body">
               <div className="cs-field">
-                <label htmlFor="cs-reviewer">Reviewer</label>
-                <input
-                  id="cs-reviewer"
-                  className="cs-input"
-                  value={state.workspaceMeta?.reviewerName ?? "Reviewer"}
-                  readOnly
+                <CampaignLinkSelect
+                  id="cs-campaign"
+                  label="Campaign"
+                  campaignId={item.campaignId}
+                  item={item}
+                  disabled={readOnly}
+                  className="contents"
+                  onApply={applyCampaignLink}
+                  onCopy={copyCampaign}
                 />
               </div>
+              {state.series.length > 0 || item.seriesId ? (
+                <div className="cs-field">
+                  <label htmlFor="cs-series">Series</label>
+                  <select
+                    id="cs-series"
+                    className="cs-select"
+                    value={item.seriesId ?? ""}
+                    disabled={readOnly}
+                    onChange={(event) =>
+                      update((draft) => {
+                        draft.seriesId = event.target.value || undefined;
+                      })
+                    }
+                  >
+                    <option value="">None</option>
+                    {state.series.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
             </div>
           </details>
 
-          <section className="cs-panel cs-schedule-summary" aria-label="Schedule summary">
-            <div className="cs-panel-head">
-              <h3>Before scheduling</h3>
-              <span className="cs-muted">
-                {reviewStateLabel(state, item)} · {timezone}
-              </span>
-            </div>
-            {resolved.length ? (
-              <div className="cs-summary-list">
-                {resolved.map((entry) => {
-                  const time = formatSchedule(state, item, entry.target);
-                  const entryIssues = entry.blockers;
-                  return (
-                    <div
-                      key={entry.target.accountId}
-                      className="cs-summary-row"
-                      data-account={entry.account?.handle ?? entry.target.boundHandle}
-                    >
-                      <div className="min-w-0">
-                        <div className="cs-account-name">
-                          {accountLabel(entry.account, entry.target.boundHandle)}
-                        </div>
-                        <div className="cs-account-meta">
-                          {entry.format} · {entry.crop} · {time.label} ({time.timezone}) ·{" "}
-                          {reviewStateLabel(state, item)}
-                        </div>
-                        {entryIssues.length ? (
-                          <div className="cs-summary-blocker">Blocked · {entryIssues.join(" · ")}</div>
-                        ) : (
-                          <div className="cs-summary-ok">Eligible</div>
-                        )}
-                      </div>
-                      <span
-                        className={
-                          "cs-pill " +
-                          (entryIssues.length ? "cs-pill-warning" : "cs-pill-success")
-                        }
+          {showScheduleSummary ? (
+            <section className="cs-panel cs-schedule-summary" aria-label="Schedule summary">
+              <div className="cs-panel-head">
+                <h3>Before scheduling</h3>
+                <span className="cs-muted">
+                  {reviewStateLabel(state, item)} · {timezone}
+                </span>
+              </div>
+              {resolved.length ? (
+                <div className="cs-summary-list">
+                  {resolved.map((entry) => {
+                    const time = formatSchedule(state, item, entry.target);
+                    const entryBlocked = showWarnings && entry.blockers.length > 0;
+                    return (
+                      <div
+                        key={entry.target.accountId}
+                        className="cs-summary-row"
+                        data-account={entry.account?.handle ?? entry.target.boundHandle}
                       >
-                        {entryIssues.length ? "Blocked" : "Ready"}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="cs-muted">No accounts selected.</p>
-            )}
-            {scheduleIssues.length ? (
-              <div className="cs-alert cs-alert-warning" role="alert">
-                <strong>Scheduling blocked</strong>
-                <ul>
-                  {scheduleIssues.map((issue) => (
-                    <li key={issue}>{issue}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <p className="cs-hint">
-                Ready to schedule · local time {timeLabel.label} ({timeLabel.timezone})
-              </p>
-            )}
-          </section>
+                        <div className="min-w-0">
+                          <div className="cs-account-name">
+                            {accountLabel(entry.account, entry.target.boundHandle)}
+                          </div>
+                          <div className="cs-account-meta">
+                            {entry.format} · {entry.crop} · {time.label} ({time.timezone})
+                          </div>
+                          {entryBlocked ? (
+                            <div className="cs-summary-blocker">
+                              Blocked · {entry.blockers.join(" · ")}
+                            </div>
+                          ) : showWarnings ? (
+                            <div className="cs-summary-ok">Eligible</div>
+                          ) : null}
+                        </div>
+                        <span
+                          className={
+                            "cs-pill " +
+                            (entryBlocked
+                              ? "cs-pill-warning"
+                              : showWarnings
+                                ? "cs-pill-success"
+                                : "cs-pill-muted")
+                          }
+                        >
+                          {entryBlocked ? "Blocked" : showWarnings ? "Ready" : "Draft"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="cs-muted">No accounts selected.</p>
+              )}
+              {showWarnings && scheduleIssues.length ? (
+                <div className="cs-alert cs-alert-warning" role="alert">
+                  <strong>Scheduling blocked</strong>
+                  <ul>
+                    {scheduleIssues.map((issue) => (
+                      <li key={issue}>{issue}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : !scheduleIssues.length ? (
+                <p className="cs-hint">
+                  Ready to schedule · local time {timeLabel.label} ({timeLabel.timezone})
+                </p>
+              ) : null}
+            </section>
+          ) : null}
 
           <div className="cs-actions">
             <button
@@ -1779,7 +1958,7 @@ export function SocialComposer({
               </button>
             ) : null}
           </div>
-          {blockers.length ? (
+          {showWarnings && blockers.length ? (
             <div className="cs-alert cs-alert-warning" role="alert">
               <strong>Request review needs</strong>
               <ul>
@@ -1821,6 +2000,298 @@ export function SocialComposer({
           />
         </aside>
       </div>
+
+      <Dialog
+        open={mediaPickerOpen}
+        onOpenChange={(open) => {
+          setMediaPickerOpen(open);
+          if (!open) setArchiveCandidate(null);
+        }}
+      >
+        <DialogContent
+          className="cs-media-dialog max-h-[85dvh] overflow-y-auto sm:max-w-3xl"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            browseMediaRef.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Media library</DialogTitle>
+            <DialogDescription>Choose media for this post.</DialogDescription>
+          </DialogHeader>
+          <div className="cs-media-library" id="cs-media-browser">
+            <div className="cs-media-toolbar">
+              <input
+                className="cs-input"
+                value={mediaSearch}
+                onChange={(event) => setMediaSearch(event.target.value)}
+                placeholder="Search media"
+                aria-label="Search media"
+              />
+              <label
+                className={
+                  "cs-btn cs-btn-ghost cs-upload-btn" + (readOnly ? " is-disabled" : "")
+                }
+              >
+                Upload media
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  aria-label="Upload media"
+                  disabled={readOnly}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) beginUpload(file);
+                  }}
+                />
+              </label>
+            </div>
+            <div className="cs-media-tabs" role="tablist" aria-label="Media type">
+              {(["all", "photo", "video", "brand", "archived"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaTab === tab}
+                  className={mediaTab === tab ? "is-active" : ""}
+                  onClick={() => setMediaTab(tab)}
+                >
+                  {tab === "all"
+                    ? "All"
+                    : tab === "photo"
+                      ? "Photos"
+                      : tab === "video"
+                        ? "Videos"
+                        : tab === "brand"
+                          ? "Brand"
+                          : "Archived"}
+                </button>
+              ))}
+            </div>
+
+            {uploadRow}
+
+            {selectedAssets.length ? (
+              <div className="cs-selected-media">
+                <div className="cs-subhead">Selected order</div>
+                {selectedAssets.map((asset, index) => {
+                  const meta = state.mediaMeta[asset.id];
+                  return (
+                    <div key={asset.id} className="cs-selected-row">
+                      <div className="cs-thumb">
+                        {prototypeMediaPoster(state, asset.id) ? (
+                          <img
+                            src={
+                              meta?.tag === "video"
+                                ? prototypeMediaPoster(state, asset.id)
+                                : prototypeMediaUrl(state, asset.id)
+                            }
+                            alt=""
+                          />
+                        ) : null}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="cs-selected-name">
+                          {asset.name}
+                          {index === 0 ? <span className="cs-pill cs-pill-info">Cover</span> : null}
+                          {meta?.tag === "video" ? (
+                            <span className="cs-pill cs-pill-muted">Video</span>
+                          ) : null}
+                        </div>
+                        <input
+                          className="cs-input cs-input-sm"
+                          value={meta?.alt ?? ""}
+                          disabled={readOnly}
+                          placeholder="Alt text"
+                          aria-label={`Alt text for ${asset.name}`}
+                          onChange={(event) =>
+                            store.updateMediaMeta(asset.id, { alt: event.target.value })
+                          }
+                        />
+                      </div>
+                      <div className="cs-selected-actions">
+                        <button
+                          type="button"
+                          className="cs-link-btn"
+                          disabled={readOnly || index === 0}
+                          onClick={() => moveMainMedia(index, -1)}
+                        >
+                          Move up
+                        </button>
+                        <button
+                          type="button"
+                          className="cs-link-btn"
+                          disabled={readOnly || index === selectedAssets.length - 1}
+                          onClick={() => moveMainMedia(index, 1)}
+                        >
+                          Move down
+                        </button>
+                        <button
+                          type="button"
+                          className="cs-link-btn"
+                          disabled={readOnly || index === 0}
+                          onClick={() => makeMainCover(asset.id)}
+                        >
+                          Make cover
+                        </button>
+                        <button
+                          type="button"
+                          className="cs-link-btn"
+                          disabled={readOnly}
+                          onClick={() => toggleMainMedia(asset.id)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            <div className="cs-media-grid" aria-label="Media library">
+              {mediaItems.map((asset) => {
+                const meta = state.mediaMeta[asset.id];
+                const archived = state.library.archived.includes(asset.id);
+                const selectedIndex = mainMediaIds.indexOf(asset.id);
+                const isVideo = meta?.tag === "video" || asset.kind === "Video";
+                const usage = mediaUsage(state, asset.id);
+                return (
+                  <div
+                    key={asset.id}
+                    className={
+                      "cs-media-card" +
+                      (selectedIndex >= 0 ? " is-selected" : "") +
+                      (archived ? " is-archived" : "")
+                    }
+                  >
+                    <button
+                      type="button"
+                      className="cs-media-select"
+                      disabled={readOnly || archived}
+                      aria-label={`${selectedIndex >= 0 ? "Remove" : "Select"} ${asset.name}`}
+                      aria-pressed={selectedIndex >= 0}
+                      onClick={() => toggleMainMedia(asset.id)}
+                    >
+                      <span className="cs-media-thumb">
+                        {prototypeMediaPoster(state, asset.id) ? (
+                          <img
+                            src={
+                              isVideo
+                                ? prototypeMediaPoster(state, asset.id)
+                                : prototypeMediaUrl(state, asset.id)
+                            }
+                            alt={meta?.alt || asset.name}
+                          />
+                        ) : (
+                          <span className="cs-media-placeholder">{asset.kind}</span>
+                        )}
+                        {selectedIndex >= 0 ? (
+                          <span className="cs-media-order">{selectedIndex + 1}</span>
+                        ) : null}
+                        {isVideo ? (
+                          <span className="cs-media-video">
+                            ▶ {meta?.duration ?? "Video"}
+                          </span>
+                        ) : null}
+                        {meta?.tag === "brand" ? (
+                          <span className="cs-media-brand">Brand</span>
+                        ) : null}
+                      </span>
+                      <span className="cs-media-name">{asset.name}</span>
+                      <span className="cs-media-meta">
+                        {asset.dimensions} · {archived ? "Archived" : asset.kind}
+                      </span>
+                    </button>
+                    {!archived ? (
+                      <button
+                        type="button"
+                        className="cs-link-btn cs-media-archive"
+                        disabled={readOnly}
+                        onClick={() => setArchiveCandidate(asset.id)}
+                      >
+                        Archive
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="cs-link-btn cs-media-archive"
+                        disabled={readOnly}
+                        onClick={() => store.archiveMedia(asset.id, false)}
+                      >
+                        Restore
+                      </button>
+                    )}
+                    {archiveCandidate === asset.id ? (
+                      <div className="cs-archive-confirm" role="dialog" aria-label="Archive media">
+                        <p>
+                          Used in {usage.total} item{usage.total === 1 ? "" : "s"} ({usage.drafts}{" "}
+                          draft{usage.drafts === 1 ? "" : "s"}, {usage.scheduled} scheduled,{" "}
+                          {usage.published} published). Existing content keeps this asset; it is
+                          removed from new selections.
+                        </p>
+                        <div className="cs-row">
+                          <button
+                            type="button"
+                            className="cs-btn cs-btn-danger cs-btn-sm"
+                            onClick={() => {
+                              store.archiveMedia(asset.id, true);
+                              setArchiveCandidate(null);
+                            }}
+                          >
+                            Archive
+                          </button>
+                          <button
+                            type="button"
+                            className="cs-btn cs-btn-ghost cs-btn-sm"
+                            onClick={() => setArchiveCandidate(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {!mediaItems.length ? (
+                <p className="cs-muted">
+                  {mediaSearch
+                    ? "No media matches this search."
+                    : mediaTab === "archived"
+                      ? "No archived media."
+                      : "No media in this view."}
+                </p>
+              ) : null}
+            </div>
+            {state.library.templates.length ? (
+              <div className="cs-templates">
+                <div className="cs-subhead">Templates</div>
+                <div className="cs-template-row">
+                  {state.library.templates.map((template) => (
+                    <button
+                      key={template.id}
+                      type="button"
+                      className="cs-template-btn"
+                      disabled={readOnly}
+                      onClick={() => applyTemplate(template)}
+                    >
+                      {template.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <button type="button" className="cs-btn" onClick={() => setMediaPickerOpen(false)}>
+              Done
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <CampaignLinkDialog
         open={campaignDialogOpen}
         item={item}

@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BASE = "http://127.0.0.1:3032";
-const API_BASE = "http://127.0.0.1:4010";
+const BASE = `http://127.0.0.1:${process.env.PHASE5_WEB_PORT ?? "3032"}`;
+const API_BASE = `http://127.0.0.1:${process.env.PHASE5_API_PORT ?? "4010"}`;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const STACK_SCRIPT = join(HERE, "phase5-stack.sh");
 
@@ -381,7 +381,7 @@ test.describe("Phase 5 local real stack", () => {
 
     const composer = page.locator(".cs-composer");
     await expect(composer).toBeVisible();
-    await composer.locator("summary", { hasText: "Organisation, timing and series" }).click();
+    await composer.locator("summary", { hasText: "Campaign" }).click();
     await composer.getByLabel("Campaign", { exact: true }).selectOption(copyTargetId);
     const moveDialog = page.getByRole("dialog", { name: "Move content to another campaign?" });
     await expect(moveDialog).toBeVisible();
@@ -416,7 +416,7 @@ test.describe("Phase 5 local real stack", () => {
     await open(page, `/growth/campaigns/${partial.id}?stage=Content`);
     const unlinkComposer = page.locator(".cs-composer");
     await expect(unlinkComposer).toBeVisible();
-    await unlinkComposer.locator("summary", { hasText: "Organisation, timing and series" }).click();
+    await unlinkComposer.locator("summary", { hasText: "Campaign" }).click();
     await unlinkComposer.getByLabel("Campaign", { exact: true }).selectOption("");
     const unlinkDialog = page.getByRole("dialog", { name: "Unlink content from campaign?" });
     const unlinkResponsePromise = page.waitForResponse(
@@ -1290,7 +1290,6 @@ test.describe("Phase 5 local real stack", () => {
     ).toBe("CHANGES_REQUESTED");
 
     // Schedule through the UI; success is only reported after the durable job exists.
-    await composer.locator("summary", { hasText: "Organisation, timing and series" }).click();
     const scheduledDate = futureWallDate(4);
     await page.locator("#cs-date").fill(scheduledDate);
     await page.locator("#cs-time").fill("10:00");
@@ -1473,10 +1472,6 @@ test.describe("Phase 5 local real stack", () => {
         )[0]!.status,
       )
       .toBe("APPROVED");
-    await editedComposer.locator("summary", { hasText: "Organisation, timing and series" }).click();
-    if (!(await editedComposer.locator("#cs-date").isVisible())) {
-      await editedComposer.locator("summary", { hasText: "Organisation, timing and series" }).click();
-    }
     await page.locator("#cs-date").fill(scheduledDate);
     await page.locator("#cs-time").fill("10:00");
     const reschedulePromise = page.waitForResponse(
