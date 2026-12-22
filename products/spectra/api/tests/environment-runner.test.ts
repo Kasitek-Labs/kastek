@@ -142,7 +142,7 @@ test("ephemeral environment lease -> pinned profile deploy -> execution -> clean
     assert.equal(detail.environment.environmentId, "env-ephemeral-test");
     assert.equal(detail.environment.environmentInfo.profileId, "rehearsal-profile");
     assert.equal(detail.environment.environmentInfo.profileRevision, 1);
-    assert.equal(detail.environment.environmentInfo.cleanupStatus, "released");
+    assert.equal(detail.environment.environmentInfo.cleanupStatus, "cleaned");
     assert.match(String(detail.environment.environmentInfo.runtimeDigest), /^sha256:/);
     assert.ok(detail.environment.environmentInfo.leaseId, "lease id recorded");
     assert.equal(detail.environment.environmentInfo.deployedAgentId !== undefined, true);

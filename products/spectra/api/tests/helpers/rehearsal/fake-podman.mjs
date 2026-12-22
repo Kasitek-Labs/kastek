@@ -233,6 +233,14 @@ if (args[0] === "run") {
   finish(0, String(child.pid ?? ""));
 }
 
+if (args[0] === "exec") {
+  const name = args[1] ?? "";
+  const path = join(stateDir, "containers", `${name}.json`);
+  if (!existsSync(path)) finish(1, "", `no such container: ${name}`);
+  if (args.includes("pg_isready")) finish(0, "accepting connections");
+  finish(0, "");
+}
+
 if (args[0] === "rm") {
   if (existsSync(failFlag)) finish(1, "", "device busy: container removal failed");
   const name = args.at(-1);
