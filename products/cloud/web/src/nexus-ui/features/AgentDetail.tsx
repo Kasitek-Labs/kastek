@@ -1241,7 +1241,7 @@ function AgentPlayground({
           );
         };
         const stream = openConsoleStream({
-          url: `/ui/run-events/stream?runId=${encodeURIComponent(runId)}`,
+          url: `/ui/run-events/stream?runId=${encodeURIComponent(runId)}&view=activity`,
           signal: abortController.signal,
           maxRetries: 2,
           baseDelayMs: 500,

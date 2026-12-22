@@ -780,5 +780,122 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         await context.close();
       }
     });
+    test("activity trace tracks parallel calls, restores approval and prevents duplicate writes", async () => {
+      const { context, page } = await openFixture();
+      const agent = `/v1/agents/${serverInfo.agentId}`;
+      const stats = async () => (await api("GET", "/__test/activity")).body;
+      const release = name => api("POST", "/__test/activity/" + name, {});
+      page.setDefaultTimeout(10000);
+      try {
+        const version = await api("POST", agent + "/versions", { config: {
+          instructions: "Trace browser test",
+          model: { model: "e2e" },
+          limits: { maxConcurrentTools: 2 },
+          tools: ["lookup_alpha", "lookup_beta", "save_report"].map(name => ({
+            name, description: name, kind: "echo", requiresApproval: name === "save_report",
+            inputSchema: { type: "object", properties: { note: { type: "string" } } },
+          })),
+        } });
+        assert.equal(version.status, 200, JSON.stringify(version.body));
+        const active = await api("POST", agent + "/activate", { versionId: version.body.id });
+        assert.ok([200, 201].includes(active.status), JSON.stringify(active.body));
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        await sendMessage(page, "Trace scenario parallel");
+        const id = await waitForChatId(page);
+        const reply = page.locator(".pg-msg.assistant").last();
+        await reply.getByText(/lookup.alpha/i).first().waitFor();
+        await reply.getByText(/lookup.beta/i).first().waitFor();
+        assert.deepEqual((await stats()).blocked.sort(), ["lookup_alpha", "lookup_beta"]);
+        assert.doesNotMatch(await reply.innerText(), /scenario finished|PRIVATE_TEST_ARGUMENT/);
+        await release("lookup_beta");
+        await reply.getByText(/lookup.beta/i).first().waitFor();
+        await release("lookup_alpha");
+        const approve = page.getByRole("button", { name: /approve once/i });
+        await approve.waitFor();
+        assert.equal((await stats()).reportWrites, 0);
+        const sessionDetail = (await api("GET", "/v1/sessions/" + id)).body;
+        assert.doesNotMatch(JSON.stringify(sessionDetail), /PRIVATE_TEST_ARGUMENT/);
+        const { latestRun } = sessionDetail;
+        const read = "/v1/runs/" + latestRun.id + "/activity?view=activity";
+        const activity = await api("GET", read);
+        assert.equal(activity.status, 200);
+        assert.doesNotMatch(JSON.stringify(activity.body), /PRIVATE_TEST_ARGUMENT/);
+        const starts = events => events.filter(e => e.type === "tool.started").map(e => e.data.toolName);
+        assert.deepEqual(starts(activity.body.events).sort(), ["lookup_alpha", "lookup_beta"]);
+        const requestId = activity.body.pendingApprovals[0].requestId;
+        assert.ok(requestId);
+        const decision = { requestId, approved: true, scope: "once" };
+        const path = "/v1/runs/" + latestRun.id + "/approve";
+        assert.ok([403, 404].includes((await api("POST", path, decision, serverInfo.otherKey)).status));
+        await page.reload();
+        await approve.waitFor();
+        assert.equal((await stats()).reportWrites, 0);
+        await approve.click();
+        await reply.getByText("Trace scenario finished.").waitFor();
+        assert.equal((await api("POST", path, decision)).status, 409);
+        const completed = (await api("GET", read)).body;
+        assert.deepEqual(starts(completed.events).sort(), ["lookup_alpha", "lookup_beta", "save_report"]);
+        assert.doesNotMatch(JSON.stringify(completed), /PRIVATE_TEST_ARGUMENT/);
+
+        // Validate the wire payload as well as the visible trace. A UI-only
+        // filter could otherwise conceal an unsafe server response.
+        const stream = await fetch(
+          serverInfo.url + "/ui/run-events/stream?runId=" + latestRun.id + "&view=activity",
+          { headers: { authorization: "Bearer " + serverInfo.ownerKey }, signal: AbortSignal.timeout(5000) },
+        );
+        assert.equal(stream.status, 200);
+        let frames = "";
+        for await (const chunk of stream.body) {
+          frames += Buffer.from(chunk).toString();
+          if (/event: run\.completed\ndata: [^\n]+\n\n/.test(frames)) break;
+        }
+        assert.match(frames, /event: run\.completed/);
+        assert.equal(frames.match(/event: tool\.started\n/g)?.length, 3);
+        assert.doesNotMatch(frames, /PRIVATE_TEST_ARGUMENT/);
+        await page.reload();
+        await reply.getByText("Trace scenario finished.").waitFor();
+        const historical = page.getByRole("region", { name: "Run activity summary" }).last();
+        await historical.waitFor();
+        await historical.locator("button.run-activity-toggle").click();
+        await historical.getByText(/lookup.alpha/i).first().waitFor();
+        await historical.getByText(/lookup.beta/i).first().waitFor();
+        await historical.getByText(/save.report/i).first().waitFor();
+        assert.doesNotMatch(await historical.innerText(), /PRIVATE_TEST_ARGUMENT/);
+        assert.equal((await stats()).reportWrites, 1);
+        assert.equal(await waitForChatId(page), id);
+
+        for (const action of ["deny", "expire", "stop"]) {
+          await page.getByRole("button", { name: "New chat" }).first().click();
+          await sendMessage(page, "Trace scenario " + action);
+          await approve.waitFor();
+          const session = "/v1/sessions/" + await waitForChatId(page);
+          const { latestRun: waiting } = (await api("GET", session)).body;
+          const stale = { ...decision, requestId: waiting.pending_approvals[0].requestId };
+          if (action === "deny") {
+            await page.getByRole("button", { name: /^deny$/i }).click();
+            await reply.getByText("Trace scenario finished.").waitFor();
+          } else if (action === "expire") {
+            const expired = await api("POST", "/__test/expire/" + waiting.id, {});
+            assert.equal(expired.body.expired, 1);
+            await page.getByText(/expired/i).first().waitFor();
+          } else {
+            const stopped = page.waitForResponse(r => r.url().endsWith(session + "/stop"));
+            await page.getByRole("button", { name: "Stop", exact: true }).click();
+            assert.ok((await stopped).ok());
+          }
+          await approve.waitFor({ state: "hidden" });
+          assert.equal((await api("POST", "/v1/runs/" + waiting.id + "/approve", stale)).status, 409);
+          assert.equal((await stats()).reportWrites, 1, action + " must not invoke another write");
+        }
+      } catch (error) {
+        console.error(await stats(), (await page.locator("body").innerText()).slice(-900));
+        throw error;
+      } finally {
+        await release("lookup_alpha");
+        await release("lookup_beta");
+        await api("POST", agent + "/rollback", { toVersionId: serverInfo.initialVersionId });
+        await context.close();
+      }
+    });
   });
 }
