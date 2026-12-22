@@ -5075,9 +5075,6 @@ export function EvaluationsScreen() {
               </tbody>
             </table>
           </div>
-          {role === "member" ? (
-            <p className="field-hint">View only. Builder access is required to run or edit.</p>
-          ) : null}
         </div>
       )}
     </>

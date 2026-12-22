@@ -39,7 +39,10 @@ if (!existsSync(path.join(certDir, "cert.pem")) || !existsSync(path.join(certDir
   );
 }
 
-const baseURL = "https://127.0.0.1:3180";
+const apiPort = Number(process.env.SPECTRA_TEST_API_PORT ?? 4180);
+const webPort = Number(process.env.SPECTRA_TEST_WEB_PORT ?? 3180);
+const baseURL = `https://127.0.0.1:${webPort}`;
+process.env.SPECTRA_TEST_WEB_ORIGIN = baseURL;
 
 export default defineConfig({
   testDir: path.join(webDir, "tests/browser"),
@@ -63,13 +66,14 @@ export default defineConfig({
     {
       command: "node --import tsx src/composition/server.ts",
       cwd: apiDir,
-      url: "http://127.0.0.1:4180/health",
+      url: `http://127.0.0.1:${apiPort}/health`,
       reuseExistingServer: false,
       timeout: 60_000,
       env: {
         NODE_ENV: "development",
         HOST: "127.0.0.1",
-        PORT: "4180",
+        PORT: String(apiPort),
+        SPECTRA_PAIRING_ISSUER: baseURL,
         SPECTRA_STORE: "memory",
         SPECTRA_FRONTEND_URL: baseURL,
         SPECTRA_SESSION_SECRET: "ory-browser-session-secret-value-long-enough-1234",
@@ -93,7 +97,8 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 60_000,
       env: {
-        SPECTRA_API_PROXY_TARGET: "http://127.0.0.1:4180",
+        SPECTRA_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
+        SPECTRA_WEB_PORT: String(webPort),
         SPECTRA_WEB_CERT_DIR: certDir,
       },
     },

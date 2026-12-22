@@ -31,21 +31,29 @@ export interface WorkflowContextValue {
 const WorkflowContext = createContext<WorkflowContextValue | null>(null);
 
 export function WorkflowProvider({ children }: { children: ReactNode }) {
-  const { activeWorkspace, epoch, activeDirect, activeDirectToken, directTokenVersion } = useSpectra();
+  const { activeWorkspace, epoch, activeDirect, activeDirectToken, activeDirectPermissions, directTokenVersion } = useSpectra();
   const [dirty, setDirty] = useState(false);
 
   const value = useMemo<WorkflowContextValue | null>(() => {
     void directTokenVersion;
     if (activeDirect && activeDirectToken) {
       const client = createDirectWorkflowClient(activeDirect, activeDirectToken);
+      const permissions = activeDirectPermissions.length ? activeDirectPermissions : activeDirect.permissions;
+      const label = permissions.includes("manage")
+        ? "manage"
+        : permissions.includes("write")
+          ? "write"
+          : permissions.includes("run")
+            ? "run"
+            : "read";
       return {
         client,
         mode: "direct",
         sourceKey: client.sourceKey,
         epoch,
-        canEdit: true,
-        canRun: true,
-        roleLabel: "local-owner",
+        canEdit: permissions.includes("write"),
+        canRun: permissions.includes("run"),
+        roleLabel: label,
         dirty,
         setDirty,
       };
@@ -65,7 +73,7 @@ export function WorkflowProvider({ children }: { children: ReactNode }) {
       };
     }
     return null;
-  }, [activeWorkspace, activeDirect, activeDirectToken, directTokenVersion, epoch, dirty]);
+  }, [activeWorkspace, activeDirect, activeDirectToken, activeDirectPermissions, directTokenVersion, epoch, dirty]);
 
   if (!value) return <>{children}</>;
   return <WorkflowContext.Provider value={value}>{children}</WorkflowContext.Provider>;

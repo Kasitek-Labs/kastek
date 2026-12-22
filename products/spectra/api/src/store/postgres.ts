@@ -15,10 +15,12 @@ import type {
   EnsureAccountInput,
   Grader,
   InvitationRecord,
+  PairingSigningKeyRecord,
   PromoteBaselineInput,
   RunEventRecord,
   RunRecord,
   SecretRecord,
+  ServerPairingRecord,
   SpectraAccount,
   SpectraWorkspace,
   SuiteCase,
@@ -172,6 +174,50 @@ function mapWorkflow(row: Row): WorkflowRecord {
   };
 }
 
+function mapServerPairing(row: Row): ServerPairingRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    accountId: row.account_id,
+    issuer: row.issuer,
+    oryIssuer: row.ory_issuer,
+    orySubject: row.ory_subject,
+    email: row.email,
+    displayName: row.display_name,
+    serverId: row.server_id,
+    serverUrl: row.server_url,
+    serverName: row.server_name,
+    serverPublicJwk: row.server_public_jwk,
+    serverKeyThumbprint: row.server_key_thumbprint,
+    dpopJwk: row.dpop_jwk,
+    dpopJkt: row.dpop_jkt,
+    localPermissions: row.local_permissions,
+    effectivePermissions: row.effective_permissions,
+    status: row.status,
+    challenge: row.challenge,
+    tokenJti: row.token_jti,
+    expiresAt: iso(row.expires_at),
+    pairedAt: isoOrNull(row.paired_at),
+    activatedAt: isoOrNull(row.activated_at),
+    revokedAt: isoOrNull(row.revoked_at),
+    revokedBy: row.revoked_by,
+    lastTokenIssuedAt: isoOrNull(row.last_token_issued_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+function mapPairingSigningKey(row: Row): PairingSigningKeyRecord {
+  return {
+    kid: row.kid,
+    publicJwk: row.public_jwk,
+    encryptedPrivateJwk: row.encrypted_private_jwk,
+    status: row.status,
+    createdAt: iso(row.created_at),
+    rotatedAt: isoOrNull(row.rotated_at),
+  };
+}
+
 function mapEvent(row: Row): RunEventRecord {
   return {
     id: Number(row.id),
@@ -295,6 +341,11 @@ export class PostgresSpectraStore implements SpectraStore {
       )
     ).rows[0]!;
     return mapAccount(row);
+  }
+
+  async getAccountIdentity(accountId: string): Promise<{ issuer: string; subject: string } | null> {
+    const row = (await this.pool.query<Row>("SELECT issuer, subject FROM spectra.accounts WHERE id = $1", [accountId])).rows[0];
+    return row ? { issuer: row.issuer, subject: row.subject } : null;
   }
 
   async getAccount(accountId: string): Promise<SpectraAccount | null> {
@@ -1356,6 +1407,122 @@ export class PostgresSpectraStore implements SpectraStore {
       [workspaceId, collection, id],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async createServerPairing(record: ServerPairingRecord): Promise<ServerPairingRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.server_pairings (
+           id, workspace_id, account_id, issuer, ory_issuer, ory_subject, email, display_name,
+           server_id, server_url, server_name, server_public_jwk, server_key_thumbprint,
+           dpop_jwk, dpop_jkt, local_permissions, effective_permissions, status, challenge,
+           token_jti, expires_at, paired_at, activated_at, revoked_at, revoked_by,
+           last_token_issued_at, created_at, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8,
+           $9, $10, $11, $12::jsonb, $13,
+           $14::jsonb, $15, $16::jsonb, $17::jsonb, $18, $19,
+           $20, $21, $22, $23, $24, $25,
+           $26, $27, $28
+         ) RETURNING *`,
+        [
+          record.id, record.workspaceId, record.accountId, record.issuer, record.oryIssuer, record.orySubject,
+          record.email, record.displayName, record.serverId, record.serverUrl, record.serverName,
+          JSON.stringify(record.serverPublicJwk), record.serverKeyThumbprint, JSON.stringify(record.dpopJwk),
+          record.dpopJkt, JSON.stringify(record.localPermissions), JSON.stringify(record.effectivePermissions),
+          record.status, record.challenge, record.tokenJti, record.expiresAt, record.pairedAt, record.activatedAt,
+          record.revokedAt, record.revokedBy, record.lastTokenIssuedAt, record.createdAt, record.updatedAt,
+        ],
+      )
+    ).rows[0]!;
+    return mapServerPairing(row);
+  }
+
+  async getServerPairing(id: string): Promise<ServerPairingRecord | null> {
+    const row = (await this.pool.query<Row>("SELECT * FROM spectra.server_pairings WHERE id = $1", [id])).rows[0];
+    return row ? mapServerPairing(row) : null;
+  }
+
+  async listServerPairings(workspaceId: string): Promise<ServerPairingRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.server_pairings WHERE workspace_id = $1 ORDER BY created_at DESC",
+      [workspaceId],
+    );
+    return result.rows.map(mapServerPairing);
+  }
+
+  async updateServerPairing(id: string, patch: Partial<ServerPairingRecord>): Promise<ServerPairingRecord | null> {
+    const existing = await this.getServerPairing(id);
+    if (!existing) return null;
+    const next = { ...existing, ...patch, id: existing.id, workspaceId: existing.workspaceId };
+    const row = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.server_pairings SET
+           account_id = $2, issuer = $3, ory_issuer = $4, ory_subject = $5, email = $6, display_name = $7,
+           server_id = $8, server_url = $9, server_name = $10, server_public_jwk = $11::jsonb,
+           server_key_thumbprint = $12, dpop_jwk = $13::jsonb, dpop_jkt = $14,
+           local_permissions = $15::jsonb, effective_permissions = $16::jsonb, status = $17,
+           challenge = $18, token_jti = $19, expires_at = $20, paired_at = $21, activated_at = $22,
+           revoked_at = $23, revoked_by = $24, last_token_issued_at = $25, updated_at = $26
+         WHERE id = $1 RETURNING *`,
+        [
+          id, next.accountId, next.issuer, next.oryIssuer, next.orySubject, next.email, next.displayName,
+          next.serverId, next.serverUrl, next.serverName, JSON.stringify(next.serverPublicJwk),
+          next.serverKeyThumbprint, JSON.stringify(next.dpopJwk), next.dpopJkt,
+          JSON.stringify(next.localPermissions), JSON.stringify(next.effectivePermissions), next.status,
+          next.challenge, next.tokenJti, next.expiresAt, next.pairedAt, next.activatedAt,
+          next.revokedAt, next.revokedBy, next.lastTokenIssuedAt, next.updatedAt,
+        ],
+      )
+    ).rows[0];
+    return row ? mapServerPairing(row) : null;
+  }
+
+  async consumePairingReplay(scope: string, jtiHash: string, expiresAt: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `INSERT INTO spectra.pairing_replay_guards (scope, jti_hash, expires_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (scope, jti_hash) DO NOTHING`,
+      [scope, jtiHash, expiresAt],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async prunePairingReplay(now: string): Promise<void> {
+    await this.pool.query("DELETE FROM spectra.pairing_replay_guards WHERE expires_at <= $1", [now]);
+  }
+
+  async listPairingSigningKeys(): Promise<PairingSigningKeyRecord[]> {
+    const result = await this.pool.query<Row>("SELECT * FROM spectra.pairing_signing_keys ORDER BY created_at ASC, kid ASC");
+    return result.rows.map(mapPairingSigningKey);
+  }
+
+  async savePairingSigningKey(record: PairingSigningKeyRecord): Promise<PairingSigningKeyRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.pairing_signing_keys (kid, public_jwk, encrypted_private_jwk, status, created_at, rotated_at)
+         VALUES ($1, $2::jsonb, $3, $4, $5, $6)
+         ON CONFLICT (kid) DO UPDATE SET public_jwk = EXCLUDED.public_jwk, encrypted_private_jwk = EXCLUDED.encrypted_private_jwk,
+           status = EXCLUDED.status, rotated_at = EXCLUDED.rotated_at
+         RETURNING *`,
+        [record.kid, JSON.stringify(record.publicJwk), record.encryptedPrivateJwk, record.status, record.createdAt, record.rotatedAt],
+      )
+    ).rows[0]!;
+    return mapPairingSigningKey(row);
+  }
+
+  async updatePairingSigningKey(kid: string, patch: Partial<PairingSigningKeyRecord>): Promise<PairingSigningKeyRecord | null> {
+    const existing = (await this.pool.query<Row>("SELECT * FROM spectra.pairing_signing_keys WHERE kid = $1", [kid])).rows[0];
+    if (!existing) return null;
+    const current = mapPairingSigningKey(existing);
+    const next = { ...current, ...patch, kid: current.kid };
+    const row = (
+      await this.pool.query<Row>(
+        "UPDATE spectra.pairing_signing_keys SET status = $2, rotated_at = $3, public_jwk = $4::jsonb, encrypted_private_jwk = $5 WHERE kid = $1 RETURNING *",
+        [kid, next.status, next.rotatedAt, JSON.stringify(next.publicJwk), next.encryptedPrivateJwk],
+      )
+    ).rows[0];
+    return row ? mapPairingSigningKey(row) : null;
   }
 
   async close(): Promise<void> {

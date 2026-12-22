@@ -16,6 +16,8 @@ import type {
   EnsureAccountInput,
   HostPatch,
   HostRecord,
+  PendingPairingInput,
+  PendingPairingRecord,
 } from "./types.js";
 import type {
   CreateInferenceGrantInput,
@@ -55,6 +57,7 @@ export class MemoryCloudStore implements CloudStore {
   private readonly workspaceRows = new Map<string, WorkspaceRow>();
   private readonly memberships = new Map<string, CloudWorkspaceRole>();
   private readonly hosts = new Map<string, HostRecord>();
+  private readonly pendingPairings = new Map<string, PendingPairingRecord>();
   private readonly selections = new Map<string, string | null>();
   private readonly deployments = new Map<string, CloudDeployment>();
   private readonly auditEvents: AuditEventInput[] = [];
@@ -165,6 +168,57 @@ export class MemoryCloudStore implements CloudStore {
     return this.publicWorkspace(workspace, role);
   }
 
+  async addWorkspaceMember(workspaceId: string, accountId: string, role: CloudWorkspaceRole): Promise<void> {
+    if (!this.workspaceRows.has(workspaceId)) throw new NotFoundError(`Workspace ${workspaceId} was not found`);
+    this.memberships.set(this.memberKey(workspaceId, accountId), role);
+  }
+
+  async removeWorkspaceMember(workspaceId: string, accountId: string): Promise<void> {
+    this.memberships.delete(this.memberKey(workspaceId, accountId));
+  }
+
+  private readonly browserProofs = new Map<string, number>();
+
+  async consumeBrowserProof(hash: string, ttlSeconds: number): Promise<boolean> {
+    const time = Date.now();
+    for (const [key, expiry] of this.browserProofs) {
+      if (expiry <= time) this.browserProofs.delete(key);
+    }
+    if (this.browserProofs.has(hash)) return false;
+    this.browserProofs.set(hash, time + ttlSeconds * 1000);
+    return true;
+  }
+
+  async createPendingPairing(input: PendingPairingInput): Promise<PendingPairingRecord> {
+    const record: PendingPairingRecord = { ...input, usedAt: null, createdAt: now() };
+    this.pendingPairings.set(record.id, record);
+    return record;
+  }
+
+  async getPendingPairing(workspaceId: string, pendingId: string): Promise<PendingPairingRecord | null> {
+    const record = this.pendingPairings.get(pendingId);
+    return record && record.workspaceId === workspaceId ? record : null;
+  }
+
+  async consumePendingPairing(
+    workspaceId: string,
+    pendingId: string,
+    accountId: string,
+  ): Promise<PendingPairingRecord | null> {
+    const record = this.pendingPairings.get(pendingId);
+    if (
+      !record ||
+      record.workspaceId !== workspaceId ||
+      record.accountId !== accountId ||
+      record.usedAt !== null ||
+      new Date(record.expiresAt).getTime() <= Date.now()
+    ) {
+      return null;
+    }
+    record.usedAt = now();
+    return record;
+  }
+
   async listHosts(workspaceId: string): Promise<HostRecord[]> {
     return [...this.hosts.values()]
       .filter((host) => host.workspaceId === workspaceId)
@@ -212,6 +266,13 @@ export class MemoryCloudStore implements CloudStore {
       lastCheck: input.lastCheck,
       lastCheckedAt: input.lastCheckedAt,
       hasCredential: Boolean(input.credentialCiphertext),
+      pairingId: input.pairingId ?? null,
+      pairingStatus: input.pairingStatus ?? "unpaired",
+      serverId: input.serverId ?? null,
+      serverOrigin: input.serverOrigin ?? null,
+      serverPublicJwk: input.serverPublicJwk ?? null,
+      permissionCeiling: input.permissionCeiling ?? [],
+      cloudIssuer: input.cloudIssuer ?? null,
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -233,6 +294,14 @@ export class MemoryCloudStore implements CloudStore {
     if (patch.deviceId !== undefined) host.deviceId = patch.deviceId;
     if (patch.ownerAccountId !== undefined) host.ownerAccountId = patch.ownerAccountId;
     if (patch.routingMode !== undefined) host.routingMode = patch.routingMode;
+    if (patch.pairingId !== undefined) host.pairingId = patch.pairingId;
+    if (patch.pairingStatus !== undefined) host.pairingStatus = patch.pairingStatus;
+    if (patch.serverId !== undefined) host.serverId = patch.serverId;
+    if (patch.serverOrigin !== undefined) host.serverOrigin = patch.serverOrigin;
+    if (patch.serverPublicJwk !== undefined) host.serverPublicJwk = patch.serverPublicJwk;
+    if (patch.permissionCeiling !== undefined) host.permissionCeiling = patch.permissionCeiling;
+    if (patch.cloudIssuer !== undefined) host.cloudIssuer = patch.cloudIssuer;
+    if (patch.endpointUrl !== undefined) host.endpointUrl = patch.endpointUrl;
     host.hasCredential = Boolean(host.credentialCiphertext);
     host.updatedAt = now();
     return host;

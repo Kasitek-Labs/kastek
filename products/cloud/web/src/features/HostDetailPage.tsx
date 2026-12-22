@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, CheckCircle2, KeyRound, RefreshCw, Save, Server, Trash2, Unplug } from "lucide-react";
-import type { CloudHost, CloudHostAgent } from "@kasitek-labs/contracts";
+import { AlertTriangle, ArrowLeft, CheckCircle2, KeyRound, RefreshCw, Save, Server, ShieldCheck, Trash2, Unplug } from "lucide-react";
+import type { CloudHostAgent } from "@kasitek-labs/contracts";
 import { Badge, Button, EmptyState, Field, Modal } from "@/nexus-ui";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
-import {
-  clearDirectCredential,
-  getDirectCredential,
-  setDirectCredential,
-} from "@/app/nexusTransport";
+import { clearDirectCredential } from "@/app/nexusTransport";
 import { fetchDirectJson, verifyDirectHost } from "@/app/hostVerification";
+import {
+  cloudAbsoluteUrl,
+  createDpopKey,
+  createDpopProof,
+  revokeAgentServerPairing,
+} from "@/app/nexusPairing";
+import type { CloudHostView } from "@/app/pairingTypes";
 import { routingLabel } from "@/app/nav";
 import { useCloud } from "@/app/session";
 import { formatDate, hostStatusLabel, hostStatusTone } from "./common";
@@ -34,16 +37,13 @@ export function HostDetailPage() {
   const { activeWorkspace, refreshVersion, refresh } = useCloud();
   const { hostId } = useParams<{ hostId: string }>();
   const navigate = useNavigate();
-  const [host, setHost] = useState<CloudHost | null>(null);
+  const [host, setHost] = useState<CloudHostView | null>(null);
   const [agents, setAgents] = useState<CloudHostAgent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"check" | "agents" | "delete" | "save" | "reauthorise" | "rename" | null>(null);
+  const [busy, setBusy] = useState<"check" | "agents" | "delete" | "rename" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [renameValue, setRenameValue] = useState("");
-  const [credentialInput, setCredentialInput] = useState("");
-  const [credentialVersion, setCredentialVersion] = useState(0);
 
   useEffect(() => {
     if (!activeWorkspace || !hostId) return;
@@ -54,16 +54,14 @@ export function HostDetailPage() {
     cloudApi
       .getHost(activeWorkspace.id, hostId)
       .then((result) => {
-        setHost(result.host);
-        setRenameValue(result.host.name);
+        const next = result.host as CloudHostView;
+        setHost(next);
+        setRenameValue(next.name);
       })
       .catch((cause) => setError(errorMessage(cause)));
   }, [activeWorkspace, hostId, refreshVersion]);
 
-  const directCredential =
-    activeWorkspace && host ? getDirectCredential(activeWorkspace.id, host.id) : null;
-  // Reference credentialVersion so credential changes re-render the status.
-  void credentialVersion;
+  const paired = host?.pairingStatus === "active";
 
   const check = async () => {
     if (!activeWorkspace || !host) return;
@@ -72,13 +70,10 @@ export function HostDetailPage() {
     setNotice(null);
     try {
       if (host.routingMode === "direct") {
-        if (!host.endpointUrl) throw new Error("Host has no endpoint URL.");
-        if (!directCredential) {
-          throw new Error("Re-enter the server API credential below before testing this browser-direct connection.");
-        }
-        const verification = await verifyDirectHost(host.endpointUrl, directCredential);
+        if (!paired) throw new Error("Re-pair this server with a new single-use code to reconnect.");
+        const verification = await verifyDirectHost(activeWorkspace.id, host);
         const result = await cloudApi.checkHost(activeWorkspace.id, host.id, verification);
-        setHost(result.host);
+        setHost(result.host as CloudHostView);
         setNotice(
           result.verification.ok
             ? "Connection healthy"
@@ -86,48 +81,12 @@ export function HostDetailPage() {
         );
       } else {
         const result = await cloudApi.checkHost(activeWorkspace.id, host.id);
-        setHost(result.host);
+        setHost(result.host as CloudHostView);
         setNotice(
           result.verification.ok
             ? "Connection healthy"
             : result.verification.message ?? result.verification.error ?? "Connection unreachable",
         );
-      }
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const reauthorise = async () => {
-    if (!activeWorkspace || !host) return;
-    const credential = credentialInput.trim();
-    if (!credential) {
-      setError("Enter the server API credential.");
-      return;
-    }
-    setBusy("reauthorise");
-    setError(null);
-    setNotice(null);
-    try {
-      if (host.routingMode === "direct") {
-        if (!host.endpointUrl) throw new Error("Host has no endpoint URL.");
-        const verification = await verifyDirectHost(host.endpointUrl, credential);
-        if (!verification.ok) {
-          throw new Error(verification.message ?? "Server rejected the credential.");
-        }
-        setDirectCredential(activeWorkspace.id, host.id, credential);
-        setCredentialVersion((value) => value + 1);
-        const result = await cloudApi.checkHost(activeWorkspace.id, host.id, verification);
-        setHost(result.host);
-        setCredentialInput("");
-        setNotice("Credential updated in this browser tab. It will be requested again after reload.");
-      } else {
-        const result = await cloudApi.updateHost(activeWorkspace.id, host.id, { credential });
-        setHost(result.host);
-        setCredentialInput("");
-        setNotice("Credential verified and stored encrypted by hosted Nexus.");
       }
     } catch (cause) {
       setError(errorMessage(cause));
@@ -148,7 +107,7 @@ export function HostDetailPage() {
     setNotice(null);
     try {
       const result = await cloudApi.updateHost(activeWorkspace.id, host.id, { name });
-      setHost(result.host);
+      setHost(result.host as CloudHostView);
       setNotice("Connection renamed.");
     } catch (cause) {
       setError(errorMessage(cause));
@@ -164,13 +123,7 @@ export function HostDetailPage() {
     try {
       if (host.routingMode === "direct") {
         if (!host.endpointUrl) throw new Error("Host has no endpoint URL.");
-        const credential = getDirectCredential(activeWorkspace.id, host.id);
-        if (!credential) throw new Error("Re-enter the server API credential to load agents from this browser.");
-        const payload = await fetchDirectJson<unknown>(
-          host.endpointUrl,
-          credential,
-          "/v1/workspace/agents?limit=250",
-        );
+        const payload = await fetchDirectJson<unknown>(activeWorkspace.id, host, "/v1/workspace/agents?limit=250");
         setAgents(parseAgents(payload));
       } else {
         const result = await cloudApi.hostAgents(activeWorkspace.id, host.id);
@@ -183,26 +136,27 @@ export function HostDetailPage() {
     }
   };
 
-  const disconnectBrowser = async () => {
+  const disconnect = async () => {
     if (!activeWorkspace || !host) return;
     setBusy("delete");
     setError(null);
     try {
-      clearDirectCredential(activeWorkspace.id, host.id);
-      await cloudApi.setSelection(activeWorkspace.id, null);
-      setConfirmDisconnect(false);
-      navigate("/settings/connections");
-    } catch (cause) {
-      setError(errorMessage(cause));
-      setBusy(null);
-    }
-  };
-
-  const remove = async () => {
-    if (!activeWorkspace || !host) return;
-    setBusy("delete");
-    setError(null);
-    try {
+      if (host.routingMode === "direct" && paired && host.endpointUrl) {
+        // Revoke on both sides: short-lived Cloud revocation grant -> Agent
+        // Server pairing revoke, then remove the Cloud link.
+        const key = await createDpopKey();
+        const revokePath = `/api/v1/workspaces/${encodeURIComponent(activeWorkspace.id)}/hosts/${encodeURIComponent(host.id)}/revoke-token`;
+        const proof = await createDpopProof(key, {
+          method: "POST",
+          url: cloudAbsoluteUrl(revokePath),
+        });
+        const grant = await cloudApi.hostRevokeToken(activeWorkspace.id, host.id, proof);
+        await revokeAgentServerPairing({
+          endpointUrl: host.endpointUrl,
+          token: grant.token,
+          key,
+        });
+      }
       clearDirectCredential(activeWorkspace.id, host.id);
       await cloudApi.deleteHost(activeWorkspace.id, host.id);
       await cloudApi.setSelection(activeWorkspace.id, null).catch(() => undefined);
@@ -226,6 +180,8 @@ export function HostDetailPage() {
 
   if (!host) return <div className="cloud-empty-loading">Loading server…</div>;
 
+  const repAirPath = `/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl ?? "")}&name=${encodeURIComponent(host.name)}`;
+
   return (
     <div className="cloud-stack">
       <div className="page-head">
@@ -240,6 +196,7 @@ export function HostDetailPage() {
             <Badge tone="neutral">{host.kind === "external" ? "External" : "Managed"}</Badge>
             <Badge tone="neutral">{routingLabel(host.routingMode)}</Badge>
             <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
+            {host.kind === "external" && !paired ? <Badge tone="warning">Re-pair required</Badge> : null}
           </div>
         </div>
         <div className="page-actions">
@@ -247,7 +204,7 @@ export function HostDetailPage() {
             <ArrowLeft size={15} />
             Back
           </Link>
-          {host.endpointUrl ? (
+          {host.endpointUrl && paired ? (
             <Link to={`/settings/connections/${host.id}/workspace/overview`} className="btn btn-primary">
               Open workspace
             </Link>
@@ -266,13 +223,13 @@ export function HostDetailPage() {
           </a>
           <Button variant="danger" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
             <Trash2 size={14} />
-            Remove link
+            Disconnect
           </Button>
         </div>
       </div>
 
       {error ? (
-        <div className="callout callout-danger">
+        <div className="callout callout-danger" role="alert">
           <AlertTriangle size={16} />
           <div>{error}</div>
         </div>
@@ -283,12 +240,15 @@ export function HostDetailPage() {
           <div>{notice}</div>
         </div>
       ) : null}
-      {host.routingMode === "direct" && !directCredential ? (
-        <div className="callout callout-warning">
+      {host.kind === "external" && !paired ? (
+        <div className="callout callout-warning" role="alert">
           <AlertTriangle size={16} />
           <div>
-            Re-enter the server API credential for this browser.
+            This legacy link stored a static credential and is disabled. Re-pair the server with a single-use code to reconnect.
           </div>
+          <Link className="btn btn-secondary btn-sm" to={repAirPath}>
+            Re-pair server
+          </Link>
         </div>
       ) : null}
 
@@ -301,7 +261,7 @@ export function HostDetailPage() {
                 variant="secondary"
                 size="sm"
                 onClick={() => void loadAgents()}
-                disabled={busy !== null || !host.endpointUrl}
+                disabled={busy !== null || !host.endpointUrl || !paired}
               >
                 {busy === "agents" ? "Loading…" : "Load agents"}
               </Button>
@@ -338,37 +298,43 @@ export function HostDetailPage() {
 
           <div className="card card-pad">
             <h2 className="card-title" style={{ marginBottom: 12 }}>
-              <KeyRound size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-              {host.routingMode === "direct" ? "Reauthorise this browser" : "Rotate stored credential"}
+              <ShieldCheck size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+              Pairing
             </h2>
             <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
-              {host.routingMode === "direct"
-                ? "Held in this tab's memory only."
-                : "Stored encrypted for this workspace."}
+              {paired
+                ? host.routingMode === "direct"
+                  ? "Short-lived DPoP tokens are renewed through your Nexus session in this browser."
+                  : "Requests use your own short-lived delegated identity through the Nexus gateway."
+                : "Disconnect or re-pair this server with a new single-use code."}
             </p>
-            <div className="cloud-form">
-              <Field label="Server API credential">
-                <input
-                  type="password"
-                  value={credentialInput}
-                  onChange={(event) => setCredentialInput(event.target.value)}
-                  placeholder="Bearer API key or login token"
-                  autoComplete="off"
-                />
-              </Field>
-              <div>
-                <Button
-                  variant="secondary"
-                  onClick={() => void reauthorise()}
-                  disabled={busy !== null || !credentialInput.trim()}
-                >
-                  {busy === "reauthorise"
-                    ? "Checking…"
-                    : host.routingMode === "direct"
-                      ? "Save in this browser"
-                      : "Verify and store"}
-                </Button>
+            <div className="kv-list">
+              <div className="kv-row">
+                <span className="kv-key">Pairing</span>
+                <span className="kv-val mono">{host.pairingId ?? "Not paired"}</span>
               </div>
+              <div className="kv-row">
+                <span className="kv-key">Server identity</span>
+                <span className="kv-val mono">{host.serverId ?? "Not paired"}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-key">Cloud issuer</span>
+                <span className="kv-val mono">{host.cloudIssuer ?? "—"}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-key">Local ceiling</span>
+                <span className="kv-val">
+                  {host.permissionCeiling && host.permissionCeiling.length > 0
+                    ? host.permissionCeiling.join(", ")
+                    : "None"}
+                </span>
+              </div>
+            </div>
+            <div className="cloud-inline-actions" style={{ marginTop: 12 }}>
+              <Link className="btn btn-secondary" to={repAirPath}>
+                <KeyRound size={14} />
+                {paired ? "Rotate pairing" : "Pair server"}
+              </Link>
             </div>
           </div>
         </div>
@@ -410,16 +376,8 @@ export function HostDetailPage() {
                 <span className="kv-val">{formatDate(host.lastCheckedAt)}</span>
               </div>
               <div className="kv-row">
-                <span className="kv-key">Credential</span>
-                <span className="kv-val">
-                  {host.routingMode === "direct"
-                    ? directCredential
-                      ? "In this browser tab's memory"
-                      : "Not loaded in this tab"
-                    : host.hasCredential
-                      ? "Stored encrypted"
-                      : "None"}
-                </span>
+                <span className="kv-key">Stored credential</span>
+                <span className="kv-val">{host.hasCredential ? "Legacy credential present" : "None"}</span>
               </div>
               <div className="kv-row">
                 <span className="kv-key">Server identity</span>
@@ -463,43 +421,27 @@ export function HostDetailPage() {
                   <Save size={14} />
                   {busy === "rename" ? "Saving…" : "Save name"}
                 </Button>
-                <Button variant="ghost" onClick={() => setConfirmDisconnect(true)} disabled={busy !== null}>
+                <Button variant="ghost" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
                   <Unplug size={14} />
-                  Disconnect this browser
+                  Disconnect server
                 </Button>
               </div>
             </div>
             <p className="muted" style={{ marginBottom: 0, fontSize: 12 }}>
-              Clears this browser's credential and selection. Server data is unchanged.
+              Revokes the pairing on both sides. Server data is unchanged.
             </p>
           </div>
         </div>
       </div>
 
       <Modal
-        open={confirmDisconnect}
-        title={`Disconnect ${host.name} from this browser?`}
-        description="Clears this browser's credential and selection."
-        onClose={() => setConfirmDisconnect(false)}
-        size="sm"
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirmDisconnect(false)} disabled={busy === "delete"}>
-              Cancel
-            </Button>
-            <Button variant="secondary" onClick={() => void disconnectBrowser()} disabled={busy === "delete"}>
-              {busy === "delete" ? "Disconnecting…" : "Disconnect browser"}
-            </Button>
-          </>
-        }
-      >
-        <p className="muted">Server data is unchanged.</p>
-      </Modal>
-
-      <Modal
         open={confirmDelete}
-        title={`Remove ${host.name}?`}
-        description="Does not stop or delete the Agent Server or its data."
+        title={`Disconnect ${host.name}?`}
+        description={
+          paired
+            ? "Revokes this pairing on Nexus and the Agent Server. Server data is unchanged."
+            : "Removes this link from Nexus. Server data is unchanged."
+        }
         onClose={() => setConfirmDelete(false)}
         size="sm"
         footer={
@@ -507,14 +449,16 @@ export function HostDetailPage() {
             <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={busy === "delete"}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => void remove()} disabled={busy === "delete"}>
-              {busy === "delete" ? "Removing…" : "Remove saved link"}
+            <Button variant="danger" onClick={() => void disconnect()} disabled={busy === "delete"}>
+              {busy === "delete" ? "Disconnecting…" : "Disconnect"}
             </Button>
           </>
         }
       >
         <p className="muted">
-          Stored credentials for this link are removed.
+          {paired
+            ? "Existing short-lived tokens stop working immediately. Server data is unchanged."
+            : "Server data is unchanged."}
         </p>
       </Modal>
     </div>

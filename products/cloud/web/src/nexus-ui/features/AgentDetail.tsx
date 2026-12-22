@@ -1,52 +1,158 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   CircleDashed,
   ExternalLink,
   History,
   MessageSquare,
   Play,
+  Plus,
   RotateCcw,
   Send,
   Settings2,
   ShieldCheck,
-  Sparkles,
+  Square,
   UploadCloud,
   Wrench,
 } from "lucide-react";
-import { useAgentsUi } from "../context";
-import { ApiError, apiV1, errorMessage, notifyUnauthorized, subscribeNexusTransport } from "../api";
+import { useAgentsUi, type PlaygroundRunResult } from "../context";
+import { ApiError, apiV1, errorMessage, getNexusTransport, notifyUnauthorized, subscribeNexusTransport } from "../api";
 import { openConsoleStream, type ConsoleStreamHandle } from "../stream";
-import type { AgentFixture } from "../types";
+import type { AgentFixture, PlaygroundModelSelection } from "../types";
 import { Badge, Button, Field, Modal } from "../primitives";
 import { useProviderConnectionNames } from "../providerConnections";
 import { ModelBindingPicker, ModelBindingSummary } from "./ModelBindingPicker";
 import { ToolBindingPicker, useWorkspaceToolCatalog } from "./ToolBindingPicker";
 import { resolveToolLabel } from "../toolBindings";
 import { agentStatusMeta, statusTone } from "./AgentsDirectory";
+import { MarkdownContent } from "./MarkdownContent";
+import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
+import { AgentChat } from "./AgentChat";
+import {
+  activeThreadOf,
+  addThread,
+  buildDraftTestContent,
+  clearPlaygroundState,
+  createAgentState,
+  createThread,
+  deriveConversationTitle,
+  getPlaygroundAgentState,
+  isThreadPristine,
+  nextPlaygroundId,
+  sanitizeInterruptedAgentState,
+  selectThread,
+  setPlaygroundAgentState,
+  subscribePlaygroundCleared,
+  updateThread,
+  type PlaygroundAgentState,
+  type PlaygroundChatMessage,
+  type PlaygroundMode,
+  type PlaygroundProviderInfo,
+  type PlaygroundThread,
+} from "./playgroundChat";
+import "../styles/playground-chat.css";
 
-type AgentTab = "playground" | "configure" | "activity" | "versions";
+type AgentTab = "chat" | "playground" | "configure" | "activity" | "versions";
 
-interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  trace?: string;
-}
-
-const playgroundCache = new Map<string, ChatMessage[]>();
-const playgroundSessions = new Map<string, string>();
-function clearPlaygroundState(): void {
-  playgroundCache.clear();
-  playgroundSessions.clear();
-}
 subscribeNexusTransport(clearPlaygroundState);
 if (typeof window !== "undefined") {
   window.addEventListener("kasitek:logout", clearPlaygroundState);
+}
+
+const playgroundScopeIds = new WeakMap<object, number>();
+let playgroundScopeSequence = 0;
+
+function currentPlaygroundScopeId(): string {
+  const transport = getNexusTransport();
+  if (!transport) return "local";
+  let id = playgroundScopeIds.get(transport);
+  if (id === undefined) {
+    playgroundScopeSequence += 1;
+    id = playgroundScopeSequence;
+    playgroundScopeIds.set(transport, id);
+  }
+  return `transport-${id}`;
+}
+
+function fixtureDraftThread(): PlaygroundThread {
+  const now = Date.now();
+  return createThread({
+    id: nextPlaygroundId("fixture-thread"),
+    createdAt: now - 1000,
+    updatedAt: now,
+    messages: [
+      {
+        id: nextPlaygroundId("fixture-user"),
+        role: "user",
+        content: "Draft a weekly plan for our returning-visitor campaign. Keep spend capped at the current level.",
+        status: "done",
+        createdAt: now - 1000,
+      },
+      {
+        id: nextPlaygroundId("fixture-assistant"),
+        role: "assistant",
+        status: "done",
+        createdAt: now,
+        trace: "analytics.read · simulated · 420ms · 2 records",
+        content:
+          "Here's a **7-day plan** for returning visitors. It keeps the current `$160/week` cap and asks for approval before any budget change.\n\n" +
+          "| Day | Focus |\n" +
+          "| --- | --- |\n" +
+          "| 1–2 | Reconnect the highest-intent segment with a short reminder |\n" +
+          "| 3–4 | Refresh the pricing page highlight |\n" +
+          "| 5–7 | Prepare one follow-up for visitors who didn't convert |\n\n" +
+          "> No budget changes run without approval.",
+      },
+    ],
+  });
+}
+
+interface PlaygroundActiveRun {
+  runId: string | null;
+  mode: PlaygroundMode;
+  threadId: string;
+  assistantId: string;
+  requestId: number;
+  stream: ConsoleStreamHandle | null;
+  abort: AbortController;
+}
+
+function draftRunErrorText(error: PlaygroundRunResult["error"] | undefined): string {
+  const raw = error?.message?.trim();
+  if (!raw) return "The model request failed. Try another model or openrouter/free.";
+  const jsonStart = raw.indexOf("{");
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(raw.slice(jsonStart)) as {
+        error?: { code?: unknown; message?: unknown };
+      };
+      const code = typeof parsed.error?.code === "string" ? parsed.error.code : error?.code;
+      const message = typeof parsed.error?.message === "string" ? parsed.error.message.trim() : "";
+      if (code === "MODEL_NOT_ALLOWED") return "This model is not available for Nexus Default.";
+      if (code === "INFERENCE_UPSTREAM_REJECTED" || code === "UPSTREAM_REJECTED") {
+        return "OpenRouter could not serve this model right now. Try another free model or openrouter/free.";
+      }
+      if (message) return message;
+    } catch {
+      // Keep the raw message when the provider body is truncated.
+    }
+  }
+  if (raw.includes("INFERENCE_UPSTREAM_REJECTED") || raw.includes("The free model could not complete this request")) {
+    return "OpenRouter could not serve this model right now. Try another free model or openrouter/free.";
+  }
+  if (
+    error?.code === "RETRYABLE_OPERATION_ERROR" ||
+    /transient HTTP 50[234]/.test(raw)
+  ) {
+    return "The model is temporarily unavailable. Try again or switch to openrouter/free.";
+  }
+  return raw.length > 240 ? `${raw.slice(0, 240)}…` : raw;
 }
 
 export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }) {
@@ -70,6 +176,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     runtimeMode,
     permissions,
     pushToast,
+    session,
   } = useAgentsUi();
   const agent = allAgents.find((item) => item.id === agentId);
   const [detailLoading, setDetailLoading] = useState(true);
@@ -77,6 +184,9 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
   const [deployOpen, setDeployOpen] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [deployError, setDeployError] = useState<string | null>(null);
+  const [deployBlockers, setDeployBlockers] = useState<
+    Array<{ code?: string; message: string; remedy?: string }>
+  >([]);
   const [rollbackVersion, setRollbackVersion] = useState<number | null>(null);
   const [rollbackBusy, setRollbackBusy] = useState(false);
   const [rollbackError, setRollbackError] = useState<string | null>(null);
@@ -213,11 +323,22 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
     runtimeMode === "fixture" ? canEdit : permissions.deploy && (agent.can?.deploy ?? true);
   const canTest = runtimeMode === "fixture" ? canEdit : permissions.test && (agent.can?.test ?? true);
   const canInvoke = runtimeMode === "fixture" ? canEdit : permissions.invoke && (agent.can?.invoke ?? true);
+  const activeTab: AgentTab = tab === "playground" ? "chat" : tab;
+  const legacyChatUi =
+    typeof window !== "undefined" &&
+    (new URLSearchParams(window.location.search).get("legacyChat") === "1" ||
+      (() => {
+        try {
+          return window.localStorage.getItem("nexus.chat.ui") === "off";
+        } catch {
+          return false;
+        }
+      })());
   const tabs: Array<{ id: AgentTab; label: string; icon: typeof Play }> = [
-    { id: "playground", label: "Playground", icon: Play },
+    { id: "chat", label: "Chat", icon: MessageSquare },
     { id: "configure", label: "Configure", icon: Settings2 },
-    { id: "activity", label: "Activity", icon: MessageSquare },
-    { id: "versions", label: "Versions", icon: History },
+    { id: "activity", label: "Activity", icon: History },
+    { id: "versions", label: "Versions", icon: ShieldCheck },
   ];
 
   const applySaveResult = (result: Awaited<ReturnType<typeof saveAgentDraft>>) => {
@@ -350,14 +471,9 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
           <h1 className="page-title">{agent.name}</h1>
           <div className="agent-summary-bar">
             {meta.badge}
-            {agent.project ? <Badge tone="neutral">{agent.project}</Badge> : <Badge tone="neutral">Ungrouped</Badge>}
+            {agent.project ? <Badge tone="neutral">{agent.project}</Badge> : null}
             <span className="muted" style={{ fontSize: 12.5 }}>
-              {agent.source === "Growth"
-                ? "Created by Growth"
-                : agent.source === "API"
-                  ? "Created by API key"
-                  : "Created in console"}{" "}
-              · Updated {agent.updatedAt}
+              Updated {agent.updatedAt}
             </span>
           </div>
         </div>
@@ -386,6 +502,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               variant="primary"
               onClick={() => {
                 setDeployError(null);
+                setDeployBlockers([]);
                 setDeployOpen(true);
               }}
               disabled={!canDeploy || Boolean(agent.blocker)}
@@ -396,9 +513,6 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
           ) : (
             <Badge tone="success"><Check size={12} /> Live is up to date</Badge>
           )}
-          <Button variant="secondary" onClick={() => navigate("/agents")}>
-            Back to agents
-          </Button>
         </div>
       </div>
 
@@ -436,8 +550,8 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               key={item.id}
               type="button"
               role="tab"
-              aria-selected={tab === item.id}
-              className={`tab ${tab === item.id ? "active" : ""}`}
+              aria-selected={activeTab === item.id}
+              className={`tab ${activeTab === item.id ? "active" : ""}`}
               onClick={() => navigate(`/agents/${agent.id}/${item.id}`)}
             >
               <Icon size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
@@ -447,15 +561,25 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         })}
       </div>
 
-      {tab === "playground" && (
-        <AgentPlayground
-          agent={agent}
-          canTest={canTest}
-          canInvoke={canInvoke}
-          runtimeMode={runtimeMode}
-          runDraftTest={runDraftTest}
-        />
-      )}
+      {activeTab === "chat" &&
+        (legacyChatUi ? (
+          <AgentPlayground
+            key={`${runtimeMode}:${session?.tenantId ?? "anon"}:${session?.principalId ?? "anon"}:${agent.id}`}
+            agent={agent}
+            canTest={canTest}
+            canInvoke={canInvoke}
+            runtimeMode={runtimeMode}
+            runDraftTest={runDraftTest}
+          />
+        ) : (
+          <AgentChat
+            key={`${runtimeMode}:${session?.tenantId ?? "anon"}:${session?.principalId ?? "anon"}:${agent.id}`}
+            agent={agent}
+            canTest={canTest}
+            canInvoke={canInvoke}
+            runtimeMode={runtimeMode}
+          />
+        ))}
       {tab === "configure" && configDraft && (
         <>
           {conflict ? (
@@ -543,15 +667,18 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         submitting={deploying}
         error={deployError}
         runtimeMode={runtimeMode}
+        blockers={deployBlockers}
         onClose={() => {
           if (deploying) return;
           setDeployOpen(false);
           setDeployError(null);
+          setDeployBlockers([]);
         }}
         onConfirm={() => {
           if (!canDeploy || deploying) return;
           setDeploying(true);
           setDeployError(null);
+          setDeployBlockers([]);
           setDeployOpen(true);
           void deployAgent(agent.id).then((result) => {
             setDeploying(false);
@@ -559,8 +686,19 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               setDeployOpen(false);
               pushToast(`${agent.name} Live is now v${result.version}.`);
             } else {
+              const rawBlockers = result.details?.blockers;
+              const blockers = Array.isArray(rawBlockers)
+                ? rawBlockers
+                    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
+                    .map((entry) => ({
+                      ...(typeof entry.code === "string" ? { code: entry.code } : {}),
+                      message: typeof entry.message === "string" ? entry.message : "Deployment requirement is not met.",
+                      ...(typeof entry.remedy === "string" ? { remedy: entry.remedy } : {}),
+                    }))
+                : [];
+              setDeployBlockers(blockers);
               setDeployError(
-                `${result.message}${result.code ? ` (${result.code})` : ""}${result.requestId ? ` · request ${result.requestId}` : ""}`,
+                blockers.length > 0 ? null : cleanDeploymentError(result.message),
               );
             }
           });
@@ -595,9 +733,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
                     setRollbackVersion(null);
                     pushToast(`${agent.name} Live is now v${result.version}.`);
                   } else {
-                    setRollbackError(
-                      `${result.message}${result.code ? ` (${result.code})` : ""}${result.requestId ? ` · request ${result.requestId}` : ""}`,
-                    );
+                    setRollbackError(cleanDeploymentError(result.message));
                   }
                 });
               }}
@@ -608,8 +744,8 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         }
       >
         <p className="muted" style={{ fontSize: 13 }}>
-          New sessions will use v{rollbackVersion ?? ""} after activation. Existing sessions remain pinned to their
-          original deployment.
+          New messages will use v{rollbackVersion ?? ""} after rollback. Existing chats stay intact and follow the
+          active deployment on their next message; pinned chats keep their pinned version.
         </p>
         {rollbackError ? (
           <div className="callout callout-danger" role="alert" style={{ marginTop: 12 }}>
@@ -722,325 +858,696 @@ function AgentPlayground({
   canTest: boolean;
   canInvoke: boolean;
   runtimeMode: "fixture" | "live";
-  runDraftTest: (agentId: string, draftId: string | null, content: string) => Promise<{
-    output: string;
-    status: string;
-    runId?: string;
-    testRunId?: string;
-    provider?: {
-      model?: string;
-      actualModel?: string;
-      connectionId?: string | null;
-      presetId?: string;
-      credentialVersion?: number | null;
-    };
-  }>;
+  runDraftTest: (
+    agentId: string,
+    draftId: string | null,
+    content: string,
+    options?: { model?: PlaygroundModelSelection | null },
+  ) => Promise<PlaygroundRunResult>;
 }) {
-  const { pushToast } = useAgentsUi();
+  const { pushToast, session } = useAgentsUi();
   const connectionInfo = useProviderConnectionNames(runtimeMode);
   const toolCatalog = useWorkspaceToolCatalog(runtimeMode);
   const attachedToolIds = [...agent.tools, ...(agent.builtinTools ?? [])];
   const connectionNames = connectionInfo.names;
-  const [actualProvider, setActualProvider] = useState<{
-    model?: string;
-    actualModel?: string;
-    connectionId?: string | null;
-    presetId?: string;
-    credentialVersion?: number | null;
-  } | null>(null);
-  const cacheKey = `${agent.id}:${runtimeMode === "fixture" ? "fixture" : "live"}`;
-  const defaultMessages: ChatMessage[] =
-    runtimeMode === "fixture"
-      ? [
-          {
-            id: "m1",
-            role: "user",
-            content: "Draft a weekly plan for our returning-visitor campaign. Keep spend capped at the current level.",
-          },
-          {
-            id: "m2",
-            role: "assistant",
-            content:
-              "Here's a 7-day plan for returning visitors. It keeps the current $160/week cap and asks for approval before any budget change.\n\n1. Reconnect the highest-intent segment with a short reminder.\n2. Refresh the pricing page highlight.\n3. Prepare one follow-up for visitors who didn't convert.",
-            trace: "analytics.read · simulated · 420ms · 2 records",
-          },
-        ]
-      : [];
-  const [messages, setMessages] = useState<ChatMessage[]>(() => playgroundCache.get(cacheKey) ?? defaultMessages);
-  const loadedKey = useRef(cacheKey);
-  useEffect(() => {
-    if (loadedKey.current !== cacheKey) {
-      loadedKey.current = cacheKey;
-      setMessages(playgroundCache.get(cacheKey) ?? defaultMessages);
-    }
-  }, [cacheKey, runtimeMode]);
-  useEffect(() => {
-    playgroundCache.set(cacheKey, messages);
-  }, [cacheKey, messages]);
-  const [input, setInput] = useState("");
+  const storeKey = `${currentPlaygroundScopeId()}:${runtimeMode}:${session?.tenantId ?? "anon"}:${session?.principalId ?? "anon"}:${agent.id}`;
+  const [agentState, setAgentState] = useState<PlaygroundAgentState>(() => {
+    const existing = getPlaygroundAgentState(storeKey);
+    const initial = existing
+      ? sanitizeInterruptedAgentState(existing)
+      : createAgentState(runtimeMode === "fixture" ? { draftThread: fixtureDraftThread() } : {});
+    setPlaygroundAgentState(storeKey, initial);
+    return initial;
+  });
+  const stateRef = useRef(agentState);
+  const storeKeyRef = useRef(storeKey);
+  storeKeyRef.current = storeKey;
+  const loadedStoreKeyRef = useRef(storeKey);
+
+  const commitState = (updater: (state: PlaygroundAgentState) => PlaygroundAgentState) => {
+    const current = stateRef.current;
+    const next = updater(current);
+    if (next === current) return;
+    stateRef.current = next;
+    setPlaygroundAgentState(storeKeyRef.current, next);
+    setAgentState(next);
+  };
+
+  const mode = agentState.mode;
+  const activeTarget = agentState[mode];
+  const activeThread = activeThreadOf(activeTarget);
+  const activeProvider = activeThread.actualProvider;
+  const activeThreadTitle = deriveConversationTitle(activeThread.messages);
+  const orderedThreads = [...activeTarget.threads].sort(
+    (a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt,
+  );
+
   const [running, setRunning] = useState(false);
-  const [mode, setMode] = useState<"draft" | "live">("draft");
-  const [chatError, setChatError] = useState<string | null>(null);
-  const [lastLivePrompt, setLastLivePrompt] = useState<string | null>(null);
-  const [memorySubjectType, setMemorySubjectType] = useState("");
-  const [memorySubjectId, setMemorySubjectId] = useState("");
-  const [memoryTemporary, setMemoryTemporary] = useState(false);
-  const [liveSessionActive, setLiveSessionActive] = useState(() => Boolean(playgroundSessions.get(agent.id)));
-  const streamRef = useRef<ConsoleStreamHandle | null>(null);
-  const activeRunRef = useRef<string | null>(null);
-  const streamAbortRef = useRef<AbortController | null>(null);
+  const runningRef = useRef(false);
+  const setRunState = (value: boolean) => {
+    runningRef.current = value;
+    setRunning(value);
+  };
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [showJump, setShowJump] = useState(false);
+  const logRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const activeRunRef = useRef<PlaygroundActiveRun | null>(null);
+  const requestSeqRef = useRef(0);
+  const pinnedToBottomRef = useRef(true);
+  const lastViewThreadRef = useRef<string | null>(null);
+  const lastScrollKeyRef = useRef<string>("");
 
   useEffect(() => {
-    return () => {
-      streamRef.current?.close();
-      streamAbortRef.current?.abort();
+    if (loadedStoreKeyRef.current === storeKey) return;
+    loadedStoreKeyRef.current = storeKey;
+    const existing = getPlaygroundAgentState(storeKey);
+    const next = existing
+      ? sanitizeInterruptedAgentState(existing)
+      : createAgentState(runtimeMode === "fixture" ? { draftThread: fixtureDraftThread() } : {});
+    setPlaygroundAgentState(storeKey, next);
+    stateRef.current = next;
+    setAgentState(next);
+  }, [runtimeMode, storeKey]);
+
+  useEffect(
+    () =>
+      subscribePlaygroundCleared(() => {
+        requestSeqRef.current += 1;
+        const active = activeRunRef.current;
+        activeRunRef.current = null;
+        active?.stream?.close();
+        active?.abort.abort();
+        if (active?.runId) {
+          void apiV1("POST", `/v1/runs/${encodeURIComponent(active.runId)}/cancel`, {}).catch(() => undefined);
+        }
+        if (runningRef.current) setRunState(false);
+        setHistoryOpen(false);
+        const fresh = createAgentState(runtimeMode === "fixture" ? { draftThread: fixtureDraftThread() } : {});
+        stateRef.current = fresh;
+        setPlaygroundAgentState(storeKeyRef.current, fresh);
+        setAgentState(fresh);
+      }),
+    [runtimeMode],
+  );
+
+  useEffect(
+    () => () => {
+      requestSeqRef.current += 1;
+      const active = activeRunRef.current;
+      activeRunRef.current = null;
+      active?.stream?.close();
+      active?.abort.abort();
+      if (active?.runId) {
+        void apiV1("POST", `/v1/runs/${encodeURIComponent(active.runId)}/cancel`, {}).catch(() => undefined);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (historyRef.current && event.target instanceof Node && !historyRef.current.contains(event.target)) {
+        setHistoryOpen(false);
+      }
     };
-  }, []);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setHistoryOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [historyOpen]);
 
-  const stopLiveRun = () => {
-    const runId = activeRunRef.current;
-    streamRef.current?.close();
-    streamRef.current = null;
-    streamAbortRef.current?.abort();
-    streamAbortRef.current = null;
-    activeRunRef.current = null;
-    setRunning(false);
-    if (runId) {
-      void apiV1("POST", `/v1/runs/${encodeURIComponent(runId)}/cancel`, {}).catch(() => undefined);
-    }
-    setMessages((current) =>
-      current.map((message) =>
-        message.id === `live-${runId}` ? { ...message, trace: `${message.trace ?? "Live stream"} · stopped` } : message,
-      ),
-    );
-  };
+  useEffect(() => {
+    if (running) setHistoryOpen(false);
+  }, [running]);
 
-  const sendLive = async (text: string) => {
-    setChatError(null);
-    setLastLivePrompt(text);
-    let assistantId = "";
-    try {
-      let sessionId = playgroundSessions.get(agent.id);
-      if (!sessionId) {
-        const trimmedType = memorySubjectType.trim();
-        const trimmedId = memorySubjectId.trim();
-        if ((trimmedType && !trimmedId) || (!trimmedType && trimmedId)) {
-          throw new Error("Enter both memory subject type and subject ID, or leave both empty.");
-        }
-        const session = await apiV1<{ sessionId?: string; id?: string; session?: { sessionId?: string } }>(
-          "POST",
-          "/v1/sessions",
-          {
-            agentId: agent.id,
-            title: "Playground Live conversation",
-            ...(trimmedType && trimmedId
-              ? { memorySubject: { type: trimmedType, id: trimmedId } }
-              : {}),
-            ...(memoryTemporary ? { memoryTemporary: true } : {}),
-          },
-        );
-        sessionId = session.sessionId ?? session.session?.sessionId ?? session.id;
-        if (sessionId) {
-          playgroundSessions.set(agent.id, sessionId);
-          setLiveSessionActive(true);
-        }
-      }
-      if (!sessionId) throw new Error("The server did not return a session ID.");
-      const sent = await apiV1<{ runId?: string }>(
-        "POST",
-        `/v1/sessions/${encodeURIComponent(sessionId)}/messages`,
-        { content: text },
-      );
-      const runId = sent.runId;
-      if (!runId) throw new Error("The server did not return a run ID for this message.");
-      activeRunRef.current = runId;
-      assistantId = `live-${runId}`;
-      setMessages((current) => [
-        ...current,
-        {
-          id: assistantId,
-          role: "assistant",
-          content: "",
-          trace: `Live v${agent.liveVersion ?? "—"} · streaming · run ${runId.slice(0, 8)}`,
-        },
-      ]);
-      const abortController = new AbortController();
-      streamAbortRef.current = abortController;
-      streamRef.current = openConsoleStream({
-        url: `/ui/run-events/stream?runId=${encodeURIComponent(runId)}`,
-        signal: abortController.signal,
-        maxRetries: 2,
-        baseDelayMs: 500,
-        onUnauthorized: () => notifyUnauthorized(),
-        onEvent: (event) => {
-          const frame = (event.parsed ?? {}) as Record<string, unknown>;
-          const frameData = frame && typeof frame.data === "object" && frame.data !== null ? (frame.data as Record<string, unknown>) : frame;
-          const type = event.event ?? String(frame.type ?? frameData.type ?? "");
-          if (frameData.runId && String(frameData.runId) !== runId) return;
-          if (type === "text.delta" && typeof frameData.delta === "string") {
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId ? { ...message, content: message.content + (frameData.delta as string) } : message,
-              ),
-            );
-          } else if (type.startsWith("tool.")) {
-            const toolName =
-              (typeof frameData.toolName === "string" && frameData.toolName) ||
-              (typeof frameData.tool === "string" && frameData.tool) ||
-              "tool";
-            const toolState = type.split(".")[1] ?? "event";
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId
-                  ? { ...message, trace: `Live v${agent.liveVersion ?? "—"} · ${toolName} ${toolState}` }
-                  : message,
-              ),
-            );
-          } else if (type.includes("approval") || type.includes("interaction")) {
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId
-                  ? { ...message, trace: `${message.trace ?? ""} · waiting for human input (open Approvals)` }
-                  : message,
-              ),
-            );
-          } else if (type === "provider.resolved") {
-            const provider = {
-              ...(typeof frameData.model === "string" ? { model: frameData.model } : {}),
-              connectionId:
-                typeof frameData.connectionId === "string" || frameData.connectionId === null
-                  ? (frameData.connectionId as string | null)
-                  : null,
-              ...(typeof frameData.presetId === "string" ? { presetId: frameData.presetId } : {}),
-              ...(typeof frameData.credentialVersion === "number"
-                ? { credentialVersion: frameData.credentialVersion }
-                : {}),
-            };
-            setActualProvider(provider);
-            if (provider.model) {
-              setMessages((current) =>
-                current.map((message) =>
-                  message.id === assistantId
-                    ? {
-                        ...message,
-                        trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · ${provider.model}`,
-                      }
-                    : message,
-                ),
-              );
-            }
-          } else if (type === "provider.served") {
-            const servedModel =
-              typeof frameData.actualModel === "string"
-                ? frameData.actualModel
-                : typeof frameData.model === "string"
-                  ? frameData.model
-                  : undefined;
-            if (servedModel) {
-              setActualProvider((current) => ({
-                ...(current ?? { connectionId: null }),
-                model: servedModel,
-                actualModel: servedModel,
-              }));
-              setMessages((current) =>
-                current.map((message) =>
-                  message.id === assistantId
-                    ? {
-                        ...message,
-                        trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · served ${servedModel}`,
-                      }
-                    : message,
-                ),
-              );
-            }
-          } else if (type === "run.completed") {
-            setRunning(false);
-            activeRunRef.current = null;
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId
-                  ? { ...message, trace: `Live v${agent.liveVersion ?? "—"} · completed · run ${runId.slice(0, 8)}` }
-                  : message,
-              ),
-            );
-            streamRef.current?.close();
-          } else if (type === "run.failed" || type === "run.cancelled") {
-            setRunning(false);
-            activeRunRef.current = null;
-            setChatError(`Live run ${type === "run.failed" ? "failed" : "was cancelled"}.`);
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId
-                  ? { ...message, trace: `Live v${agent.liveVersion ?? "—"} · ${type.replace("run.", "")} · run ${runId.slice(0, 8)}` }
-                  : message,
-              ),
-            );
-            streamRef.current?.close();
-          }
-        },
-      });
-    } catch (error) {
-      setRunning(false);
-      setChatError(errorMessage(error));
-      pushToast(errorMessage(error), "danger");
-      if (assistantId) {
-        setMessages((current) => current.filter((message) => message.id !== assistantId));
-      }
-    }
-  };
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [activeThread.input, activeThread.id, mode]);
 
-  const send = async () => {
-    const text = input.trim();
-    if (!text || running) return;
-    if (mode === "live") {
-      if (!canInvoke || runtimeMode === "fixture") return;
-      const userMessage: ChatMessage = { id: `u${Date.now()}`, role: "user", content: text };
-      setMessages((current) => [...current, userMessage]);
-      setInput("");
-      setChatError(null);
-      setRunning(true);
-      await sendLive(text);
+  const messagesContentLength = activeThread.messages.reduce(
+    (total, message) => total + message.content.length + (message.trace?.length ?? 0),
+    0,
+  );
+  const scrollKey = `${activeThread.id}:${activeThread.messages.length}:${messagesContentLength}:${activeThread.error ?? ""}`;
+  useLayoutEffect(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const threadChanged = lastViewThreadRef.current !== activeThread.id;
+    lastViewThreadRef.current = activeThread.id;
+    if (threadChanged) {
+      pinnedToBottomRef.current = true;
+      setShowJump(false);
+    } else if (lastScrollKeyRef.current === scrollKey) {
       return;
     }
-    if (!canTest) return;
-    const userMessage: ChatMessage = { id: `u${Date.now()}`, role: "user", content: text };
-    setMessages((current) => [...current, userMessage]);
-    setInput("");
-    setChatError(null);
-    setRunning(true);
+    lastScrollKeyRef.current = scrollKey;
+    if (pinnedToBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+      setShowJump(false);
+    } else {
+      setShowJump(true);
+    }
+  }, [scrollKey, activeThread.id]);
+
+  const handleLogScroll = () => {
+    const el = logRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    pinnedToBottomRef.current = atBottom;
+    if (atBottom) setShowJump(false);
+  };
+
+  const jumpToLatest = () => {
+    const el = logRef.current;
+    if (!el) return;
+    pinnedToBottomRef.current = true;
+    setShowJump(false);
+    el.scrollTop = el.scrollHeight;
+  };
+
+  const updateThreadState = (
+    targetMode: PlaygroundMode,
+    threadId: string,
+    updater: (thread: PlaygroundThread) => PlaygroundThread,
+  ) => {
+    commitState((state) => {
+      const target = state[targetMode];
+      const nextTarget = updateThread(target, threadId, updater);
+      return nextTarget === target ? state : { ...state, [targetMode]: nextTarget };
+    });
+  };
+
+  const updateActive = (updater: (thread: PlaygroundThread) => PlaygroundThread) => {
+    commitState((state) => {
+      const target = state[state.mode];
+      const nextTarget = updateThread(target, activeThreadOf(target).id, updater);
+      return nextTarget === target ? state : { ...state, [state.mode]: nextTarget };
+    });
+  };
+
+  const patchMessage = (
+    targetMode: PlaygroundMode,
+    threadId: string,
+    messageId: string,
+    updater: (message: PlaygroundChatMessage) => PlaygroundChatMessage | null,
+  ) => {
+    updateThreadState(targetMode, threadId, (thread) => {
+      let changed = false;
+      const messages: PlaygroundChatMessage[] = [];
+      for (const message of thread.messages) {
+        if (message.id !== messageId) {
+          messages.push(message);
+          continue;
+        }
+        changed = true;
+        const next = updater(message);
+        if (next) messages.push(next);
+      }
+      return changed ? { ...thread, messages, updatedAt: Date.now() } : thread;
+    });
+  };
+
+  const liveTrace = (provider: PlaygroundProviderInfo | null | undefined, suffix?: string): string => {
+    const base = `Live v${agent.liveVersion ?? "—"}`;
+    const served = provider?.actualModel ?? provider?.model;
+    const requested = provider?.model;
+    const modelPart =
+      provider?.actualModel && requested && provider.actualModel !== requested
+        ? `served ${provider.actualModel} · requested ${requested}`
+        : served ?? "";
+    return [base, modelPart, suffix].filter(Boolean).join(" · ");
+  };
+
+  const liveOverrideFor = (thread: PlaygroundThread): string | null => {
+    const override = thread.modelOverride;
+    if (!override?.model) return null;
+    if (!agent.liveConnectionId || override.connectionId !== agent.liveConnectionId) return null;
+    return override.model;
+  };
+
+  const stopActiveRun = () => {
+    const active = activeRunRef.current;
+    if (!active) return;
+    activeRunRef.current = null;
+    requestSeqRef.current += 1;
+    active.stream?.close();
+    active.abort.abort();
+    setRunState(false);
+    if (active.runId) {
+      void apiV1("POST", `/v1/runs/${encodeURIComponent(active.runId)}/cancel`, {}).catch(() => undefined);
+    }
+    patchMessage(active.mode, active.threadId, active.assistantId, (message) => ({
+      ...message,
+      status: "stopped",
+      trace: `${message.trace ?? (active.mode === "live" ? `Live v${agent.liveVersion ?? "—"}` : `Draft v${agent.draftVersion}`)} · stopped`,
+    }));
+  };
+
+  const runPrompt = async (rawText: string, options: { appendUser: boolean }) => {
+    if (runningRef.current) return;
+    const text = rawText.trim();
+    if (!text) return;
+    const currentState = stateRef.current;
+    const promptMode = currentState.mode;
+    if (promptMode === "live") {
+      if (!canInvoke || runtimeMode === "fixture") return;
+    } else if (!canTest) {
+      return;
+    }
+    const target = currentState[promptMode];
+    const thread = activeThreadOf(target);
+    const threadId = thread.id;
+    const previousMessages = thread.messages;
+    const existingUser = !options.appendUser
+      ? [...previousMessages].reverse().find((message) => message.role === "user")
+      : undefined;
+    const userId = existingUser?.id ?? nextPlaygroundId("user");
+    const assistantId = nextPlaygroundId("assistant");
+    const now = Date.now();
+    const userMessage: PlaygroundChatMessage | null = options.appendUser
+      ? { id: userId, role: "user", content: text, status: "done", createdAt: now }
+      : null;
+    const assistantMessage: PlaygroundChatMessage = {
+      id: assistantId,
+      role: "assistant",
+      content: "",
+      status: "pending",
+      createdAt: now,
+    };
+    const draftContent =
+      promptMode === "draft"
+        ? buildDraftTestContent(previousMessages, text, { excludeMessageId: existingUser?.id })
+        : text;
+    const memory = { ...thread.memory };
+    const existingSessionId = thread.sessionId;
+    const liveModelOverride = promptMode === "live" ? liveOverrideFor(thread) : null;
+    requestSeqRef.current += 1;
+    const requestId = requestSeqRef.current;
+    setRunState(true);
+    setHistoryOpen(false);
+    pinnedToBottomRef.current = true;
+    setShowJump(false);
+    updateThreadState(promptMode, threadId, (current) => ({
+      ...current,
+      input: "",
+      error: null,
+      lastPrompt: text,
+      messages: [...current.messages, ...(userMessage ? [userMessage] : []), assistantMessage],
+      updatedAt: Date.now(),
+    }));
+
     try {
-      if (runtimeMode === "fixture") {
-        await new Promise((resolve) => window.setTimeout(resolve, 550));
-        setMessages((current) => [
-          ...current,
-          {
-            id: `a${Date.now()}`,
-            role: "assistant",
-            content:
-              "I can prepare that against the current draft. Any write action is simulated in this test conversation and will ask for approval first.",
-            trace: "Draft v" + agent.draftVersion + " · sandboxed · 610ms",
+      if (promptMode === "live") {
+        let sessionId = existingSessionId;
+        let createdSession = false;
+        if (!sessionId) {
+          const trimmedType = memory.subjectType.trim();
+          const trimmedId = memory.subjectId.trim();
+          if ((trimmedType && !trimmedId) || (!trimmedType && trimmedId)) {
+            throw new Error("Enter both memory subject type and subject ID, or leave both empty.");
+          }
+          const session = await apiV1<{ sessionId?: string; id?: string; session?: { sessionId?: string } }>(
+            "POST",
+            "/v1/sessions",
+            {
+              agentId: agent.id,
+              title: "Playground Live conversation",
+              ...(liveModelOverride ? { model: liveModelOverride } : {}),
+              ...(trimmedType && trimmedId
+                ? { memorySubject: { type: trimmedType, id: trimmedId } }
+                : {}),
+              ...(memory.temporary ? { memoryTemporary: true } : {}),
+            },
+          );
+          if (requestSeqRef.current !== requestId) return;
+          const returnedSessionId = session.sessionId ?? session.session?.sessionId ?? session.id;
+          if (!returnedSessionId) throw new Error("The server did not return a session ID.");
+          sessionId = returnedSessionId;
+          createdSession = true;
+          const createdSessionId = returnedSessionId;
+          updateThreadState("live", threadId, (current) => ({
+            ...current,
+            sessionId: createdSessionId,
+            updatedAt: Date.now(),
+          }));
+        }
+        if (!createdSession && sessionId) {
+          await apiV1(
+            "PATCH",
+            `/v1/sessions/${encodeURIComponent(sessionId)}`,
+            { model: liveModelOverride },
+          );
+          if (requestSeqRef.current !== requestId) return;
+        }
+        const sent = await apiV1<{ runId?: string }>(
+          "POST",
+          `/v1/sessions/${encodeURIComponent(sessionId)}/messages`,
+          { content: text, ...(liveModelOverride ? { model: liveModelOverride } : {}) },
+        );
+        if (requestSeqRef.current !== requestId) return;
+        const runId = sent.runId;
+        if (!runId) throw new Error("The server did not return a run ID for this message.");
+        const abortController = new AbortController();
+        const activeRun: PlaygroundActiveRun = {
+          runId,
+          mode: "live",
+          threadId,
+          assistantId,
+          requestId,
+          stream: null,
+          abort: abortController,
+        };
+        activeRunRef.current = activeRun;
+        patchMessage("live", threadId, assistantId, (message) => ({
+          ...message,
+          status: "streaming",
+          trace: `Live v${agent.liveVersion ?? "—"} · streaming · run ${runId.slice(0, 8)}`,
+        }));
+        const isCurrentRun = () => {
+          const active = activeRunRef.current;
+          return Boolean(
+            active && active.runId === runId && active.threadId === threadId && active.requestId === requestId,
+          );
+        };
+        const stream = openConsoleStream({
+          url: `/ui/run-events/stream?runId=${encodeURIComponent(runId)}`,
+          signal: abortController.signal,
+          maxRetries: 2,
+          baseDelayMs: 500,
+          onUnauthorized: () => notifyUnauthorized(),
+          onStateChange: (streamState) => {
+            if (streamState !== "closed" || !isCurrentRun()) return;
+            const active = activeRunRef.current;
+            activeRunRef.current = null;
+            active?.abort.abort();
+            setRunState(false);
+            updateThreadState("live", threadId, (current) => {
+              const targetMessage = current.messages.find((message) => message.id === assistantId);
+              const messages =
+                targetMessage && !targetMessage.content
+                  ? current.messages.filter((message) => message.id !== assistantId)
+                  : current.messages.map((message) =>
+                      message.id === assistantId
+                        ? {
+                            ...message,
+                            status: "failed" as const,
+                            trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · disconnected`,
+                          }
+                        : message,
+                    );
+              return { ...current, messages, error: "Live stream disconnected.", updatedAt: Date.now() };
+            });
           },
-        ]);
+          onEvent: (event) => {
+            if (!isCurrentRun()) return;
+            const frame = (event.parsed ?? {}) as Record<string, unknown>;
+            const frameData =
+              frame && typeof frame.data === "object" && frame.data !== null
+                ? (frame.data as Record<string, unknown>)
+                : frame;
+            const type = event.event ?? String(frame.type ?? frameData.type ?? "");
+            if (frameData.runId && String(frameData.runId) !== runId) return;
+            if (type === "text.delta" && typeof frameData.delta === "string") {
+              const delta = frameData.delta;
+              patchMessage("live", threadId, assistantId, (message) => ({
+                ...message,
+                content: message.content + delta,
+                status: "streaming",
+              }));
+            } else if (type.startsWith("tool.")) {
+              const toolName =
+                (typeof frameData.toolName === "string" && frameData.toolName) ||
+                (typeof frameData.tool === "string" && frameData.tool) ||
+                "tool";
+              const toolState = type.split(".")[1] ?? "event";
+              patchMessage("live", threadId, assistantId, (message) => ({
+                ...message,
+                trace: `${message.trace ?? `Live v${agent.liveVersion ?? "—"}`} · ${toolName} ${toolState}`,
+              }));
+            } else if (type.includes("approval") || type.includes("interaction")) {
+              patchMessage("live", threadId, assistantId, (message) => ({
+                ...message,
+                trace: `${message.trace ?? ""} · waiting for human input (open Approvals)`,
+              }));
+            } else if (type === "provider.resolved") {
+              const provider: PlaygroundProviderInfo = {
+                ...(typeof frameData.model === "string" ? { model: frameData.model } : {}),
+                connectionId:
+                  typeof frameData.connectionId === "string" || frameData.connectionId === null
+                    ? (frameData.connectionId as string | null)
+                    : null,
+                ...(typeof frameData.presetId === "string" ? { presetId: frameData.presetId } : {}),
+                ...(typeof frameData.credentialVersion === "number"
+                  ? { credentialVersion: frameData.credentialVersion }
+                  : {}),
+              };
+              updateThreadState("live", threadId, (current) => {
+                const mergedProvider = { ...(current.actualProvider ?? {}), ...provider };
+                return {
+                  ...current,
+                  actualProvider: mergedProvider,
+                  messages: provider.model
+                    ? current.messages.map((message) =>
+                        message.id === assistantId
+                          ? {
+                              ...message,
+                              trace: liveTrace(mergedProvider, `streaming · run ${runId.slice(0, 8)}`),
+                            }
+                          : message,
+                      )
+                    : current.messages,
+                  updatedAt: Date.now(),
+                };
+              });
+            } else if (type === "provider.served") {
+              const servedModel =
+                typeof frameData.actualModel === "string"
+                  ? frameData.actualModel
+                  : typeof frameData.model === "string"
+                    ? frameData.model
+                    : undefined;
+              if (servedModel) {
+                updateThreadState("live", threadId, (current) => {
+                  const previous = current.actualProvider ?? {};
+                  const mergedProvider: PlaygroundProviderInfo = {
+                    ...previous,
+                    model: previous.model ?? servedModel,
+                    actualModel: servedModel,
+                  };
+                  return {
+                    ...current,
+                    actualProvider: mergedProvider,
+                    messages: current.messages.map((message) =>
+                      message.id === assistantId
+                        ? {
+                            ...message,
+                            trace: liveTrace(mergedProvider, `streaming · run ${runId.slice(0, 8)}`),
+                          }
+                        : message,
+                    ),
+                    updatedAt: Date.now(),
+                  };
+                });
+              }
+            } else if (type === "run.completed") {
+              const active = activeRunRef.current;
+              activeRunRef.current = null;
+              active?.stream?.close();
+              active?.abort.abort();
+              setRunState(false);
+              updateThreadState("live", threadId, (current) => ({
+                ...current,
+                messages: current.messages.map((message) =>
+                  message.id === assistantId
+                    ? {
+                        ...message,
+                        status: "done",
+                        trace: liveTrace(current.actualProvider, `completed · run ${runId.slice(0, 8)}`),
+                      }
+                    : message,
+                ),
+                updatedAt: Date.now(),
+              }));
+            } else if (type === "run.failed" || type === "run.cancelled") {
+              const active = activeRunRef.current;
+              activeRunRef.current = null;
+              active?.stream?.close();
+              active?.abort.abort();
+              setRunState(false);
+              const failed = type === "run.failed";
+              updateThreadState("live", threadId, (current) => {
+                const targetMessage = current.messages.find((message) => message.id === assistantId);
+                const messages =
+                  failed && targetMessage && !targetMessage.content
+                    ? current.messages.filter((message) => message.id !== assistantId)
+                    : current.messages.map((message) =>
+                        message.id === assistantId
+                          ? {
+                              ...message,
+                              status: (failed ? "failed" : "stopped") as "failed" | "stopped",
+                              trace: liveTrace(
+                                current.actualProvider,
+                                `${type.replace("run.", "")} · run ${runId.slice(0, 8)}`,
+                              ),
+                            }
+                          : message,
+                      );
+                return {
+                  ...current,
+                  messages,
+                  error: failed ? "The run ended before completing." : "The run was cancelled.",
+                  updatedAt: Date.now(),
+                };
+              });
+            }
+          },
+        });
+        if (activeRunRef.current === activeRun && requestSeqRef.current === requestId) {
+          activeRun.stream = stream;
+        } else {
+          stream.close();
+        }
       } else {
-        const result = await runDraftTest(agent.id, agent.draftId ?? null, text);
-        if (result.provider) setActualProvider(result.provider);
-        setMessages((current) => [
+        let output: string;
+        let status: string;
+        let resultProvider: PlaygroundProviderInfo | undefined;
+        let runId: string | undefined;
+        let runError: PlaygroundRunResult["error"];
+        if (runtimeMode === "fixture") {
+          await new Promise((resolve) => window.setTimeout(resolve, 550));
+          if (requestSeqRef.current !== requestId) return;
+          output =
+            "I can prepare that against the current draft. Any write action is simulated in this test conversation and will ask for approval first.";
+          status = "completed";
+        } else {
+          const result = await runDraftTest(agent.id, agent.draftId ?? null, draftContent, {
+            model: thread.modelOverride,
+          });
+          if (requestSeqRef.current !== requestId) return;
+          output = result.output;
+          status = result.status;
+          resultProvider = result.provider;
+          runId = result.runId;
+          runError = result.error;
+        }
+        setRunState(false);
+        const failed = status === "failed";
+        updateThreadState("draft", threadId, (current) => ({
           ...current,
-          {
-            id: `a${Date.now()}`,
-            role: "assistant",
-            content: result.output,
-            trace: `Draft test · Draft v${agent.draftVersion}${result.provider?.actualModel ? ` · ${result.provider.actualModel}` : result.provider?.model ? ` · ${result.provider.model}` : ""}${result.runId ? ` · run ${result.runId.slice(0, 8)}` : ""} · ${result.status}`,
-          },
-        ]);
+          ...(resultProvider ? { actualProvider: resultProvider } : {}),
+          ...(failed ? { error: draftRunErrorText(runError) } : { error: null }),
+          messages: current.messages.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  content: output,
+                  status: failed ? "failed" : "done",
+                  trace: `Draft v${agent.draftVersion}${resultProvider?.actualModel ? ` · ${resultProvider.actualModel}` : resultProvider?.model ? ` · ${resultProvider.model}` : thread.modelOverride?.model ? ` · ${thread.modelOverride.model}` : ` · ${agent.model}`}${runId ? ` · run ${runId.slice(0, 8)}` : ""} · ${status}`,
+                }
+              : message,
+          ),
+          updatedAt: Date.now(),
+        }));
       }
     } catch (error) {
-      setChatError(errorMessage(error));
-      pushToast(errorMessage(error), "danger");
-    } finally {
-      setRunning(false);
+      if (requestSeqRef.current !== requestId) return;
+      const active = activeRunRef.current;
+      if (active && active.requestId === requestId) {
+        activeRunRef.current = null;
+        active.stream?.close();
+        active.abort.abort();
+      }
+      setRunState(false);
+      updateThreadState(promptMode, threadId, (current) => {
+        const assistant = current.messages.find((message) => message.id === assistantId);
+        const messages =
+          !assistant || !assistant.content
+            ? current.messages.filter((message) => message.id !== assistantId)
+            : current.messages.map((message) =>
+                message.id === assistantId ? { ...message, status: "failed" as const } : message,
+              );
+        return { ...current, messages, error: errorMessage(error), updatedAt: Date.now() };
+      });
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        pushToast(errorMessage(error), "danger");
+      }
     }
   };
+
+  const send = () => {
+    if (runningRef.current) return;
+    const currentState = stateRef.current;
+    const currentThread = activeThreadOf(currentState[currentState.mode]);
+    const text = currentThread.input.trim();
+    if (!text) return;
+    void runPrompt(text, { appendUser: true });
+  };
+
+  const retryLastPrompt = () => {
+    if (runningRef.current) return;
+    const currentState = stateRef.current;
+    const currentThread = activeThreadOf(currentState[currentState.mode]);
+    const prompt =
+      currentThread.lastPrompt ??
+      [...currentThread.messages].reverse().find((message) => message.role === "user")?.content ??
+      "";
+    if (!prompt.trim()) return;
+    void runPrompt(prompt, { appendUser: false });
+  };
+
+  const startNewChat = () => {
+    if (runningRef.current) return;
+    setHistoryOpen(false);
+    commitState((state) => {
+      const currentMode = state.mode;
+      const target = state[currentMode];
+      const current = activeThreadOf(target);
+      if (isThreadPristine(current)) return state;
+      return { ...state, [currentMode]: addThread(target, createThread()) };
+    });
+    window.requestAnimationFrame(() => composerRef.current?.focus());
+  };
+
+  const switchThread = (threadId: string) => {
+    if (runningRef.current) return;
+    setHistoryOpen(false);
+    commitState((state) => {
+      const target = state[state.mode];
+      const nextTarget = selectThread(target, threadId);
+      return nextTarget === target ? state : { ...state, [state.mode]: nextTarget };
+    });
+  };
+
+  const changeMode = (nextMode: PlaygroundMode) => {
+    if (runningRef.current || nextMode === stateRef.current.mode) return;
+    setHistoryOpen(false);
+    commitState((state) => (state.mode === nextMode ? state : { ...state, mode: nextMode }));
+  };
+
+  const composerDisabled = mode === "live" ? !canInvoke || runtimeMode === "fixture" : !canTest;
+  const retryAllowed = mode === "live" ? canInvoke && runtimeMode === "live" : canTest;
+  const placeholder =
+    mode === "live"
+      ? !canInvoke
+        ? "Invoke access is required for Live conversations"
+        : runtimeMode === "fixture"
+          ? "Switch to Draft for fixture Playground tests"
+          : "Send a message…"
+      : !canTest
+        ? "Test access is required to run prompts"
+        : "Send a message…";
+  const liveMemoryLocked = Boolean(activeThread.sessionId) || running;
 
   return (
     <div className="stack">
@@ -1051,25 +1558,230 @@ function AgentPlayground({
             <strong>Live v{agent.liveVersion} session.</strong> Uses the real deployment and policies.
           </div>
         </div>
-      ) : (
+      ) : agent.blocker ? (
         <div className="callout callout-warning">
-          <ShieldCheck size={16} />
-          <div>
-            <strong>Draft v{agent.draftVersion} · test mode.</strong> Writes are simulated.
-            {agent.blocker ? ` ${agent.blocker}` : ""}
-          </div>
-        </div>
-      )}
-
-      {!canTest ? (
-        <div className="callout callout-info">
-          <ShieldCheck size={16} />
-          <div>Test access required to run prompts.</div>
+          <AlertTriangle size={16} />
+          <div>{agent.blocker}</div>
         </div>
       ) : null}
 
-      <div className="playground-layout">
-        <aside className="stack">
+      <div className="pg-layout">
+        <section className="pg-chat" aria-label="Playground chat">
+          <div className="pg-chat-head">
+            <div className="pg-head-main">
+              <h2 className="pg-chat-title" title={activeThreadTitle}>
+                {activeThreadTitle}
+              </h2>
+              <div className="pg-chat-sub">
+                <span>{mode === "live" ? `Live v${agent.liveVersion ?? "—"}` : `Draft v${agent.draftVersion}`}</span>
+                {mode === "live" ? (
+                  <Badge tone="danger">Live</Badge>
+                ) : (
+                  <Badge tone="accent">
+                    <CircleDashed size={10} /> Sandboxed
+                  </Badge>
+                )}
+              </div>
+            </div>
+            <div className="pg-head-actions" ref={historyRef}>
+              <Button
+                size="sm"
+                variant="primary"
+                className="pg-new-chat"
+                onClick={startNewChat}
+                disabled={running}
+                title={running ? "Stop the response before starting a new chat" : undefined}
+              >
+                <Plus size={14} />
+                <span className="pg-btn-label">New chat</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="pg-history-btn"
+                onClick={() => setHistoryOpen((value) => !value)}
+                disabled={running}
+                aria-haspopup="menu"
+                aria-expanded={historyOpen}
+                aria-label="Conversation history"
+                title={running ? "Stop the response before switching conversations" : "Conversation history"}
+              >
+                <History size={14} />
+                <span className="pg-btn-label">History</span>
+                <span className="pg-history-count">{activeTarget.threads.length}</span>
+                <ChevronDown size={13} />
+              </Button>
+              {historyOpen ? (
+                <div className="pg-history-menu" role="menu" aria-label="Conversation history">
+                  <div className="pg-history-heading">
+                    <span>Conversations</span>
+                    <span>{orderedThreads.length}</span>
+                  </div>
+                  {orderedThreads.map((thread) => {
+                    const isActive = thread.id === activeThread.id;
+                    const title = deriveConversationTitle(thread.messages);
+                    const count = thread.messages.length;
+                    return (
+                      <button
+                        key={thread.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isActive}
+                        className={`pg-history-item${isActive ? " active" : ""}`}
+                        disabled={running}
+                        onClick={() => switchThread(thread.id)}
+                      >
+                        <span className="pg-history-item-text">
+                          <span className="pg-history-item-title">{title}</span>
+                          <span className="pg-history-item-meta">
+                            {count === 0 ? "New" : `${count} message${count === 1 ? "" : "s"}`}
+                            {thread.sessionId ? " · Live session" : ""}
+                          </span>
+                        </span>
+                        {isActive ? <Check size={14} className="pg-history-check" aria-hidden="true" /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          </div>
+          <div className="pg-chat-body">
+            <div
+              className="pg-chat-log"
+              ref={logRef}
+              onScroll={handleLogScroll}
+              role="log"
+              aria-live="polite"
+              aria-busy={running}
+            >
+              {activeThread.messages.length === 0 && !activeThread.error ? (
+                <div className="pg-empty">
+                  <div className="pg-empty-icon" aria-hidden="true">
+                    <MessageSquare size={17} />
+                  </div>
+                  <p>No messages yet</p>
+                </div>
+              ) : null}
+              {activeThread.messages.map((message) => (
+                <article
+                  key={message.id}
+                  className={`pg-msg ${message.role}`}
+                  aria-label={message.role === "assistant" ? "Assistant" : "You"}
+                >
+                  {message.role === "user" ? (
+                    <div className="pg-user-bubble">{message.content}</div>
+                  ) : (
+                    <div className="pg-assistant-body">
+                      {message.content ? (
+                        <MarkdownContent content={message.content} />
+                      ) : message.status === "pending" || message.status === "streaming" ? (
+                        <div className="pg-typing" aria-label="Assistant is responding">
+                          <span />
+                          <span />
+                          <span />
+                        </div>
+                      ) : message.status === "stopped" ? (
+                        <div className="pg-msg-note">Stopped</div>
+                      ) : null}
+                      {message.trace ? (
+                        <details className="pg-trace">
+                          <summary>
+                            <Wrench size={12} aria-hidden="true" />
+                            <span>Trace</span>
+                          </summary>
+                          <div className="pg-trace-body">{message.trace}</div>
+                        </details>
+                      ) : null}
+                    </div>
+                  )}
+                </article>
+              ))}
+              {activeThread.error ? (
+                <div className="pg-error" role="alert">
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  <div className="pg-error-body">
+                    <div>
+                      <span className="pg-error-title">{mode === "live" ? "Live run failed." : "Test run failed."}</span>{" "}
+                      {activeThread.error}
+                    </div>
+                    {activeThread.lastPrompt && !running && retryAllowed ? (
+                      <div className="pg-error-actions">
+                        <Button size="sm" variant="secondary" onClick={retryLastPrompt} aria-label="Retry last message">
+                          <RotateCcw size={13} /> Retry
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            {showJump ? (
+              <button type="button" className="pg-jump" onClick={jumpToLatest} aria-label="Jump to latest message">
+                <ArrowDown size={13} aria-hidden="true" />
+                <span>Latest</span>
+              </button>
+            ) : null}
+          </div>
+          <div className="pg-composer">
+            <textarea
+              ref={composerRef}
+              aria-label="Test message"
+              rows={1}
+              placeholder={placeholder}
+              value={activeThread.input}
+              disabled={composerDisabled}
+              onChange={(event) => {
+                const value = event.target.value;
+                updateActive((thread) => ({ ...thread, input: value }));
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey) return;
+                const nativeIsComposing =
+                  Boolean((event.nativeEvent as KeyboardEvent).isComposing) ||
+                  (event as unknown as { keyCode?: number }).keyCode === 229;
+                if (nativeIsComposing) return;
+                event.preventDefault();
+                if (!runningRef.current) send();
+              }}
+            />
+            <PlaygroundModelPicker
+              mode={mode}
+              runtimeMode={runtimeMode}
+              agentModel={{ connectionId: agent.connectionId ?? null, model: agent.model }}
+              liveModel={
+                agent.liveVersion
+                  ? { connectionId: agent.liveConnectionId ?? null, model: agent.liveModel ?? null }
+                  : null
+              }
+              selection={activeThread.modelOverride}
+              onChange={(next) => {
+                updateActive((thread) => ({ ...thread, modelOverride: next }));
+                window.requestAnimationFrame(() => composerRef.current?.focus());
+              }}
+              disabled={
+                running ||
+                composerDisabled ||
+                (mode === "live" && runtimeMode === "fixture")
+              }
+            />
+            {running && mode === "live" ? (
+              <Button variant="secondary" onClick={stopActiveRun}>
+                <Square size={13} /> Stop
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                onClick={() => void send()}
+                disabled={composerDisabled || running || !activeThread.input.trim()}
+              >
+                <Send size={15} /> Send
+              </Button>
+            )}
+          </div>
+        </section>
+
+        <aside className="pg-aside">
           <section className="card card-pad">
             <div className="card-head">
               <div>
@@ -1077,34 +1789,32 @@ function AgentPlayground({
               </div>
             </div>
             <div className="segmented" role="group" aria-label="Test mode">
-              <button type="button" className={mode === "draft" ? "active" : ""} onClick={() => setMode("draft")}>
+              <button
+                type="button"
+                className={mode === "draft" ? "active" : ""}
+                onClick={() => changeMode("draft")}
+                disabled={running}
+              >
                 Draft v{agent.draftVersion}
               </button>
               <button
                 type="button"
                 className={mode === "live" ? "active" : ""}
-                onClick={() => setMode("live")}
-                disabled={!agent.liveVersion || (runtimeMode === "live" && !canInvoke)}
+                onClick={() => changeMode("live")}
+                disabled={running || !agent.liveVersion || (runtimeMode === "live" && !canInvoke)}
                 title={
                   !agent.liveVersion
                     ? "Deploy this agent first"
                     : runtimeMode === "live" && !canInvoke
                       ? "Invoke access required"
-                      : undefined
+                      : running
+                        ? "Stop the response before switching mode"
+                        : undefined
                 }
               >
-                Live v{agent.liveVersion ?? "—"}
+                {agent.liveVersion ? `Live v${agent.liveVersion}` : "Live"}
               </button>
             </div>
-            {mode === "live" ? (
-              <div className="callout callout-info" style={{ marginTop: 10, padding: 10 }}>
-                <div style={{ fontSize: 12.5 }}>
-                  {runtimeMode === "live"
-                    ? `Live v${agent.liveVersion} uses the real deployment.`
-                    : `Inspecting Live v${agent.liveVersion}. Edits target Draft.`}
-                </div>
-              </div>
-            ) : null}
             {mode === "live" && runtimeMode === "live" ? (
               <div className="muted-box" style={{ marginTop: 10 }}>
                 <div className="field-label" style={{ marginBottom: 6 }}>Managed memory session</div>
@@ -1113,50 +1823,50 @@ function AgentPlayground({
                     <input
                       className="text-input"
                       aria-label="Memory subject type"
-                      value={memorySubjectType}
-                      onChange={(event) => setMemorySubjectType(event.target.value)}
+                      value={activeThread.memory.subjectType}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        updateActive((thread) => ({ ...thread, memory: { ...thread.memory, subjectType: value } }));
+                      }}
                       placeholder="customer"
-                      disabled={liveSessionActive || running}
+                      disabled={liveMemoryLocked}
                     />
                   </Field>
                   <Field label="Subject ID" optional>
                     <input
                       className="text-input"
                       aria-label="Memory subject ID"
-                      value={memorySubjectId}
-                      onChange={(event) => setMemorySubjectId(event.target.value)}
+                      value={activeThread.memory.subjectId}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        updateActive((thread) => ({ ...thread, memory: { ...thread.memory, subjectId: value } }));
+                      }}
                       placeholder="c42"
-                      disabled={liveSessionActive || running}
+                      disabled={liveMemoryLocked}
                     />
                   </Field>
                 </div>
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
-                    checked={memoryTemporary}
-                    onChange={(event) => setMemoryTemporary(event.target.checked)}
-                    disabled={liveSessionActive || running}
+                    checked={activeThread.memory.temporary}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      updateActive((thread) => ({ ...thread, memory: { ...thread.memory, temporary: checked } }));
+                    }}
+                    disabled={liveMemoryLocked}
                   />
                   <span>Temporary session · no memory reads or writes</span>
                 </label>
-                {liveSessionActive ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    style={{ marginTop: 8 }}
-                    disabled={running}
-                    onClick={() => {
-                      playgroundSessions.delete(agent.id);
-                      setLiveSessionActive(false);
-                      setMessages([]);
-                    }}
-                  >
-                    Start new Live conversation
-                  </Button>
-                ) : null}
-                <div className="field-hint" style={{ marginTop: 6 }}>
-                  Leave empty for agents without managed memory.
-                </div>
+                {activeThread.sessionId ? (
+                  <div className="field-hint" style={{ marginTop: 6 }}>
+                    Session {activeThread.sessionId.slice(0, 8)}
+                  </div>
+                ) : (
+                  <div className="field-hint" style={{ marginTop: 6 }}>
+                    Leave empty for agents without managed memory.
+                  </div>
+                )}
               </div>
             ) : null}
             <div className="kv-list" style={{ marginTop: 12 }}>
@@ -1171,50 +1881,51 @@ function AgentPlayground({
                   />
                 </span>
               </div>
-              <div className="kv-row">
-                <span className="kv-key">Live model</span>
-                <span className="kv-val">
-                  {agent.liveVersion ? (
+              {agent.liveVersion ? (
+                <div className="kv-row">
+                  <span className="kv-key">Live model</span>
+                  <span className="kv-val">
                     <ModelBindingSummary
                       model={agent.liveModel}
                       connectionId={agent.liveConnectionId}
                       names={connectionNames}
                       fallback="Not recorded"
                     />
-                  ) : (
-                    <span className="muted">Not deployed</span>
-                  )}
-                </span>
-              </div>
-              {actualProvider?.model ? (
+                  </span>
+                </div>
+              ) : null}
+              {activeProvider?.model ? (
                 <div className="kv-row">
                   <span className="kv-key">Actual model</span>
                   <span className="kv-val">
                     <ModelBindingSummary
-                      model={actualProvider.actualModel ?? actualProvider.model}
-                      connectionId={actualProvider.connectionId}
+                      model={activeProvider.actualModel ?? activeProvider.model}
+                      connectionId={activeProvider.connectionId}
                       names={connectionNames}
                       fallback="—"
                     />
-                    {actualProvider.actualModel && actualProvider.model && actualProvider.actualModel !== actualProvider.model ? (
-                      <span className="cell-sub"> · requested {actualProvider.model}</span>
+                    {activeProvider.actualModel &&
+                    activeProvider.model &&
+                    activeProvider.actualModel !== activeProvider.model ? (
+                      <span className="cell-sub"> · requested {activeProvider.model}</span>
                     ) : null}
-                    {typeof actualProvider.credentialVersion === "number" ? (
-                      <span className="cell-sub"> · credential v{actualProvider.credentialVersion}</span>
+                    {typeof activeProvider.credentialVersion === "number" ? (
+                      <span className="cell-sub"> · credential v{activeProvider.credentialVersion}</span>
                     ) : null}
                   </span>
                 </div>
               ) : null}
-              <div className="kv-row"><span className="kv-key">Tools</span><span className="kv-val">{attachedToolIds.length} attached</span></div>
-              <div className="kv-row"><span className="kv-key">Knowledge</span><span className="kv-val">{agent.knowledge.length} collections</span></div>
-              <div className="kv-row"><span className="kv-key">Side effects</span><span className="kv-val">Simulated · approval required</span></div>
+              {agent.knowledge.length > 0 ? (
+                <div className="kv-row">
+                  <span className="kv-key">Knowledge</span>
+                  <span className="kv-val">{agent.knowledge.length} collections</span>
+                </div>
+              ) : null}
             </div>
           </section>
-          <section className="card card-pad">
-            <h2 className="card-title" style={{ marginBottom: 8 }}>Attached tools</h2>
-            {attachedToolIds.length === 0 ? (
-              <p className="muted" style={{ fontSize: 12.5 }}>No tools attached to this draft yet.</p>
-            ) : (
+          {attachedToolIds.length > 0 ? (
+            <section className="card card-pad">
+              <h2 className="card-title" style={{ marginBottom: 8 }}>Attached tools</h2>
               <ul className="plain-list">
                 {attachedToolIds.map((toolId) => (
                   <li key={toolId} className="row" style={{ fontSize: 12.5 }}>
@@ -1223,146 +1934,9 @@ function AgentPlayground({
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          ) : null}
         </aside>
-
-        <section className="chat-panel">
-          <div className="chat-head">
-            <div>
-              <div className="cell-title">Test conversation</div>
-              <div className="cell-sub">
-                {mode === "live"
-                  ? `Live v${agent.liveVersion} · streamed session · pinned to this deployment`
-                  : `Draft v${agent.draftVersion} · test session · not visible to customers`}
-              </div>
-            </div>
-            {mode === "live" ? (
-              <Badge tone="danger">Live conversation</Badge>
-            ) : (
-              <Badge tone="accent"><CircleDashed size={11} /> Sandboxed</Badge>
-            )}
-          </div>
-          <div className="chat-log" aria-live="polite">
-            {messages.length === 0 && !running ? (
-              <div className="muted-box">
-                <p className="muted" style={{ fontSize: 12.5 }}>
-                  Send a prompt to test Draft v{agent.draftVersion}. Responses run in the server sandbox and never
-                  touch Live traffic or real external tools.
-                </p>
-              </div>
-            ) : null}
-            {messages.map((message) => (
-              <div key={message.id} className={`chat-msg ${message.role}`}>
-                <div className="chat-bubble">{message.content}</div>
-                {message.content === "" && message.role === "assistant" && running ? (
-                  <div className="chat-meta">Streaming response…</div>
-                ) : null}
-                {message.trace ? (
-                  <div className="tool-trace">
-                    <Wrench size={13} />
-                    <span>{message.trace}</span>
-                  </div>
-                ) : null}
-                <div className="chat-meta">
-                  {message.role === "user"
-                    ? `You · ${mode === "live" ? "Live conversation" : "test conversation"}`
-                    : `${agent.name} · ${mode === "live" ? `Live v${agent.liveVersion}` : `Draft v${agent.draftVersion}`}`}
-                </div>
-              </div>
-            ))}
-            {running && !(mode === "live" && messages.some((message) => message.id.startsWith("live-") && message.content === "")) ? (
-              <div className="chat-msg">
-                <div className="chat-bubble muted">
-                  {mode === "live" ? `Streaming Live v${agent.liveVersion}…` : `Running against Draft v${agent.draftVersion}…`}
-                </div>
-              </div>
-            ) : null}
-            {chatError ? (
-              <div className="callout callout-danger" role="alert">
-                <AlertTriangle size={16} />
-                <div>
-                  <strong>Test run failed.</strong> {chatError}
-                </div>
-              </div>
-            ) : null}
-          </div>
-          <div className="chat-suggestions">
-            <button type="button" className="chip-btn" onClick={() => setInput("Show me the evidence behind the plan.")}>
-              Ask for evidence
-            </button>
-            <button type="button" className="chip-btn" onClick={() => setInput("What will require approval before it can run?")}>
-              Check approvals
-            </button>
-            {mode === "live" && lastLivePrompt && !running ? (
-              <button
-                type="button"
-                className="chip-btn"
-                onClick={() => {
-                  void (async () => {
-                    if (!canInvoke) return;
-                    setRunning(true);
-                    setChatError(null);
-                    setMessages((current) => [
-                      ...current,
-                      { id: `u${Date.now()}`, role: "user", content: lastLivePrompt },
-                    ]);
-                    await sendLive(lastLivePrompt);
-                  })();
-                }}
-              >
-                Retry last message
-              </button>
-            ) : null}
-            {runtimeMode === "fixture" ? (
-              <button type="button" className="chip-btn" onClick={() => pushToast("Saved a checkpoint of this test conversation.")}>
-                Save checkpoint
-              </button>
-            ) : null}
-          </div>
-          <div className="chat-composer">
-            <textarea
-              aria-label="Test message"
-              placeholder={
-                mode === "live"
-                  ? !canInvoke
-                    ? "Invoke access is required for Live conversations"
-                    : runtimeMode === "fixture"
-                      ? "Switch to Draft for fixture Playground tests"
-                      : `Message Live v${agent.liveVersion}…`
-                  : !canTest
-                    ? "Test access is required to run prompts"
-                    : `Test a prompt against Draft v${agent.draftVersion}…`
-              }
-              value={input}
-              disabled={(mode === "live" ? !canInvoke || runtimeMode === "fixture" : !canTest) || running}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            {running && mode === "live" ? (
-              <Button variant="secondary" onClick={stopLiveRun}>
-                Stop
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                onClick={() => void send()}
-                disabled={
-                  !input.trim() ||
-                  running ||
-                  (mode === "live" ? !canInvoke || runtimeMode === "fixture" : !canTest)
-                }
-              >
-                <Send size={15} /> Send
-              </Button>
-            )}
-          </div>
-        </section>
       </div>
     </div>
   );
@@ -1440,9 +2014,7 @@ function AgentConfigure({
         if (cancelled) return;
         setMemoryBindings([]);
         setMemoryBindingsError(
-          error instanceof ApiError && error.status === 403
-            ? "Memory bindings are managed by a role with memory:manage permission."
-            : errorMessage(error),
+          error instanceof ApiError && error.status === 403 ? null : errorMessage(error),
         );
       });
     return () => {
@@ -1452,13 +2024,13 @@ function AgentConfigure({
   useEffect(() => {
     setAdvancedText(JSON.stringify(agent.rawConfig ?? {}, null, 2));
     setDelegationText(JSON.stringify({ delegates: agent.rawConfig?.delegates ?? [], handoffs: agent.rawConfig?.handoffs ?? [] }, null, 2));
-  }, [agent.rawConfig, agent.draftVersion]);
+  }, [agent.rawConfig, agent.draftVersion, agent.draftRevision]);
   return (
     <div className="stack">
       <div className="row-between">
         <div>
           <h2 className="card-title">Configuration</h2>
-          <p className="card-subtitle">Autosaves to Draft v{agent.draftVersion}. Deploy to change Live.</p>
+          <p className="card-subtitle">Autosaves to Draft v{agent.draftVersion}</p>
         </div>
         <div className="row wrap">
           {canEdit && (agent.status === "live_with_changes" || agent.liveVersion === null) ? (
@@ -1478,22 +2050,15 @@ function AgentConfigure({
           ) : saveState === "error" ? (
             <Badge tone="danger">Not saved</Badge>
           ) : (
-            <Badge tone="neutral">Revision {agent.draftVersion}</Badge>
+            <Badge tone="neutral">Revision {agent.draftRevision ?? 1}</Badge>
           )}
         </div>
       </div>
-      {!canEdit ? (
-        <div className="callout callout-info">
-          <ShieldCheck size={16} />
-          <div>View only.</div>
-        </div>
-      ) : null}
       <div className="section-grid" style={{ gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 0.85fr)" }}>
         <section className="card card-pad">
           <h3 className="card-title" style={{ marginBottom: 12 }}>Role and model</h3>
           <Field
             label="Instructions"
-            hint="Role prompt."
             error={!draft.instructions.trim() ? "Instructions cannot be empty." : undefined}
           >
             <textarea
@@ -1519,7 +2084,7 @@ function AgentConfigure({
           <Field
             label="Project group"
             optional
-            hint="Optional. Agents with deployment history cannot be moved."
+            hint="Agents with deployment history cannot be moved."
             error={moveError ?? undefined}
           >
             <div className="row wrap">
@@ -1559,10 +2124,7 @@ function AgentConfigure({
           <Field
             label="Memory binding"
             optional
-            hint={
-              memoryBindingsError ??
-              "Leave empty for no managed memory."
-            }
+            hint={memoryBindingsError ?? undefined}
           >
             <div className="row wrap">
               <select
@@ -1585,12 +2147,6 @@ function AgentConfigure({
               </select>
             </div>
           </Field>
-          <div className="muted-box">
-            <div className="row" style={{ fontSize: 12.5 }}>
-              <Sparkles size={15} color="var(--accent)" />
-              <span>Playground tests use Draft v{agent.draftVersion} with simulated writes.</span>
-            </div>
-          </div>
         </section>
         <div className="stack">
           <section className="card card-pad">
@@ -1606,7 +2162,6 @@ function AgentConfigure({
           </section>
           <section className="card card-pad">
             <h3 className="card-title" style={{ marginBottom: 10 }}>Knowledge</h3>
-            <p className="card-subtitle" style={{ marginBottom: 8 }}>Searched before the model answers.</p>
             {knowledgeOptions.length === 0 ? (
               <p className="muted" style={{ fontSize: 12.5 }}>
                 No collections yet.
@@ -1810,12 +2365,6 @@ function AgentVersions({
 }) {
   return (
     <div className="stack">
-      <div className="callout callout-info">
-        <History size={16} />
-        <div>
-          Versions are immutable. Rollbacks change only this agent&apos;s Live version.
-        </div>
-      </div>
       <div className="table-wrap">
         <table>
           <thead>
@@ -1871,12 +2420,17 @@ function AgentVersions({
   );
 }
 
+function cleanDeploymentError(message: string): string {
+  return message.replace(/;\s*(?:live|traffic) is unchanged\.?$/i, "").trim();
+}
+
 function DeployDialog({
   agent,
   open,
   canDeploy,
   submitting,
   error,
+  blockers,
   runtimeMode,
   onClose,
   onConfirm,
@@ -1886,6 +2440,7 @@ function DeployDialog({
   canDeploy: boolean;
   submitting: boolean;
   error: string | null;
+  blockers: Array<{ code?: string; message: string; remedy?: string }>;
   runtimeMode: "fixture" | "live";
   onClose: () => void;
   onConfirm: () => void;
@@ -1919,11 +2474,26 @@ function DeployDialog({
           <div><strong>Blocked:</strong> {agent.blocker}</div>
         </div>
       ) : null}
-      {error ? (
+      {error || blockers.length > 0 ? (
         <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
           <AlertTriangle size={16} />
           <div>
-            <strong>Deploy rejected. Live is unchanged.</strong> {error}
+            <strong>Deploy blocked.</strong> Live is unchanged.
+            {blockers.length > 0 ? (
+              <ul className="plain-list" style={{ marginTop: 6 }}>
+                {blockers.map((blocker, index) => (
+                  <li key={`${blocker.code ?? "blocker"}-${index}`}>
+                    <div>{blocker.message}</div>
+                    {blocker.remedy ? (
+                      <div className="cell-sub" style={{ marginTop: 2 }}>{blocker.remedy}</div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {blockers.length === 0 && error ? (
+              <div style={{ marginTop: 6 }}>{error}</div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1964,18 +2534,10 @@ function DeployDialog({
             changes.map((change) => <li key={change} className="changed">{change}</li>)
           ) : (
             <li className="changed">
-              {isDraftOnly ? "Initial draft published as the first Live version" : `Draft v${agent.draftVersion} becomes Live`}
+              {isDraftOnly ? "Initial draft published as the first Live version" : "No configuration changes"}
             </li>
           )}
-          <li className="added">Tools: {agent.tools.length} attached · permissions unchanged</li>
-          <li className="added">Knowledge: {agent.knowledge.length} collections · unchanged</li>
         </ul>
-      </div>
-      <div className="callout callout-info">
-        <ShieldCheck size={16} />
-        <div>
-          <strong>Only {agent.name} changes.</strong> Existing conversations stay pinned.
-        </div>
       </div>
     </Modal>
   );

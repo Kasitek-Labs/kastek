@@ -8,6 +8,7 @@ import { createEvidenceStore, type EvidenceStore } from "./evidence.js";
 import { TargetExecutionError } from "./engine.js";
 import { SpectraError } from "./errors.js";
 import { registerSpectraRoutes } from "./routes.js";
+import { createPairingService, registerPairingRoutes } from "./pairing.js";
 import type { LookupLike } from "./engine.js";
 import {
   ProductTelemetryClient,
@@ -93,6 +94,18 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
 
   oryAuth.registerRoutes(app);
 
+  const pairing = createPairingService({ config, store });
+  app.addHook("onReady", async () => {
+    if (config.secretKey || config.pairingPrivateJwks) {
+      await pairing.ensureReady().catch(() => undefined);
+    }
+  });
+  registerPairingRoutes(app, {
+    config,
+    store,
+    principalFor,
+    pairing,
+  });
   registerSpectraRoutes(app, {
     config,
     store,

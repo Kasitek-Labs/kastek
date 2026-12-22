@@ -16,6 +16,11 @@ import type {
   UpdateExternalHostInput,
 } from "@kasitek-labs/contracts";
 import { getDeviceId } from "./nexusTransport";
+import type {
+  FinalizeHostPairingResponse,
+  HostRevokeTokenResponse,
+  StartHostPairingResponse,
+} from "./pairingTypes";
 
 export class CloudApiError extends Error {
   constructor(
@@ -102,6 +107,37 @@ export const cloudApi = {
       `${workspacePath(workspaceId)}/hosts/external`,
       { method: "POST", body: JSON.stringify(input) },
     ),
+  startHostPairing: (
+    workspaceId: string,
+    input: {
+      name: string;
+      endpointUrl: string;
+      routingMode?: "direct" | "proxy";
+      code: string;
+      deviceId?: string;
+      serverInfo?: string;
+    },
+    dpopProof?: string,
+  ) =>
+    request<StartHostPairingResponse>(`${workspacePath(workspaceId)}/hosts/pairing/start`, {
+      method: "POST",
+      headers: dpopProof ? { dpop: dpopProof } : {},
+      body: JSON.stringify(input),
+    }),
+  finalizeHostPairing: (
+    workspaceId: string,
+    input: { pendingId: string; receipt: string },
+  ) =>
+    request<FinalizeHostPairingResponse>(`${workspacePath(workspaceId)}/hosts/pairing/finalize`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  hostRevokeToken: (workspaceId: string, hostId: string, dpopProof: string) =>
+    request<HostRevokeTokenResponse>(`${hostPath(workspaceId, hostId)}/revoke-token`, {
+      method: "POST",
+      headers: { dpop: dpopProof },
+      body: "{}",
+    }),
   updateHost: (workspaceId: string, hostId: string, input: UpdateExternalHostInput) =>
     request<{ host: CloudHost; verification?: CloudHostVerificationResponse }>(hostPath(workspaceId, hostId), {
       method: "PATCH",
@@ -123,7 +159,7 @@ export const cloudApi = {
     return request<T>(`${hostPath(workspaceId, hostId)}/server${suffix}`);
   },
   deleteHost: (workspaceId: string, hostId: string) =>
-    request<{ ok: true }>(hostPath(workspaceId, hostId), { method: "DELETE" }),
+    request<{ ok: true; remoteRevoked?: boolean }>(hostPath(workspaceId, hostId), { method: "DELETE" }),
   getSelection: (workspaceId: string) =>
     request<{ hostId: string | null; deviceId: string }>(`${workspacePath(workspaceId)}/connections/selection`),
   setSelection: (workspaceId: string, hostId: string | null) =>

@@ -425,7 +425,7 @@ export function RunInspector({ runId }: { runId: string }) {
                 <button
                   type="button"
                   className="chip-btn"
-                  onClick={() => navigate(`/agents/${agent.id}/playground`)}
+                  onClick={() => navigate(`/agents/${agent.id}/chat`)}
                 >
                   {agent.name}
                 </button>
@@ -541,7 +541,7 @@ export function RunInspector({ runId }: { runId: string }) {
                     <button
                       type="button"
                       className="chip-btn"
-                      onClick={() => navigate(`/agents/${agent.id}/playground`)}
+                      onClick={() => navigate(`/agents/${agent.id}/chat`)}
                     >
                       {agent.name}
                     </button>
@@ -637,7 +637,7 @@ export function RunInspector({ runId }: { runId: string }) {
                 <Button variant="secondary" onClick={() => navigate("/approvals")}>
                   <ShieldCheck size={14} /> Open Approvals
                 </Button>
-                <Button variant="secondary" onClick={() => navigate(`/agents/${run.agentId}/playground`)}>
+                <Button variant="secondary" onClick={() => navigate(`/agents/${run.agentId}/chat`)}>
                   <Play size={14} /> Test in Playground
                 </Button>
                 <Button variant="ghost" onClick={() => navigate("/operations")}>
@@ -684,7 +684,7 @@ export function RunInspector({ runId }: { runId: string }) {
                 )}
                 <Button
                   variant="secondary"
-                  onClick={() => navigate(`/agents/${run.agentId}/playground`)}
+                  onClick={() => navigate(`/agents/${run.agentId}/chat`)}
                 >
                   <Play size={14} /> Test in Playground
                 </Button>
@@ -696,7 +696,7 @@ export function RunInspector({ runId }: { runId: string }) {
               <div className="row wrap">
                 <Button
                   variant="secondary"
-                  onClick={() => navigate(`/agents/${run.agentId}/playground`)}
+                  onClick={() => navigate(`/agents/${run.agentId}/chat`)}
                 >
                   <Play size={14} /> Open Playground
                 </Button>

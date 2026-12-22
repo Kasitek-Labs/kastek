@@ -1,20 +1,25 @@
-import {
-  BarChart3,
-  HelpCircle,
-  House,
-  Plus,
-  Rocket,
-  Server,
-  Settings,
-} from "lucide-react";
+import { useState } from "react";
+import { Modal } from "@/nexus-ui/primitives";
+import { Check, ChevronsUpDown, HelpCircle, Plus, Server, Settings } from "lucide-react";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import type { CloudHost, CloudWorkspace } from "@kasitek-labs/contracts";
-import {
-  ShellOptionRow,
-  type ShellNavGroup,
-  type ShellServerContext,
-} from "@/nexus-ui";
+import type { ShellNavItem, ShellServerContext } from "@/nexus-ui";
+import { useNavigate } from "react-router-dom";
 import { hostStatusLabel, hostStatusTone } from "../features/common";
+
+export function nexusHelpUrl(): string {
+  return docsHelpUrl("nexus", "overview");
+}
+
+export function nexusHelpNavItem(): ShellNavItem {
+  return {
+    id: "help",
+    label: "Help",
+    icon: HelpCircle,
+    title: "Open Nexus documentation",
+    onSelect: () => window.open(nexusHelpUrl(), "_blank", "noopener,noreferrer"),
+  };
+}
 
 export function NexusMark({ size = 24 }: { size?: number }) {
   return (
@@ -25,72 +30,12 @@ export function NexusMark({ size = 24 }: { size?: number }) {
   );
 }
 
-export function buildCloudNavGroups(
-  pathname: string,
-  navigate: (to: string) => void,
-): ShellNavGroup[] {
-  return [
-    {
-      id: "cloud",
-      label: "",
-      collapsible: false,
-      items: [
-        {
-          id: "overview",
-          label: "Overview",
-          icon: House,
-          active: pathname === "/overview",
-          onSelect: () => navigate("/overview"),
-        },
-        {
-          id: "deployments",
-          label: "Deployments",
-          icon: Rocket,
-          active: pathname.startsWith("/deployments"),
-          onSelect: () => navigate("/deployments"),
-        },
-        {
-          id: "usage",
-          label: "Usage",
-          icon: BarChart3,
-          active: pathname.startsWith("/usage"),
-          onSelect: () => navigate("/usage"),
-        },
-      ],
-    },
-    {
-      id: "manage",
-      label: "Manage",
-      collapsible: false,
-      items: [
-        {
-          id: "settings",
-          label: "Settings",
-          icon: Settings,
-          active: pathname === "/settings" || pathname.startsWith("/settings/"),
-          onSelect: () => navigate("/settings"),
-        },
-        {
-          id: "help",
-          label: "Help",
-          icon: HelpCircle,
-          title: "Open Nexus documentation",
-          onSelect: () => window.open(docsHelpUrl("nexus", "overview"), "_blank", "noopener,noreferrer"),
-        },
-      ],
-    },
-  ];
-}
-
 export interface CloudServerContextOptions {
   workspace: CloudWorkspace | null;
   workspaces: CloudWorkspace[];
   hosts: CloudHost[];
   activeHost?: CloudHost | null;
-  /** When true, the selector shows the Nexus workspace scope (not an Agent Server). */
-  cloudScope?: boolean;
   onSelectWorkspace: (workspaceId: string) => void;
-  onSelectCloud: () => void;
   onSelectHost: (host: CloudHost) => void;
   onConnect?: () => void;
   onManageConnections?: () => void;
@@ -101,21 +46,11 @@ export function buildCloudServerContext({
   workspaces,
   hosts,
   activeHost,
-  cloudScope = false,
   onSelectWorkspace,
-  onSelectCloud,
   onSelectHost,
   onConnect,
   onManageConnections,
 }: CloudServerContextOptions): ShellServerContext {
-  const workspaceOption = {
-    id: "workspace",
-    label: "Workspace overview",
-    description: workspace?.name ?? "Deployments, usage & settings",
-    icon: <NexusMark size={14} />,
-    active: cloudScope || !activeHost,
-    onSelect: onSelectCloud,
-  };
   const serverOptions = [
     ...hosts.map((host) => ({
       id: host.id,
@@ -123,7 +58,7 @@ export function buildCloudServerContext({
       description: `${hostDescription(host)}${host.endpointUrl ? ` · ${host.endpointUrl}` : ""}`,
       icon: <Server size={14} />,
       tone: hostStatusTone(host.status),
-      active: !cloudScope && activeHost?.id === host.id,
+      active: activeHost?.id === host.id,
       onSelect: () => onSelectHost(host),
     })),
     ...(onConnect
@@ -153,45 +88,12 @@ export function buildCloudServerContext({
   ];
 
   return {
-    icon: activeHost && !cloudScope ? <Server size={13} /> : <NexusMark size={13} />,
-    label: activeHost && !cloudScope ? activeHost.name : (workspace?.name ?? "Nexus"),
-    tone: activeHost && !cloudScope ? hostStatusTone(activeHost.status) : undefined,
-    groups: [
-      { label: "Workspace", options: [workspaceOption] },
-      { label: "Agent Servers", options: serverOptions },
-    ],
-    children: (
-      <>
-        {workspaces.length > 1 ? (
-          <ShellOptionRow label="Workspace">
-            <select
-              className="cloud-shell-select"
-              aria-label="Workspace"
-              value={workspace?.id ?? ""}
-              onChange={(event) => onSelectWorkspace(event.target.value)}
-            >
-              {workspaces.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </ShellOptionRow>
-        ) : null}
-        {workspaces.length > 1 && workspace ? (
-          <div className="cloud-shell-context">
-            <span className="cloud-shell-context-role">{workspace.role}</span>
-            <span className="mono">{workspace.slug}</span>
-          </div>
-        ) : null}
-        {hosts.length === 0 && onConnect ? (
-          <div className="cloud-shell-context">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onConnect}>
-              Connect Agent Server
-            </button>
-          </div>
-        ) : null}
-      </>
+    icon: activeHost ? <Server size={13} /> : <NexusMark size={13} />,
+    label: activeHost ? activeHost.name : "Select server",
+    tone: activeHost ? hostStatusTone(activeHost.status) : undefined,
+    groups: [{ label: "Agent Servers", options: serverOptions }],
+    workspace: workspace && (
+      <WorkspaceSwitcher current={workspace} options={workspaces} onSelect={onSelectWorkspace} />
     ),
   };
 }
@@ -218,4 +120,57 @@ export function routingLabel(mode: CloudHost["routingMode"]): string {
 export function hostDescription(host: CloudHost): string {
   const kind = host.kind === "external" ? "External Agent Server" : "Managed deployment";
   return `${kind} · ${routingLabel(host.routingMode)} · ${hostStatusLabel(host.status)}`;
+}
+
+function WorkspaceSwitcher({ current, options, onSelect }: {
+  current: CloudWorkspace;
+  options: CloudWorkspace[];
+  onSelect: (id: string) => void;
+}) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+  const matches = options.filter(item =>
+    item.name.toLowerCase().includes(query.trim().toLowerCase())
+  );
+  return (
+    <>
+      <button type="button" className="nexus-workspace" title={current.name}
+        aria-label={`Switch workspace, ${current.name}`} aria-haspopup="dialog"
+        onClick={() => setOpen(true)}>
+        <span>{current.name}</span>
+        <ChevronsUpDown size={15} aria-hidden="true" />
+      </button>
+      <Modal open={open} title="Switch workspace" size="sm" onClose={close}>
+        {options.length > 5 && (
+          <input className="text-input" type="search" aria-label="Search workspaces"
+            placeholder="Search workspaces" value={query} onChange={e => setQuery(e.target.value)} />
+        )}
+        <div className="workspace-choices">
+          {matches.map(item => (
+            <button key={item.id} type="button" aria-current={current.id === item.id}
+              onClick={() => {
+                close();
+                if (current.id !== item.id) onSelect(item.id);
+              }}>
+              <span className="workspace-initial" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>
+              <span>{item.name}</span>
+              {current.id === item.id && <Check size={17} aria-label="Current workspace" />}
+            </button>
+          ))}
+          {!matches.length && <p role="status">No workspaces found</p>}
+        </div>
+        <button type="button" className="workspace-add" onClick={() => {
+          close();
+          navigate("/settings?newWorkspace=1");
+        }}>
+          <Plus size={17} /> New workspace
+        </button>
+      </Modal>
+    </>
+  );
 }

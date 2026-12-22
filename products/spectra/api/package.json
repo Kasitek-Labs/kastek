@@ -43,7 +43,8 @@
     "@kasitek/evals-targets": "0.2.0",
     "fastify": "5.12.5",
     "pg": "^8.16.3",
-    "zod": "^4.0.0"
+    "zod": "^4.0.0",
+    "jose": "6.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

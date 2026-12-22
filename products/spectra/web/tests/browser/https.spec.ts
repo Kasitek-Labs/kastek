@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { shot } from "./artifacts";
 import { signIn } from "./auth";
 import { startDirectFixture } from "./direct-fixture";
+import { assertNoBrowserSecrets, pairFixture, signInForDirect } from "./direct-pairing";
 
 test.use({ ignoreHTTPSErrors: true });
 
@@ -29,20 +30,14 @@ test("direct server over local HTTPS with a trusted self-signed certificate comp
   });
   try {
     expect(fixture.baseUrl.startsWith("https://127.0.0.1:")).toBe(true);
-    await page.goto("/servers");
-    await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-    await page.getByLabel("Display name (optional)").fill("HTTPS direct");
-    await page.getByLabel("Server URL").fill(fixture.baseUrl);
-    await page.getByLabel("API token").fill(fixture.token);
-    await page.getByRole("button", { name: "Test connection and open workspace" }).click();
-    await page.waitForURL("**/direct");
+    const { workspaceId } = await signInForDirect(page);
+    await pairFixture(page, fixture, { name: "HTTPS direct", workspaceId });
     await page.getByRole("heading", { name: "HTTPS direct workspace" }).waitFor();
     await page.getByRole("button", { name: "Run suite on this server" }).click();
     const result = page.locator(".direct-run-result");
     await result.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
     await result.getByText("100%", { exact: true }).first().waitFor();
-    const saved = await page.evaluate(() => JSON.stringify({ ...localStorage }));
-    expect(saved).not.toContain("https-direct-token");
+    await assertNoBrowserSecrets(page, ["https-direct-token"]);
     await shot(page, "https-direct-01-run");
     await page.getByRole("link", { name: "Connection details" }).click();
     await page.waitForURL("**/direct/connection");
@@ -128,12 +123,13 @@ test("direct server with a mismatched CORS origin fails closed with actionable c
     allowedOrigins: ["https://allowed-origin.example.test"],
   });
   try {
+    await signInForDirect(page);
     await page.goto("/servers");
-    await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
+    await page.getByRole("heading", { name: "Pair a Spectra evaluation server" }).waitFor();
     await page.getByLabel("Display name (optional)").fill("CORS blocked server");
     await page.getByLabel("Server URL").fill(fixture.baseUrl);
-    await page.getByLabel("API token").fill(fixture.token);
-    await page.getByRole("button", { name: "Test connection and open workspace" }).click();
+    await page.getByLabel("Pairing code").fill("spc_cors_test_code");
+    await page.getByRole("button", { name: "Pair server and open workspace" }).click();
     const alert = page.getByRole("alert").filter({ hasText: /Could not reach the self-hosted server/ });
     await alert.waitFor();
     await alert.getByText(/EVALS_CORS_ORIGINS/).waitFor();

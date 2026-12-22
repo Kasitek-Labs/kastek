@@ -1,15 +1,15 @@
 import { NavLink } from "react-router-dom";
 import { cx } from "@/nexus-ui";
 
-export function SettingsTabs() {
+export function SettingsTabs({ serverId }: { serverId?: string }) {
   return (
     <div className="cloud-settings-tabs" role="navigation" aria-label="Settings sections">
       <NavLink to="/settings" end className={({ isActive }) => cx("cloud-settings-tab", isActive && "active")}>
-        General
+        Workspace
       </NavLink>
-      <NavLink to="/settings/connections" className={({ isActive }) => cx("cloud-settings-tab", isActive && "active")}>
-        Connections
-      </NavLink>
+      <NavLink to="/usage" className={({ isActive }) => cx("cloud-settings-tab", isActive && "active")}>Billing &amp; usage</NavLink>
+      {serverId && <NavLink to={`/settings/connections/${serverId}/workspace/settings`}
+        className={({ isActive }) => cx("cloud-settings-tab", isActive && "active")}>Server settings</NavLink>}
     </div>
   );
 }

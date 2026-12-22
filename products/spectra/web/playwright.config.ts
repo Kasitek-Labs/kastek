@@ -55,9 +55,10 @@ if (existsSync(oryCertPath) && existsSync(testCertPath)) {
   writeFileSync(caBundlePath, `${readFileSync(oryCertPath, "utf8").trim()}\n${readFileSync(testCertPath, "utf8").trim()}\n`);
 }
 
-const apiPort = 4180;
-const webPort = 3180;
+const apiPort = Number(process.env.SPECTRA_TEST_API_PORT ?? 4180);
+const webPort = Number(process.env.SPECTRA_TEST_WEB_PORT ?? 3180);
 const baseURL = `http://127.0.0.1:${webPort}`;
+process.env.SPECTRA_TEST_WEB_ORIGIN = baseURL;
 
 export default defineConfig({
   testDir: path.join(webDir, "tests/browser"),
@@ -97,6 +98,8 @@ export default defineConfig({
         NODE_ENV: "development",
         HOST: "127.0.0.1",
         PORT: String(apiPort),
+        PORT: String(apiPort),
+        SPECTRA_PAIRING_ISSUER: baseURL,
         SPECTRA_STORE: "memory",
         SPECTRA_FRONTEND_URL: baseURL,
         SPECTRA_SESSION_SECRET: "ory-browser-session-secret-value-long-enough-1234",
@@ -120,6 +123,7 @@ export default defineConfig({
       timeout: 60_000,
       env: {
         SPECTRA_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
+        SPECTRA_WEB_PORT: String(webPort),
       },
     },
   ],

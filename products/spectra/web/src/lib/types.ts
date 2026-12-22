@@ -409,17 +409,29 @@ export interface DirectCapabilities {
   serverVersion?: string;
   mode?: string;
   directBrowserAccess?: boolean;
+  pairing?: {
+    protocolVersion?: string;
+    enabled?: boolean;
+    required?: boolean;
+  };
   capabilities: string[];
 }
 
 export interface DirectConnection {
   id: string;
+  pairingId: string;
+  workspaceId: string;
   name: string;
   baseUrl: string;
   apiVersion: string;
   serverVersion: string;
   workspaceName: string;
+  serverId: string;
+  serverName: string;
+  serverKeyThumbprint: string;
+  issuer: string;
   capabilities: string[];
+  permissions: string[];
   lastConnectedAt: string;
 }
 

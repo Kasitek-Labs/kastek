@@ -554,3 +554,87 @@
   gap: 10px;
   margin-top: 6px;
 }
+
+.shell-sidebar .shell-brand-row {
+  position: relative;
+  gap: 3px;
+  padding-inline: 0;
+}
+.shell-brand-row .shell-brand { flex: none; }
+.nexus-workspace {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  padding: 5px 0;
+  border-radius: 5px;
+}
+
+.nexus-workspace, .workspace-choices button, .workspace-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.nexus-workspace span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nexus-workspace svg, .workspace-choices svg { flex: none; margin-left: auto; color: var(--muted); }
+.workspace-choices { max-height: 45dvh; overflow-y: auto; }
+.workspace-choices button, .workspace-add {
+  width: 100%;
+  padding: 10px;
+  text-align: left;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.workspace-initial {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 30px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: 8px;
+}
+.workspace-choices button[aria-current="true"] svg { color: var(--accent-ink); }
+.workspace-add { border-top: 1px solid var(--line); margin-top: 8px; padding: 13px 16px; }
+.nexus-workspace:hover, .workspace-choices button:hover, .workspace-add:hover { background: var(--surface-2); }
+.app-frame.is-collapsed:not(.is-mobile-open) .nexus-workspace { display: none; }
+.nexus-profile {
+  position: fixed;
+  inset: auto auto 62px 10px;
+  margin: 0;
+  width: 205px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 5px;
+  color: inherit;
+  box-shadow: 0 8px 24px #0003;
+}
+.nexus-profile button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 9px;
+  border-radius: 6px;
+}
+.nexus-profile button:hover { background: var(--line); }

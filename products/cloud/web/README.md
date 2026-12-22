@@ -40,9 +40,25 @@ Open `http://127.0.0.1:3160`. The Vite dev server proxies `/api` and `/health` t
 - `/settings`: account, workspace creation and theme
 - `/hosts`, `/hosts/connect`: redirect to the connection routes above
 
+## Playground chat
+
+The agent Playground keeps conversations in memory, scoped by the active signed-in session, Agent Server transport and agent. Draft and Live modes each have their own thread history. A thread owns its transcript, composer input, error, actual provider metadata, managed-memory subject settings and, for Live conversations, the real Agent Server `/v1/sessions` ID. State is restored when switching agents, modes or threads and is cleared on logout or transport change. Nothing is written to browser storage.
+
+Assistant messages render CommonMark and GFM with `react-markdown` and `remark-gfm` for both draft replies and streamed Live output. Raw HTML is skipped, unsafe link and image protocols are rejected, external images render a click-to-load prompt instead of making an automatic request, and fenced code blocks include a copy action. Wide tables and code blocks scroll inside the message column.
+
+Draft test runs start a fresh sandbox session on every `/v1/agent-drafts/:id/test-runs` request. The first prompt in a thread is sent verbatim; follow-up prompts include bounded recent context from that same thread only (up to 8 messages, 6000 characters total, 1600 characters per message). Live conversations reuse their per-thread session ID across messages.
+
+The composer includes a compact per-chat model picker next to Send. Each thread owns its model choice; new chats start on the agent's model and any thread can reset to it. The picker opens upward, groups active provider accounts by provider with brand icons, lists discovered models with context sizes and free badges, supports search, pagination, keyboard navigation, loading/error/empty states and stays within mobile viewport bounds in light and dark themes. It reuses `/v1/capabilities`, `/v1/provider-connections` and `/v1/provider-connections/:id/models`, including Nexus Default's `openrouter/free` and discovered free models.
+
+Draft selection is passed only to the sandbox test-run request (`model: { connectionId, model }`). The Agent Server validates the tenant-owned active connection, capabilities and managed free-model restrictions on an ephemeral execution config; stored drafts, versions, deployments and workspace defaults are unchanged. Live selection is available only within the pinned deployment connection through the session model override API, resets to the deployed model with `model: null`, and otherwise renders the deployed model read-only. Serving/requested models stay visible in message traces.
+
 ## Verify
 
 ```sh
 pnpm --filter @kasitek/cloud-web typecheck
+pnpm --filter @kasitek/cloud-web test
+pnpm --filter @kasitek/cloud-web test:browser
 pnpm --filter @kasitek/cloud-web build
 ```
+
+`test:browser` includes an isolated Playwright fixture under `tests/fixtures/playground/` that verifies Markdown rendering, XSS handling, click-to-load images, IME/keyboard behavior, draft context isolation, per-thread Live sessions, stop/retry, autoscroll, model picking/filtering/pagination/keyboard selection, per-chat model isolation and reset, Live session model overrides, and a small dark viewport without using live workspace services.

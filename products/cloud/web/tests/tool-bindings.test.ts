@@ -1,10 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  ALL_TOOL_CATEGORY,
+  BUILTIN_TOOLS,
+  FALLBACK_MCP_CATALOGUE,
   buildWorkspaceToolChoices,
+  filterToolCatalogue,
+  normalizeBuiltinToolOptions,
   normalizeMcpConnection,
   resolveToolLabel,
   suggestConnectionName,
+  toolCatalogueCategories,
   type WorkspaceToolRecord,
 } from "../src/nexus-ui/toolBindings.ts";
 import { WORKSPACE_NAV_GROUPS, workspaceRouteTitle } from "../src/nexus-ui/workspaceNav.tsx";
@@ -120,6 +126,66 @@ test("buildWorkspaceToolChoices groups multiple accounts, pending connections, H
   assert.equal(resolveToolLabel("tool_missing", tools, connections), "tool_missing");
 });
 
+test("built-in tool labels include the zero-setup utility tools", () => {
+  assert.deepEqual(
+    BUILTIN_TOOLS.map((tool) => tool.label),
+    ["Web search", "Web fetch", "System health", "Current time", "Calculator", "JSON extract"],
+  );
+  assert.equal(resolveToolLabel("current_time", [], []), "Current time");
+  assert.equal(resolveToolLabel("calculate", [], []), "Calculator");
+  assert.equal(resolveToolLabel("json_extract", [], []), "JSON extract");
+});
+
+test("fallback catalogue is synced with the expanded 24-entry catalogue and category filtering helpers", () => {
+  assert.equal(FALLBACK_MCP_CATALOGUE.length, 24);
+  assert.equal(new Set(FALLBACK_MCP_CATALOGUE.map((entry) => entry.id)).size, 24);
+  const ids = FALLBACK_MCP_CATALOGUE.map((entry) => entry.id);
+  for (const id of [
+    "vercel",
+    "cloudflare",
+    "neon",
+    "posthog",
+    "gitlab",
+    "datadog",
+    "hubspot",
+    "paypal",
+    "clickup",
+    "monday",
+    "airtable",
+    "box",
+    "zapier",
+  ]) {
+    assert.ok(ids.includes(id), `${id} missing from fallback catalogue`);
+  }
+
+  const categories = toolCatalogueCategories(FALLBACK_MCP_CATALOGUE);
+  assert.equal(categories[0], ALL_TOOL_CATEGORY);
+  assert.deepEqual(categories, [
+    "All",
+    "Productivity",
+    "Developer",
+    "CRM & Support",
+    "Communication",
+    "Data & payments",
+    "Automation",
+  ]);
+
+  const developer = filterToolCatalogue(FALLBACK_MCP_CATALOGUE, { category: "Developer" });
+  assert.ok(developer.some((entry) => entry.id === "vercel"));
+  assert.ok(developer.some((entry) => entry.id === "datadog"));
+  assert.equal(developer.some((entry) => entry.id === "linear"), false);
+  assert.ok(developer.every((entry) => entry.category === "Developer"));
+
+  const paymentSearch = filterToolCatalogue(FALLBACK_MCP_CATALOGUE, { search: "paypal" });
+  assert.deepEqual(paymentSearch.map((entry) => entry.id), ["paypal"]);
+  const combined = filterToolCatalogue(FALLBACK_MCP_CATALOGUE, {
+    search: "zapier",
+    category: "Automation",
+  });
+  assert.deepEqual(combined.map((entry) => entry.id), ["zapier"]);
+  assert.equal(filterToolCatalogue(FALLBACK_MCP_CATALOGUE, { category: "All" }).length, 24);
+});
+
 test("workspace navigation exposes Tools and Providers cleanly and keeps legacy route matches", () => {
   const items = WORKSPACE_NAV_GROUPS.flatMap((group) => group.items);
   const tools = items.find((item) => item.id === "tools");
@@ -145,4 +211,47 @@ test("workspace navigation exposes Tools and Providers cleanly and keeps legacy 
   assert.equal(workspaceRouteTitle("/tools"), "Tools");
   assert.equal(workspaceRouteTitle("/tools/conn_1"), "Tool");
   assert.equal(workspaceRouteTitle("/applications"), "Tools");
+});
+
+test("normalizeBuiltinToolOptions preserves configuration status and setup notes", () => {
+  const options = normalizeBuiltinToolOptions({
+    tools: [
+      {
+        id: "web_search",
+        label: "Web search",
+        description: "Search the live web.",
+        configured: false,
+        requiresSetup: true,
+        setupNote: "Configure a web search provider under Providers → Web search.",
+      },
+      {
+        id: "current_time",
+        label: "Current time",
+        description: "Get the current time.",
+        configured: true,
+        requiresSetup: false,
+      },
+    ],
+  });
+  assert.equal(options.length, 2);
+  assert.deepEqual(options[0], {
+    id: "web_search",
+    label: "Web search",
+    description: "Search the live web.",
+    configured: false,
+    requiresSetup: true,
+    setupNote: "Configure a web search provider under Providers → Web search.",
+  });
+  assert.deepEqual(options[1], {
+    id: "current_time",
+    label: "Current time",
+    description: "Get the current time.",
+    configured: true,
+    requiresSetup: false,
+  });
+
+  // Fallback keeps options usable when payload is empty.
+  const fallback = normalizeBuiltinToolOptions({ tools: [] });
+  assert.equal(fallback.length, BUILTIN_TOOLS.length);
+  assert.equal(fallback[0]?.configured, undefined);
 });

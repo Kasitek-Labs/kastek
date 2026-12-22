@@ -4,9 +4,11 @@ Status: current as of 2026-12-20.
 
 Hosted Nexus provides one bounded free inference route through the Cloud API.
 The module lives inside `products/cloud/api`; there is no separate inference
-service. It serves the fixed OpenRouter model `openrouter/free` through the
-fixed upstream endpoint `https://openrouter.ai/api/v1/chat/completions`. There
-is no automatic paid fallback, no paid model override and no caller-supplied
+service. It serves free OpenRouter chat models, defaulting to the
+`openrouter/free` router, through the fixed upstream endpoint
+`https://openrouter.ai/api/v1/chat/completions`. The free chat model list is
+read from `https://openrouter.ai/api/v1/models` and cached in memory. There is
+no automatic paid fallback, no paid model override and no caller-supplied
 upstream URL.
 
 ## Security model
@@ -23,7 +25,9 @@ upstream URL.
 - Request bodies are narrowed to OpenAI-compatible chat fields. Forbidden
   fields (`provider`, `models`, `route`, `transforms`, `plugins`, `endpoint`,
   `base_url`, `api_key`, `fallbacks`) and any model other than
-  `openrouter/free` are rejected. Upstream redirects are never followed.
+  `openrouter/free` or a model in the discovered free OpenRouter chat list are
+  rejected. If the free list cannot be fetched, only `openrouter/free` is
+  accepted. Upstream redirects are never followed.
 - Only the platform key is sent upstream. Caller cookies, bearer grants and
   other credentials are not forwarded.
 - Stored request accounting contains tokens, status, duration, model IDs and an
@@ -44,6 +48,7 @@ membership. Grant/revoke/policy mutations require workspace `owner` or `admin`.
 | `POST` | `/api/v1/workspaces/:workspaceId/inference/grants` | Create a scoped grant (`inference:invoke`). Returns the raw token once. |
 | `POST` | `/api/v1/workspaces/:workspaceId/inference/grants/:grantId/revoke` | Revoke a grant immediately. |
 | `PUT` | `/api/v1/workspaces/:workspaceId/inference/policy` | Enable/disable workspace entitlement or set bounded limit overrides. |
+| `GET` | `/v1/inference/models` | Free OpenRouter chat models authenticated by grant Bearer token, default `openrouter/free` first. |
 | `POST` | `/v1/inference/chat/completions` | OpenAI-compatible inference proxy authenticated by grant Bearer token. |
 
 Inference errors use `{ error: { code, message, details? } }` with
@@ -58,8 +63,16 @@ Representative codes: `AUTH_REQUIRED`, `INVALID_GRANT`, `GRANT_REVOKED`,
 
 ## Quotas and durable accounting
 
-Every admitted request reserves estimated input tokens plus bounded output
-tokens in one database transaction before any upstream call. The transaction
+Output length is caller-controlled. The gateway does not apply a default output
+limit and does not cap an explicit `max_tokens`/`max_completion_tokens`; a
+supplied value is forwarded unchanged and an absent value is omitted so the
+upstream model applies its own maximum. Consequently a reservation covers the
+estimated input plus only an explicit caller output limit — never an assumed or
+model-wide output capacity. Actual upstream usage is reconciled at
+finalization, and the workspace/global concurrency limits bound in-flight work.
+
+Every admitted request reserves estimated input tokens plus any explicit output
+limit in one database transaction before any upstream call. The transaction
 locks a global serialization row and the workspace policy row so admissions are
 atomic across Cloud API instances:
 
@@ -102,14 +115,17 @@ Server-only environment (see `api/.env.example`; never commit real values):
 | `CLOUD_INFERENCE_WORKSPACE_REQUESTS_PER_MINUTE` | `10` | Default workspace per-minute rate. |
 | `CLOUD_INFERENCE_WORKSPACE_MAX_CONCURRENT` | `2` | Default workspace concurrency. |
 | `CLOUD_INFERENCE_MAX_WORKSPACE_*` | see example | Configured ceilings for per-workspace policy overrides. |
-| `CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS` | `512` | Default output token reservation. |
-| `CLOUD_INFERENCE_MAX_OUTPUT_TOKENS` | `1024` | Hard output cap; request values are clamped. |
 | `CLOUD_INFERENCE_REQUEST_TIMEOUT_MS` | `60000` | Total upstream timeout (also aborts streams). |
 | `CLOUD_INFERENCE_MAX_REQUEST_BYTES` | `262144` | Route body limit. |
 | `CLOUD_INFERENCE_MAX_INPUT_TOKENS` | `16000` | Estimated input token limit. |
 | `CLOUD_INFERENCE_MAX_MESSAGES` | `200` | Message count limit. |
 | `CLOUD_INFERENCE_GRANT_TTL_DAYS` | `90` | Default/maximum grant lifetime. |
 | `CLOUD_INFERENCE_MAX_GRANTS_PER_WORKSPACE` | `10` | Active grant cap per workspace. |
+
+The former `CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS` and
+`CLOUD_INFERENCE_MAX_OUTPUT_TOKENS` variables are retired and no longer read;
+deployments can remove them. Callers that need a specific output limit send
+`max_tokens` or `max_completion_tokens` with the request.
 
 Migration: `api/schema/003_managed_inference.sql` adds
 `inference_workspace_policies`, `inference_grants`, `inference_requests`,
@@ -146,7 +162,8 @@ Postgres store starts.
    `POST /api/v1/workspaces/:id/inference/grants` (authenticated KasiTek session)
    and create a provider connection on the Agent Server with
    `presetId: "kasitek-auto"`, `apiKey: <grant>`,
-   `model: "openrouter/free"`. The upstream OpenRouter key is never configured
+   `model: "openrouter/free"` (or another `:free` model from
+   `GET /v1/inference/models`). The upstream OpenRouter key is never configured
    on the Agent Server.
 
 ## Rollback
@@ -180,17 +197,25 @@ Postgres store starts.
 Tests use a controlled fake upstream and mocked cloud endpoints; no live user
 prompts or paid OpenRouter calls are made.
 
-- `products/cloud/api/tests/inference.test.ts`: fixed endpoint/model,
-  authorization/negative authorization, unredeemable/revoked/expired grants,
-  role/workspace isolation, model restriction, secret redaction, streaming and
-  tool calls, cancellation, timeout, quota/rate/concurrency/global races,
-  upstream failure mapping and no paid fallback.
+- `products/cloud/api/tests/inference.test.ts`: fixed endpoint, free model
+  discovery and fallback, authorization/negative authorization,
+  unredeemable/revoked/expired grants, role/workspace isolation, model
+  restriction, secret redaction, streaming and tool calls, cancellation,
+  timeout, quota/rate/concurrency/global races, upstream failure mapping and no
+  paid fallback. Also proves an absent output limit is omitted, explicit
+  limits are forwarded unchanged, and token quota admission uses actual
+  accounting without reserving model capacity.
+- `products/cloud/api/tests/inference.e2e.test.ts`: a real local HTTP server
+  and a listening Cloud API prove over real HTTP that a >4096-token completion
+  passes through, explicit `max_tokens`/`max_completion_tokens` values are
+  forwarded unchanged and reported upstream usage is included in accounting.
 - `products/cloud/api/tests/inference.postgres.test.ts` (with
   `CLOUD_TEST_DATABASE_URL`): two store instances sharing Postgres prove atomic
   accounting, durable allowance/actual model, hashed grant storage and stale
   reservation reclaim.
 - Agent Server `test/managed-inference.test.ts`: opt-in config, fixed
-  endpoint/model, BYOK/default isolation, streaming tool calls, cancellation,
-  redacted errors and preflight checks.
+  endpoint, free model listing, default and explicit free model selection,
+  BYOK/default isolation, streaming tool calls, cancellation, redacted errors
+  and preflight checks.
 - `products/cloud/web/tests/platform-inference.test.ts`: UI status, error,
   quota and cancellation labels.

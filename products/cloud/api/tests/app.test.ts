@@ -111,24 +111,11 @@ test("cloud API creates workspaces and isolates them per account", async () => {
   }
 });
 
-test("cloud API tests, connects, reconnects and checks a proxied remote Agent Server", async () => {
-  const calls: Array<{ url: string; authorization: string | null }> = [];
-  let mode: "ok" | "down" | "unauthorized" | "wrong" | "timeout" = "ok";
-  const fetchImpl: FetchLike = async (input, init) => {
-    const url = String(input);
-    const headers = new Headers(init?.headers);
-    calls.push({ url, authorization: headers.get("authorization") });
-    if (url.endsWith("/v1/capabilities")) {
-      if (mode === "down") return jsonResponse({ error: "down" }, 503);
-      if (mode === "unauthorized") return jsonResponse({ error: "no" }, 401);
-      if (mode === "wrong") return jsonResponse({ hello: "world" });
-      if (mode === "timeout") throw new DOMException("timed out", "TimeoutError");
-      return jsonResponse(capabilities());
-    }
-    if (url.endsWith("/v1/workspace/agents?limit=250")) {
-      return jsonResponse({ agents: [{ id: "agent-1", name: "Support", state: "active", latestVersion: 3 }] });
-    }
-    return jsonResponse({ error: "not found" }, 404);
+test("legacy static Agent Server credentials are rejected and no unpaired host is created", async () => {
+  const calls: string[] = [];
+  const fetchImpl: FetchLike = async (input) => {
+    calls.push(String(input));
+    return jsonResponse({ hello: "unexpected" });
   };
   const app = await buildCloudApp({
     config: testConfig(),
@@ -140,22 +127,14 @@ test("cloud API tests, connects, reconnects and checks a proxied remote Agent Se
     const session = await app.inject({ method: "GET", url: "/api/v1/session", headers });
     const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
 
-    // Test-before-save endpoint does not create a host.
     const tested = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/hosts/test`,
       headers,
-      payload: {
-        endpointUrl: "https://agents.example.com/",
-        routingMode: "proxy",
-        credential: "secret-token",
-      },
+      payload: { endpointUrl: "https://agents.example.com/", routingMode: "proxy", credential: "secret-token" },
     });
-    assert.equal(tested.statusCode, 200);
-    assert.equal((tested.json() as { verification: { ok: boolean; category: string } }).verification.ok, true);
-    assert.equal((tested.json() as { verification: { category: string } }).verification.category, "ok");
-    const beforeConnect = await app.inject({ method: "GET", url: `/api/v1/workspaces/${workspaceId}/hosts`, headers });
-    assert.equal((beforeConnect.json() as { hosts: unknown[] }).hosts.length, 0);
+    assert.equal(tested.statusCode, 410);
+    assert.equal((tested.json() as { error: { code: string } }).error.code, "PAIRING_REQUIRED");
 
     const connected = await app.inject({
       method: "POST",
@@ -168,370 +147,77 @@ test("cloud API tests, connects, reconnects and checks a proxied remote Agent Se
         credential: "secret-token",
       },
     });
-    assert.equal(connected.statusCode, 201);
-    const body = connected.json() as { host: CloudHost; verification: { ok: boolean } };
-    assert.equal(body.verification.ok, true);
-    assert.equal(body.host.kind, "external");
-    assert.equal(body.host.routingMode, "proxy");
-    assert.equal(body.host.endpointUrl, "https://agents.example.com");
-    assert.equal(body.host.status, "connected");
-    assert.equal(body.host.version, "0.4.0");
-    assert.deepEqual(body.host.capabilities, ["agents", "memory"]);
-    assert.deepEqual(body.host.serverIdentity, {
-      tenantId: "tenant-1",
-      principalId: "principal-1",
-      role: "admin",
-      serverVersion: "0.4.0",
-    });
-    assert.equal(body.host.lastCheck?.category, "ok");
-    assert.equal(body.host.hasCredential, true);
-    const firstCall = calls.find((call) => call.url.endsWith("/v1/capabilities"));
-    assert.equal(firstCall?.url, "https://agents.example.com/v1/capabilities");
-    assert.equal(firstCall?.authorization, "Bearer secret-token");
+    assert.equal(connected.statusCode, 410);
+    assert.equal((connected.json() as { error: { code: string } }).error.code, "PAIRING_REQUIRED");
 
-    // Reconnecting the same endpoint for the same owner is idempotent.
-    const reconnect = await app.inject({
+    const direct = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/hosts/external`,
       headers,
-      payload: {
-        name: "Self-hosted",
-        endpointUrl: "https://agents.example.com",
-        routingMode: "proxy",
-        credential: "secret-token",
-      },
-    });
-    assert.equal(reconnect.statusCode, 200);
-    assert.equal((reconnect.json() as { host: CloudHost }).host.id, body.host.id);
-
-    const agents = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${body.host.id}/agents`,
-      headers,
-    });
-    assert.equal(agents.statusCode, 200);
-    assert.deepEqual((agents.json() as { agents: unknown[] }).agents, [
-      { id: "agent-1", name: "Support", state: "active", latestVersion: 3 },
-    ]);
-
-    // Failure categories are classified and redacted.
-    mode = "down";
-    const down = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${body.host.id}/check`,
-      headers,
-    });
-    assert.equal(down.statusCode, 200);
-    assert.equal((down.json() as { host: CloudHost }).host.status, "unreachable");
-    assert.equal((down.json() as { host: CloudHost }).host.lastCheck?.category, "unavailable");
-
-    mode = "unauthorized";
-    const unauthorized = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/test`,
-      headers,
-      payload: { endpointUrl: "https://agents.example.com", routingMode: "proxy" },
-    });
-    assert.equal(
-      (unauthorized.json() as { verification: { category: string; ok: boolean } }).verification.category,
-      "unauthorized",
-    );
-
-    mode = "wrong";
-    const wrong = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/test`,
-      headers,
-      payload: { endpointUrl: "https://agents.example.com", routingMode: "proxy" },
-    });
-    assert.equal((wrong.json() as { verification: { category: string } }).verification.category, "wrong_service");
-
-    mode = "timeout";
-    const timeout = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/test`,
-      headers,
-      payload: { endpointUrl: "https://agents.example.com", routingMode: "proxy" },
-    });
-    assert.equal((timeout.json() as { verification: { category: string } }).verification.category, "timeout");
-
-    // Proxy routing refuses loopback, private and plain-HTTP remote endpoints.
-    for (const endpointUrl of [
-      "http://127.0.0.1:4300",
-      "http://localhost:4300",
-      "http://agents.example.com",
-      "https://192.168.1.10",
-      "https://10.0.0.4",
-    ]) {
-      const rejected = await app.inject({
-        method: "POST",
-        url: `/api/v1/workspaces/${workspaceId}/hosts/test`,
-        headers,
-        payload: { endpointUrl, routingMode: "proxy" },
-      });
-      assert.equal(
-        (rejected.json() as { verification: { category: string; ok: boolean } }).verification.category,
-        "invalid_config",
-        endpointUrl,
-      );
-      assert.equal((rejected.json() as { verification: { ok: boolean } }).verification.ok, false);
-    }
-
-    const invalidUrl = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/external`,
-      headers,
-      payload: { name: "Bad", endpointUrl: "ftp://agents.example.com", routingMode: "proxy" },
-    });
-    assert.equal(invalidUrl.statusCode, 400);
-  } finally {
-    await app.close();
-  }
-});
-
-test("direct connections are browser-tested, never proxied or contacted by the backend, and isolated per owner and device", async () => {
-  const backendCalls: string[] = [];
-  const fetchImpl: FetchLike = async (input) => {
-    backendCalls.push(String(input));
-    return jsonResponse({ error: "unexpected backend outbound call" }, 500);
-  };
-  const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore(), fetchImpl });
-  try {
-    const owner = sessionHeaders("owner@example.com");
-    const other = sessionHeaders("other@example.com");
-    const session = await app.inject({ method: "GET", url: "/api/v1/session", headers: owner });
-    const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
-
-    const clientVerification = {
-      ok: true,
-      category: "ok",
-      version: "0.4.0",
-      capabilities: ["agents", "memory"],
-      serverIdentity: { tenantId: "local", principalId: "owner", role: "admin", serverVersion: "0.4.0" },
-    };
-
-    // Saving a direct connection requires a successful browser test.
-    const untested = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/external`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-      payload: { name: "Local", endpointUrl: "http://127.0.0.1:4310", routingMode: "direct" },
-    });
-    assert.equal(untested.statusCode, 422);
-    assert.equal((untested.json() as { error: { code: string } }).error.code, "HOST_VERIFICATION_REQUIRED");
-
-    // The test endpoint for direct connections never calls the backend.
-    const directTest = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/test`,
-      headers: owner,
-      payload: {
-        endpointUrl: "http://127.0.0.1:4310",
-        routingMode: "direct",
-        credential: "should-not-be-used",
-        clientVerification,
-      },
-    });
-    assert.equal(directTest.statusCode, 200);
-    assert.equal((directTest.json() as { verification: { ok: boolean } }).verification.ok, true);
-    assert.equal(backendCalls.length, 0);
-
-    const connected = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/external`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
       payload: {
         name: "Local",
-        endpointUrl: "http://localhost:4310",
+        endpointUrl: "http://127.0.0.1:4310",
         routingMode: "direct",
-        credential: "should-not-be-stored",
-        clientVerification,
+        credential: "static-key",
+        clientVerification: { ok: true, category: "ok", serverIdentity: { tenantId: "spoof", principalId: "spoof", role: "admin" } },
       },
     });
-    assert.equal(connected.statusCode, 201);
-    const host = (connected.json() as { host: CloudHost }).host;
-    assert.equal(host.routingMode, "direct");
-    assert.equal(host.deviceId, "laptop-1");
-    assert.equal(host.hasCredential, false);
-    assert.equal(host.status, "connected");
-    assert.equal(host.serverIdentity?.tenantId, "local");
-    assert.equal(backendCalls.length, 0);
+    assert.equal(direct.statusCode, 410);
 
-    // Direct hosts are visible to their owner on their device only.
-    const sameDevice = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-    });
-    assert.equal((sameDevice.json() as { hosts: CloudHost[] }).hosts.length, 1);
-    const otherDevice = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts`,
-      headers: { ...owner, "x-cloud-device-id": "phone-1" },
-    });
-    assert.equal((otherDevice.json() as { hosts: CloudHost[] }).hosts.length, 0);
-    const hiddenFromOther = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${host.id}`,
-      headers: { ...other, "x-cloud-device-id": "laptop-1" },
-    });
-    assert.equal(hiddenFromOther.statusCode, 404);
-
-    // Direct hosts cannot be proxied, listed via the backend, or checked outbound.
-    const proxied = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${host.id}/server/v1/workspace/agents`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-    });
-    assert.equal(proxied.statusCode, 409);
-    assert.equal((proxied.json() as { error: { code: string } }).error.code, "HOST_DIRECT_ONLY");
-
-    const listedAgents = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${host.id}/agents`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-    });
-    assert.equal(listedAgents.statusCode, 409);
-
-    const checked = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${host.id}/check`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-      payload: {
-        clientVerification: { ok: false, category: "unavailable", message: "server stopped" },
-      },
-    });
-    assert.equal(checked.statusCode, 200);
-    assert.equal((checked.json() as { host: CloudHost }).host.status, "unreachable");
-    assert.equal((checked.json() as { host: CloudHost }).host.lastCheck?.category, "unavailable");
-    assert.equal(backendCalls.length, 0);
-
-    // Selection is persisted per account/workspace/device.
-    const select = await app.inject({
-      method: "PUT",
-      url: `/api/v1/workspaces/${workspaceId}/connections/selection`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-      payload: { hostId: host.id },
-    });
-    assert.equal(select.statusCode, 200);
-    const selection = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/connections/selection`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-    });
-    assert.equal((selection.json() as { hostId: string | null }).hostId, host.id);
-    const otherSelection = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/connections/selection`,
-      headers: { ...owner, "x-cloud-device-id": "phone-1" },
-    });
-    assert.equal((otherSelection.json() as { hostId: string | null }).hostId, null);
-
-    // Plain HTTP is rejected for non-loopback endpoints even in direct mode.
-    const remoteHttp = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/external`,
-      headers: owner,
-      payload: {
-        name: "Remote HTTP",
-        endpointUrl: "http://agents.example.com",
-        routingMode: "direct",
-        clientVerification,
-      },
-    });
-    assert.equal(remoteHttp.statusCode, 400);
-
-    // Deletion removes the stored selection.
-    const deleted = await app.inject({
-      method: "DELETE",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${host.id}`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-    });
-    assert.equal(deleted.statusCode, 200);
-    const selectionAfterDelete = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/connections/selection`,
-      headers: { ...owner, "x-cloud-device-id": "laptop-1" },
-    });
-    assert.equal((selectionAfterDelete.json() as { hostId: string | null }).hostId, null);
-    assert.equal(backendCalls.length, 0);
+    const beforeConnect = await app.inject({ method: "GET", url: `/api/v1/workspaces/${workspaceId}/hosts`, headers });
+    assert.equal((beforeConnect.json() as { hosts: unknown[] }).hosts.length, 0);
+    assert.equal(calls.length, 0);
   } finally {
     await app.close();
   }
 });
 
-test("cloud API proxies host-scoped Agent Server API and stream routes with the stored credential", async () => {
-  const proxied: Array<{ url: string; authorization: string | null; method: string }> = [];
-  const fetchImpl: FetchLike = async (input, init) => {
-    const url = String(input);
-    const headers = new Headers(init?.headers);
-    proxied.push({ url, authorization: headers.get("authorization"), method: init?.method ?? "GET" });
-    if (url.endsWith("/v1/capabilities")) return jsonResponse(capabilities());
-    if (url.endsWith("/v1/workspace/agents?limit=200")) {
-      return jsonResponse({ agents: [{ id: "agent-1", name: "Support" }] });
-    }
-    if (url.endsWith("/v1/runs/run-1/events/stream")) {
-      return new Response("id: 1\nevent: text.delta\ndata: {}\n\n", {
-        status: 200,
-        headers: { "content-type": "text/event-stream" },
-      });
-    }
-    return jsonResponse({ error: { code: "NOT_FOUND", message: "not found" } }, 404);
-  };
-  const app = await buildCloudApp({ config: testConfig(), store: new MemoryCloudStore(), fetchImpl });
+test("legacy host links require re-pairing and cannot be proxied with removed credentials", async () => {
+  const store = new MemoryCloudStore();
+  const app = await buildCloudApp({ config: testConfig(), store });
   try {
     const headers = sessionHeaders("owner@example.com");
     const session = await app.inject({ method: "GET", url: "/api/v1/session", headers });
     const workspaceId = (session.json() as { workspaces: CloudWorkspace[] }).workspaces[0]!.id;
-    const connected = await app.inject({
+    const legacy = await store.createHost({
+      workspaceId,
+      name: "Legacy",
+      kind: "external",
+      endpointUrl: "https://agents.example.com",
+      routingMode: "proxy",
+      deviceId: null,
+      ownerAccountId: null,
+      credentialCiphertext: null,
+      status: "disabled",
+      version: null,
+      capabilities: [],
+      serverIdentity: null,
+      lastCheck: null,
+      lastCheckedAt: null,
+      pairingStatus: "unpaired",
+    });
+    const check = await app.inject({
       method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/external`,
-      headers,
-      payload: {
-        name: "External",
-        endpointUrl: "https://agents.example.com",
-        routingMode: "proxy",
-        credential: "agent-secret",
-      },
-    });
-    assert.equal(connected.statusCode, 201);
-    const hostId = (connected.json() as { host: CloudHost }).host.id;
-
-    const agents = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/v1/workspace/agents?limit=200`,
+      url: `/api/v1/workspaces/${workspaceId}/hosts/${legacy.id}/check`,
       headers,
     });
-    assert.equal(agents.statusCode, 200);
-    assert.deepEqual(agents.json(), { agents: [{ id: "agent-1", name: "Support" }] });
-    assert.equal(proxied.at(-1)?.url, "https://agents.example.com/v1/workspace/agents?limit=200");
-    assert.equal(proxied.at(-1)?.authorization, "Bearer agent-secret");
-
-    const stream = await app.inject({
+    assert.equal(check.statusCode, 409);
+    assert.equal((check.json() as { error: { code: string } }).error.code, "HOST_REPAIR_REQUIRED");
+    const proxy = await app.inject({
       method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/ui/run-events/stream?runId=run-1`,
+      url: `/api/v1/workspaces/${workspaceId}/hosts/${legacy.id}/server/v1/workspace/agents`,
       headers,
     });
-    assert.equal(stream.statusCode, 200);
-    assert.match(stream.headers["content-type"] as string, /text\/event-stream/);
-    assert.match(stream.body, /text\.delta/);
-    assert.equal(proxied.at(-1)?.url, "https://agents.example.com/v1/runs/run-1/events/stream");
-
-    const blocked = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/v1/%2e%2e%2fsecrets`,
+    assert.equal(proxy.statusCode, 409);
+    assert.equal((proxy.json() as { error: { code: string } }).error.code, "HOST_REPAIR_REQUIRED");
+    const patch = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/${legacy.id}`,
       headers,
+      payload: { credential: "new-static-secret" },
     });
-    assert.equal(blocked.statusCode, 400);
-
-    // Another account cannot use the host or its proxy.
-    const other = sessionHeaders("other@example.com");
-    const otherAgents = await app.inject({
-      method: "GET",
-      url: `/api/v1/workspaces/${workspaceId}/hosts/${hostId}/server/v1/workspace/agents?limit=200`,
-      headers: other,
-    });
-    assert.equal(otherAgents.statusCode, 404);
+    assert.equal(patch.statusCode, 410);
+    assert.equal((patch.json() as { error: { code: string } }).error.code, "PAIRING_REQUIRED");
   } finally {
     await app.close();
   }
@@ -692,8 +378,26 @@ test("Ory login rejects identity headers, rejects failed closed config and runs 
       CLOUD_ORY_REDIRECT_URI: "https://cloud.example.com/api/auth/callback",
       CLOUD_FRONTEND_URL: "https://cloud.example.com",
       CLOUD_SESSION_SECRET: "s".repeat(48),
+      CLOUD_TOKEN_SIGNING_KEY: JSON.stringify(
+        generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ format: "jwk" }),
+      ),
     });
     assert.equal(productionConfig.ory.clientId, clientId);
+    assert.throws(
+      () =>
+        loadCloudConfig({
+          NODE_ENV: "production",
+          CLOUD_STORE: "postgres",
+          CLOUD_DATABASE_URL: "postgres://localhost/cloud",
+          CLOUD_ORY_ISSUER: issuer,
+          CLOUD_ORY_CLIENT_ID: clientId,
+          CLOUD_ORY_CLIENT_SECRET: clientSecret,
+          CLOUD_ORY_REDIRECT_URI: "https://cloud.example.com/api/auth/callback",
+          CLOUD_FRONTEND_URL: "https://cloud.example.com",
+          CLOUD_SESSION_SECRET: "s".repeat(48),
+        }),
+      /CLOUD_TOKEN_SIGNING_KEY/,
+    );
 
     const requiredEnvironment = {
       NODE_ENV: "development",

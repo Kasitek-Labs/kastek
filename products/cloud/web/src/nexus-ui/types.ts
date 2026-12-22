@@ -59,6 +59,11 @@ export interface AgentFixture {
   lastTestRun?: { id: string; status: string; output?: string; createdAt?: string } | null;
 }
 
+export interface PlaygroundModelSelection {
+  connectionId: string;
+  model: string;
+}
+
 export interface ApplicationFixture {
   id: string;
   name: string;

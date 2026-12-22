@@ -6,6 +6,7 @@ import type {
   ApprovalFixture,
   DeliveryFixture,
   MemberFixture,
+  PlaygroundModelSelection,
   ProjectFixture,
   RunFixture,
   WebhookEndpointFixture,
@@ -23,6 +24,10 @@ export interface SessionInfo {
   principalId: string;
   role: "admin" | "user";
   grants: string[];
+  capabilities?: {
+    manageProviders?: boolean;
+    manageWebSearch?: boolean;
+  };
   hasPasswordAccount: boolean;
   email?: string;
   displayName?: string;
@@ -44,6 +49,8 @@ export interface AgentsUiPermissions {
   deploy: boolean;
   invoke: boolean;
   manageWorkspace: boolean;
+  manageProviders: boolean;
+  manageWebSearch: boolean;
   approve: boolean;
 }
 
@@ -90,6 +97,7 @@ export interface PlaygroundRunResult {
   status: string;
   runId?: string;
   testRunId?: string;
+  error?: { code?: string; message?: string };
   provider?: {
     model?: string;
     actualModel?: string;
@@ -185,7 +193,12 @@ export interface AgentsUiStore {
     toolIds?: string[];
     builtinTools?: string[];
   }) => Promise<AgentFixture>;
-  runDraftTest: (agentId: string, draftId: string | null, content: string) => Promise<PlaygroundRunResult>;
+  runDraftTest: (
+    agentId: string,
+    draftId: string | null,
+    content: string,
+    options?: { model?: PlaygroundModelSelection | null },
+  ) => Promise<PlaygroundRunResult>;
   decideApproval: (id: string, decision: "approved" | "rejected", response?: Record<string, unknown>) => Promise<ActionResult>;
   reconnectApplication: (id: string) => Promise<ActionResult>;
   connectApplication: (input: {

@@ -15,6 +15,8 @@ const configurationSchema = z.object({
   CLOUD_ORY_CLIENT_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CLOUD_ORY_REDIRECT_URI: z.preprocess(emptyToUndefined, z.url().optional()),
   CLOUD_SECRET_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+  CLOUD_TOKEN_SIGNING_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CLOUD_BILLING_SERVICE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CLOUD_BILLING_SERVICE_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
   CLOUD_BILLING_SNAPSHOT_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
@@ -70,14 +72,6 @@ const configurationSchema = z.object({
     emptyToUndefined,
     z.coerce.number().int().min(1).max(1_000).default(10),
   ),
-  CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS: z.preprocess(
-    emptyToUndefined,
-    z.coerce.number().int().min(1).max(32_768).default(512),
-  ),
-  CLOUD_INFERENCE_MAX_OUTPUT_TOKENS: z.preprocess(
-    emptyToUndefined,
-    z.coerce.number().int().min(1).max(32_768).default(1_024),
-  ),
   CLOUD_INFERENCE_REQUEST_TIMEOUT_MS: z.preprocess(
     emptyToUndefined,
     z.coerce.number().int().min(1_000).max(300_000).default(60_000),
@@ -126,8 +120,6 @@ export interface CloudInferenceConfig {
   endpoint: string;
   model: "openrouter/free";
   upstreamUrl: "https://openrouter.ai/api/v1/chat/completions";
-  maxOutputTokens: number;
-  defaultMaxOutputTokens: number;
   requestTimeoutMs: number;
   maxRequestBytes: number;
   maxInputTokens: number;
@@ -149,6 +141,10 @@ export interface CloudConfig {
   sessionSecret: string;
   ory: CloudOryConfig;
   secretKey: string | null;
+  /** ES256 private JWK used to sign short-lived Nexus pairing and delegated tokens. */
+  tokenSigningKey: string | null;
+  /** Optional JSON array of previous public JWKs kept in JWKS during key rotation. */
+  tokenPreviousPublicKeys: string | null;
   publicUrl: string;
   billing: {
     configured: boolean;
@@ -185,6 +181,11 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
   if (parsed.NODE_ENV === "production" && !parsed.CLOUD_FRONTEND_URL) {
     throw new Error("CLOUD_FRONTEND_URL is required in production");
   }
+  if (parsed.NODE_ENV === "production" && !parsed.CLOUD_TOKEN_SIGNING_KEY) {
+    throw new Error(
+      "CLOUD_TOKEN_SIGNING_KEY is required in production for Nexus server pairing (ES256 private JWK JSON)",
+    );
+  }
   const sessionSecret = parsed.CLOUD_SESSION_SECRET ?? parsed.CLOUD_SECRET_KEY ?? null;
   if (!sessionSecret || sessionSecret.length < 32) {
     throw new Error("CLOUD_SESSION_SECRET (32+ characters) is required for shared KasiTek Ory login");
@@ -212,9 +213,6 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
     requestsPerMinute: parsed.CLOUD_INFERENCE_MAX_WORKSPACE_REQUESTS_PER_MINUTE,
     maxConcurrent: parsed.CLOUD_INFERENCE_MAX_WORKSPACE_MAX_CONCURRENT,
   };
-  if (parsed.CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS > parsed.CLOUD_INFERENCE_MAX_OUTPUT_TOKENS) {
-    throw new Error("CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS cannot exceed CLOUD_INFERENCE_MAX_OUTPUT_TOKENS");
-  }
   for (const key of ["dailyRequestLimit", "dailyTokenLimit", "requestsPerMinute", "maxConcurrent"] as const) {
     if (workspaceDefaults[key] > workspaceMax[key]) {
       throw new Error(`CLOUD_INFERENCE workspace default ${key} cannot exceed the configured per-workspace max`);
@@ -233,6 +231,8 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
     sessionSecret,
     ory,
     secretKey: parsed.CLOUD_SECRET_KEY ?? null,
+    tokenSigningKey: parsed.CLOUD_TOKEN_SIGNING_KEY ?? null,
+    tokenPreviousPublicKeys: parsed.CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS ?? null,
     publicUrl,
     billing: {
       configured: Boolean(
@@ -249,8 +249,6 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
       endpoint: `${publicUrl}/v1/inference`,
       model: "openrouter/free",
       upstreamUrl: "https://openrouter.ai/api/v1/chat/completions",
-      maxOutputTokens: parsed.CLOUD_INFERENCE_MAX_OUTPUT_TOKENS,
-      defaultMaxOutputTokens: parsed.CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS,
       requestTimeoutMs: parsed.CLOUD_INFERENCE_REQUEST_TIMEOUT_MS,
       maxRequestBytes: parsed.CLOUD_INFERENCE_MAX_REQUEST_BYTES,
       maxInputTokens: parsed.CLOUD_INFERENCE_MAX_INPUT_TOKENS,

@@ -1,16 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { shot } from "./artifacts";
 import { signIn } from "./auth";
-import { startDirectFixture, type DirectFixture } from "./direct-fixture";
+import { startDirectFixture } from "./direct-fixture";
+import { pairFixture, signInForDirect } from "./direct-pairing";
 
-async function reconnectDirect(page: Page, fixture: DirectFixture, name: string): Promise<void> {
-  await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-  const row = page.locator(".connection-row", { hasText: name });
-  await row.getByRole("button", { name: "Reconnect…" }).click();
-  await row.getByLabel(`API token for ${name}`).fill(fixture.token);
-  await row.getByRole("button", { name: "Test & reconnect" }).click();
-  await page.waitForURL("**/direct");
-  await page.getByRole("heading", { name: "Local workspace" }).waitFor();
+async function waitForDirectReload(page: Page, name: string): Promise<void> {
+  await page.locator(".direct-name", { hasText: name }).waitFor();
+  if (page.url().endsWith("/direct")) {
+    await page.getByRole("heading", { name: "Local workspace" }).waitFor();
+  }
 }
 
 async function optionValue(page: Page, label: string, includes: string): Promise<string> {
@@ -158,13 +156,8 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
     const direct = await directContext.newPage();
     const connectionName = "Rehearsal direct server";
     try {
-      await direct.goto("/servers");
-      await direct.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-      await direct.getByLabel("Display name (optional)").fill(connectionName);
-      await direct.getByLabel("Server URL").fill(fixture.baseUrl);
-      await direct.getByLabel("API token").fill(fixture.token);
-      await direct.getByRole("button", { name: "Test connection and open workspace" }).click();
-      await direct.waitForURL("**/direct");
+      const directIdentity = await signInForDirect(direct, { email: `rehearsal.direct.${stamp}@example.com`, name: "Rehearsal Direct" });
+      await pairFixture(direct, fixture, { name: connectionName, workspaceId: directIdentity.workspaceId });
       await direct.getByRole("heading", { name: "Local workspace" }).waitFor();
 
       await test.step("direct: good run → promote baseline → reload reconnect", async () => {
@@ -178,7 +171,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         await dialog.getByRole("button", { name: "Promote to baseline" }).click();
         await direct.getByText(/Baseline saved on your server/).waitFor();
         await direct.reload();
-        await reconnectDirect(direct, fixture, connectionName);
+        await waitForDirectReload(direct, connectionName);
         await direct.getByText(/Active baseline: .*rehearsal direct good/).waitFor();
         await shot(direct, "rehearsal-direct-01-baseline");
       });
@@ -198,7 +191,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         await expect(direct.locator(".compare-case.cmp-regressed")).toHaveCount(1);
         await direct.getByText("1 regressed").first().waitFor();
         await direct.reload();
-        await reconnectDirect(direct, fixture, connectionName);
+        await waitForDirectReload(direct, connectionName);
         await shot(direct, "rehearsal-direct-02-regression");
       });
 
@@ -234,8 +227,8 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         await direct.getByText(/Transition "resolve" recorded\./).waitFor();
         await direct.locator(".status-pill", { hasText: "resolved" }).first().waitFor();
         await direct.reload();
-        await reconnectDirect(direct, fixture, connectionName);
-        await direct.getByRole("link", { name: "Regressions & triage" }).click();
+        await waitForDirectReload(direct, connectionName);
+        await direct.getByRole("link", { name: "Regressions & triage", exact: true }).click();
         await direct.waitForURL("**/direct/triage");
         await direct.locator(".data-table tbody tr", { hasText: "States the refund window" }).locator(".status-pill.status-resolved").waitFor();
         await shot(direct, "rehearsal-direct-03-resolved");
@@ -251,7 +244,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         await promote.getByRole("button", { name: "Promote to baseline" }).click();
         await direct.getByText(/is now the active baseline for support on your server/).waitFor();
         await direct.reload();
-        await reconnectDirect(direct, fixture, connectionName);
+        await waitForDirectReload(direct, connectionName);
         await direct.getByRole("link", { name: "Baselines", exact: true }).click();
         await direct.waitForURL("**/direct/baselines");
         await direct.locator(".baseline-active").getByText("rehearsal direct fixed").waitFor();
@@ -264,7 +257,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         await direct.getByText(/Rolled back .*rehearsal direct good.*Prior evidence was preserved/).waitFor();
         await direct.locator(".baseline-active").getByText("rehearsal direct good").waitFor();
         await direct.reload();
-        await reconnectDirect(direct, fixture, connectionName);
+        await waitForDirectReload(direct, connectionName);
         await direct.getByRole("link", { name: "Baselines", exact: true }).click();
         await direct.waitForURL("**/direct/baselines");
         await direct.locator(".baseline-active").getByText("rehearsal direct good").waitFor();

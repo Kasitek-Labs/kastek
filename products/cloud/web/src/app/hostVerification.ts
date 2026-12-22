@@ -5,12 +5,10 @@ import type {
   CloudHostRoutingMode,
   CloudHostServerIdentity,
 } from "@kasitek-labs/contracts";
+import type { CloudHostView } from "./pairingTypes";
 import { cloudApi } from "./api";
-import {
-  directApiUrl,
-  directRequestHeaders,
-  getDirectCredential,
-} from "./nexusTransport";
+import { directApiUrl } from "./nexusTransport";
+import { directDpopFetch } from "./nexusPairing";
 
 function bareHostname(hostname: string): string {
   return hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -53,13 +51,16 @@ export function normalizeEndpointInput(raw: string): string {
     throw new Error("Agent Server URL must be an origin without query or fragment");
   }
   if (!parsed.hostname) throw new Error("Agent Server URL must include a host");
-  if (parsed.pathname.includes("..")) throw new Error("Agent Server URL path is not allowed");
-  parsed.pathname = parsed.pathname.replace(/\/+$/, "");
-  return parsed.toString().replace(/\/$/, "");
+  if (parsed.pathname !== "/" && parsed.pathname !== "") {
+    throw new Error("Agent Server URL must be an origin without a path");
+  }
+  return parsed.origin;
 }
 
-export function defaultRoutingModeForUrl(endpointUrl: string): CloudHostRoutingMode {
-  return "direct";
+/** Local/private servers use browser-direct DPoP; public remote servers use the Cloud gateway. */
+export function routingModeForEndpoint(endpointUrl: string): CloudHostRoutingMode {
+  const parsed = new URL(endpointUrl);
+  return isPrivateHost(parsed.hostname) ? "direct" : "proxy";
 }
 
 export function validateEndpointForRouting(endpointUrl: string, routingMode: CloudHostRoutingMode): void {
@@ -95,27 +96,29 @@ interface CapabilitiesPayload {
 }
 
 export async function verifyDirectHost(
-  rawEndpointUrl: string,
-  credential: string | null,
-  fetchImpl: typeof fetch = fetch,
+  workspaceId: string,
+  host: CloudHostView,
 ): Promise<ClientHostVerification> {
   const checkedAt = new Date().toISOString();
+  if (!host.endpointUrl) return failed("invalid_config", "Host has no endpoint URL", checkedAt);
   let endpointUrl: string;
   try {
-    endpointUrl = normalizeEndpointInput(rawEndpointUrl);
+    endpointUrl = normalizeEndpointInput(host.endpointUrl);
     validateEndpointForRouting(endpointUrl, "direct");
   } catch (error) {
     return failed("invalid_config", error instanceof Error ? error.message : "Invalid server URL", checkedAt);
   }
   let response: Response;
   try {
-    response = await fetchImpl(`${endpointUrl}/v1/capabilities`, {
-      method: "GET",
-      headers: { accept: "application/json", ...directRequestHeaders(credential) },
-      credentials: "omit",
-      redirect: "error",
-      signal: AbortSignal.timeout(5_000),
-    });
+    response = await directDpopFetch(
+      { workspaceId, hostId: host.id, endpointUrl },
+      `${endpointUrl}/v1/capabilities`,
+      {
+        method: "GET",
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(5_000),
+      },
+    );
   } catch (error) {
     const name = error instanceof Error ? error.name : "";
     if (name === "TimeoutError" || name === "AbortError") {
@@ -127,8 +130,8 @@ export async function verifyDirectHost(
       checkedAt,
     );
   }
-  if (response.status === 401) return failed("unauthorized", "Server rejected the credential", checkedAt);
-  if (response.status === 403) return failed("forbidden", "Credential is not permitted to inspect this server", checkedAt);
+  if (response.status === 401) return failed("unauthorized", "Pairing expired or was revoked. Reconnect this server.", checkedAt);
+  if (response.status === 403) return failed("forbidden", "This account is not permitted to access the server.", checkedAt);
   if (response.status === 404 || response.status === 405) {
     return failed("wrong_service", "Endpoint does not expose the Nexus Agent Server capabilities API", checkedAt);
   }
@@ -182,54 +185,38 @@ export async function verifyDirectHost(
   };
 }
 
-export async function testHostConnection(
-  workspaceId: string,
-  input: {
-    endpointUrl: string;
-    routingMode: CloudHostRoutingMode;
-    credential?: string | null;
-  },
-): Promise<ClientHostVerification> {
-  if (input.routingMode === "direct") {
-    return verifyDirectHost(input.endpointUrl, input.credential ?? null);
-  }
-  try {
-    const result = await cloudApi.testHost(workspaceId, {
-      endpointUrl: input.endpointUrl,
-      routingMode: "proxy",
-      ...(input.credential ? { credential: input.credential } : {}),
-    });
-    return {
-      ok: result.verification.ok,
-      category: result.verification.category,
-      message: result.verification.message ?? result.verification.error ?? null,
-      checkedAt: new Date().toISOString(),
-    };
-  } catch (error) {
-    return failed("invalid_config", error instanceof Error ? error.message : "Could not test connection", new Date().toISOString());
-  }
+/** Direct host links are usable only when the Cloud pairing is active. */
+export function isDirectHostPaired(host: CloudHostView): boolean {
+  if (host.routingMode !== "direct" || !host.endpointUrl) return false;
+  return host.pairingStatus === "active";
 }
 
-export function directCredentialForHost(host: CloudHost): string | null {
-  if (host.routingMode !== "direct") return null;
-  return getDirectCredential(host.workspaceId, host.id);
+/** Compatibility readiness check for callers that only test whether a direct link can connect. */
+export function directCredentialForHost(host: CloudHostView): boolean {
+  return isDirectHostPaired(host);
 }
 
 export async function fetchDirectJson<T>(
-  endpointUrl: string,
-  credential: string | null,
+  workspaceId: string,
+  host: CloudHostView,
   path: string,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (!host.endpointUrl) throw new Error("Host has no endpoint URL");
+  if (!isDirectHostPaired(host)) {
+    throw new Error("Re-pair this server with a new single-use code to reconnect.");
+  }
   let response: Response;
   try {
-    response = await fetch(directApiUrl(endpointUrl, path), {
-      method: "GET",
-      headers: { accept: "application/json", ...directRequestHeaders(credential) },
-      credentials: "omit",
-      redirect: "error",
-      signal: signal ?? AbortSignal.timeout(15_000),
-    });
+    response = await directDpopFetch(
+      { workspaceId, hostId: host.id, endpointUrl: host.endpointUrl },
+      directApiUrl(host.endpointUrl, path),
+      {
+        method: "GET",
+        headers: { accept: "application/json" },
+        signal: signal ?? AbortSignal.timeout(15_000),
+      },
+    );
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new Error("Unable to reach the server from this browser.");
@@ -248,20 +235,22 @@ export async function fetchDirectJson<T>(
       payload && typeof payload === "object" && "error" in payload
         ? (payload as { error?: { message?: string; code?: string } }).error
         : undefined;
-    if (response.status === 401) throw new Error("Server rejected the credential. Re-enter it to reconnect.");
-    if (response.status === 403) throw new Error(envelope?.message ?? "This credential is not permitted to access the server.");
+    if (response.status === 401) throw new Error("Session expired or pairing revoked. Reconnect to continue.");
+    if (response.status === 403) throw new Error(envelope?.message ?? "This account is not permitted to access the server.");
     throw new Error(envelope?.message ?? `Server returned HTTP ${response.status}`);
   }
   return payload as T;
 }
 
 /** Read a public /v1 resource from either transport, using the selected host record. */
-export async function fetchHostJson<T>(host: CloudHost, path: string, signal?: AbortSignal): Promise<T> {
+export async function fetchHostJson<T>(
+  host: CloudHost,
+  path: string,
+  signal?: AbortSignal,
+): Promise<T> {
   if (host.routingMode === "direct") {
     if (!host.endpointUrl) throw new Error("Host has no endpoint URL");
-    const credential = getDirectCredential(host.workspaceId, host.id);
-    if (!credential) throw new Error("Re-enter the server API credential to reconnect.");
-    return fetchDirectJson<T>(host.endpointUrl, credential, path, signal);
+    return fetchDirectJson<T>(host.workspaceId, host as CloudHostView, path, signal);
   }
   return cloudApi.hostGateway<T>(host.workspaceId, host.id, path);
 }

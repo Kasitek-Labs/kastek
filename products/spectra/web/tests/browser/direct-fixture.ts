@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign as signBytes, verify as verifyBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -28,6 +28,14 @@ export interface DirectFixtureSnapshot {
   settingsTools: Array<Record<string, any>>;
   webSearchCredentials: Array<[string, { apiKey: string; baseUrl: string }]>;
   mcpConnections: Array<Record<string, any>>;
+  pairing?: {
+    serverId: string;
+    publicJwk: Record<string, unknown>;
+    privateJwk: Record<string, unknown>;
+    keyThumbprint: string;
+    activePairing: Record<string, unknown> | null;
+    pendingPairing: Record<string, unknown> | null;
+  };
   counters: {
     runCounter: number;
     planCounter: number;
@@ -57,6 +65,8 @@ export interface DirectFixtureOptions {
 export interface DirectFixture {
   baseUrl: string;
   token: string;
+  createPairingCode(options: { workspaceId: string; issuer: string; permissions?: string[]; ttlSeconds?: number }): { code: string; codeId: string; expiresAt: string };
+  pairingState(): Record<string, unknown>;
   close(): Promise<void>;
   snapshot(): DirectFixtureSnapshot;
   state: Record<string, unknown>;
@@ -276,11 +286,193 @@ interface ConnectionRecord {
 
 export async function startDirectFixture(options: DirectFixtureOptions = {}): Promise<DirectFixture> {
   const token = options.token ?? "direct-browser-token";
-  const allowedOrigins = options.allowedOrigins ?? ["http://127.0.0.1:3180", "http://localhost:3180"];
+  const configuredOrigin = process.env.SPECTRA_TEST_WEB_ORIGIN;
+  const allowedOrigins = options.allowedOrigins ?? [
+    "http://127.0.0.1:3180",
+    "http://localhost:3180",
+    ...(configuredOrigin ? [configuredOrigin] : []),
+  ];
   const workspaceName = options.snapshot?.workspaceName ?? options.workspaceName ?? "Local workspace";
   const runRunningPolls = Math.max(0, Math.floor(options.runRunningPolls ?? 2));
   const serverVersion = options.serverVersion ?? "0.2.0-direct-fixture";
   const timestamp = now();
+
+  const b64url = (value: Buffer | Uint8Array | string) => Buffer.from(value).toString("base64url");
+  const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
+  const sha256Base64url = (value: string) => createHash("sha256").update(value).digest("base64url");
+  const jsonB64 = (value: unknown) => b64url(JSON.stringify(value));
+  const normalizeFixtureJwk = (raw: unknown) => {
+    const jwk = raw as Record<string, unknown>;
+    if (!jwk || jwk.kty !== "EC" || jwk.crv !== "P-256" || typeof jwk.x !== "string" || typeof jwk.y !== "string" || "d" in jwk) {
+      throw new Error("invalid EC P-256 public JWK");
+    }
+    return { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y, alg: "ES256", use: "sig" };
+  };
+  const jwkThumbprint = (raw: Record<string, unknown>) => createHash("sha256")
+    .update(JSON.stringify({ crv: raw.crv, kty: raw.kty, x: raw.x, y: raw.y }))
+    .digest("base64url");
+  const generatedIdentity = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  let identityPublicJwk = normalizeFixtureJwk(generatedIdentity.publicKey.export({ format: "jwk" }));
+  let identityPrivateKey = createPrivateKey({ key: generatedIdentity.privateKey.export({ format: "jwk" }), format: "jwk" });
+  let serverId = `esrv_fixture_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  let serverKeyThumbprint = jwkThumbprint(identityPublicJwk);
+  let baseUrl = "";
+  let pendingPairing: {
+    codeHash: string;
+    codeId: string;
+    issuer: string;
+    workspaceId: string;
+    permissions: string[];
+    expiresAt: string;
+    usedAt: string | null;
+  } | null = null;
+  let activePairing: {
+    pairingId: string;
+    issuer: string;
+    workspaceId: string;
+    accountId: string;
+    oryIssuer: string;
+    orySubject: string;
+    email: string;
+    displayName: string;
+    localPermissions: string[];
+    effectivePermissions: string[];
+    dpopJkt: string;
+    status: "active" | "revoked";
+  } | null = null;
+  if (options.snapshot?.pairing) {
+    const saved = options.snapshot.pairing;
+    serverId = saved.serverId;
+    identityPublicJwk = normalizeFixtureJwk(saved.publicJwk);
+    identityPrivateKey = createPrivateKey({ key: saved.privateJwk as never, format: "jwk" });
+    serverKeyThumbprint = saved.keyThumbprint;
+    activePairing = saved.activePairing ? (saved.activePairing as typeof activePairing) : null;
+    pendingPairing = saved.pendingPairing ? (saved.pendingPairing as typeof pendingPairing) : null;
+  }
+  const usedProofJtis = new Map<string, number>();
+  const issuerDiscoveryCache = new Map<string, { issuer: string; jwksUrl: string; keys: Array<Record<string, unknown>>; expiresAt: number }>();
+  const collectJwks = async (issuer: string) => {
+    const cached = issuerDiscoveryCache.get(issuer);
+    if (cached && cached.expiresAt > Date.now()) return cached;
+    const discoveryRes = await fetch(`${issuer}/.well-known/spectra-server-pairing`, { redirect: "error" });
+    if (!discoveryRes.ok) throw new Error("issuer discovery unavailable");
+    const discovery = (await discoveryRes.json()) as { issuer?: string; jwks_uri?: string };
+    if (discovery.issuer !== issuer || typeof discovery.jwks_uri !== "string") throw new Error("issuer discovery mismatch");
+    const jwksRes = await fetch(discovery.jwks_uri, { redirect: "error" });
+    if (!jwksRes.ok) throw new Error("issuer jwks unavailable");
+    const jwks = (await jwksRes.json()) as { keys?: Array<Record<string, unknown>> };
+    const value = { issuer, jwksUrl: discovery.jwks_uri, keys: Array.isArray(jwks.keys) ? jwks.keys : [], expiresAt: Date.now() + 60_000 };
+    issuerDiscoveryCache.set(issuer, value);
+    return value;
+  };
+  const signFixtureJwt = (payload: Record<string, unknown>, typ: string) => {
+    const header = { alg: "ES256", typ, kid: serverKeyThumbprint };
+    const input = `${jsonB64(header)}.${jsonB64(payload)}`;
+    const signature = signBytes("SHA256", Buffer.from(input, "utf8"), { key: identityPrivateKey, dsaEncoding: "ieee-p1363" });
+    return `${input}.${b64url(signature)}`;
+  };
+  const verifyEs256Jwt = async (
+    token: string,
+    options: { issuer: string; typ?: string; forceRefresh?: boolean },
+  ): Promise<{ header: Record<string, unknown>; payload: Record<string, unknown> }> => {
+    const parts = token.split(".");
+    if (parts.length !== 3) throw new Error("malformed jwt");
+    const header = JSON.parse(Buffer.from(parts[0]!, "base64url").toString("utf8")) as Record<string, unknown>;
+    const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
+    if (header.alg !== "ES256") throw new Error("unsupported alg");
+    if (options.typ && header.typ !== options.typ) throw new Error("unexpected typ");
+    let discovery = await collectJwks(options.issuer);
+    let candidates = discovery.keys.filter((key) => key.kid === header.kid);
+    if (candidates.length === 0 || options.forceRefresh) {
+      issuerDiscoveryCache.delete(options.issuer);
+      discovery = await collectJwks(options.issuer);
+      candidates = discovery.keys.filter((key) => key.kid === header.kid);
+    }
+    if (candidates.length === 0) throw new Error("unknown signing key");
+    const input = Buffer.from(`${parts[0]}.${parts[1]}`, "utf8");
+    const signature = Buffer.from(parts[2]!, "base64url");
+    let valid = false;
+    for (const candidate of candidates) {
+      try {
+        const key = createPublicKey({ key: normalizeFixtureJwk(candidate), format: "jwk" });
+        if (verifyBytes("SHA256", input, { key, dsaEncoding: "ieee-p1363" }, signature)) {
+          valid = true;
+          break;
+        }
+      } catch {
+        // try next key
+      }
+    }
+    if (!valid) throw new Error("invalid signature");
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.iss !== discovery.issuer) throw new Error("issuer mismatch");
+    if (typeof payload.exp !== "number" || payload.exp <= nowSec) throw new Error("token expired");
+    if (typeof payload.iat === "number" && payload.iat > nowSec + 15) throw new Error("token issued in future");
+    return { header, payload };
+  };
+  const recordProofReplay = (jkt: string, jti: string, expiresAtMs: number) => {
+    const nowMs = Date.now();
+    for (const [key, expires] of usedProofJtis.entries()) {
+      if (expires <= nowMs) usedProofJtis.delete(key);
+    }
+    const key = `${jkt}:${jti}`;
+    if (usedProofJtis.has(key)) return false;
+    usedProofJtis.set(key, expiresAtMs);
+    return true;
+  };
+  const verifyFixtureDpop = (
+    proof: string | undefined,
+    options: { method: string; expectedHtu: string; expectedJkt?: string | null; accessToken?: string | null },
+  ): { jkt: string; jwk: Record<string, unknown> } => {
+    if (typeof proof !== "string") throw Object.assign(new Error("A DPoP proof is required"), { code: "PAIRING_DPOP_REQUIRED" });
+    const parts = proof.split(".");
+    if (parts.length !== 3) throw Object.assign(new Error("DPoP proof is malformed"), { code: "PAIRING_DPOP_INVALID" });
+    let header: Record<string, unknown>;
+    let claims: Record<string, unknown>;
+    try {
+      header = JSON.parse(Buffer.from(parts[0]!, "base64url").toString("utf8")) as Record<string, unknown>;
+      claims = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
+    } catch {
+      throw Object.assign(new Error("DPoP proof is malformed"), { code: "PAIRING_DPOP_INVALID" });
+    }
+    if (String(header.typ ?? "").toLowerCase() !== "dpop+jwt" || header.alg !== "ES256") {
+      throw Object.assign(new Error("DPoP proof header is invalid"), { code: "PAIRING_DPOP_INVALID" });
+    }
+    let jwk: Record<string, unknown>;
+    try {
+      jwk = normalizeFixtureJwk(header.jwk);
+    } catch {
+      throw Object.assign(new Error("DPoP proof key is invalid"), { code: "PAIRING_DPOP_INVALID" });
+    }
+    const jkt = jwkThumbprint(jwk);
+    if (options.expectedJkt && jkt !== options.expectedJkt) {
+      throw Object.assign(new Error("DPoP proof key mismatch"), { code: "PAIRING_DPOP_INVALID" });
+    }
+    const key = createPublicKey({ key: jwk, format: "jwk" });
+    const input = Buffer.from(`${parts[0]}.${parts[1]}`, "utf8");
+    const signature = Buffer.from(parts[2]!, "base64url");
+    if (!verifyBytes("SHA256", input, { key, dsaEncoding: "ieee-p1363" }, signature)) {
+      throw Object.assign(new Error("DPoP proof signature is invalid"), { code: "PAIRING_DPOP_INVALID" });
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (typeof claims.jti !== "string" || !claims.jti) throw Object.assign(new Error("DPoP proof jti is missing"), { code: "PAIRING_DPOP_INVALID" });
+    if (String(claims.htm ?? "").toUpperCase() !== options.method.toUpperCase()) throw Object.assign(new Error("DPoP proof method mismatch"), { code: "PAIRING_DPOP_INVALID" });
+    if (claims.htu !== options.expectedHtu) throw Object.assign(new Error("DPoP proof URI mismatch"), { code: "PAIRING_DPOP_INVALID" });
+    if (typeof claims.iat !== "number" || claims.iat > nowSec + 15 || claims.iat < nowSec - 120) {
+      throw Object.assign(new Error("DPoP proof has expired"), { code: "PAIRING_DPOP_INVALID" });
+    }
+    if (options.accessToken) {
+      if (claims.ath !== sha256Base64url(options.accessToken)) {
+        throw Object.assign(new Error("DPoP proof ath mismatch"), { code: "PAIRING_DPOP_INVALID" });
+      }
+    } else if (claims.ath !== undefined) {
+      throw Object.assign(new Error("DPoP proof ath invalid"), { code: "PAIRING_DPOP_INVALID" });
+    }
+    if (!recordProofReplay(jkt, claims.jti, (nowSec + 180) * 1000)) {
+      throw Object.assign(new Error("DPoP proof replay"), { code: "PAIRING_REPLAY" });
+    }
+    return { jkt, jwk };
+  };
 
   const initialSupportSuite = {
     schemaVersion: "1.0",
@@ -874,8 +1066,8 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       res.setHeader("access-control-allow-origin", origin);
       res.setHeader("vary", "Origin");
       res.setHeader("access-control-allow-credentials", "omit");
-      res.setHeader("access-control-allow-headers", "authorization, content-type, accept");
-      res.setHeader("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
+      res.setHeader("access-control-allow-headers", "authorization, content-type, accept, dpop");
+      res.setHeader("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     }
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -888,20 +1080,17 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
       sendJson(res, 404, { error: "not found" });
       return;
     }
-    if (req.headers.authorization !== `Bearer ${token}`) {
-      sendJson(res, 401, { error: "Unauthorized" });
-      return;
-    }
     const method = req.method ?? "GET";
     const body = method === "GET" || method === "DELETE" ? {} : await readBody(req);
 
-    // ------------------------------------------------------------ core
+    // --------------------------------------------------------- pairing
     if (method === "GET" && path === "/api/capabilities") {
       sendJson(res, 200, {
         apiVersion: "1.0",
         serverVersion,
         mode: "standalone",
         directBrowserAccess: true,
+        pairing: { protocolVersion: "1.0", enabled: Boolean(pendingPairing || activePairing), required: true },
         capabilities: [
           "workspace",
           "suites",
@@ -918,10 +1107,200 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
           "captures",
           "connections",
           "oauth",
+          "serverPairing",
         ],
       });
       return;
     }
+    if (method === "GET" && path === "/api/pairing/identity") {
+      sendJson(res, 200, {
+        protocolVersion: "1.0",
+        enabled: Boolean(pendingPairing || activePairing),
+        serverId,
+        serverName: "Spectra evaluation server",
+        serverUrl: baseUrl,
+        publicJwk: identityPublicJwk,
+        keyThumbprint: serverKeyThumbprint,
+        rotationProofs: [],
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/pairing/context") {
+      const code = String(body.code ?? "");
+      if (!pendingPairing || pendingPairing.codeHash !== sha256Hex(code) || pendingPairing.usedAt || Date.parse(pendingPairing.expiresAt) <= Date.now()) {
+        sendJson(res, 401, { error: { code: "PAIRING_CODE_INVALID", message: "Pairing code is invalid or expired" } });
+        return;
+      }
+      sendJson(res, 200, {
+        protocolVersion: "1.0",
+        serverId,
+        serverName: "Spectra evaluation server",
+        serverUrl: baseUrl,
+        publicJwk: identityPublicJwk,
+        keyThumbprint: serverKeyThumbprint,
+        expectedIssuer: pendingPairing.issuer,
+        expectedWorkspaceId: pendingPairing.workspaceId,
+        permissions: pendingPairing.permissions,
+        expiresAt: pendingPairing.expiresAt,
+        apiVersion: "1.0",
+        serverVersion,
+      });
+      return;
+    }
+    if (method === "POST" && path === "/api/pairing/claim") {
+      try {
+        const auth = String(req.headers.authorization ?? "");
+        const match = /^DPoP\s+(.+)$/i.exec(auth);
+        if (!match) throw Object.assign(new Error("A DPoP pairing token is required"), { code: "PAIRING_TOKEN_REQUIRED" });
+        const pairingToken = match[1]!;
+        const code = String(body.code ?? "");
+        if (!pendingPairing || pendingPairing.codeHash !== sha256Hex(code) || pendingPairing.usedAt || Date.parse(pendingPairing.expiresAt) <= Date.now()) {
+          throw Object.assign(new Error("Pairing code is invalid or expired"), { code: "PAIRING_CODE_INVALID" });
+        }
+        const verified = await verifyEs256Jwt(pairingToken, { issuer: pendingPairing.issuer });
+        const claims = verified.payload;
+        const audience = Array.isArray(claims.aud) ? claims.aud.map(String) : [String(claims.aud ?? "")];
+        if (claims.workspace !== pendingPairing.workspaceId) throw Object.assign(new Error("Pairing workspace mismatch"), { code: "PAIRING_WORKSPACE_MISMATCH" });
+        if (claims.product !== "spectra" || claims.token_use !== "pairing") throw Object.assign(new Error("Invalid pairing token"), { code: "PAIRING_TOKEN_INVALID" });
+        if (claims.server_id !== serverId || claims.server_url !== baseUrl || claims.server_key_thumbprint !== serverKeyThumbprint) {
+          throw Object.assign(new Error("Pairing server mismatch"), { code: "PAIRING_SERVER_MISMATCH" });
+        }
+        if (!audience.includes(serverId) || !audience.includes(baseUrl)) throw Object.assign(new Error("Pairing audience mismatch"), { code: "PAIRING_SERVER_MISMATCH" });
+        if (typeof claims.pairing !== "string" || typeof claims.nonce !== "string" || !claims.pairing || !claims.nonce) {
+          throw Object.assign(new Error("Pairing token binding is incomplete"), { code: "PAIRING_TOKEN_INVALID" });
+        }
+        if (typeof claims.exp !== "number" || typeof claims.iat !== "number" || claims.exp - claims.iat > 301) {
+          throw Object.assign(new Error("Pairing token lifetime is invalid"), { code: "PAIRING_TOKEN_TTL_INVALID" });
+        }
+        const cnf = claims.cnf as { jkt?: string; jwk?: Record<string, unknown> } | undefined;
+        if (!cnf || typeof cnf.jkt !== "string" || !cnf.jwk) throw Object.assign(new Error("Pairing token is not DPoP-bound"), { code: "PAIRING_TOKEN_INVALID" });
+        const cnfJwk = normalizeFixtureJwk(cnf.jwk);
+        if (jwkThumbprint(cnfJwk) !== cnf.jkt) throw Object.assign(new Error("Pairing DPoP binding is invalid"), { code: "PAIRING_TOKEN_INVALID" });
+        verifyFixtureDpop(req.headers.dpop as string | undefined, {
+          method: "POST",
+          expectedHtu: `${baseUrl}/api/pairing/claim`,
+          expectedJkt: cnf.jkt,
+          accessToken: pairingToken,
+        });
+        const tokenPermissions = Array.isArray(claims.permissions) ? claims.permissions.map(String) : [];
+        const localPermissions = pendingPairing.permissions;
+        const effectivePermissions = localPermissions.filter((permission) => tokenPermissions.includes(permission));
+        if (effectivePermissions.length === 0) throw Object.assign(new Error("No locally permitted permissions"), { code: "PAIRING_PERMISSIONS_INVALID" });
+        const nowSec = Math.floor(Date.now() / 1000);
+        pendingPairing.usedAt = now();
+        const pairingId = String(claims.pairing);
+        activePairing = {
+          pairingId,
+          issuer: pendingPairing.issuer,
+          workspaceId: pendingPairing.workspaceId,
+          accountId: String(claims.sub ?? ""),
+          oryIssuer: String(claims.ory_issuer ?? ""),
+          orySubject: String(claims.ory_subject ?? ""),
+          email: String(claims.email ?? "").toLowerCase(),
+          displayName: String(claims.name ?? claims.email ?? ""),
+          localPermissions,
+          effectivePermissions,
+          dpopJkt: cnf.jkt,
+          status: "active",
+        };
+        const receipt = signFixtureJwt({
+          iss: serverId,
+          aud: pendingPairing.issuer,
+          sub: pairingId,
+          iat: nowSec,
+          exp: nowSec + 300,
+          jti: `receipt_${randomUUID()}`,
+          pairing: pairingId,
+          nonce: claims.nonce,
+          pairing_token_jti: claims.jti,
+          server_id: serverId,
+          server_url: baseUrl,
+          server_key_thumbprint: serverKeyThumbprint,
+          workspace: pendingPairing.workspaceId,
+          issuer: pendingPairing.issuer,
+          account_id: activePairing.accountId,
+          ory_issuer: activePairing.oryIssuer,
+          ory_subject: activePairing.orySubject,
+          email: activePairing.email,
+          name: activePairing.displayName,
+          dpop_jkt: cnf.jkt,
+          permissions: localPermissions,
+          effective_permissions: effectivePermissions,
+        }, "spectra-pairing-receipt+jwt");
+        sendJson(res, 200, {
+          receipt,
+          pairing: {
+            pairingId,
+            serverId,
+            issuer: pendingPairing.issuer,
+            workspaceId: pendingPairing.workspaceId,
+            accountId: activePairing.accountId,
+            permissions: localPermissions,
+            effectivePermissions,
+            jkt: cnf.jkt,
+            serverUrl: baseUrl,
+            activatedAt: now(),
+          },
+        });
+      } catch (error) {
+        const code = (error as { code?: string }).code ?? "PAIRING_FAILED";
+        sendJson(res, code === "PAIRING_CODE_INVALID" ? 401 : 401, { error: { code, message: error instanceof Error ? error.message : String(error) } });
+      }
+      return;
+    }
+
+    let fixtureAuth: { kind: "fixture" } | { kind: "pairing"; pairingId: string; permissions: string[] } | null = null;
+    if (req.headers.authorization === `Bearer ${token}`) {
+      fixtureAuth = { kind: "fixture" };
+    } else if (String(req.headers.authorization ?? "").startsWith("DPoP ")) {
+      try {
+        const accessToken = String(req.headers.authorization).slice("DPoP ".length).trim();
+        if (!activePairing || activePairing.status !== "active") {
+          throw Object.assign(new Error("Pairing has been revoked"), { code: "PAIRING_REVOKED" });
+        }
+        const verified = await verifyEs256Jwt(accessToken, { issuer: activePairing.issuer });
+        const claims = verified.payload;
+        const audience = Array.isArray(claims.aud) ? claims.aud.map(String) : [String(claims.aud ?? "")];
+        if (claims.product !== "spectra" || claims.token_use !== "access") throw Object.assign(new Error("Invalid access token"), { code: "PAIRING_TOKEN_INVALID" });
+        if (claims.server_id !== serverId || claims.server_url !== baseUrl || claims.server_key_thumbprint !== serverKeyThumbprint) {
+          throw Object.assign(new Error("Access token server mismatch"), { code: "PAIRING_SERVER_MISMATCH" });
+        }
+        if (!audience.includes(serverId) || !audience.includes(baseUrl)) throw Object.assign(new Error("Access token audience mismatch"), { code: "PAIRING_SERVER_MISMATCH" });
+        if (claims.workspace !== activePairing.workspaceId || claims.pairing !== activePairing.pairingId) {
+          throw Object.assign(new Error("Access token pairing mismatch"), { code: "PAIRING_WORKSPACE_MISMATCH" });
+        }
+        if (claims.sub !== activePairing.accountId || claims.email !== activePairing.email) {
+          throw Object.assign(new Error("Access token identity mismatch"), { code: "PAIRING_IDENTITY_MISMATCH" });
+        }
+        const cnf = claims.cnf as { jkt?: string } | undefined;
+        if (!cnf || typeof cnf.jkt !== "string") throw Object.assign(new Error("Access token is not DPoP-bound"), { code: "PAIRING_TOKEN_INVALID" });
+        verifyFixtureDpop(req.headers.dpop as string | undefined, {
+          method,
+          expectedHtu: `${baseUrl}${path}`,
+          expectedJkt: cnf.jkt,
+          accessToken,
+        });
+        fixtureAuth = {
+          kind: "pairing",
+          pairingId: activePairing.pairingId,
+          permissions: Array.isArray(claims.permissions) ? claims.permissions.map(String) : [],
+        };
+      } catch (error) {
+        const code = (error as { code?: string }).code ?? "PAIRING_TOKEN_INVALID";
+        sendJson(res, 401, { error: { code, message: error instanceof Error ? error.message : "Pairing authentication failed" } });
+        return;
+      }
+    } else {
+      sendJson(res, 401, { error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
+      return;
+    }
+    if (method === "POST" && path === "/api/pairing/revoke" && fixtureAuth.kind === "pairing") {
+      if (activePairing && activePairing.pairingId === fixtureAuth.pairingId) activePairing.status = "revoked";
+      sendJson(res, 200, { ok: true, pairingId: fixtureAuth.pairingId, status: "revoked", revokedAt: now() });
+      return;
+    }
+
+    // ------------------------------------------------------------ core
     if (method === "GET" && path === "/api/workspace") {
       sendJson(res, 200, { workspace: { name: workspaceName } });
       return;
@@ -2314,9 +2693,36 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
     : createServer(requestHandler);
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", () => resolve()));
   const address = server.address() as AddressInfo;
+  baseUrl = `${options.tls ? "https" : "http"}://127.0.0.1:${address.port}`;
   return {
-    baseUrl: `${options.tls ? "https" : "http"}://127.0.0.1:${address.port}`,
+    baseUrl,
     token,
+    createPairingCode: (pairingOptions) => {
+      const code = `spc_${randomBytes(24).toString("base64url")}`;
+      const codeId = `paircode_${randomUUID()}`;
+      const ttlSeconds = Math.max(30, Math.min(600, Math.floor(pairingOptions.ttlSeconds ?? 300)));
+      const permissionsInput = pairingOptions.permissions ?? ["read", "run", "write", "manage"];
+      const ordered = ["read", "run", "write", "manage"];
+      const highest = Math.max(...permissionsInput.map((permission) => ordered.indexOf(permission)).filter((index) => index >= 0));
+      const permissions = ordered.slice(0, highest + 1);
+      const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+      pendingPairing = {
+        codeHash: sha256Hex(code),
+        codeId,
+        issuer: pairingOptions.issuer,
+        workspaceId: pairingOptions.workspaceId,
+        permissions,
+        expiresAt,
+        usedAt: null,
+      };
+      return { code, codeId, expiresAt };
+    },
+    pairingState: () => ({
+      serverId,
+      serverKeyThumbprint,
+      pending: pendingPairing ? { codeId: pendingPairing.codeId, issuer: pendingPairing.issuer, workspaceId: pendingPairing.workspaceId, permissions: pendingPairing.permissions, expiresAt: pendingPairing.expiresAt, usedAt: pendingPairing.usedAt } : null,
+      active: activePairing ? { ...activePairing } : null,
+    }),
     state: { suites, targets, results, baselines, profiles, plans, executions, datasets, regressions, connections, suiteRuns, settingsTools, webSearchCredentials, mcpConnections },
     snapshot: () =>
       JSON.parse(
@@ -2337,6 +2743,14 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
           settingsTools,
           webSearchCredentials: [...webSearchCredentials.entries()],
           mcpConnections,
+          pairing: {
+            serverId,
+            publicJwk: identityPublicJwk,
+            privateJwk: identityPrivateKey.export({ format: "jwk" }) as Record<string, unknown>,
+            keyThumbprint: serverKeyThumbprint,
+            activePairing: activePairing ? { ...activePairing } : null,
+            pendingPairing: pendingPairing ? { ...pendingPairing } : null,
+          },
           counters: {
             runCounter,
             planCounter,

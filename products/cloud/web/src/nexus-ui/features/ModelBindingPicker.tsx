@@ -1,6 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, RefreshCw, Search } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { AlertTriangle, Check, ChevronDown, Plug, Plus, RefreshCw, Search } from "lucide-react";
 import { Badge, Button, Field } from "../primitives";
+import { useAgentsUi } from "../context";
 import {
   capabilityLabel,
   endpointHost,
@@ -19,11 +21,27 @@ import {
   type ProviderConnectionModel,
   type ProviderDefaultBinding,
 } from "../providerConnections";
+import {
+  connectionName,
+  connectionOptionSubtitle,
+  connectablePresetsForBrand,
+  filterProviderPicker,
+  isBrandConnectable,
+  MANAGED_INFERENCE_MODEL,
+  MANAGED_INFERENCE_PRESET,
+  matchesSearchTerms,
+  modelSecondaryName,
+  preferredModelForConnection,
+  primaryConnectPreset,
+  providerBrandIdForConnection,
+  searchTerms,
+  type ConnectionFormPayload,
+} from "../providerPicker";
 import { inferenceFailureLabel, usePlatformInference } from "../platformInference";
 import { ProviderIcon } from "../ProviderIcon";
+import { ConnectionFormDialog, submitProviderConnection } from "./ProviderConnectionDialog";
 
-const MANAGED_INFERENCE_PRESET = "kasitek-auto";
-const MANAGED_INFERENCE_MODEL = "openrouter/free";
+const MODEL_PAGE_LIMIT = 200;
 
 export interface ModelBindingValue {
   connectionId?: string | null;
@@ -37,6 +55,111 @@ const FIXTURE_MODELS = [
   "deterministic",
 ];
 
+interface ModelListState {
+  connectionId: string;
+  models: ProviderConnectionModel[];
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  errorCode: string | undefined;
+  unsupported: boolean;
+  manualEntryAvailable: boolean;
+  nextCursor: string | null;
+  total: number | null;
+  truncated: boolean;
+  loadMoreError: string | null;
+}
+
+const EMPTY_MODEL_LIST: ModelListState = {
+  connectionId: "",
+  models: [],
+  loading: false,
+  loadingMore: false,
+  error: null,
+  errorCode: undefined,
+  unsupported: false,
+  manualEntryAvailable: true,
+  nextCursor: null,
+  total: null,
+  truncated: false,
+  loadMoreError: null,
+};
+
+function matchesModelSearch(model: ProviderConnectionModel, query: string): boolean {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+  const haystack = `${model.id} ${model.name ?? ""}`.toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
+function dedupeModels(models: ProviderConnectionModel[]): ProviderConnectionModel[] {
+  const seen = new Set<string>();
+  const result: ProviderConnectionModel[] = [];
+  for (const model of models) {
+    if (!model.id || seen.has(model.id)) continue;
+    seen.add(model.id);
+    result.push(model);
+  }
+  return result;
+}
+
+function useAnchoredPopover(
+  open: boolean,
+  anchorRef: RefObject<HTMLElement | null>,
+  maxHeightLimit = 380,
+): CSSProperties {
+  const [style, setStyle] = useState<CSSProperties>({});
+  useLayoutEffect(() => {
+    if (!open) {
+      setStyle({});
+      return;
+    }
+    const update = () => {
+      const anchor = anchorRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const margin = 8;
+      const gap = 4;
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const width = Math.max(220, Math.min(Math.max(rect.width, 320), viewportWidth - margin * 2));
+      const left = Math.min(Math.max(margin, rect.left), Math.max(margin, viewportWidth - margin - width));
+      const maxHeight = Math.min(maxHeightLimit, viewportHeight - margin * 2);
+      const spaceBelow = viewportHeight - rect.bottom - margin - gap;
+      const spaceAbove = rect.top - margin - gap;
+      if (spaceBelow >= 220 || spaceBelow >= spaceAbove) {
+        setStyle({
+          position: "fixed",
+          left,
+          right: "auto",
+          width,
+          top: rect.bottom + gap,
+          bottom: "auto",
+          maxHeight: Math.max(160, Math.min(maxHeight, spaceBelow)),
+        });
+      } else {
+        setStyle({
+          position: "fixed",
+          left,
+          right: "auto",
+          width,
+          top: "auto",
+          bottom: viewportHeight - rect.top + gap,
+          maxHeight: Math.max(160, Math.min(maxHeight, spaceAbove)),
+        });
+      }
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [anchorRef, maxHeightLimit, open]);
+  return style;
+}
+
 export function ModelBindingPicker({
   value,
   onChange,
@@ -44,7 +167,6 @@ export function ModelBindingPicker({
   runtimeMode,
   allowUnbound = false,
   onNavigate,
-  mode = "full",
 }: {
   value: ModelBindingValue;
   onChange: (next: ModelBindingValue) => void;
@@ -55,7 +177,8 @@ export function ModelBindingPicker({
   onNavigate?: (path: string) => void;
   mode?: "full" | "compact";
 }) {
-  const idPrefix = useId();
+  const { pushToast } = useAgentsUi();
+  const idPrefix = useId().replace(/:/g, "");
   const epoch = useTransportEpoch();
   const platform = usePlatformInference();
   const platformTick = platform?.serverTick ?? 0;
@@ -67,25 +190,41 @@ export function ModelBindingPicker({
   const [connectionsLoading, setConnectionsLoading] = useState(false);
   const [connectionsError, setConnectionsError] = useState<string | null>(null);
   const [defaultBinding, setDefaultBinding] = useState<ProviderDefaultBinding | null>(null);
+  const [localEndpointsApproved, setLocalEndpointsApproved] = useState(false);
 
-  const [models, setModels] = useState<ProviderConnectionModel[]>([]);
-  const [modelsLoading, setModelsLoading] = useState(false);
-  const [modelsError, setModelsError] = useState<string | null>(null);
-  const [modelsErrorCode, setModelsErrorCode] = useState<string | undefined>(undefined);
-  const [modelsUnsupported, setModelsUnsupported] = useState(false);
-  const [manualEntryAvailable, setManualEntryAvailable] = useState(true);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [totalModels, setTotalModels] = useState<number | null>(null);
-  const [truncatedModels, setTruncatedModels] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [refreshTick, setRefreshTick] = useState(0);
+  const [modelList, setModelList] = useState<ModelListState>(EMPTY_MODEL_LIST);
+  const [refreshKey, setRefreshKey] = useState<{ connectionId: string; tick: number } | null>(null);
   const [modelSearch, setModelSearch] = useState("");
   const [manualMode, setManualMode] = useState(false);
-  const autoSelectedFor = useRef<string | null>(null);
+  const [selectorOpen, setSelectorOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [providerSelectorOpen, setProviderSelectorOpen] = useState(false);
+  const [providerSearch, setProviderSearch] = useState("");
+  const [providerActiveIndex, setProviderActiveIndex] = useState(-1);
+  const [connectDialog, setConnectDialog] = useState<{ brandId: string; presetId: string } | null>(null);
+
   const valueRef = useRef(value);
   valueRef.current = value;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const connectionsRef = useRef(connections);
+  connectionsRef.current = connections;
+  const defaultBindingRef = useRef(defaultBinding);
+  defaultBindingRef.current = defaultBinding;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const providerContainerRef = useRef<HTMLDivElement>(null);
+  const providerTriggerRef = useRef<HTMLButtonElement>(null);
+  const providerSearchRef = useRef<HTMLInputElement>(null);
+  const loadMoreRequestRef = useRef<{ connectionId: string; controller: AbortController } | null>(null);
+  const previousConnectionRef = useRef<string>("");
+  const providerPopoverStyle = useAnchoredPopover(
+    runtimeMode === "live" && providerSelectorOpen,
+    providerTriggerRef,
+    400,
+  );
+  const modelPopoverStyle = useAnchoredPopover(runtimeMode === "live" && selectorOpen, triggerRef, 360);
 
   // Fixture mode keeps the deterministic prototype selector.
   if (runtimeMode === "fixture") {
@@ -125,11 +264,13 @@ export function ModelBindingPicker({
         }
         setCatalogue(caps.catalogue);
         setServerCanManage(caps.canManage);
+        setLocalEndpointsApproved(caps.localEndpointsApproved);
         setCatalogueState("ready");
         const listed = await fetchProviderConnections(controller.signal);
         if (!active) return;
         setConnections(listed.connections);
         setDefaultBinding(listed.default);
+        setServerCanManage(caps.canManage || listed.canManage);
         setConnectionsLoading(false);
       })
       .catch((error) => {
@@ -145,13 +286,33 @@ export function ModelBindingPicker({
   }, [epoch, reloadKey, platformTick]);
 
   const connectionId = typeof value.connectionId === "string" ? value.connectionId.trim() : "";
+  const connectionIdRef = useRef(connectionId);
+  connectionIdRef.current = connectionId;
   const selectedConnection = findConnection(connections, connectionId);
   const selectedPreset = findCataloguePreset(catalogue, selectedConnection?.presetId);
   const managedSelected = selectedConnection?.presetId === MANAGED_INFERENCE_PRESET;
-  const activeConnections = connections.filter((connection) => connection.status === "active");
   const selectedMissing = Boolean(connectionId) && !connectionsLoading && catalogueState === "ready" && !selectedConnection;
+  const refreshTick = refreshKey?.connectionId === connectionId ? refreshKey.tick : 0;
 
-  // Preselect the workspace default for new drafts or unbound deterministic editors.
+  // Reset transient model selector UI whenever the selected provider changes.
+  useEffect(() => {
+    if (previousConnectionRef.current === connectionId) return;
+    previousConnectionRef.current = connectionId;
+    setSelectorOpen(false);
+    setModelSearch("");
+    setActiveIndex(-1);
+    setManualMode(false);
+  }, [connectionId]);
+
+  // Abort any in-flight pagination request when switching providers or unmounting.
+  useEffect(() => {
+    return () => {
+      loadMoreRequestRef.current?.controller.abort();
+      loadMoreRequestRef.current = null;
+    };
+  }, [connectionId]);
+
+  // Preselect the workspace default provider for new drafts or unbound deterministic editors.
   useEffect(() => {
     if (catalogueState !== "ready" || disabled || connectionsLoading) return;
     if (connectionId) return;
@@ -161,91 +322,454 @@ export function ModelBindingPicker({
       (connection) => connection.id === defaultBinding.connectionId && connection.status === "active",
     );
     if (!defaultConnection) return;
-    onChangeRef.current({ connectionId: defaultConnection.id, model: defaultBinding.model });
+    onChangeRef.current({
+      connectionId: defaultConnection.id,
+      model: preferredModelForConnection(defaultConnection, defaultBinding),
+    });
   }, [allowUnbound, catalogueState, connectionId, connections, connectionsLoading, defaultBinding, disabled, value.model]);
 
+  // Fill an explicitly provided provider with its own default model when no model is set yet.
+  const selectedPreferredModel = selectedConnection
+    ? preferredModelForConnection(selectedConnection, defaultBinding)
+    : "";
   useEffect(() => {
-    if (managedSelected && connectionId && value.model !== MANAGED_INFERENCE_MODEL) {
-      onChangeRef.current({ connectionId, model: MANAGED_INFERENCE_MODEL });
-    }
-  }, [connectionId, managedSelected, value.model]);
-
-  // Load discoverable models for the selected connection.
-  useEffect(() => {
-    if (catalogueState !== "ready" || !connectionId || managedSelected) {
-      setModels([]);
-      setModelsError(null);
-      setModelsUnsupported(false);
-      setModelsLoading(false);
-      setNextCursor(null);
-      setTotalModels(null);
+    if (
+      catalogueState !== "ready" ||
+      disabled ||
+      connectionsLoading ||
+      !connectionId ||
+      value.model ||
+      !selectedPreferredModel
+    ) {
       return;
     }
+    onChangeRef.current({ connectionId, model: selectedPreferredModel });
+  }, [
+    catalogueState,
+    connectionId,
+    connectionsLoading,
+    disabled,
+    selectedPreferredModel,
+    value.model,
+  ]);
+
+  // Load discoverable models for the selected provider only.
+  useEffect(() => {
+    if (catalogueState !== "ready" || !connectionId) return;
+    const requestedConnection = connectionId;
     const controller = new AbortController();
-    let active = true;
-    setModelsLoading(true);
-    setModelsError(null);
-    setModelsErrorCode(undefined);
-    setModelsUnsupported(false);
-    setModels([]);
-    setNextCursor(null);
-    setTotalModels(null);
-    void listProviderConnectionModels(connectionId, {
-      limit: 200,
+    setModelList({
+      ...EMPTY_MODEL_LIST,
+      connectionId: requestedConnection,
+      loading: true,
+    });
+    void listProviderConnectionModels(requestedConnection, {
+      limit: MODEL_PAGE_LIMIT,
       ...(refreshTick > 0 ? { refresh: true } : {}),
       signal: controller.signal,
     })
       .then((page) => {
-        if (!active) return;
-        setModels(page.models);
-        setNextCursor(page.pagination.nextCursor);
-        setTotalModels(page.pagination.total);
-        setTruncatedModels(page.truncated);
-        setManualEntryAvailable(page.manualModelEntry !== false);
-        setModelsLoading(false);
+        if (controller.signal.aborted || connectionIdRef.current !== requestedConnection) return;
+        const listedModels = dedupeModels(page.models);
+        setModelList({
+          connectionId: requestedConnection,
+          models: listedModels,
+          loading: false,
+          loadingMore: false,
+          error: null,
+          errorCode: undefined,
+          unsupported: false,
+          manualEntryAvailable: page.manualModelEntry !== false,
+          nextCursor: page.pagination.nextCursor,
+          total: page.pagination.total,
+          truncated: page.truncated,
+          loadMoreError: null,
+        });
         if (
-          page.models.length > 0 &&
           !valueRef.current.model &&
-          autoSelectedFor.current !== `${connectionId}:${refreshTick}`
+          (valueRef.current.connectionId ?? "").trim() === requestedConnection
         ) {
-          autoSelectedFor.current = `${connectionId}:${refreshTick}`;
-          onChangeRef.current({ connectionId, model: page.models[0]!.id });
+          const connection = connectionsRef.current.find((item) => item.id === requestedConnection);
+          const preferred = connection
+            ? preferredModelForConnection(connection, defaultBindingRef.current)
+            : "";
+          const nextModel = preferred || listedModels[0]?.id;
+          if (nextModel) {
+            onChangeRef.current({ connectionId: requestedConnection, model: nextModel });
+          }
         }
       })
       .catch((error) => {
-        if (!active || controller.signal.aborted) return;
-        setModelsLoading(false);
+        if (controller.signal.aborted || connectionIdRef.current !== requestedConnection) return;
         if (isUnsupportedModelListing(error)) {
-          setModelsUnsupported(true);
-          setManualEntryAvailable(true);
+          setModelList({
+            ...EMPTY_MODEL_LIST,
+            connectionId: requestedConnection,
+            manualEntryAvailable: true,
+            unsupported: true,
+          });
           setManualMode(true);
+          setSelectorOpen(false);
           return;
         }
-        setModelsError(providerErrorMessage(error));
-        setModelsErrorCode(providerErrorCode(error));
+        setModelList({
+          ...EMPTY_MODEL_LIST,
+          connectionId: requestedConnection,
+          error: providerErrorMessage(error),
+          errorCode: providerErrorCode(error),
+        });
       });
     return () => {
-      active = false;
       controller.abort();
     };
-  }, [catalogueState, connectionId, epoch, refreshTick, managedSelected]);
+  }, [catalogueState, connectionId, epoch, refreshTick]);
 
-  // Changing connection clears search and manual mode, and resets the cache on refresh.
-  useEffect(() => {
-    setModelSearch("");
-    setManualMode(false);
-    setRefreshTick(0);
-    setModelsUnsupported(false);
-  }, [connectionId]);
+  const modelListMatches = modelList.connectionId === connectionId;
+  const models = modelListMatches ? modelList.models : [];
+  const modelsError = modelListMatches ? modelList.error : null;
+  const modelsErrorCode = modelListMatches ? modelList.errorCode : undefined;
+  const modelsUnsupported = modelListMatches ? modelList.unsupported : false;
+  const manualEntryAvailable = modelListMatches ? modelList.manualEntryAvailable : true;
+  const nextCursor = modelListMatches ? modelList.nextCursor : null;
+  const totalModels = modelListMatches ? modelList.total : null;
+  const truncatedModels = modelListMatches ? modelList.truncated : false;
+  const loadingMore = modelListMatches ? modelList.loadingMore : false;
+  const loadMoreError = modelListMatches ? modelList.loadMoreError : null;
+  const modelsLoading =
+    Boolean(connectionId) && catalogueState === "ready" && (!modelListMatches || modelList.loading);
 
-  const filteredModels = useMemo(() => {
-    const query = modelSearch.trim().toLowerCase();
-    if (!query) return models;
-    return models.filter((model) => {
-      const haystack = `${model.id} ${model.name ?? ""}`.toLowerCase();
-      return haystack.includes(query);
+  const filteredModels = useMemo(
+    () => models.filter((model) => matchesModelSearch(model, modelSearch)),
+    [modelSearch, models],
+  );
+
+  const pickerSections = useMemo(
+    () => filterProviderPicker({ catalogue, connections, query: providerSearch }),
+    [catalogue, connections, providerSearch],
+  );
+  const providerSearchMatches = useMemo(() => searchTerms(providerSearch), [providerSearch]);
+  const showUnboundOption = allowUnbound && matchesSearchTerms("legacy unbound deterministic", providerSearchMatches);
+  const providerSelectableOptions = useMemo(() => {
+    const options: Array<{ kind: "unbound" } | { kind: "account"; connection: ProviderConnection }> = [];
+    if (showUnboundOption) options.push({ kind: "unbound" });
+    for (const group of pickerSections.groups) {
+      for (const connection of group.accounts) options.push({ kind: "account", connection });
+    }
+    return options;
+  }, [pickerSections.groups, showUnboundOption]);
+  const providerOptionIndexByConnection = useMemo(() => {
+    const map = new Map<string, number>();
+    providerSelectableOptions.forEach((option, index) => {
+      if (option.kind === "account") map.set(option.connection.id, index);
     });
-  }, [modelSearch, models]);
+    return map;
+  }, [providerSelectableOptions]);
+  const providerActiveOption =
+    providerActiveIndex >= 0 && providerActiveIndex < providerSelectableOptions.length
+      ? providerSelectableOptions[providerActiveIndex]
+      : undefined;
+
+  const resetModelSelectorUi = () => {
+    loadMoreRequestRef.current?.controller.abort();
+    loadMoreRequestRef.current = null;
+    setSelectorOpen(false);
+    setModelSearch("");
+    setActiveIndex(-1);
+    setManualMode(false);
+    setRefreshKey(null);
+  };
+
+  const closeProviderSelector = (restoreFocus = false) => {
+    setProviderSelectorOpen(false);
+    setProviderSearch("");
+    setProviderActiveIndex(-1);
+    if (restoreFocus) providerTriggerRef.current?.focus();
+  };
+
+  const openProviderSelector = () => {
+    if (disabled) return;
+    setProviderSelectorOpen(true);
+    setProviderSearch("");
+    const selectedIndex = providerSelectableOptions.findIndex(
+      (option) => option.kind === "account" && option.connection.id === connectionId,
+    );
+    setProviderActiveIndex(
+      selectedIndex >= 0 ? selectedIndex : providerSelectableOptions.length > 0 ? 0 : -1,
+    );
+  };
+
+  const moveProviderActive = (delta: number) => {
+    if (providerSelectableOptions.length === 0) return;
+    setProviderActiveIndex((current) => {
+      if (current < 0) return delta > 0 ? 0 : providerSelectableOptions.length - 1;
+      return (current + delta + providerSelectableOptions.length) % providerSelectableOptions.length;
+    });
+  };
+
+  const handleProviderChange = (
+    nextId: string,
+    connectionOverride?: ProviderConnection,
+    defaultOverride?: ProviderDefaultBinding | null,
+  ) => {
+    closeProviderSelector();
+    resetModelSelectorUi();
+    setModelList((current) => (current.connectionId === nextId ? current : EMPTY_MODEL_LIST));
+    if (!nextId) {
+      onChange({
+        connectionId: null,
+        model: value.model === "scripted" ? "scripted" : "deterministic",
+      });
+      return;
+    }
+    const nextConnection =
+      connectionOverride ?? connections.find((connection) => connection.id === nextId);
+    onChange({
+      connectionId: nextId,
+      model: nextConnection
+        ? preferredModelForConnection(nextConnection, defaultOverride ?? defaultBinding)
+        : "",
+    });
+  };
+
+  const selectProviderOption = (
+    option: { kind: "unbound" } | { kind: "account"; connection: ProviderConnection } | undefined,
+  ) => {
+    if (!option || disabled) return;
+    if (option.kind === "unbound") handleProviderChange("");
+    else handleProviderChange(option.connection.id);
+  };
+
+  const openConnectForBrand = (brandId: string) => {
+    if (!serverCanManage || disabled || !catalogue) return;
+    const brand = catalogue.brands.find((entry) => entry.id === brandId);
+    if (!brand || !isBrandConnectable(brand, catalogue)) return;
+    const presets = connectablePresetsForBrand(catalogue, brand);
+    const primary = primaryConnectPreset(brand, presets);
+    if (!primary) return;
+    closeProviderSelector();
+    setConnectDialog({ brandId: brand.id, presetId: primary.id });
+  };
+
+  const handleConnectSubmit = async (payload: ConnectionFormPayload): Promise<void> => {
+    const result = await submitProviderConnection(payload, { defaultBinding });
+    let nextConnections = connections;
+    let nextDefault = result.default ?? defaultBinding;
+    try {
+      const listed = await fetchProviderConnections();
+      nextConnections = listed.connections;
+      nextDefault = listed.default;
+      setServerCanManage((current) => current || listed.canManage);
+    } catch {
+      const createdConnection = result.connection;
+      if (createdConnection) {
+        nextConnections = [
+          ...connections.filter((entry) => entry.id !== createdConnection.id),
+          createdConnection,
+        ];
+      }
+    }
+    setConnections(nextConnections);
+    setDefaultBinding(nextDefault);
+    setConnectionsError(null);
+    const createdConnection = result.connection
+      ? nextConnections.find((entry) => entry.id === result.connection?.id) ?? result.connection
+      : nextConnections.find(
+          (entry) => entry.name === payload.name && entry.presetId === payload.presetId,
+        ) ?? nextConnections[nextConnections.length - 1];
+    setConnectDialog(null);
+    if (createdConnection) {
+      handleProviderChange(createdConnection.id, createdConnection, nextDefault);
+    }
+    pushToast(`${payload.name} connected. Agents can now select its models.`);
+  };
+
+  const refreshModels = () => {
+    if (!connectionId) return;
+    loadMoreRequestRef.current?.controller.abort();
+    loadMoreRequestRef.current = null;
+    setManualMode(false);
+    setModelList({
+      ...EMPTY_MODEL_LIST,
+      connectionId,
+      loading: true,
+    });
+    setRefreshKey({ connectionId, tick: refreshTick + 1 });
+  };
+
+  const loadMoreModels = () => {
+    if (!connectionId) return;
+    if (!modelListMatches || !modelList.nextCursor || modelList.loading || modelList.loadingMore) return;
+    const requestedConnection = connectionId;
+    const cursor = modelList.nextCursor;
+    const controller = new AbortController();
+    loadMoreRequestRef.current?.controller.abort();
+    loadMoreRequestRef.current = { connectionId: requestedConnection, controller };
+    setModelList((current) =>
+      current.connectionId === requestedConnection
+        ? { ...current, loadingMore: true, loadMoreError: null }
+        : current,
+    );
+    void listProviderConnectionModels(requestedConnection, {
+      cursor,
+      limit: MODEL_PAGE_LIMIT,
+      signal: controller.signal,
+    })
+      .then((page) => {
+        if (controller.signal.aborted || connectionIdRef.current !== requestedConnection) return;
+        if (loadMoreRequestRef.current?.controller !== controller) return;
+        setModelList((current) => {
+          if (current.connectionId !== requestedConnection) return current;
+          const existingIds = new Set(current.models.map((model) => model.id));
+          const appended = page.models.filter((model) => model.id && !existingIds.has(model.id));
+          return {
+            ...current,
+            models: [...current.models, ...appended],
+            loadingMore: false,
+            nextCursor: page.pagination.nextCursor,
+            total: page.pagination.total,
+            truncated: page.truncated,
+            loadMoreError: null,
+          };
+        });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted || connectionIdRef.current !== requestedConnection) return;
+        if (loadMoreRequestRef.current?.controller !== controller) return;
+        setModelList((current) =>
+          current.connectionId === requestedConnection
+            ? { ...current, loadingMore: false, loadMoreError: providerErrorMessage(error) }
+            : current,
+        );
+      })
+      .finally(() => {
+        if (loadMoreRequestRef.current?.controller === controller) {
+          loadMoreRequestRef.current = null;
+        }
+      });
+  };
+
+  const closeSelector = (restoreFocus = false) => {
+    setSelectorOpen(false);
+    setModelSearch("");
+    setActiveIndex(-1);
+    if (restoreFocus) triggerRef.current?.focus();
+  };
+
+  const disabledNotice = selectedConnection?.status === "disabled";
+  const currentModel = value.model;
+  const selectedModel = models.find((model) => model.id === currentModel);
+  const selectedModelSecondary = selectedModel
+    ? modelSecondaryName(selectedModel.id, selectedModel.name)
+    : null;
+  const unboundSelected = allowUnbound && !connectionId;
+  const manualView =
+    Boolean(connectionId) &&
+    !managedSelected &&
+    (manualMode ||
+      modelsUnsupported ||
+      (modelsError !== null && manualEntryAvailable) ||
+      (!modelsLoading && modelsError === null && !modelsUnsupported && models.length === 0 &&
+        nextCursor === null && manualEntryAvailable));
+
+  useEffect(() => {
+    if (!selectorOpen) return;
+    searchRef.current?.focus();
+  }, [selectorOpen]);
+
+  useEffect(() => {
+    if (!selectorOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        closeSelector();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [selectorOpen]);
+
+  useEffect(() => {
+    if (!selectorOpen) return;
+    setActiveIndex((current) => {
+      if (filteredModels.length === 0) return -1;
+      if (current < 0 || current >= filteredModels.length) return 0;
+      return current;
+    });
+  }, [filteredModels.length, selectorOpen]);
+
+  useEffect(() => {
+    if (!selectorOpen || activeIndex < 0) return;
+    document
+      .getElementById(`${idPrefix}-model-option-${activeIndex}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, idPrefix, selectorOpen]);
+
+  useEffect(() => {
+    if (!providerSelectorOpen) return;
+    providerSearchRef.current?.focus();
+  }, [providerSelectorOpen]);
+
+  useEffect(() => {
+    if (!providerSelectorOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (providerContainerRef.current && !providerContainerRef.current.contains(event.target as Node)) {
+        closeProviderSelector();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [providerSelectorOpen]);
+
+  useEffect(() => {
+    if (!providerSelectorOpen) return;
+    setProviderActiveIndex((current) => {
+      if (providerSelectableOptions.length === 0) return -1;
+      if (current < 0 || current >= providerSelectableOptions.length) return 0;
+      return current;
+    });
+  }, [providerSelectableOptions.length, providerSelectorOpen]);
+
+  useEffect(() => {
+    if (!providerSelectorOpen || providerActiveIndex < 0) return;
+    document
+      .getElementById(`${idPrefix}-provider-option-${providerActiveIndex}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [idPrefix, providerActiveIndex, providerSelectorOpen]);
+
+  useEffect(() => {
+    if (disabled && providerSelectorOpen) closeProviderSelector();
+  }, [disabled, providerSelectorOpen]);
+
+  // Keep paging through search results when the current query has no match on loaded pages.
+  useEffect(() => {
+    if (!selectorOpen || manualView) return;
+    if (!modelSearch.trim() || modelsLoading || loadingMore || loadMoreError) return;
+    if (filteredModels.length > 0 || !nextCursor) return;
+    loadMoreModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredModels.length, modelSearch, selectorOpen, manualView, modelsLoading, loadingMore, loadMoreError, nextCursor]);
+
+  const openSelector = () => {
+    if (disabled) return;
+    const list = models;
+    const selectedIndex = list.findIndex((model) => model.id === currentModel);
+    setSelectorOpen(true);
+    setModelSearch("");
+    setActiveIndex(selectedIndex >= 0 ? selectedIndex : list.length > 0 ? 0 : -1);
+  };
+
+  const moveActive = (delta: number) => {
+    if (filteredModels.length === 0) return;
+    setActiveIndex((current) => {
+      if (current < 0) return delta > 0 ? 0 : filteredModels.length - 1;
+      return (current + delta + filteredModels.length) % filteredModels.length;
+    });
+  };
+
+  const selectModel = (modelId: string) => {
+    if (!connectionId || disabled) return;
+    onChange({ connectionId, model: modelId });
+    closeSelector(true);
+  };
 
   const capabilitySummary = selectedPreset ? (
     <div className="provider-capability-row">
@@ -261,9 +785,9 @@ export function ModelBindingPicker({
 
   if (catalogueState === "loading" || (catalogueState === "ready" && connectionsLoading && connections.length === 0)) {
     return (
-      <Field label="Model">
+      <Field label="Provider">
         <p className="muted" role="status" style={{ fontSize: 12.5 }}>
-          Loading provider connections and models…
+          Loading providers…
         </p>
       </Field>
     );
@@ -271,11 +795,11 @@ export function ModelBindingPicker({
 
   if (catalogueState === "error") {
     return (
-      <Field label="Model">
+      <Field label="Provider">
         <div className="callout callout-warning" role="alert">
           <AlertTriangle size={16} />
           <div className="stack" style={{ gap: 8 }}>
-            <div>Provider connections could not be loaded: {connectionsError}</div>
+            <div>Couldn’t load providers: {connectionsError}</div>
             <div className="row wrap">
               <Button size="sm" variant="secondary" onClick={() => setReloadKey((value) => value + 1)}>
                 <RefreshCw size={13} /> Retry
@@ -292,14 +816,11 @@ export function ModelBindingPicker({
       <>
         <div className="callout callout-info" style={{ marginBottom: 10 }}>
           <AlertTriangle size={16} />
-          <div>
-            This Agent Server does not expose provider connections or model discovery. Upgrade it to select connections
-            and models here; until then the legacy model field is used.
-          </div>
+          <div>This server does not expose provider connections. The legacy model field is used.</div>
         </div>
-        <Field label="Model" hint="Legacy model field for servers without provider-connection support.">
+        <Field label="Model" hint="Legacy model field.">
           <input
-            className="text-input"
+            className="text-input mono"
             aria-label="Model"
             list={`${idPrefix}-legacy-models`}
             value={value.model}
@@ -319,7 +840,7 @@ export function ModelBindingPicker({
 
   if (connectionsError) {
     return (
-      <Field label="Model">
+      <Field label="Provider">
         <div className="callout callout-warning" role="alert">
           <AlertTriangle size={16} />
           <div className="stack" style={{ gap: 8 }}>
@@ -335,133 +856,324 @@ export function ModelBindingPicker({
     );
   }
 
-  if (connections.length === 0) {
-    const showLegacyInput =
-      allowUnbound && (value.model === "deterministic" || value.model === "scripted" || !value.model);
-    return (
-      <div className="stack" style={{ gap: 10 }}>
-        <Field label="Model">
-          <div className="row wrap" style={{ gap: 10 }}>
-            <span className="muted" style={{ fontSize: 12.5 }}>
-              {serverCanManage && onNavigate
-                ? "No model provider connected."
-                : "No model provider connected. Ask a workspace admin to connect one."}
-            </span>
-            {serverCanManage && onNavigate ? (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => onNavigate("/providers")}
-                disabled={disabled}
-              >
-                Connect provider
-              </Button>
-            ) : null}
-          </div>
-        </Field>
-        {showLegacyInput ? (
-          <Field label="Legacy model" hint="Unbound compatibility model for existing agents.">
-            <input
-              className="text-input"
-              aria-label="Model"
-              value={value.model}
-              onChange={(event) => onChange({ connectionId: null, model: event.target.value })}
-              disabled={disabled}
-              placeholder="deterministic"
-            />
-          </Field>
-        ) : null}
-      </div>
-    );
-  }
-
-  const unboundSelected = allowUnbound && !connectionId;
-  const currentModel = value.model;
-  const currentModelInList = models.some((model) => model.id === currentModel);
-  const manualVisible =
-    manualMode ||
-    modelsUnsupported ||
-    (modelsError !== null && manualEntryAvailable) ||
-    (currentModel !== "" && !modelsLoading && !currentModelInList && !modelsUnsupported);
-  const disabledNotice = selectedConnection?.status === "disabled";
+  const modelListId = `${idPrefix}-model-list`;
+  const modelLabelId = `${idPrefix}-model-label`;
+  const activeOptionId =
+    selectorOpen && activeIndex >= 0 && filteredModels[activeIndex]
+      ? `${idPrefix}-model-option-${activeIndex}`
+      : undefined;
+  const providerListId = `${idPrefix}-provider-list`;
+  const providerActiveOptionId =
+    providerSelectorOpen && providerActiveOption
+      ? `${idPrefix}-provider-option-${providerActiveIndex}`
+      : undefined;
+  const selectedBrandId = selectedConnection
+    ? providerBrandIdForConnection(selectedConnection, catalogue)
+    : "";
+  const providerHint = selectedConnection
+    ? managedSelected
+      ? "Nexus Default"
+      : endpointHost(selectedConnection.baseUrl)
+    : unboundSelected
+      ? "Legacy unbound model"
+      : connections.length === 0
+        ? serverCanManage
+          ? "No providers connected."
+          : "Ask an admin to connect a provider."
+        : undefined;
+  const hasProviderResults =
+    providerSelectableOptions.length > 0 || pickerSections.unconnected.length > 0;
+  const canConnectBrand = (brandId: string) => {
+    if (!serverCanManage || disabled || !catalogue) return false;
+    const brand = catalogue.brands.find((entry) => entry.id === brandId);
+    return Boolean(brand && isBrandConnectable(brand, catalogue));
+  };
+  const connectBrand =
+    connectDialog && catalogue
+      ? catalogue.brands.find((entry) => entry.id === connectDialog.brandId)
+      : undefined;
+  const connectPresets =
+    connectBrand && catalogue ? connectablePresetsForBrand(catalogue, connectBrand) : [];
 
   return (
     <div className="stack model-binding-picker" style={{ gap: 10 }}>
-      <Field
-        label="Model connection"
-        hint={
-          selectedConnection
-            ? `${selectedConnection.displayName} · ${
-                managedSelected ? "KasiTek Cloud" : endpointHost(selectedConnection.baseUrl)
-              }`
-            : allowUnbound
-              ? "Choose a connection, or keep this agent on the legacy unbound model."
-              : "Select where this agent sends model requests."
-        }
-      >
-        <select
-          className="select-input"
-          aria-label="Model connection"
-          value={connectionId}
-          disabled={disabled || connectionsLoading}
-          onChange={(event) => {
-            const nextId = event.target.value;
-            if (!nextId) {
-              onChange({ connectionId: null, model: value.model || "deterministic" });
-              return;
-            }
-            const nextConnection = connections.find((connection) => connection.id === nextId);
-            const preferred =
-              defaultBinding && nextConnection?.id === defaultBinding.connectionId
-                ? defaultBinding.model
-                : nextConnection?.defaultModel ?? "";
-            const keepCurrent =
-              value.model && value.model !== "deterministic" && value.model !== "scripted" ? value.model : "";
-            onChange({
-              connectionId: nextId,
-              model:
-                nextConnection?.presetId === MANAGED_INFERENCE_PRESET
-                  ? MANAGED_INFERENCE_MODEL
-                  : preferred || keepCurrent,
-            });
-          }}
-          style={{ width: "100%" }}
-        >
-          {allowUnbound ? (
-            <option value="">Legacy unbound / deterministic</option>
-          ) : (
-            <option value="" disabled>Select a connection…</option>
-          )}
-          {connections.map((connection) => (
-            <option key={connection.id} value={connection.id}>
-              {connection.name} — {connection.displayName}
-              {connection.status === "disabled" ? " (disabled)" : ""}
-              {connection.isDefault ? " · Default" : ""}
-            </option>
-          ))}
-        </select>
-      </Field>
+      <div className="field provider-field">
+        <span className="field-label">Provider</span>
+        <div className="model-select provider-select" ref={providerContainerRef}>
+          <button
+            ref={providerTriggerRef}
+            type="button"
+            className="model-select-trigger provider-select-trigger"
+            role="combobox"
+            aria-label="Provider"
+            aria-haspopup="listbox"
+            aria-expanded={providerSelectorOpen}
+            aria-controls={providerSelectorOpen ? providerListId : undefined}
+            aria-activedescendant={providerSelectorOpen ? providerActiveOptionId : undefined}
+            disabled={disabled || connectionsLoading}
+            onClick={() => {
+              if (providerSelectorOpen) closeProviderSelector();
+              else openProviderSelector();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                if (providerSelectorOpen) {
+                  moveProviderActive(event.key === "ArrowDown" ? 1 : -1);
+                } else {
+                  openProviderSelector();
+                }
+              } else if (event.key === "Escape" && providerSelectorOpen) {
+                event.preventDefault();
+                event.stopPropagation();
+                closeProviderSelector(true);
+              }
+            }}
+          >
+            <span
+              className={`model-select-value${selectedConnection || unboundSelected ? "" : " placeholder"}`}
+            >
+              {selectedConnection ? (
+                <>
+                  <ProviderIcon
+                    brandId={selectedBrandId}
+                    name={selectedConnection.brandName}
+                    size={18}
+                  />
+                  <span className="provider-select-trigger-name">
+                    {connectionName(selectedConnection)}
+                  </span>
+                  {selectedConnection.isDefault ? (
+                    <span className="cell-sub">Default</span>
+                  ) : null}
+                  {selectedConnection.status === "disabled" ? (
+                    <Badge tone="warning">Disabled</Badge>
+                  ) : null}
+                </>
+              ) : unboundSelected ? (
+                <>
+                  <Plug size={16} aria-hidden="true" />
+                  <span>Legacy unbound</span>
+                </>
+              ) : (
+                <span>Select provider…</span>
+              )}
+            </span>
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
 
-      {selectedConnection?.isDefault ? (
-        <div className="provider-capability-row">
-          <Badge tone="success">Workspace default</Badge>
-          {selectedConnection.defaultModel ? (
-            <Badge tone="neutral">Default model: {selectedConnection.defaultModel}</Badge>
+          {providerSelectorOpen ? (
+            <div
+              className="model-select-popover provider-select-popover"
+              style={providerPopoverStyle}
+            >
+              <div className="search-field model-select-search">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  ref={providerSearchRef}
+                  className="search-input"
+                  type="search"
+                  name="provider-account-search"
+                  role="searchbox"
+                  aria-label="Search providers"
+                  aria-controls={providerListId}
+                  aria-activedescendant={providerActiveOptionId}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                  value={providerSearch}
+                  onChange={(event) => {
+                    setProviderSearch(event.target.value);
+                    setProviderActiveIndex(0);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault();
+                      moveProviderActive(event.key === "ArrowDown" ? 1 : -1);
+                    } else if (event.key === "Enter") {
+                      event.preventDefault();
+                      selectProviderOption(providerActiveOption);
+                    } else if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      closeProviderSelector(true);
+                    }
+                  }}
+                  placeholder="Search providers"
+                  disabled={disabled}
+                />
+              </div>
+              <div className="provider-select-scroll">
+                <div
+                  id={providerListId}
+                  role="listbox"
+                  aria-label="Connected providers"
+                  className="provider-account-list"
+                >
+                  {showUnboundOption ? (
+                    <div
+                      id={`${idPrefix}-provider-option-0`}
+                      role="option"
+                      aria-selected={!connectionId}
+                      aria-disabled={disabled}
+                      className={`provider-account-option${!connectionId ? " selected" : ""}${providerActiveIndex === 0 ? " active" : ""}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setProviderActiveIndex(0)}
+                      onClick={() => {
+                        if (!disabled) handleProviderChange("");
+                      }}
+                    >
+                      <span className="provider-account-main">
+                        <Plug size={16} aria-hidden="true" />
+                        <span className="provider-account-copy">
+                          <span className="provider-account-name">Legacy unbound</span>
+                          <span className="cell-sub provider-account-sub">
+                            deterministic · scripted
+                          </span>
+                        </span>
+                      </span>
+                      <span className="provider-account-meta">
+                        {!connectionId ? <Check size={14} aria-hidden="true" /> : null}
+                      </span>
+                    </div>
+                  ) : null}
+                  {pickerSections.groups.map((group) => (
+                    <div
+                      key={group.brandId}
+                      role="group"
+                      aria-label={`${group.brandName} accounts`}
+                      className="provider-account-group"
+                    >
+                      <div className="provider-account-group-head">
+                        <ProviderIcon brandId={group.brandId} name={group.brandName} size={15} />
+                        <span className="provider-account-group-name">{group.brandName}</span>
+                        {canConnectBrand(group.brandId) ? (
+                          <button
+                            type="button"
+                            className="provider-inline-link"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => openConnectForBrand(group.brandId)}
+                            aria-label={`Connect another ${group.brandName} account`}
+                          >
+                            <Plus size={12} aria-hidden="true" /> Connect
+                          </button>
+                        ) : null}
+                      </div>
+                      {group.accounts.map((connection) => {
+                        const optionIndex = providerOptionIndexByConnection.get(connection.id) ?? -1;
+                        const isSelected = connectionId === connection.id;
+                        const subtitle = connectionOptionSubtitle(connection);
+                        return (
+                          <div
+                            key={connection.id}
+                            id={`${idPrefix}-provider-option-${optionIndex}`}
+                            role="option"
+                            aria-selected={isSelected}
+                            aria-disabled={disabled}
+                            className={`provider-account-option${isSelected ? " selected" : ""}${optionIndex === providerActiveIndex ? " active" : ""}`}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onMouseEnter={() => setProviderActiveIndex(optionIndex)}
+                            onClick={() => {
+                              if (!disabled) handleProviderChange(connection.id);
+                            }}
+                          >
+                            <span className="provider-account-main">
+                              <ProviderIcon
+                                brandId={providerBrandIdForConnection(connection, catalogue)}
+                                name={connection.brandName}
+                                size={18}
+                              />
+                              <span className="provider-account-copy">
+                                <span className="provider-account-name">
+                                  {connectionName(connection)}
+                                </span>
+                                {subtitle ? (
+                                  <span className="cell-sub provider-account-sub">{subtitle}</span>
+                                ) : null}
+                              </span>
+                            </span>
+                            <span className="provider-account-meta">
+                              {connection.isDefault ? <Badge tone="accent">Default</Badge> : null}
+                              {connection.status === "disabled" ? (
+                                <Badge tone="warning">Disabled</Badge>
+                              ) : null}
+                              {isSelected ? <Check size={14} aria-hidden="true" /> : null}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+
+                {pickerSections.unconnected.length > 0 ? (
+                  <div className="provider-select-section provider-connect-section">
+                    <div className="provider-select-section-label">Available providers</div>
+                    <div className="provider-connect-list">
+                      {pickerSections.unconnected.map((brand) => (
+                        <div key={brand.id} className="provider-connect-row">
+                          <ProviderIcon brandId={brand.id} name={brand.name} size={18} />
+                          <div className="provider-connect-copy">
+                            <span className="provider-connect-name">{brand.name}</span>
+                            {brand.description ? (
+                              <span className="cell-sub provider-connect-desc">
+                                {brand.description}
+                              </span>
+                            ) : null}
+                          </div>
+                          {serverCanManage ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="provider-connect-btn"
+                              aria-label={`Connect ${brand.name}`}
+                              onClick={() => openConnectForBrand(brand.id)}
+                              disabled={disabled || connectionsLoading}
+                            >
+                              <Plus size={12} aria-hidden="true" /> Connect
+                            </Button>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {!hasProviderResults ? (
+                  <div className="model-select-empty muted">No matching providers</div>
+                ) : null}
+                {!serverCanManage && pickerSections.unconnected.length > 0 ? (
+                  <div className="provider-select-note cell-sub">
+                    Admin access is required to connect providers.
+                  </div>
+                ) : null}
+              </div>
+            </div>
           ) : null}
         </div>
+        {providerHint ? <span className="field-hint">{providerHint}</span> : null}
+      </div>
+
+      {selectedConnection && capabilitySummary ? (
+        <details>
+          <summary className="muted" style={{ cursor: "pointer", fontSize: 12 }}>Provider details</summary>
+          {capabilitySummary}
+        </details>
       ) : null}
-      {selectedConnection ? capabilitySummary : null}
       {selectedMissing ? (
         <div className="callout callout-warning" role="alert">
           <AlertTriangle size={16} />
           <div>
-            This agent references a connection that is no longer available in this workspace. Choose another
-            connection{serverCanManage && onNavigate ? " (or review Settings → Model providers)" : ""}.
+            This agent references a provider that is no longer available. Choose another
+            {serverCanManage && onNavigate ? " or review Providers." : "."}
             {serverCanManage && onNavigate ? (
               <>
                 {" "}
                 <button type="button" className="chip-btn" onClick={() => onNavigate("/providers")}>
-                  Open model providers
+                  Open providers
                 </button>
               </>
             ) : null}
@@ -472,8 +1184,8 @@ export function ModelBindingPicker({
         <div className="callout callout-warning" role="alert">
           <AlertTriangle size={16} />
           <div>
-            Connection “{selectedConnection?.name}” is disabled. Re-enable it in Settings → Model providers or choose
-            another connection before publishing.
+            Provider “{connectionName(selectedConnection!)}” is disabled. Re-enable it in Providers or choose another
+            provider.
           </div>
         </div>
       ) : null}
@@ -481,41 +1193,306 @@ export function ModelBindingPicker({
         <div className="callout callout-warning">
           <AlertTriangle size={16} />
           <div>
-            This legacy connection is flagged for review ({selectedConnection.reviewReason}). Confirm its endpoint and
-            credential in Settings → Model providers.
+            This legacy provider is flagged for review ({selectedConnection.reviewReason}). Confirm its endpoint and
+            credential in Providers.
           </div>
         </div>
       ) : null}
 
       {!connectionId ? (
-        <>
-          {unboundSelected && !allowUnbound ? null : allowUnbound ? (
-            <Field
-              label="Legacy model"
-              hint="This agent has no connection binding yet. It follows the workspace default or environment credential."
-            >
-              <input
-                className="text-input"
-                aria-label="Model"
-                value={value.model}
-                onChange={(event) => onChange({ connectionId: null, model: event.target.value })}
-                disabled={disabled}
-                placeholder="deterministic"
-              />
-            </Field>
+        allowUnbound ? (
+          <Field label="Legacy model" hint="Unbound legacy model.">
+            <input
+              className="text-input"
+              aria-label="Model"
+              value={value.model}
+              onChange={(event) => onChange({ connectionId: null, model: event.target.value })}
+              disabled={disabled}
+              placeholder="deterministic"
+            />
+          </Field>
+        ) : null
+      ) : manualView ? (
+        <div className="stack" style={{ gap: 8 }}>
+          {modelsError && !modelsUnsupported ? (
+            <div className="callout callout-warning" role="alert">
+              <AlertTriangle size={16} />
+              <div className="stack" style={{ gap: 8 }}>
+                <div>
+                  Model list unavailable{modelsErrorCode ? ` (${modelsErrorCode})` : ""}: {modelsError}
+                </div>
+                <div className="row wrap">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={refreshModels}
+                    disabled={disabled || modelsLoading}
+                  >
+                    <RefreshCw size={13} /> Retry discovery
+                  </Button>
+                </div>
+              </div>
+            </div>
           ) : null}
-        </>
-      ) : managedSelected ? (
-        <div className="stack" style={{ gap: 10 }}>
-          <Field label="Model" hint="Fixed free model. Paid model overrides are rejected.">
+          <Field
+            label="Model ID"
+            hint={
+              modelsUnsupported
+                ? "Discovery unavailable. Enter the exact model ID."
+                : "Exact model ID."
+            }
+          >
             <input
               className="text-input mono"
               aria-label="Model"
-              value={MANAGED_INFERENCE_MODEL}
-              readOnly
-              disabled
+              value={currentModel}
+              onChange={(event) => onChange({ connectionId, model: event.target.value })}
+              disabled={disabled}
+              placeholder={models[0]?.id ?? "model-id"}
             />
           </Field>
+          {!modelsUnsupported && models.length > 0 ? (
+            <div className="row wrap">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setManualMode(false)}
+                disabled={disabled}
+              >
+                Choose from list
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className="field">
+          <span className="field-label" id={modelLabelId}>Model</span>
+          <div className="model-select" ref={containerRef}>
+            <button
+              ref={triggerRef}
+              type="button"
+              className="model-select-trigger"
+              role="combobox"
+              aria-label="Model"
+              aria-haspopup="listbox"
+              aria-expanded={selectorOpen}
+              aria-controls={selectorOpen ? modelListId : undefined}
+              aria-activedescendant={selectorOpen ? activeOptionId : undefined}
+              disabled={disabled}
+              onClick={() => {
+                if (selectorOpen) closeSelector();
+                else openSelector();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  if (selectorOpen) {
+                    moveActive(event.key === "ArrowDown" ? 1 : -1);
+                  } else {
+                    openSelector();
+                  }
+                } else if (event.key === "Escape" && selectorOpen) {
+                  event.preventDefault();
+                  closeSelector();
+                }
+              }}
+            >
+              <span className={`model-select-value${currentModel ? "" : " placeholder"}`}>
+                {currentModel ? (
+                  <>
+                    <span className="mono">{currentModel}</span>
+                    {selectedModelSecondary ? (
+                      <span className="cell-sub">{selectedModelSecondary}</span>
+                    ) : null}
+                  </>
+                ) : modelsLoading ? (
+                  "Loading models…"
+                ) : (
+                  "Select model"
+                )}
+              </span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+
+            {selectorOpen ? (
+              <div className="model-select-popover" style={modelPopoverStyle}>
+                <div className="search-field model-select-search">
+                  <Search size={14} aria-hidden="true" />
+                  <input
+                    ref={searchRef}
+                    className="search-input"
+                    type="search"
+                    name="provider-model-search"
+                    role="searchbox"
+                    aria-label="Search models"
+                    aria-controls={modelListId}
+                    aria-activedescendant={activeOptionId}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    data-1p-ignore="true"
+                    data-lpignore="true"
+                    value={modelSearch}
+                    onChange={(event) => {
+                      setModelSearch(event.target.value);
+                      setActiveIndex(0);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                        event.preventDefault();
+                        moveActive(event.key === "ArrowDown" ? 1 : -1);
+                      } else if (event.key === "Enter") {
+                        event.preventDefault();
+                        const activeModel = activeIndex >= 0 ? filteredModels[activeIndex] : undefined;
+                        if (activeModel) selectModel(activeModel.id);
+                      } else if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        closeSelector(true);
+                      }
+                    }}
+                    placeholder="Search models"
+                    disabled={disabled}
+                  />
+                </div>
+
+                {modelsLoading ? (
+                  <p className="model-select-empty muted" role="status">
+                    Loading models from {selectedConnection ? connectionName(selectedConnection) : "provider"}…
+                  </p>
+                ) : modelsError ? (
+                  <div className="callout callout-warning" role="alert">
+                    <AlertTriangle size={15} />
+                    <div className="stack" style={{ gap: 8 }}>
+                      <div>
+                        Model list unavailable{modelsErrorCode ? ` (${modelsErrorCode})` : ""}: {modelsError}
+                      </div>
+                      <Button size="sm" variant="secondary" onClick={refreshModels} disabled={disabled}>
+                        <RefreshCw size={13} /> Retry
+                      </Button>
+                    </div>
+                  </div>
+                ) : filteredModels.length === 0 ? (
+                  <div className="model-select-empty muted">
+                    {models.length === 0
+                      ? "No models available."
+                      : `No models match “${modelSearch.trim()}”.`}
+                  </div>
+                ) : (
+                  <div
+                    id={modelListId}
+                    role="listbox"
+                    aria-label="Models"
+                    className="provider-model-list model-select-list"
+                    onScroll={(event) => {
+                      const element = event.currentTarget;
+                      if (
+                        element.scrollTop + element.clientHeight >= element.scrollHeight - 24 &&
+                        nextCursor &&
+                        !loadingMore &&
+                        !modelsLoading
+                      ) {
+                        loadMoreModels();
+                      }
+                    }}
+                  >
+                    {filteredModels.map((model, index) => {
+                      const isSelected = currentModel === model.id;
+                      const secondaryName = modelSecondaryName(model.id, model.name);
+                      return (
+                        <div
+                          key={model.id}
+                          id={`${idPrefix}-model-option-${index}`}
+                          role="option"
+                          aria-selected={isSelected}
+                          className={`provider-model-option${isSelected ? " selected" : ""}${index === activeIndex ? " active" : ""}`}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setActiveIndex(index)}
+                          onClick={() => selectModel(model.id)}
+                          aria-disabled={disabled}
+                        >
+                          <span className="provider-model-main">
+                            {isSelected ? <Check size={13} aria-hidden="true" /> : null}
+                            <span className="mono">{model.id}</span>
+                            {secondaryName ? (
+                              <span className="cell-sub">{secondaryName}</span>
+                            ) : null}
+                          </span>
+                          <span className="provider-model-meta">
+                            {managedSelected && model.id === MANAGED_INFERENCE_MODEL ? (
+                              <Badge tone="accent">Default</Badge>
+                            ) : null}
+                            {model.free ? <Badge tone="success">Free</Badge> : null}
+                            {model.contextLength ? (
+                              <span className="cell-sub">{formatContextLength(model.contextLength)}</span>
+                            ) : null}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {loadMoreError ? (
+                  <div className="model-select-load-error" role="alert">
+                    <span className="cell-sub">{loadMoreError}</span>
+                    <Button size="sm" variant="ghost" onClick={loadMoreModels} disabled={disabled || loadingMore}>
+                      Retry
+                    </Button>
+                  </div>
+                ) : null}
+
+                <div className="model-select-footer">
+                  <span className="cell-sub">
+                    {models.length > 0
+                      ? `${models.length}${totalModels !== null && totalModels !== models.length ? ` of ${totalModels}` : ""}${truncatedModels ? " · truncated" : ""}`
+                      : ""}
+                  </span>
+                  <div className="model-select-footer-actions">
+                    {nextCursor ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={loadMoreModels}
+                        disabled={disabled || loadingMore || modelsLoading}
+                      >
+                        {loadingMore ? "Loading…" : "Load more"}
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Refresh models"
+                      onClick={refreshModels}
+                      disabled={disabled || modelsLoading}
+                    >
+                      <RefreshCw size={12} /> Refresh
+                    </Button>
+                    {manualEntryAvailable && !managedSelected ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setSelectorOpen(false);
+                          setModelSearch("");
+                          setActiveIndex(-1);
+                          setManualMode(true);
+                        }}
+                        disabled={disabled}
+                      >
+                        Enter model ID
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+      {managedSelected ? (
+        <div className="stack" style={{ gap: 10 }}>
           {platform?.status ? (
             <>
               <div className="provider-capability-row">
@@ -551,230 +1528,34 @@ export function ModelBindingPicker({
               <div>{platform.actionError ?? platform.error}</div>
             </div>
           ) : null}
-          <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-            Prompts and tool results route through KasiTek Cloud to OpenRouter{" "}
-            <span className="mono">{MANAGED_INFERENCE_MODEL}</span>. Other connected providers remain
-            available.
-          </p>
           {serverCanManage && onNavigate ? (
             <div>
               <Button size="sm" variant="secondary" onClick={() => onNavigate("/providers")} disabled={disabled}>
-                Model providers
+                Providers
               </Button>
             </div>
           ) : null}
         </div>
-      ) : (
-        <>
-          {manualVisible ? (
-            <>
-              {modelsError && !modelsUnsupported ? (
-                <div className="callout callout-warning" role="alert">
-                  <AlertTriangle size={16} />
-                  <div className="stack" style={{ gap: 8 }}>
-                    <div>
-                      Model list unavailable{modelsErrorCode ? ` (${modelsErrorCode})` : ""}: {modelsError}. You can
-                      enter a model ID manually or retry discovery.
-                    </div>
-                    <div className="row wrap">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setManualMode(false);
-                          setRefreshTick((current) => current + 1);
-                        }}
-                        disabled={disabled}
-                      >
-                        <RefreshCw size={13} /> Retry discovery
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-              <Field
-                label="Model ID"
-                hint={
-                  modelsUnsupported
-                    ? "Model discovery is not available for this connection. Enter the exact model ID."
-                    : "Enter the exact model ID supported by this connection."
-                }
-              >
-                <input
-                  className="text-input"
-                  aria-label="Model"
-                  value={value.model}
-                  onChange={(event) => onChange({ connectionId, model: event.target.value })}
-                  disabled={disabled}
-                  placeholder={models[0]?.id ?? "model-id"}
-                />
-              </Field>
-            </>
-          ) : null}
-          {!modelsUnsupported && !manualVisible ? (
-            <Field label="Model" hint="Choose a discovered model or enter one manually.">
-              <div className="stack" style={{ gap: 8 }}>
-                <div className="row wrap" style={{ gap: 8 }}>
-                  <div className="search-field" style={{ maxWidth: "none" }}>
-                    <Search size={14} aria-hidden="true" />
-                    <input
-                      className="search-input"
-                      type="search"
-                      name="provider-model-search"
-                      aria-label="Search models"
-                      autoComplete="off"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      data-1p-ignore="true"
-                      data-lpignore="true"
-                      value={modelSearch}
-                      onChange={(event) => setModelSearch(event.target.value)}
-                      placeholder="Search models…"
-                      disabled={disabled || modelsLoading}
-                    />
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-label="Refresh models"
-                    onClick={() => setRefreshTick((value) => value + 1)}
-                    disabled={disabled || modelsLoading}
-                  >
-                    <RefreshCw size={13} /> {modelsLoading ? "Loading…" : "Refresh"}
-                  </Button>
-                  {manualEntryAvailable ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setManualMode(true)}
-                      disabled={disabled}
-                    >
-                      Enter model ID manually
-                    </Button>
-                  ) : null}
-                </div>
-                {modelsLoading ? (
-                  <p className="muted" role="status" style={{ fontSize: 12.5 }}>
-                    Loading models from {selectedConnection?.name ?? "connection"}…
-                  </p>
-                ) : modelsError ? (
-                  <div className="callout callout-warning" role="alert">
-                    <AlertTriangle size={16} />
-                    <div className="stack" style={{ gap: 8 }}>
-                      <div>
-                        Model list unavailable{modelsErrorCode ? ` (${modelsErrorCode})` : ""}: {modelsError}. You can
-                        enter a model ID manually.
-                      </div>
-                      <div className="row wrap">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setRefreshTick((value) => value + 1)}
-                        >
-                          Retry
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setManualMode(true)}>
-                          Enter manually
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                ) : filteredModels.length === 0 ? (
-                  <div className="muted" style={{ fontSize: 12.5 }}>
-                    {models.length === 0
-                      ? "No models reported by the provider. Enter a model ID manually."
-                      : `No models match “${modelSearch}”.`}
-                  </div>
-                ) : (
-                  <div className="provider-model-list" role="listbox" aria-label="Models">
-                    {filteredModels.map((model) => (
-                      <button
-                        key={model.id}
-                        type="button"
-                        role="option"
-                        aria-selected={currentModel === model.id}
-                        className={`provider-model-option${currentModel === model.id ? " selected" : ""}`}
-                        onClick={() => onChange({ connectionId, model: model.id })}
-                        disabled={disabled}
-                      >
-                        <span className="provider-model-main">
-                          {currentModel === model.id ? <Check size={13} aria-hidden="true" /> : null}
-                          <span className="mono">{model.id}</span>
-                          {model.name && model.name !== model.id ? (
-                            <span className="cell-sub">{model.name}</span>
-                          ) : null}
-                        </span>
-                        <span className="provider-model-meta">
-                          {model.free ? <Badge tone="success">Free</Badge> : null}
-                          {model.contextLength ? (
-                            <span className="cell-sub">{formatContextLength(model.contextLength)}</span>
-                          ) : null}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {currentModel && !currentModelInList && !modelsLoading ? (
-                  <div className="callout callout-info">
-                    <Check size={15} />
-                    <div>
-                      Using manual model ID <span className="mono">{currentModel}</span>. Select a discovered model above
-                      or keep this ID.
-                    </div>
-                  </div>
-                ) : null}
-                {nextCursor ? (
-                  <div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={disabled || loadingMore}
-                      onClick={() => {
-                        if (!nextCursor || loadingMore) return;
-                        setLoadingMore(true);
-                        void listProviderConnectionModels(connectionId, { cursor: nextCursor, limit: 200 })
-                          .then((page) => {
-                            setModels((current) => [...current, ...page.models]);
-                            setNextCursor(page.pagination.nextCursor);
-                            setTotalModels(page.pagination.total);
-                            setTruncatedModels(page.truncated);
-                          })
-                          .catch((error) => setModelsError(providerErrorMessage(error)))
-                          .finally(() => setLoadingMore(false));
-                      }}
-                    >
-                      {loadingMore ? "Loading…" : "Load more models"}
-                    </Button>
-                    {totalModels !== null ? (
-                      <span className="cell-sub" style={{ marginLeft: 8 }}>
-                        Showing {models.length} of {totalModels}
-                        {truncatedModels ? " (list truncated)" : ""}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            </Field>
-          ) : null}
-          {manualVisible ? (
-            <div className="row wrap">
-              {!modelsUnsupported ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setManualMode(false)}
-                  disabled={disabled}
-                >
-                  Back to model list
-                </Button>
-              ) : null}
-              {manualEntryAvailable ? (
-                <span className="cell-sub">Manual model IDs are accepted even when discovery is unavailable.</span>
-              ) : null}
-            </div>
-          ) : null}
-        </>
-      )}
+      ) : null}
+      {connectDialog && connectBrand && connectPresets.length > 0
+        ? createPortal(
+            <ConnectionFormDialog
+              key={`${connectDialog.brandId}:${connectDialog.presetId}`}
+              mode="connect"
+              brand={connectBrand}
+              presets={connectPresets}
+              initialPresetId={connectDialog.presetId}
+              connection={null}
+              existingNames={connections.map((connection) => connection.name)}
+              hasDefaultBinding={Boolean(defaultBinding)}
+              localEndpointsApproved={localEndpointsApproved}
+              onClose={() => setConnectDialog(null)}
+              onSubmit={handleConnectSubmit}
+              returnFocusRef={providerTriggerRef}
+            />,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

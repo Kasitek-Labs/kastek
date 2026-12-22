@@ -11,8 +11,31 @@ import googleDriveIcon from "./tool-icons/google-drive.svg?raw";
 import gmailIcon from "./tool-icons/gmail.svg?raw";
 import googleCalendarIcon from "./tool-icons/google-calendar.svg?raw";
 import asanaIcon from "./tool-icons/asana.svg?raw";
+import vercelIcon from "./tool-icons/vercel.svg?raw";
+import cloudflareIcon from "./tool-icons/cloudflare.svg?raw";
+import neonIcon from "./tool-icons/neon.svg?raw";
+import posthogIcon from "./tool-icons/posthog.svg?raw";
+import gitlabIcon from "./tool-icons/gitlab.svg?raw";
+import datadogIcon from "./tool-icons/datadog.svg?raw";
+import hubspotIcon from "./tool-icons/hubspot.svg?raw";
+import paypalIcon from "./tool-icons/paypal.svg?raw";
+import clickupIcon from "./tool-icons/clickup.svg?raw";
+import mondayIcon from "./tool-icons/monday.svg?raw";
+import airtableIcon from "./tool-icons/airtable.svg?raw";
+import boxIcon from "./tool-icons/box.svg?raw";
+import zapierIcon from "./tool-icons/zapier.svg?raw";
 
-// Brand marks from simple-icons (CC0).
+// Brand tints for single-color marks that need an explicit hue.
+const TOOL_ICON_TINTS: Record<string, string> = {
+  linear: "#5e6ad2",
+  stripe: "#635bff",
+  hubspot: "#ff7a59",
+  box: "#0061d5",
+  "custom-mcp": "var(--accent)",
+  http: "var(--blue)",
+};
+
+// Brand marks: full-color Logos (Iconify) where available, simple-icons monochrome fallbacks otherwise.
 const RAW_TOOL_ICONS: Record<string, string> = {
   linear: linearIcon,
   notion: notionIcon,
@@ -25,6 +48,19 @@ const RAW_TOOL_ICONS: Record<string, string> = {
   gmail: gmailIcon,
   "google-calendar": googleCalendarIcon,
   asana: asanaIcon,
+  vercel: vercelIcon,
+  cloudflare: cloudflareIcon,
+  neon: neonIcon,
+  posthog: posthogIcon,
+  gitlab: gitlabIcon,
+  datadog: datadogIcon,
+  hubspot: hubspotIcon,
+  paypal: paypalIcon,
+  clickup: clickupIcon,
+  monday: mondayIcon,
+  airtable: airtableIcon,
+  box: boxIcon,
+  zapier: zapierIcon,
 };
 
 export function ToolIcon({
@@ -47,25 +83,34 @@ export function ToolIcon({
   }
   const raw = id ? RAW_TOOL_ICONS[id] : undefined;
   if (raw) {
+    const tint = id ? TOOL_ICON_TINTS[id] : undefined;
     return (
       <span
         className="tool-icon"
         aria-hidden="true"
-        style={{ width: size, height: size }}
+        style={{ width: size, height: size, ...(tint ? { color: tint } : null) }}
         dangerouslySetInnerHTML={{ __html: raw }}
       />
     );
   }
   if (id === "http") {
     return (
-      <span className="tool-icon" aria-hidden="true" style={{ width: size, height: size }}>
+      <span
+        className="tool-icon"
+        aria-hidden="true"
+        style={{ width: size, height: size, color: TOOL_ICON_TINTS.http }}
+      >
         <Globe size={Math.round(size * 0.85)} strokeWidth={1.8} />
       </span>
     );
   }
   if (id === "custom-mcp" || !name) {
     return (
-      <span className="tool-icon" aria-hidden="true" style={{ width: size, height: size }}>
+      <span
+        className="tool-icon"
+        aria-hidden="true"
+        style={{ width: size, height: size, color: TOOL_ICON_TINTS["custom-mcp"] }}
+      >
         <Plug size={Math.round(size * 0.85)} strokeWidth={1.8} />
       </span>
     );

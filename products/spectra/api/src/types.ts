@@ -391,3 +391,46 @@ export interface AuditInput {
   targetId?: string | null;
   metadata?: Record<string, unknown>;
 }
+
+export type PairingPermission = "read" | "run" | "write" | "manage";
+export type ServerPairingStatus = "pending" | "active" | "revoked" | "expired";
+
+export interface ServerPairingRecord {
+  id: string;
+  workspaceId: string;
+  accountId: string;
+  issuer: string;
+  oryIssuer: string;
+  orySubject: string;
+  email: string;
+  displayName: string;
+  serverId: string;
+  serverUrl: string;
+  serverName: string;
+  serverPublicJwk: Record<string, unknown>;
+  serverKeyThumbprint: string;
+  dpopJwk: Record<string, unknown>;
+  dpopJkt: string;
+  localPermissions: PairingPermission[];
+  effectivePermissions: PairingPermission[];
+  status: ServerPairingStatus;
+  challenge: string | null;
+  tokenJti: string | null;
+  expiresAt: string;
+  pairedAt: string | null;
+  activatedAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  lastTokenIssuedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PairingSigningKeyRecord {
+  kid: string;
+  publicJwk: Record<string, unknown>;
+  encryptedPrivateJwk: string;
+  status: "active" | "retired";
+  createdAt: string;
+  rotatedAt: string | null;
+}

@@ -1,3 +1,4 @@
+import { SettingsTabs } from "./SettingsTabs";
 import { useEffect, useState } from "react";
 import { AlertTriangle, BarChart3 } from "lucide-react";
 import type { CloudEntitlementSummary, CloudUsageSummary } from "@kasitek-labs/contracts";
@@ -6,7 +7,7 @@ import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { formatDate } from "./common";
 
-export function UsagePage() {
+export function UsagePage({ serverId }: { serverId?: string }) {
   const { activeWorkspace, refreshVersion } = useCloud();
   const [usage, setUsage] = useState<CloudUsageSummary | null>(null);
   const [entitlements, setEntitlements] = useState<CloudEntitlementSummary | null>(null);
@@ -43,9 +44,10 @@ export function UsagePage() {
     <div className="cloud-stack">
       <div className="page-head">
         <div className="page-title-block">
-          <h1 className="page-title">Usage</h1>
+          <h1 className="page-title">Billing &amp; usage</h1>
         </div>
       </div>
+      <SettingsTabs serverId={serverId} />
 
       <div className="cloud-detail-grid">
         <div className="list-panel">

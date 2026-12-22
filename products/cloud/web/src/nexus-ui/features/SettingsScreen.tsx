@@ -1,3 +1,5 @@
+import { SettingsTabs } from "@/features/SettingsTabs";
+import { useLocation } from "react-router-dom";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
@@ -23,22 +25,29 @@ const settingsTabs: Array<{ id: SettingsTab; label: string }> = [
 ];
 
 export function SettingsScreen({ tab }: { tab: SettingsTab }) {
-  const { navigate } = useAgentsUi();
+  const { navigate, runtimeMode, isAdmin } = useAgentsUi();
+  const serverId = useLocation().pathname.split("/")[3];
+  const visibleTabs =
+    runtimeMode === "live" && !isAdmin
+      ? settingsTabs.filter((item) => item.id === "account")
+      : settingsTabs;
+  const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : "account";
   return (
     <>
       <div className="page-head">
         <div className="page-title-block">
-          <h1 className="page-title">Settings</h1>
+          <h1 className="page-title">Server settings</h1>
         </div>
       </div>
+      <SettingsTabs serverId={serverId} />
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          {settingsTabs.map((item) => (
+          {visibleTabs.map((item) => (
             <button
               key={item.id}
               type="button"
-              className={cx(tab === item.id && "active")}
-              aria-current={tab === item.id ? "page" : undefined}
+              className={cx(activeTab === item.id && "active")}
+              aria-current={activeTab === item.id ? "page" : undefined}
               onClick={() => navigate(`/settings/${item.id}`)}
             >
               {item.label}
@@ -46,10 +55,10 @@ export function SettingsScreen({ tab }: { tab: SettingsTab }) {
           ))}
         </nav>
         <div className="stack" style={{ minWidth: 0 }}>
-          {tab === "account" && <AccountPanel />}
-          {tab === "team" && <TeamPanel />}
-          {tab === "governance" && <GovernancePanel />}
-          {tab === "system" && <SystemPanel />}
+          {activeTab === "account" && <AccountPanel />}
+          {activeTab === "team" && <TeamPanel />}
+          {activeTab === "governance" && <GovernancePanel />}
+          {activeTab === "system" && <SystemPanel />}
         </div>
       </div>
     </>
@@ -93,7 +102,6 @@ function AccountPanel() {
   const {
     role,
     pushToast,
-    navigate,
     runtimeMode,
     session,
     permissions,
@@ -112,7 +120,6 @@ function AccountPanel() {
   ]);
   const sessionMode =
     runtimeMode === "fixture" ? previewSessionMode : session?.hasPasswordAccount ? "password" : "api-key";
-  const canOpenApiKeys = runtimeMode === "fixture" ? true : permissions.manageWorkspace;
   const displayName =
     runtimeMode === "fixture"
       ? "Mina Patel"
@@ -123,7 +130,7 @@ function AccountPanel() {
     runtimeMode === "fixture"
       ? role === "owner"
         ? "Owner"
-        : "Member · view only"
+        : "Member"
       : session?.role === "admin"
         ? "Owner / admin"
         : permissions.author
@@ -236,31 +243,7 @@ function AccountPanel() {
         ) : null}
       </section>
 
-      {sessionMode === "api-key" ? (
-        <section className="card card-pad">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Change password</h2>
-            </div>
-            <KeyRound size={18} color="var(--muted)" />
-          </div>
-          <div className="callout callout-info" style={{ marginBottom: 12 }}>
-            <KeyRound size={16} />
-            <div>
-              <strong>API-key session.</strong> Sign in with email and password to change your password.
-            </div>
-          </div>
-          <div className="row wrap">
-            {canOpenApiKeys ? (
-              <Button variant="secondary" onClick={() => navigate("/developers/api-keys")}>
-                <KeyRound size={14} /> Open API keys
-              </Button>
-            ) : (
-              <span className="field-hint">Ask an owner to manage keys.</span>
-            )}
-          </div>
-        </section>
-      ) : (
+      {sessionMode === "password" ? (
         <section className="card card-pad">
           <div className="card-head">
             <div>
@@ -320,7 +303,7 @@ function AccountPanel() {
             </div>
           </form>
         </section>
-      )}
+      ) : null}
 
       <section className="card card-pad">
         <div className="card-head">
@@ -523,13 +506,6 @@ function TeamPanel() {
           </Button>
         </div>
 
-        {!canManage ? (
-          <div className="callout callout-info" style={{ marginBottom: 14 }}>
-            <ShieldCheck size={16} />
-            <div>View only.</div>
-          </div>
-        ) : null}
-
         {inviteLink ? (
           <div className="secret-reveal" style={{ marginBottom: 14 }} role="status">
             <div className="row-between wrap" style={{ alignItems: "flex-start" }}>
@@ -601,7 +577,7 @@ function TeamPanel() {
 
       </section>
 
-      {runtimeMode === "live" ? <IdentityProvidersCard /> : null}
+      {runtimeMode === "live" && isAdmin ? <IdentityProvidersCard /> : null}
 
       <Modal
         open={inviteOpen}
@@ -674,7 +650,7 @@ function GovernancePanel() {
   const canManage = runtimeMode === "fixture" ? role !== "member" : isAdmin;
 
   useEffect(() => {
-    if (runtimeMode !== "live") return;
+    if (runtimeMode !== "live" || !canManage) return;
     let cancelled = false;
     void apiV1<{ policy?: { requireEvidence?: boolean; maxAgeSeconds?: number | null } }>("GET", "/v1/release-policies")
       .then((payload) => {
@@ -693,10 +669,10 @@ function GovernancePanel() {
     return () => {
       cancelled = true;
     };
-  }, [runtimeMode]);
+  }, [runtimeMode, canManage]);
 
   useEffect(() => {
-    if (runtimeMode !== "live") return;
+    if (runtimeMode !== "live" || !canManage) return;
     let cancelled = false;
     void apiV1<{ entries?: Array<Record<string, unknown>> }>("GET", "/v1/audit?limit=25")
       .then((payload) => {
@@ -710,10 +686,10 @@ function GovernancePanel() {
     return () => {
       cancelled = true;
     };
-  }, [runtimeMode]);
+  }, [runtimeMode, canManage]);
 
   useEffect(() => {
-    if (runtimeMode !== "live") return;
+    if (runtimeMode !== "live" || !canManage) return;
     let cancelled = false;
     void apiV1<{ principals?: Array<Record<string, unknown>> }>("GET", "/v1/principals")
       .then((payload) => {
@@ -727,7 +703,7 @@ function GovernancePanel() {
     return () => {
       cancelled = true;
     };
-  }, [runtimeMode]);
+  }, [runtimeMode, canManage]);
 
   const rows: Array<{
     key: keyof typeof policies;
@@ -794,12 +770,6 @@ function GovernancePanel() {
             </div>
             <ShieldCheck size={18} color="var(--muted)" />
           </div>
-          {!canManage ? (
-            <div className="callout callout-info" style={{ marginBottom: 14 }}>
-              <ShieldCheck size={16} />
-              <div>View only.</div>
-            </div>
-          ) : null}
           {policyError ? (
             <div className="callout callout-danger" role="alert" style={{ marginBottom: 14 }}>
               <AlertTriangle size={16} />
@@ -852,12 +822,6 @@ function GovernancePanel() {
             </div>
             <ShieldCheck size={18} color="var(--muted)" />
           </div>
-          {!canManage ? (
-            <div className="callout callout-info" style={{ marginBottom: 14 }}>
-              <ShieldCheck size={16} />
-              <div>View only.</div>
-            </div>
-          ) : null}
           <div>
             {rows.map((row) => (
               <label key={row.key} className="toggle-row" style={{ cursor: canManage ? "pointer" : "not-allowed" }}>
@@ -1007,6 +971,8 @@ function SystemPanel() {
     };
   }, [canView, runtimeMode]);
 
+  if (!canView) return null;
+
   return (
     <>
       <section className="card card-pad">
@@ -1039,12 +1005,7 @@ function SystemPanel() {
           </div>
           <Info size={18} color="var(--muted)" />
         </div>
-        {!canView ? (
-          <div className="callout callout-info">
-            <ShieldCheck size={16} />
-            <div>Owner access required.</div>
-          </div>
-        ) : runtimeMode === "live" ? (
+        {runtimeMode === "live" ? (
           <>
             {systemError ? (
               <div className="callout callout-warning" style={{ marginBottom: 12 }}>
@@ -1372,9 +1333,7 @@ function IdentityProvidersCard() {
             title={
               featureError
                 ? "Enterprise identity federation is disabled on this server (ENTERPRISE_IDENTITY_ENABLED)"
-                : !isAdmin
-                  ? "Only workspace admins can configure identity providers"
-                  : undefined
+                : undefined
             }
             onClick={() => {
               setFormError("");
@@ -1385,12 +1344,7 @@ function IdentityProvidersCard() {
           </Button>
         </div>
       </div>
-      {!isAdmin ? (
-        <div className="callout callout-info">
-          <ShieldCheck size={16} />
-          <div>Admin access required.</div>
-        </div>
-      ) : loading ? (
+      {loading ? (
         <p className="muted" style={{ fontSize: 12.5 }}>Loading identity providers…</p>
       ) : featureError ? (
         <div className="callout callout-warning">

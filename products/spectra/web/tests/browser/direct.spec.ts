@@ -2,6 +2,7 @@ import { expect, test, type Download, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { artifactPath, shot } from "./artifacts";
 import { startDirectFixture, type DirectFixture } from "./direct-fixture";
+import { assertDpopKeyNonextractable, assertNoBrowserSecrets, createFixturePairingCode, reconnectSavedPairing, signInForDirect } from "./direct-pairing";
 
 async function saveDownload(download: Download, filename: string): Promise<string> {
   const target = artifactPath(filename);
@@ -9,28 +10,7 @@ async function saveDownload(download: Download, filename: string): Promise<strin
   return target;
 }
 
-async function connect(page: Page, fixture: DirectFixture, name: string): Promise<void> {
-  await page.goto("/servers");
-  await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-  await page.getByLabel("Display name (optional)").fill(name);
-  await page.getByLabel("Server URL").fill(fixture.baseUrl);
-  await page.getByLabel("API token").fill(fixture.token);
-  await page.getByRole("button", { name: "Test connection and open workspace" }).click();
-  await page.waitForURL("**/direct");
-  await page.locator(".direct-name", { hasText: name }).waitFor();
-  await page.getByRole("heading", { name: "Local workspace" }).waitFor();
-}
-
-async function reconnectSaved(page: Page, fixture: DirectFixture, name: string): Promise<void> {
-  const row = page.locator(".connection-row", { hasText: name });
-  await row.getByRole("button", { name: "Reconnect…" }).click();
-  await row.getByLabel(`API token for ${name}`).fill(fixture.token);
-  await row.getByRole("button", { name: "Test & reconnect" }).click();
-  await page.waitForURL("**/direct");
-  await page.getByRole("heading", { name: "Local workspace" }).waitFor();
-}
-
-test("direct UI completes connect, reload reconnect, run, compare, baseline, authoring, triage, capture, library and connections journey", async ({ page }) => {
+test("direct UI completes pairing, auto-reload recovery, run, compare, baseline, authoring, triage, capture, library and connections journey", async ({ page }) => {
   const fixture = await startDirectFixture();
   const stamp = Date.now();
   const connectionName = "Direct fixture server";
@@ -38,19 +18,22 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
   const planId = `direct-browser-plan-${stamp}`;
 
   try {
-    await test.step("reject a wrong token, connect to the fixture, verify no token storage", async () => {
+    const { workspaceId } = await signInForDirect(page);
+
+    await test.step("reject a wrong pairing code, pair with a one-time code, verify non-secret storage and nonextractable key", async () => {
       await page.goto("/servers");
-      await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
+      await page.getByRole("heading", { name: "Pair a Spectra evaluation server" }).waitFor();
+      const pairing = await createFixturePairingCode(page, fixture, { workspaceId });
       await page.getByLabel("Display name (optional)").fill(connectionName);
       await page.getByLabel("Server URL").fill(fixture.baseUrl);
-      await page.getByLabel("API token").fill("wrong-browser-token");
-      await page.getByRole("button", { name: "Test connection and open workspace" }).click();
-      await expect(page.getByRole("alert")).toContainText("rejected these credentials");
+      await page.getByLabel("Pairing code").fill("spc_wrong_browser_code");
+      await page.getByRole("button", { name: "Pair server and open workspace" }).click();
+      await expect(page.getByRole("alert")).toContainText("Pairing code is invalid or expired");
       expect(page.url()).toContain("/servers");
-      await expect(page.getByText("No self-hosted servers saved yet.")).toBeVisible();
+      await expect(page.getByText("No paired servers yet.")).toBeVisible();
 
-      await page.getByLabel("API token").fill(fixture.token);
-      await page.getByRole("button", { name: "Test connection and open workspace" }).click();
+      await page.getByLabel("Pairing code").fill(pairing.code);
+      await page.getByRole("button", { name: "Pair server and open workspace" }).click();
       await page.waitForURL("**/direct");
       await page.locator(".direct-name", { hasText: connectionName }).waitFor();
       await page.getByRole("heading", { name: "Local workspace" }).waitFor();
@@ -58,13 +41,8 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await page.getByText("Greets the customer").waitFor();
       await page.getByText("No active baseline for this suite yet.").waitFor();
 
-      const storageDump = await page.evaluate(() => {
-        const local = JSON.stringify({ ...localStorage });
-        const session = JSON.stringify({ ...sessionStorage });
-        return `${local}\n${session}\n${document.cookie}`;
-      });
-      expect(storageDump).not.toContain(fixture.token);
-      expect(storageDump).toContain("spectra.directConnections.v1");
+      await assertNoBrowserSecrets(page, [fixture.token, pairing.code]);
+      await assertDpopKeyNonextractable(page);
       await shot(page, "direct-01-workspace", ".direct-url, .target");
 
       await page.keyboard.press("Control+k");
@@ -87,7 +65,7 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await page.waitForURL("**/direct");
     });
 
-    await test.step("run suite on good target, promote baseline, reload and reconnect with saved metadata", async () => {
+    await test.step("run suite on good target, promote baseline, reload restores pairing without pasting a key, disconnect and reconnect", async () => {
       await page.getByRole("button", { name: "Run suite on this server" }).click();
       const resultPanel = page.locator(".direct-run-result");
       await resultPanel.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
@@ -104,18 +82,22 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       await shot(page, "direct-02-run-promoted");
 
       await page.reload();
+      await page.waitForURL("**/direct");
+      await page.locator(".direct-name", { hasText: connectionName }).waitFor();
+      await page.locator(".suite-detail").getByText("direct good baseline").waitFor();
+      await page.getByText(/Active baseline: .*direct good baseline/).waitFor();
+      await assertNoBrowserSecrets(page, [fixture.token]);
+
+      // Manual disconnect clears memory and the active pointer; reconnecting saved metadata needs no code or key paste.
+      await page.getByRole("button", { name: "Disconnect", exact: true }).click();
       await page.waitForURL("**/servers");
-      await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
       const row = page.locator(".connection-row", { hasText: connectionName });
       await row.waitFor();
       await row.locator(".direct-url", { hasText: fixture.baseUrl }).waitFor();
-      await row.getByRole("button", { name: "Reconnect…" }).waitFor();
-      await expect(page.getByText(/Direct workspace active/)).toHaveCount(0);
-      const afterReload = await page.evaluate(() => `${JSON.stringify({ ...localStorage })}\n${document.cookie}`);
-      expect(afterReload).not.toContain(fixture.token);
-      await shot(page, "direct-03-servers-reconnect", ".connection-list");
-
-      await reconnectSaved(page, fixture, connectionName);
+      await row.getByRole("button", { name: "Connect", exact: true }).waitFor();
+      await row.getByRole("button", { name: "Connect", exact: true }).click();
+      await page.waitForURL("**/direct");
+      await page.locator(".direct-name", { hasText: connectionName }).waitFor();
       await page.locator(".suite-detail").getByText("direct good baseline").waitFor();
       await page.getByText(/Active baseline: .*direct good baseline/).waitFor();
     });
@@ -816,27 +798,45 @@ test("direct UI completes connect, reload reconnect, run, compare, baseline, aut
       expect(connectionsState.connections.map((entry) => entry.label)).toEqual(["Direct agent server", "Agent server OAuth"]);
     });
 
-    await test.step("direct connection details test, reload metadata, confirm forget", async () => {
+    await test.step("direct connection details test, rotate browser key, revoke pairing on both sides", async () => {
       await page.getByRole("link", { name: "Connection details" }).click();
       await page.waitForURL("**/direct/connection");
       await page.getByRole("heading", { name: connectionName }).waitFor();
-      await page.getByRole("heading", { name: "Saved non-secret metadata" }).waitFor();
+      await page.getByRole("heading", { name: "Saved pairing metadata" }).waitFor();
       await page.getByRole("button", { name: "Test connection" }).click();
       await expect(page.getByText(/Connection OK · server 0\.2\.0-direct-fixture · API 1\.0 · \d+ capabilities/)).toBeVisible();
       const pageText = await page.locator("body").innerText();
       expect(pageText).not.toContain(fixture.token);
+      await page.getByRole("button", { name: "Rotate browser key" }).click();
+      await expect(page.getByText(/Browser DPoP key rotated/)).toBeVisible();
+      await page.getByRole("button", { name: "Test connection" }).click();
+      await expect(page.getByText(/Connection OK/)).toBeVisible();
+      await assertDpopKeyNonextractable(page);
       await shot(page, "direct-16-connection-meta", ".meta-grid");
 
-      await page.getByRole("button", { name: "Forget connection" }).click();
-      const dialog = page.getByRole("dialog", { name: `Forget "${connectionName}"?` });
+      const activeBefore = (fixture.pairingState().active as { status: string } | null);
+      expect(activeBefore?.status).toBe("active");
+      await page.getByRole("button", { name: "Revoke pairing" }).click();
+      const dialog = page.getByRole("dialog", { name: `Revoke pairing "${connectionName}"?` });
       await dialog.waitFor();
-      await dialog.getByRole("button", { name: "Forget connection" }).click();
+      await dialog.getByRole("button", { name: "Revoke pairing" }).click();
       await page.waitForURL("**/servers");
-      await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
-      await page.getByText("No self-hosted servers saved yet.").waitFor();
-      const storedAfterForget = await page.evaluate(() => JSON.stringify({ ...localStorage }));
-      expect(storedAfterForget).not.toContain(connectionName);
-      expect(storedAfterForget).not.toContain(fixture.token);
+      await page.getByText("Pairing revoked on both sides.").waitFor();
+      await page.getByText("No paired servers yet.").waitFor();
+      expect((fixture.pairingState().active as { status: string } | null)?.status).toBe("revoked");
+      const storedAfterRevoke = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+      expect(storedAfterRevoke).not.toContain(connectionName);
+      expect(storedAfterRevoke).not.toContain(fixture.token);
+      const serverPairings = await page.evaluate(async (workspace) => {
+        const identity = localStorage.getItem("spectra.devIdentity.v1");
+        const parsed = identity ? (JSON.parse(identity) as { email?: string; name?: string }) : null;
+        const headers: Record<string, string> = { accept: "application/json" };
+        if (parsed?.email) headers["x-spectra-account-email"] = parsed.email;
+        if (parsed?.name) headers["x-spectra-account-name"] = parsed.name;
+        const response = await fetch(`/api/workspaces/${workspace}/server-pairings`, { credentials: "include", headers });
+        return (await response.json()) as { pairings?: Array<{ status: string }> };
+      }, workspaceId);
+      expect(serverPairings.pairings?.some((entry) => entry.status === "revoked")).toBe(true);
     });
   } finally {
     await fixture.close();

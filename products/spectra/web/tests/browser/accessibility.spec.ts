@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { shot } from "./artifacts";
 import { signIn } from "./auth";
 import { startDirectFixture } from "./direct-fixture";
+import { pairFixture, signInForDirect } from "./direct-pairing";
 
 async function assertResponsiveAndNamed(page: Page, label: string): Promise<void> {
   const audit = await page.evaluate(() => {
@@ -150,14 +151,11 @@ test("direct UI remains responsive and named at mobile width with an active conn
   const fixture = await startDirectFixture({ workspaceName: "Mobile direct workspace", token: "mobile-direct-token" });
   try {
     await page.setViewportSize({ width: 390, height: 844 });
+    const { workspaceId } = await signInForDirect(page);
     await page.goto("/servers");
-    await page.getByRole("heading", { name: "Connect a self-hosted Spectra server" }).waitFor();
+    await page.getByRole("heading", { name: "Pair a Spectra evaluation server" }).waitFor();
     await assertResponsiveAndNamed(page, "servers mobile");
-    await page.getByLabel("Display name (optional)").fill("Mobile direct");
-    await page.getByLabel("Server URL").fill(fixture.baseUrl);
-    await page.getByLabel("API token").fill(fixture.token);
-    await page.getByRole("button", { name: "Test connection and open workspace" }).click();
-    await page.waitForURL("**/direct");
+    await pairFixture(page, fixture, { name: "Mobile direct", workspaceId });
     await page.getByRole("heading", { name: "Mobile direct workspace" }).waitFor();
     await page.waitForTimeout(250);
     await assertResponsiveAndNamed(page, "direct workspace mobile");

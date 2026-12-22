@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
   Database,
   History,
   KeyRound,
@@ -402,6 +401,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
     runtimeMode === "fixture"
       ? role !== "member"
       : Boolean(isAdmin || session?.role === "admin" || hasGrant("memory:read") || hasGrant("memory:write") || hasGrant("memory:forget"));
+  const activeTab: MemoryTab = canManage ? tab : "records";
 
   const loadFixtureData = useCallback(() => {
     if (fixtureMode === "empty") {
@@ -975,17 +975,17 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
           <h1 className="page-title">Memory</h1>
         </div>
         <div className="row wrap">
-          {tab === "stores" && canManage ? (
+          {activeTab === "stores" && canManage ? (
             <Button variant="primary" onClick={openStoreModal}>
               <Plus size={15} /> Register store
             </Button>
           ) : null}
-          {tab === "categories" && canManage ? (
+          {activeTab === "categories" && canManage ? (
             <Button variant="primary" onClick={openCategoryModal}>
               <Plus size={15} /> Publish category
             </Button>
           ) : null}
-          {tab === "bindings" && canManage ? (
+          {activeTab === "bindings" && canManage ? (
             <Button variant="primary" onClick={openBindingModal}>
               <Plus size={15} /> New binding
             </Button>
@@ -998,12 +998,12 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
 
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Memory sections">
-          {MEMORY_TABS.map((item) => (
+          {MEMORY_TABS.filter((item) => canManage || item.id === "records").map((item) => (
             <button
               key={item.id}
               type="button"
-              className={cx(tab === item.id && "active")}
-              aria-current={tab === item.id ? "page" : undefined}
+              className={cx(activeTab === item.id && "active")}
+              aria-current={activeTab === item.id ? "page" : undefined}
               onClick={() => navigate(`/memory/${item.id}`)}
             >
               {item.label}
@@ -1012,14 +1012,6 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
         </nav>
 
         <div className="stack" style={{ minWidth: 0 }}>
-          {canManage && !hasRecordAccess ? (
-            <div className="callout callout-info">
-              <ShieldCheck size={16} />
-              <div>
-                <strong>Configuration only.</strong> Record access is not enabled.
-              </div>
-            </div>
-          ) : null}
           {actionError ? (
             <div className="callout callout-danger" role="alert">
               <AlertTriangle size={16} />
@@ -1042,14 +1034,14 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
                 </Button>
               }
             />
-          ) : !loaded ? null : tab === "records" ? (
+          ) : !loaded ? null : activeTab === "records" ? (
             <MemoryExplorer
               stores={stores}
               canExplore={hasRecordAccess}
               runtimeMode={runtimeMode}
               tenantId={session?.tenantId ?? (runtimeMode === "fixture" ? "fixture" : "anonymous")}
             />
-          ) : tab === "stores" ? (
+          ) : activeTab === "stores" ? (
             <StoresPanel
               stores={stores}
               healthByStore={healthByStore}
@@ -1058,7 +1050,7 @@ export function MemoryScreen({ tab }: { tab: MemoryTab }) {
               onTest={(store) => void testStoreHealth(store)}
               onRegister={openStoreModal}
             />
-          ) : tab === "categories" ? (
+          ) : activeTab === "categories" ? (
             <CategoriesPanel
               categories={categories}
               versionsByCategory={versionsByCategory}
@@ -1838,15 +1830,6 @@ function BindingsPanel({
           </section>
         );
       })}
-    </div>
-  );
-}
-
-export function MemoryScreenDisabledNote() {
-  return (
-    <div className="callout callout-info">
-      <CheckCircle2 size={16} />
-      <div>Requires memory:manage.</div>
     </div>
   );
 }

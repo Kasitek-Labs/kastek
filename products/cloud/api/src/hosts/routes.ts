@@ -1,55 +1,27 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   clientHostVerificationSchema,
-  createExternalHostSchema,
   hostSelectionSchema,
-  testExternalHostSchema,
   updateExternalHostSchema,
-  type ClientHostVerification,
-  type CloudHost,
   type CloudHostAgent,
   type CloudHostCheckResult,
-  type CloudHostRoutingMode,
 } from "@kasitek-labs/contracts";
 import type { CloudConfig } from "../config.js";
-import { decodeSecretKey } from "../config.js";
 import type { CloudStore, HostRecord } from "../store/types.js";
 import type { PrincipalResolver } from "../accounts/session.js";
 import { requireWorkspace } from "../accounts/session.js";
 import { CloudHttpError } from "../http/errors.js";
 import { DuplicateResourceError, NotFoundError } from "../store/errors.js";
-import { decryptCredential, encryptCredential } from "./credentials.js";
 import {
-  defaultRoutingMode,
-  fetchHostAgents,
   isLoopbackEndpoint,
   normalizeEndpointUrl,
   validateEndpointForRouting,
-  verifyHostEndpoint,
   type FetchLike,
   type HostVerification,
 } from "./verify.js";
-
-export function publicHost(record: HostRecord): CloudHost {
-  return {
-    id: record.id,
-    workspaceId: record.workspaceId,
-    name: record.name,
-    kind: record.kind,
-    endpointUrl: record.endpointUrl,
-    routingMode: record.routingMode,
-    deviceId: record.deviceId,
-    status: record.status,
-    version: record.version,
-    capabilities: record.capabilities,
-    serverIdentity: record.serverIdentity,
-    lastCheck: record.lastCheck,
-    lastCheckedAt: record.lastCheckedAt,
-    hasCredential: record.hasCredential,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-  };
-}
+import { publicHost, type PublicCloudHost } from "./public.js";
+import type { CloudTokenAuthority } from "../pairing/tokens.js";
+import { agentServerRequest, liveWorkspace, liveWorkspaceWithRole, requireActivePairedHost, revokeRemotePairing } from "../pairing/delegation.js";
 
 function headerValue(request: FastifyRequest, name: string): string | null {
   const value = request.headers[name];
@@ -66,7 +38,10 @@ export function requestDeviceId(request: FastifyRequest): string | null {
 }
 
 export function hostVisibleTo(host: HostRecord, accountId: string, deviceId: string | null): boolean {
-  if (host.ownerAccountId && host.ownerAccountId !== accountId) return false;
+  // Paired connections belong to the workspace: every live workspace member
+  // gets their own delegated identity and permission ceiling. Legacy unpaired
+  // links keep the original owner scoping until they are re-paired.
+  if (host.pairingStatus !== "active" && host.ownerAccountId && host.ownerAccountId !== accountId) return false;
   if (
     host.routingMode === "direct" &&
     host.endpointUrl &&
@@ -77,32 +52,6 @@ export function hostVisibleTo(host: HostRecord, accountId: string, deviceId: str
     return false;
   }
   return true;
-}
-
-function verificationFromClient(
-  client: ClientHostVerification,
-  checkedAtFallback: string,
-): HostVerification {
-  const checkedAt = client.checkedAt ?? checkedAtFallback;
-  const message = client.message ?? null;
-  return {
-    ok: client.ok,
-    status: client.ok ? "connected" : "unreachable",
-    category: client.category,
-    version: client.version ?? null,
-    capabilities: client.capabilities ?? [],
-    serverIdentity: client.serverIdentity
-      ? {
-          tenantId: client.serverIdentity.tenantId,
-          principalId: client.serverIdentity.principalId,
-          role: client.serverIdentity.role,
-          serverVersion: client.serverIdentity.serverVersion ?? null,
-        }
-      : null,
-    checkedAt,
-    message,
-    ...(message && !client.ok ? { error: message } : {}),
-  };
 }
 
 function lastCheckFromVerification(verification: HostVerification): CloudHostCheckResult {
@@ -152,35 +101,10 @@ export function registerHostRoutes(
     store: CloudStore;
     principalFor: PrincipalResolver;
     fetchImpl: FetchLike;
+    tokens: CloudTokenAuthority;
   },
 ): void {
-  const { config, store, principalFor, fetchImpl } = options;
-  const key = () => {
-    if (!config.secretKey) {
-      throw new CloudHttpError(503, "CREDENTIAL_KEY_MISSING", "CLOUD_SECRET_KEY is required to store host credentials");
-    }
-    return decodeSecretKey(config.secretKey);
-  };
-
-  const resolveRoutingMode = (endpointUrl: string, requested?: CloudHostRoutingMode): CloudHostRoutingMode => {
-    return requested ?? defaultRoutingMode(endpointUrl);
-  };
-
-  const normalizedOrThrow = (raw: string): string => {
-    try {
-      return normalizeEndpointUrl(raw);
-    } catch (error) {
-      throw new CloudHttpError(400, "INVALID_HOST_URL", error instanceof Error ? error.message : "Invalid URL");
-    }
-  };
-
-  const assertRoutable = (endpointUrl: string, routingMode: CloudHostRoutingMode): void => {
-    try {
-      validateEndpointForRouting(endpointUrl, routingMode);
-    } catch (error) {
-      throw new CloudHttpError(400, "INVALID_HOST_CONFIG", error instanceof Error ? error.message : "Invalid routing configuration");
-    }
-  };
+  const { store, principalFor, fetchImpl, tokens } = options;
 
   const visibleHost = async (
     workspaceId: string,
@@ -197,7 +121,7 @@ export function registerHostRoutes(
 
   app.get(
     "/api/v1/workspaces/:workspaceId/hosts",
-    async (request): Promise<{ hosts: CloudHost[] }> => {
+    async (request): Promise<{ hosts: PublicCloudHost[] }> => {
       const account = await principalFor(request);
       const { workspaceId } = request.params as { workspaceId: string };
       await requireWorkspace(store, account.id, workspaceId);
@@ -209,7 +133,7 @@ export function registerHostRoutes(
 
   app.get(
     "/api/v1/workspaces/:workspaceId/hosts/:hostId",
-    async (request): Promise<{ host: CloudHost }> => {
+    async (request): Promise<{ host: PublicCloudHost }> => {
       const account = await principalFor(request);
       const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
       await requireWorkspace(store, account.id, workspaceId);
@@ -220,191 +144,49 @@ export function registerHostRoutes(
 
   app.post(
     "/api/v1/workspaces/:workspaceId/hosts/test",
-    async (request): Promise<{ verification: ReturnType<typeof publicVerification>; routingMode: CloudHostRoutingMode }> => {
+    async (request): Promise<never> => {
       const account = await principalFor(request);
       const { workspaceId } = request.params as { workspaceId: string };
       await requireWorkspace(store, account.id, workspaceId);
-      const input = testExternalHostSchema.parse(request.body);
-      const endpointUrl = normalizedOrThrow(input.endpointUrl);
-      const routingMode = resolveRoutingMode(endpointUrl, input.routingMode);
-      let verification: HostVerification;
-      try {
-        validateEndpointForRouting(endpointUrl, routingMode);
-      } catch (error) {
-        verification = verificationFailure(
-          "invalid_config",
-          error instanceof Error ? error.message : "Invalid routing configuration",
-        );
-        return { verification: publicVerification(verification), routingMode };
-      }
-      if (routingMode === "direct") {
-        if (input.clientVerification) {
-          verification = verificationFromClient(input.clientVerification, new Date().toISOString());
-        } else {
-          verification = verificationFailure(
-            "invalid_config",
-            "Direct connections are tested from the browser, not the hosted service",
-          );
-        }
-      } else {
-        const credential = input.credential ?? null;
-        verification = await verifyHostEndpoint(endpointUrl, credential, fetchImpl);
-      }
-      return { verification: publicVerification(verification), routingMode };
+      throw new CloudHttpError(
+        410,
+        "PAIRING_REQUIRED",
+        "Static Agent Server credentials are no longer accepted. Pair the server with a single-use pairing code.",
+      );
     },
   );
 
   app.post(
     "/api/v1/workspaces/:workspaceId/hosts/external",
-    async (request, reply): Promise<{ host: CloudHost; verification: ReturnType<typeof publicVerification> }> => {
+    async (request): Promise<never> => {
       const account = await principalFor(request);
       const { workspaceId } = request.params as { workspaceId: string };
       await requireWorkspace(store, account.id, workspaceId);
-      const input = createExternalHostSchema.parse(request.body);
-      const endpointUrl = normalizedOrThrow(input.endpointUrl);
-      const routingMode = resolveRoutingMode(endpointUrl, input.routingMode);
-      assertRoutable(endpointUrl, routingMode);
-      const deviceId = input.deviceId ?? requestDeviceId(request) ?? "default";
-
-      let verification: HostVerification;
-      let credentialCiphertext: string | null = null;
-      if (routingMode === "direct") {
-        if (!input.clientVerification) {
-          throw new CloudHttpError(
-            422,
-            "HOST_VERIFICATION_REQUIRED",
-            "Test the connection from this browser before saving it",
-          );
-        }
-        verification = verificationFromClient(input.clientVerification, new Date().toISOString());
-        if (!verification.ok) {
-          throw new CloudHttpError(
-            422,
-            "HOST_VERIFICATION_FAILED",
-            verification.message ?? "Connection test did not succeed",
-          );
-        }
-        // Direct credentials stay in browser memory and are never sent to the control plane.
-        credentialCiphertext = null;
-      } else {
-        const credential = input.credential ?? null;
-        verification = await verifyHostEndpoint(endpointUrl, credential, fetchImpl);
-        if (!verification.ok) {
-          throw new CloudHttpError(
-            422,
-            "HOST_VERIFICATION_FAILED",
-            verification.message ?? "Connection test did not succeed",
-          );
-        }
-        credentialCiphertext = credential ? encryptCredential(credential, key()) : null;
-      }
-
-      const existing = await store.findHostByEndpoint(workspaceId, account.id, endpointUrl);
-      let host: HostRecord;
-      let created = false;
-      if (existing) {
-        const updated = await store.updateHost(workspaceId, existing.id, {
-          name: input.name,
-          routingMode,
-          deviceId,
-          ownerAccountId: account.id,
-          status: verification.status,
-          version: verification.version,
-          capabilities: verification.capabilities,
-          serverIdentity: verification.serverIdentity,
-          lastCheck: lastCheckFromVerification(verification),
-          lastCheckedAt: verification.checkedAt,
-          credentialCiphertext: routingMode === "proxy" ? (credentialCiphertext ?? existing.credentialCiphertext) : null,
-        });
-        if (!updated) throw new NotFoundError(`Host ${existing.id} was not found`);
-        host = updated;
-      } else {
-        try {
-          host = await store.createHost({
-            workspaceId,
-            name: input.name,
-            kind: "external",
-            endpointUrl,
-            routingMode,
-            deviceId,
-            ownerAccountId: account.id,
-            credentialCiphertext,
-            status: verification.status,
-            version: verification.version,
-            capabilities: verification.capabilities,
-            serverIdentity: verification.serverIdentity,
-            lastCheck: lastCheckFromVerification(verification),
-            lastCheckedAt: verification.checkedAt,
-          });
-          created = true;
-        } catch (error) {
-          if (error instanceof DuplicateResourceError) {
-            throw new CloudHttpError(409, "DUPLICATE_RESOURCE", `Host "${input.name}" already exists`);
-          }
-          throw error;
-        }
-      }
-      await store.recordAudit({
-        workspaceId,
-        accountId: account.id,
-        action: created ? "host.connected" : "host.reconnected",
-        targetType: "host",
-        targetId: host.id,
-        metadata: {
-          kind: host.kind,
-          status: host.status,
-          routingMode: host.routingMode,
-          checkCategory: verification.category,
-        },
-      });
-      reply.code(created ? 201 : 200);
-      return {
-        host: publicHost(host),
-        verification: publicVerification(verification),
-      };
+      throw new CloudHttpError(
+        410,
+        "PAIRING_REQUIRED",
+        "Static Agent Server credentials are no longer accepted. Pair the server with a single-use pairing code.",
+      );
     },
   );
 
   app.patch(
     "/api/v1/workspaces/:workspaceId/hosts/:hostId",
-    async (request): Promise<{ host: CloudHost; verification?: ReturnType<typeof publicVerification> }> => {
+    async (request): Promise<{ host: PublicCloudHost }> => {
       const account = await principalFor(request);
       const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
       await requireWorkspace(store, account.id, workspaceId);
       const host = await visibleHost(workspaceId, hostId, account.id, requestDeviceId(request));
       const input = updateExternalHostSchema.parse(request.body);
+      if (input.credential !== undefined) {
+        throw new CloudHttpError(
+          410,
+          "PAIRING_REQUIRED",
+          "Stored Agent Server credentials are no longer accepted. Disconnect and re-pair the server.",
+        );
+      }
       const patch: Parameters<CloudStore["updateHost"]>[2] = {};
       if (input.name !== undefined) patch.name = input.name;
-      let verification: HostVerification | undefined;
-      if (input.credential !== undefined) {
-        if (host.routingMode !== "proxy") {
-          throw new CloudHttpError(409, "HOST_DIRECT_ONLY", "Direct connection credentials stay in browser memory");
-        }
-        if (!host.endpointUrl) throw new CloudHttpError(409, "HOST_NOT_CONNECTABLE", "Host has no endpoint URL");
-        verification = await verifyHostEndpoint(host.endpointUrl, input.credential, fetchImpl);
-        if (!verification.ok) {
-          throw new CloudHttpError(
-            422,
-            "HOST_VERIFICATION_FAILED",
-            verification.message ?? "Connection test did not succeed",
-          );
-        }
-        patch.credentialCiphertext = encryptCredential(input.credential, key());
-        patch.status = verification.status;
-        patch.version = verification.version;
-        patch.capabilities = verification.capabilities;
-        patch.serverIdentity = verification.serverIdentity;
-        patch.lastCheck = lastCheckFromVerification(verification);
-        patch.lastCheckedAt = verification.checkedAt;
-      } else if (input.clientVerification) {
-        verification = verificationFromClient(input.clientVerification, new Date().toISOString());
-        patch.status = verification.status;
-        patch.version = verification.version;
-        patch.capabilities = verification.capabilities;
-        patch.serverIdentity = verification.serverIdentity;
-        patch.lastCheck = lastCheckFromVerification(verification);
-        patch.lastCheckedAt = verification.checkedAt;
-      }
       let updated: HostRecord | null;
       try {
         updated = await store.updateHost(workspaceId, hostId, patch);
@@ -421,49 +203,43 @@ export function registerHostRoutes(
         action: "host.updated",
         targetType: "host",
         targetId: hostId,
-        metadata: {
-          routingMode: updated.routingMode,
-          status: updated.status,
-          checkCategory: verification?.category ?? updated.lastCheck?.category ?? null,
-        },
+        metadata: { name: updated.name, routingMode: updated.routingMode, status: updated.status },
       });
-      return {
-        host: publicHost(updated),
-        ...(verification ? { verification: publicVerification(verification) } : {}),
-      };
+      return { host: publicHost(updated) };
     },
   );
 
   app.post(
     "/api/v1/workspaces/:workspaceId/hosts/:hostId/check",
-    async (request): Promise<{ host: CloudHost; verification: ReturnType<typeof publicVerification> }> => {
+    async (request): Promise<{ host: PublicCloudHost; verification: ReturnType<typeof publicVerification> }> => {
       const account = await principalFor(request);
       const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
-      await requireWorkspace(store, account.id, workspaceId);
+      const workspace = await liveWorkspace(store, account.id, workspaceId);
       const host = await visibleHost(workspaceId, hostId, account.id, requestDeviceId(request));
+      requireActivePairedHost(host);
       if (!host.endpointUrl) throw new CloudHttpError(409, "HOST_NOT_CONNECTABLE", "Host has no endpoint URL");
+      const checkedAt = new Date().toISOString();
       let verification: HostVerification;
       if (host.routingMode === "direct") {
-        // Direct-only records never trigger backend outbound requests.
+        // Never trust client-supplied identity, keys or capabilities. The
+        // paired identity is fixed by the signed pairing receipt; a browser
+        // liveness check may only update reachability metadata.
         const body = (request.body ?? {}) as { clientVerification?: unknown };
         const parsedClient = clientHostVerificationSchema.safeParse(body.clientVerification);
-        if (parsedClient.success) {
-          verification = verificationFromClient(parsedClient.data, new Date().toISOString());
-        } else {
-          const lastCheck = host.lastCheck;
-          verification = {
-            ok: lastCheck?.ok ?? host.status === "connected",
-            status: host.status,
-            category: lastCheck?.category ?? (host.status === "connected" ? "ok" : "unavailable"),
-            version: host.version,
-            capabilities: host.capabilities,
-            serverIdentity: host.serverIdentity,
-            checkedAt: lastCheck?.checkedAt ?? new Date().toISOString(),
-            message: lastCheck?.message ?? null,
-          };
-        }
+        const ok = parsedClient.success && parsedClient.data.ok;
+        const category = parsedClient.success ? parsedClient.data.category : "ok";
+        const message = parsedClient.success ? (parsedClient.data.message ?? null) : null;
+        verification = {
+          ok,
+          status: ok ? "connected" : "unreachable",
+          category,
+          version: host.version,
+          capabilities: host.capabilities,
+          serverIdentity: host.serverIdentity,
+          checkedAt,
+          message,
+        };
       } else {
-        const credential = host.credentialCiphertext ? decryptCredential(host.credentialCiphertext, key()) : null;
         try {
           validateEndpointForRouting(host.endpointUrl, "proxy");
         } catch (error) {
@@ -473,13 +249,47 @@ export function registerHostRoutes(
             error instanceof Error ? error.message : "Invalid routing configuration",
           );
         }
-        verification = await verifyHostEndpoint(host.endpointUrl, credential, fetchImpl);
+        try {
+          const { response } = await agentServerRequest(fetchImpl, tokens, store, {
+            account,
+            workspaceId: workspace.id,
+            host,
+            method: "GET",
+            url: `${host.endpointUrl}/v1/capabilities`,
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(8_000),
+          });
+          if (response.status === 401) {
+            verification = { ...verificationFailure("unauthorized", "Server rejected the delegated token"), checkedAt };
+          } else if (response.status === 403) {
+            verification = { ...verificationFailure("forbidden", "Delegated identity is not permitted"), checkedAt };
+          } else if (response.status === 404 || response.status === 405) {
+            verification = { ...verificationFailure("wrong_service", "Endpoint is not a compatible Nexus Agent Server"), checkedAt };
+          } else if (response.status >= 500) {
+            verification = { ...verificationFailure("unavailable", `Server returned HTTP ${response.status}`), checkedAt };
+          } else if (!response.ok) {
+            verification = { ...verificationFailure("unavailable", `Server returned HTTP ${response.status}`), checkedAt };
+          } else {
+            verification = {
+              ok: true,
+              status: "connected",
+              category: "ok",
+              version: host.version,
+              capabilities: host.capabilities,
+              serverIdentity: host.serverIdentity,
+              checkedAt,
+              message: null,
+            };
+          }
+        } catch (error) {
+          verification = verificationFailure(
+            "unavailable",
+            error instanceof Error ? error.message : "Could not reach Agent Server",
+          );
+        }
       }
       const updated = await store.updateHost(workspaceId, hostId, {
         status: verification.status,
-        version: verification.version,
-        capabilities: verification.capabilities,
-        serverIdentity: verification.serverIdentity,
         lastCheck: lastCheckFromVerification(verification),
         lastCheckedAt: verification.checkedAt,
       });
@@ -508,8 +318,9 @@ export function registerHostRoutes(
     async (request): Promise<{ agents: CloudHostAgent[] }> => {
       const account = await principalFor(request);
       const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
-      await requireWorkspace(store, account.id, workspaceId);
+      const workspace = await liveWorkspace(store, account.id, workspaceId);
       const host = await visibleHost(workspaceId, hostId, account.id, requestDeviceId(request));
+      requireActivePairedHost(host);
       if (!host.endpointUrl) throw new CloudHttpError(409, "HOST_NOT_CONNECTABLE", "Host has no endpoint URL");
       if (host.routingMode !== "proxy") {
         throw new CloudHttpError(409, "HOST_DIRECT_ONLY", "Direct connections are queried from the browser");
@@ -523,10 +334,38 @@ export function registerHostRoutes(
           error instanceof Error ? error.message : "Invalid routing configuration",
         );
       }
-      const credential = host.credentialCiphertext ? decryptCredential(host.credentialCiphertext, key()) : null;
       try {
-        return { agents: await fetchHostAgents(host.endpointUrl, credential, fetchImpl) };
+        const { response } = await agentServerRequest(fetchImpl, tokens, store, {
+          account,
+          workspaceId: workspace.id,
+          host,
+          method: "GET",
+          url: `${host.endpointUrl}/v1/workspace/agents?limit=250`,
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!response.ok) {
+          throw new Error(`Agent Server returned HTTP ${response.status}`);
+        }
+        const payload = (await response.json()) as unknown;
+        const entries = Array.isArray(payload)
+          ? payload
+          : payload && typeof payload === "object" && Array.isArray((payload as { agents?: unknown }).agents)
+            ? (payload as { agents: unknown[] }).agents
+            : [];
+        const agents: CloudHostAgent[] = entries
+          .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
+          .map((entry) => ({
+            id: typeof entry.id === "string" ? entry.id : "",
+            name: typeof entry.name === "string" ? entry.name : "Unnamed agent",
+            state: typeof entry.state === "string" ? entry.state : null,
+            latestVersion: typeof entry.latestVersion === "number" ? entry.latestVersion : null,
+          }))
+          .filter((entry) => entry.id.length > 0)
+          .slice(0, 250);
+        return { agents };
       } catch (error) {
+        if (error instanceof CloudHttpError) throw error;
         throw new CloudHttpError(
           502,
           "HOST_UNREACHABLE",
@@ -538,23 +377,36 @@ export function registerHostRoutes(
 
   app.delete(
     "/api/v1/workspaces/:workspaceId/hosts/:hostId",
-    async (request, reply): Promise<{ ok: true }> => {
+    async (request, reply): Promise<{ ok: true; remoteRevoked?: boolean }> => {
       const account = await principalFor(request);
       const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
-      await requireWorkspace(store, account.id, workspaceId);
+      const workspace = await liveWorkspaceWithRole(store, account.id, workspaceId, ["owner", "admin"]);
       const host = await visibleHost(workspaceId, hostId, account.id, requestDeviceId(request));
+      let remoteRevoked: boolean | undefined;
+      if (host.pairingStatus === "active") {
+        if (host.routingMode === "proxy") {
+          remoteRevoked = await revokeRemotePairing(fetchImpl, tokens, { account, workspace, host });
+        } else {
+          remoteRevoked = false;
+        }
+      }
       const deleted = await store.deleteHost(workspaceId, hostId);
       if (!deleted) throw new NotFoundError(`Host ${hostId} was not found`);
       await store.recordAudit({
         workspaceId,
         accountId: account.id,
-        action: "host.deleted",
+        action: host.pairingStatus === "active" ? "host.disconnected" : "host.deleted",
         targetType: "host",
         targetId: hostId,
-        metadata: { kind: host.kind, routingMode: host.routingMode },
+        metadata: {
+          kind: host.kind,
+          routingMode: host.routingMode,
+          pairingId: host.pairingId,
+          ...(remoteRevoked !== undefined ? { remoteRevoked } : {}),
+        },
       });
       reply.code(200);
-      return { ok: true };
+      return { ok: true, ...(remoteRevoked !== undefined ? { remoteRevoked } : {}) };
     },
   );
 

@@ -72,8 +72,11 @@ export function CloudProvider({ children }: { children: ReactNode }) {
       setUnauthenticated(false);
       setActiveWorkspaceId((current) => {
         const stored = current ?? window.localStorage.getItem(WORKSPACE_KEY);
-        if (stored && session.workspaces.some((workspace) => workspace.id === stored)) return stored;
-        return session.workspaces[0]?.id ?? null;
+        const next = stored && session.workspaces.some((workspace) => workspace.id === stored)
+          ? stored
+          : session.workspaces[0]?.id ?? null;
+        if (current && next && current !== next) clearAllDirectCredentials();
+        return next;
       });
     } catch (cause) {
       if (cause instanceof CloudApiError && cause.status === 401) {
@@ -101,12 +104,14 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   }, [activeWorkspaceId]);
 
   const selectWorkspace = useCallback((workspaceId: string) => {
+    clearAllDirectCredentials();
     setActiveWorkspaceId(workspaceId);
     setRefreshVersion((value) => value + 1);
   }, []);
 
   const createWorkspace = useCallback(async (name: string) => {
     const { workspace } = await cloudApi.createWorkspace(name);
+    clearAllDirectCredentials();
     setWorkspaces((current) => [...current, workspace]);
     setActiveWorkspaceId(workspace.id);
     setRefreshVersion((value) => value + 1);

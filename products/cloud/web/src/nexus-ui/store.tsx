@@ -34,6 +34,10 @@ import {
   type ToastState,
   type ViewRole,
 } from "./context";
+import { computeDraftVersion } from "./agentVersions";
+
+export { computeDraftVersion };
+
 import type {
   AgentFixture,
   AgentStatus,
@@ -42,6 +46,7 @@ import type {
   ApprovalFixture,
   DeliveryFixture,
   MemberFixture,
+  PlaygroundModelSelection,
   ProjectFixture,
   RunFixture,
   WebhookEndpointFixture,
@@ -76,7 +81,7 @@ function legacyRouteFromQuery(): string | null {
   const params = new URLSearchParams(window.location.search);
   if ([...params.keys()].length === 0) return null;
   const agent = params.get("agent");
-  if (agent) return `/agents/${encodeURIComponent(agent)}/playground`;
+  if (agent) return `/agents/${encodeURIComponent(agent)}/chat`;
   if (params.get("session") || params.get("conversation")) return "/activity";
   const view = params.get("view");
   if (!view) return null;
@@ -148,6 +153,33 @@ function formatDateTime(iso: string | null | undefined): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function sameStringList(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  const normalize = (items: readonly string[] | undefined) =>
+    [...new Set((items ?? []).filter(Boolean))].sort();
+  const a = normalize(left);
+  const b = normalize(right);
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function draftChangesBetween(agent: AgentFixture, draft: SaveDraftInput): string[] {
+  const changes: string[] = [];
+  if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
+  if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
+  if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model provider updated");
+  if (
+    !sameStringList(draft.tools, agent.tools) ||
+    !sameStringList(draft.builtinTools ?? [], agent.builtinTools ?? [])
+  ) {
+    changes.push("Tools updated");
+  }
+  if (!sameStringList(draft.knowledge, agent.knowledge)) changes.push("Knowledge updated");
+  if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
+  return changes;
 }
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -283,7 +315,7 @@ function mapWorkspaceAgent(raw: Record<string, unknown>, detail?: Record<string,
     source,
     status,
     liveVersion,
-    draftVersion: draftRevision,
+    draftVersion: computeDraftVersion(liveVersion, versions, status),
     draftChanges: pendingChanges,
     updatedAt: formatRelative(typeof agent.updatedAt === "string" ? agent.updatedAt : null),
     model: config.model || "—",
@@ -964,6 +996,7 @@ export function AgentsUiRuntimeProvider({
           principalId?: string;
           role?: string;
           grants?: string[];
+          capabilities?: { manageProviders?: boolean; manageWebSearch?: boolean };
         }>("GET", "/v1/auth/me", undefined, { skipUnauthorizedHandler: true });
         if (cancelled) return;
         const nextSession: SessionInfo = {
@@ -972,6 +1005,14 @@ export function AgentsUiRuntimeProvider({
           principalId: String(me.principalId ?? "host"),
           role: me.role === "admin" ? "admin" : "user",
           grants: Array.isArray(me.grants) ? me.grants : [],
+          ...(me.capabilities
+            ? {
+                capabilities: {
+                  manageProviders: me.capabilities.manageProviders === true,
+                  manageWebSearch: me.capabilities.manageWebSearch === true,
+                },
+              }
+            : {}),
           hasPasswordAccount: false,
           csrfToken: "",
           expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
@@ -981,6 +1022,12 @@ export function AgentsUiRuntimeProvider({
         await loadLiveData();
       } catch (error) {
         if (cancelled) return;
+        if (error instanceof ApiError && error.status === 401) {
+          setSession(null);
+          setAuthNotice(error.message || "Your session expired or was revoked. Sign in again or re-pair the server.");
+          setConnectionState("unauthenticated");
+          return;
+        }
         setConnectionState("offline");
         setLoadError(errorMessage(error));
       }
@@ -1141,14 +1188,7 @@ export function AgentsUiRuntimeProvider({
       if (runtimeMode === "fixture") {
         const agent = liveAgentsRef.current.find((item) => item.id === agentId);
         if (!agent) return { ok: false, code: "NOT_FOUND", message: "Agent not found" };
-        const changes: string[] = [];
-        if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
-        if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
-        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model connection updated");
-        if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
-        if (JSON.stringify(draft.builtinTools ?? []) !== JSON.stringify(agent.builtinTools ?? [])) changes.push("Tools updated");
-        if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
-        if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
+        const changes = draftChangesBetween(agent, draft);
         const nextStatus = agent.liveVersion === null ? "draft" : "live_with_changes";
         setAllAgents((current) =>
           current.map((item) =>
@@ -1218,37 +1258,30 @@ export function AgentsUiRuntimeProvider({
               : (agent.draftRevision ?? 1) + 1;
         const configHash =
           typeof draftObject.configHash === "string" ? draftObject.configHash : agent.configHash ?? null;
-        const changes: string[] = [];
-        if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
-        if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
-        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model connection updated");
-        if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
-        if (JSON.stringify(draft.builtinTools ?? []) !== JSON.stringify(agent.builtinTools ?? [])) changes.push("Tools updated");
-        if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
-        if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
+        const changes = draftChangesBetween(agent, draft);
         setAllAgents((current) =>
-          current.map((item) =>
-            item.id === agentId
-              ? {
-                  ...item,
-                  instructions: draft.instructions,
-                  model: draft.model,
-                  connectionId: draft.connectionId || null,
-                  tools: draft.tools,
-                  builtinTools: draft.builtinTools ?? item.builtinTools ?? [],
-                  knowledge: draft.knowledge,
-                  memoryBindingId: draft.memoryBindingId ?? null,
-                  rawConfig: nextConfig,
-                  draftRevision: revision,
-                  draftVersion: revision,
-                  configHash,
-                  status: item.liveVersion === null ? "draft" : "live_with_changes",
-                  draftChanges: changes.length > 0 ? changes : item.draftChanges,
-                  testStale: true,
-                  updatedAt: "Just now",
-                }
-              : item,
-          ),
+          current.map((item) => {
+            if (item.id !== agentId) return item;
+            const nextStatus: AgentStatus = item.liveVersion === null ? "draft" : "live_with_changes";
+            return {
+              ...item,
+              instructions: draft.instructions,
+              model: draft.model,
+              connectionId: draft.connectionId || null,
+              tools: draft.tools,
+              builtinTools: draft.builtinTools ?? item.builtinTools ?? [],
+              knowledge: draft.knowledge,
+              memoryBindingId: draft.memoryBindingId ?? null,
+              rawConfig: nextConfig,
+              draftRevision: revision,
+              draftVersion: computeDraftVersion(item.liveVersion, item.versions, nextStatus),
+              configHash,
+              status: nextStatus,
+              draftChanges: changes.length > 0 ? changes : item.draftChanges,
+              testStale: true,
+              updatedAt: "Just now",
+            };
+          }),
         );
         return { ok: true, revision, configHash };
       } catch (error) {
@@ -1340,7 +1373,10 @@ export function AgentsUiRuntimeProvider({
           },
           { skipUnauthorizedHandler: false },
         );
-        const version = typeof response.version === "number" ? response.version : agent.draftRevision ?? 1;
+        const version =
+          typeof response.version === "number"
+            ? response.version
+            : computeDraftVersion(agent.liveVersion, agent.versions, "live_with_changes");
         try {
           await loadAgentDetail(id);
         } catch {
@@ -1630,11 +1666,23 @@ export function AgentsUiRuntimeProvider({
   );
 
   const runDraftTest = useCallback(
-    async (agentId: string, draftId: string | null, content: string): Promise<PlaygroundRunResult> => {
+    async (
+      agentId: string,
+      draftId: string | null,
+      content: string,
+      options: { model?: PlaygroundModelSelection | null } = {},
+    ): Promise<PlaygroundRunResult> => {
+      const modelOverride =
+        options.model && options.model.connectionId && options.model.model
+          ? { connectionId: options.model.connectionId, model: options.model.model }
+          : null;
       if (runtimeMode === "fixture") {
         return {
           output: "Draft fixture test completed. Writes and external actions are simulated.",
           status: "completed",
+          ...(modelOverride
+            ? { provider: { model: modelOverride.model, connectionId: modelOverride.connectionId } }
+            : {}),
         };
       }
       let effectiveDraftId = draftId;
@@ -1648,7 +1696,7 @@ export function AgentsUiRuntimeProvider({
       const response = await apiV1<{ testRun?: Record<string, unknown> }>(
         "POST",
         `/v1/agent-drafts/${encodeURIComponent(effectiveDraftId)}/test-runs`,
-        { mode: "fixture", content },
+        { mode: "fixture", content, ...(modelOverride ? { model: modelOverride } : {}) },
       );
       const testRun = asObject(response.testRun);
       const providerRaw = asObject(testRun.provider);
@@ -1666,12 +1714,21 @@ export function AgentsUiRuntimeProvider({
                 : {}),
             }
           : undefined;
+      const errorRaw = asObject(testRun.error);
+      const runError =
+        Object.keys(errorRaw).length > 0
+          ? {
+              ...(typeof errorRaw.code === "string" ? { code: errorRaw.code } : {}),
+              ...(typeof errorRaw.message === "string" ? { message: errorRaw.message } : {}),
+            }
+          : undefined;
       return {
         output: typeof testRun.output === "string" ? testRun.output : "(no output returned)",
         status: String(testRun.status ?? "completed"),
         ...(typeof testRun.runId === "string" ? { runId: testRun.runId } : {}),
         ...(typeof testRun.id === "string" ? { testRunId: testRun.id } : {}),
         ...(provider ? { provider } : {}),
+        ...(runError ? { error: runError } : {}),
       };
     },
     [loadAgentDetail, runtimeMode],
@@ -1961,6 +2018,8 @@ export function AgentsUiRuntimeProvider({
         deploy: owner,
         invoke: owner,
         manageWorkspace: owner,
+        manageProviders: owner,
+        manageWebSearch: owner,
         approve: owner,
       };
     }
@@ -1972,6 +2031,10 @@ export function AgentsUiRuntimeProvider({
       deploy: admin || grants.has("agents:deploy") || grants.has("agents:write"),
       invoke: admin || grants.has("agents:invoke") || grants.has("sessions:write"),
       manageWorkspace: admin,
+      manageProviders:
+        session?.capabilities?.manageProviders ?? (admin || grants.has("providers:manage")),
+      manageWebSearch:
+        session?.capabilities?.manageWebSearch ?? (admin || grants.has("web_search:manage")),
       approve: admin || grants.has("agents:write"),
     };
   }, [runtimeMode, session, viewRole]);

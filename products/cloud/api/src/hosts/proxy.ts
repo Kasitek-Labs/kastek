@@ -1,15 +1,15 @@
 import { Readable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import type { CloudConfig } from "../config.js";
-import { decodeSecretKey } from "../config.js";
 import type { CloudStore } from "../store/types.js";
 import type { PrincipalResolver } from "../accounts/session.js";
 import { requireWorkspace } from "../accounts/session.js";
 import { CloudHttpError } from "../http/errors.js";
 import { NotFoundError } from "../store/errors.js";
-import { decryptCredential } from "./credentials.js";
 import { hostVisibleTo, requestDeviceId } from "./routes.js";
 import { validateEndpointForRouting, type FetchLike } from "./verify.js";
+import type { CloudTokenAuthority } from "../pairing/tokens.js";
+import { agentServerRequest, liveWorkspace, requireActivePairedHost } from "../pairing/delegation.js";
 
 const FORWARD_REQUEST_HEADERS = [
   "content-type",
@@ -84,20 +84,15 @@ export function registerHostProxyRoutes(
     store: CloudStore;
     principalFor: PrincipalResolver;
     fetchImpl: FetchLike;
+    tokens: CloudTokenAuthority;
   },
 ): void {
-  const { config, store, principalFor, fetchImpl } = options;
-  const credentialKey = () => {
-    if (!config.secretKey) {
-      throw new CloudHttpError(503, "CREDENTIAL_KEY_MISSING", "CLOUD_SECRET_KEY is required to use stored host credentials");
-    }
-    return decodeSecretKey(config.secretKey);
-  };
+  const { store, principalFor, fetchImpl, tokens } = options;
 
   app.all("/api/v1/workspaces/:workspaceId/hosts/:hostId/server/*", async (request, reply) => {
     const account = await principalFor(request);
     const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
-    await requireWorkspace(store, account.id, workspaceId);
+    const workspace = await liveWorkspace(store, account.id, workspaceId);
     const host = await store.getHost(workspaceId, hostId);
     if (!host || !hostVisibleTo(host, account.id, requestDeviceId(request))) {
       throw new NotFoundError(`Host ${hostId} was not found`);
@@ -106,6 +101,7 @@ export function registerHostProxyRoutes(
     if (host.routingMode !== "proxy") {
       throw new CloudHttpError(409, "HOST_DIRECT_ONLY", "This connection uses browser-direct transport and cannot be proxied");
     }
+    requireActivePairedHost(host);
     try {
       validateEndpointForRouting(host.endpointUrl, "proxy");
     } catch (error) {
@@ -137,8 +133,6 @@ export function registerHostProxyRoutes(
     targetUrl.search = target.search;
 
     const headers = new Headers();
-    const credential = host.credentialCiphertext ? decryptCredential(host.credentialCiphertext, credentialKey()) : null;
-    if (credential) headers.set("authorization", `Bearer ${credential}`);
     for (const name of FORWARD_REQUEST_HEADERS) {
       const value = request.headers[name];
       if (typeof value === "string" && value) headers.set(name, value);
@@ -169,13 +163,21 @@ export function registerHostProxyRoutes(
 
     let upstream: Response;
     try {
-      upstream = await fetchImpl(targetUrl.toString(), {
+      // Every proxied request is issued under the signed-in account's own
+      // short-lived, sender-constrained (DPoP) delegated token. The control
+      // plane never stores or uses a shared Agent Server key.
+      const result = await agentServerRequest(fetchImpl, tokens, store, {
+        account,
+        workspaceId: workspace.id,
+        host,
         method,
+        url: targetUrl.toString(),
         headers,
         ...(body !== undefined ? { body } : {}),
-        redirect: "error",
         signal,
+        redirect: "error",
       });
+      upstream = result.response;
     } catch (error) {
       if (reply.sent) return;
       if (controller.signal.aborted) throw new CloudHttpError(499, "REQUEST_ABORTED", "Request was aborted");
