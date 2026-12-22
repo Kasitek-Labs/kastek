@@ -21,6 +21,8 @@ export type CaptionAssistAccount = {
   format?: string;
   captionLimit?: number | null;
   hasCustomCaption?: boolean;
+  media?: CaptionAssistMedia[];
+  link?: string;
 };
 
 export type CaptionAssistMedia = {
@@ -105,6 +107,21 @@ function parseRequest(value: unknown): CaptionAssistRequest {
     const handle = clean(account.handle, 200);
     const platform = clean(account.platform, 40).toUpperCase();
     if (!handle || !platform) return [];
+    const accountMedia = Array.isArray(account.media)
+      ? account.media.flatMap((entry) => {
+          if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+          const asset = entry as Record<string, unknown>;
+          const assetId = clean(asset.assetId, 200);
+          if (!assetId) return [];
+          return [{
+            assetId,
+            name: clean(asset.name, 300) || undefined,
+            kind: clean(asset.kind, 40) || undefined,
+            altText: clean(asset.altText, 500) || undefined,
+            duration: clean(asset.duration, 40) || undefined,
+          }];
+        })
+      : undefined;
     return [{
       accountId: clean(account.accountId, 200) || undefined,
       handle,
@@ -115,6 +132,8 @@ function parseRequest(value: unknown): CaptionAssistRequest {
           ? Math.max(1, Math.trunc(account.captionLimit))
           : undefined,
       hasCustomCaption: account.hasCustomCaption === true,
+      media: accountMedia,
+      link: clean(account.link, 2000) || undefined,
     }];
   });
   const normalizedMedia: CaptionAssistMedia[] = media.flatMap((item) => {
@@ -204,14 +223,6 @@ function limitFor(platform: string, format?: string): number | null {
   } as Record<string, number>)[platform] ?? null;
 }
 
-function trimToLimit(value: string, limit: number | null): string {
-  if (limit === null) return value.trim();
-  const chars = Array.from(value.trim());
-  return chars.length <= limit
-    ? value.trim()
-    : chars.slice(0, limit).join("").replace(/\s+\S*$/, "").trimEnd();
-}
-
 function localDraft(
   request: CaptionAssistRequest,
   account: CaptionAssistAccount | undefined,
@@ -225,6 +236,8 @@ function localDraft(
     clean(request.baseCaption) ||
     clean(request.campaign?.offer) ||
     clean(request.campaign?.name) ||
+    clean(account?.media?.[0]?.altText) ||
+    clean(account?.media?.[0]?.name) ||
     clean(request.media?.[0]?.altText) ||
     clean(request.media?.[0]?.name) ||
     "our latest update";
@@ -232,6 +245,8 @@ function localDraft(
     clean(request.baseCaption) ||
     clean(request.campaign?.offer) ||
     clean(request.campaign?.goal) ||
+    clean(account?.media?.[0]?.altText) ||
+    clean(account?.media?.[0]?.name) ||
     clean(request.media?.[0]?.altText) ||
     subject;
   const tags = hashtags(`${subject} ${clean(request.campaign?.name)}`);
@@ -252,13 +267,14 @@ function localDraft(
   const direction = clean(request.direction);
   if (direction && !caption.toLowerCase().includes(direction.toLowerCase()))
     caption = `${caption}\n\n${sentence(direction)}`;
-  if (request.link) caption = `${caption}\n\n${request.link}`;
+  if (request.link && request.link !== account?.link) caption = `${caption}\n\n${request.link}`;
+  if (account?.link) caption = `${caption}\n\n${account.link}`;
   return {
     accountId: account?.accountId,
     handle: account?.handle,
     platform,
     format,
-    caption: trimToLimit(caption, limit),
+    caption: caption.trim(),
     limit,
   };
 }
@@ -306,12 +322,14 @@ function systemPrompt(request: CaptionAssistRequest): string {
   const accounts = (request.accounts ?? [])
     .map(
       (account) =>
-        `${account.handle} (${platformLabel(account.platform)}, ${account.format ?? "Feed"}, limit ${account.captionLimit ?? limitFor(account.platform, account.format) ?? "none"})`,
+        `${account.handle} (${platformLabel(account.platform)}, ${account.format ?? "Feed"}, limit ${account.captionLimit ?? limitFor(account.platform, account.format) ?? "none"}${account.media?.length ? `, media: ${account.media.map((media) => media.altText || media.name || media.assetId).join(" / ")}` : ""}${account.link ? `, link: ${account.link}` : ""})`,
     )
     .join("; ");
   return [
     "You write concise, accurate social media captions for Ripple, a small-business marketing workspace.",
     "Do not invent product facts, prices, offers, dates or account capabilities.",
+    "Never name the Ripple software platform in customer-facing copy.",
+    "If the supplied context is thin, write a generic caption without naming a specific service, product or claim.",
     "Use the supplied media, caption, campaign context and direction. Keep the requested tone and fit the platform.",
     "Never include credentials or unrelated workspace data.",
     request.mode === "tailor"
@@ -399,12 +417,18 @@ async function generateWithModel(
     const parsed = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, "")) as {
       captions?: Array<Record<string, unknown>>;
     };
-    const drafts = (parsed.captions ?? []).flatMap((item) => {
+    const drafts = (parsed.captions ?? []).flatMap((item, index) => {
       const caption = clean(item.caption);
       if (!caption) return [];
-      const account = (request.accounts ?? []).find(
-        (entry) => entry.accountId === item.accountId,
-      );
+      const requested = request.accounts ?? [];
+      const account =
+        requested.find((entry) => entry.accountId === item.accountId) ??
+        requested.find(
+          (entry) =>
+            entry.handle === item.handle ||
+            entry.platform === String(item.platform ?? "").toUpperCase(),
+        ) ??
+        requested[index];
       return [{
         accountId: account?.accountId,
         handle: account?.handle,

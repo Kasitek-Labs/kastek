@@ -278,14 +278,13 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await igCoffee.check();
     await igRoastery.check();
     await expect(page.locator(".cs-preview-tab")).toHaveCount(2);
-    await expect(page.locator(".cs-summary-row")).toHaveCount(2);
+    await expect(page.locator(".cs-summary-row")).toHaveCount(0);
     await expect(page.locator(".cs-target-card")).toHaveCount(2);
 
     const roasteryCard = await openCustomise(page, "@fieldwork.roastery");
     await roasteryCard.getByRole("button", { name: /Remove @fieldwork.roastery/ }).click();
     await expect(page.locator(".cs-preview-tab")).toHaveCount(1);
-    await expect(page.locator(".cs-summary-row")).toHaveCount(1);
-    await expect(page.locator(".cs-summary-row")).toContainText("@fieldwork.coffee");
+    await expect(page.locator(".cs-summary-row")).toHaveCount(0);
     await expect(page.locator(".cs-preview-panel")).not.toContainText("@fieldwork.roastery");
   });
 
@@ -359,6 +358,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(composer.getByLabel("Format for @fieldwork.coffee")).toBeVisible();
     await composer.getByLabel("Format for @fieldwork.coffee").selectOption("Story");
     await expect(composer.getByLabel("Format for @fieldwork.coffee")).toHaveValue("Story");
+    await expect(composer.getByRole("button", { name: /Tailor per platform/ })).toHaveCount(0);
 
     // Multiple accounts expose collapsed Customise for each account.
     await composer.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).check();
@@ -498,6 +498,16 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
       ).overrides.caption;
     });
     expect(after).not.toBe(before);
+  });
+
+  test("caption assistant is hidden on read-only scheduled content", async ({ page }) => {
+    await freshFixture(page, "ripple-coffee");
+    await page.getByRole("button", { name: /Sunday pour-over/ }).first().click();
+    await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await expect(composer.getByRole("button", { name: /AI assist/ })).toHaveCount(0);
+    await expect(composer.getByRole("button", { name: /Tailor per platform/ })).toHaveCount(0);
+    await expect(composer.getByRole("button", { name: /Tailor for/ })).toHaveCount(0);
   });
 
   test("caption assistant stays usable on a narrow composer", async ({ page }) => {

@@ -437,28 +437,29 @@ export function SocialComposer({
     mode: "base" | "tailor",
     targetAccountId?: string,
   ): CaptionAssistRequest {
+    const mediaForIds = (mediaIds: string[]): CaptionAssistMedia[] =>
+      mediaIds
+        .map((id) => {
+          const asset = state.media.find((entry) => entry.id === id);
+          if (!asset) return null;
+          const meta = state.mediaMeta[asset.id];
+          return {
+            assetId: asset.id,
+            name: asset.name,
+            kind: asset.kind,
+            altText: meta?.alt,
+            duration: meta?.duration,
+          };
+        })
+        .filter((entry) => entry !== null);
     const targetEntry = targetAccountId
       ? resolved.find((entry) => entry.target.accountId === targetAccountId)
       : undefined;
     const mediaIds = targetEntry ? targetEntry.mediaIds : mainMediaIds;
-    const media: CaptionAssistMedia[] = mediaIds
-      .map((id) => {
-        const asset = state.media.find((entry) => entry.id === id);
-        if (!asset) return null;
-        const meta = state.mediaMeta[asset.id];
-        return {
-          assetId: asset.id,
-          name: asset.name,
-          kind: asset.kind,
-          altText: meta?.alt,
-          duration: meta?.duration,
-        };
-      })
-      .filter((entry) => entry !== null);
     return {
       mode,
       baseCaption: captionValue,
-      media,
+      media: mediaForIds(mediaIds),
       link: targetEntry?.link ?? mainLink,
       accounts: resolved.map((entry) => ({
         accountId: entry.target.accountId,
@@ -467,6 +468,8 @@ export function SocialComposer({
         format: entry.format,
         captionLimit: captionLimitFor(entry.target.provider, entry.format),
         hasCustomCaption: entry.target.overrides.caption !== undefined,
+        media: mediaForIds(entry.mediaIds),
+        link: entry.link || undefined,
       })),
       campaign: campaign
         ? {
@@ -1379,7 +1382,11 @@ export function SocialComposer({
                   </select>
                 </div>
               </div>
-              {showWarnings && singleResolved.blockers.length ? (
+              {(showWarnings ||
+                singleResolved.identityChanged ||
+                (singleResolved.account !== undefined &&
+                  singleResolved.account.status !== "connected")) &&
+              singleResolved.blockers.length ? (
                 <div className="cs-alert cs-alert-warning" role="alert">
                   <ul>
                     {singleResolved.blockers.map((blocker) => (
@@ -1450,7 +1457,10 @@ export function SocialComposer({
                           </div>
                         </div>
 
-                        {showWarnings && entry.blockers.length ? (
+                        {(showWarnings ||
+                          entry.identityChanged ||
+                          (account !== undefined && account.status !== "connected")) &&
+                        entry.blockers.length ? (
                           <div className="cs-alert cs-alert-warning" role="alert">
                             <ul>
                               {entry.blockers.map((blocker) => (

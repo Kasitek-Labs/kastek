@@ -56,6 +56,40 @@ test("local tailoring respects the requested single account", () => {
   assert.equal(captions[0]!.accountId, "x");
 });
 
+test("model captions are aligned to the selected accounts", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                captions: [{ caption: "Instagram version" }, { caption: "X version" }],
+              }),
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    )) as typeof fetch;
+  try {
+    const result = await generateCaptionDrafts(
+      context({ OPENROUTER_API_KEY: "test-key" }),
+      "org_1",
+      { ...request, media: [] },
+    );
+    assert.equal(result.provider, "model");
+    assert.deepEqual(result.captions.map((caption) => caption.accountId), ["ig", "x"]);
+    assert.deepEqual(result.captions.map((caption) => caption.caption), [
+      "Instagram version",
+      "X version",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("voice direction reports a clear unavailable state when no transcription backend is configured", async () => {
   await assert.rejects(
     () => transcribeCaptionDirection(context(), Buffer.from("audio"), "audio/webm"),

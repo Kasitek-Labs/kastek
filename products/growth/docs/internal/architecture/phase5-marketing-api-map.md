@@ -30,6 +30,32 @@ scheduling/review validation warnings appear only when a schedule is set or the
 post is no longer a plain draft.
 The same controls use the existing product adapter in each environment.
 
+### Caption assistant
+
+`✦ AI assist` opens an inline panel on the resolved caption. It sends the current
+caption, selected media, selected account identities/platforms/formats, campaign
+context, link and optional typed or transcribed direction to
+`POST /api/caption-assist/generate`. The route uses the server-side
+OpenRouter-compatible model configured by `CAPTION_ASSIST_API_KEY` /
+`OPENROUTER_API_KEY`, `CAPTION_ASSIST_API_URL` and `CAPTION_ASSIST_MODEL`; local
+non-production runs fall back to deterministic copy when no model is configured.
+The browser never receives provider credentials.
+
+`✦ Tailor per platform` appears only with two or more editable targets. It writes
+approved variants to each target's existing `overrides.caption`; accounts with a
+manual custom caption are flagged and unchecked by default. Per-account
+`✦ Tailor for <Platform>` adapts only that account. Result previews are editable,
+character counts expose platform limits, and applying requires an explicit action
+with Undo. Read-only, scheduled and published content hides generation controls.
+No generation call publishes, schedules, sends or mutates a provider.
+
+Recorded direction is posted to `POST /api/caption-assist/transcribe`. Configure a
+remote OpenAI-compatible transcription endpoint with
+`CAPTION_ASSIST_TRANSCRIBE_URL` / `CAPTION_ASSIST_TRANSCRIBE_API_KEY` /
+`CAPTION_ASSIST_TRANSCRIBE_MODEL`, or use the local optional
+`CAPTION_ASSIST_WHISPER_MODEL` path with `faster-whisper`; recordings are bounded
+and temporary files are removed after transcription.
+
 ## Canonical data ownership
 
 | Layer | Owns | Isolation boundary |

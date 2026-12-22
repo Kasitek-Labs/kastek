@@ -23,6 +23,8 @@ export type CaptionAssistAccount = {
   format: string;
   captionLimit?: number | null;
   hasCustomCaption?: boolean;
+  media?: CaptionAssistMedia[];
+  link?: string;
 };
 
 export type CaptionAssistCampaign = {
@@ -150,28 +152,6 @@ function hashtags(value: string): string {
   return [...new Set(words(value))].slice(0, 3).map((word) => `#${word}`).join(" ");
 }
 
-function trimToLimit(value: string, limit: number | null): string {
-  if (limit === null) return value.trim();
-  const characters = Array.from(value.trim());
-  if (characters.length <= limit) return value.trim();
-  return characters.slice(0, limit).join("").replace(/\s+\S*$/, "").trimEnd();
-}
-
-function subjectFor(request: CaptionAssistRequest): string {
-  const direction = clean(request.direction);
-  const base = clean(request.baseCaption);
-  const campaign = clean(request.campaign?.offer) || clean(request.campaign?.name);
-  const media = clean(request.media?.[0]?.altText) || clean(request.media?.[0]?.name);
-  return direction || base || campaign || media || "our latest update";
-}
-
-function detailFor(request: CaptionAssistRequest, subject: string): string {
-  if (clean(request.direction) && clean(request.baseCaption)) return clean(request.baseCaption);
-  const campaign = clean(request.campaign?.offer) || clean(request.campaign?.goal);
-  const media = clean(request.media?.[0]?.altText) || clean(request.media?.[0]?.name);
-  return campaign || media || subject;
-}
-
 function platformCaption(
   request: CaptionAssistRequest,
   account: CaptionAssistAccount | undefined,
@@ -180,8 +160,25 @@ function platformCaption(
   const platform = (account?.platform ?? request.accounts?.[0]?.platform ?? "INSTAGRAM").toUpperCase();
   const format = account?.format ?? "Feed";
   const limit = captionLimitFor(platform, format);
-  const subject = subjectFor(request);
-  const detail = detailFor(request, subject);
+  const accountMedia = account?.media?.[0];
+  const subject =
+    clean(request.direction) ||
+    clean(request.baseCaption) ||
+    clean(request.campaign?.offer) ||
+    clean(request.campaign?.name) ||
+    clean(accountMedia?.altText) ||
+    clean(accountMedia?.name) ||
+    clean(request.media?.[0]?.altText) ||
+    clean(request.media?.[0]?.name) ||
+    "our latest update";
+  const detail =
+    clean(request.baseCaption) ||
+    clean(request.campaign?.offer) ||
+    clean(request.campaign?.goal) ||
+    clean(accountMedia?.altText) ||
+    clean(accountMedia?.name) ||
+    clean(request.media?.[0]?.altText) ||
+    subject;
   const guide = clean(request.direction);
   const campaignName = clean(request.campaign?.name);
   const tags = hashtags(`${subject} ${campaignName}`);
@@ -192,7 +189,7 @@ function platformCaption(
     "Tap through to learn more.",
   ][attempt % 3]!;
   const hook = sentence(`${opener}${subject}`);
-  const link = clean(request.link);
+  const link = clean(account?.link) || clean(request.link);
 
   let caption: string;
   if (platform === "LINKEDIN") {
@@ -221,7 +218,7 @@ function platformCaption(
     handle: account?.handle,
     platform,
     format,
-    caption: trimToLimit(caption, limit),
+    caption: caption.trim(),
     limit,
   };
 }

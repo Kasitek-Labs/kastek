@@ -33,7 +33,18 @@ export function registerCaptionAssistRoutes(
 ): void {
   app.post("/api/caption-assist/generate", async request => {
     const { orgId } = await scope(request, context);
-    return generateCaptionDrafts(context, orgId, body(request));
+    const input = body(request);
+    const result = await generateCaptionDrafts(context, orgId, input);
+    request.log.info(
+      {
+        event: "caption_assist.generated",
+        mode: input.mode === "tailor" ? "tailor" : "base",
+        provider: result.provider,
+        captions: result.captions.length,
+      },
+      "Caption assistant generated captions",
+    );
+    return result;
   });
 
   app.post("/api/caption-assist/transcribe", async request => {
@@ -57,6 +68,10 @@ export function registerCaptionAssistRoutes(
       context,
       Buffer.concat(chunks),
       file.mimetype,
+    );
+    request.log.info(
+      { event: "caption_assist.transcribed", bytes: size, mimeType: file.mimetype },
+      "Caption direction transcribed",
     );
     return { transcript };
   });
