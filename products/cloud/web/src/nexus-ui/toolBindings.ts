@@ -31,6 +31,8 @@ export interface McpConnectionRecord {
   lastError: string | null;
   oauthCallbackUrl: string | null;
   toolCount: number;
+  accountLabel: string | null;
+  accountEmail: string | null;
 }
 
 export interface WorkspaceToolRecord {
@@ -491,6 +493,8 @@ export function normalizeMcpConnection(raw: Record<string, unknown>): McpConnect
   const serverUrlRaw = raw.server_url ?? raw.serverUrl;
   const lastErrorRaw = raw.last_error ?? raw.lastError;
   const oauthCallbackRaw = raw.oauth_callback_url ?? raw.oauthCallbackUrl;
+  const accountLabelRaw = raw.account_label ?? raw.accountLabel;
+  const accountEmailRaw = raw.account_email ?? raw.accountEmail;
 
   return {
     id: String(raw.id ?? ""),
@@ -505,6 +509,8 @@ export function normalizeMcpConnection(raw: Record<string, unknown>): McpConnect
     lastError: typeof lastErrorRaw === "string" && lastErrorRaw ? lastErrorRaw : null,
     oauthCallbackUrl: typeof oauthCallbackRaw === "string" && oauthCallbackRaw ? oauthCallbackRaw : null,
     toolCount,
+    accountLabel: typeof accountLabelRaw === "string" && accountLabelRaw ? accountLabelRaw : null,
+    accountEmail: typeof accountEmailRaw === "string" && accountEmailRaw ? accountEmailRaw : null,
   };
 }
 

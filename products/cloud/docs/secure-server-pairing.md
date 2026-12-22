@@ -145,8 +145,9 @@ operator grants, template references, private connectors, webhook management, ou
 and release policies) remain denied to paired tokens even if the Cloud role is
 owner/admin. Paired tokens may read approval policies for the Approvals screen;
 approval policy writes remain local-administrator only. Provider connection
-mutations require `providers:manage`; web search
-settings, credential and test routes require `web_search:manage`. Those grants are
+mutations require `providers:manage`; web search settings, credential and test
+routes require `web_search:manage`; MCP connection and application
+administration require `tools:write`. Those grants are
 issued only to Cloud owners/admins and only within the host ceiling, and the paired UI
 uses the returned capabilities instead of a local admin role. Streams re-check the
 pairing active state and token expiry on their refresh loop and close with

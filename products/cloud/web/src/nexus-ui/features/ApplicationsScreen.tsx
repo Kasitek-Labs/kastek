@@ -84,11 +84,11 @@ function credentialTone(status: ApplicationFixture["credentialStatus"]) {
 }
 
 export function ApplicationsScreen() {
-  const { applications, navigate, role, pushToast, fixtureMode, runtimeMode, isAdmin, refresh } = useAgentsUi();
+  const { applications, navigate, role, pushToast, fixtureMode, runtimeMode, permissions, refresh } = useAgentsUi();
   const epoch = useTransportEpoch();
   const [tab, setTab] = useState<ToolsTab>("discover");
   const [filter, setFilter] = useState<"all" | "attention" | "connected">("all");
-  const canManage = runtimeMode === "fixture" ? role !== "member" : isAdmin;
+  const canManage = runtimeMode === "fixture" ? role !== "member" : permissions.manageTools;
 
   // MCP catalogue + connections
   const [catalogue, setCatalogue] = useState<McpCatalogueItem[]>([...FALLBACK_MCP_CATALOGUE]);
@@ -954,7 +954,13 @@ export function ApplicationsScreen() {
               {mcpConnections.map((connection) => {
                 const isBusy = mcpBusyId === connection.id;
                 const host = endpointHost(connection.serverUrl);
-                const subParts = [host];
+                const identity = connection.accountEmail || connection.accountLabel;
+                const title = identity || connection.name;
+                const subParts: string[] = [];
+                if (identity && connection.name && connection.name.toLowerCase() !== identity.toLowerCase()) {
+                  subParts.push(connection.name);
+                }
+                subParts.push(host);
                 if (connection.toolCount > 0) {
                   subParts.push(`${connection.toolCount} tool${connection.toolCount === 1 ? "" : "s"}`);
                 }
@@ -971,7 +977,7 @@ export function ApplicationsScreen() {
                           />
                         </span>
                         <div style={{ minWidth: 0 }}>
-                          <div className="cell-title">{connection.name}</div>
+                          <div className="cell-title" title={title}>{title}</div>
                           <div className="cell-sub">{subParts.join(" · ")}</div>
                         </div>
                       </div>
@@ -1430,7 +1436,7 @@ export function ApplicationsScreen() {
           <div className="stack" style={{ gap: 12 }}>
             <Field
               label="Connection name"
-              hint={`Use a unique name to connect multiple accounts (e.g. "${selectedCatalogue.name} — Support").`}
+              hint="A label to tell connections apart. The authorized account email is shown automatically once connected."
             >
               <input
                 className="text-input"
@@ -1914,8 +1920,9 @@ export function ApplicationsScreen() {
 }
 
 export function ApplicationDetail({ applicationId }: { applicationId: string }) {
-  const { applications, allAgents, navigate, role, pushToast, reconnectApplication, runtimeMode, isAdmin, refresh } = useAgentsUi();
+  const { applications, allAgents, navigate, role, pushToast, reconnectApplication, runtimeMode, permissions, refresh } = useAgentsUi();
   const application = applications.find((item) => item.id === applicationId);
+  const canManage = runtimeMode === "fixture" ? role !== "member" : permissions.manageTools;
   const [credentialDialog, setCredentialDialog] = useState<"reconnect" | "rotate" | null>(null);
   const [credentialBusy, setCredentialBusy] = useState(false);
   const [credentialError, setCredentialError] = useState<string | null>(null);
@@ -1963,7 +1970,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
       } else {
         setHttpDetail(null);
       }
-      if (isAdmin) {
+      if (canManage) {
         try {
           const history = await apiV1<{ rotations?: Array<Record<string, unknown>> }>(
             "GET",
@@ -1981,7 +1988,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
 
   useEffect(() => {
     void loadConnection();
-  }, [applicationId, runtimeMode, isAdmin]);
+  }, [applicationId, runtimeMode, canManage]);
 
   if (!application) {
     return (
@@ -2002,7 +2009,6 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
     .map((name) => allAgents.find((agent) => agent.name === name))
     .filter((agent): agent is NonNullable<typeof agent> => Boolean(agent));
   const isConnected = application.credentialStatus === "connected";
-  const canManage = runtimeMode === "fixture" ? role !== "member" : isAdmin;
   const liveKind = application.id.includes(":") ? application.id.split(":")[0]! : "";
   const credentialVersion =
     typeof liveDetail?.credentialVersion === "number" ? liveDetail.credentialVersion : 0;
@@ -2290,7 +2296,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
         </section>
       </div>
 
-      {runtimeMode === "live" && liveKind === "http" && isAdmin && httpDetail ? (
+      {runtimeMode === "live" && liveKind === "http" && canManage && httpDetail ? (
         <section className="card card-pad" style={{ marginBottom: 16 }}>
           <div className="card-head">
             <div>
@@ -2358,7 +2364,7 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
         </section>
       </div>
 
-      {runtimeMode === "live" && isAdmin ? (
+      {runtimeMode === "live" && canManage ? (
         <section className="card card-pad">
           <div className="card-head">
             <div>

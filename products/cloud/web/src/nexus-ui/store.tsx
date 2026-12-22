@@ -996,7 +996,7 @@ export function AgentsUiRuntimeProvider({
           principalId?: string;
           role?: string;
           grants?: string[];
-          capabilities?: { manageProviders?: boolean; manageWebSearch?: boolean };
+          capabilities?: { manageProviders?: boolean; manageWebSearch?: boolean; manageTools?: boolean };
         }>("GET", "/v1/auth/me", undefined, { skipUnauthorizedHandler: true });
         if (cancelled) return;
         const nextSession: SessionInfo = {
@@ -1010,6 +1010,7 @@ export function AgentsUiRuntimeProvider({
                 capabilities: {
                   manageProviders: me.capabilities.manageProviders === true,
                   manageWebSearch: me.capabilities.manageWebSearch === true,
+                  manageTools: me.capabilities.manageTools === true,
                 },
               }
             : {}),
@@ -2020,6 +2021,7 @@ export function AgentsUiRuntimeProvider({
         manageWorkspace: owner,
         manageProviders: owner,
         manageWebSearch: owner,
+        manageTools: owner,
         approve: owner,
       };
     }
@@ -2035,6 +2037,8 @@ export function AgentsUiRuntimeProvider({
         session?.capabilities?.manageProviders ?? (admin || grants.has("providers:manage")),
       manageWebSearch:
         session?.capabilities?.manageWebSearch ?? (admin || grants.has("web_search:manage")),
+      manageTools:
+        session?.capabilities?.manageTools ?? (admin || grants.has("tools:write")),
       approve: admin || grants.has("agents:write"),
     };
   }, [runtimeMode, session, viewRole]);
