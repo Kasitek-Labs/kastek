@@ -9,6 +9,7 @@ import {
   resolveProductTelemetryConfig,
 } from "../dist/product-telemetry.js";
 import {
+  sanitizeTelemetryError,
   sanitizeTelemetryEvent,
   sanitizeTelemetryProperties,
   telemetryNoticeText,
@@ -62,6 +63,55 @@ test("contract allowlists strip PII and unknown fields", () => {
   assert.deepEqual(sanitizeTelemetryProperties({ db: "postgres", prompt: "x", success: true }), { db: "postgres", success: true });
   assert.equal(sanitizeTelemetryEvent({ event: "Bad Event", installId: validInstallId, product: "spectra-api", deployment: "self-hosted" }), null);
   assert.match(telemetryNoticeText("spectra-api"), /KASITEK_TELEMETRY=0/);
+});
+
+test("supports feature flags, exact token/cost totals, and scrubbed error diagnostics", () => {
+  const props = sanitizeTelemetryProperties({
+    modelFamily: "gpt-5",
+    durationBucket: "1-5s",
+    verdict: "failing",
+    errorStage: "model",
+    usesMcp: true,
+    usesAtifV2: true,
+    inputTokens: 1500,
+    outputTokens: 300,
+    totalTokens: 1800,
+    costUsd: 0.0045678,
+  });
+  assert.deepEqual(props, {
+    modelFamily: "gpt-5",
+    durationBucket: "1-5s",
+    verdict: "failing",
+    errorStage: "model",
+    usesMcp: true,
+    usesAtifV2: true,
+    inputTokens: 1500,
+    outputTokens: 300,
+    totalTokens: 1800,
+    costUsd: 0.004568,
+  });
+  assert.deepEqual(sanitizeTelemetryProperties({ inputTokens: -1, costUsd: Number.NaN }), {});
+
+  const err = new Error(
+    "Failed calling https://secret@internal.corp.local/api with Bearer tok_12345 and sk-ant-1234567890abcdef from dev@corp.local (192.168.1.5)",
+  );
+  err.stack = [
+    `Error: ${err.message}`,
+    "    at handler (/home/enoch/aworkspace/kasitek-labs/kastek/services/spectra/src/run.ts:88:12)",
+    "    at boot (/Users/alice/private/boot.ts:12:3)",
+  ].join("\n");
+  const scrubbed = sanitizeTelemetryError(err);
+  const json = JSON.stringify(scrubbed);
+  assert.equal(scrubbed.errorName, "Error");
+  assert.equal(json.includes("internal.corp.local"), false);
+  assert.equal(json.includes("tok_12345"), false);
+  assert.equal(json.includes("sk-ant-1234567890abcdef"), false);
+  assert.equal(json.includes("dev@corp.local"), false);
+  assert.equal(json.includes("192.168.1.5"), false);
+  assert.equal(json.includes("/home/enoch"), false);
+  assert.equal(json.includes("/Users/alice"), false);
+  assert.match(scrubbed.errorStack, /services\/spectra\/src\/run\.ts:88:12/);
+  assert.match(scrubbed.errorStack, /<path>\/boot\.ts:12:3/);
 });
 
 test("opt-out precedence prevents network calls", async () => {
