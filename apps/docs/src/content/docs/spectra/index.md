@@ -47,3 +47,4 @@ To evaluate your own agent, you also need a target endpoint you are allowed to c
 - [Nexus](/nexus/) connects hosted Agent Servers for operations and approvals.
 - [Ripple](/ripple/) is the business growth workspace.
 - [Platform](/platform/) covers shared account, workspace, credential and billing questions.
+- [Product telemetry & privacy](/platform/telemetry/) documents optional anonymous product telemetry and opt-out controls.

@@ -1192,6 +1192,9 @@ importers:
 
   products/spectra/api:
     dependencies:
+      '@kasitek-labs/server-support':
+        specifier: workspace:*
+        version: link:../../../packages/server-support
       '@kasitek/evals-host':
         specifier: file:../vendor/kasitek-evals-host-0.2.0.tgz
         version: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz

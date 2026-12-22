@@ -42,7 +42,8 @@
     },
     "./product-telemetry": {
       "types": "./dist/product-telemetry.d.ts",
-      "import": "./dist/product-telemetry.js"
+      "import": "./dist/product-telemetry.js",
+      "require": "./dist/product-telemetry.js"
     },
     "./json": {
       "types": "./dist/json.d.ts",
@@ -169,6 +170,9 @@
       ],
       "channels-client": [
         "dist/channels-client.d.ts"
+      ],
+      "product-telemetry": [
+        "dist/product-telemetry.d.ts"
       ]
     }
   }

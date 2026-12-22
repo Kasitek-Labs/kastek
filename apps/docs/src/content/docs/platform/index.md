@@ -12,6 +12,7 @@ Use these guides for questions shared across Nexus, Ripple and Vessel. Each prod
   <a class="product-link" href="/platform/workspaces/"><strong>Workspaces and access</strong><span>Switch workspaces, roles and membership.</span></a>
   <a class="product-link" href="/platform/credentials/"><strong>Credentials and API keys</strong><span>Create, scope, rotate and revoke keys safely.</span></a>
   <a class="product-link" href="/platform/billing/"><strong>Billing and plans</strong><span>Plans, usage, invoices and plan changes.</span></a>
+  <a class="product-link" href="/platform/telemetry/"><strong>Product telemetry &amp; privacy</strong><span>Anonymous schema allowlist, opt-out flags and debug mode.</span></a>
   <a class="product-link" href="/platform/support/"><strong>Support</strong><span>What to include and how to contact KasiTek.</span></a>
 </div>
 
@@ -37,4 +38,5 @@ Each product owns its own database and authorization boundary. A workspace in Ri
 - [Workspaces and access](/platform/workspaces/)
 - [Credentials and API keys](/platform/credentials/)
 - [Billing and plans](/platform/billing/)
+- [Product telemetry & privacy](/platform/telemetry/)
 - [Support](/platform/support/)

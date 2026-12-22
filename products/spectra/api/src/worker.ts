@@ -26,6 +26,14 @@ import {
 import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
 import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
+import {
+  ProductTelemetryClient,
+  bucketCaseCount,
+  bucketDurationMs,
+  bucketTrialCount,
+  classifyModelFamily,
+  sanitizeTelemetryError,
+} from "@kasitek-labs/server-support/product-telemetry";
 
 export interface WorkerOptions {
   store: SpectraStore;
@@ -39,6 +47,7 @@ export interface WorkerOptions {
   lookupImpl?: LookupLike;
   leaseMs?: number;
   maxAttempts?: number;
+  productTelemetry?: ProductTelemetryClient;
 }
 
 /** Resolve an authorized workspace agent-server connection at dispatch time. */
@@ -356,8 +365,36 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
 }
 
 async function persistEvidenceIfTerminal(run: RunRecord, options: WorkerOptions): Promise<void> {
-  if (!options.evidenceStore) return;
   if (run.status !== "completed" && run.status !== "failed") return;
+  if (options.productTelemetry) {
+    const startMs = run.startedAt ? new Date(run.startedAt).getTime() : new Date(run.createdAt).getTime();
+    const endMs = run.completedAt ? new Date(run.completedAt).getTime() : Date.now();
+    const model =
+      run.targetSnapshot.kind === "nexus"
+        ? (run.targetSnapshot.config as NexusTargetConfig).model
+        : undefined;
+    const allPassed = run.status === "completed" && run.passedCases === run.totalCases;
+    void options.productTelemetry.emit("eval.run.completed", {
+      adapter: run.targetSnapshot.kind,
+      ...(model ? { modelFamily: classifyModelFamily(model) } : {}),
+      caseCountBucket: bucketCaseCount(run.totalCases),
+      trialCountBucket: bucketTrialCount(run.completedCases),
+      durationBucket: bucketDurationMs(Math.max(0, endMs - startMs)),
+      verdict: run.status === "failed" ? "error" : allPassed ? "passing" : "failing",
+      success: allPassed,
+      usesAtifV2: run.targetSnapshot.kind === "nexus",
+      usesPrivateRunner: run.executionMode === "private",
+      ...(Number.isFinite(run.costUsd) && run.costUsd >= 0 ? { costUsd: run.costUsd } : {}),
+      ...(run.error
+        ? {
+            errorCode: "internal",
+            errorStage: "adapter",
+            ...sanitizeTelemetryError(run.error),
+          }
+        : {}),
+    });
+  }
+  if (!options.evidenceStore) return;
   try {
     await createRunEvidence(options.store, options.evidenceStore, run.workspaceId, run.id);
   } catch {

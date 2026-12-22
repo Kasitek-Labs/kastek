@@ -37,3 +37,12 @@ export { computeWorkspaceMetrics } from "./metrics.js";
 export type { CohortMetrics, QueueDelayMetrics } from "./metrics.js";
 export { pruneExpiredRuns } from "./retention.js";
 export type { PruneRunsOptions, PruneRunsResult } from "./retention.js";
+import { ProductTelemetryClient, detectTelemetryDeployment } from "@kasitek-labs/server-support/product-telemetry";
+export function createSpectraTelemetry(env: Record<string, string | undefined> = process.env): ProductTelemetryClient {
+  return new ProductTelemetryClient({
+    product: "spectra-api",
+    version: "0.1.0",
+    deployment: detectTelemetryDeployment(env, "self-hosted"),
+    env,
+  });
+}

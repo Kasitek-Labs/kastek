@@ -1,5 +1,15 @@
 export type WorkspaceRole = "owner" | "editor" | "runner" | "viewer";
 
+export interface ProductTelemetryStatus {
+  enabled: boolean;
+  active: boolean;
+  reason?: string;
+  endpointConfigured: boolean;
+  debug: boolean;
+  docsUrl: string;
+  optOutEnvVars: string[];
+}
+
 export interface SpectraAccount {
   id: string;
   email: string;

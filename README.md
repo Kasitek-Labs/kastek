@@ -74,6 +74,10 @@ Read [the current architecture](ARCHITECTURE.md),
 [Cloud setup](products/cloud/README.md), [Agency setup](products/agency/README.md), and
 [the hosting cutover record](docs/operations/hosting-cutover.md).
 
+## Product telemetry & privacy
+
+Self-hosted KasiTek products include optional, privacy-first anonymous product telemetry with strict allowlist sanitization, scrubbed error diagnostics, and zero outbound requests until `KASITEK_TELEMETRY_ENDPOINT` is configured. Disable with `KASITEK_TELEMETRY=0` or `DO_NOT_TRACK=1`, and audit payloads locally with `KASITEK_TELEMETRY_DEBUG=1`. See [docs/product-telemetry.md](docs/product-telemetry.md).
+
 ## Migration and source recovery
 
 Original source histories remain reachable through non-squashed import commits.

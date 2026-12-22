@@ -105,6 +105,7 @@ export const HELP_MAP = {
       workspaces: '/platform/workspaces/',
       credentials: '/platform/credentials/',
       billing: '/platform/billing/',
+      telemetry: '/platform/telemetry/',
       support: '/platform/support/',
     },
   },

@@ -5,7 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ProductTelemetryClient,
+  bucketCaseCount,
+  bucketDurationMs,
+  bucketRepeatCount,
+  bucketToolCount,
+  bucketTrialCount,
+  classifyModelFamily,
+  classifyProviderType,
   defaultProductTelemetryStatePath,
+  detectCiProvider,
+  detectTelemetryDeployment,
   resolveProductTelemetryConfig,
 } from "../dist/product-telemetry.js";
 import {
@@ -226,4 +235,44 @@ test("first-run notice prints once and honors opt-out", async () => {
 test("state path can be overridden", () => {
   assert.equal(defaultProductTelemetryStatePath({ KASITEK_TELEMETRY_STATE_PATH: "/tmp/state.json" }), "/tmp/state.json");
   assert.match(defaultProductTelemetryStatePath({ HOME: "/home/test" }), /telemetry-state\.json$/);
+});
+
+test("helpers, local toggle and publicStatus work without leaking private fields", async () => {
+  assert.equal(bucketDurationMs(400), "<1s");
+  assert.equal(bucketDurationMs(12_000), "5-30s");
+  assert.equal(bucketDurationMs(200_000), "2m+");
+  assert.equal(bucketCaseCount(3), "1-5");
+  assert.equal(bucketTrialCount(25), "21-100");
+  assert.equal(bucketToolCount(25), "21+");
+  assert.equal(bucketRepeatCount(4), "4-10");
+  assert.equal(classifyModelFamily("gpt-5-mini"), "gpt-5");
+  assert.equal(classifyModelFamily("ft:corp-internal"), "custom");
+  assert.equal(classifyProviderType("vertex"), "google");
+  assert.equal(detectCiProvider({ GITLAB_CI: "true" }), "gitlab-ci");
+  assert.equal(detectTelemetryDeployment({ FLY_APP_NAME: "spectra" }, "self-hosted"), "managed");
+
+  const temp = await statePath();
+  try {
+    const { instance } = client(temp.path, { env: {} });
+    assert.equal(instance.getStatePath(), temp.path);
+    const status = await instance.publicStatus();
+    assert.deepEqual(status, {
+      enabled: true,
+      active: true,
+      endpointConfigured: true,
+      debug: false,
+      docsUrl: "https://docs.kasitek.co.za/platform/telemetry/",
+      optOutEnvVars: ["KASITEK_TELEMETRY=0", "DO_NOT_TRACK=1"],
+    });
+    assert.equal("statePath" in status, false);
+    assert.equal("endpoint" in status, false);
+    assert.equal("installId" in status, false);
+
+    await instance.setLocalEnabled(false);
+    assert.equal((await instance.publicStatus()).reason, "config_disabled");
+    await instance.setLocalEnabled(true);
+    assert.equal((await instance.publicStatus()).active, true);
+  } finally {
+    await temp.cleanup();
+  }
 });

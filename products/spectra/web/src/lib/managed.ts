@@ -17,6 +17,7 @@ import type {
   TargetKind,
   TrialTrajectoryResponse,
   AgentServerDetail,
+  ProductTelemetryStatus,
   Usage,
   WorkspaceLimits,
   WorkspaceRole,
@@ -725,6 +726,7 @@ export const managedApi = {
     }),
   assignRunRunner: (workspaceId: string, runId: string, runnerId: string | null) =>
     request<{ run: Run }>(`/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/runner`, { method: "POST", body: { runnerId } }),
+  telemetry: (signal?: AbortSignal) => request<ProductTelemetryStatus>("/api/telemetry", { signal }),
 };
 
 export function errorMessage(error: unknown): string {
