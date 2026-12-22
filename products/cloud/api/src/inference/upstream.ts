@@ -1,3 +1,4 @@
+import { SANITIZE_MAX_TOOLS, MANAGED_INFERENCE_CODE_UNITS_PER_TOKEN } from "./constraints.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { CloudInferenceConfig, CloudInferenceLimitsConfig } from "../config.js";
 import type { InferenceLimits, InferencePolicyRecord } from "./types.js";
@@ -105,7 +106,7 @@ export function estimateTokens(value: unknown): number {
   } catch {
     text = "";
   }
-  return Math.max(1, Math.ceil(text.length / 4));
+  return Math.max(1, Math.ceil(text.length / MANAGED_INFERENCE_CODE_UNITS_PER_TOKEN));
 }
 
 function sanitizeMessages(
@@ -180,7 +181,7 @@ function sanitizeMessages(
 
 function sanitizeTools(raw: unknown): { ok: true; tools: Array<Record<string, unknown>> } | { ok: false; message: string } {
   if (!Array.isArray(raw)) return { ok: false, message: "tools must be an array" };
-  if (raw.length > 128) return { ok: false, message: "tools must contain at most 128 entries" };
+  if (raw.length > SANITIZE_MAX_TOOLS) return { ok: false, message: `tools must contain at most ${SANITIZE_MAX_TOOLS} entries` };
   const tools: Array<Record<string, unknown>> = [];
   for (const [index, entry] of raw.entries()) {
     if (!isRecord(entry) || !isRecord(entry.function)) return { ok: false, message: `tools[${index}] is invalid` };

@@ -3,6 +3,7 @@
  * Creates its own migrated/reset Postgres database and prints JSON ready info.
  */
 import { pathToFileURL } from "node:url";
+import { budgetFixture } from "./chat-budget-fixture.ts";
 import { join } from "node:path";
 
 const agentsDir = process.env.AGENTS_DIR;
@@ -159,16 +160,19 @@ const serverConfig = {
   registrationMode: "invite" as const,
   corsAllowedOrigins: [fixtureOrigin],
 };
+const { OpenAICompatibleFetchAdapter } = await importFromAgents("node_modules/@kasitek/runtime/dist/index.js");
+const budget = await budgetFixture(OpenAICompatibleFetchAdapter);
+const modelFactory = (config: any) => config.instructions === "Budget replay" ? budget.model : model;
 const app = buildApp({
   db,
   config: serverConfig,
-  modelFactory: () => model as never,
+  modelFactory,
   generateSessionTitles: true,
 });
 const executor = new LocalRunExecutor({
   db,
   config: serverConfig,
-  modelFactory: () => model as never,
+  modelFactory,
   generateSessionTitles: true,
 });
 
@@ -204,6 +208,7 @@ app.post("/__test/activity/:name", async (req: any) => {
   return { released: gates.delete(name) };
 });
 
+app.get("/__test/budget", async () => budget.stats);
 let agentId = "";
 // Test-only seed route for the long transcript browser scenario.
 app.post("/__test/seed-long-chat", async (request) => {
@@ -348,6 +353,7 @@ console.log(
     agentId,
     draftId,
     initialVersionId,
+    budgetUrl: budget.url,
     ownerKey: "owner-key",
     otherKey: "other-key",
     tenantId: "tenant-chat-e2e",
@@ -357,6 +363,7 @@ console.log(
 );
 
 const shutdown = async () => {
+  budget.close();
   workerAbort.abort();
   await app.close().catch(() => undefined);
   await db.pool.end().catch(() => undefined);

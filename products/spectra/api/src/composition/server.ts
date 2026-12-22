@@ -4,6 +4,7 @@ import { createSpectraStore } from "../store/index.js";
 import { createEvidenceStore } from "../evidence.js";
 import { resolveAgentConnectionCredential, startWorkerLoop, type WorkerLoop } from "../worker.js";
 import { decryptSecret } from "../crypto.js";
+import { createSpectraOtlpIngestor, issueSpectraOtlpToken } from "../otlp.js";
 import { ProductTelemetryClient, detectTelemetryDeployment } from "@kasitek-labs/server-support/product-telemetry";
 
 async function main(): Promise<void> {
@@ -21,6 +22,7 @@ async function main(): Promise<void> {
 
   let worker: WorkerLoop | null = null;
   if (process.env.SPECTRA_EMBED_WORKER !== "false") {
+    const otlpIngestor = createSpectraOtlpIngestor(config, secretKey);
     worker = startWorkerLoop({
       store,
       evidenceStore,
@@ -38,6 +40,16 @@ async function main(): Promise<void> {
       },
       resolveConnection: (workspaceId, connectionId) =>
         resolveAgentConnectionCredential(store, secretKey, workspaceId, connectionId),
+      resolveOtlpToken: (input) =>
+        issueSpectraOtlpToken(otlpIngestor, config, {
+          workspaceId: input.workspaceId,
+          runId: input.runId,
+          trialKey: input.trialId,
+          taskId: input.caseId,
+          trial: 1,
+          suiteId: input.suiteId,
+          ...(input.profileId ? { profileId: input.profileId } : {}),
+        }),
     });
   }
 

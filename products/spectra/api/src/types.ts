@@ -110,9 +110,19 @@ export interface NexusTargetConfig {
   agentVersion?: number;
 }
 
-export type TargetKind = "fixture" | "http-json" | "nexus";
+export interface RuntimeCliTargetConfig {
+  /** CLI executable override (defaults to the runtime name). */
+  command?: string;
+  /** Pinned CLI runtime version. */
+  version?: string;
+  model?: string;
+  timeoutMs?: number;
+  options?: Record<string, unknown>;
+}
 
-export type TargetConfig = FixtureTargetConfig | HttpTargetConfig | NexusTargetConfig;
+export type TargetKind = "fixture" | "http-json" | "nexus" | "codex" | "opencode";
+
+export type TargetConfig = FixtureTargetConfig | HttpTargetConfig | NexusTargetConfig | RuntimeCliTargetConfig;
 
 export interface TargetRecord {
   id: string;

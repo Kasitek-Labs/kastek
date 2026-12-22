@@ -1,5 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { sha256Json } from "@kasitek/evals-host";
+import {
+  EvaluationEnvironmentError,
+  normalizeEvaluationEnvironmentDefinition,
+  normalizeRegressionPlanEnvironmentRef,
+} from "@kasitek/evals-core";
+import type { EvaluationEnvironmentDefinition, RegressionPlanEnvironmentRef } from "@kasitek/evals-contracts";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { compareRunToBaseline } from "../engine.js";
 import type { RunRecord, TrialRecord } from "../types.js";
@@ -63,6 +69,7 @@ interface PlanPins {
   thresholds: { maxRegressed: number; requiredPassRate: number };
   trialBudget: { maxTrials: number | null; maxCostUsd: number | null };
   baselineMode: "active" | "none";
+  environment?: RegressionPlanEnvironmentRef | null;
 }
 
 interface NormalizedPlan {
@@ -79,6 +86,7 @@ interface NormalizedPlan {
     thresholds: { maxRegressed: number; requiredPassRate: number };
     trialBudget: { maxTrials: number | null; maxCostUsd: number | null };
     baselineMode: "active" | "none";
+    environment?: RegressionPlanEnvironmentRef;
   };
   pins: PlanPins;
   inputFingerprint: string;
@@ -91,6 +99,15 @@ interface PlanValidationResult {
   checks: Array<{ name: string; ok: boolean; message: string }>;
   plan: NormalizedPlan | null;
   effectivePlan: Record<string, unknown> | null;
+}
+
+function definitionAdapterMatchesTarget(
+  definition: EvaluationEnvironmentDefinition,
+  target: { kind: string; config: unknown } | null,
+): boolean {
+  if (!definition.connectionRef || !target) return false;
+  if (target.kind !== "nexus") return false;
+  return String(asRecord(target.config).connectionId ?? "") === definition.connectionRef;
 }
 
 function nullableInt(value: unknown, field: string): number | null {
@@ -217,6 +234,54 @@ async function normalizePlan(
   }
   const target = targetId ? await deps.store.getTarget(workspaceId, targetId) : null;
   if (targetId && !target) blockers.push("Target does not exist in this workspace");
+
+  const environmentRaw = source.environment ?? (opts.existing ? asRecord(opts.existing.config).environment : undefined);
+  let environmentRef: RegressionPlanEnvironmentRef | undefined;
+  let environmentRecord: Record<string, unknown> | null = null;
+  let environmentDefinition: EvaluationEnvironmentDefinition | undefined;
+  if (environmentRaw !== undefined && environmentRaw !== null) {
+    try {
+      environmentRef = normalizeRegressionPlanEnvironmentRef(environmentRaw);
+    } catch (error) {
+      if (error instanceof EvaluationEnvironmentError) blockers.push(`environment: ${error.message}`);
+      else throw error;
+    }
+    if (environmentRef) {
+      const latest = await getData(deps, workspaceId, "environments", environmentRef.id);
+      const pinned = environmentRef.revision !== undefined
+        ? await getData(deps, workspaceId, "environment_revisions", `${environmentRef.id}:${environmentRef.revision}`)
+        : null;
+      environmentRecord = environmentRef.revision !== undefined ? pinned : latest;
+      if (!environmentRecord) {
+        blockers.push(
+          environmentRef.revision !== undefined
+            ? `Environment ${environmentRef.id} revision ${environmentRef.revision} does not exist`
+            : `Environment ${environmentRef.id} does not exist in this workspace`,
+        );
+      } else {
+        const latestStatus = String(latest?.status ?? environmentRecord.status ?? "published");
+        if (latestStatus === "archived") blockers.push(`Environment ${environmentRef.id} is archived`);
+        if (latestStatus === "draft") blockers.push(`Environment ${environmentRef.id} is still a draft`);
+        try {
+          environmentDefinition = normalizeEvaluationEnvironmentDefinition(environmentRecord.definition, { workspaceId });
+          const lifecycle = environmentDefinition.lifecycle;
+          if (lifecycle === "connected") {
+            if (!definitionAdapterMatchesTarget(environmentDefinition, target)) {
+              blockers.push(
+                `Environment ${environmentRef.id} is connected via ${environmentDefinition.connectionRef ?? "(missing connectionRef)"} and cannot be paired with target ${target ? `${target.name} (${target.kind})` : "(missing)"}; select a Nexus target bound to the environment connection or change the environment lifecycle`,
+              );
+            }
+          } else if (target?.kind === "nexus" && asRecord(target.config).connectionId) {
+            blockers.push(
+              `Environment ${environmentRef.id} is ${lifecycle} and conflicts with connected Nexus target ${target.name}; ephemeral/persistent environments allocate their own runtime instead of reusing a connected server target`,
+            );
+          }
+        } catch (error) {
+          blockers.push(`Environment ${environmentRef.id} definition is invalid: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    }
+  }
   if (maxTrials !== null && totalCases > maxTrials) blockers.push(`Trial budget ${maxTrials} is smaller than the ${totalCases} cases selected`);
   if (maxCostUsd !== null && target && suiteIds.length > 0) {
     const estimated = totalCases * (target.kind === "fixture" ? 0.001 : 0.003);
@@ -233,11 +298,23 @@ async function normalizePlan(
   }
   checks.push({ name: "suites", ok: suiteIds.length > 0 && suiteIds.every((id) => suitePins[id] !== undefined), message: `${suiteIds.length} suite(s), ${totalCases} case(s)` });
   checks.push({ name: "target", ok: Boolean(target), message: target ? `${target.name} (${target.kind})` : "Target missing" });
+  if (environmentRef) {
+    checks.push({
+      name: "environment",
+      ok: Boolean(environmentRecord) && Boolean(environmentDefinition),
+      message: environmentRecord
+        ? `${String(environmentRecord.name ?? environmentRef.id)} r${String(environmentRecord.revision ?? environmentRef.revision ?? "?")} · ${environmentDefinition?.lifecycle ?? "unknown"}`
+        : `Environment ${environmentRef.id} missing`,
+    });
+  }
   checks.push({ name: "trial_budget", ok: maxTrials === null || totalCases <= maxTrials, message: maxTrials === null ? "No explicit trial cap" : `${totalCases}/${maxTrials} trials` });
 
   if (blockers.length > 0 || suiteIds.some((id) => suitePins[id] === undefined) || !target || !profile || !revisionRecord || !name) {
     return { ok: false, blockers, warnings, checks, plan: null, effectivePlan: null };
   }
+  const resolvedEnvironmentRef: RegressionPlanEnvironmentRef | undefined = environmentRef && environmentRecord
+    ? { ...environmentRef, revision: environmentRef.revision ?? Number(environmentRecord.revision ?? 1) }
+    : environmentRef;
   const pins: PlanPins = {
     profileId,
     profileRevision,
@@ -251,6 +328,7 @@ async function normalizePlan(
     thresholds: { maxRegressed, requiredPassRate },
     trialBudget: { maxTrials, maxCostUsd },
     baselineMode,
+    ...(resolvedEnvironmentRef ? { environment: resolvedEnvironmentRef } : {}),
   };
   const inputFingerprint = sha256Json(pins as never);
   const config = {
@@ -263,6 +341,7 @@ async function normalizePlan(
     thresholds: { maxRegressed, requiredPassRate },
     trialBudget: { maxTrials, maxCostUsd },
     baselineMode,
+    ...(environmentRef ? { environment: environmentRef } : {}),
   };
   const plan: NormalizedPlan = { name, description, kind, config, pins, inputFingerprint };
   return {
@@ -282,6 +361,20 @@ async function normalizePlan(
       profile: { id: profile.id, name: profile.name, revision: profileRevision, checksum: pins.profileChecksum },
       suites: suiteIds.map((id) => ({ id, version: suitePins[id] })),
       target: { id: target.id, name: target.name, kind: target.kind },
+      ...(environmentRef ? {
+        environment: {
+          id: environmentRef.id,
+          ...(environmentRef.revision !== undefined ? { revision: environmentRef.revision } : {}),
+          ...(environmentRef.runnerId ? { runnerId: environmentRef.runnerId } : {}),
+          ...(resolvedEnvironmentRef ? { revision: resolvedEnvironmentRef.revision } : {}),
+          ...(environmentRecord ? {
+            name: String(environmentRecord.name ?? environmentRef.id),
+            status: String(environmentRecord.status ?? "published"),
+            lifecycle: environmentDefinition?.lifecycle,
+            adapter: environmentDefinition?.adapter.id,
+          } : {}),
+        },
+      } : {}),
       datasets: datasetIds.map((id) => ({ id, sha256: datasetPins[id] })),
       graders: graderIds,
     },
@@ -307,6 +400,7 @@ function diffPins(previous: PlanPins | undefined | null, current: PlanPins | nul
   if (JSON.stringify(previous.thresholds) !== JSON.stringify(current.thresholds)) changed.push("thresholds changed");
   if (JSON.stringify(previous.trialBudget) !== JSON.stringify(current.trialBudget)) changed.push("trial budget changed");
   if (previous.baselineMode !== current.baselineMode) changed.push("baseline mode changed");
+  if (JSON.stringify(previous.environment ?? null) !== JSON.stringify(current.environment ?? null)) changed.push("environment selection changed");
   return changed;
 }
 
@@ -493,6 +587,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
         ...(body.thresholds ? { thresholds: body.thresholds } : {}),
         ...(body.trialBudget ? { trialBudget: body.trialBudget } : {}),
         ...(body.baselineMode ? { baselineMode: body.baselineMode } : {}),
+        ...(body.environment ? { environment: body.environment } : {}),
       };
     }
     const validation = await normalizePlan(deps, workspaceId, source);
@@ -760,6 +855,8 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
     const executionId = typeof body.executionId === "string" && body.executionId.trim() ? body.executionId.trim() : newId();
     if (await getData(deps, workspaceId, "plan_executions", executionId)) throw conflict("EXECUTION_EXISTS", `Execution ${executionId} already exists`);
     const createdRuns: string[] = [];
+    const environmentRef = validation.plan.pins.environment;
+    const providerConnectionId = typeof body.providerConnectionId === "string" && body.providerConnectionId.trim() ? body.providerConnectionId.trim() : undefined;
     try {
       for (const suiteId of config.suiteIds) {
         const result = await deps.store.createRun({
@@ -773,6 +870,25 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
           privateRunnerId,
         });
         createdRuns.push(result.run.id);
+        if (environmentRef) {
+          const latest = await deps.store.getWorkflow(workspaceId, "environments", environmentRef.id);
+          const latestData = latest && typeof latest.data === "object" ? (latest.data as Record<string, unknown>) : {};
+          const environmentLifecycle = asRecord(asRecord(latestData.definition).lifecycle ? latestData.definition : {}).lifecycle;
+          await putData(deps, workspaceId, "run_environments", result.run.id, {
+            runId: result.run.id,
+            workspaceId,
+            environmentId: environmentRef.id,
+            ...(environmentRef.revision !== undefined ? { environmentRevision: environmentRef.revision } : {}),
+            profileId: config.profileId,
+            profileRevision: config.profileRevision,
+            executionId,
+            planId,
+            suiteId,
+            ...(providerConnectionId ? { providerConnectionId } : {}),
+            ...(typeof environmentLifecycle === "string" ? { environmentLifecycle } : {}),
+            createdAt: nowIso(),
+          });
+        }
       }
     } catch (error) {
       for (const runId of createdRuns) await deps.store.cancelRun(workspaceId, runId).catch(() => undefined);
@@ -802,6 +918,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
         thresholds: config.thresholds,
         trialBudget: config.trialBudget,
         baselineMode: config.baselineMode,
+        ...(validation.plan.pins.environment ? { environment: validation.plan.pins.environment } : {}),
         pins: validation.plan.pins,
         inputFingerprint: validation.plan.inputFingerprint,
       },

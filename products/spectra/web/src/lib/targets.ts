@@ -6,6 +6,10 @@ export function targetOptionLabel(target: Pick<Target, "name" | "kind" | "config
   if (target.kind === "fixture") {
     return `${target.name} · sample ${(target.config as { variant?: string }).variant ?? "fixture"}`;
   }
+  if (target.kind === "codex" || target.kind === "opencode") {
+    const config = target.config as { command?: string; version?: string };
+    return `${target.name} · ${target.kind === "codex" ? "Codex" : "OpenCode"}${config.version ? ` ${config.version}` : ""}`;
+  }
   if (target.kind === "nexus") {
     const config = target.config as NexusTargetConfig;
     const revision = config.agentVersion !== undefined ? `v${config.agentVersion}` : `revision ${config.versionId.slice(0, 8)}`;

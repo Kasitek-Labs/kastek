@@ -18,6 +18,10 @@ import type {
   ConnectionsOverview,
   DatasetPreview,
   DirectConnection,
+  EnvironmentLeaseRecord,
+  EnvironmentQuarantineRecord,
+  EvaluationEnvironmentPreview,
+  EvaluationEnvironmentRecord,
   Grader,
   JsonObject,
   PlanPreviewResult,
@@ -53,6 +57,12 @@ import type {
   WorkflowWebSearchProvider,
   WorkflowWebSearchSettings,
 } from "./types";
+import {
+  normalizeEnvironmentLease,
+  normalizeEnvironmentPreview,
+  normalizeEnvironmentQuarantine,
+  normalizeEnvironmentRecord,
+} from "./environments";
 
 export type WorkflowMode = "managed" | "direct";
 
@@ -146,6 +156,14 @@ export interface WorkflowClient {
   archiveProfile(id: string, restore?: boolean): Promise<void>;
   attachProfileSuite(id: string, suiteId: string, action: "attach" | "detach"): Promise<void>;
   preflightProfile(id: string, input?: { connectionId?: string }): Promise<ProfilePreflight>;
+  listEnvironments(includeArchived?: boolean, signal?: AbortSignal): Promise<EvaluationEnvironmentRecord[]>;
+  getEnvironment(id: string, revision?: number, signal?: AbortSignal): Promise<{ environment: EvaluationEnvironmentRecord; revisions: EvaluationEnvironmentRecord[] }>;
+  previewEnvironment(id: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<EvaluationEnvironmentPreview>;
+  createEnvironment(input: Record<string, unknown>): Promise<{ environment: EvaluationEnvironmentRecord; createdRevision: boolean }>;
+  updateEnvironment(id: string, input: Record<string, unknown>): Promise<{ environment: EvaluationEnvironmentRecord; createdRevision: boolean }>;
+  archiveEnvironment(id: string, reason?: string): Promise<EvaluationEnvironmentRecord>;
+  listEnvironmentLeases(filters?: { executionId?: string; environmentId?: string; status?: string; limit?: number }, signal?: AbortSignal): Promise<EnvironmentLeaseRecord[]>;
+  listEnvironmentQuarantines(status?: string, signal?: AbortSignal): Promise<EnvironmentQuarantineRecord[]>;
   exportProfile(id: string, fallbackName: string): Promise<{ blob: Blob; name: string }>;
   importProfile(payload: JsonObject, preview: boolean): Promise<Record<string, unknown>>;
 
@@ -332,11 +350,13 @@ export function normalizeManagedProfile(raw: JsonObject): WorkflowProfile {
   const lastRun = rec(raw.lastRun);
   const plans = Array.isArray(raw.plans) ? raw.plans.map((item) => str(rec(item).id)).filter(Boolean) : [];
   const affectedPlans = plans.length > 0 ? plans : arr(raw.affectedPlans).map(String);
+  const draftRuntime = str(rec(raw.draft).runtimeKind ?? raw.runtimeKind) || "nexus";
   return {
     id: str(raw.id),
     name: str(raw.name ?? raw.id),
     description: str(raw.description),
     lifecycle: str(raw.lifecycle ?? "draft"),
+    runtimeKind: draftRuntime === "agno" ? "agno" : "nexus",
     currentRevision: num(raw.currentRevision ?? raw.publishedRevision),
     latestChecksum: str(raw.latestChecksum ?? raw.contentHash) || null,
     hasUnpublishedChanges: Boolean(raw.hasUnpublishedChanges ?? raw.hasDraft),
@@ -367,6 +387,7 @@ export function normalizeDirectProfileSummary(item: JsonObject): WorkflowProfile
     name: str(profile.title ?? profile.name ?? id),
     description: str(profile.description),
     lifecycle: str(lifecycle.status ?? (item.hasDraft ? "draft" : "published")),
+    runtimeKind: str(profile.runtimeKind ?? item.runtimeKind) === "agno" ? "agno" : "nexus",
     currentRevision: num(profile.revision ?? lifecycle.publishedRevision),
     latestChecksum: str(profile.contentHash) || null,
     hasUnpublishedChanges: Boolean(item.hasDraft),
@@ -408,6 +429,7 @@ export function normalizeDirectProfileDetail(detail: JsonObject): WorkflowProfil
     name: str(profile.title ?? profile.name ?? id),
     description: str(profile.description),
     lifecycle: str(lifecycle.status ?? (detail.draft ? "draft" : "published")),
+    runtimeKind: str(profile.runtimeKind ?? draft.runtimeKind ?? lifecycle.runtimeKind) === "agno" ? "agno" : "nexus",
     currentRevision: num(profile.revision ?? lifecycle.publishedRevision),
     latestChecksum: str(profile.contentHash) || latest?.checksum || null,
     hasUnpublishedChanges: Boolean(detail.draft),
@@ -1540,12 +1562,13 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       return {
         name: id || "support-agent",
         description: "",
+        runtimeKind: "nexus",
         instructions: "",
         model: { model: "openrouter/free" },
       };
     },
     profileDraftPlaceholder() {
-      return '{\n  "name": "support-agent",\n  "description": "Support replies",\n  "instructions": "Answer using the workspace policy.",\n  "model": { "model": "openrouter/free" }\n}';
+      return '{\n  "name": "support-agent",\n  "description": "Support replies",\n  "runtimeKind": "nexus",\n  "instructions": "Answer using the workspace policy.",\n  "model": { "model": "openrouter/free" }\n}';
     },
     async listProfiles(filters = {}, signal) {
       const result = await managedApi.profiles(workspaceId, filters, signal);
@@ -1621,6 +1644,40 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     async preflightProfile(id) {
       const result = await managedApi.preflightProfile(workspaceId, id);
       return normalizePreflight(result.preflight);
+    },
+    async listEnvironments(includeArchived = false, signal) {
+      const result = await managedApi.environments(workspaceId, includeArchived, signal);
+      return arr(result.environments).map((item) => normalizeEnvironmentRecord(item, workspaceId));
+    },
+    async getEnvironment(id, revision, signal) {
+      const result = await managedApi.environment(workspaceId, id, revision, signal);
+      const environment = normalizeEnvironmentRecord(result.environment, workspaceId);
+      const revisions = arr(result.revisions).map((item) => normalizeEnvironmentRecord(item, workspaceId));
+      return { environment, revisions };
+    },
+    async previewEnvironment(id, body = {}, signal) {
+      const result = await managedApi.previewEnvironment(workspaceId, id, body, signal);
+      return normalizeEnvironmentPreview(result.preview, id, workspaceId);
+    },
+    async createEnvironment(input) {
+      const result = await managedApi.createEnvironment(workspaceId, input);
+      return { environment: normalizeEnvironmentRecord(result.environment, workspaceId), createdRevision: Boolean(result.createdRevision) };
+    },
+    async updateEnvironment(id, input) {
+      const result = await managedApi.updateEnvironment(workspaceId, id, input);
+      return { environment: normalizeEnvironmentRecord(result.environment, workspaceId), createdRevision: Boolean(result.createdRevision) };
+    },
+    async archiveEnvironment(id, reason) {
+      const result = await managedApi.archiveEnvironment(workspaceId, id, reason);
+      return normalizeEnvironmentRecord(result.environment, workspaceId);
+    },
+    async listEnvironmentLeases(filters = {}, signal) {
+      const result = await managedApi.environmentLeases(workspaceId, filters, signal);
+      return arr(result.leases).map(normalizeEnvironmentLease);
+    },
+    async listEnvironmentQuarantines(status, signal) {
+      const result = await managedApi.environmentQuarantines(workspaceId, status, signal);
+      return arr(result.quarantines).map(normalizeEnvironmentQuarantine);
     },
     async exportProfile(id, fallbackName) {
       return await managedDownloadBlob(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(id)}/export`, fallbackName);
@@ -2219,6 +2276,51 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       if (!connectionId) throw new Error("A connection ID is required to preflight a profile on a direct server");
       const result = await directApi.preflightProfile(connection, token, id, { connectionId });
       return normalizePreflight(result.preflight ?? result);
+    },
+    async listEnvironments(includeArchived = false, signal) {
+      const result = await directApi.environments(connection, token, includeArchived, directOptions(signal));
+      return arr(result.environments).map((item) => normalizeEnvironmentRecord(item, connection.workspaceId));
+    },
+    async getEnvironment(id, revision, signal) {
+      const [{ record }, { revisions }] = await Promise.all([
+        directApi.environment(connection, token, id, revision, directOptions(signal)),
+        directApi.environmentRevisions(connection, token, id, directOptions(signal)),
+      ]);
+      return {
+        environment: normalizeEnvironmentRecord(record, connection.workspaceId),
+        revisions: arr(revisions).map((item) => normalizeEnvironmentRecord(item, connection.workspaceId)),
+      };
+    },
+    async previewEnvironment(id, body = {}, signal) {
+      const result = await directApi.previewEnvironment(connection, token, id, body, directOptions(signal));
+      return normalizeEnvironmentPreview(result.preview ?? result, id, connection.workspaceId);
+    },
+    async createEnvironment(input) {
+      const result = await directApi.createEnvironment(connection, token, input);
+      const raw = rec(result.environment ?? result.record ?? result);
+      return { environment: normalizeEnvironmentRecord(raw, connection.workspaceId), createdRevision: Boolean(result.createdRevision ?? true) };
+    },
+    async updateEnvironment(id, input) {
+      const result = await directApi.updateEnvironment(connection, token, id, input);
+      const raw = rec(result.environment ?? result.record ?? result);
+      return { environment: normalizeEnvironmentRecord(raw, connection.workspaceId), createdRevision: Boolean(result.createdRevision) };
+    },
+    async archiveEnvironment(id, reason) {
+      const result = await directApi.archiveEnvironment(connection, token, id, reason);
+      return normalizeEnvironmentRecord(rec(result.environment ?? result.record ?? result), connection.workspaceId);
+    },
+    async listEnvironmentLeases(filters = {}, signal) {
+      const params: Record<string, string> = {};
+      if (filters.executionId) params.execution = filters.executionId;
+      if (filters.status) params.phase = filters.status;
+      if (filters.limit) params.limit = String(filters.limit);
+      const result = await directApi.environmentLeases(connection, token, params, directOptions(signal));
+      const leases = arr(result.leases).map(normalizeEnvironmentLease);
+      return filters.environmentId ? leases.filter((lease) => lease.environmentId === filters.environmentId) : leases;
+    },
+    async listEnvironmentQuarantines(status, signal) {
+      const result = await directApi.environmentQuarantines(connection, token, status, directOptions(signal));
+      return arr(result.quarantines).map(normalizeEnvironmentQuarantine);
     },
     async exportProfile(id, fallbackName) {
       return await directDownloadBlob(connection, token, `/api/agent-profiles/${encodeURIComponent(id)}/export`, `${id}.bundle.zip`);

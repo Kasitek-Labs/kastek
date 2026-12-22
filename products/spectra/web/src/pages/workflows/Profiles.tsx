@@ -300,7 +300,7 @@ export function ProfilesPage() {
               onChange={setCreateText}
               rows={16}
               disabled={!canEdit}
-              hint={mode === "managed" ? "Requires name, instructions, and model. Publishing creates revision 1." : "Direct profile bundles use id, title, version, source, and agent."}
+              hint={mode === "managed" ? "Requires name, instructions, and model; optional runtimeKind (nexus or agno) and credentialSlots declarations (never secret values). Publishing creates revision 1." : "Direct profile bundles use id, title, version, source, and agent."}
             />
             {mode === "managed" ? (
               <label className="field-check">
@@ -701,6 +701,7 @@ export function ProfileDetailPage() {
               entries={[
                 ["ID", <code key="id">{detail.id}</code>],
                 ["Lifecycle", <StatusPill key="lc" status={detail.lifecycle} />],
+                ["Runtime kind", detail.runtimeKind === "agno" ? "Agno" : "Nexus"],
                 ["Current revision", detail.currentRevision > 0 ? `r${detail.currentRevision}` : "—"],
                 ["Checksum", <code key="cs" className="small">{detail.latestChecksum ?? "—"}</code>],
                 ["Updated", formatDate(detail.updatedAt)],

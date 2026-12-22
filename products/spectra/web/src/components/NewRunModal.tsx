@@ -120,6 +120,10 @@ function NewRunModalDialog({
   const [runnerId, setRunnerId] = useState("");
   const [suiteId, setSuiteId] = useState(options.suiteId ?? "");
   const [targetId, setTargetId] = useState(options.targetId ?? "");
+  const [environmentId, setEnvironmentId] = useState("");
+  const [profileId, setProfileId] = useState("");
+  const [profileRevision, setProfileRevision] = useState("");
+  const [providerConnectionId, setProviderConnectionId] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -142,6 +146,27 @@ function NewRunModalDialog({
   );
   const suites = suitesQuery.data?.suites ?? [];
   const targets = targetsQuery.data?.targets ?? [];
+  const environmentsQuery = useQuery(
+    ["new-run-environments", workspaceId, epoch],
+    (signal) => managedApi.environments(workspaceId, false, signal),
+    tab === "quick",
+  );
+  const profilesQuery = useQuery(
+    ["new-run-profiles", sourceKey, epoch],
+    (signal) => client.listProfiles({}, signal),
+    tab === "quick",
+  );
+  const connectionsQuery = useQuery(
+    ["new-run-connections", sourceKey, epoch],
+    (signal) => client.connectionsOverview(signal),
+    tab === "quick",
+  );
+  const environments = (environmentsQuery.data?.environments ?? []).filter((item) => item.status === "published");
+  const profiles = profilesQuery.data ?? [];
+  const providerConnections = connectionsQuery.data?.providers ?? [];
+  const chosenEnvironment = environments.find((item) => String(item.id) === environmentId) ?? null;
+  const chosenProfile = profiles.find((item) => item.id === profileId) ?? null;
+  const environmentNeedsProfile = Boolean(chosenEnvironment && chosenEnvironment.lifecycle !== "connected");
 
   useEffect(() => {
     if (userPickedTab || explicitTab || !plansQuery.data) return;
@@ -227,10 +252,22 @@ function NewRunModalDialog({
   const submitQuickRun = async (event: FormEvent) => {
     event.preventDefault();
     if (!chosenSuite || !chosenTarget || !canRun) return;
+    if (environmentNeedsProfile && !profileId) return;
     setBusy(true);
     setSubmitError(null);
     try {
-      const result = await managedApi.submitRun(workspaceId, chosenSuite.id, chosenTarget.id, newIdempotencyKey());
+      const extra: Record<string, unknown> = {};
+      if (chosenEnvironment) {
+        extra.environmentId = chosenEnvironment.id;
+        extra.environmentRevision = chosenEnvironment.revision;
+        if (profileId) {
+          extra.profileId = profileId;
+          const parsedRevision = Number(profileRevision);
+          if (Number.isInteger(parsedRevision) && parsedRevision > 0) extra.profileRevision = parsedRevision;
+        }
+        if (providerConnectionId) extra.providerConnectionId = providerConnectionId;
+      }
+      const result = await managedApi.submitRun(workspaceId, chosenSuite.id, chosenTarget.id, newIdempotencyKey(), extra);
       onLaunched();
       onClose();
       navigate(`/runs/${result.run.id}`);
@@ -427,7 +464,20 @@ function NewRunModalDialog({
             </select>
           </label>
 
-          {chosenTarget?.kind === "nexus" ? (() => {
+          {chosenTarget?.kind === "codex" || chosenTarget?.kind === "opencode" ? (() => {
+            const config = chosenTarget.config as { command?: string; version?: string; model?: string };
+            return (
+              <Notice tone="info">
+                <strong>{chosenTarget.kind === "codex" ? "Codex" : "OpenCode"} CLI runtime:</strong> {config.command ?? chosenTarget.kind}
+                {config.version ? ` · pinned ${config.version}` : ""}
+                {config.model ? ` · model ${config.model}` : ""}
+                <br />
+                <span className="muted small">
+                  Requires an authorized local/private runner (or ephemeral environment) to execute in an isolated workspace with native ATIF v2 capture.
+                </span>
+              </Notice>
+            );
+          })() : chosenTarget?.kind === "nexus" ? (() => {
             const config = chosenTarget.config as NexusTargetConfig;
             const runners = activeRunners.find((runner) => runner.id === runnerId);
             return (
@@ -444,6 +494,78 @@ function NewRunModalDialog({
               </Notice>
             );
           })() : null}
+
+          <label className="field">
+            <span>Evaluation environment (optional)</span>
+            <select
+              aria-label="Run environment"
+              value={environmentId}
+              onChange={(event) => setEnvironmentId(event.target.value)}
+              disabled={environments.length === 0}
+            >
+              <option value="">None · run the selected target directly</option>
+              {environments.map((environment) => (
+                <option key={String(environment.id)} value={String(environment.id)}>
+                  {String(environment.name ?? environment.id)} · r{String(environment.revision ?? 1)} · {String(environment.lifecycle ?? "")} / {String(environment.adapterId ?? "")}
+                </option>
+              ))}
+            </select>
+          </label>
+          {chosenEnvironment ? (
+            <div className="new-run-summary">
+              <p className="muted small" style={{ margin: 0 }}>
+                {chosenEnvironment.lifecycle === "connected"
+                  ? "Connected environment — the selected target is evaluated on its existing server."
+                  : `${chosenEnvironment.lifecycle === "persistent" ? "Persistent test-only server" : "Ephemeral container"} — pinned Agent Profile revision is deployed onto the environment, executed, then ${chosenEnvironment.lifecycle === "persistent" ? "verified-reset" : "destroyed"}.`}
+              </p>
+              {environmentNeedsProfile ? (
+                <div className="field-row">
+                  <label className="field field-grow">
+                    <span>Agent Profile</span>
+                    <select
+                      aria-label="Run environment profile"
+                      value={profileId}
+                      onChange={(event) => setProfileId(event.target.value)}
+                    >
+                      <option value="">Select profile…</option>
+                      {profiles.map((profile) => (
+                        <option key={profile.id} value={profile.id}>
+                          {profile.name} ({profile.id}) · r{profile.currentRevision} · {profile.runtimeKind ?? "nexus"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field" style={{ minWidth: 150 }}>
+                    <span>Profile revision</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      aria-label="Run environment profile revision"
+                      value={profileRevision}
+                      onChange={(event) => setProfileRevision(event.target.value)}
+                      placeholder={chosenProfile?.currentRevision ? String(chosenProfile.currentRevision) : "latest"}
+                    />
+                  </label>
+                  <label className="field field-grow">
+                    <span>Provider connection (optional)</span>
+                    <select
+                      aria-label="Run environment provider connection"
+                      value={providerConnectionId}
+                      onChange={(event) => setProviderConnectionId(event.target.value)}
+                    >
+                      <option value="">Server default / deterministic</option>
+                      {providerConnections.map((provider) => (
+                        <option key={provider.id} value={provider.id}>
+                          {provider.name} · {provider.preset ?? "provider"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {chosenSuite ? (
             <div className="new-run-summary">
@@ -493,7 +615,7 @@ function NewRunModalDialog({
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={!canRun || busy || !chosenSuite || !chosenTarget || Boolean(suitePreview && !suitePreview.ok)}
+              disabled={!canRun || busy || !chosenSuite || !chosenTarget || (environmentNeedsProfile && !profileId) || Boolean(suitePreview && !suitePreview.ok)}
             >
               {busy ? "Submitting…" : "Run evaluation"}
             </button>

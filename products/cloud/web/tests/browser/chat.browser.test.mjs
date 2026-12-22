@@ -780,6 +780,45 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         await context.close();
       }
     });
+    test("135 MCP tools fit Nexus Default through selective discovery", async () => {
+      const { context, page } = await openFixture();
+      const agent = `/v1/agents/${encodeURIComponent(serverInfo.agentId)}`;
+      try {
+        const version = await api("POST", agent + "/versions", { config: {
+          instructions: "Budget replay",
+          model: { model: "openrouter/free", maxInputTokens: 16000, inputAccounting: "nexus-v1" },
+          tools: [{ name: "linear", description: "Linear", kind: "mcp", inputSchema: { type: "object" },
+            mcp: { serverUrl: serverInfo.budgetUrl, prefix: "mcp_linear__" } }],
+        } });
+        assert.equal(version.status, 200, JSON.stringify(version.body));
+        const active = await api("POST", agent + "/activate", { versionId: version.body.id });
+        assert.ok([200, 201].includes(active.status), JSON.stringify(active.body));
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        await sendMessage(page, "List my Linear projects");
+        const id = await waitForChatId(page);
+        const answer = page.locator(".pg-msg.assistant .pg-markdown").last();
+        await answer.waitFor({ timeout: 15000 });
+        const { body } = await api("GET", "/__test/budget");
+        console.log("Cloud input estimates", body.measurements);
+        assert.deepEqual(body.rejected, []);
+        assert.deepEqual(body.calls, ["ListProjects"]);
+        assert.equal(body.measurements.length, 4);
+        assert.ok(body.measurements.every(n => n <= 16000));
+        assert.match(await answer.innerText(), /Found Project Juniper/);
+        await page.reload();
+        await answer.getByText("Found Project Juniper").waitFor();
+        await sendMessage(page, "Which project did you find?");
+        await answer.getByText("The previous project was Juniper").waitFor({ timeout: 15000 });
+        assert.equal(await waitForChatId(page), id);
+        const followUp = await api("GET", "/__test/budget");
+        assert.deepEqual(followUp.body.calls, ["ListProjects"]);
+        assert.deepEqual(followUp.body.rejected, []);
+        assert.equal(followUp.body.measurements.length, 5);
+      } finally {
+        await api("POST", agent + "/rollback", { toVersionId: serverInfo.initialVersionId });
+        await context.close();
+      }
+    });
     test("activity trace tracks parallel calls, restores approval and prevents duplicate writes", async () => {
       const { context, page } = await openFixture();
       const agent = `/v1/agents/${serverInfo.agentId}`;

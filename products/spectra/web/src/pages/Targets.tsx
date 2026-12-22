@@ -20,6 +20,9 @@ export function targetSummary(target: WorkflowTarget): string {
     const method = String(config.method ?? (config.request as Record<string, unknown> | undefined)?.method ?? "POST");
     return `${method} ${url}${config.secretRef ? ` · secret ${String(config.secretRef)}` : config.hasApiKey ? " · server-stored API key" : ""}`;
   }
+  if (target.kind === "codex" || target.kind === "opencode") {
+    return `${target.kind === "codex" ? "Codex" : "OpenCode"} CLI · ${String(config.command ?? target.kind)}${config.version ? ` · pinned ${String(config.version)}` : ""}${config.model ? ` · model ${String(config.model)}` : ""}`;
+  }
   if (target.kind === "nexus") {
     const agent = String(config.agentName ?? config.agentId ?? "agent");
     const revision = config.agentVersion !== undefined ? `v${String(config.agentVersion)}` : `revision ${String(config.versionId ?? "?").slice(0, 8)}`;
@@ -59,6 +62,8 @@ function adapterLabel(kind: string): string {
   if (kind === "nexus") return "Nexus agent";
   if (kind === "model-direct") return "model direct";
   if (kind === "cli-process") return "local process";
+  if (kind === "codex") return "Codex CLI";
+  if (kind === "opencode") return "OpenCode CLI";
   return kind;
 }
 
@@ -257,6 +262,7 @@ function TargetForm({
   const existingHttp = target?.kind === "http-json" ? (target.config as Record<string, unknown>) : null;
   const existingFixture = target?.kind === "fixture" ? (target.config as Record<string, unknown>) : null;
   const existingNexus = target?.kind === "nexus" ? (target.config as Record<string, unknown>) : null;
+  const existingRuntime = target && (target.kind === "codex" || target.kind === "opencode") ? (target.config as Record<string, unknown>) : null;
 
   const [targetId, setTargetId] = useState(target?.id ?? "");
   const [name, setName] = useState(target?.name ?? "");
@@ -299,7 +305,8 @@ function TargetForm({
   const [provider, setProvider] = useState(String(existingHttp?.provider ?? "openai"));
   const [model, setModel] = useState(String(existingHttp?.model ?? ""));
   const [apiKeyInput, setApiKeyInput] = useState("");
-  const [command, setCommand] = useState(String(existingHttp?.command ?? ""));
+  const [command, setCommand] = useState(String(existingRuntime?.command ?? existingHttp?.command ?? ""));
+  const [version, setVersion] = useState(String(existingRuntime?.version ?? ""));
   const [argsText, setArgsText] = useState(JSON.stringify(Array.isArray(existingHttp?.args) ? existingHttp.args : []));
   const [cwd, setCwd] = useState(String(existingHttp?.cwd ?? ""));
   const [trustedCommand, setTrustedCommand] = useState(false);
@@ -350,6 +357,16 @@ function TargetForm({
       (!Number.isFinite(parsedTimeout) || parsedTimeout < 500 || parsedTimeout > (kind === "nexus" ? 300_000 : 60_000))
     ) {
       throw new Error(`Timeout must be between 500 and ${kind === "nexus" ? 300000 : 60000} ms`);
+    }
+    const runtimeCliConfig = (): JsonObject => ({
+      command: command.trim() || kind,
+      ...(version.trim() ? { version: version.trim() } : {}),
+      ...(model.trim() ? { model: model.trim() } : {}),
+      ...(parsedTimeout !== undefined ? { timeoutMs: parsedTimeout } : {}),
+    });
+    if (kind === "codex" || kind === "opencode") {
+      if (parsedTimeout !== undefined && parsedTimeout > 300_000) throw new Error("Runtime timeout cannot exceed 300000 ms");
+      return runtimeCliConfig();
     }
     if (mode === "managed") {
       if (kind === "fixture") return { variant };
@@ -551,6 +568,8 @@ function TargetForm({
                 <option value="http-json">HTTP JSON endpoint</option>
                 {mode === "managed" ? <option value="nexus">Nexus agent (connected server)</option> : null}
                 <option value="fixture">Deterministic fixture</option>
+                <option value="codex">Codex CLI runtime</option>
+                <option value="opencode">OpenCode CLI runtime</option>
                 {mode === "direct" ? (
                   <>
                     <option value="agent-server">Agents server</option>
@@ -708,6 +727,67 @@ function TargetForm({
                   {String(agentServers.find((connection) => String(connection.id) === connectionId)?.baseUrl ?? existingNexus?.baseUrl ?? "")}
                   <div className="muted small">Execution: hosted managed worker or assigned private runner (local/private server requires a runner).</div>
                 </div>
+              ) : null}
+            </div>
+          ) : kind === "codex" || kind === "opencode" ? (
+            <div className="stack">
+              <Notice tone="info">
+                Standalone CLI runtime target. Runs execute in an isolated per-trial workspace on an authorized local/private runner (or ephemeral
+                environment), capturing native ATIF v2 trajectories, workspace diff and verifier output. Credentials stay in the runner process
+                environment and are never stored in target configuration.
+              </Notice>
+              <div className="field-row">
+                <label className="field field-grow">
+                  <span>CLI command</span>
+                  <input
+                    type="text"
+                    className="mono"
+                    value={command}
+                    disabled={!canEdit}
+                    onChange={(event) => setCommand(event.target.value)}
+                    placeholder={kind}
+                  />
+                </label>
+                <label className="field field-grow">
+                  <span>Pinned CLI version (optional)</span>
+                  <input
+                    type="text"
+                    className="mono"
+                    value={version}
+                    disabled={!canEdit}
+                    onChange={(event) => setVersion(event.target.value)}
+                    placeholder={kind === "codex" ? "0.179.0" : "2.6.3"}
+                  />
+                </label>
+                <label className="field field-grow">
+                  <span>Model override (optional)</span>
+                  <input
+                    type="text"
+                    className="mono"
+                    value={model}
+                    disabled={!canEdit}
+                    onChange={(event) => setModel(event.target.value)}
+                    placeholder="Runtime default"
+                  />
+                </label>
+                <label className="field">
+                  <span>Timeout (ms)</span>
+                  <input
+                    type="number"
+                    min={500}
+                    max={300000}
+                    value={timeoutMs}
+                    disabled={!canEdit}
+                    onChange={(event) => setTimeoutMs(event.target.value)}
+                    placeholder="120000"
+                  />
+                </label>
+              </div>
+              {mode === "managed" ? (
+                <p className="muted small">
+                  Hosted execution requires an ephemeral environment or an authorized runner with local runtime execution enabled; the run fails closed
+                  with an actionable error when no compatible runner is available.
+                </p>
               ) : null}
             </div>
           ) : kind === "fixture" ? (

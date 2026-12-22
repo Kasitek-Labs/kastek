@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { sha256Json } from "@kasitek/evals-host";
+import { normalizeAgnoProfileConfig } from "../agno.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import {
   type WorkflowDeps,
@@ -55,6 +56,53 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (name) draft.name = name.slice(0, 160);
   else issues.push({ path: "name", message: "Profile name is required" });
+  if (input.runtimeKind !== undefined) {
+    if (input.runtimeKind !== "nexus" && input.runtimeKind !== "agno") {
+      issues.push({ path: "runtimeKind", message: "runtimeKind must be nexus or agno" });
+    } else draft.runtimeKind = input.runtimeKind;
+  } else draft.runtimeKind = "nexus";
+  if (input.credentialSlots !== undefined) {
+    if (!Array.isArray(input.credentialSlots)) {
+      issues.push({ path: "credentialSlots", message: "credentialSlots must be an array of credential slot declarations" });
+    } else {
+      const slots: Array<Record<string, unknown>> = [];
+      const seenSlots = new Set<string>();
+      input.credentialSlots.forEach((rawSlot, index) => {
+        if (!rawSlot || typeof rawSlot !== "object" || Array.isArray(rawSlot)) {
+          issues.push({ path: `credentialSlots[${index}]`, message: "Credential slot must be an object" });
+          return;
+        }
+        const slot = rawSlot as Record<string, unknown>;
+        const allowedKeys = new Set(["name", "target", "required", "description"]);
+        for (const key of Object.keys(slot)) {
+          if (!allowedKeys.has(key)) {
+            issues.push({ path: `credentialSlots[${index}].${key}`, message: "Only name, target, required and description are allowed on credential slots" });
+          }
+        }
+        const slotName = typeof slot.name === "string" ? slot.name.trim() : "";
+        const target = typeof slot.target === "string" ? slot.target.trim() : "";
+        if (!slotName) issues.push({ path: `credentialSlots[${index}].name`, message: "Credential slot name is required" });
+        else if (seenSlots.has(slotName)) issues.push({ path: `credentialSlots[${index}].name`, message: `Duplicate credential slot ${slotName}` });
+        if (!target) issues.push({ path: `credentialSlots[${index}].target`, message: "Credential slot target path is required" });
+        if (slot.required !== undefined && typeof slot.required !== "boolean") {
+          issues.push({ path: `credentialSlots[${index}].required`, message: "required must be a boolean" });
+        }
+        if (slot.description !== undefined && typeof slot.description !== "string") {
+          issues.push({ path: `credentialSlots[${index}].description`, message: "description must be a string" });
+        }
+        if (slotName) seenSlots.add(slotName);
+        if (slotName && target) {
+          slots.push({
+            name: slotName.slice(0, 80),
+            target: target.slice(0, 400),
+            ...(slot.required === true ? { required: true } : {}),
+            ...(typeof slot.description === "string" && slot.description.trim() ? { description: slot.description.trim().slice(0, 400) } : {}),
+          });
+        }
+      });
+      draft.credentialSlots = slots;
+    }
+  }
   if (input.description !== undefined) {
     if (typeof input.description !== "string") issues.push({ path: "description", message: "Description must be a string" });
     else draft.description = input.description.slice(0, 4000);
@@ -105,12 +153,28 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
     if (typeof input.targetId !== "string") issues.push({ path: "targetId", message: "targetId must be a string" });
     else draft.targetId = input.targetId;
   }
+  const runtimeKind = draft.runtimeKind === "agno" ? "agno" : "nexus";
   if (input.tools !== undefined) {
-    try {
-      draft.tools = arrayOfStrings(input.tools, "tools", { max: 64 });
-    } catch (error) {
-      issues.push({ path: "tools", message: error instanceof Error ? error.message : "Invalid tools" });
+    if (runtimeKind === "agno") {
+      if (!Array.isArray(input.tools)) issues.push({ path: "tools", message: "Agno tools must be an array of tool definitions" });
+      else draft.tools = input.tools;
+    } else {
+      try {
+        draft.tools = arrayOfStrings(input.tools, "tools", { max: 64 });
+      } catch (error) {
+        issues.push({ path: "tools", message: error instanceof Error ? error.message : "Invalid tools" });
+      }
     }
+  }
+  if (input.builtinTools !== undefined) {
+    try {
+      draft.builtinTools = arrayOfStrings(input.builtinTools, "builtinTools", { max: 64 });
+    } catch (error) {
+      issues.push({ path: "builtinTools", message: error instanceof Error ? error.message : "Invalid builtinTools" });
+    }
+  }
+  for (const key of ["mcpServers", "memory"] as const) {
+    if (input[key] !== undefined) draft[key] = input[key];
   }
   if (input.bindings !== undefined) {
     if (!input.bindings || typeof input.bindings !== "object" || Array.isArray(input.bindings)) {
@@ -131,6 +195,20 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
   }
   for (const key of ["suiteId", "evalSuite"]) {
     if (typeof input[key] === "string" && input[key]) draft[key] = input[key];
+  }
+  if (runtimeKind === "agno") {
+    try {
+      const normalized = normalizeAgnoProfileConfig({ ...input, runtimeKind: "agno" });
+      draft.instructions = normalized.instructions;
+      draft.model = normalized.model;
+      draft.tools = normalized.tools;
+      draft.mcpServers = normalized.mcpServers;
+      if (normalized.memory) draft.memory = normalized.memory;
+      if (normalized.metadata) draft.metadata = normalized.metadata;
+      if (normalized.description !== undefined) draft.description = normalized.description;
+    } catch (error) {
+      issues.push({ path: "agnoProfile", message: error instanceof Error ? error.message : "Invalid Agno profile" });
+    }
   }
   void workspaceId;
   void deps;

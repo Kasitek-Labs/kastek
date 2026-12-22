@@ -110,7 +110,13 @@ export type ApiCollection =
   | "tool_configs"
   | "web_search_credentials"
   | "mcp_connections"
-  | "mcp_oauth_sessions";
+  | "mcp_oauth_sessions"
+  | "environments"
+  | "environment_revisions"
+  | "environment_leases"
+  | "environment_quarantines"
+  | "run_environments"
+  | "trial_environments";
 
 export async function listData(deps: WorkflowDeps, workspaceId: string, collection: ApiCollection): Promise<Array<Record<string, unknown>>> {
   const records = await deps.store.listWorkflow(workspaceId, collection);

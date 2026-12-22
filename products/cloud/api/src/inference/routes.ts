@@ -24,6 +24,7 @@ import type {
   InferencePolicyRecord,
 } from "./types.js";
 import { createFreeModelCatalog } from "./free-models.js";
+import { managedInferenceConstraints } from "./constraints.js";
 import {
   MANAGED_INFERENCE_LABEL,
   MANAGED_INFERENCE_MODEL,
@@ -285,6 +286,11 @@ export function registerInferenceRoutes(
       models = [{ id: MANAGED_INFERENCE_MODEL, name: "Nexus Default" }];
     }
     reply.header("cache-control", "no-store");
+    // Versioned, additive constraints. Advertised from the same configuration
+    // the request path enforces, so an Agent Server can plan each call
+    // against the real gateway limits instead of guessing. Legacy clients
+    // that ignore `constraints` keep using `contextLength` and receive the
+    // same 413/400 shape as before.
     return {
       defaultModel: MANAGED_INFERENCE_MODEL,
       models: models.map((model) => ({
@@ -293,6 +299,7 @@ export function registerInferenceRoutes(
         free: true,
         ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
       })),
+      constraints: managedInferenceConstraints(inferenceConfig, models),
     };
   });
 

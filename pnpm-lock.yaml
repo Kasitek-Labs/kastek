@@ -1204,6 +1204,12 @@ importers:
       '@kasitek-labs/server-support':
         specifier: workspace:*
         version: link:../../../packages/server-support
+      '@kasitek/evals-contracts':
+        specifier: file:../vendor/kasitek-evals-contracts-0.2.0.tgz
+        version: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz
+      '@kasitek/evals-core':
+        specifier: file:../vendor/kasitek-evals-core-0.2.0.tgz
+        version: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz
       '@kasitek/evals-host':
         specifier: file:../vendor/kasitek-evals-host-0.2.0.tgz
         version: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz
@@ -2909,19 +2915,19 @@ packages:
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
   '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz':
-    resolution: {integrity: sha512-zCzUuuRGLqndcE3MFdi/Up66Vlq1MnWUr83me/pStmYAXYoI6EqoaC7AzFGT13W1OgjFjkWPJ105OONbUWWq+A==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
+    resolution: {integrity: sha512-lZHFfZkfNnGu2COP7R5lrGuUbq9p2U8DjDL8rEXk31uvSCRnEpDwmd7JaJe6+B6w8uSMW35Nt+YOru0yHd0l3g==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-core@file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz':
-    resolution: {integrity: sha512-DyEP4V8D+9ppBtcjueRzZNO+BuChXwBqrdX7CC6a9fFjdDY/pV2WMqg1BjbJxMsLaXKI2z0gV5gEkdYgtl9JVQ==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
+    resolution: {integrity: sha512-zOOriP1khZyj/AbK7sFJqhjF/Yx4i5583aUwae7doZiGzF25AsDEGp+6zSMtFXlLcpz6OpO9wmb10YZCFHjHLg==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-host@file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz':
-    resolution: {integrity: sha512-QefuEE8T4eK2qY0DcTOGlfMcF625U/pH7qvJ+6DB37RAi80yJKRKqBxRZNulhdqIPaHM1/gAzG7csN0Gb2jQ9Q==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    resolution: {integrity: sha512-X2fEGOhE/e3JlABO0P1uPvSpgDUDQYIF+heayaE9kapzWPV21SrqrESYuQi5gze6K3v0qHT5gZ8ems/5Bt8/Rw==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
-    resolution: {integrity: sha512-szX6S096O0V2BneZg0M6zh301Qp9YRC07ZC4X72EaXjGCmZPXpj9PVoeGpjgFTGpopJr6fO4psHdphKIamqPng==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
+    resolution: {integrity: sha512-WcLELdlChcQBQtwpWCAKXiSNbKdyoZS8WtEJyJXfFHVkfji3DrDBb+Di3yhXZczFKS3sNy+6NTP1eEnesOWCog==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
     version: 0.2.0
 
   '@mdx-js/mdx@3.1.1':
@@ -16336,8 +16342,8 @@ snapshots:
       '@next/eslint-plugin-next': 16.1.6
       eslint: 9.39.2(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.10
-      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.2(jiti@2.7.0))
-      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.2(jiti@2.7.0))
+      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0))
       eslint-plugin-jsx-a11y: 6.10.2(eslint@9.39.2(jiti@2.7.0))
       eslint-plugin-react: 7.37.5(eslint@9.39.2(jiti@2.7.0))
       eslint-plugin-react-hooks: 7.1.1(eslint@9.39.2(jiti@2.7.0))
@@ -16357,7 +16363,7 @@ snapshots:
       eslint: 9.39.5(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.10
       eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.5(jiti@2.7.0))
-      eslint-plugin-import: 2.32.0(eslint@9.39.5(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-jsx-a11y: 6.10.2(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-react: 7.37.5(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-react-hooks: 7.1.1(eslint@9.39.5(jiti@2.7.0))
@@ -16379,7 +16385,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.2(jiti@2.7.0)):
+  eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0)):
     dependencies:
       '@nolyfill/is-core-module': 1.0.39
       debug: 4.4.3
@@ -16390,7 +16396,7 @@ snapshots:
       tinyglobby: 0.2.17
       unrs-resolver: 1.12.2
     optionalDependencies:
-      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.2(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0))
     transitivePeerDependencies:
       - supports-color
 
@@ -16405,17 +16411,17 @@ snapshots:
       tinyglobby: 0.2.17
       unrs-resolver: 1.12.2
     optionalDependencies:
-      eslint-plugin-import: 2.32.0(eslint@9.39.5(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.5(jiti@2.7.0))
     transitivePeerDependencies:
       - supports-color
 
-  eslint-module-utils@2.14.0(eslint-import-resolver-node@0.3.10)(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.2(jiti@2.7.0)):
+  eslint-module-utils@2.14.0(eslint-import-resolver-node@0.3.10)(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0)):
     dependencies:
       debug: 3.2.7
     optionalDependencies:
       eslint: 9.39.2(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.10
-      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.2(jiti@2.7.0))
+      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0))
     transitivePeerDependencies:
       - supports-color
 
@@ -16429,7 +16435,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-import@2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.2(jiti@2.7.0)):
+  eslint-plugin-import@2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0)):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.2.0
@@ -16440,7 +16446,7 @@ snapshots:
       doctrine: 2.1.0
       eslint: 9.39.2(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.10
-      eslint-module-utils: 2.14.0(eslint-import-resolver-node@0.3.10)(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.2(jiti@2.7.0))
+      eslint-module-utils: 2.14.0(eslint-import-resolver-node@0.3.10)(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0)))(eslint@9.39.2(jiti@2.7.0))
       hasown: 2.0.4
       is-core-module: 2.17.0
       is-glob: 4.0.3
@@ -16456,7 +16462,7 @@ snapshots:
       - eslint-import-resolver-webpack
       - supports-color
 
-  eslint-plugin-import@2.32.0(eslint@9.39.5(jiti@2.7.0)):
+  eslint-plugin-import@2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.5(jiti@2.7.0)):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.2.0

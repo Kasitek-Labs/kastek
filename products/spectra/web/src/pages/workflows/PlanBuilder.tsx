@@ -55,6 +55,7 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
   );
   const suitesQuery = useQuery(["plan-builder-suites", sourceKey, epoch], (signal) => client.listSuites(signal));
   const targetsQuery = useQuery(["plan-builder-targets", sourceKey, epoch], (signal) => client.listTargets(signal));
+  const environmentsQuery = useQuery(["plan-builder-environments", sourceKey, epoch], (signal) => client.listEnvironments(false, signal));
   const datasetsQuery = useQuery(
     ["plan-builder-datasets", sourceKey, epoch],
     (signal) => client.listDatasets(signal),
@@ -69,6 +70,7 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
   const profiles = profilesQuery.data ?? [];
   const suites = suitesQuery.data ?? [];
   const targets = targetsQuery.data ?? [];
+  const environments = environmentsQuery.data ?? [];
   const datasets = datasetsQuery.data ?? [];
   const graders = gradersQuery.data ?? [];
 
@@ -334,6 +336,72 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             />
           </label>
         </div>
+        <div className="field-row">
+          <label className="field field-grow">
+            <span>Evaluation environment (optional)</span>
+            <select
+              value={String(asRecord(current.environment).id ?? "")}
+              disabled={disabled}
+              onChange={(event) =>
+                update((draft) => {
+                  const value = event.target.value;
+                  if (!value) {
+                    delete draft.environment;
+                    return;
+                  }
+                  const selected = environments.find((item) => item.id === value);
+                  draft.environment = {
+                    id: value,
+                    ...(selected ? { revision: selected.revision } : {}),
+                  };
+                })
+              }
+              aria-label="Plan environment"
+            >
+              <option value="">None · legacy target only</option>
+              {environments.map((environment) => (
+                <option key={environment.id} value={environment.id}>
+                  {environment.name} ({environment.id}) · r{environment.revision} · {environment.lifecycle} / {environment.adapterId}
+                </option>
+              ))}
+              {asRecord(current.environment).id && !environments.some((item) => item.id === String(asRecord(current.environment).id)) ? (
+                <option value={String(asRecord(current.environment).id)}>{String(asRecord(current.environment).id)}</option>
+              ) : null}
+            </select>
+          </label>
+          <label className="field" style={{ minWidth: 150 }}>
+            <span>Environment revision</span>
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={numberField(asRecord(current.environment).revision)}
+              disabled={disabled || !asRecord(current.environment).id}
+              onChange={(event) =>
+                update((draft) => {
+                  const environment = asRecord(draft.environment);
+                  if (!environment.id) return;
+                  const value = parseOptionalNumber(event.target.value);
+                  if (value === undefined) delete environment.revision;
+                  else environment.revision = value;
+                  draft.environment = environment;
+                })
+              }
+              aria-label="Plan environment revision"
+            />
+          </label>
+        </div>
+        {(() => {
+          const selected = environments.find((item) => item.id === String(asRecord(current.environment).id ?? ""));
+          if (!selected) return null;
+          return (
+            <p className="muted small">
+              {selected.lifecycle === "connected"
+                ? "Connected environment: the selected Nexus target must use the same workspace connection."
+                : `${selected.lifecycle} environment: the runtime is provisioned and destroyed by the worker; a connected Nexus target conflicts with this environment.`}
+            </p>
+          );
+        })()}
       </div>
     );
   }

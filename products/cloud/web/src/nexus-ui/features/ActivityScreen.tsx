@@ -1,3 +1,4 @@
+import { contextBudgets } from "../contextBudgets";
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -277,15 +278,18 @@ export function RunInspector({ runId }: { runId: string }) {
   const connectionInfo = useProviderConnectionNames(runtimeMode);
   const [retryQueued, setRetryQueued] = useState(false);
   const [streamState, setStreamState] = useState<"idle" | "connecting" | "open" | "reconnecting" | "closed">("idle");
+  const runStatus = runs.find(item => item.id === runId)?.status;
   const [runDiagnostics, setRunDiagnostics] = useState<{
     model?: string;
     connectionId?: string | null;
     presetId?: string;
     credentialVersion?: number | null;
+    budgets?: string[];
     failureCategory?: string | null;
   }>({});
 
   useEffect(() => {
+    setRunDiagnostics({});
     if (runtimeMode !== "live") return;
     const controller = new AbortController();
     let active = true;
@@ -308,7 +312,7 @@ export function RunInspector({ runId }: { runId: string }) {
           failed && failed.data && typeof failed.data === "object" && !Array.isArray(failed.data)
             ? (failed.data as Record<string, unknown>)
             : {};
-        const next: typeof runDiagnostics = {};
+        const next: typeof runDiagnostics = { budgets: contextBudgets(events) };
         if (typeof resolvedData.model === "string") next.model = resolvedData.model;
         if (typeof resolvedData.connectionId === "string" || resolvedData.connectionId === null) {
           next.connectionId = (resolvedData.connectionId as string | null) ?? null;
@@ -323,7 +327,7 @@ export function RunInspector({ runId }: { runId: string }) {
       active = false;
       controller.abort();
     };
-  }, [runId, runtimeMode]);
+  }, [runId, runtimeMode, runStatus]);
 
   useEffect(() => {
     if (runtimeMode !== "live") return;
@@ -481,6 +485,12 @@ export function RunInspector({ runId }: { runId: string }) {
             </div>
             <Badge tone="neutral">{run.steps.length} steps</Badge>
           </div>
+          {runDiagnostics.budgets?.length ? (
+            <details style={{ marginBottom: 12 }}>
+              <summary>Context budget</summary>
+              {runDiagnostics.budgets.map((line, index) => <p className="muted" key={index}>{line}</p>)}
+            </details>
+          ) : null}
           <ol className="timeline">
             {run.steps.map((step) => {
               const markerClass =

@@ -1157,6 +1157,58 @@ export const directApi = {
   compare: (connection: DirectConnection, token: string, bundles: [string, string], options?: DirectRequestOptions) =>
     directRequest<DirectCompareOutput>(connection, token, "/api/compare", { ...options, method: "POST", body: { bundles } }),
 
+  /* -------------------------------------------------- evaluation environments */
+  environments: (connection: DirectConnection, token: string, includeArchived: boolean, options?: DirectRequestOptions) =>
+    directRequest<{ environments: Array<Record<string, any>> }>(
+      connection,
+      token,
+      `/api/environments?workspaceId=${encodeURIComponent(connection.workspaceId)}${includeArchived ? "&includeArchived=1" : ""}`,
+      options,
+    ),
+  environment: (connection: DirectConnection, token: string, environmentId: string, revision: number | undefined, options?: DirectRequestOptions) =>
+    directRequest<{ record: Record<string, any> }>(
+      connection,
+      token,
+      `/api/environments/${encodeURIComponent(environmentId)}?workspaceId=${encodeURIComponent(connection.workspaceId)}${revision !== undefined ? `&revision=${revision}` : ""}`,
+      options,
+    ),
+  environmentRevisions: (connection: DirectConnection, token: string, environmentId: string, options?: DirectRequestOptions) =>
+    directRequest<{ revisions: Array<Record<string, any>> }>(
+      connection,
+      token,
+      `/api/environments/${encodeURIComponent(environmentId)}/revisions?workspaceId=${encodeURIComponent(connection.workspaceId)}`,
+      options,
+    ),
+  createEnvironment: (connection: DirectConnection, token: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, "/api/environments", {
+      method: "POST",
+      body: { ...body, workspaceId: connection.workspaceId },
+    }),
+  updateEnvironment: (connection: DirectConnection, token: string, environmentId: string, body: Record<string, unknown>) =>
+    directRequest<Record<string, any>>(connection, token, `/api/environments/${encodeURIComponent(environmentId)}`, {
+      method: "PUT",
+      body: { ...body, workspaceId: connection.workspaceId },
+    }),
+  archiveEnvironment: (connection: DirectConnection, token: string, environmentId: string, reason?: string) =>
+    directRequest<Record<string, any>>(connection, token, `/api/environments/${encodeURIComponent(environmentId)}/archive`, {
+      method: "POST",
+      body: { workspaceId: connection.workspaceId, ...(reason ? { reason } : {}) },
+    }),
+  previewEnvironment: (connection: DirectConnection, token: string, environmentId: string, body: Record<string, unknown> = {}, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, `/api/environments/${encodeURIComponent(environmentId)}/preflight`, {
+      ...options,
+      method: "POST",
+      body: { workspaceId: connection.workspaceId, ...body },
+    }),
+  environmentLeases: (connection: DirectConnection, token: string, filters: Record<string, string> = {}, options?: DirectRequestOptions) => {
+    const params = new URLSearchParams({ workspace: connection.workspaceId, ...filters });
+    return directRequest<{ leases: Array<Record<string, any>> }>(connection, token, `/api/environment-host/leases?${params.toString()}`, options);
+  },
+  environmentQuarantines: (connection: DirectConnection, token: string, status?: string, options?: DirectRequestOptions) => {
+    const params = new URLSearchParams({ workspace: connection.workspaceId, ...(status ? { status } : {}) });
+    return directRequest<{ quarantines: Array<Record<string, any>> }>(connection, token, `/api/environment-host/quarantines?${params.toString()}`, options);
+  },
+
   /* --------------------------------------------------------------- profiles */
   profileSummaries: (connection: DirectConnection, token: string, includeArchived: boolean, options?: DirectRequestOptions) =>
     directRequest<Record<string, any>>(

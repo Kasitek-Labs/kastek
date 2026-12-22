@@ -22,6 +22,7 @@ import { LibraryPage } from "./pages/workflows/Library";
 import { TriagePage, RegressionDetailPage } from "./pages/workflows/Triage";
 import { CapturesPage } from "./pages/workflows/Captures";
 import { ConnectionsPage } from "./pages/workflows/Connections";
+import { EnvironmentsPage } from "./pages/workflows/Environments";
 
 interface NavItem {
   to: string;
@@ -108,6 +109,7 @@ function ManagedShellContent() {
       label: "Infrastructure",
       items: [
         { to: "/targets", label: "Targets", icon: "Crosshair" },
+        { to: "/environments", label: "Environments", icon: "Box" },
         { to: "/connections", label: "Connections & runners", icon: "Plug" },
         { to: "/captures", label: "Captures & evidence", icon: "ShieldCheck" },
         { to: "/servers", label: "Self-hosted servers", icon: "Globe" },
@@ -321,6 +323,7 @@ function DirectShell() {
       label: "Infrastructure",
       items: [
         { to: "/direct/targets", label: "Targets", icon: "Crosshair" },
+        { to: "/direct/environments", label: "Environments", icon: "Box" },
         { to: "/direct/connections", label: "Connections", icon: "Plug" },
         { to: "/direct/captures", label: "Capture review", icon: "ShieldCheck" },
         { to: "/direct/connection", label: "Connection details", icon: "Settings" },
@@ -506,6 +509,7 @@ export function App() {
         <Route path="/triage/:regressionId" element={<RegressionDetailPage />} />
         <Route path="/captures" element={<CapturesPage />} />
         <Route path="/connections" element={<ConnectionsPage />} />
+        <Route path="/environments" element={<EnvironmentsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
       <Route
@@ -532,6 +536,7 @@ export function App() {
         <Route path="/direct/triage/:regressionId" element={<RegressionDetailPage />} />
         <Route path="/direct/captures" element={<CapturesPage />} />
         <Route path="/direct/connections" element={<ConnectionsPage />} />
+        <Route path="/direct/environments" element={<EnvironmentsPage />} />
         <Route path="/direct/connection" element={<DirectConnectionPage />} />
       </Route>
       <Route path="*" element={<NotFound />} />

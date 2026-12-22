@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { trajectoryFromExecution, trajectoryFromResponse } from "../src/lib/trajectory.js";
+import { budgetMetrics, trajectoryFromExecution, trajectoryFromResponse } from "../src/lib/trajectory.js";
 
 const trajectoryNdjson = [
   { type: "meta", meta: { schema_version: "ATIF-v2.0", document_type: "trajectories" } },
@@ -162,4 +162,14 @@ test("trajectoryFromResponse maps the hosted trial trajectory endpoint view", ()
   assert.deepEqual(trajectory.steps[0]?.actions[0]?.eventIds, ["ev-3"]);
   assert.equal(trajectory.steps[0]?.modelName, "served-model");
   assert.equal(trajectory.producer, "nexus-agent-server");
+});
+
+test("budget metrics ignore missing, malformed and auxiliary data", () => {
+  const event = { type: "context.budget", version: 1, estimatedInputTokens: 4000, limit: 16000,
+    toolTokens: 1800, activeTools: 3, evictedTools: 5, privateText: "hidden" };
+  const trace = (...contextEvents: unknown[]) => ({ "com.kasitek.nexus": { context: { contextEvents } } });
+  assert.deepEqual(budgetMetrics(undefined), []);
+  assert.deepEqual(budgetMetrics(trace({ ...event, limit: "hidden" })), []);
+  assert.deepEqual(budgetMetrics(trace(event, { ...event, auxiliary: true, activeTools: 0 })),
+    ["estimated input 4000 / 16000", "3 tools · 1800 tokens · 5 evicted"]);
 });

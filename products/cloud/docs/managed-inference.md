@@ -48,8 +48,59 @@ membership. Grant/revoke/policy mutations require workspace `owner` or `admin`.
 | `POST` | `/api/v1/workspaces/:workspaceId/inference/grants` | Create a scoped grant (`inference:invoke`). Returns the raw token once. |
 | `POST` | `/api/v1/workspaces/:workspaceId/inference/grants/:grantId/revoke` | Revoke a grant immediately. |
 | `PUT` | `/api/v1/workspaces/:workspaceId/inference/policy` | Enable/disable workspace entitlement or set bounded limit overrides. |
-| `GET` | `/v1/inference/models` | Free OpenRouter chat models authenticated by grant Bearer token, default `openrouter/free` first. |
+| `GET` | `/v1/inference/models` | Free OpenRouter chat models authenticated by grant Bearer token, default `openrouter/free` first, plus versioned route `constraints`. |
 | `POST` | `/v1/inference/chat/completions` | OpenAI-compatible inference proxy authenticated by grant Bearer token. |
+
+### Advertised constraints (v1)
+
+`GET /v1/inference/models` adds a `constraints` object. It is additive: older
+clients keep using `defaultModel`, `models[].contextLength` and the request
+path unchanged.
+
+```json
+{
+  "defaultModel": "openrouter/free",
+  "models": [{ "id": "openrouter/free", "name": "Nexus Default", "free": true }],
+  "constraints": {
+    "version": 1,
+    "accounting": "nexus-v1",
+    "provider": "kasitek-cloud",
+    "defaultModel": "openrouter/free",
+    "accountingBytesPerToken": 4,
+    "limits": {
+      "maxInputTokens": 16000,
+      "maxRequestBytes": 262144,
+      "maxTools": 128,
+      "maxMessages": 200,
+      "contextWindow": null,
+      "maxOutputTokens": null
+    },
+    "models": [{ "id": "openrouter/free", "contextWindow": null }]
+  }
+}
+```
+
+- `limits` is read from the same `CloudInferenceConfig` the request path
+  enforces (`CLOUD_INFERENCE_MAX_INPUT_TOKENS`, `CLOUD_INFERENCE_MAX_REQUEST_BYTES`,
+  `CLOUD_INFERENCE_MAX_MESSAGES`, the 128-tool sanitizer bound). `null` means
+  "this route does not limit the field", never "unknown" — a client must not
+  infer a larger gateway cap from a model's window.
+- `accounting: "nexus-v1"` names the gateway estimate: `ceil(bytes/4)` of the
+  normalized `{ messages, tools }` request, with `accountingBytesPerToken: 4`.
+  This is the `estimatedInputTokens` reported in `INPUT_TOO_LARGE` details and
+  used for quota reservations.
+- `models[].contextWindow` carries the upstream catalogue window per model or
+  `null` when unknown. Route-level `contextWindow`/`maxOutputTokens` are always
+  `null` because output length is caller-controlled and the window is per model.
+- Constraints are returned even when the upstream catalogue is unavailable,
+  so the hard gateway cap is always discoverable.
+- Bumping `version` signals a semantic change. Agents that do not recognise a
+  version treat the limits as unknown and fall back to the conservative
+  policy, rather than assuming "no limits".
+
+`INPUT_TOO_LARGE` (HTTP 413) carries `details: { limit, estimated }`.
+Requests exceeding the tool/message/body collection bounds return HTTP 400
+with the sanitizer message.
 
 Inference errors use `{ error: { code, message, details? } }` with
 `x-kasitek-request-id`. Quota/rate limits return `429` with `retry-after`.
@@ -213,6 +264,10 @@ prompts or paid OpenRouter calls are made.
   `CLOUD_TEST_DATABASE_URL`): two store instances sharing Postgres prove atomic
   accounting, durable allowance/actual model, hashed grant storage and stale
   reservation reclaim.
+- `products/cloud/api/tests/inference-constraints.test.ts`: versioned
+  constraints match the enforced configuration, track configuration changes,
+  remain available when discovery fails, report unknown model windows
+  explicitly and reject over-budget input locally with a typed 413.
 - Agent Server `test/managed-inference.test.ts`: opt-in config, fixed
   endpoint, free model listing, default and explicit free model selection,
   BYOK/default isolation, streaming tool calls, cancellation, redacted errors
