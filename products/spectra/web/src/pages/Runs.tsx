@@ -271,7 +271,7 @@ export function RunsPage() {
                       </td>
                       <td>
                         <span className={`kind-badge kind-${run.targetSnapshot.kind}`}>
-                          {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP" : "Fixture"}
+                          {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP" : run.targetSnapshot.kind === "codex" ? "Codex" : run.targetSnapshot.kind === "opencode" ? "OpenCode" : "Fixture"}
                         </span>{" "}
                         {run.targetSnapshot.name}
                       </td>
@@ -619,7 +619,7 @@ export function RunDetailPage() {
           <p className="muted">
             {run.suiteSnapshot.name} v{run.suiteVersion} · {run.targetSnapshot.name}{" "}
             <span className={`kind-badge kind-${run.targetSnapshot.kind}`}>
-              {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP JSON" : "Sample fixture"}
+              {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP JSON" : run.targetSnapshot.kind === "codex" ? "Codex CLI" : run.targetSnapshot.kind === "opencode" ? "OpenCode CLI" : "Sample fixture"}
             </span>
             {run.executionMode === "private" || run.privateRunnerId ? <span className="chip">private runner</span> : null}
           </p>
@@ -631,6 +631,16 @@ export function RunDetailPage() {
                 {config.agentVersion !== undefined ? `revision v${String(config.agentVersion)}` : `revision ${String(config.versionId ?? "").slice(0, 8)}`} · deployment{" "}
                 <span className="mono">{String(config.deploymentId ?? "").slice(0, 8)}</span> · server <span className="mono">{String(config.baseUrl ?? config.connectionId ?? "")}</span>
                 {config.model ? ` · model ${String(config.model)}` : ""}
+              </p>
+            );
+          })() : run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode" ? (() => {
+            const config = rec(run.targetSnapshot.config);
+            return (
+              <p className="muted small" data-testid="runtime-run-identity">
+                Runtime <strong>{run.targetSnapshot.kind === "codex" ? "Codex" : "OpenCode"}</strong> · command{" "}
+                <span className="mono">{String(config.command ?? run.targetSnapshot.kind)}</span>
+                {config.version ? ` · pinned version ${String(config.version)}` : " · version unpinned"}
+                {config.model ? ` · model ${String(config.model)}` : ""} · credentials stay on the authorized runner host
               </p>
             );
           })() : (
@@ -744,8 +754,8 @@ export function RunDetailPage() {
           <small>
             {run.targetSnapshot.kind === "http-json"
               ? "HTTP trials metered at $0.001 platform fee (not inference spend)"
-              : run.targetSnapshot.kind === "nexus"
-                ? "Provider-incurred cost reported by Nexus trials where available"
+              : run.targetSnapshot.kind === "nexus" || run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode"
+                ? "Provider-incurred cost reported by live trials where available"
                 : "Sample fixture (no charge)"}
           </small>
         </div>
@@ -860,7 +870,9 @@ export function RunDetailPage() {
             </EmptyState>
           ) : (
             <TrialInspectList
-              trials={filteredTrials.map((trial) => inspectionTrialFromManaged(trial, graderSummary(trial.grader)))}
+              trials={filteredTrials.map((trial) =>
+                inspectionTrialFromManaged(trial, graderSummary(trial.grader), detail.trialRuntimes?.[trial.id]),
+              )}
               classificationsByCase={classificationByCase}
               onDownloadTrajectory={(inspectionTrial) => {
                 void managedApi

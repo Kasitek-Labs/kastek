@@ -19,6 +19,7 @@ import type {
   Grader,
   HttpTargetConfig,
   NexusTargetConfig,
+  RuntimeCliTargetConfig,
   RunComparison,
   RunRecord,
   SafeTargetSnapshot,
@@ -91,7 +92,7 @@ export async function executeTarget(
   input: string,
   context: TargetExecutionContext,
 ): Promise<TargetExecutionResult> {
-  return runHostedTarget(target, input, {
+  return runHostedTarget(target as any, input, {
     network: {
       policy: context.policy,
       fetch: context.fetchImpl ?? fetch,
@@ -109,9 +110,9 @@ export const HTTP_TRIAL_COST_USD = 0.001;
 export const FIXTURE_TRIAL_COST_USD = 0;
 export const NEXUS_TRIAL_RESERVATION_USD = 0.003;
 
-export function estimateTrialCostUsd(targetKind: "fixture" | "http-json" | "nexus"): number {
+export function estimateTrialCostUsd(targetKind: "fixture" | "http-json" | "nexus" | "codex" | "opencode"): number {
   if (targetKind === "http-json") return HTTP_TRIAL_COST_USD;
-  if (targetKind === "nexus") return NEXUS_TRIAL_RESERVATION_USD;
+  if (targetKind === "nexus" || targetKind === "codex" || targetKind === "opencode") return NEXUS_TRIAL_RESERVATION_USD;
   return FIXTURE_TRIAL_COST_USD;
 }
 
@@ -134,7 +135,7 @@ function hostedRunSnapshot(run: RunRecord): HostedRunSnapshot {
     passedCases: run.passedCases,
     completedCases: run.completedCases,
     suiteSnapshot: run.suiteSnapshot,
-    targetSnapshot: run.targetSnapshot,
+    targetSnapshot: run.targetSnapshot as any,
   };
 }
 
@@ -159,9 +160,9 @@ export function compareRunToBaseline(
   baselineTrials: TrialRecord[],
 ): RunComparison {
   return compareHostedRuns({
-    candidateRun: hostedRunSnapshot(candidateRun),
+    candidateRun: hostedRunSnapshot(candidateRun) as any,
     candidateTrials: hostedTrialRecords(candidateTrials),
-    baselineRun: baselineRun ? hostedRunSnapshot(baselineRun) : null,
+    baselineRun: baselineRun ? hostedRunSnapshot(baselineRun) as any : null,
     baselineTrials: hostedTrialRecords(baselineTrials),
   });
 }
@@ -313,7 +314,7 @@ export function previewHostedSuite(input: { name?: string; description?: string;
   };
 }
 
-export function validateTargetConfig(kind: "fixture" | "http-json" | "nexus", config: unknown): TargetConfig {
+export function validateTargetConfig(kind: "fixture" | "http-json" | "nexus" | "codex" | "opencode", config: unknown): TargetConfig {
   if (!config || typeof config !== "object") throw Object.assign(new Error("Target config is required"), { statusCode: 400 });
   const raw = config as Record<string, unknown>;
   if (kind === "nexus") {
@@ -344,6 +345,47 @@ export function validateTargetConfig(kind: "fixture" | "http-json" | "nexus", co
       ...(baseUrl ? { baseUrl } : {}),
       ...(agentName ? { agentName } : {}),
       ...(agentVersion !== undefined ? { agentVersion } : {}),
+    };
+    return normalized;
+  }
+  if (kind === "codex" || kind === "opencode") {
+    const allowed = new Set(["command", "version", "model", "timeoutMs", "options"]);
+    for (const key of Object.keys(raw)) {
+      if (!allowed.has(key)) {
+        throw Object.assign(new Error(`Runtime target config field "${key}" is not allowed; credentials come from the authorized runner host`), { statusCode: 400 });
+      }
+    }
+    const command = typeof raw.command === "string" && raw.command.trim() ? raw.command.trim().slice(0, 200) : kind;
+    const version = typeof raw.version === "string" && raw.version.trim() ? raw.version.trim().slice(0, 80) : undefined;
+    const model = typeof raw.model === "string" && raw.model.trim() ? raw.model.trim().slice(0, 200) : undefined;
+    const timeoutMs = typeof raw.timeoutMs === "number" && Number.isFinite(raw.timeoutMs)
+      ? Math.min(Math.max(Math.round(raw.timeoutMs), 500), 300_000)
+      : undefined;
+    if (raw.command !== undefined && (typeof raw.command !== "string" || !raw.command.trim())) {
+      throw Object.assign(new Error("Runtime command must be a non-empty string"), { statusCode: 400 });
+    }
+    if (raw.version !== undefined && (typeof raw.version !== "string" || !raw.version.trim())) {
+      throw Object.assign(new Error("Runtime version must be a non-empty string"), { statusCode: 400 });
+    }
+    if (raw.model !== undefined && (typeof raw.model !== "string" || !raw.model.trim())) {
+      throw Object.assign(new Error("Runtime model must be a non-empty string"), { statusCode: 400 });
+    }
+    if (raw.options !== undefined) {
+      if (!raw.options || typeof raw.options !== "object" || Array.isArray(raw.options)) {
+        throw Object.assign(new Error("Runtime options must be an object"), { statusCode: 400 });
+      }
+      const serialized = JSON.stringify(raw.options);
+      if (/(api[_-]?key|token|secret|password|authorization|bearer\s+[A-Za-z0-9._-]{8,}|sk-[A-Za-z0-9_-]{8,})/i.test(serialized)) {
+        throw Object.assign(new Error("Runtime options must not contain credentials; configure them on the authorized runner host"), { statusCode: 400 });
+      }
+      if (serialized.length > 100_000) throw Object.assign(new Error("Runtime options are too large"), { statusCode: 400 });
+    }
+    const normalized: RuntimeCliTargetConfig = {
+      command,
+      ...(version ? { version } : {}),
+      ...(model ? { model } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(raw.options && typeof raw.options === "object" ? { options: raw.options as Record<string, unknown> } : {}),
     };
     return normalized;
   }

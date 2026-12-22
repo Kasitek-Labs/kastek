@@ -7,6 +7,7 @@ import {
   migrateSpectraEvidenceV1ToV2,
   trajectoryViewForTrial,
 } from "@kasitek/evals-host";
+import { OtlpIngestError, OtlpTraceIngestor } from "@kasitek/evals-core";
 import type { SpectraConfig } from "./config.js";
 import { decryptSecret, encryptSecret, hashToken, randomToken, sha256Hex } from "./crypto.js";
 import {
@@ -60,7 +61,7 @@ const suiteInput = z.object({
 
 const targetInput = z.object({
   name: z.string().trim().min(1).max(120),
-  kind: z.enum(["fixture", "http-json", "nexus"]),
+  kind: z.enum(["fixture", "http-json", "nexus", "codex", "opencode"]),
   config: z.unknown(),
 });
 
@@ -138,6 +139,12 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       .filter((entry) => entry.suiteId === suite.id && entry.version === suite.version);
     if (existing.length === 0) await recordSuiteRevision(workspaceId, suite, "snapshot", accountId);
   };
+
+  const otlpSecret = process.env.SPECTRA_OTLP_SECRET
+    || (options.secretKey ? options.secretKey.toString("hex") : null)
+    || config.sessionSecret
+    || "spectra-local-otlp-secret";
+  const otlpIngestor = new OtlpTraceIngestor({ secret: otlpSecret });
 
   const canRead = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "viewer");
   const canRun = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "runner");
@@ -556,7 +563,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const body = z
       .object({
         name: z.string().trim().min(1).max(120).optional(),
-        kind: z.enum(["fixture", "http-json", "nexus"]).optional(),
+        kind: z.enum(["fixture", "http-json", "nexus", "codex", "opencode"]).optional(),
         config: z.unknown().optional(),
       })
       .parse(request.body ?? {});
@@ -725,12 +732,56 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         .filter((record) => (record.data as Record<string, unknown>).runId === runId)
         .map((record) => [String((record.data as Record<string, unknown>).trialId ?? record.id), record.data]),
     );
+    const runtimeRecords = await store.listWorkflow(workspaceId, "trial_runtime_targets");
+    const trialRuntimes = Object.fromEntries(
+      runtimeRecords
+        .filter((record) => (record.data as Record<string, unknown>).runId === runId)
+        .map((record) => [String((record.data as Record<string, unknown>).trialId ?? record.id), record.data]),
+    );
+    const otlpRecords = await store.listWorkflow(workspaceId, "trial_otlp");
+    const otlpByTrial = new Map<string, Record<string, unknown>>();
+    for (const record of otlpRecords) {
+      const data = record.data as Record<string, unknown>;
+      const scope = data.scope && typeof data.scope === "object" ? (data.scope as Record<string, unknown>) : {};
+      if (String(data.runId ?? scope.runId ?? "") !== runId || typeof data.evidence !== "object" || !data.evidence) continue;
+      const key = String(data.trialKey ?? scope.trialKey ?? data.taskId ?? scope.taskId ?? "");
+      if (key) otlpByTrial.set(key, data);
+    }
+    const mergedTrials = trials.map((trial) => {
+      const otlp = otlpByTrial.get(trial.id) ?? otlpByTrial.get(trial.caseId);
+      if (!otlp || !otlp.evidence) return trial;
+      const canonical = trial.canonical && typeof trial.canonical === "object"
+        ? structuredClone(trial.canonical) as unknown as Record<string, unknown>
+        : null;
+      const canonicalTrial = canonical && canonical.trial && typeof canonical.trial === "object"
+        ? canonical.trial as Record<string, unknown>
+        : null;
+      const execution = canonicalTrial && canonicalTrial.execution && typeof canonicalTrial.execution === "object"
+        ? canonicalTrial.execution as Record<string, unknown>
+        : null;
+      if (execution) {
+        execution.atifV2 = otlp.evidence;
+        execution.otlpEvidence = {
+          source: "otlp",
+          spanCount: otlp.spanCount,
+          acceptedSpans: otlp.acceptedSpans,
+          traceIds: otlp.traceIds,
+          mappingVersion: otlp.mappingVersion,
+        };
+      }
+      return {
+        ...trial,
+        ...(canonical ? { canonical } : {}),
+        otlpEvidence: otlp.evidence,
+      };
+    });
     return {
       run,
-      trials,
+      trials: mergedTrials,
       activeBaseline,
       ...(runEnvironment ? { environment: { ...runEnvironment.data, id: runEnvironment.id } } : {}),
       ...(Object.keys(trialEnvironments).length > 0 ? { trialEnvironments } : {}),
+      ...(Object.keys(trialRuntimes).length > 0 ? { trialRuntimes } : {}),
     };
   });
 
@@ -1132,6 +1183,92 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   registerRunnerRoutes(app, workflowDeps);
   registerIntegrationRoutes(app, workflowDeps);
   registerEnvironmentRoutes(app, workflowDeps);
+
+  app.post("/api/workspaces/:workspaceId/runs/:runId/trials/:trialId/otlp-token", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRun(request, workspaceId);
+    const runId = idParam((request.params as Record<string, unknown>).runId, "Run");
+    const trialId = idParam((request.params as Record<string, unknown>).trialId, "Trial");
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw notFound("Run");
+    const trials = await store.getTrials(runId);
+    const trial = trials.find((entry) => entry.id === trialId);
+    if (!trial) throw notFound("Trial");
+    const environmentRecord = await store.getWorkflow(workspaceId, "run_environments", runId);
+    const profileId = environmentRecord && typeof (environmentRecord.data as Record<string, unknown>).profileId === "string"
+      ? String((environmentRecord.data as Record<string, unknown>).profileId)
+      : undefined;
+    const issued = otlpIngestor.issueScopeToken({
+      workspaceId,
+      runId,
+      trialKey: trial.id,
+      taskId: trial.caseId,
+      trial: 1,
+      suiteId: run.suiteId,
+      ...(profileId ? { profileId } : {}),
+    });
+    return {
+      token: issued.token,
+      authorizationHeader: issued.authorizationHeader,
+      endpoint: issued.endpoint,
+      issuedAt: issued.issuedAt,
+      expiresAt: issued.expiresAt,
+      traceparent: `00-${randomUUID().replace(/-/g, "")}-${randomUUID().replace(/-/g, "").slice(0, 16)}-01`,
+    };
+  });
+
+  app.post("/api/otlp/v1/traces", async (request, reply) => {
+    const authorization = typeof request.headers.authorization === "string" ? request.headers.authorization : undefined;
+    try {
+      const result = otlpIngestor.ingest({ ...(authorization ? { authorization } : {}), payload: request.body });
+      const scope = result.scope;
+      if (result.accepted && result.evidence && scope.workspaceId && scope.runId) {
+        const recordId = `${scope.workspaceId}:${scope.runId}:${scope.trialKey ?? scope.taskId ?? "trial"}`;
+        await store.putWorkflow(scope.workspaceId, "trial_otlp", recordId, {
+          workspaceId: scope.workspaceId,
+          runId: scope.runId,
+          trialKey: scope.trialKey ?? null,
+          taskId: scope.taskId ?? null,
+          trial: scope.trial ?? 1,
+          ...(scope.suiteId ? { suiteId: scope.suiteId } : {}),
+          ...(scope.profileId ? { profileId: scope.profileId } : {}),
+          accepted: result.accepted,
+          mappingVersion: result.mappingVersion,
+          spanCount: result.spanCount,
+          acceptedSpans: result.acceptedSpans,
+          duplicateSpans: result.duplicateSpans,
+          traceIds: result.traceIds,
+          warnings: result.warnings,
+          losses: result.losses,
+          coverage: result.coverage,
+          metrics: result.metrics,
+          evidence: result.evidence,
+          ingestedAt: new Date().toISOString(),
+        });
+      }
+      return reply.code(200).send({
+        accepted: result.accepted,
+        duplicateBatch: result.duplicateBatch,
+        mappingVersion: result.mappingVersion,
+        spanCount: result.spanCount,
+        acceptedSpans: result.acceptedSpans,
+        duplicateSpans: result.duplicateSpans,
+        rejectedSpans: result.rejectedSpans,
+        traceIds: result.traceIds,
+        warnings: result.warnings,
+        losses: result.losses,
+        coverage: result.coverage,
+        metrics: result.metrics,
+      });
+    } catch (error) {
+      if (error instanceof OtlpIngestError) {
+        return reply.code(error.statusCode ?? 400).send({
+          error: { code: error.code, message: error.message },
+        });
+      }
+      throw error;
+    }
+  });
 }
 
 export { ZodError, SpectraError, badRequest, forbidden };

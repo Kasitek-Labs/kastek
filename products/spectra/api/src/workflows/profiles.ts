@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { sha256Json } from "@kasitek/evals-host";
+import { normalizeAgnoProfileConfig } from "../agno.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import {
   type WorkflowDeps,
@@ -152,12 +153,21 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
     if (typeof input.targetId !== "string") issues.push({ path: "targetId", message: "targetId must be a string" });
     else draft.targetId = input.targetId;
   }
+  const runtimeKind = draft.runtimeKind === "agno" ? "agno" : "nexus";
   if (input.tools !== undefined) {
-    try {
-      draft.tools = arrayOfStrings(input.tools, "tools", { max: 64 });
-    } catch (error) {
-      issues.push({ path: "tools", message: error instanceof Error ? error.message : "Invalid tools" });
+    if (runtimeKind === "agno") {
+      if (!Array.isArray(input.tools)) issues.push({ path: "tools", message: "Agno tools must be an array of tool definitions" });
+      else draft.tools = input.tools;
+    } else {
+      try {
+        draft.tools = arrayOfStrings(input.tools, "tools", { max: 64 });
+      } catch (error) {
+        issues.push({ path: "tools", message: error instanceof Error ? error.message : "Invalid tools" });
+      }
     }
+  }
+  for (const key of ["mcpServers", "memory"] as const) {
+    if (input[key] !== undefined) draft[key] = input[key];
   }
   if (input.bindings !== undefined) {
     if (!input.bindings || typeof input.bindings !== "object" || Array.isArray(input.bindings)) {
@@ -178,6 +188,20 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
   }
   for (const key of ["suiteId", "evalSuite"]) {
     if (typeof input[key] === "string" && input[key]) draft[key] = input[key];
+  }
+  if (runtimeKind === "agno") {
+    try {
+      const normalized = normalizeAgnoProfileConfig({ ...input, runtimeKind: "agno" });
+      draft.instructions = normalized.instructions;
+      draft.model = normalized.model;
+      draft.tools = normalized.tools;
+      draft.mcpServers = normalized.mcpServers;
+      if (normalized.memory) draft.memory = normalized.memory;
+      if (normalized.metadata) draft.metadata = normalized.metadata;
+      if (normalized.description !== undefined) draft.description = normalized.description;
+    } catch (error) {
+      issues.push({ path: "agnoProfile", message: error instanceof Error ? error.message : "Invalid Agno profile" });
+    }
   }
   void workspaceId;
   void deps;

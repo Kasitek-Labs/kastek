@@ -464,7 +464,20 @@ function NewRunModalDialog({
             </select>
           </label>
 
-          {chosenTarget?.kind === "nexus" ? (() => {
+          {chosenTarget?.kind === "codex" || chosenTarget?.kind === "opencode" ? (() => {
+            const config = chosenTarget.config as { command?: string; version?: string; model?: string };
+            return (
+              <Notice tone="info">
+                <strong>{chosenTarget.kind === "codex" ? "Codex" : "OpenCode"} CLI runtime:</strong> {config.command ?? chosenTarget.kind}
+                {config.version ? ` · pinned ${config.version}` : ""}
+                {config.model ? ` · model ${config.model}` : ""}
+                <br />
+                <span className="muted small">
+                  Requires an authorized local/private runner (or ephemeral environment) to execute in an isolated workspace with native ATIF v2 capture.
+                </span>
+              </Notice>
+            );
+          })() : chosenTarget?.kind === "nexus" ? (() => {
             const config = chosenTarget.config as NexusTargetConfig;
             const runners = activeRunners.find((runner) => runner.id === runnerId);
             return (

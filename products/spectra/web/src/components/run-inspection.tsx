@@ -54,10 +54,11 @@ export interface InspectionTrial {
   toolCalls: Array<Record<string, unknown>>;
   trajectory: InspectionTrajectory;
   verifications: VerifierAssertionResult[];
+  runtimeInfo?: Record<string, unknown>;
   raw: Record<string, unknown>;
 }
 
-export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string): InspectionTrial {
+export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string, runtimeInfo?: Record<string, unknown>): InspectionTrial {
   const canonical = rec(trial.canonical);
   const canonicalTrial = rec(canonical.trial);
   const execution = canonicalTrial.execution ? rec(canonicalTrial.execution) : null;
@@ -70,6 +71,21 @@ export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string): 
     ...(message.name ? { name: str(message.name) } : {}),
   }));
   const executionMetrics = execution ? rec(execution.metrics) : {};
+  const runtimeEvidence = rec(execution?.runtimeEvidence);
+  const mergedRuntime: Record<string, unknown> = {
+    ...(runtimeInfo ?? {}),
+    ...(Object.keys(runtimeEvidence).length > 0 ? { runtimeEvidence } : {}),
+    ...(Array.isArray(runtimeEvidence.filesystemDiff)
+      ? {
+          workspaceDiff: (runtimeEvidence.filesystemDiff as Array<Record<string, unknown>>).map(
+            (entry) => `${String(entry.change ?? "changed")}:${String(entry.path ?? "")}`,
+          ),
+        }
+      : {}),
+    ...(Array.isArray(runtimeEvidence.testResults) && !Array.isArray(runtimeInfo?.verifierResults)
+      ? { verifierResults: runtimeEvidence.testResults }
+      : {}),
+  };
   const latency = executionMetrics.latencyMs ?? trial.latencyMs;
   const cost = executionMetrics.costUsd ?? trial.costUsd;
   return {
@@ -91,6 +107,7 @@ export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string): 
     toolCalls,
     trajectory,
     verifications: normalizeVerifications(canonicalTrial.verifications ?? execution?.verifications),
+    ...(Object.keys(mergedRuntime).length > 0 ? { runtimeInfo: mergedRuntime } : {}),
     raw: { ...(trial as unknown as Record<string, unknown>), canonicalExecution: execution },
   };
 }
@@ -218,6 +235,55 @@ export function TrialInspectCard({
         <TrialVerificationList verifications={trial.verifications} />
       </section>
       {trial.error ? <Notice tone="error">{trial.error}</Notice> : null}
+      {trial.runtimeInfo ? (() => {
+        const info = rec(trial.runtimeInfo);
+        const evidence = rec(info.runtimeEvidence);
+        const diff = Array.isArray(info.workspaceDiff)
+          ? info.workspaceDiff.map(String)
+          : Array.isArray(evidence.filesystemDiff)
+            ? (evidence.filesystemDiff as Array<Record<string, unknown>>).map((entry) => `${String(entry.change ?? "changed")}:${String(entry.path ?? "")}`)
+            : [];
+        const verifier = Array.isArray(info.verifierResults)
+          ? info.verifierResults
+          : Array.isArray(evidence.testResults)
+            ? (evidence.testResults as unknown[])
+            : [];
+        const exitStatus = info.exitStatus ?? evidence.exitStatus;
+        return (
+          <section className="trial-verification" aria-label="Runtime workspace and verifier evidence">
+            <div className="section-kicker muted small">Runtime evidence · isolated workspace</div>
+            <div className="chip-row" style={{ margin: "4px 0" }}>
+              {info.kind ? <span className="chip">{String(info.kind)}</span> : null}
+              {info.command ? <span className="chip mono">{String(info.command)}</span> : null}
+              {info.version ? <span className="chip">version {String(info.version)}</span> : null}
+              {exitStatus !== undefined ? <span className="chip">exit {String(exitStatus)}</span> : null}
+              {info.cleanupStatus ? <span className="chip">cleanup {String(info.cleanupStatus)}</span> : null}
+            </div>
+            {diff.length > 0 ? (
+              <div className="small">
+                <strong>Workspace diff:</strong> <span className="mono">{diff.join(", ")}</span>
+              </div>
+            ) : (
+              <p className="muted small">No workspace changes recorded.</p>
+            )}
+            {verifier.length > 0 ? (
+              <ul className="simple-list">
+                {verifier.map((entry, index) => {
+                  const test = rec(entry);
+                  return (
+                    <li key={index} className="small">
+                      <StatusPill status={String(test.status ?? "unknown")} /> {String(test.name ?? "verifier")}
+                      {test.detail ? <span className="muted"> · {String(test.detail)}</span> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="muted small">No independent verifier/test output reported.</p>
+            )}
+          </section>
+        );
+      })() : null}
       <footer className="trial-meta muted small">
         {trial.grader ? <span>Grader: {trial.grader}</span> : null}
         {trial.attempt !== null && trial.attempt !== undefined ? <span>Attempt {String(trial.attempt)}</span> : null}

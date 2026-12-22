@@ -114,14 +114,24 @@ export interface NexusTargetConfig {
   agentVersion?: number;
 }
 
-export type TargetKind = "fixture" | "http-json" | "nexus";
+export interface RuntimeCliTargetConfig {
+  command?: string;
+  version?: string;
+  model?: string;
+  timeoutMs?: number;
+  options?: JsonObject;
+}
+
+export type TargetKind = "fixture" | "http-json" | "nexus" | "codex" | "opencode";
+
+export type TargetConfig = FixtureTargetConfig | HttpTargetConfig | NexusTargetConfig | RuntimeCliTargetConfig;
 
 export interface Target {
   id: string;
   workspaceId: string;
   name: string;
   kind: TargetKind;
-  config: FixtureTargetConfig | HttpTargetConfig | NexusTargetConfig;
+  config: TargetConfig;
   sample: boolean;
   createdAt: string;
   updatedAt: string;
@@ -131,7 +141,7 @@ export interface SafeTargetSnapshot {
   id: string;
   name: string;
   kind: TargetKind;
-  config: FixtureTargetConfig | HttpTargetConfig | NexusTargetConfig;
+  config: TargetConfig;
 }
 
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -402,6 +412,7 @@ export interface RunDetail {
   activeBaseline: Baseline | null;
   environment?: JsonObject;
   trialEnvironments?: Record<string, JsonObject>;
+  trialRuntimes?: Record<string, JsonObject>;
 }
 
 /* ------------------------------------------------------------------ direct */
