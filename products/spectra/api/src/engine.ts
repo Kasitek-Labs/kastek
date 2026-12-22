@@ -379,6 +379,28 @@ export function validateTargetConfig(kind: "fixture" | "http-json" | "nexus" | "
         throw Object.assign(new Error("Runtime options must not contain credentials; configure them on the authorized runner host"), { statusCode: 400 });
       }
       if (serialized.length > 100_000) throw Object.assign(new Error("Runtime options are too large"), { statusCode: 400 });
+      const verifier = (raw.options as Record<string, unknown>).verifier;
+      if (verifier !== undefined) {
+        if (!verifier || typeof verifier !== "object" || Array.isArray(verifier)) {
+          throw Object.assign(new Error("Runtime options.verifier must be an object"), { statusCode: 400 });
+        }
+        const verifierRecord = verifier as Record<string, unknown>;
+        const allowedVerifierKeys = new Set(["command", "args", "timeoutMs"]);
+        for (const key of Object.keys(verifierRecord)) {
+          if (!allowedVerifierKeys.has(key)) {
+            throw Object.assign(new Error(`Runtime options.verifier field "${key}" is not allowed`), { statusCode: 400 });
+          }
+        }
+        if (typeof verifierRecord.command !== "string" || !verifierRecord.command.trim() || verifierRecord.command.length > 300) {
+          throw Object.assign(new Error("Runtime options.verifier.command must be a non-empty executable name or path"), { statusCode: 400 });
+        }
+        if (verifierRecord.args !== undefined && (!Array.isArray(verifierRecord.args) || verifierRecord.args.some((entry) => typeof entry !== "string" || entry.length > 1000))) {
+          throw Object.assign(new Error("Runtime options.verifier.args must be an array of strings"), { statusCode: 400 });
+        }
+        if (verifierRecord.timeoutMs !== undefined && (typeof verifierRecord.timeoutMs !== "number" || !Number.isFinite(verifierRecord.timeoutMs) || verifierRecord.timeoutMs < 1)) {
+          throw Object.assign(new Error("Runtime options.verifier.timeoutMs must be a positive number"), { statusCode: 400 });
+        }
+      }
     }
     const normalized: RuntimeCliTargetConfig = {
       command,

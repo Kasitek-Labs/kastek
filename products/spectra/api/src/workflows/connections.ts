@@ -26,6 +26,7 @@ import {
 
 export const PROVIDER_PRESETS = [
   { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", authMode: "secret-ref", defaultModel: "gpt-4.1-mini" },
+  { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", authMode: "secret-ref", defaultModel: "openai/gpt-4o-mini" },
   { id: "anthropic", name: "Anthropic", baseUrl: "https://api.anthropic.com/v1", authMode: "secret-ref", defaultModel: "claude-sonnet-4-5" },
   { id: "openai-compatible", name: "OpenAI-compatible endpoint", baseUrl: "", authMode: "secret-ref", defaultModel: "" },
   { id: "local", name: "Local development endpoint", baseUrl: "http://localhost:11434/v1", authMode: "none", defaultModel: "" },

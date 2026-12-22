@@ -166,6 +166,13 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
       }
     }
   }
+  if (input.builtinTools !== undefined) {
+    try {
+      draft.builtinTools = arrayOfStrings(input.builtinTools, "builtinTools", { max: 64 });
+    } catch (error) {
+      issues.push({ path: "builtinTools", message: error instanceof Error ? error.message : "Invalid builtinTools" });
+    }
+  }
   for (const key of ["mcpServers", "memory"] as const) {
     if (input[key] !== undefined) draft[key] = input[key];
   }

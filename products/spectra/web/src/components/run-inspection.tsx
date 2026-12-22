@@ -257,6 +257,7 @@ export function TrialInspectCard({
               {info.command ? <span className="chip mono">{String(info.command)}</span> : null}
               {info.version ? <span className="chip">version {String(info.version)}</span> : null}
               {exitStatus !== undefined ? <span className="chip">exit {String(exitStatus)}</span> : null}
+              {info.verifierExitCode !== undefined ? <span className="chip">verifier exit {String(info.verifierExitCode)}</span> : null}
               {info.cleanupStatus ? <span className="chip">cleanup {String(info.cleanupStatus)}</span> : null}
             </div>
             {diff.length > 0 ? (

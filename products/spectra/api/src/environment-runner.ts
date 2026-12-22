@@ -404,10 +404,27 @@ export async function executeEnvironmentTrial(
           return await runTrial({ targetSnapshot, executionAdapter, extraSecrets: [apiKey] });
         },
       });
-      return {
-        trial: deployed,
-        environmentInfo: { ...environmentInfo, cleanupStatus: "released" },
+      let released: EnvironmentLeaseRecord;
+      try {
+        const result = await host.release({
+          leaseId: prepared.id,
+          owner,
+          epoch: prepared.leaseEpoch,
+          details: { profileId: context.profileId, suiteId: run.suiteId, trialId: trial.id },
+        });
+        released = result.lease;
+      } catch (error) {
+        throw new EnvironmentRunnerError(
+          error instanceof Error ? error.message : String(error),
+          "ENV_CLEANUP_FAILED",
+        );
+      }
+      environmentInfo = {
+        ...environmentInfo,
+        cleanupStatus: released.cleanupStatus,
+        resetStatus: released.resetStatus,
       };
+      return { trial: deployed, environmentInfo };
     } catch (error) {
       primaryError = error;
       throw error;
@@ -465,16 +482,25 @@ export async function executeEnvironmentTrial(
   const entry = entries[0];
   if (!entry) throw new EnvironmentRunnerError("persistent server configuration did not produce a driver", "PERSISTENT_CONFIG_INVALID");
   const manager = new PersistentServerManager({ store: storeView as any, workspaceId });
-  await manager.register(entry.registration, entry.driver);
-  const lease = await manager.acquireLease({
-    serverId: matching.serverId,
-    scope,
-    executionId: context.executionId ?? run.id,
-    jobId: trial.id,
-    arm: "single",
-    attempt: 1,
-    owner,
-  });
+  try {
+    await manager.register(entry.registration, entry.driver);
+  } catch (error) {
+    throw new EnvironmentRunnerError(error instanceof Error ? error.message : String(error), "PERSISTENT_REGISTER_FAILED");
+  }
+  let lease: EnvironmentLeaseRecord;
+  try {
+    lease = await manager.acquireLease({
+      serverId: matching.serverId,
+      scope,
+      executionId: context.executionId ?? run.id,
+      jobId: trial.id,
+      arm: "single",
+      attempt: 1,
+      owner,
+    });
+  } catch (error) {
+    throw new EnvironmentRunnerError(error instanceof Error ? error.message : String(error), "PERSISTENT_ACQUIRE_FAILED");
+  }
   let prepared: EnvironmentLeaseRecord;
   try {
     prepared = await manager.prepareTrial({ leaseId: lease.id, owner, epoch: lease.leaseEpoch, driver: entry.driver, ...(entry.seed ? { seed: entry.seed } : {}) });

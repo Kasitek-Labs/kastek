@@ -251,6 +251,14 @@ export class SpectraEvalStoreView {
           ...(typeof modelValue.provider === "string" && modelValue.provider.trim() ? { provider: modelValue.provider.trim() } : {}),
         }
       : { model: typeof modelValue === "string" && modelValue.trim() ? modelValue.trim() : "openrouter/free" };
+    const declaredTools = Array.isArray(draft.tools) ? draft.tools : [];
+    const builtinTools = [...new Set([
+      ...(Array.isArray(draft.builtinTools) ? draft.builtinTools.map(String) : []),
+      ...declaredTools.filter((entry): entry is string => typeof entry === "string"),
+    ])];
+    const objectTools = declaredTools.filter(
+      (entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry),
+    );
     return {
       id: profileId,
       revision: requested,
@@ -261,10 +269,8 @@ export class SpectraEvalStoreView {
         name: String(draft.name ?? profileData.name ?? profileId),
         instructions: typeof draft.instructions === "string" ? draft.instructions : "",
         model,
-        ...(Array.isArray(draft.tools) && draft.tools.length > 0
-          ? { tools: draft.tools.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry)) }
-          : {}),
-        ...(Array.isArray(draft.builtinTools) ? { builtinTools: draft.builtinTools.map(String) } : {}),
+        ...(objectTools.length > 0 ? { tools: objectTools } : {}),
+        ...(builtinTools.length > 0 ? { builtinTools } : {}),
         metadata: {
           ...(isRecord(draft.metadata) ? draft.metadata : {}),
           spectraRuntimeKind: runtimeKind,

@@ -572,6 +572,11 @@ export function RunDetailPage() {
     }
   };
 
+  const environmentInfo = detail.environment ? rec(rec(detail.environment).environmentInfo ?? {}) : null;
+  const environmentBacked = Boolean(environmentInfo && ["ephemeral", "persistent"].includes(String(environmentInfo.lifecycle ?? "")));
+  const effectiveKindLabel = environmentBacked
+    ? "Environment"
+    : run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP JSON" : run.targetSnapshot.kind === "codex" ? "Codex CLI" : run.targetSnapshot.kind === "opencode" ? "OpenCode CLI" : "Sample fixture";
   const cliCommand = `pnpm exec evals run <suite.yaml> --target <target.yaml> --baseline <baseline-bundle> --fail-on-regression --json`;
   const copyCiCommand = async () => {
     try {
@@ -618,12 +623,22 @@ export function RunDetailPage() {
           </h1>
           <p className="muted">
             {run.suiteSnapshot.name} v{run.suiteVersion} · {run.targetSnapshot.name}{" "}
-            <span className={`kind-badge kind-${run.targetSnapshot.kind}`}>
-              {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP JSON" : run.targetSnapshot.kind === "codex" ? "Codex CLI" : run.targetSnapshot.kind === "opencode" ? "OpenCode CLI" : "Sample fixture"}
+            <span className={`kind-badge kind-${environmentBacked ? (environmentInfo?.lifecycle === "persistent" ? "nexus" : "nexus") : run.targetSnapshot.kind}`}>
+              {effectiveKindLabel}
             </span>
             {run.executionMode === "private" || run.privateRunnerId ? <span className="chip">private runner</span> : null}
           </p>
-          {run.targetSnapshot.kind === "nexus" ? (() => {
+          {environmentBacked ? (
+            <p className="muted small" data-testid="environment-run-identity">
+              Environment-backed {String(environmentInfo?.lifecycle)} run · profile{" "}
+              <strong>{String(environmentInfo?.profileId ?? "unknown")}</strong> r{String(environmentInfo?.profileRevision ?? "?")} deployed{" "}
+              {environmentInfo?.deployedAgentId ? (
+                <>as agent <span className="mono">{String(environmentInfo.deployedAgentId).slice(0, 8)}</span></>
+              ) : (
+                "for this trial"
+              )}
+            </p>
+          ) : run.targetSnapshot.kind === "nexus" ? (() => {
             const config = rec(run.targetSnapshot.config);
             return (
               <p className="muted small" data-testid="nexus-run-identity">
@@ -645,7 +660,7 @@ export function RunDetailPage() {
             );
           })() : (
             <p className="muted small">
-              {run.targetSnapshot.kind === "fixture" ? "Scripted fixture target — no live model or tool calls." : "HTTP JSON target — internal model calls only known when reported."}
+              {environmentBacked ? "Runtime target is supplied by the evaluation environment and pinned profile." : run.targetSnapshot.kind === "fixture" ? "Scripted fixture target — no live model or tool calls." : "HTTP JSON target — internal model calls only known when reported."}
             </p>
           )}
           {detail.environment ? (() => {
@@ -752,7 +767,9 @@ export function RunDetailPage() {
           <span className="stat-label">Cost</span>
           <strong>{formatUsd(run.costUsd)}</strong>
           <small>
-            {run.targetSnapshot.kind === "http-json"
+            {environmentBacked
+              ? "Provider-incurred cost reported by live environment trials where available"
+              : run.targetSnapshot.kind === "http-json"
               ? "HTTP trials metered at $0.001 platform fee (not inference spend)"
               : run.targetSnapshot.kind === "nexus" || run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode"
                 ? "Provider-incurred cost reported by live trials where available"
