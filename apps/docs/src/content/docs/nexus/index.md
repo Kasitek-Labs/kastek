@@ -45,3 +45,4 @@ You need:
 
 - [Ripple](/ripple/) is the business growth workspace for content, channels, leads and conversations.
 - [Platform](/platform/) covers shared account, workspace, credential and billing questions.
+- [Product telemetry & privacy](/platform/telemetry/) documents optional anonymous product telemetry and opt-out controls.

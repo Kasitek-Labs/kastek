@@ -6,3 +6,4 @@ export * from "./json.js";
 export * from "./analytics-producer.js";
 export * from "./analytics-reporting.js";
 export * from "./telemetry.js";
+export * from "./product-telemetry.js";

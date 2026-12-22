@@ -4,19 +4,27 @@ import { createSpectraStore } from "../store/index.js";
 import { createEvidenceStore } from "../evidence.js";
 import { resolveAgentConnectionCredential, startWorkerLoop, type WorkerLoop } from "../worker.js";
 import { decryptSecret } from "../crypto.js";
+import { ProductTelemetryClient, detectTelemetryDeployment } from "@kasitek-labs/server-support/product-telemetry";
 
 async function main(): Promise<void> {
   const config = loadSpectraConfig();
+  const productTelemetry = new ProductTelemetryClient({
+    product: "spectra-api",
+    version: "0.1.0",
+    deployment: detectTelemetryDeployment(process.env, "self-hosted"),
+    env: process.env,
+  });
   const store = await createSpectraStore(config);
   const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
   const evidenceStore = createEvidenceStore(config, secretKey);
-  const app = await buildSpectraApp({ config, store, evidenceStore });
+  const app = await buildSpectraApp({ config, store, evidenceStore, productTelemetry });
 
   let worker: WorkerLoop | null = null;
   if (process.env.SPECTRA_EMBED_WORKER !== "false") {
     worker = startWorkerLoop({
       store,
       evidenceStore,
+      productTelemetry,
       isClaimingEnabled: () => config.maintenanceMode === "off",
       policy: {
         allowHttpTargets: config.allowHttpTargets,
@@ -44,6 +52,13 @@ async function main(): Promise<void> {
   }
   try {
     await app.listen({ host: config.host, port: config.port });
+    void productTelemetry.maybePrintNotice();
+    void productTelemetry.emit("server.started", {
+      db: config.store === "postgres" ? "postgres" : "memory",
+      authMode: "ory",
+      usesAtifV2: true,
+      success: true,
+    });
   } catch {
     if (worker) await worker.stop();
     await app.close();

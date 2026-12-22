@@ -49,6 +49,7 @@ const navigation: NavGroup[] = [
     { href: "/early-access", label: "Early access", icon: UserPlus },
     { href: "/access", label: "User access", icon: Users },
     { href: "/agencies", label: "Agencies", icon: Building2 },
+    { href: "/telemetry", label: "Product telemetry", icon: BarChart3 },
   ] },
 ];
 

@@ -1192,6 +1192,9 @@ importers:
 
   products/spectra/api:
     dependencies:
+      '@kasitek-labs/server-support':
+        specifier: workspace:*
+        version: link:../../../packages/server-support
       '@kasitek/evals-host':
         specifier: file:../vendor/kasitek-evals-host-0.2.0.tgz
         version: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz
@@ -1426,6 +1429,31 @@ importers:
       openid-client:
         specifier: ^6.8.1
         version: 6.8.8
+      pg:
+        specifier: ^8.16.3
+        version: 8.16.3
+    devDependencies:
+      '@types/node':
+        specifier: ^24.6.0
+        version: 24.10.1
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      tsx:
+        specifier: ^4.20.6
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  services/product-telemetry:
+    dependencies:
+      '@kasitek-labs/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      fastify:
+        specifier: 5.12.5
+        version: 5.12.5
       pg:
         specifier: ^8.16.3
         version: 8.16.3
