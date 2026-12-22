@@ -83,6 +83,19 @@ function credentialTone(status: ApplicationFixture["credentialStatus"]) {
   return "warning" as const;
 }
 
+function openOAuthTab(url: string): void {
+  // `window.open(..., "noopener")` returns null in browsers, which used to
+  // trigger the same-tab fallback too and load `/authorize` twice. Two loads
+  // race Linear's CSRF cookie/token and fail the consent POST.
+  const popup = window.open("", "_blank");
+  if (!popup) {
+    window.location.href = url;
+    return;
+  }
+  popup.opener = null;
+  popup.location.href = url;
+}
+
 export function ApplicationsScreen() {
   const { applications, navigate, role, pushToast, fixtureMode, runtimeMode, permissions, refresh } = useAgentsUi();
   const epoch = useTransportEpoch();
@@ -215,6 +228,26 @@ export function ApplicationsScreen() {
     }
   };
 
+  const awaitingOAuthRef = useRef(false);
+  const loadMcpConnectionsRef = useRef<() => Promise<void>>(async () => {});
+  loadMcpConnectionsRef.current = loadMcpConnections;
+
+  useEffect(() => {
+    if (runtimeMode !== "live") return;
+    const onReturn = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!awaitingOAuthRef.current) return;
+      awaitingOAuthRef.current = false;
+      void loadMcpConnectionsRef.current();
+    };
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [runtimeMode]);
+
   useEffect(() => {
     if (runtimeMode !== "live") {
       setMcpLoading(false);
@@ -336,8 +369,8 @@ export function ApplicationsScreen() {
             {},
           );
           if (result.authorizationUrl) {
-            const popup = window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
-            if (!popup) window.location.href = result.authorizationUrl;
+            awaitingOAuthRef.current = true;
+            openOAuthTab(result.authorizationUrl);
             pushToast(`OAuth opened for “${name}”. Complete authorization to discover tools.`);
           } else {
             pushToast(`“${name}” connected.`);
@@ -420,8 +453,8 @@ export function ApplicationsScreen() {
         {},
       );
       if (result.authorizationUrl) {
-        const popup = window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
-        if (!popup) window.location.href = result.authorizationUrl;
+        awaitingOAuthRef.current = true;
+        openOAuthTab(result.authorizationUrl);
         pushToast(`OAuth opened for “${connection.name}”.`);
       } else {
         pushToast(`OAuth status: ${result.status ?? "started"}.`);
@@ -1457,14 +1490,6 @@ export function ApplicationsScreen() {
                 <option value="bearer">Bearer token</option>
               </select>
             </Field>
-            {catAuthType === "oauth" && !selectedCatalogue.requiresSetup ? (
-              <div className="callout callout-info">
-                <ShieldCheck size={16} />
-                <div>
-                  One-click OAuth: saving opens the provider consent screen for authorization.
-                </div>
-              </div>
-            ) : null}
             {catAuthType === "oauth" && selectedCatalogue.requiresSetup ? (
               <>
                 <div className="callout callout-info">
