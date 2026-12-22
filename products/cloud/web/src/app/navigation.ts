@@ -1,6 +1,7 @@
 import { House, Rocket, Server, Settings } from "lucide-react";
 import { buildWorkspaceNavGroups, WORKSPACE_NAV_GROUPS } from "../nexus-ui/workspaceNav";
 import type { ShellNavGroup } from "../nexus-ui/shell";
+import { nexusHelpNavItem } from "./nav";
 
 export function serverTarget(id: string, path = "/overview") {
   // Detail IDs, drafts and query parameters belong to the previous server.
@@ -33,6 +34,7 @@ export function nexusNavigation(
       { id: "settings", label: "Settings", icon: Settings,
         active: cloudPath === "/settings" || cloudPath === "/usage" || !!pick("settings")[0]?.active,
         onSelect: () => go("/settings") },
+      nexusHelpNavItem(),
     ] },
   ];
   return groups.filter(group => group.items.length).map(group => ({ ...group, collapsible: false }));

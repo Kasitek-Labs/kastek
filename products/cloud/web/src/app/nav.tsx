@@ -1,10 +1,25 @@
 import { useState } from "react";
 import { Modal } from "@/nexus-ui/primitives";
-import { Check, ChevronsUpDown, Plus, Server, Settings } from "lucide-react";
+import { Check, ChevronsUpDown, HelpCircle, Plus, Server, Settings } from "lucide-react";
+import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import type { CloudHost, CloudWorkspace } from "@kasitek-labs/contracts";
-import type { ShellServerContext } from "@/nexus-ui";
+import type { ShellNavItem, ShellServerContext } from "@/nexus-ui";
 import { useNavigate } from "react-router-dom";
 import { hostStatusLabel, hostStatusTone } from "../features/common";
+
+export function nexusHelpUrl(): string {
+  return docsHelpUrl("nexus", "overview");
+}
+
+export function nexusHelpNavItem(): ShellNavItem {
+  return {
+    id: "help",
+    label: "Help",
+    icon: HelpCircle,
+    title: "Open Nexus documentation",
+    onSelect: () => window.open(nexusHelpUrl(), "_blank", "noopener,noreferrer"),
+  };
+}
 
 export function NexusMark({ size = 24 }: { size?: number }) {
   return (

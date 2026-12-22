@@ -16,7 +16,7 @@ test("workspace settings preserve the server sidebar and link back to the select
 
 test("without a server only workspace destinations remain", () => {
   assert.deepEqual(nexusNavigation("/overview", () => {}).flatMap(g => g.items.map(i => i.id)),
-    ["overview", "servers", "deployments", "settings"]);
+    ["overview", "servers", "deployments", "settings", "help"]);
 });
 
 test("changing servers retains the section and drops private resource IDs", () => {
