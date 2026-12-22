@@ -23,7 +23,11 @@ rollout (LI10) and QA05 still require separate, explicit owner approval.
 The editor displays the resolved caption, link and media for a single target.
 Edits to an existing account-specific value stay with that account. With multiple
 targets, the main fields edit the common values and Customise edits one account.
-Opening Browse media, Campaign or Organisation leaves the draft unchanged.
+Opening Browse media or Campaign & series leaves the draft unchanged.
+Remove schedule clears the target date, time and per-account time overrides back
+to an unscheduled draft. Internal title is optional for social posts, and
+scheduling/review validation warnings appear only when a schedule is set or the
+post is no longer a plain draft.
 The same controls use the existing product adapter in each environment.
 
 ## Canonical data ownership

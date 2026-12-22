@@ -52,8 +52,7 @@ test("social draft previews content and blocks submission until caption and medi
   const accountCheck = page.getByLabel("Accounts").getByRole("checkbox", { name: /Instagram/i }).first();
   if (!(await accountCheck.isChecked())) await accountCheck.check();
   await page.getByPlaceholder("Write a caption").fill("Fresh single-origin drop");
-  await page.locator("summary", { hasText: "Organisation" }).click();
-  await page.getByPlaceholder("Internal title").fill("Single origin post");
+  await page.getByLabel("Internal title").fill("Single origin post");
   await page.getByRole("button", { name: "Browse media" }).click();
   const mediaDialog = page.getByRole("dialog", { name: "Media library" });
   await mediaDialog.getByRole("button", { name: /^Select / }).first().click();

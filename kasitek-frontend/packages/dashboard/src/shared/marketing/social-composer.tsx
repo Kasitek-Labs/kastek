@@ -288,13 +288,15 @@ export function SocialComposer({
   const sharedMediaIds = item.editorial?.mediaIds ?? [];
   const singleResolved = resolved.length === 1 ? resolved[0] : null;
   const singleTarget = singleResolved?.target;
+  const hasSchedule =
+    Boolean(item.scheduledDate) ||
+    targets.some((target) => target.overrides.time !== undefined) ||
+    (Boolean(item.scheduledTime) && item.scheduledTime !== "09:00");
   const mainMediaIds = singleResolved ? singleResolved.mediaIds : sharedMediaIds;
   const mainLink = singleResolved ? singleResolved.link : (item.destinationUrl ?? "");
   const captionValue = singleResolved ? singleResolved.caption : item.body;
-  const hasAuthoredContent = Boolean(
-    item.body.trim() || mainMediaIds.length || item.title.trim(),
-  );
-  const showWarnings = item.status !== "draft" || hasAuthoredContent;
+  const showWarnings = item.status !== "draft" || hasSchedule;
+  const showScheduleSummary = hasSchedule || item.status !== "draft";
   const selectedPreview =
     resolved.find((entry) => entry.target.accountId === previewAccountId) ?? resolved[0];
 
@@ -466,6 +468,18 @@ export function SocialComposer({
   function resetMainTime() {
     if (!singleTarget) return;
     resetOverride(singleTarget.accountId, "time");
+  }
+
+  function clearSchedule() {
+    if (readOnly) return;
+    update((draft) => {
+      draft.scheduledDate = "";
+      draft.scheduledDayLabel = "Unscheduled";
+      draft.scheduledTime = "";
+      for (const target of draft.editorial?.targets ?? []) {
+        delete target.overrides.time;
+      }
+    });
   }
 
   function applyTemplate(template: LabState["library"]["templates"][number]) {
@@ -780,7 +794,23 @@ export function SocialComposer({
           ← Back
         </button>
         <div className="cs-composer-title">
-          <h2>{item.title || (itemId ? "Untitled draft" : "New content")}</h2>
+          {readOnly ? (
+            <h2>{item.title || (itemId ? "Untitled draft" : "New post")}</h2>
+          ) : (
+            <input
+              id="cs-internal-title"
+              type="text"
+              className="cs-title-input"
+              aria-label="Internal title"
+              placeholder={itemId ? "Untitled draft" : "New post"}
+              value={item.title}
+              onChange={(event) =>
+                update((draft) => {
+                  draft.title = event.target.value;
+                })
+              }
+            />
+          )}
           <span className="cs-muted">
             {socialRoleLabel(state, state.actor)} · {item.status.replace(/_/g, " ")}
           </span>
@@ -898,12 +928,7 @@ export function SocialComposer({
                 <button
                   type="button"
                   aria-label="Remove date context"
-                  onClick={() =>
-                    update((draft) => {
-                      draft.scheduledDate = "";
-                      draft.scheduledDayLabel = "Unscheduled";
-                    })
-                  }
+                  onClick={clearSchedule}
                 >
                   ×
                 </button>
@@ -1516,63 +1541,19 @@ export function SocialComposer({
             </section>
           ) : null}
 
-          <details className="cs-panel cs-more cs-campaign">
-            <summary>Campaign</summary>
-            <div className="cs-more-body">
-              <div className="cs-field">
-                <CampaignLinkSelect
-                  id="cs-campaign"
-                  label="Campaign"
-                  campaignId={item.campaignId}
-                  item={item}
-                  disabled={readOnly}
-                  className="contents"
-                  onApply={applyCampaignLink}
-                  onCopy={copyCampaign}
-                />
+          <section className="cs-panel cs-schedule-fields" aria-label="Schedule">
+            <div className="cs-panel-head">
+              <h3>Schedule</h3>
+              <div className="cs-schedule-head-actions">
+                {hasSchedule && !readOnly ? (
+                  <button type="button" className="cs-link-btn" onClick={clearSchedule}>
+                    Remove schedule
+                  </button>
+                ) : null}
+                <span className="cs-muted">{timezone}</span>
               </div>
             </div>
-          </details>
-
-          <details className="cs-panel cs-more cs-organisation">
-            <summary>Organisation</summary>
-            <div className="cs-more-body">
-              <div className="cs-field">
-                <label htmlFor="cs-internal-title">Internal title</label>
-                <input
-                  id="cs-internal-title"
-                  className="cs-input"
-                  value={item.title}
-                  disabled={readOnly}
-                  placeholder="Internal title"
-                  onChange={(event) =>
-                    update((draft) => {
-                      draft.title = event.target.value;
-                    })
-                  }
-                />
-              </div>
-              <div className="cs-field">
-                <label htmlFor="cs-series">Series</label>
-                <select
-                  id="cs-series"
-                  className="cs-select"
-                  value={item.seriesId ?? ""}
-                  disabled={readOnly}
-                  onChange={(event) =>
-                    update((draft) => {
-                      draft.seriesId = event.target.value || undefined;
-                    })
-                  }
-                >
-                  <option value="">None</option>
-                  {state.series.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="cs-schedule-row">
               <div className="cs-field">
                 <label htmlFor="cs-date">Target date</label>
                 <input
@@ -1607,19 +1588,56 @@ export function SocialComposer({
                   onChange={(event) => updateMainTime(event.target.value)}
                 />
               </div>
+            </div>
+          </section>
+
+          <details className="cs-panel cs-more cs-campaign-series">
+            <summary>
+              <span>Campaign &amp; series</span>
+              <span className="cs-more-summary">
+                {[campaign?.name, series?.name].filter(Boolean).join(" · ") || "None"}
+              </span>
+            </summary>
+            <div className="cs-more-body">
               <div className="cs-field">
-                <label htmlFor="cs-reviewer">Reviewer</label>
-                <input
-                  id="cs-reviewer"
-                  className="cs-input"
-                  value={state.workspaceMeta?.reviewerName ?? "Reviewer"}
-                  readOnly
+                <CampaignLinkSelect
+                  id="cs-campaign"
+                  label="Campaign"
+                  campaignId={item.campaignId}
+                  item={item}
+                  disabled={readOnly}
+                  className="contents"
+                  onApply={applyCampaignLink}
+                  onCopy={copyCampaign}
                 />
               </div>
+              {state.series.length > 0 || item.seriesId ? (
+                <div className="cs-field">
+                  <label htmlFor="cs-series">Series</label>
+                  <select
+                    id="cs-series"
+                    className="cs-select"
+                    value={item.seriesId ?? ""}
+                    disabled={readOnly}
+                    onChange={(event) =>
+                      update((draft) => {
+                        draft.seriesId = event.target.value || undefined;
+                      })
+                    }
+                  >
+                    <option value="">None</option>
+                    {state.series.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
             </div>
           </details>
 
-          {targets.length > 0 || item.status !== "draft" ? (
+          {showScheduleSummary ? (
             <section className="cs-panel cs-schedule-summary" aria-label="Schedule summary">
               <div className="cs-panel-head">
                 <h3>Before scheduling</h3>

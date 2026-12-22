@@ -331,15 +331,26 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await composer.getByRole("button", { name: "Add link" }).click();
     await expect(composer.getByLabel("Link", { exact: true })).toBeVisible();
 
-    // Campaign and organisation stay collapsed.
-    expect(
-      await composer.locator("details.cs-campaign").evaluate((element) => (element as HTMLDetailsElement).open),
-    ).toBe(false);
+    // Campaign & series stays collapsed; title and schedule are directly accessible.
     expect(
       await composer
-        .locator("details.cs-organisation")
+        .locator("details.cs-campaign-series")
         .evaluate((element) => (element as HTMLDetailsElement).open),
     ).toBe(false);
+    await expect(composer.locator("details.cs-organisation")).toHaveCount(0);
+    await expect(composer.getByLabel("Internal title")).toBeVisible();
+    await expect(composer.getByLabel("Target date")).toBeVisible();
+    await composer.getByLabel("Target date").fill("2026-12-22");
+    await composer.getByLabel(/^Time · /).fill("10:30");
+    await expect(composer.locator(".cs-context-row")).toContainText("Date · Tue, 22 Dec 2026 10:30");
+    await composer.getByRole("button", { name: "Remove schedule" }).click();
+    await expect(composer.getByLabel("Target date")).toHaveValue("");
+    await expect(composer.getByLabel(/^Time · /)).toHaveValue("");
+    await expect(composer.locator(".cs-context-row")).toHaveCount(0);
+    await expect(composer.getByRole("button", { name: "Remove schedule" })).toHaveCount(0);
+    await expect(composer.locator(".cs-schedule-summary")).toHaveCount(0);
+    await expect(composer).not.toContainText("Scheduling blocked");
+    await expect(composer).not.toContainText("Add an internal title.");
 
     // Single account uses one editor with usable format controls and no customise panel.
     await composer.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" }).check();
@@ -599,7 +610,6 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     const composer = page.getByRole("region", { name: "Content composer" });
 
     // Context summary and timing.
-    await page.locator("summary", { hasText: "Organisation" }).click();
     await page.getByLabel("Target date").fill("2026-12-22");
     await page.getByLabel("Time · Africa/Johannesburg").fill("10:00");
     await expect(page.locator(".cs-context-row")).toContainText("Date · Tue, 22 Dec 2026 10:00");
@@ -660,8 +670,12 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await page.getByRole("tab", { name: "Calendar" }).click();
     await page.getByRole("button", { name: "Add content on 2026-12-22" }).click();
     await expect(page.locator(".cs-context-row")).toContainText("Date · Tue, 22 Dec 2026 09:00");
+    await expect(page.getByLabel("Target date")).toHaveValue("2026-12-22");
+    await expect(page.getByLabel(/^Time · /)).toHaveValue("09:00");
     await page.getByRole("button", { name: "Remove date context" }).click();
     await expect(page.locator(".cs-context-row")).toHaveCount(0);
+    await expect(page.getByLabel("Target date")).toHaveValue("");
+    await expect(page.getByLabel(/^Time · /)).toHaveValue("");
     await page.getByRole("button", { name: "← Back" }).click();
 
     await page.getByRole("tab", { name: "Series" }).click();
@@ -829,9 +843,8 @@ test.describe("Vessel client review and mobile composer", () => {
     await expect(page.getByLabel("Caption", { exact: true })).toHaveValue("Cold brew, slow mornings.");
 
     // Link the draft to a launch and date for the calendar entry.
-    await page.locator("summary", { hasText: "Organisation" }).click();
     await page.getByLabel("Internal title").fill("Cold brew walkthrough");
-    await page.locator("summary", { hasText: "Campaign" }).click();
+    await page.locator("summary", { hasText: "Campaign & series" }).click();
     await page.getByLabel("Campaign").selectOption({ label: "Christmas Collection Launch" });
     const linkDialog = page.getByRole("dialog");
     await expect(linkDialog).toContainText("Keeps the same ID, edit history, comments and existing schedule");

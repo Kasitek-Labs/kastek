@@ -157,7 +157,6 @@ test("Content variants keep identity through calendar moves and review", async (
   await reset(page, "/growth/content");
   await page.getByRole("button", { name: "Create content" }).first().click();
   await page.getByRole("button", { name: /Social post/ }).click();
-  await page.locator("summary", { hasText: "Organisation" }).click();
   await page.getByLabel("Internal title").fill("Summer menu idea");
   const firstDay = await localDay(page, 2);
   await page.getByLabel("Target date").fill(firstDay);
@@ -496,7 +495,6 @@ test("Scenario 1: Independent series drafts without a campaign and moves single 
 
   const seriesCard = page.locator(".lab-glass-card", { hasText: "Weekly Roast Note" }).first();
   await seriesCard.getByRole("button", { name: "Draft edition" }).click();
-  await page.locator("summary", { hasText: "Organisation" }).click();
   await page.getByLabel("Internal title").fill("Weekly Roast Note · Issue 1");
   const firstDay = await localDay(page, 2);
   await page.getByLabel("Target date").fill(firstDay);
@@ -573,7 +571,6 @@ test("Scenario 2: Public-only social promotion skips audience and recovers singl
   // Complete social post, approve, and publish with one destination simulated failing
   await page.goto(currentUrl);
   await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
-  await page.locator("summary", { hasText: "Organisation" }).click();
   await page
     .getByLabel("Caption", { exact: true })
     .fill("Drop in Saturday 10:00–15:00 for a complimentary flight.");

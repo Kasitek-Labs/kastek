@@ -365,7 +365,6 @@ test("Cross-client linking only lists work from the current client scope", async
   const mediaDialog = page.getByRole("dialog", { name: "Media library" });
   await mediaDialog.getByRole("button", { name: /^Select Iced Pour-Over Morning Ritual/ }).click();
   await mediaDialog.getByRole("button", { name: "Done" }).click();
-  await page.locator("summary", { hasText: "Organisation" }).click();
   await page.getByLabel("Internal title").fill("Growth-only secret draft");
   await page.getByLabel("Caption", { exact: true }).fill("Only the Growth workspace owns this draft.");
   await page.getByRole("button", { name: "Save draft" }).click();
@@ -449,7 +448,6 @@ test("Planned launch coordinates phases and identifies missing assets and approv
   await stage(page, "Content");
   await page.getByRole("button", { name: "Create new", exact: true }).click();
   await page.getByRole("button", { name: /Social post/ }).click();
-  await page.locator("summary", { hasText: "Organisation" }).click();
   await page.getByLabel("Internal title").fill("Menu launch hero");
   await page.getByLabel("Caption", { exact: true }).fill("Seasonal plates and a fresh roast, ready this week.");
   await page.getByRole("button", { name: "Save draft" }).click();

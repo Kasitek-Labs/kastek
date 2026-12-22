@@ -1290,7 +1290,6 @@ test.describe("Phase 5 local real stack", () => {
     ).toBe("CHANGES_REQUESTED");
 
     // Schedule through the UI; success is only reported after the durable job exists.
-    await composer.locator("summary", { hasText: "Organisation" }).click();
     const scheduledDate = futureWallDate(4);
     await page.locator("#cs-date").fill(scheduledDate);
     await page.locator("#cs-time").fill("10:00");
@@ -1473,10 +1472,6 @@ test.describe("Phase 5 local real stack", () => {
         )[0]!.status,
       )
       .toBe("APPROVED");
-    await editedComposer.locator("summary", { hasText: "Organisation" }).click();
-    if (!(await editedComposer.locator("#cs-date").isVisible())) {
-      await editedComposer.locator("summary", { hasText: "Organisation" }).click();
-    }
     await page.locator("#cs-date").fill(scheduledDate);
     await page.locator("#cs-time").fill("10:00");
     const reschedulePromise = page.waitForResponse(
