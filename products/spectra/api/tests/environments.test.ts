@@ -251,8 +251,8 @@ test("evaluation environments: offline preview uses host capabilities without pr
 });
 
 test("regression plans validate pinned evaluation environments and flag environment conflicts", async () => {
-  const { app } = await createTestApp();
-  const { base, headers } = await workspaceBase(app, "env-plan-owner@example.com");
+  const { app, store } = await createTestApp();
+  const { base, headers, workspaceId } = await workspaceBase(app, "env-plan-owner@example.com");
   const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites as any[];
   const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets as any[];
   const suiteId = suites[0].id;
@@ -342,10 +342,16 @@ test("regression plans validate pinned evaluation environments and flag environm
   const savedPinned = await app.inject({ method: "GET", url: `${base}/regression-plans/env-plan`, headers });
   assert.equal(savedPinned.json().plan.freshness.stale, false);
 
-  // Launch records the environment reference in execution inputs.
+  // Launch records the environment reference in execution inputs and per-run context.
   const launched = await app.inject({ method: "POST", url: `${base}/plan-executions`, headers, payload: { planId: "env-plan" } });
   assert.equal(launched.statusCode, 202, launched.body);
   assert.deepEqual(launched.json().execution.inputs.environment, { id: "env-plan-ephemeral", revision: 1 });
+  const runId = launched.json().execution.runIds[0] as string;
+  const runContext = await store.getWorkflow(workspaceId, "run_environments", runId);
+  assert.equal(runContext?.data.environmentId, "env-plan-ephemeral");
+  assert.equal(runContext?.data.environmentRevision, 1);
+  assert.equal(runContext?.data.profileId, "env-plan-profile");
+  assert.equal(runContext?.data.profileRevision, 1);
 
   // Archived environments block validation.
   await app.inject({ method: "POST", url: `${base}/environments/env-plan-ephemeral/archive`, headers, payload: {} });
@@ -358,4 +364,73 @@ test("regression plans validate pinned evaluation environments and flag environm
   assert.equal(archived.statusCode, 200);
   assert.equal(archived.json().valid, false);
   assert.match(archived.json().blockers.join(" "), /archived/);
+});
+
+test("agent profiles declare runtimeKind and portable credential slots without secret values", async () => {
+  const { app } = await createTestApp();
+  const { base, headers } = await workspaceBase(app, "env-profile-owner@example.com");
+  const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets as any[];
+  const targetId = targets[0].id;
+  const created = await app.inject({
+    method: "POST",
+    url: `${base}/profiles`,
+    headers,
+    payload: {
+      id: "agno-support",
+      draft: {
+        name: "Agno support",
+        runtimeKind: "agno",
+        instructions: "Answer using the policy.",
+        model: { provider: "openai", model: "gpt-4.1-mini" },
+        targetId,
+        credentialSlots: [
+          { name: "CRM_API_KEY", target: "tools[0].apiKey", required: true },
+          { name: "OPTIONAL_KEY", target: "metadata.optionalKey" },
+        ],
+      },
+    },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  assert.equal(created.json().profile.draft.runtimeKind, "agno");
+  assert.equal(created.json().profile.draft.credentialSlots.length, 2);
+  const published = await app.inject({ method: "POST", url: `${base}/profiles/agno-support/publish`, headers, payload: {} });
+  assert.equal(published.statusCode, 201, published.body);
+  assert.equal(published.json().revision.draft.runtimeKind, "agno");
+  assert.match(published.json().revision.checksum, /^[a-f0-9]{64}$/);
+
+  const defaultRuntime = await app.inject({
+    method: "POST",
+    url: `${base}/profiles`,
+    headers,
+    payload: { id: "legacy-default", draft: { name: "Legacy", instructions: "x", model: { model: "openrouter/free" }, targetId } },
+  });
+  assert.equal(defaultRuntime.statusCode, 201, defaultRuntime.body);
+  assert.equal(defaultRuntime.json().profile.draft.runtimeKind, "nexus");
+
+  const invalidRuntime = await app.inject({
+    method: "POST",
+    url: `${base}/profiles`,
+    headers,
+    payload: { id: "bad-runtime", draft: { name: "Bad", runtimeKind: "unknown", instructions: "x", model: { model: "openrouter/free" }, targetId } },
+  });
+  assert.equal(invalidRuntime.statusCode, 400);
+  assert.match(invalidRuntime.json().error.message, /runtimeKind/);
+
+  const inlineSlotSecret = await app.inject({
+    method: "POST",
+    url: `${base}/profiles`,
+    headers,
+    payload: {
+      id: "inline-secret-slot",
+      draft: {
+        name: "Bad slot",
+        instructions: "x",
+        model: { model: "openrouter/free" },
+        targetId,
+        credentialSlots: [{ name: "KEY", target: "tools[0].apiKey", value: "sk-should-not-store" }],
+      },
+    },
+  });
+  assert.equal(inlineSlotSecret.statusCode, 400);
+  assert.match(inlineSlotSecret.json().error.message, /value|allowed|Secrets/i);
 });

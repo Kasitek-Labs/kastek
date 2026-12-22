@@ -350,11 +350,13 @@ export function normalizeManagedProfile(raw: JsonObject): WorkflowProfile {
   const lastRun = rec(raw.lastRun);
   const plans = Array.isArray(raw.plans) ? raw.plans.map((item) => str(rec(item).id)).filter(Boolean) : [];
   const affectedPlans = plans.length > 0 ? plans : arr(raw.affectedPlans).map(String);
+  const draftRuntime = str(rec(raw.draft).runtimeKind ?? raw.runtimeKind) || "nexus";
   return {
     id: str(raw.id),
     name: str(raw.name ?? raw.id),
     description: str(raw.description),
     lifecycle: str(raw.lifecycle ?? "draft"),
+    runtimeKind: draftRuntime === "agno" ? "agno" : "nexus",
     currentRevision: num(raw.currentRevision ?? raw.publishedRevision),
     latestChecksum: str(raw.latestChecksum ?? raw.contentHash) || null,
     hasUnpublishedChanges: Boolean(raw.hasUnpublishedChanges ?? raw.hasDraft),
@@ -385,6 +387,7 @@ export function normalizeDirectProfileSummary(item: JsonObject): WorkflowProfile
     name: str(profile.title ?? profile.name ?? id),
     description: str(profile.description),
     lifecycle: str(lifecycle.status ?? (item.hasDraft ? "draft" : "published")),
+    runtimeKind: str(profile.runtimeKind ?? item.runtimeKind) === "agno" ? "agno" : "nexus",
     currentRevision: num(profile.revision ?? lifecycle.publishedRevision),
     latestChecksum: str(profile.contentHash) || null,
     hasUnpublishedChanges: Boolean(item.hasDraft),
@@ -426,6 +429,7 @@ export function normalizeDirectProfileDetail(detail: JsonObject): WorkflowProfil
     name: str(profile.title ?? profile.name ?? id),
     description: str(profile.description),
     lifecycle: str(lifecycle.status ?? (detail.draft ? "draft" : "published")),
+    runtimeKind: str(profile.runtimeKind ?? draft.runtimeKind ?? lifecycle.runtimeKind) === "agno" ? "agno" : "nexus",
     currentRevision: num(profile.revision ?? lifecycle.publishedRevision),
     latestChecksum: str(profile.contentHash) || latest?.checksum || null,
     hasUnpublishedChanges: Boolean(detail.draft),
@@ -1558,12 +1562,13 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       return {
         name: id || "support-agent",
         description: "",
+        runtimeKind: "nexus",
         instructions: "",
         model: { model: "openrouter/free" },
       };
     },
     profileDraftPlaceholder() {
-      return '{\n  "name": "support-agent",\n  "description": "Support replies",\n  "instructions": "Answer using the workspace policy.",\n  "model": { "model": "openrouter/free" }\n}';
+      return '{\n  "name": "support-agent",\n  "description": "Support replies",\n  "runtimeKind": "nexus",\n  "instructions": "Answer using the workspace policy.",\n  "model": { "model": "openrouter/free" }\n}';
     },
     async listProfiles(filters = {}, signal) {
       const result = await managedApi.profiles(workspaceId, filters, signal);

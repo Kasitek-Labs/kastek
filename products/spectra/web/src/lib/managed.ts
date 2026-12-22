@@ -262,11 +262,11 @@ export const managedApi = {
 
   runs: (workspaceId: string, limit = 50, signal?: AbortSignal) =>
     request<{ runs: Run[]; limit: number }>(`/api/workspaces/${workspaceId}/runs?limit=${limit}`, { signal }),
-  submitRun: (workspaceId: string, suiteId: string, targetId: string, idempotencyKey: string) =>
+  submitRun: (workspaceId: string, suiteId: string, targetId: string, idempotencyKey: string, extra: Record<string, unknown> = {}) =>
     request<{ run: Run; created: boolean }>(`/api/workspaces/${workspaceId}/runs`, {
       method: "POST",
       headers: { "idempotency-key": idempotencyKey },
-      body: { suiteId, targetId, idempotencyKey },
+      body: { ...extra, suiteId, targetId, idempotencyKey },
     }),
   run: (workspaceId: string, runId: string, signal?: AbortSignal) =>
     request<RunDetail>(`/api/workspaces/${workspaceId}/runs/${runId}`, { signal }),

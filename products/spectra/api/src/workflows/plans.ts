@@ -855,6 +855,8 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
     const executionId = typeof body.executionId === "string" && body.executionId.trim() ? body.executionId.trim() : newId();
     if (await getData(deps, workspaceId, "plan_executions", executionId)) throw conflict("EXECUTION_EXISTS", `Execution ${executionId} already exists`);
     const createdRuns: string[] = [];
+    const environmentRef = validation.plan.pins.environment;
+    const providerConnectionId = typeof body.providerConnectionId === "string" && body.providerConnectionId.trim() ? body.providerConnectionId.trim() : undefined;
     try {
       for (const suiteId of config.suiteIds) {
         const result = await deps.store.createRun({
@@ -868,6 +870,25 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
           privateRunnerId,
         });
         createdRuns.push(result.run.id);
+        if (environmentRef) {
+          const latest = await deps.store.getWorkflow(workspaceId, "environments", environmentRef.id);
+          const latestData = latest && typeof latest.data === "object" ? (latest.data as Record<string, unknown>) : {};
+          const environmentLifecycle = asRecord(asRecord(latestData.definition).lifecycle ? latestData.definition : {}).lifecycle;
+          await putData(deps, workspaceId, "run_environments", result.run.id, {
+            runId: result.run.id,
+            workspaceId,
+            environmentId: environmentRef.id,
+            ...(environmentRef.revision !== undefined ? { environmentRevision: environmentRef.revision } : {}),
+            profileId: config.profileId,
+            profileRevision: config.profileRevision,
+            executionId,
+            planId,
+            suiteId,
+            ...(providerConnectionId ? { providerConnectionId } : {}),
+            ...(typeof environmentLifecycle === "string" ? { environmentLifecycle } : {}),
+            createdAt: nowIso(),
+          });
+        }
       }
     } catch (error) {
       for (const runId of createdRuns) await deps.store.cancelRun(workspaceId, runId).catch(() => undefined);

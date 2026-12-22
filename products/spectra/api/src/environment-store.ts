@@ -241,13 +241,62 @@ export class SpectraEvalStoreView {
     if (!revisionRecord) return undefined;
     const data = workflowData(revisionRecord);
     const draft = isRecord(data.draft) ? data.draft : {};
+    const timestamp = String(data.publishedAt ?? data.createdAt ?? new Date().toISOString());
+    const runtimeKind = String(draft.runtimeKind ?? "nexus");
+    const slots = Array.isArray(draft.credentialSlots) ? draft.credentialSlots : [];
+    const modelValue = draft.model;
+    const model = isRecord(modelValue)
+      ? {
+          model: typeof modelValue.model === "string" && modelValue.model.trim() ? modelValue.model.trim() : "openrouter/free",
+          ...(typeof modelValue.provider === "string" && modelValue.provider.trim() ? { provider: modelValue.provider.trim() } : {}),
+        }
+      : { model: typeof modelValue === "string" && modelValue.trim() ? modelValue.trim() : "openrouter/free" };
     return {
       id: profileId,
       revision: requested,
-      contentHash: String(data.checksum ?? ""),
-      ...draft,
-      name: String(draft.name ?? profileData.name ?? profileId),
-      ...(data.createdAt ? { createdAt: String(data.createdAt) } : {}),
+      contentHash: String(data.checksum ?? data.contentHash ?? ""),
+      title: String(draft.name ?? profileData.name ?? profileId),
+      ...(typeof draft.description === "string" && draft.description ? { description: draft.description } : {}),
+      agent: {
+        name: String(draft.name ?? profileData.name ?? profileId),
+        instructions: typeof draft.instructions === "string" ? draft.instructions : "",
+        model,
+        ...(Array.isArray(draft.tools) && draft.tools.length > 0
+          ? { tools: draft.tools.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry)) }
+          : {}),
+        ...(Array.isArray(draft.builtinTools) ? { builtinTools: draft.builtinTools.map(String) } : {}),
+        metadata: {
+          ...(isRecord(draft.metadata) ? draft.metadata : {}),
+          spectraRuntimeKind: runtimeKind,
+        },
+      },
+      credentials: slots
+        .filter((slot): slot is Record<string, unknown> => Boolean(slot) && typeof slot === "object" && !Array.isArray(slot))
+        .map((slot) => ({
+          name: String(slot.name ?? ""),
+          label: String(slot.name ?? ""),
+          target: String(slot.target ?? ""),
+          required: slot.required === true,
+        }))
+        .filter((slot) => slot.name && slot.target),
+      requires: { features: [], toolRefs: [] },
+      source: "manual",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      ...(runtimeKind ? { runtimeKind } : {}),
     } as unknown as StoredAgentProfile;
+  }
+
+  async saveProfileDeployment(record: Record<string, unknown>): Promise<void> {
+    const id = typeof record.id === "string" && record.id ? record.id : `deployment-${Date.now()}`;
+    await this.store.putWorkflow(this.workspaceId, "profile_deployments", id, { ...record, workspaceId: this.workspaceId });
+  }
+
+  async listProfileDeployments(filter: { profileId?: string; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const records = await this.store.listWorkflow(this.workspaceId, "profile_deployments");
+    let items = records.map((record) => workflowData(record));
+    if (filter.profileId) items = items.filter((item) => item.profileId === filter.profileId);
+    items.sort((a, b) => String(b.deployedAt ?? b.createdAt ?? "").localeCompare(String(a.deployedAt ?? a.createdAt ?? "")));
+    return filter.limit !== undefined ? items.slice(0, filter.limit) : items;
   }
 }

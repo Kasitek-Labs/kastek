@@ -637,6 +637,11 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         targetId: z.uuid(),
         idempotencyKey: z.string().trim().min(1).max(120).optional(),
         runnerId: z.string().trim().min(1).max(64).optional(),
+        environmentId: z.string().trim().min(1).max(120).optional(),
+        environmentRevision: z.number().int().positive().optional(),
+        profileId: z.string().trim().min(1).max(120).optional(),
+        profileRevision: z.number().int().positive().optional(),
+        providerConnectionId: z.string().trim().min(1).max(120).optional(),
       })
       .parse(request.body ?? {});
     const headerKey = headerValue(request.headers["idempotency-key"]);
@@ -659,11 +664,37 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       createdByName: ctx.account.displayName,
       privateRunnerId,
     });
+    if (body.environmentId) {
+      const environmentRecord = await store.getWorkflow(workspaceId, "environments", body.environmentId);
+      if (!environmentRecord) throw notFound("Evaluation environment");
+      const environmentData = environmentRecord.data as Record<string, unknown>;
+      const lifecycle = environmentData.status;
+      if (lifecycle === "archived") throw conflict("ENVIRONMENT_ARCHIVED", "Archived environments cannot be launched");
+      if (lifecycle === "draft") throw conflict("ENVIRONMENT_NOT_PUBLISHED", "Publish the environment before launch");
+      const definition = environmentData.definition as Record<string, unknown> | undefined;
+      const envLifecycle = typeof definition?.lifecycle === "string" ? definition.lifecycle : "";
+      if (envLifecycle !== "connected" && !body.profileId) {
+        throw badRequest("Ephemeral and persistent environments require a pinned profileId", "ENVIRONMENT_PROFILE_REQUIRED");
+      }
+      await store.putWorkflow(workspaceId, "run_environments", result.run.id, {
+        runId: result.run.id,
+        workspaceId,
+        environmentId: body.environmentId,
+        ...(body.environmentRevision !== undefined ? { environmentRevision: body.environmentRevision } : {}),
+        ...(body.profileId ? { profileId: body.profileId } : {}),
+        ...(body.profileRevision !== undefined ? { profileRevision: body.profileRevision } : {}),
+        ...(body.providerConnectionId ? { providerConnectionId: body.providerConnectionId } : {}),
+        executionId: result.run.id,
+        suiteId: result.run.suiteId,
+        createdAt: new Date().toISOString(),
+      });
+    }
     if (result.created) {
       await audit(ctx, "run.submitted", "run", result.run.id, {
         suiteId: result.run.suiteId,
         targetId: result.run.targetId,
         totalCases: result.run.totalCases,
+        ...(body.environmentId ? { environmentId: body.environmentId } : {}),
         ...(privateRunnerId ? { executionMode: "private", runnerId: privateRunnerId } : {}),
       });
     }
@@ -687,7 +718,20 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     if (!run) throw notFound("Run");
     const trials = await store.getTrials(runId);
     const activeBaseline = await store.getActiveBaseline(workspaceId, run.suiteId);
-    return { run, trials, activeBaseline };
+    const runEnvironment = await store.getWorkflow(workspaceId, "run_environments", runId);
+    const trialEnvironmentRecords = await store.listWorkflow(workspaceId, "trial_environments");
+    const trialEnvironments = Object.fromEntries(
+      trialEnvironmentRecords
+        .filter((record) => (record.data as Record<string, unknown>).runId === runId)
+        .map((record) => [String((record.data as Record<string, unknown>).trialId ?? record.id), record.data]),
+    );
+    return {
+      run,
+      trials,
+      activeBaseline,
+      ...(runEnvironment ? { environment: { ...runEnvironment.data, id: runEnvironment.id } } : {}),
+      ...(Object.keys(trialEnvironments).length > 0 ? { trialEnvironments } : {}),
+    };
   });
 
   app.get("/api/workspaces/:workspaceId/runs/:runId/trials/:trialId/trajectory", async (request, reply) => {

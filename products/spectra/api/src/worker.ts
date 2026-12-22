@@ -12,6 +12,12 @@ import {
   type HostRuntimeOptions,
 } from "@kasitek/evals-host";
 import { AgentServerTargetAdapter } from "@kasitek/evals-targets";
+import {
+  EnvironmentRunnerError,
+  executeEnvironmentTrial,
+  readRunEnvironmentContext,
+  writeRunEnvironmentInfo,
+} from "./environment-runner.js";
 import { decryptSecret, sha256Hex } from "./crypto.js";
 import {
   TargetExecutionError,
@@ -199,6 +205,107 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       // retry rather than an automatic duplicate external write.
       await store.markDispatchAttempted(trial.id, workerId);
     }
+    const runEnvironment = await readRunEnvironmentContext(store, run.workspaceId, run.id);
+    if (runEnvironment) {
+      const environmentRecord = await store.getWorkflow(run.workspaceId, "environments", runEnvironment.environmentId);
+      const environmentDefinition = environmentRecord && typeof environmentRecord.data === "object"
+        ? (environmentRecord.data as Record<string, unknown>).definition as Record<string, unknown> | undefined
+        : undefined;
+      const environmentLifecycle = environmentDefinition && typeof environmentDefinition.lifecycle === "string"
+        ? environmentDefinition.lifecycle
+        : undefined;
+      if (environmentLifecycle && environmentLifecycle !== "connected") {
+        await store.markDispatchAttempted(trial.id, workerId);
+        let compiledForEnvironment: ReturnType<typeof compileHostedPlan> | undefined;
+        const environmentResult = await executeEnvironmentTrial(
+          {
+            store,
+            workspaceId: run.workspaceId,
+            run,
+            trial,
+            context: runEnvironment,
+            owner: workerId,
+            ...(options.resolveSecret ? { resolveSecret: options.resolveSecret } : {}),
+            ...(options.resolveConnection ? { resolveConnection: options.resolveConnection } : {}),
+            ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+            ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+            timeoutMs: policy.timeoutMs,
+          },
+          async ({ targetSnapshot, executionAdapter, extraSecrets }) => {
+            const suite = hostedSuiteForRun(run);
+            const compiled = compileHostedPlan({
+              suite,
+              target: targetSnapshot,
+              planId: `run:${run.id}:${trial.caseId}:1`,
+              now: run.startedAt ?? run.createdAt,
+            });
+            compiledForEnvironment = compiled;
+            if (!compiled.ok || !compiled.plan) {
+              throw new TargetExecutionError(
+                "worker_error",
+                `Plan compilation failed: ${compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ")}`,
+              );
+            }
+            const runtime: HostRuntimeOptions = {
+              storage: { recordTrial() {} },
+              network: {
+                policy,
+                fetch: options.fetchImpl ?? fetch,
+                lookup: options.lookupImpl ?? (async (hostname) => lookup(hostname, { all: true, verbatim: true })),
+              },
+              credentials: { async resolve() { return null; } },
+              execution: executionAdapter,
+            };
+            return await executeHostedTrial(runtime, {
+              plan: compiled.plan,
+              runId: run.id,
+              suite,
+              target: targetSnapshot,
+              taskId: trial.caseId,
+              trial: 1,
+              now: () => new Date().toISOString(),
+              ...(extraSecrets.length > 0 ? { redaction: { extraSecrets } } : {}),
+            });
+          },
+        );
+        const outcome = hostedTrialOutcome(environmentResult.trial);
+        const canonical = environmentResult.trial;
+        const trialFingerprint = canonicalTrialFingerprint(canonical);
+        const compiled = compiledForEnvironment;
+        const completed = await store.completeTrial({
+          trialId: trial.id,
+          workerId,
+          status: outcome.status,
+          actual: outcome.actual,
+          grades: outcome.grades,
+          passed: outcome.passed,
+          latencyMs: outcome.latencyMs,
+          costUsd: outcome.costUsd,
+          error: outcome.error,
+          completedAt: new Date().toISOString(),
+          canonical: {
+            engineVersion: "0.2.0",
+            planId: compiled?.plan?.planId ?? `run:${run.id}:${trial.caseId}:1`,
+            planDigest: compiled?.plan ? compiled.plan.digest ?? sha256Json(compiled.plan as never) : sha256Json({ runId: run.id, trialId: trial.id }),
+            suiteHash: compiled?.plan?.suiteHash ?? sha256Json(hostedSuiteForRun(run) as never),
+            trialFingerprint,
+            score: outcome.score,
+            passAtK: null,
+            verdict: outcome.status,
+            trial: canonical,
+          },
+        });
+        await store.putWorkflow(run.workspaceId, "trial_environments", trial.id, {
+          trialId: trial.id,
+          runId: run.id,
+          ...environmentResult.environmentInfo,
+          capturedAt: new Date().toISOString(),
+        });
+        await writeRunEnvironmentInfo(store, run.workspaceId, runEnvironment, environmentResult.environmentInfo);
+        await persistEvidenceIfTerminal(completed.run, options);
+        return true;
+      }
+    }
     let nexusAdapter: ReturnType<HostExecutionAdapter["createTargetAdapter"]> | undefined;
     let nexusSecret: string | undefined;
     if (run.targetSnapshot.kind === "nexus") {
@@ -341,8 +448,8 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     });
     await persistEvidenceIfTerminal(completed.run, options);
   } catch (error) {
-    const code = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError ? error.code : "worker_error";
-    const message = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError ? error.message : "Trial execution failed";
+    const code = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError || error instanceof EnvironmentRunnerError ? error.code : "worker_error";
+    const message = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError || error instanceof EnvironmentRunnerError ? error.message : "Trial execution failed";
     try {
       const completed = await store.completeTrial({
         trialId: trial.id,

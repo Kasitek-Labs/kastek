@@ -400,6 +400,8 @@ export interface RunDetail {
   run: Run;
   trials: Trial[];
   activeBaseline: Baseline | null;
+  environment?: JsonObject;
+  trialEnvironments?: Record<string, JsonObject>;
 }
 
 /* ------------------------------------------------------------------ direct */
@@ -713,6 +715,7 @@ export interface WorkflowProfile {
   name: string;
   description: string;
   lifecycle: string;
+  runtimeKind?: "nexus" | "agno";
   currentRevision: number;
   latestChecksum: string | null;
   hasUnpublishedChanges: boolean;

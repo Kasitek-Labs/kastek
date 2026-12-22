@@ -638,6 +638,25 @@ export function RunDetailPage() {
               {run.targetSnapshot.kind === "fixture" ? "Scripted fixture target — no live model or tool calls." : "HTTP JSON target — internal model calls only known when reported."}
             </p>
           )}
+          {detail.environment ? (() => {
+            const info = rec(rec(detail.environment).environmentInfo ?? {});
+            const environmentRecord = rec(detail.environment);
+            const environmentId = String(environmentRecord.environmentId ?? "");
+            const revision = environmentRecord.environmentRevision ?? rec(info).environmentRevision;
+            return (
+              <p className="muted small" data-testid="run-environment-provenance">
+                Environment <strong>{environmentId}</strong>
+                {revision !== undefined ? ` r${String(revision)}` : ""}
+                {info.lifecycle ? ` · ${String(info.lifecycle)}` : ""}
+                {info.runtimeRef ? ` · runtime ${String(info.runtimeRef)}` : ""}
+                {info.runtimeDigest ? ` · digest ${String(info.runtimeDigest).slice(0, 18)}…` : ""}
+                {info.profileId ? ` · profile ${String(info.profileId)} r${String(info.profileRevision ?? "?")}` : ""}
+                {info.leaseId ? ` · lease ${String(info.leaseId).slice(0, 8)}` : ""}
+                {info.cleanupStatus ? ` · cleanup ${String(info.cleanupStatus)}` : ""}
+                {info.resetStatus ? ` · reset ${String(info.resetStatus)}` : ""}
+              </p>
+            );
+          })() : null}
         </div>
         <div className="page-actions">
           {canRun && active ? (
