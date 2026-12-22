@@ -10,6 +10,12 @@ import type { CloudInferenceConfig } from "../config.js";
  * do not understand `constraints` keep working: the legacy `contextLength`
  * per model and the route-level checks are unchanged.
  *
+ * This file is also the cross-repository contract fixture. Agent Server keeps
+ * a mirrored copy in `packages/core/src/provider-catalog/constraints.ts` and
+ * both test suites assert they produce identical payloads
+ * (`products/cloud/api/tests/inference-constraints.test.ts` and
+ * `agents/test/cloud-constraints-parity.test.ts`). Change one, change both.
+ *
  * Bump this version for any semantic change (new accounting, stricter
  * bounds, or a field changing meaning). Agents must treat an unknown version
  * as unknown limits, not as "no limits" — see the Agent Server resolver.
