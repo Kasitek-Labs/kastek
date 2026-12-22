@@ -1,3 +1,6 @@
+import { copyFile, mkdir, access } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import type { TrialResult } from "@kasitek/evals-contracts";
 import { gradeHostedOutput } from "@kasitek/evals-host";
 import {
@@ -133,6 +136,28 @@ export async function executeRuntimeCliTrial(
     network: "none",
     resourceLimits: { timeoutSeconds: Math.max(1, Math.ceil(timeoutMs / 1000)) },
   });
+  if (config.options?.hostAuthSeed === true) {
+    const home = process.env.HOME || homedir();
+    const candidates = kind === "codex"
+      ? [
+          { source: process.env.CODEX_HOST_AUTH_FILE || join(home, ".codex", "auth.json"), target: ".codex-home/auth.json" },
+          { source: process.env.CODEX_HOST_CONFIG_FILE || join(home, ".codex", "config.toml"), target: ".codex-home/config.toml" },
+        ]
+      : [
+          { source: process.env.OPENCODE_HOST_AUTH_FILE || join(home, ".local", "share", "opencode", "auth.json"), target: ".local/share/opencode/auth.json" },
+          { source: process.env.OPENCODE_HOST_CONFIG_FILE || join(home, ".config", "opencode", "opencode.jsonc"), target: ".config/opencode/opencode.jsonc" },
+        ];
+    for (const candidate of candidates) {
+      try {
+        await access(candidate.source);
+        const destination = join(workspace.cwd, candidate.target);
+        await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
+        await copyFile(candidate.source, destination);
+      } catch {
+        // Optional host auth seed; missing files leave the CLI to its own authentication.
+      }
+    }
+  }
   let cleanupFailures: string[] = [];
   try {
     const invoked = await runtime.invoke({
