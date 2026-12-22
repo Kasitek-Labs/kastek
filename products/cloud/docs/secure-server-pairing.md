@@ -55,7 +55,7 @@ pnpm pairing create \
   --cloud-issuer https://nexus.example.com \
   --cloud-workspace "<cloud-workspace-id>" \
   --server-url https://agents.example.com \
-  --permissions agents:read,runs:read,sessions:write,sessions:read \
+  --preset operator \
   --ttl-seconds 300 \
   --yes
 ```
@@ -65,6 +65,13 @@ code has 256 bits of entropy, is shown once, is stored only as a SHA-256 hash on
 Agent Server, is single-use and expires in at most 300 seconds. `POST /v1/pairing/inspect`
 returns a signed assertion for the code without consuming it; `POST /v1/pairing/complete`
 consumes it atomically.
+
+`--preset readonly|operator|full` (or an explicit `--permissions` CSV) defines the
+local ceiling. `full` includes `providers:manage` and `web_search:manage` and is meant
+for a trusted operator's own managed preview. Presets affect only newly created
+pairings; an existing pairing keeps its stored ceiling until it is deliberately
+re-paired. Cloud owners and admins receive those two management grants only when the
+ceiling includes them, and members never receive them.
 
 Other CLI commands: `pnpm pairing list`, `pnpm pairing revoke <pairingId>` and
 `pnpm pairing rotate-key`.
@@ -133,14 +140,19 @@ its gateway key. No shared server credential is stored or forwarded.
 
 Paired tokens are checked against a route permission boundary for `/v1` and the
 remaining `/ui` SSE protocol endpoints (activity, run events, timelines and evaluation
-run events). Server administration routes (API keys, users, enterprise providers,
-operator grants, template references, private connectors, provider connections,
-webhook management, outbox and release/approval policies) are denied to paired tokens
-even if the Cloud role is owner/admin. Streams re-check the pairing active state and
-token expiry on their refresh loop and close with `authorization_lost` when revoked or
-expired. The local permission ceiling always wins over the Cloud workspace role:
-members receive only the read/invoke subset; owner/admin roles receive only the
-approved ceiling.
+run events). Local administration routes (API keys, users, enterprise providers,
+operator grants, template references, private connectors, webhook management, outbox
+and release policies) remain denied to paired tokens even if the Cloud role is
+owner/admin. Paired tokens may read approval policies for the Approvals screen;
+approval policy writes remain local-administrator only. Provider connection
+mutations require `providers:manage`; web search
+settings, credential and test routes require `web_search:manage`. Those grants are
+issued only to Cloud owners/admins and only within the host ceiling, and the paired UI
+uses the returned capabilities instead of a local admin role. Streams re-check the
+pairing active state and token expiry on their refresh loop and close with
+`authorization_lost` when revoked or expired. The local permission ceiling always wins
+over the Cloud workspace role: members receive only the read/invoke subset; owner/admin
+roles receive only the approved ceiling.
 
 ## Claims
 

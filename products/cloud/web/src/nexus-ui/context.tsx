@@ -24,6 +24,10 @@ export interface SessionInfo {
   principalId: string;
   role: "admin" | "user";
   grants: string[];
+  capabilities?: {
+    manageProviders?: boolean;
+    manageWebSearch?: boolean;
+  };
   hasPasswordAccount: boolean;
   email?: string;
   displayName?: string;
@@ -45,6 +49,8 @@ export interface AgentsUiPermissions {
   deploy: boolean;
   invoke: boolean;
   manageWorkspace: boolean;
+  manageProviders: boolean;
+  manageWebSearch: boolean;
   approve: boolean;
 }
 

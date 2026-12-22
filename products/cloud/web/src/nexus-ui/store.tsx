@@ -34,6 +34,10 @@ import {
   type ToastState,
   type ViewRole,
 } from "./context";
+import { computeDraftVersion } from "./agentVersions";
+
+export { computeDraftVersion };
+
 import type {
   AgentFixture,
   AgentStatus,
@@ -311,7 +315,7 @@ function mapWorkspaceAgent(raw: Record<string, unknown>, detail?: Record<string,
     source,
     status,
     liveVersion,
-    draftVersion: draftRevision,
+    draftVersion: computeDraftVersion(liveVersion, versions, status),
     draftChanges: pendingChanges,
     updatedAt: formatRelative(typeof agent.updatedAt === "string" ? agent.updatedAt : null),
     model: config.model || "—",
@@ -992,6 +996,7 @@ export function AgentsUiRuntimeProvider({
           principalId?: string;
           role?: string;
           grants?: string[];
+          capabilities?: { manageProviders?: boolean; manageWebSearch?: boolean };
         }>("GET", "/v1/auth/me", undefined, { skipUnauthorizedHandler: true });
         if (cancelled) return;
         const nextSession: SessionInfo = {
@@ -1000,6 +1005,14 @@ export function AgentsUiRuntimeProvider({
           principalId: String(me.principalId ?? "host"),
           role: me.role === "admin" ? "admin" : "user",
           grants: Array.isArray(me.grants) ? me.grants : [],
+          ...(me.capabilities
+            ? {
+                capabilities: {
+                  manageProviders: me.capabilities.manageProviders === true,
+                  manageWebSearch: me.capabilities.manageWebSearch === true,
+                },
+              }
+            : {}),
           hasPasswordAccount: false,
           csrfToken: "",
           expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
@@ -1247,28 +1260,28 @@ export function AgentsUiRuntimeProvider({
           typeof draftObject.configHash === "string" ? draftObject.configHash : agent.configHash ?? null;
         const changes = draftChangesBetween(agent, draft);
         setAllAgents((current) =>
-          current.map((item) =>
-            item.id === agentId
-              ? {
-                  ...item,
-                  instructions: draft.instructions,
-                  model: draft.model,
-                  connectionId: draft.connectionId || null,
-                  tools: draft.tools,
-                  builtinTools: draft.builtinTools ?? item.builtinTools ?? [],
-                  knowledge: draft.knowledge,
-                  memoryBindingId: draft.memoryBindingId ?? null,
-                  rawConfig: nextConfig,
-                  draftRevision: revision,
-                  draftVersion: revision,
-                  configHash,
-                  status: item.liveVersion === null ? "draft" : "live_with_changes",
-                  draftChanges: changes.length > 0 ? changes : item.draftChanges,
-                  testStale: true,
-                  updatedAt: "Just now",
-                }
-              : item,
-          ),
+          current.map((item) => {
+            if (item.id !== agentId) return item;
+            const nextStatus: AgentStatus = item.liveVersion === null ? "draft" : "live_with_changes";
+            return {
+              ...item,
+              instructions: draft.instructions,
+              model: draft.model,
+              connectionId: draft.connectionId || null,
+              tools: draft.tools,
+              builtinTools: draft.builtinTools ?? item.builtinTools ?? [],
+              knowledge: draft.knowledge,
+              memoryBindingId: draft.memoryBindingId ?? null,
+              rawConfig: nextConfig,
+              draftRevision: revision,
+              draftVersion: computeDraftVersion(item.liveVersion, item.versions, nextStatus),
+              configHash,
+              status: nextStatus,
+              draftChanges: changes.length > 0 ? changes : item.draftChanges,
+              testStale: true,
+              updatedAt: "Just now",
+            };
+          }),
         );
         return { ok: true, revision, configHash };
       } catch (error) {
@@ -1360,7 +1373,10 @@ export function AgentsUiRuntimeProvider({
           },
           { skipUnauthorizedHandler: false },
         );
-        const version = typeof response.version === "number" ? response.version : agent.draftRevision ?? 1;
+        const version =
+          typeof response.version === "number"
+            ? response.version
+            : computeDraftVersion(agent.liveVersion, agent.versions, "live_with_changes");
         try {
           await loadAgentDetail(id);
         } catch {
@@ -2002,6 +2018,8 @@ export function AgentsUiRuntimeProvider({
         deploy: owner,
         invoke: owner,
         manageWorkspace: owner,
+        manageProviders: owner,
+        manageWebSearch: owner,
         approve: owner,
       };
     }
@@ -2013,6 +2031,10 @@ export function AgentsUiRuntimeProvider({
       deploy: admin || grants.has("agents:deploy") || grants.has("agents:write"),
       invoke: admin || grants.has("agents:invoke") || grants.has("sessions:write"),
       manageWorkspace: admin,
+      manageProviders:
+        session?.capabilities?.manageProviders ?? (admin || grants.has("providers:manage")),
+      manageWebSearch:
+        session?.capabilities?.manageWebSearch ?? (admin || grants.has("web_search:manage")),
       approve: admin || grants.has("agents:write"),
     };
   }, [runtimeMode, session, viewRole]);

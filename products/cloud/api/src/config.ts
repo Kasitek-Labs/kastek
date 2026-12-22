@@ -72,14 +72,6 @@ const configurationSchema = z.object({
     emptyToUndefined,
     z.coerce.number().int().min(1).max(1_000).default(10),
   ),
-  CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS: z.preprocess(
-    emptyToUndefined,
-    z.coerce.number().int().min(1).max(32_768).default(512),
-  ),
-  CLOUD_INFERENCE_MAX_OUTPUT_TOKENS: z.preprocess(
-    emptyToUndefined,
-    z.coerce.number().int().min(1).max(32_768).default(1_024),
-  ),
   CLOUD_INFERENCE_REQUEST_TIMEOUT_MS: z.preprocess(
     emptyToUndefined,
     z.coerce.number().int().min(1_000).max(300_000).default(60_000),
@@ -128,8 +120,6 @@ export interface CloudInferenceConfig {
   endpoint: string;
   model: "openrouter/free";
   upstreamUrl: "https://openrouter.ai/api/v1/chat/completions";
-  maxOutputTokens: number;
-  defaultMaxOutputTokens: number;
   requestTimeoutMs: number;
   maxRequestBytes: number;
   maxInputTokens: number;
@@ -223,9 +213,6 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
     requestsPerMinute: parsed.CLOUD_INFERENCE_MAX_WORKSPACE_REQUESTS_PER_MINUTE,
     maxConcurrent: parsed.CLOUD_INFERENCE_MAX_WORKSPACE_MAX_CONCURRENT,
   };
-  if (parsed.CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS > parsed.CLOUD_INFERENCE_MAX_OUTPUT_TOKENS) {
-    throw new Error("CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS cannot exceed CLOUD_INFERENCE_MAX_OUTPUT_TOKENS");
-  }
   for (const key of ["dailyRequestLimit", "dailyTokenLimit", "requestsPerMinute", "maxConcurrent"] as const) {
     if (workspaceDefaults[key] > workspaceMax[key]) {
       throw new Error(`CLOUD_INFERENCE workspace default ${key} cannot exceed the configured per-workspace max`);
@@ -262,8 +249,6 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
       endpoint: `${publicUrl}/v1/inference`,
       model: "openrouter/free",
       upstreamUrl: "https://openrouter.ai/api/v1/chat/completions",
-      maxOutputTokens: parsed.CLOUD_INFERENCE_MAX_OUTPUT_TOKENS,
-      defaultMaxOutputTokens: parsed.CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS,
       requestTimeoutMs: parsed.CLOUD_INFERENCE_REQUEST_TIMEOUT_MS,
       maxRequestBytes: parsed.CLOUD_INFERENCE_MAX_REQUEST_BYTES,
       maxInputTokens: parsed.CLOUD_INFERENCE_MAX_INPUT_TOKENS,

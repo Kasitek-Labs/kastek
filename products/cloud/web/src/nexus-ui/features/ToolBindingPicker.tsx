@@ -8,6 +8,7 @@ import {
   BUILTIN_TOOLS,
   buildWorkspaceToolChoices,
   mcpStatusLabel,
+  normalizeBuiltinToolOptions,
   normalizeMcpConnection,
   type BuiltinToolOption,
   type McpConnectionRecord,
@@ -31,34 +32,6 @@ export interface WorkspaceToolCatalogState {
   loading: boolean;
   error: string | null;
   reload: () => void;
-}
-
-function normalizeBuiltinToolOptions(payload: unknown): BuiltinToolOption[] {
-  const raw = Array.isArray(payload)
-    ? payload
-    : payload && typeof payload === "object" && Array.isArray((payload as { tools?: unknown }).tools)
-      ? (payload as { tools: unknown[] }).tools
-      : [];
-  const options: BuiltinToolOption[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== "object") continue;
-    const record = entry as Record<string, unknown>;
-    if (typeof record.id !== "string" || !record.id.trim()) continue;
-    const id = record.id.trim();
-    const fallback = BUILTIN_TOOLS.find((item) => item.id === id);
-    options.push({
-      id: id as BuiltinToolOption["id"],
-      label:
-        typeof record.label === "string" && record.label.trim()
-          ? record.label.trim()
-          : fallback?.label ?? id,
-      description:
-        typeof record.description === "string" && record.description.trim()
-          ? record.description.trim()
-          : fallback?.description ?? "",
-    });
-  }
-  return options.length > 0 ? options : [...BUILTIN_TOOLS];
 }
 
 export function useWorkspaceToolCatalog(runtimeMode: "fixture" | "live"): WorkspaceToolCatalogState {
@@ -284,24 +257,66 @@ export function ToolBindingPicker({
       <div className="tool-picker-section">
         <span className="tool-picker-section-label">Built-in tools</span>
         <div className="tool-picker-list">
-          {catalog.builtinTools.map((item) => (
-            <label
-              key={item.id}
-              className={`tool-picker-row${disabled ? " is-disabled" : ""}`}
-            >
-              <span className="tool-picker-row-main">
-                <input
-                  type="checkbox"
-                  checked={builtinTools.includes(item.id)}
-                  onChange={() => toggleBuiltin(item.id)}
-                  disabled={disabled}
-                />
-                <span className="tool-picker-row-title">{item.label}</span>
-              </span>
-              {!compact ? <span className="tool-picker-row-meta">{item.description}</span> : null}
-            </label>
-          ))}
+          {catalog.builtinTools.map((item) => {
+            const checked = builtinTools.includes(item.id);
+            const unconfigured = item.configured === false;
+            const rowDisabled = disabled || (unconfigured && !checked);
+            return (
+              <label
+                key={item.id}
+                className={`tool-picker-row${rowDisabled ? " is-disabled" : ""}`}
+              >
+                <span className="tool-picker-row-main">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleBuiltin(item.id)}
+                    disabled={rowDisabled}
+                  />
+                  <span className="tool-picker-row-title">{item.label}</span>
+                </span>
+                {unconfigured ? (
+                  <span className="row" style={{ gap: 6 }}>
+                    <Badge tone="warning">Not configured</Badge>
+                    {onNavigate ? (
+                      <button
+                        type="button"
+                        className="chip-btn"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onNavigate("/providers");
+                        }}
+                      >
+                        Set up
+                      </button>
+                    ) : null}
+                  </span>
+                ) : !compact ? (
+                  <span className="tool-picker-row-meta">{item.description}</span>
+                ) : null}
+              </label>
+            );
+          })}
         </div>
+        {catalog.builtinTools.some((item) => item.configured === false && builtinTools.includes(item.id)) ? (
+          <div className="callout callout-warning" role="alert" style={{ marginTop: 8 }}>
+            <AlertTriangle size={15} />
+            <div className="stack" style={{ gap: 6 }}>
+              <span>
+                Web search is not configured on this server. Uncheck Web search / Web fetch or configure a provider
+                under Providers before deploying.
+              </span>
+              {onNavigate ? (
+                <div>
+                  <Button size="sm" variant="secondary" onClick={() => onNavigate("/providers")}>
+                    Configure web search
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

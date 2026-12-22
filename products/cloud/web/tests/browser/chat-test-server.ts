@@ -37,6 +37,12 @@ await seedIdentity(db, {
   grants: ["agents:read", "agents:test", "agents:write", "sessions:read", "sessions:write", "runs:read", "runs:write"],
   apiKey: "other-key",
 });
+// Activation preflight requires a model provider mapping. The E2E model is
+// served in-process, so a placeholder credential is sufficient.
+await db.query(
+  `insert into provider_credentials(tenant_id, provider, base_url, model, encrypted_api_key)
+   values ('tenant-chat-e2e', 'openai', 'http://127.0.0.1:9', 'e2e', 'e2e-placeholder')`,
+);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failedOnce = false;
@@ -61,8 +67,42 @@ class ChatE2EModel {
     const messages = Array.isArray(request.messages) ? request.messages : [];
     const lastUser = [...messages].reverse().find((message: any) => message.role === "user");
     const prompt = typeof lastUser?.content === "string" ? lastUser.content : "";
+    if (prompt.includes("Continue the previous response exactly where it stopped")) {
+      await sleep(40);
+      return {
+        content: " Continued answer part two.",
+        toolCalls: [],
+        finishReason: "stop",
+        usage: { inputTokens: 14, outputTokens: 8, totalTokens: 22 },
+      };
+    }
+    if (prompt.includes("truncate reply")) {
+      await sleep(40);
+      return {
+        content: "Truncated answer part one.",
+        toolCalls: [],
+        finishReason: "length",
+        usage: { inputTokens: 12, outputTokens: 4096, totalTokens: 4108 },
+      };
+    }
+    if (prompt.includes("long output")) {
+      await sleep(40);
+      const content = Array.from({ length: 4200 }, (_, index) => `word${index}`).join(" ");
+      return {
+        content,
+        toolCalls: [],
+        finishReason: "stop",
+        usage: { inputTokens: 12, outputTokens: 4200, totalTokens: 4212 },
+      };
+    }
+    const toolNames = Array.isArray(request.tools)
+      ? request.tools
+          .map((tool: any) => (typeof tool?.name === "string" ? tool.name : ""))
+          .filter(Boolean)
+      : [];
+    const webMarker = toolNames.includes("web_search") ? "web-on" : "web-off";
     if (prompt.includes("slow stream")) {
-      const chunks = ["Slow ", "stream ", "reply ", "part one. ", "Part two."];
+      const chunks = ["Slow ", "stream ", "reply ", "part one. ", `Part two. ${webMarker}`];
       for (const chunk of chunks) {
         await sleep(260);
         options?.onDelta?.({ type: "text.delta", delta: chunk });
@@ -85,7 +125,7 @@ class ChatE2EModel {
     }
     await sleep(40);
     return {
-      content: `Reply: ${prompt}`,
+      content: `Reply: ${prompt} · ${webMarker}`,
       toolCalls: [],
       finishReason: "stop",
       usage: { inputTokens: 10, outputTokens: 10, totalTokens: 20 },
@@ -161,6 +201,15 @@ app.post("/__test/seed-long-chat", async (request) => {
   return { sessionId };
 });
 
+// Test-only inspection of the in-process model requests so browser/API checks
+// can prove which output limit the runtime forwarded.
+app.get("/__test/model-calls", async () => ({
+  calls: model.calls.map((call: any) => ({
+    model: call?.model,
+    maxOutputTokens: call?.maxOutputTokens ?? null,
+  })),
+}));
+
 
 const agentConfig = {
   instructions: "Chat E2E agent.",
@@ -181,6 +230,16 @@ const deployed = await app.inject({
   payload: {},
 });
 if (deployed.statusCode !== 200) throw new Error(`deploy failed: ${deployed.body}`);
+const initialVersionId = deployed.json().versionId as string;
+const activated = await app.inject({
+  method: "POST",
+  url: `/v1/agents/${agentId}/activate`,
+  headers: { authorization: "Bearer owner-key" },
+  payload: { versionId: initialVersionId },
+});
+if (activated.statusCode !== 200 && activated.statusCode !== 201) {
+  throw new Error(`activation failed: ${activated.body}`);
+}
 const draft = await app.inject({
   method: "POST",
   url: "/v1/agent-drafts",
@@ -244,6 +303,7 @@ console.log(
     url,
     agentId,
     draftId,
+    initialVersionId,
     ownerKey: "owner-key",
     otherKey: "other-key",
     tenantId: "tenant-chat-e2e",

@@ -458,6 +458,10 @@ export function registerInferenceRoutes(
       const workspaceLimits = effectiveInferenceLimits(inferenceConfig, policy);
       const now = new Date();
       const reservationExpiresAt = new Date(now.getTime() + inferenceConfig.requestTimeoutMs + 10_000);
+      // Reserve the estimated input plus only an explicit caller output limit.
+      // When no output limit is set we must not reserve a model's full output
+      // capacity; the finalizer reconciles actual upstream usage instead, and
+      // the per-workspace concurrency limit bounds in-flight work.
       const reservedTokens = Math.max(1, prepared.estimatedInputTokens + prepared.maxOutputTokens);
       const admission: InferenceAdmissionResult = await store.admitInferenceRequest({
         requestId,

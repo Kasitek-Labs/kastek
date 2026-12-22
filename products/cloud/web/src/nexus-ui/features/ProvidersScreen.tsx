@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Search,
   Server,
-  ShieldCheck,
   Star,
   Trash2,
 } from "lucide-react";
@@ -186,11 +185,14 @@ export function ProvidersScreen() {
 }
 
 export function ProvidersPanel() {
-  const { role, pushToast, runtimeMode, isAdmin, navigate } = useAgentsUi();
+  const { role, pushToast, runtimeMode, permissions, isAdmin, navigate } = useAgentsUi();
   const epoch = useTransportEpoch();
   const platform = usePlatformInference();
   const platformTick = platform?.serverTick ?? 0;
-  const canManage = runtimeMode === "fixture" ? role !== "member" : isAdmin;
+  // Cloud owners/admins can hold explicit provider or web-search grants without
+  // the local admin role, so gate on the effective capability rather than role.
+  const canManageProviders = runtimeMode === "fixture" ? role !== "member" : permissions.manageProviders;
+  const canManageWebSearch = runtimeMode === "fixture" ? role !== "member" : permissions.manageWebSearch;
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -346,8 +348,8 @@ export function ProvidersPanel() {
   const refreshAll = () => setReloadTick((value) => value + 1);
 
   const openFormForBrand = (brand: ProviderCatalogueBrand) => {
-    if (!canManage) {
-      pushToast("Only workspace admins can connect model providers.", "info");
+    if (!canManageProviders) {
+      pushToast("You need provider management access to connect model providers.", "info");
       return;
     }
     closePicker();
@@ -429,7 +431,7 @@ export function ProvidersPanel() {
   };
 
   const runCardTest = async (connection: ProviderConnection) => {
-    if (!canManage) return;
+    if (!canManageProviders) return;
     setTestingId(connection.id);
     setCardStatus((current) => {
       const next = { ...current };
@@ -620,7 +622,7 @@ export function ProvidersPanel() {
             <RefreshCw size={14} /> Retry
           </Button>
         </section>
-        <WebSearchSection canManage={canManage} runtimeMode={runtimeMode} />
+        <WebSearchSection canManage={canManageWebSearch} runtimeMode={runtimeMode} />
       </>
     );
   }
@@ -659,12 +661,6 @@ export function ProvidersPanel() {
                 connect multiple providers and choose connections/models per agent.
               </div>
             </div>
-            {!canManage ? (
-              <div className="callout callout-info" style={{ marginBottom: 14 }}>
-                <ShieldCheck size={16} />
-                <div>Only workspace admins can add or replace the legacy provider key.</div>
-              </div>
-            ) : null}
             {legacyError ? (
               <div className="callout callout-warning" role="alert" style={{ marginBottom: 12 }}>
                 <AlertTriangle size={16} />
@@ -697,7 +693,7 @@ export function ProvidersPanel() {
                   <Button
                     size="sm"
                     variant={legacy?.provider ? "secondary" : "primary"}
-                    disabled={!canManage}
+                    disabled={!canManageProviders}
                     onClick={() => setLegacyDialogOpen(true)}
                   >
                     {legacy?.provider ? <KeyRound size={13} /> : <Plus size={13} />}
@@ -734,7 +730,7 @@ export function ProvidersPanel() {
           <section className="card card-pad">
             <div className="row-between wrap" style={{ gap: 10, marginBottom: connections.length ? 14 : 0 }}>
               <h2 className="card-title">Model providers</h2>
-              {canManage ? (
+              {canManageProviders ? (
                 <div className="row wrap">
                   {activeConnections.length > 0 && (
                     <Button size="sm" variant="secondary" onClick={() => setOtherDialog({ kind: "default" })}>
@@ -745,7 +741,7 @@ export function ProvidersPanel() {
                     <Plus size={15} /> Connect provider
                   </Button>
                 </div>
-              ) : <span className="muted">Only admins can manage providers.</span>}
+              ) : null}
             </div>
             {connections.length > 0 && <>
               {defaultBinding ? (
@@ -767,7 +763,7 @@ export function ProvidersPanel() {
                   <AlertTriangle size={16} />
                   <div>
                     No default model.{" "}
-                    {canManage ? (
+                    {canManageProviders ? (
                       <button type="button" className="chip-btn" onClick={() => setOtherDialog({ kind: "default" })}>
                         Set default
                       </button>
@@ -842,7 +838,7 @@ export function ProvidersPanel() {
                         <div>{cardStatus[connection.id]!.message}</div>
                       </div>
                     ) : null}
-                    {canManage ? (
+                    {canManageProviders ? (
                       <div className="row wrap provider-connection-actions">
                         <Button
                           size="sm"
@@ -899,11 +895,11 @@ export function ProvidersPanel() {
           {runtimeMode === "live" ? (
             <PlatformInferenceCard
               connections={connections}
-              canManageServer={canManage}
+              canManageServer={isAdmin}
               onChanged={refreshAll}
             />
           ) : null}
-          <Modal open={pickerOpen && canManage} title="Connect provider" onClose={closePicker} size="lg">
+          <Modal open={pickerOpen && canManageProviders} title="Connect provider" onClose={closePicker} size="lg">
             <div className="provider-picker">
               <div className="search-field">
                 <Search aria-hidden="true" />
@@ -940,7 +936,7 @@ export function ProvidersPanel() {
                     }
                     if (event.key === "Enter" && pickerOpen) {
                       event.preventDefault();
-                      if (canManage && filteredBrands[activeIndex]) openFormForBrand(filteredBrands[activeIndex]);
+                      if (canManageProviders && filteredBrands[activeIndex]) openFormForBrand(filteredBrands[activeIndex]);
                     }
                   }}
                 />
@@ -955,11 +951,11 @@ export function ProvidersPanel() {
                     id={providerListId + index}
                     role="option"
                     aria-selected={index === activeIndex}
-                    aria-disabled={!canManage}
+                    aria-disabled={!canManageProviders}
                     className="provider-pick-card"
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseEnter={() => setHighlight(index)}
-                    onClick={() => canManage && openFormForBrand(brand)}
+                    onClick={() => canManageProviders && openFormForBrand(brand)}
                   >
                     <ProviderIcon brandId={brand.id} name={brand.name} size={24} />
                     <span className="provider-pick-name">{brand.name}</span>
@@ -1034,7 +1030,7 @@ export function ProvidersPanel() {
         />
       ) : null}
 
-      <WebSearchSection canManage={canManage} runtimeMode={runtimeMode} />
+      <WebSearchSection canManage={canManageWebSearch} runtimeMode={runtimeMode} />
     </>
   );
 }
@@ -1570,7 +1566,7 @@ function LegacyProviderDialog({
 // ---------------------------------------------------------------------------
 
 function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runtimeMode: "fixture" | "live" }) {
-  const { pushToast, isAdmin } = useAgentsUi();
+  const { pushToast } = useAgentsUi();
   const [webSearch, setWebSearch] = useState<{
     provider: string;
     enabled: boolean;
@@ -1579,12 +1575,14 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
   const [webProvider, setWebProvider] = useState("tavily");
   const [webEnabled, setWebEnabled] = useState(false);
   const [webApiKey, setWebApiKey] = useState("");
-  const [webBusy, setWebBusy] = useState(false);
+  const [webEditing, setWebEditing] = useState(false);
+  const [webReplacingKey, setWebReplacingKey] = useState(false);
+  const [webBusy, setWebBusy] = useState<null | "save" | "test" | "toggle">(null);
   const [webStatus, setWebStatus] = useState("");
   const [webError, setWebError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (runtimeMode !== "live" || !isAdmin) return;
+    if (runtimeMode !== "live" || !canManage) return;
     let cancelled = false;
     void apiV1<{
       provider?: string;
@@ -1600,6 +1598,8 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
         });
         setWebProvider(payload.provider ?? "tavily");
         setWebEnabled(Boolean(payload.enabled));
+        setWebEditing(false);
+        setWebReplacingKey(false);
         setWebError(null);
       })
       .catch((error) => {
@@ -1608,13 +1608,53 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, runtimeMode]);
+  }, [canManage, runtimeMode]);
 
   if (runtimeMode !== "live") return null;
 
+  const savedProvider = webSearch?.providers.find((provider) => provider.id === webSearch.provider);
+  const selectedProvider = webSearch?.providers.find((provider) => provider.id === webProvider);
+  const hasSavedCredential = Boolean(savedProvider?.hasApiKey);
+  const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
+  const isBusy = webBusy !== null;
+  const showSummary = Boolean(webSearch && hasSavedCredential && !webEditing);
+  const needsKey = !selectedHasSavedKey || webReplacingKey;
+  const canSave = !isBusy && (!needsKey || webApiKey.trim().length > 0);
+  const canTest = !isBusy && (!needsKey || webApiKey.trim().length > 0);
+
+  const startEditing = (replaceKey = false) => {
+    if (!webSearch) return;
+    setWebProvider(webSearch.provider);
+    setWebEnabled(webSearch.enabled);
+    setWebApiKey("");
+    setWebReplacingKey(replaceKey && Boolean(savedProvider?.hasApiKey));
+    setWebEditing(true);
+    setWebStatus("");
+    setWebError(null);
+  };
+
+  const cancelEditing = () => {
+    if (!webSearch) return;
+    setWebProvider(webSearch.provider);
+    setWebEnabled(webSearch.enabled);
+    setWebApiKey("");
+    setWebReplacingKey(false);
+    setWebEditing(false);
+    setWebStatus("");
+    setWebError(null);
+  };
+
+  const handleProviderChange = (nextProvider: string) => {
+    setWebProvider(nextProvider);
+    setWebApiKey("");
+    setWebReplacingKey(false);
+    setWebStatus("");
+    if (webError) setWebError(null);
+  };
+
   const saveWebSearch = async () => {
-    if (webBusy) return;
-    setWebBusy(true);
+    if (!webSearch || isBusy || !canSave) return;
+    setWebBusy("save");
     setWebError(null);
     setWebStatus("");
     try {
@@ -1630,115 +1670,251 @@ function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runt
       setWebSearch({
         provider: payload.provider ?? webProvider,
         enabled: Boolean(payload.enabled),
-        providers: payload.providers ?? webSearch?.providers ?? [],
+        providers: payload.providers ?? webSearch.providers,
       });
+      setWebProvider(payload.provider ?? webProvider);
+      setWebEnabled(Boolean(payload.enabled));
       setWebApiKey("");
+      setWebReplacingKey(false);
+      setWebEditing(false);
       pushToast("Web search saved.");
     } catch (error) {
       setWebError(errorMessage(error));
     } finally {
-      setWebBusy(false);
+      setWebBusy(null);
     }
   };
 
-  const testWebSearch = async () => {
-    if (webBusy) return;
-    setWebBusy(true);
+  const testWebSearch = async (provider = webProvider, apiKey = webApiKey) => {
+    if (isBusy) return;
+    setWebBusy("test");
     setWebError(null);
     setWebStatus("Testing…");
     try {
       const result = await apiV1<{ resultCount?: number }>("POST", "/v1/web-search/test", {
-        provider: webProvider,
-        ...(webApiKey.trim() ? { apiKey: webApiKey.trim() } : {}),
+        provider,
+        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
       });
-      setWebStatus(`Connected · ${Number(result.resultCount ?? 0)} results`);
+      const count = Number(result.resultCount ?? 0);
+      setWebStatus(`Connected · ${count} result${count === 1 ? "" : "s"}`);
     } catch (error) {
       setWebStatus("");
       setWebError(errorMessage(error));
     } finally {
-      setWebBusy(false);
+      setWebBusy(null);
     }
   };
 
+  const toggleWebSearch = async () => {
+    if (!webSearch || isBusy || !hasSavedCredential) return;
+    setWebBusy("toggle");
+    setWebError(null);
+    setWebStatus("");
+    try {
+      const payload = await apiV1<{
+        provider?: string;
+        enabled?: boolean;
+        providers?: Array<{ id: string; name: string; hasApiKey?: boolean }>;
+      }>("PUT", "/v1/web-search", {
+        provider: webSearch.provider,
+        enabled: !webSearch.enabled,
+      });
+      setWebSearch({
+        provider: payload.provider ?? webSearch.provider,
+        enabled: Boolean(payload.enabled),
+        providers: payload.providers ?? webSearch.providers,
+      });
+      setWebEnabled(Boolean(payload.enabled));
+      pushToast(payload.enabled ? "Web search enabled." : "Web search disabled.");
+    } catch (error) {
+      setWebError(errorMessage(error));
+    } finally {
+      setWebBusy(null);
+    }
+  };
+
+  if (!canManage) return null;
   return (
     <section className="card card-pad">
-      <div className="card-head">
-        <h2 className="card-title">Web search</h2>
-      </div>
-      {!canManage ? (
-        <div className="callout callout-info">
-          <ShieldCheck size={16} />
-          <div>Workspace admins manage web search.</div>
+      <div className="card-head" style={{ alignItems: "flex-start" }}>
+        <div>
+          <h2 className="card-title">Web search</h2>
+          <div className="card-subtitle">Give agents live web results and page fetch.</div>
         </div>
-      ) : !webSearch ? (
+        {webSearch ? (
+          hasSavedCredential ? (
+            <Badge tone={webSearch.enabled ? "success" : "warning"}>
+              {webSearch.enabled ? "Connected" : "Disabled"}
+            </Badge>
+          ) : (
+            <Badge tone="neutral">Not connected</Badge>
+          )
+        ) : null}
+      </div>
+      {!webSearch ? (
         <p className="muted" style={{ fontSize: 12.5 }}>
           {webError ? `Web search unavailable: ${webError}` : "Loading…"}
         </p>
       ) : (
-        <>
+        <div className="stack" style={{ gap: 12 }}>
           {webError ? (
-            <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
+            <div className="callout callout-danger" role="alert">
               <AlertTriangle size={16} />
               <div>{webError}</div>
             </div>
           ) : null}
-          {webStatus ? (
-            <p className="field-hint" role="status" style={{ marginBottom: 10 }}>{webStatus}</p>
-          ) : null}
-          <div className="section-grid">
-            <Field label="Provider">
-              <select
-                className="select-input"
-                style={{ width: "100%" }}
-                value={webProvider}
-                onChange={(event) => setWebProvider(event.target.value)}
-                disabled={webBusy}
-              >
-                {webSearch.providers.map((provider) => (
-                  <option key={provider.id} value={provider.id}>
-                    {provider.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="field">
-              <span className="field-label">Status</span>
-              <label className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13 }}>
-                <input
-                  type="checkbox"
-                  checked={webEnabled}
-                  onChange={(event) => setWebEnabled(event.target.checked)}
-                  disabled={webBusy}
-                />
-                Enabled
-              </label>
+          {webStatus && webStatus !== "Testing…" ? (
+            <div className="callout callout-success" role="status">
+              <CheckCircle2 size={16} />
+              <div>{webStatus}</div>
             </div>
-          </div>
-          <PasswordField
-            key={webProvider}
-            id="web-search-api-key"
-            label="API key"
-            value={webApiKey}
-            onChange={(value) => {
-              setWebApiKey(value);
-              if (webError) setWebError(null);
-            }}
-            autoComplete="off"
-            placeholder={
-              webSearch.providers.find((provider) => provider.id === webProvider)?.hasApiKey
-                ? "Saved — enter a new key to replace it"
-                : "Paste API key"
-            }
-          />
-          <div className="row wrap">
-            <Button variant="primary" onClick={() => void saveWebSearch()} disabled={webBusy}>
-              {webBusy ? "Working…" : "Save"}
-            </Button>
-            <Button variant="secondary" onClick={() => void testWebSearch()} disabled={webBusy}>
-              Test
-            </Button>
-          </div>
-        </>
+          ) : null}
+          {showSummary ? (
+            <div className="provider-connection-card">
+              <div className="provider-connection-head">
+                <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <span className="web-search-provider-icon" aria-hidden="true">
+                    <Search size={18} />
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="cell-title">{savedProvider?.name ?? webSearch.provider}</div>
+                    <div className="cell-sub">Web search provider</div>
+                  </div>
+                </div>
+                <div className="provider-badge-row">
+                  <Badge tone={webSearch.enabled ? "success" : "warning"}>
+                    {webSearch.enabled ? "Enabled" : "Disabled"}
+                  </Badge>
+                  <Badge tone="success">
+                    <CheckCircle2 size={11} /> API key saved
+                  </Badge>
+                </div>
+              </div>
+              <div className="kv-list provider-connection-meta">
+                <div className="kv-row">
+                  <span className="kv-key">API key</span>
+                  <span className="kv-val">
+                    <span className="mono" aria-label="Saved API key">••••••••••••••••</span>
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-key">Available to agents</span>
+                  <span className="kv-val">{webSearch.enabled ? "Yes" : "No"}</span>
+                </div>
+              </div>
+              <div className="row wrap provider-connection-actions">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void testWebSearch(webSearch.provider, "")}
+                  disabled={isBusy}
+                >
+                  <RefreshCw size={13} /> {webBusy === "test" ? "Testing…" : "Test connection"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => startEditing(true)}
+                  disabled={isBusy}
+                >
+                  <Pencil size={13} /> Replace key
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void toggleWebSearch()}
+                  disabled={isBusy}
+                >
+                  <Power size={13} />{" "}
+                  {webBusy === "toggle" ? "Updating…" : webSearch.enabled ? "Disable" : "Enable"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="section-grid">
+                <Field label="Provider">
+                  <select
+                    className="select-input"
+                    style={{ width: "100%" }}
+                    value={webProvider}
+                    onChange={(event) => handleProviderChange(event.target.value)}
+                    disabled={isBusy}
+                  >
+                    {webSearch.providers.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="field">
+                  <span className="field-label">Status</span>
+                  <label className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={webEnabled}
+                      onChange={(event) => setWebEnabled(event.target.checked)}
+                      disabled={isBusy}
+                    />
+                    Enabled
+                  </label>
+                </div>
+              </div>
+              {selectedHasSavedKey && !webReplacingKey ? (
+                <div className="muted-box row-between wrap" style={{ gap: 10 }}>
+                  <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                    <KeyRound size={15} />
+                    <div>
+                      <div className="cell-title">API key saved</div>
+                      <div className="cell-sub">
+                        You can save other changes without replacing it.
+                      </div>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setWebReplacingKey(true)}
+                    disabled={isBusy}
+                  >
+                    <Pencil size={13} /> Replace key
+                  </Button>
+                </div>
+              ) : (
+                <PasswordField
+                  key={`web-search-${webProvider}-${webReplacingKey ? "replace" : "new"}`}
+                  id="web-search-api-key"
+                  label="API key"
+                  value={webApiKey}
+                  onChange={(value) => {
+                    setWebApiKey(value);
+                    if (webError) setWebError(null);
+                  }}
+                  autoComplete="off"
+                  placeholder={
+                    selectedHasSavedKey
+                      ? "Enter a new key to replace the saved key"
+                      : `Paste ${selectedProvider?.name ?? "provider"} API key`
+                  }
+                />
+              )}
+              <div className="row wrap">
+                <Button variant="primary" onClick={() => void saveWebSearch()} disabled={!canSave}>
+                  {webBusy === "save" ? "Saving…" : webEditing ? "Save changes" : "Save & connect"}
+                </Button>
+                <Button variant="secondary" onClick={() => void testWebSearch()} disabled={!canTest}>
+                  <RefreshCw size={13} /> {webBusy === "test" ? "Testing…" : "Test connection"}
+                </Button>
+                {webEditing ? (
+                  <Button variant="ghost" onClick={cancelEditing} disabled={isBusy}>
+                    Cancel
+                  </Button>
+                ) : null}
+              </div>
+            </>
+          )}
+        </div>
       )}
     </section>
   );

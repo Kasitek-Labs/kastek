@@ -744,8 +744,8 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         }
       >
         <p className="muted" style={{ fontSize: 13 }}>
-          New sessions will use v{rollbackVersion ?? ""} after activation. Existing sessions remain pinned to their
-          original deployment.
+          New messages will use v{rollbackVersion ?? ""} after rollback. Existing chats stay intact and follow the
+          active deployment on their next message; pinned chats keep their pinned version.
         </p>
         {rollbackError ? (
           <div className="callout callout-danger" role="alert" style={{ marginTop: 12 }}>
@@ -1565,13 +1565,6 @@ function AgentPlayground({
         </div>
       ) : null}
 
-      {!canTest ? (
-        <div className="callout callout-info">
-          <ShieldCheck size={16} />
-          <div>Test access required to run prompts.</div>
-        </div>
-      ) : null}
-
       <div className="pg-layout">
         <section className="pg-chat" aria-label="Playground chat">
           <div className="pg-chat-head">
@@ -2021,9 +2014,7 @@ function AgentConfigure({
         if (cancelled) return;
         setMemoryBindings([]);
         setMemoryBindingsError(
-          error instanceof ApiError && error.status === 403
-            ? "Memory bindings are managed by a role with memory:manage permission."
-            : errorMessage(error),
+          error instanceof ApiError && error.status === 403 ? null : errorMessage(error),
         );
       });
     return () => {
@@ -2033,7 +2024,7 @@ function AgentConfigure({
   useEffect(() => {
     setAdvancedText(JSON.stringify(agent.rawConfig ?? {}, null, 2));
     setDelegationText(JSON.stringify({ delegates: agent.rawConfig?.delegates ?? [], handoffs: agent.rawConfig?.handoffs ?? [] }, null, 2));
-  }, [agent.rawConfig, agent.draftVersion]);
+  }, [agent.rawConfig, agent.draftVersion, agent.draftRevision]);
   return (
     <div className="stack">
       <div className="row-between">
@@ -2059,16 +2050,10 @@ function AgentConfigure({
           ) : saveState === "error" ? (
             <Badge tone="danger">Not saved</Badge>
           ) : (
-            <Badge tone="neutral">Revision {agent.draftVersion}</Badge>
+            <Badge tone="neutral">Revision {agent.draftRevision ?? 1}</Badge>
           )}
         </div>
       </div>
-      {!canEdit ? (
-        <div className="callout callout-info">
-          <ShieldCheck size={16} />
-          <div>View only.</div>
-        </div>
-      ) : null}
       <div className="section-grid" style={{ gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 0.85fr)" }}>
         <section className="card card-pad">
           <h3 className="card-title" style={{ marginBottom: 12 }}>Role and model</h3>

@@ -16,6 +16,7 @@ import type { CloudWorkspace } from "@kasitek-labs/contracts";
 import { buildCloudApp } from "../src/app.js";
 import { MemoryCloudStore } from "../src/store/memory.js";
 import type { FetchLike } from "../src/hosts/verify.js";
+import { permissionsForRole } from "../src/pairing/tokens.js";
 import { TEST_ISSUER, sessionHeaders, testConfig as baseTestConfig } from "./helpers.js";
 
 interface BrowserKey {
@@ -529,7 +530,7 @@ test("pairing tokens follow live membership and role changes, and revocation blo
       server,
       browser: ownerKey,
       endpointUrl: "http://127.0.0.1:4320",
-      ceiling: ["agents:read", "runs:read", "sessions:write", "agents:write"],
+      ceiling: ["agents:read", "runs:read", "sessions:write", "agents:write", "providers:manage", "web_search:manage"],
     });
     assert.equal(paired.finalize.statusCode, 200, paired.finalize.body);
     const hostId = (paired.finalize.json() as { host: { id: string } }).host.id;
@@ -551,6 +552,11 @@ test("pairing tokens follow live membership and role changes, and revocation blo
         headers: { ...headers, dpop: await dpopProof(key, { method: "POST", url: `https://cloud.example.test${tokenPath}` }) },
         payload: {},
       });
+    const ownerIssued = await issue(ownerHeaders, ownerKey);
+    assert.equal(ownerIssued.statusCode, 200, ownerIssued.body);
+    const ownerPermissions = decodeJwt((ownerIssued.json() as { accessToken: string }).accessToken).permissions as string[];
+    assert.ok(ownerPermissions.includes("providers:manage"));
+    assert.ok(ownerPermissions.includes("web_search:manage"));
     const memberIssued = await issue(memberHeaders, memberKey);
     assert.equal(memberIssued.statusCode, 200, memberIssued.body);
     const memberClaims = decodeJwt((memberIssued.json() as { accessToken: string }).accessToken);
@@ -841,4 +847,25 @@ test("proxy pairing exchanges through the Cloud gateway and proxying uses per-us
   } finally {
     await app.close();
   }
+});
+
+test("permissionsForRole grants provider and web search management only to owners and admins", () => {
+  const ceiling = ["agents:read", "providers:manage", "web_search:manage"];
+  assert.deepEqual(permissionsForRole("owner", ceiling), ceiling);
+  assert.deepEqual(permissionsForRole("admin", ceiling), ceiling);
+  assert.deepEqual(permissionsForRole("member", ceiling), ["agents:read"]);
+
+  // A host ceiling never widens: management grants appear only when the server
+  // itself allowed them, and a narrower host ceiling is respected verbatim.
+  assert.deepEqual(permissionsForRole("owner", ["agents:read", "providers:manage"]), [
+    "agents:read",
+    "providers:manage",
+  ]);
+  assert.deepEqual(permissionsForRole("admin", ["agents:read", "web_search:manage"]), [
+    "agents:read",
+    "web_search:manage",
+  ]);
+  assert.deepEqual(permissionsForRole("member", ["agents:read", "providers:manage"]), ["agents:read"]);
+  assert.deepEqual(permissionsForRole("owner", []), []);
+  assert.deepEqual(permissionsForRole("owner", ["providers:manage", "not-real:grant"]), ["providers:manage"]);
 });

@@ -111,13 +111,6 @@ export function ApprovalsScreen() {
         ) : null}
       </div>
 
-      {!canDecide ? (
-        <div className="callout callout-info" style={{ marginBottom: 14 }}>
-          <ShieldCheck size={16} />
-          <div>View only.</div>
-        </div>
-      ) : null}
-
       {runtimeMode === "live" ? <ApprovalPolicyCard /> : null}
 
       <div className="filters-bar">
@@ -577,7 +570,7 @@ function ApprovalPolicyCard() {
         </div>
         <div className="row wrap">
           <Button size="sm" variant="ghost" onClick={() => setExpanded((value) => !value)}>
-            {expanded ? "Hide policy editor" : "Edit org policy"}
+            {expanded ? "Hide policy" : isAdmin ? "Edit org policy" : "View org policy"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => void load()} disabled={loading}>
             Refresh
@@ -592,12 +585,6 @@ function ApprovalPolicyCard() {
       ) : null}
       {expanded ? (
         <>
-          {!isAdmin ? (
-            <div className="callout callout-info" style={{ marginTop: 10 }}>
-              <ShieldCheck size={16} />
-              <div>Only workspace admins can change the organization approval policy.</div>
-            </div>
-          ) : null}
           <div className="section-grid" style={{ marginTop: 12 }}>
             <Field label="Mode">
               <select

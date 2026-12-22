@@ -6,6 +6,7 @@ import {
   FALLBACK_MCP_CATALOGUE,
   buildWorkspaceToolChoices,
   filterToolCatalogue,
+  normalizeBuiltinToolOptions,
   normalizeMcpConnection,
   resolveToolLabel,
   suggestConnectionName,
@@ -210,4 +211,47 @@ test("workspace navigation exposes Tools and Providers cleanly and keeps legacy 
   assert.equal(workspaceRouteTitle("/tools"), "Tools");
   assert.equal(workspaceRouteTitle("/tools/conn_1"), "Tool");
   assert.equal(workspaceRouteTitle("/applications"), "Tools");
+});
+
+test("normalizeBuiltinToolOptions preserves configuration status and setup notes", () => {
+  const options = normalizeBuiltinToolOptions({
+    tools: [
+      {
+        id: "web_search",
+        label: "Web search",
+        description: "Search the live web.",
+        configured: false,
+        requiresSetup: true,
+        setupNote: "Configure a web search provider under Providers → Web search.",
+      },
+      {
+        id: "current_time",
+        label: "Current time",
+        description: "Get the current time.",
+        configured: true,
+        requiresSetup: false,
+      },
+    ],
+  });
+  assert.equal(options.length, 2);
+  assert.deepEqual(options[0], {
+    id: "web_search",
+    label: "Web search",
+    description: "Search the live web.",
+    configured: false,
+    requiresSetup: true,
+    setupNote: "Configure a web search provider under Providers → Web search.",
+  });
+  assert.deepEqual(options[1], {
+    id: "current_time",
+    label: "Current time",
+    description: "Get the current time.",
+    configured: true,
+    requiresSetup: false,
+  });
+
+  // Fallback keeps options usable when payload is empty.
+  const fallback = normalizeBuiltinToolOptions({ tools: [] });
+  assert.equal(fallback.length, BUILTIN_TOOLS.length);
+  assert.equal(fallback[0]?.configured, undefined);
 });

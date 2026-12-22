@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -11,6 +12,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowDown,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -45,6 +47,7 @@ import type { AgentFixture, PlaygroundModelSelection } from "../types";
 import { Badge, Button, Modal } from "../primitives";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
+import { chatHeaderVersion, chatVersionTransitions } from "../agentVersions";
 import "../styles/playground-chat.css";
 
 type ChatMode = "live" | "draft";
@@ -69,6 +72,13 @@ interface ChatSummary {
   draftId?: string | null;
   draftRevision?: number | null;
   draftConfigHash?: string | null;
+  deploymentPinned?: boolean;
+  deploymentVersion?: number | null;
+  activeDeploymentId?: string | null;
+  activeVersion?: number | null;
+  effectiveDeploymentId?: string | null;
+  effectiveVersion?: number | null;
+  versionSource?: "pinned" | "active" | "draft" | null;
   agentName?: string | null;
   runState?: string | null;
   latestRunStatus?: string | null;
@@ -83,6 +93,10 @@ interface ChatMessage {
   metadata?: Record<string, unknown>;
   status?: MessageStatus;
   trace?: string;
+  runId?: string | null;
+  deploymentId?: string | null;
+  version?: number | null;
+  versionSource?: "pinned" | "active" | "draft" | null;
 }
 
 interface ChatDetail {
@@ -151,6 +165,19 @@ function clearCursor(runId: string): void {
   } catch {
     // Ignore.
   }
+}
+
+/**
+ * A continuation is only offered for a completed assistant turn the provider
+ * stopped for output length, with visible text and no pending tool call. The
+ * server persists the same flags, so the affordance survives reload.
+ */
+function isResumableTruncation(message: ChatMessage | undefined): boolean {
+  if (!message || message.role !== "assistant" || !message.content.trim()) return false;
+  const metadata = message.metadata;
+  if (!metadata) return false;
+  if (metadata.truncated !== true || metadata.resumable === false) return false;
+  return metadata.finishReason === "max_tokens" || metadata.finishReason === "length";
 }
 
 function formatActivity(value: string | null | undefined): string {
@@ -703,6 +730,23 @@ export function AgentChat({
             runningRef.current = false;
             setSending(false);
             setLastAttempt(null);
+            const finishReason = typeof data.finishReason === "string" ? data.finishReason : null;
+            if (finishReason) {
+              setMessages((current) =>
+                current.map((message) =>
+                  message.id === assistantId
+                    ? {
+                        ...message,
+                        metadata: {
+                          ...message.metadata,
+                          finishReason,
+                          ...(finishReason === "max_tokens" ? { truncated: true, resumable: true } : {}),
+                        },
+                      }
+                    : message,
+                ),
+              );
+            }
             setAnnouncement("Assistant replied.");
             void loadChatDetail(chatId).catch(() => undefined);
             refreshList();
@@ -919,6 +963,12 @@ export function AgentChat({
   };
 
   const activeChat = detail?.session ?? chats.find((chat) => chat.id === selectedChatId) ?? null;
+  const liveChatVersion = chatHeaderVersion(
+    activeChat,
+    typeof latestRun?.agent_version === "number" ? latestRun.agent_version : null,
+    agent.liveVersion,
+  );
+  const versionTransitions = useMemo(() => chatVersionTransitions(messages), [messages]);
   const activeModelSelection: PlaygroundModelSelection | null = activeChat
     ? activeChat.model && activeChat.modelConnectionId
       ? { connectionId: activeChat.modelConnectionId, model: activeChat.model }
@@ -954,6 +1004,11 @@ export function AgentChat({
       ? !canInvoke
       : !canTest;
   const retryAllowed = mode === "live" ? canInvoke : canTest;
+  const resumableMessageId = useMemo(() => {
+    if (running || sending || loadingChat || composerDisabled) return null;
+    const last = messages[messages.length - 1];
+    return isResumableTruncation(last) ? last.id : null;
+  }, [messages, running, sending, loadingChat, composerDisabled]);
   const streamStatusLabel =
     streamState === "reconnecting"
       ? "Reconnecting…"
@@ -1048,6 +1103,29 @@ export function AgentChat({
       }
       const chatId = selectedChatIdRef.current ?? chatIdAtStart;
       if (!chatId) throw new Error("The chat was not created.");
+      const responseVersion = typeof response.version === "number" ? response.version : null;
+      const responseDeploymentId =
+        typeof response.deploymentId === "string" ? response.deploymentId : null;
+      const responseVersionSource =
+        response.versionSource === "pinned" ||
+        response.versionSource === "active" ||
+        response.versionSource === "draft"
+          ? response.versionSource
+          : null;
+      if (responseVersion !== null) {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === userId || message.id === assistantId
+              ? {
+                  ...message,
+                  version: responseVersion,
+                  deploymentId: responseDeploymentId,
+                  versionSource: responseVersionSource,
+                }
+              : message,
+          ),
+        );
+      }
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
       if (runId && status && !["completed", "failed", "cancelled"].includes(status) && isActiveStatus(status)) {
@@ -1136,6 +1214,26 @@ export function AgentChat({
         { clientRequestId: newClientRequestId() },
         { skipUnauthorizedHandler: true },
       );
+      if (typeof response.version === "number") {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  version: response.version as number,
+                  deploymentId:
+                    typeof response.deploymentId === "string" ? response.deploymentId : null,
+                  versionSource:
+                    response.versionSource === "pinned" ||
+                    response.versionSource === "active" ||
+                    response.versionSource === "draft"
+                      ? response.versionSource
+                      : null,
+                }
+              : message,
+          ),
+        );
+      }
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
       if (runId && (status === undefined || isActiveStatus(status))) {
@@ -1155,6 +1253,56 @@ export function AgentChat({
       const state = errorKind(error);
       if (state.kind === "unauthorized") setUnauthorized(true);
       setChatError(state);
+    }
+  };
+
+  const continueGenerating = async () => {
+    if (runningRef.current || sending) return;
+    const chatId = selectedChatIdRef.current;
+    if (!chatId || composerDisabled) return;
+    const assistantId = nextTemporaryId("assistant");
+    setChatError(null);
+    setAnnouncement("");
+    setMessages((current) => [
+      ...current,
+      { id: assistantId, role: "assistant", content: "", status: "pending", createdAt: new Date().toISOString() },
+    ]);
+    setRunning(true);
+    runningRef.current = true;
+    setSending(true);
+    try {
+      const response = await apiV1<Record<string, any>>(
+        "POST",
+        `/v1/sessions/${encodeURIComponent(chatId)}/continue`,
+        { clientRequestId: newClientRequestId() },
+        { skipUnauthorizedHandler: true },
+      );
+      const runId = typeof response.runId === "string" ? response.runId : undefined;
+      const status = typeof response.status === "string" ? response.status : undefined;
+      if (runId && (status === undefined || isActiveStatus(status))) {
+        attachRunStream(runId, chatId, assistantId);
+      } else {
+        setRunning(false);
+        runningRef.current = false;
+        setSending(false);
+        await refreshChatAndList(chatId);
+      }
+    } catch (error) {
+      setRunning(false);
+      runningRef.current = false;
+      setSending(false);
+      setMessages((current) => current.filter((message) => message.id !== assistantId));
+      if (error instanceof ApiError && error.code === "NOTHING_TO_CONTINUE") {
+        await refreshChatAndList(chatId);
+        return;
+      }
+      const state = errorKind(error);
+      if (state.kind === "unauthorized") setUnauthorized(true);
+      if (state.kind === "offline") setOffline(true);
+      setChatError(state);
+      if (state.kind !== "unauthorized" && state.kind !== "offline") {
+        pushToast(state.message, "danger");
+      }
     }
   };
 
@@ -1676,10 +1824,18 @@ export function AgentChat({
               <div className="pg-chat-sub">
                 <span>
                   {mode === "live"
-                    ? `Live v${agent.liveVersion ?? "—"}`
+                    ? `Live v${liveChatVersion ?? "—"}`
                     : `Draft v${agent.draftVersion}`}
                 </span>
                 {mode === "live" ? <Badge tone="danger">Live</Badge> : <Badge tone="accent">Sandbox</Badge>}
+                {mode === "live" && activeChat?.deploymentPinned ? (
+                  <span
+                    className="cell-sub chat-pinned-badge"
+                    title="Pinned chat: stays on this deployment for tests or evaluation."
+                  >
+                    Pinned
+                  </span>
+                ) : null}
                 {activeChat?.draftRevision ? (
                   <span className="cell-sub">Draft rev {activeChat.draftRevision}</span>
                 ) : null}
@@ -1815,43 +1971,67 @@ export function AgentChat({
                       </p>
                     </div>
                   ) : null}
-                  {messages.map((message) => (
-                    <article
-                      key={message.id}
-                      className={`pg-msg ${message.role === "user" ? "user" : "assistant"}`}
-                      aria-label={message.role === "assistant" ? "Assistant" : "You"}
-                    >
-                      {message.role === "user" ? (
-                        <div className="pg-user-bubble">{message.content}</div>
-                      ) : (
-                        <div className="pg-assistant-body">
-                          {message.content ? (
-                            <MarkdownContent content={message.content} />
-                          ) : message.status === "pending" || message.status === "streaming" ? (
-                            <div className="pg-typing" aria-label="Assistant is responding">
-                              <span />
-                              <span />
-                              <span />
+                  {messages.map((message, index) => {
+                    const transition = versionTransitions[index];
+                    return (
+                      <Fragment key={message.id}>
+                        {mode === "live" && transition?.change ? (
+                          <div className="chat-version-transition" role="note">
+                            <span>
+                              {transition.change === "rolled_back" ? "Rolled back to" : "Updated to"} Live v
+                              {transition.version}
+                            </span>
+                          </div>
+                        ) : null}
+                        <article
+                          className={`pg-msg ${message.role === "user" ? "user" : "assistant"}`}
+                          aria-label={message.role === "assistant" ? "Assistant" : "You"}
+                        >
+                          {message.role === "user" ? (
+                            <div className="pg-user-bubble">{message.content}</div>
+                          ) : (
+                            <div className="pg-assistant-body">
+                              {message.content ? (
+                                <MarkdownContent content={message.content} />
+                              ) : message.status === "pending" || message.status === "streaming" ? (
+                                <div className="pg-typing" aria-label="Assistant is responding">
+                                  <span />
+                                  <span />
+                                  <span />
+                                </div>
+                              ) : null}
+                              {message.status === "stopped" ? (
+                                <div className="pg-msg-note">Stopped</div>
+                              ) : message.status === "failed" ? (
+                                <div className="pg-msg-note">Reply failed</div>
+                              ) : null}
+                              {message.trace ? (
+                                <details className="pg-trace">
+                                  <summary>
+                                    <Wrench size={12} aria-hidden="true" />
+                                    <span>Trace</span>
+                                  </summary>
+                                  <div className="pg-trace-body">{message.trace}</div>
+                                </details>
+                              ) : null}
+                              {message.id === resumableMessageId ? (
+                                <div className="pg-msg-actions">
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => void continueGenerating()}
+                                    title="Continue this response from where it stopped"
+                                  >
+                                    <ArrowRight size={13} aria-hidden="true" /> Continue generating
+                                  </Button>
+                                </div>
+                              ) : null}
                             </div>
-                          ) : null}
-                          {message.status === "stopped" ? (
-                            <div className="pg-msg-note">Stopped</div>
-                          ) : message.status === "failed" ? (
-                            <div className="pg-msg-note">Reply failed</div>
-                          ) : null}
-                          {message.trace ? (
-                            <details className="pg-trace">
-                              <summary>
-                                <Wrench size={12} aria-hidden="true" />
-                                <span>Trace</span>
-                              </summary>
-                              <div className="pg-trace-body">{message.trace}</div>
-                            </details>
-                          ) : null}
-                        </div>
-                      )}
-                    </article>
-                  ))}
+                          )}
+                        </article>
+                      </Fragment>
+                    );
+                  })}
                   {chatError && chatError.kind === "error" ? (
                     <div className="pg-error" role="alert">
                       <AlertTriangle size={15} aria-hidden="true" />
@@ -1984,6 +2164,15 @@ export function AgentChat({
                   {mode === "live" ? "Live deployment" : "Draft sandbox"}
                 </span>
               </div>
+              {mode === "live" ? (
+                <div className="kv-row">
+                  <span className="kv-key">Version</span>
+                  <span className="kv-val">
+                    {liveChatVersion !== null ? `Live v${liveChatVersion}` : "—"}
+                    {activeChat?.deploymentPinned ? " · pinned" : ""}
+                  </span>
+                </div>
+              ) : null}
               <div className="kv-row">
                 <span className="kv-key">Chat</span>
                 <span className="kv-val">
@@ -2014,6 +2203,9 @@ export function AgentChat({
                   <span className="kv-key">Latest run</span>
                   <span className="kv-val">
                     {String(latestRun.status)}
+                    {typeof latestRun.agent_version === "number"
+                      ? ` · v${latestRun.agent_version}`
+                      : ""}
                     {typeof latestRun.attempt === "number" && latestRun.attempt > 1
                       ? ` · attempt ${latestRun.attempt}`
                       : ""}
@@ -2043,7 +2235,7 @@ export function AgentChat({
             <h2 className="card-title" style={{ marginBottom: 8 }}>Behaviour</h2>
             <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5 }}>
               {mode === "live"
-                ? "Live chats stay on the deployment they started with. If a newer version is deployed, start a new chat to use it."
+                ? "Live chats use the agent's currently deployed version on each new message. A running message keeps the version it started with."
                 : "Draft chats use the latest saved draft on each turn and keep sandbox resources temporary. Publishing never moves draft messages into Live."}
             </p>
           </section>

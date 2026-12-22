@@ -53,6 +53,9 @@ export interface BuiltinToolOption {
   id: BuiltinToolId;
   label: string;
   description: string;
+  configured?: boolean;
+  requiresSetup?: boolean;
+  setupNote?: string;
 }
 
 export const BUILTIN_TOOLS: readonly BuiltinToolOption[] = [
@@ -648,6 +651,39 @@ export function mcpStatusLabel(status: McpConnectionStatus): string {
     default:
       return "Pending";
   }
+}
+
+export function normalizeBuiltinToolOptions(payload: unknown): BuiltinToolOption[] {
+  const raw = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === "object" && Array.isArray((payload as { tools?: unknown }).tools)
+      ? (payload as { tools: unknown[] }).tools
+      : [];
+  const options: BuiltinToolOption[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.id !== "string" || !record.id.trim()) continue;
+    const id = record.id.trim();
+    const fallback = BUILTIN_TOOLS.find((item) => item.id === id);
+    options.push({
+      id: id as BuiltinToolOption["id"],
+      label:
+        typeof record.label === "string" && record.label.trim()
+          ? record.label.trim()
+          : fallback?.label ?? id,
+      description:
+        typeof record.description === "string" && record.description.trim()
+          ? record.description.trim()
+          : fallback?.description ?? "",
+      ...(typeof record.configured === "boolean" ? { configured: record.configured } : {}),
+      ...(typeof record.requiresSetup === "boolean" ? { requiresSetup: record.requiresSetup } : {}),
+      ...(typeof record.setupNote === "string" && record.setupNote.trim()
+        ? { setupNote: record.setupNote.trim() }
+        : {}),
+    });
+  }
+  return options.length > 0 ? options : [...BUILTIN_TOOLS];
 }
 
 export function mcpStatusTone(status: McpConnectionStatus): "success" | "warning" | "danger" | "neutral" {

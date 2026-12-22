@@ -63,8 +63,16 @@ Representative codes: `AUTH_REQUIRED`, `INVALID_GRANT`, `GRANT_REVOKED`,
 
 ## Quotas and durable accounting
 
-Every admitted request reserves estimated input tokens plus bounded output
-tokens in one database transaction before any upstream call. The transaction
+Output length is caller-controlled. The gateway does not apply a default output
+limit and does not cap an explicit `max_tokens`/`max_completion_tokens`; a
+supplied value is forwarded unchanged and an absent value is omitted so the
+upstream model applies its own maximum. Consequently a reservation covers the
+estimated input plus only an explicit caller output limit — never an assumed or
+model-wide output capacity. Actual upstream usage is reconciled at
+finalization, and the workspace/global concurrency limits bound in-flight work.
+
+Every admitted request reserves estimated input tokens plus any explicit output
+limit in one database transaction before any upstream call. The transaction
 locks a global serialization row and the workspace policy row so admissions are
 atomic across Cloud API instances:
 
@@ -107,14 +115,17 @@ Server-only environment (see `api/.env.example`; never commit real values):
 | `CLOUD_INFERENCE_WORKSPACE_REQUESTS_PER_MINUTE` | `10` | Default workspace per-minute rate. |
 | `CLOUD_INFERENCE_WORKSPACE_MAX_CONCURRENT` | `2` | Default workspace concurrency. |
 | `CLOUD_INFERENCE_MAX_WORKSPACE_*` | see example | Configured ceilings for per-workspace policy overrides. |
-| `CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS` | `512` | Default output token reservation. |
-| `CLOUD_INFERENCE_MAX_OUTPUT_TOKENS` | `1024` | Hard output cap; request values are clamped. |
 | `CLOUD_INFERENCE_REQUEST_TIMEOUT_MS` | `60000` | Total upstream timeout (also aborts streams). |
 | `CLOUD_INFERENCE_MAX_REQUEST_BYTES` | `262144` | Route body limit. |
 | `CLOUD_INFERENCE_MAX_INPUT_TOKENS` | `16000` | Estimated input token limit. |
 | `CLOUD_INFERENCE_MAX_MESSAGES` | `200` | Message count limit. |
 | `CLOUD_INFERENCE_GRANT_TTL_DAYS` | `90` | Default/maximum grant lifetime. |
 | `CLOUD_INFERENCE_MAX_GRANTS_PER_WORKSPACE` | `10` | Active grant cap per workspace. |
+
+The former `CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS` and
+`CLOUD_INFERENCE_MAX_OUTPUT_TOKENS` variables are retired and no longer read;
+deployments can remove them. Callers that need a specific output limit send
+`max_tokens` or `max_completion_tokens` with the request.
 
 Migration: `api/schema/003_managed_inference.sql` adds
 `inference_workspace_policies`, `inference_grants`, `inference_requests`,
@@ -191,7 +202,13 @@ prompts or paid OpenRouter calls are made.
   unredeemable/revoked/expired grants, role/workspace isolation, model
   restriction, secret redaction, streaming and tool calls, cancellation,
   timeout, quota/rate/concurrency/global races, upstream failure mapping and no
-  paid fallback.
+  paid fallback. Also proves an absent output limit is omitted, explicit
+  limits are forwarded unchanged, and token quota admission uses actual
+  accounting without reserving model capacity.
+- `products/cloud/api/tests/inference.e2e.test.ts`: a real local HTTP server
+  and a listening Cloud API prove over real HTTP that a >4096-token completion
+  passes through, explicit `max_tokens`/`max_completion_tokens` values are
+  forwarded unchanged and reported upstream usage is included in accounting.
 - `products/cloud/api/tests/inference.postgres.test.ts` (with
   `CLOUD_TEST_DATABASE_URL`): two store instances sharing Postgres prove atomic
   accounting, durable allowance/actual model, hashed grant storage and stale

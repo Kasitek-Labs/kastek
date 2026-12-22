@@ -113,6 +113,8 @@ function ChatFixture() {
       deploy: true,
       invoke: true,
       manageWorkspace: true,
+      manageProviders: true,
+      manageWebSearch: true,
       approve: true,
     },
     role: "owner",

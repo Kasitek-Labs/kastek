@@ -472,5 +472,313 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         await context.close();
       }
     });
+
+
+    test("genuine length truncation persists and only continues on manual request", async () => {
+      const { context, page } = await openFixture();
+      try {
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        await sendMessage(page, "truncate reply");
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("Truncated answer part one.")
+          .waitFor({ timeout: 15_000 });
+        const continueButton = page.getByRole("button", { name: "Continue generating" });
+        await continueButton.waitFor({ timeout: 10_000 });
+        const chatId = await waitForChatId(page);
+        assert.equal(await page.locator(".pg-msg.user").count(), 1);
+
+        const detail = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+        assert.equal(detail.status, 200);
+        const assistant = [...detail.body.messages]
+          .reverse()
+          .find((message) => message.role === "assistant");
+        assert.equal(assistant.metadata.finishReason, "max_tokens");
+        assert.equal(assistant.metadata.truncated, true);
+        assert.equal(detail.body.messages.length, 2);
+        assert.equal(detail.body.latestRun.finish_reason, "max_tokens");
+
+        // The affordance survives reload because the flag is persisted.
+        await page.reload({ waitUntil: "networkidle" });
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("Truncated answer part one.")
+          .waitFor({ timeout: 15_000 });
+        await page.getByRole("button", { name: "Continue generating" }).click();
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("Continued answer part two.")
+          .waitFor({ timeout: 15_000 });
+        await page.waitForFunction(
+          () => !Array.from(document.querySelectorAll("button")).some((button) => button.textContent?.includes("Continue generating")),
+        );
+        assert.equal(await page.locator(".pg-msg.user").count(), 1);
+        const after = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+        assert.equal(
+          after.body.messages.filter((message) => message.role === "user").length,
+          1,
+        );
+        assert.equal(
+          after.body.messages.filter((message) => message.role === "assistant").length,
+          2,
+        );
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("draft chat persists truncation and manual continuation without a visible prompt", async () => {
+      const { context, page } = await openFixture();
+      try {
+        await page.getByRole("button", { name: "Draft v1" }).click();
+        await page.getByText("Draft sandbox.").waitFor();
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        await sendMessage(page, "truncate reply");
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("Truncated answer part one.")
+          .waitFor({ timeout: 15_000 });
+        const chatId = await waitForChatId(page);
+        await page.reload({ waitUntil: "networkidle" });
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("Truncated answer part one.")
+          .waitFor({ timeout: 15_000 });
+        await page.getByRole("button", { name: "Continue generating" }).click();
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("Continued answer part two.")
+          .waitFor({ timeout: 15_000 });
+        assert.equal(await page.locator(".pg-msg.user").count(), 1);
+        const detail = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+        assert.equal(detail.body.session.mode, "draft");
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("outputs above 4096 tokens and normal completions never offer continue", async () => {
+      const { context, page } = await openFixture();
+      try {
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        await sendMessage(page, "long output");
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("word4199")
+          .waitFor({ timeout: 30_000 });
+        const chatId = await waitForChatId(page);
+        assert.equal(await page.getByRole("button", { name: "Continue generating" }).count(), 0);
+        const detail = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+        const assistant = [...detail.body.messages]
+          .reverse()
+          .find((message) => message.role === "assistant");
+        assert.equal(assistant.metadata.finishReason, "stop");
+        assert.notEqual(assistant.metadata.truncated, true);
+        assert.ok(assistant.content.length > 4096 * 4);
+        assert.equal(detail.body.latestRun.finish_reason, "stop");
+
+        const calls = await fetch(`${serverInfo.url}/__test/model-calls`, {
+          headers: { authorization: "Bearer owner-key" },
+        }).then((response) => response.json());
+        assert.ok(
+          calls.calls.some((call) => call.model === "e2e" && call.maxOutputTokens === null),
+          "default chat turns must not send an output limit",
+        );
+
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        await sendMessage(page, "normal completion");
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("Reply: normal completion")
+          .waitFor({ timeout: 15_000 });
+        assert.equal(await page.getByRole("button", { name: "Continue generating" }).count(), 0);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("an explicit lower output limit reaches the model unchanged", async () => {
+      const created = await api("POST", "/v1/agents", {
+        name: "Explicit cap agent",
+        config: {
+          instructions: "Explicit cap agent.",
+          model: { model: "e2e", maxOutputTokens: 64 },
+        },
+      });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      const deployed = await api("POST", `/v1/agents/${encodeURIComponent(created.body.id)}/deploy`, {});
+      assert.equal(deployed.status, 200, JSON.stringify(deployed.body));
+      const chat = await api("POST", "/v1/sessions", {
+        agentId: created.body.id,
+        message: "explicit cap check",
+      });
+      assert.equal(chat.status, 200, JSON.stringify(chat.body));
+      const chatId = chat.body.id;
+      let detail;
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        detail = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+        if (detail.body.latestRun?.status === "completed") break;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      assert.equal(detail.body.latestRun.status, "completed");
+      const calls = await fetch(`${serverInfo.url}/__test/model-calls`, {
+        headers: { authorization: "Bearer owner-key" },
+      }).then((response) => response.json());
+      assert.ok(
+        calls.calls.some((call) => call.model === "e2e" && call.maxOutputTokens === 64),
+        "the explicit model output limit must be forwarded to the runtime",
+      );
+    });
+
+    test("live chat follows deploy and rollback, keeps in-flight version, and honours pinning", async () => {
+      const { context, page } = await openFixture();
+      try {
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        const v2 = await api("POST", `/v1/agents/${encodeURIComponent(serverInfo.agentId)}/versions`, {
+          config: { instructions: "Version two without web tools.", model: { model: "e2e" } },
+        });
+        assert.equal(v2.status, 200, JSON.stringify(v2.body));
+        const activated2 = await api("POST", `/v1/agents/${encodeURIComponent(serverInfo.agentId)}/activate`, {
+          versionId: v2.body.id,
+        });
+        assert.ok([200, 201].includes(activated2.status), JSON.stringify(activated2.body));
+        const deployment2 = activated2.body.pointer.deploymentId;
+
+        await sendMessage(page, "version follow v2");
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("web-off")
+          .waitFor({ timeout: 15_000 });
+        const chatId = await waitForChatId(page);
+        await page.locator(".pg-chat-sub", { hasText: "Live v2" }).waitFor({ timeout: 10_000 });
+
+        const v3 = await api("POST", `/v1/agents/${encodeURIComponent(serverInfo.agentId)}/versions`, {
+          config: {
+            instructions: "Version three with web tools.",
+            model: { model: "e2e" },
+            tools: [
+              {
+                name: "web_search",
+                description: "Search the web",
+                kind: "echo",
+                inputSchema: { type: "object", properties: { query: { type: "string" } } },
+              },
+            ],
+          },
+        });
+        assert.equal(v3.status, 200, JSON.stringify(v3.body));
+        const activated3 = await api("POST", `/v1/agents/${encodeURIComponent(serverInfo.agentId)}/activate`, {
+          versionId: v3.body.id,
+        });
+        assert.ok([200, 201].includes(activated3.status), JSON.stringify(activated3.body));
+        const deployment3 = activated3.body.pointer.deploymentId;
+
+        await sendMessage(page, "version follow v3");
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("web-on")
+          .waitFor({ timeout: 15_000 });
+        await page.locator(".pg-chat-sub", { hasText: "Live v3" }).waitFor({ timeout: 10_000 });
+        await page
+          .locator(".chat-version-transition", { hasText: "Updated to Live v3" })
+          .waitFor({ timeout: 10_000 });
+
+        const rolledBack = await api("POST", `/v1/agents/${encodeURIComponent(serverInfo.agentId)}/rollback`, {
+          toVersionId: v2.body.id,
+        });
+        assert.equal(rolledBack.status, 200, JSON.stringify(rolledBack.body));
+
+        await sendMessage(page, "version follow rolled back");
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("web-off")
+          .waitFor({ timeout: 15_000 });
+        await page.locator(".pg-chat-sub", { hasText: "Live v2" }).waitFor({ timeout: 10_000 });
+        await page
+          .locator(".chat-version-transition", { hasText: "Rolled back to Live v2" })
+          .waitFor({ timeout: 10_000 });
+
+        // Reload keeps the chat id/history and the inline transitions.
+        await page.reload({ waitUntil: "networkidle" });
+        await page.locator(".pg-msg", { hasText: "version follow v2" }).first().waitFor({ timeout: 15_000 });
+        await page.locator(".pg-chat-sub", { hasText: "Live v2" }).waitFor({ timeout: 10_000 });
+        assert.equal(await page.locator(".chat-version-transition").count(), 2);
+
+        // Explicit pinning: a chat bound to v3 keeps using it while v2 is active.
+        const pinned = await api("POST", "/v1/sessions", {
+          deploymentId: deployment3,
+          message: "Pinned v3 chat",
+        });
+        assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
+        const pinnedId = pinned.body.sessionId;
+        const pinnedChat = await openFixture({
+          route: `/agents/${encodeURIComponent(serverInfo.agentId)}/chat?chat=${encodeURIComponent(pinnedId)}&mode=live`,
+        });
+        try {
+          await pinnedChat.page.locator(".pg-chat-sub", { hasText: "Live v3" }).waitFor({ timeout: 10_000 });
+          assert.ok((await pinnedChat.page.locator(".pg-chat-sub").innerText()).includes("Pinned"));
+          await sendMessage(pinnedChat.page, "Pinned follow-up");
+          await pinnedChat.page
+            .locator(".pg-msg.assistant .pg-markdown")
+            .last()
+            .getByText("web-on")
+            .waitFor({ timeout: 15_000 });
+          const pinnedDetail = await api("GET", `/v1/sessions/${encodeURIComponent(pinnedId)}`);
+          assert.equal(pinnedDetail.body.session.deploymentPinned, true);
+          assert.equal(pinnedDetail.body.session.effectiveVersion, 3);
+          assert.equal(pinnedDetail.body.latestRun.agent_version, 3);
+          assert.equal(pinnedDetail.body.latestRun.deployment_id, deployment3);
+        } finally {
+          await pinnedChat.context.close();
+        }
+
+        // In-flight turns keep the version they started on while the pointer moves.
+        await sendMessage(page, "slow stream in progress");
+        // Wait until the turn is durably created so activation cannot race the
+        // version resolution for this run.
+        let startedRun = null;
+        const runDeadline = Date.now() + 5_000;
+        while (Date.now() < runDeadline) {
+          const current = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+          if (
+            current.body.latestRun &&
+            ["accepted", "queued", "running"].includes(current.body.latestRun.status)
+          ) {
+            startedRun = current.body.latestRun;
+            break;
+          }
+          await new Promise((done) => setTimeout(done, 25));
+        }
+        assert.equal(startedRun?.agent_version, 2);
+        await api("POST", `/v1/agents/${encodeURIComponent(serverInfo.agentId)}/activate`, {
+          versionId: v3.body.id,
+        });
+        await page
+          .locator(".pg-msg.assistant .pg-markdown")
+          .last()
+          .getByText("web-off")
+          .waitFor({ timeout: 20_000 });
+        const inFlight = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+        assert.equal(inFlight.body.latestRun.agent_version, 2);
+        assert.equal(inFlight.body.latestRun.deployment_id, deployment2);
+      } finally {
+        await api("POST", `/v1/agents/${encodeURIComponent(serverInfo.agentId)}/rollback`, {
+          toVersionId: serverInfo.initialVersionId,
+        }).catch(() => undefined);
+        await context.close();
+      }
+    });
   });
 }

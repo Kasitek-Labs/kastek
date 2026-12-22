@@ -376,12 +376,6 @@ function ApiKeysView() {
             </Button>
           }
         />
-        {!canManage ? (
-          <div className="callout callout-info" style={{ marginBottom: 14 }}>
-            <ShieldCheck size={16} />
-            <div>View only.</div>
-          </div>
-        ) : null}
         {apiKeys.length === 0 ? (
           <EmptyState
             icon={<KeyRound size={20} />}

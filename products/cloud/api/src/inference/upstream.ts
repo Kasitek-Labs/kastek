@@ -56,6 +56,11 @@ export interface SanitizedInferenceRequest {
   model: string;
   upstreamBody: Record<string, unknown>;
   stream: boolean;
+  /**
+   * Explicit caller output limit in tokens, or 0 when the caller did not set
+   * one. Zero means the request is forwarded without `max_tokens`, so the
+   * upstream provider applies its own model default.
+   */
   maxOutputTokens: number;
   estimatedInputTokens: number;
 }
@@ -269,15 +274,15 @@ export function sanitizeInferenceChatRequest(
   ) {
     return { ok: false, status: 400, code: "INVALID_REQUEST", message: "max_tokens must be a positive integer" };
   }
-  const maxOutputTokens = Math.min(
-    config.maxOutputTokens,
-    requestedMax !== undefined ? Math.trunc(requestedMax) : config.defaultMaxOutputTokens,
-  );
+  // Honor an explicit caller limit exactly (including limits below any
+  // historical platform default). When the caller does not set one, omit the
+  // field and let the upstream model apply its own output behaviour.
+  const maxOutputTokens = requestedMax !== undefined ? Math.trunc(requestedMax) : 0;
   const upstreamBody: Record<string, unknown> = {
     model: requestedModel,
     messages: messagesResult.messages,
     stream,
-    max_tokens: maxOutputTokens,
+    ...(maxOutputTokens > 0 ? { max_tokens: maxOutputTokens } : {}),
   };
   if (stream) {
     upstreamBody.stream_options = { include_usage: true };

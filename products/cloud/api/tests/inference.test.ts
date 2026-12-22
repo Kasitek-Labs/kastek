@@ -754,8 +754,6 @@ test("managed inference applies rate limit, token quota and retry-after headers"
     CLOUD_INFERENCE_WORKSPACE_DAILY_TOKENS: "500",
     CLOUD_INFERENCE_MAX_WORKSPACE_DAILY_TOKENS: "500",
     CLOUD_INFERENCE_GLOBAL_DAILY_TOKENS: "1000",
-    CLOUD_INFERENCE_MAX_OUTPUT_TOKENS: "32",
-    CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS: "32",
   };
   const { app, headers, workspaceId } = await setup({ config });
   try {
@@ -777,8 +775,6 @@ test("managed inference denies requests that would exceed the daily token quota"
     CLOUD_INFERENCE_WORKSPACE_DAILY_TOKENS: "100",
     CLOUD_INFERENCE_MAX_WORKSPACE_DAILY_TOKENS: "100",
     CLOUD_INFERENCE_GLOBAL_DAILY_TOKENS: "100",
-    CLOUD_INFERENCE_MAX_OUTPUT_TOKENS: "64",
-    CLOUD_INFERENCE_DEFAULT_MAX_OUTPUT_TOKENS: "64",
   };
   const { app, headers, workspaceId, calls } = await setup({ config });
   try {
@@ -922,6 +918,132 @@ test("managed inference redirects are blocked without following credentials; ret
     assert.equal(calls, 1);
     assert.match(String(response.headers["x-kasitek-request-id"] ?? ""), /^[0-9a-f-]{36}$/);
     assert.doesNotMatch(response.body, new RegExp(upstreamSecret));
+  } finally {
+    await app.close();
+  }
+});
+
+test("managed inference omits an absent output limit and forwards explicit limits unchanged", async () => {
+  const { app, headers, workspaceId, calls } = await setup();
+  try {
+    const { token } = await createGrant(app, headers, workspaceId);
+    const baseBody = { model: "openrouter/free", messages: [{ role: "user", content: "Hi" }] };
+
+    const omitted = await requestInference(app, token, baseBody);
+    assert.equal(omitted.statusCode, 200, omitted.body);
+    assert.equal("max_tokens" in (JSON.parse(calls[0]!.body) as Record<string, unknown>), false);
+
+    const lower = await requestInference(app, token, { ...baseBody, max_tokens: 64 });
+    assert.equal(lower.statusCode, 200, lower.body);
+    assert.equal((JSON.parse(calls[1]!.body) as Record<string, unknown>).max_tokens, 64);
+
+    const large = await requestInference(app, token, { ...baseBody, max_tokens: 8192 });
+    assert.equal(large.statusCode, 200, large.body);
+    assert.equal((JSON.parse(calls[2]!.body) as Record<string, unknown>).max_tokens, 8192);
+
+    const completionField = await requestInference(app, token, {
+      ...baseBody,
+      max_completion_tokens: 32,
+    });
+    assert.equal(completionField.statusCode, 200, completionField.body);
+    assert.equal((JSON.parse(calls[3]!.body) as Record<string, unknown>).max_tokens, 32);
+  } finally {
+    await app.close();
+  }
+});
+
+test("managed inference keeps token quotas concurrency-safe without reserving model capacity", async () => {
+  let releaseUpstream: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    releaseUpstream = resolve;
+  });
+  let upstreamCalls = 0;
+  const fetchImpl: FetchLike = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === "https://openrouter.ai/api/v1/models") {
+      return jsonResponse({ data: [] });
+    }
+    const body = typeof init?.body === "string" ? init.body : "";
+    const forwarded = JSON.parse(body) as Record<string, unknown>;
+    assert.ok(forwarded.max_tokens === 50 || forwarded.max_tokens === undefined);
+    upstreamCalls += 1;
+    await gate;
+    return jsonResponse(completion());
+  };
+  const config = {
+    CLOUD_INFERENCE_WORKSPACE_DAILY_TOKENS: "200",
+    CLOUD_INFERENCE_MAX_WORKSPACE_DAILY_TOKENS: "200",
+    CLOUD_INFERENCE_GLOBAL_DAILY_TOKENS: "1000",
+  };
+  const { app, headers, workspaceId, store } = await setup({ config, fetchImpl });
+  try {
+    const { token } = await createGrant(app, headers, workspaceId);
+    const body = {
+      model: "openrouter/free",
+      messages: [{ role: "user", content: "x".repeat(40) }],
+      max_tokens: 50,
+    };
+    const first = requestInference(app, token, body);
+    const second = requestInference(app, token, body);
+    const deadline = Date.now() + 2_000;
+    while (upstreamCalls < 2 && Date.now() < deadline) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    assert.equal(upstreamCalls, 2);
+
+    // Two in-flight requests reserve input + their explicit output limit only.
+    const denied = await requestInference(app, token, body);
+    assert.equal(denied.statusCode, 429);
+    assert.equal((denied.json() as { error: { code: string } }).error.code, "DAILY_TOKEN_QUOTA_EXCEEDED");
+
+    releaseUpstream?.();
+    const completed = await Promise.all([first, second]);
+    assert.deepEqual(completed.map((response) => response.statusCode), [200, 200]);
+
+    // Finalization records actual upstream usage, not the reservation.
+    const usage = await store.inferenceUsage(workspaceId);
+    assert.equal(usage.workspace.dailyTokens, 36);
+    assert.equal(upstreamCalls, 2);
+
+    const afterAccounting = await requestInference(app, token, {
+      model: "openrouter/free",
+      messages: [{ role: "user", content: "small" }],
+    });
+    assert.equal(afterAccounting.statusCode, 200, afterAccounting.body);
+  } finally {
+    releaseUpstream?.();
+    await app.close();
+  }
+});
+
+test("managed inference does not reserve a default output budget or a model-wide cap", async () => {
+  const config = {
+    CLOUD_INFERENCE_WORKSPACE_DAILY_TOKENS: "100",
+    CLOUD_INFERENCE_MAX_WORKSPACE_DAILY_TOKENS: "100",
+    CLOUD_INFERENCE_GLOBAL_DAILY_TOKENS: "1000",
+  };
+  const { app, headers, workspaceId, calls } = await setup({ config });
+  try {
+    const { token } = await createGrant(app, headers, workspaceId);
+    const body = { model: "openrouter/free", messages: [{ role: "user", content: "Hi" }] };
+
+    // With the former 512-token default this would have been denied.
+    const withoutLimit = await requestInference(app, token, body);
+    assert.equal(withoutLimit.statusCode, 200, withoutLimit.body);
+    assert.equal("max_tokens" in (JSON.parse(calls[0]!.body) as Record<string, unknown>), false);
+
+    const explicit = await requestInference(app, token, { ...body, max_tokens: 40 });
+    assert.equal(explicit.statusCode, 200, explicit.body);
+    assert.equal((JSON.parse(calls[1]!.body) as Record<string, unknown>).max_tokens, 40);
+
+    // An explicit limit above the old 1024 ceiling is still honoured and can
+    // legitimately be refused by the workspace token quota instead.
+    const overQuota = await requestInference(app, token, { ...body, max_tokens: 4096 });
+    assert.equal(overQuota.statusCode, 429);
+    assert.equal(
+      (overQuota.json() as { error: { code: string } }).error.code,
+      "DAILY_TOKEN_QUOTA_EXCEEDED",
+    );
   } finally {
     await app.close();
   }

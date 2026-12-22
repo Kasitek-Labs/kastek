@@ -5045,6 +5045,18 @@ button.ov-agent:hover {
   min-width: 0;
 }
 
+.web-search-provider-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .provider-connection-head {
   display: flex;
   align-items: flex-start;
