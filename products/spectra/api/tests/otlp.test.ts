@@ -134,6 +134,17 @@ test("OTLP scope tokens are trial-scoped and ingested spans attach to the trial 
   assert.equal(merged.canonical.trial.execution.atifV2.source, "converted");
   assert.ok(merged.canonical.trial.execution.atifV2.coverage.model_calls !== "unavailable");
 
+  const trajectoryView = await app.inject({ method: "GET", url: `${base}/runs/${runId}/trials/${trial.id}/trajectory`, headers });
+  assert.equal(trajectoryView.statusCode, 200, trajectoryView.body);
+  assert.equal(trajectoryView.json().sourceFormat, "ATIF-v2.0");
+  assert.equal(trajectoryView.json().sourceKind, "converted");
+  assert.equal(trajectoryView.json().atifV2.source, "converted");
+  assert.ok(trajectoryView.json().trajectory.steps.length >= 2, "OTLP trajectory spans projected into the trajectory view");
+  const atifDocument = await app.inject({ method: "GET", url: `${base}/runs/${runId}/trials/${trial.id}/trajectory?format=atif-v2`, headers });
+  assert.equal(atifDocument.statusCode, 200, atifDocument.body);
+  assert.equal(atifDocument.headers["x-atif-schema-version"], "ATIF-v2.0");
+  assert.match(String(atifDocument.body), /ATIF-v2\.0/);
+
   // Replaying the exact same batch is idempotent and does not double-attach spans.
   const replay = await app.inject({
     method: "POST",

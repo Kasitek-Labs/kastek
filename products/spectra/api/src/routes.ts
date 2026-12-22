@@ -798,9 +798,28 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     if (!trial) throw notFound("Trial");
     const canonical = trial.canonical && typeof trial.canonical === "object" ? trial.canonical : null;
     const canonicalTrial = canonical && typeof canonical.trial === "object" && canonical.trial ? (canonical.trial as Record<string, unknown>) : null;
-    const execution = canonicalTrial && typeof canonicalTrial.execution === "object" && canonicalTrial.execution ? (canonicalTrial.execution as Record<string, unknown>) : null;
+    let execution = canonicalTrial && typeof canonicalTrial.execution === "object" && canonicalTrial.execution ? (canonicalTrial.execution as Record<string, unknown>) : null;
     if (!execution) {
       return sendTrajectoryUnavailable(reply, trial);
+    }
+    const otlpRecords = await store.listWorkflow(workspaceId, "trial_otlp");
+    for (const record of otlpRecords) {
+      const data = record.data as Record<string, unknown>;
+      if (String(data.runId ?? "") !== runId || typeof data.evidence !== "object" || !data.evidence) continue;
+      const key = String(data.trialKey ?? data.taskId ?? "");
+      if (key !== trial.id && key !== trial.caseId && String(data.taskId ?? "") !== trial.caseId) continue;
+      execution = {
+        ...execution,
+        atifV2: data.evidence,
+        otlpEvidence: {
+          source: "otlp",
+          spanCount: data.spanCount,
+          acceptedSpans: data.acceptedSpans,
+          traceIds: data.traceIds,
+          mappingVersion: data.mappingVersion,
+        },
+      };
+      break;
     }
     const query = request.query as Record<string, unknown>;
     const format = typeof query.format === "string" ? query.format : "";

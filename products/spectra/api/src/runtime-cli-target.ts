@@ -81,6 +81,21 @@ function verifierConfigFrom(options: Record<string, unknown> | undefined): Runti
   };
 }
 
+const RUNTIME_INTERNAL_PREFIXES = [
+  ".evals/",
+  ".codex-home/",
+  ".local/",
+  ".cache/",
+  ".config/opencode/",
+  ".opencode/",
+  ".bun-",
+  "codex-bwrap-synthetic-mount-targets-",
+];
+
+function isRuntimeInternalPath(path: string): boolean {
+  return RUNTIME_INTERNAL_PREFIXES.some((prefix) => path === prefix.replace(/\/$/, "") || path.startsWith(prefix));
+}
+
 function redactRuntimeOutput(value: string, secrets: string[]): string {
   let out = value;
   for (const secret of secrets) {
@@ -256,10 +271,11 @@ export async function executeRuntimeCliTrial(
       resourceLimits: { timeoutSeconds: Math.max(1, Math.ceil(timeoutMs / 1000)) },
     });
     const collected = await runtime.collectEvidence({ workspaceId: workspace.id }).catch(() => invoked.evidence);
+    const rawDiff = invoked.evidence.filesystemDiff ?? collected.filesystemDiff;
     const evidence = {
       ...collected,
       ...invoked.evidence,
-      filesystemDiff: invoked.evidence.filesystemDiff ?? collected.filesystemDiff,
+      filesystemDiff: rawDiff?.filter((entry) => !isRuntimeInternalPath(entry.path)),
       testResults: collected.testResults ?? invoked.evidence.testResults,
     };
     let check: ReturnType<typeof verifierResult> | undefined;
