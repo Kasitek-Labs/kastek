@@ -42,6 +42,16 @@ export interface CloudHostVerificationResponse {
   message?: string;
 }
 
+export interface ProductTelemetryStatus {
+  enabled: boolean;
+  active: boolean;
+  reason?: string;
+  endpointConfigured: boolean;
+  debug: boolean;
+  docsUrl: string;
+  optOutEnvVars: string[];
+}
+
 const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
 const baseUrl = (env?.VITE_CLOUD_API_BASE ?? "").replace(/\/$/, "");
 
@@ -196,6 +206,7 @@ export const cloudApi = {
       method: "PUT",
       body: JSON.stringify(input),
     }),
+  getTelemetryStatus: (signal?: AbortSignal) => request<ProductTelemetryStatus>("/api/v1/telemetry", { signal }),
 };
 
 export function errorMessage(error: unknown): string {

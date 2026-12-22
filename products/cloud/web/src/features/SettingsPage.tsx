@@ -2,7 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
 import { Button, Field } from "@/nexus-ui";
-import { errorMessage } from "@/app/api";
+import { cloudApi, errorMessage, type ProductTelemetryStatus } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { SettingsTabs } from "./SettingsTabs";
 
@@ -22,6 +22,16 @@ export function SettingsPage({ serverId }: { serverId?: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [telemetry, setTelemetry] = useState<ProductTelemetryStatus | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    cloudApi
+      .getTelemetryStatus(controller.signal)
+      .then((status) => setTelemetry(status))
+      .catch(() => setTelemetry(null));
+    return () => controller.abort();
+  }, []);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -127,6 +137,43 @@ export function SettingsPage({ serverId }: { serverId?: string }) {
             </p>
           ) : null}
         </div>
+      </div>
+
+      <div className="card card-pad">
+        <h2 className="card-title" style={{ marginBottom: 12 }}>
+          Product telemetry &amp; privacy
+        </h2>
+        {telemetry ? (
+          <div className="kv-list" style={{ marginBottom: 12 }}>
+            <div className="kv-row">
+              <span className="kv-key">Status</span>
+              <span className="kv-val">
+                {telemetry.active
+                  ? telemetry.debug
+                    ? "Active (debug mode — local stderr only)"
+                    : "Active"
+                  : telemetry.enabled
+                    ? "Inactive (no endpoint configured)"
+                    : `Disabled (${telemetry.reason ?? "opt-out"})`}
+              </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">Opt-out</span>
+              <span className="kv-val">
+                <code>{telemetry.optOutEnvVars.join(", ")}</code>
+              </span>
+            </div>
+          </div>
+        ) : null}
+        <p className="muted" style={{ fontSize: 13 }}>
+          Anonymous product telemetry collects only coarse usage, feature flags, token/cost totals, and scrubbed error
+          diagnostics — never prompts, outputs, secrets, workspace names, raw local paths, or IP addresses. Self-hosted
+          operators can audit payloads locally with <code>KASITEK_TELEMETRY_DEBUG=1</code> or opt out with{" "}
+          <code>KASITEK_TELEMETRY=0</code> / <code>DO_NOT_TRACK=1</code>.{" "}
+          <a href={telemetry?.docsUrl ?? "https://docs.kasitek.co.za/platform/telemetry/"} target="_blank" rel="noreferrer">
+            Schema &amp; privacy docs
+          </a>
+        </p>
       </div>
     </div>
   );

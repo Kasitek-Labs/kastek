@@ -143,6 +143,7 @@ const sidebar = [
       { label: 'Workspaces and access', link: '/platform/workspaces/' },
       { label: 'Credentials and API keys', link: '/platform/credentials/' },
       { label: 'Billing and plans', link: '/platform/billing/' },
+      { label: 'Product telemetry & privacy', link: '/platform/telemetry/' },
       { label: 'Support', link: '/platform/support/' },
     ],
   },

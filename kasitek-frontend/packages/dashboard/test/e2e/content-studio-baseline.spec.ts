@@ -57,10 +57,9 @@ test("shared Content Studio requires explicit targets and derives preview, summa
   await expect(page.locator(".cs-preview-panel")).toContainText("Fieldwork Coffee Page");
 
   // Removing one target removes it from every derived view.
-  await page
-    .locator('.cs-target-card[data-account="Fieldwork Coffee Page"]')
-    .getByRole("button", { name: /Remove Fieldwork Coffee Page/ })
-    .click();
+  const fbCard = page.locator('.cs-target-card[data-account="Fieldwork Coffee Page"]');
+  await fbCard.locator("summary").click();
+  await fbCard.getByRole("button", { name: /Remove Fieldwork Coffee Page/ }).click();
   await expect(page.locator(".cs-target-card")).toHaveCount(1);
   await expect(page.locator(".cs-summary-row")).toHaveCount(1);
   await expect(page.locator(".cs-preview-tab")).toHaveCount(1);

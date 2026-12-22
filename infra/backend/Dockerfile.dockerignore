@@ -21,6 +21,7 @@
 !products/agency/api/**
 !services/analytics/**
 !services/operations/**
+!services/product-telemetry/**
 **/.git
 **/node_modules
 **/dist

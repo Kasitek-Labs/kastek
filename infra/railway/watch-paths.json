@@ -255,6 +255,21 @@
       "/infra/observability/otel-collector/config.local.yaml",
       "/infra/observability/otel-collector/config.staging.yaml",
       "/infra/observability/otel-collector/config.production.template.yaml"
+    ],
+    "product-telemetry-api": [
+      "/services/product-telemetry/src/**",
+      "/services/product-telemetry/package.json",
+      "/services/product-telemetry/tsconfig.json",
+      "/services/product-telemetry/migrations/**/*.sql",
+      "/packages/contracts/src/**",
+      "/packages/contracts/package.json",
+      "/packages/contracts/tsconfig.json",
+      "/package.json",
+      "/pnpm-lock.yaml",
+      "/pnpm-workspace.yaml",
+      "/tsconfig.shared.json",
+      "/infra/backend/Dockerfile",
+      "/infra/backend/Dockerfile.dockerignore"
     ]
   },
   "imageOnlyServices": [
@@ -263,6 +278,7 @@
     "agency-db",
     "analytics-db",
     "operations-db",
-    "identity-db"
+    "identity-db",
+    "product-telemetry-db"
   ]
 }

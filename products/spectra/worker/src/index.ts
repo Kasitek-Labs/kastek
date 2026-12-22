@@ -3,6 +3,7 @@ import {
   decodeSecretKey,
   decryptSecret,
   createEvidenceStore,
+  createSpectraTelemetry,
   loadSpectraConfig,
   resolveAgentConnectionCredential,
   startWorkerLoop,
@@ -15,11 +16,13 @@ async function main(): Promise<void> {
   const store = await createSpectraStore(config);
   const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
   const evidenceStore = createEvidenceStore(config, secretKey);
+  const productTelemetry = createSpectraTelemetry(process.env);
   const workerId = process.env.SPECTRA_WORKER_ID ?? `spectra-worker-${process.pid}-${randomUUID().slice(0, 6)}`;
   const worker: WorkerLoop = startWorkerLoop({
     store,
     workerId,
     evidenceStore,
+    productTelemetry,
     isClaimingEnabled: () => config.maintenanceMode === "off",
     pollIntervalMs: Number(process.env.SPECTRA_WORKER_POLL_MS ?? 250),
     maxAttempts: Number(process.env.SPECTRA_WORKER_MAX_ATTEMPTS ?? 3),

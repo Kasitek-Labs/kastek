@@ -342,7 +342,7 @@ export function submissionError(
   templates: readonly { status: string; name: string }[] = [],
 ): string | undefined {
   const e = item.editorial;
-  if (!item.title.trim()) return "Add an internal title.";
+  if (!item.title.trim() && item.format !== "social") return "Add an internal title.";
   if (!item.body.trim()) return "Add content before review.";
   if (!item.channelLabel.trim()) return "Select a destination.";
   const invalidHandoff = handoffError(item);

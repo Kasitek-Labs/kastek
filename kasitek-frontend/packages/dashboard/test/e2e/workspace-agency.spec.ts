@@ -785,7 +785,7 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
   await expect(page.locator(".lab-content")).toContainText("Choose a format");
   await page.getByRole("button", { name: /Social post/ }).click();
   await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
-  await expect(page.getByLabel("Shared caption")).toBeVisible();
+  await expect(page.getByLabel("Caption", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Back/ }).click();
   await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
 

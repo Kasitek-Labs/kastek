@@ -16,16 +16,31 @@ import { PairingHttpError, createCloudTokenAuthority } from "./pairing/tokens.js
 import { CloudHttpError } from "./http/errors.js";
 import { DuplicateResourceError, NotFoundError } from "./store/errors.js";
 import type { FetchLike } from "./hosts/verify.js";
+import {
+  ProductTelemetryClient,
+  detectTelemetryDeployment,
+  sanitizeTelemetryError,
+} from "@kasitek-labs/server-support/product-telemetry";
 
 export interface BuildCloudAppOptions {
   config: CloudConfig;
   store: CloudStore;
   fetchImpl?: FetchLike;
+  productTelemetry?: ProductTelemetryClient;
 }
 
 export async function buildCloudApp(options: BuildCloudAppOptions): Promise<FastifyInstance> {
   const { config, store } = options;
   const fetchImpl = options.fetchImpl ?? fetch;
+  const productTelemetry =
+    options.productTelemetry ??
+    new ProductTelemetryClient({
+      product: "nexus-api",
+      version: "0.1.0",
+      deployment: detectTelemetryDeployment(process.env, "self-hosted"),
+      env: process.env,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
   const app = Fastify({
     logger: config.nodeEnv === "test" ? false : { level: config.nodeEnv === "production" ? "info" : "debug" },
   });
@@ -67,6 +82,7 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
   });
 
   app.get("/health", async () => ({ status: "ok" }));
+  app.get("/api/v1/telemetry", async () => productTelemetry.publicStatus());
 
   oryAuth.registerRoutes(app);
 
@@ -135,6 +151,12 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
       return reply.code(status).send({ error: { code, message } });
     }
     request.log.error({ err: error }, "Unhandled cloud API error");
+    void productTelemetry.emit("error.unhandled", {
+      errorCode: "internal",
+      errorStage: "unknown",
+      success: false,
+      ...sanitizeTelemetryError(error),
+    });
     return reply.code(500).send({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } });
   });
 

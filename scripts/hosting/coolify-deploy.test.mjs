@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   applyMigration,
@@ -9,8 +10,9 @@ import {
 import {
   buildSelectionOutputs,
   expandSelection,
+  matchesGlob,
 } from "./select-images.mjs";
-import { imageGroups } from "./deployment-images.mjs";
+import { imageGroups, migrationJobs } from "./deployment-images.mjs";
 
 const sample = `services:
   analytics-api:
@@ -235,4 +237,73 @@ test("readiness requires finished service activity and fresh container online ti
     startedAt,
   );
   assert.match(stale.join("\n"), /last_online_at=2026-12-16 13:40:22/);
+});
+
+test("product-telemetry-api group matches watch paths and configures migration job", () => {
+  const group = imageGroups["product-telemetry-api"];
+  assert.ok(group);
+  assert.equal(group.image, "kastek-product-telemetry-api");
+  assert.deepEqual(group.composeServices, ["product-telemetry-api"]);
+  assert.deepEqual(group.watchServices, ["product-telemetry-api"]);
+  assert.deepEqual(group.health, {
+    production: ["https://telemetry-api.kasitek.co.za/health"],
+  });
+  assert.equal(group.dockerfile, "infra/backend/Dockerfile");
+  assert.deepEqual(group.buildArgs, {
+    SERVICE_PACKAGE: "@kasitek/product-telemetry",
+    SERVICE_PATH: "services/product-telemetry",
+  });
+
+  const watchConfig = JSON.parse(
+    readFileSync(new URL("../../infra/railway/watch-paths.json", import.meta.url), "utf8"),
+  );
+  const patterns = watchConfig.services["product-telemetry-api"];
+  assert.ok(Array.isArray(patterns) && patterns.length > 0);
+  assert.ok(patterns.some((pattern) => matchesGlob("services/product-telemetry/src/app.ts", pattern)));
+  assert.ok(
+    patterns.some((pattern) =>
+      matchesGlob("services/product-telemetry/migrations/001_product_telemetry.sql", pattern),
+    ),
+  );
+  assert.ok(watchConfig.imageOnlyServices.includes("product-telemetry-db"));
+
+  const telemetryMigration = migrationJobs["product-telemetry-api"];
+  assert.deepEqual(telemetryMigration, {
+    service: "product-telemetry-migrate",
+    command: ["node", "dist/migrate-main.js"],
+  });
+
+  const telemetrySample = `services:
+  product-telemetry-api:
+    image: ghcr.io/kasitek-labs/kastek-product-telemetry-api:old
+    restart: unless-stopped
+    command:
+    - node
+    - dist/api-main.js
+    env_file:
+    - path: /opt/kasi/product-telemetry-api.env
+      format: raw
+    expose:
+    - '4190'
+    networks:
+      ygseeqtvxaf6ddvk7oflalhf: null
+networks:
+  ygseeqtvxaf6ddvk7oflalhf:
+    external: true
+`;
+  const { raw, service } = applyMigration(
+    telemetrySample,
+    group.composeServices,
+    telemetryMigration,
+    "ghcr.io/kasitek-labs/kastek-product-telemetry-api:new",
+  );
+  assert.equal(service, "product-telemetry-migrate");
+  const lines = raw.split("\n");
+  const migrateBlock = findServiceBlock(lines, "product-telemetry-migrate");
+  assert.ok(migrateBlock);
+  const migrateText = lines.slice(migrateBlock.start, migrateBlock.end).join("\n");
+  assert.match(migrateText, /image: ghcr\.io\/kasitek-labs\/kastek-product-telemetry-api:new/);
+  assert.match(migrateText, /dist\/migrate-main\.js/);
+  assert.match(migrateText, /product-telemetry-api\.env/);
+  assert.doesNotMatch(migrateText, /expose:/);
 });

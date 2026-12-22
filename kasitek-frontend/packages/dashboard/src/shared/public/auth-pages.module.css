@@ -143,6 +143,10 @@
   text-align: center;
 }
 
+.primary:any-link {
+  color: #f4f2ea;
+}
+
 .primary:hover {
   background: #2b453a;
 }

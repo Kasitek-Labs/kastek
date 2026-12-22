@@ -10,6 +10,11 @@ import { SpectraError } from "./errors.js";
 import { registerSpectraRoutes } from "./routes.js";
 import { createPairingService, registerPairingRoutes } from "./pairing.js";
 import type { LookupLike } from "./engine.js";
+import {
+  ProductTelemetryClient,
+  detectTelemetryDeployment,
+  sanitizeTelemetryError,
+} from "@kasitek-labs/server-support/product-telemetry";
 
 export interface BuildSpectraAppOptions {
   config: SpectraConfig;
@@ -18,11 +23,21 @@ export interface BuildSpectraAppOptions {
   fetchImpl?: FetchLike;
   lookupImpl?: LookupLike;
   timeoutMs?: number;
+  productTelemetry?: ProductTelemetryClient;
 }
 
 export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<FastifyInstance> {
   const { config, store } = options;
   const fetchImpl = options.fetchImpl ?? fetch;
+  const productTelemetry =
+    options.productTelemetry ??
+    new ProductTelemetryClient({
+      product: "spectra-api",
+      version: "0.1.0",
+      deployment: detectTelemetryDeployment(process.env, "self-hosted"),
+      env: process.env,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
   const app = Fastify({
     logger: config.nodeEnv === "test" ? false : { level: config.nodeEnv === "production" ? "info" : "debug" },
     bodyLimit: 2 * 1024 * 1024,
@@ -75,6 +90,7 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
   });
 
   app.get("/health", async () => ({ status: "ok", service: "spectra-api", maintenanceMode: config.maintenanceMode }));
+  app.get("/api/telemetry", async () => productTelemetry.publicStatus());
 
   oryAuth.registerRoutes(app);
 
@@ -133,6 +149,12 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
         .send({ error: { code: "BAD_REQUEST", message: error.message, ...(issues && issues.length ? { issues } : {}) } });
     }
     request.log.error({ err: error }, "Unhandled Spectra API error");
+    void productTelemetry.emit("error.unhandled", {
+      errorCode: "internal",
+      errorStage: "unknown",
+      success: false,
+      ...sanitizeTelemetryError(error),
+    });
     return reply.code(500).send({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } });
   });
 

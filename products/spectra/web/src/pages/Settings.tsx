@@ -148,6 +148,7 @@ function WorkspaceTab({
   createWorkspace: (name: string) => Promise<unknown>;
 }) {
   const usageQuery = useQuery(["settings-usage", workspaceId, epoch], (signal) => managedApi.usage(workspaceId, signal));
+  const telemetryQuery = useQuery(["settings-telemetry", epoch], (signal) => managedApi.telemetry(signal));
   const [nextName, setNextName] = useState(name);
   const [limitDraft, setLimitDraft] = useState({
     maxCasesPerRun: String(limits.maxCasesPerRun),
@@ -316,6 +317,45 @@ function WorkspaceTab({
             {busy === "workspace" ? "Creating…" : "Create workspace"}
           </button>
         </form>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Product telemetry &amp; privacy</h2>
+        </div>
+        {telemetryQuery.data ? (
+          <dl className="meta-grid">
+            <div>
+              <dt>Status</dt>
+              <dd>
+                {telemetryQuery.data.active
+                  ? telemetryQuery.data.debug
+                    ? "Active (debug mode — local stderr only)"
+                    : "Active"
+                  : telemetryQuery.data.enabled
+                    ? "Inactive (no endpoint configured)"
+                    : `Disabled (${telemetryQuery.data.reason ?? "opt-out"})`}
+              </dd>
+            </div>
+            <div>
+              <dt>Opt-out variables</dt>
+              <dd>
+                <code>{telemetryQuery.data.optOutEnvVars.join(", ")}</code>
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="muted small">Telemetry status unavailable from this server.</p>
+        )}
+        <p className="muted small">
+          Anonymous product telemetry records only coarse usage, feature flags, token/cost totals, and scrubbed error
+          diagnostics. It never collects prompts, outputs, secrets, workspace names, raw local paths, or IP addresses.
+          Self-hosted operators can audit payloads locally with <code>KASITEK_TELEMETRY_DEBUG=1</code> or disable
+          telemetry with <code>KASITEK_TELEMETRY=0</code> / <code>DO_NOT_TRACK=1</code>.{" "}
+          <a href={telemetryQuery.data?.docsUrl ?? "https://docs.kasitek.co.za/platform/telemetry/"} target="_blank" rel="noreferrer">
+            Schema &amp; privacy docs
+          </a>
+        </p>
       </section>
     </div>
   );

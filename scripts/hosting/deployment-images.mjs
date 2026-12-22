@@ -68,6 +68,20 @@ export const imageGroups = {
       SERVICE_PATH: "services/operations",
     },
   },
+  "product-telemetry-api": {
+    image: "kastek-product-telemetry-api",
+    composeServices: ["product-telemetry-api"],
+    watchServices: ["product-telemetry-api"],
+    health: {
+      production: ["https://telemetry-api.kasitek.co.za/health"],
+    },
+    context: ".",
+    dockerfile: "infra/backend/Dockerfile",
+    buildArgs: {
+      SERVICE_PACKAGE: "@kasitek/product-telemetry",
+      SERVICE_PATH: "services/product-telemetry",
+    },
+  },
   "agents-api": {
     image: "kastek-agents-api",
     composeServices: ["agents-api", "agents-worker"],
@@ -246,6 +260,10 @@ export const migrationJobs = {
   },
   "operations-api": {
     service: "operations-migrate",
+    command: ["node", "dist/migrate-main.js"],
+  },
+  "product-telemetry-api": {
+    service: "product-telemetry-migrate",
     command: ["node", "dist/migrate-main.js"],
   },
   "agents-api": {

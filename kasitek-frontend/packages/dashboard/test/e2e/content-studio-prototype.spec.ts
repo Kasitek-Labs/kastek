@@ -84,6 +84,29 @@ function targetCard(page: Page, handle: string) {
   return page.locator(`.cs-target-card[data-account="${handle}"]`);
 }
 
+async function openCustomise(page: Page, handle: string) {
+  const card = targetCard(page, handle);
+  const isDetails = await card.evaluate((element) => element.tagName.toLowerCase() === "details");
+  if (isDetails && !(await card.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await card.locator("summary").click();
+  }
+  if (isDetails) await expect(card.locator(".cs-customise-body")).toBeVisible();
+  return card;
+}
+
+async function openMediaPicker(page: Page) {
+  await page.getByRole("button", { name: "Browse media" }).click();
+  const dialog = page.getByRole("dialog", { name: "Media library" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function closeMediaPicker(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "Media library" });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 test.describe("route boundary and fixtures", () => {
   test("legacy prototype route is retired across Demo Lab, Demo, Growth and Agency", async ({
     page,
@@ -144,7 +167,7 @@ test.describe("route boundary and fixtures", () => {
   }) => {
     await freshFixture(page, "ripple-coffee");
     await page.getByRole("button", { name: "New content" }).click();
-    await page.getByLabel("Shared caption").fill("Unsaved-ish change");
+    await page.getByLabel("Caption", { exact: true }).fill("Unsaved-ish change");
     await expect(page.locator(".cs-save-state")).toContainText("Saved");
     await page.getByRole("button", { name: "← Back" }).click();
     await expect(page.locator(".cs-view-head")).toBeVisible();
@@ -255,14 +278,272 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await igCoffee.check();
     await igRoastery.check();
     await expect(page.locator(".cs-preview-tab")).toHaveCount(2);
-    await expect(page.locator(".cs-summary-row")).toHaveCount(2);
+    await expect(page.locator(".cs-summary-row")).toHaveCount(0);
     await expect(page.locator(".cs-target-card")).toHaveCount(2);
 
-    await targetCard(page, "@fieldwork.roastery").getByRole("button", { name: /Remove @fieldwork.roastery/ }).click();
+    const roasteryCard = await openCustomise(page, "@fieldwork.roastery");
+    await roasteryCard.getByRole("button", { name: /Remove @fieldwork.roastery/ }).click();
     await expect(page.locator(".cs-preview-tab")).toHaveCount(1);
-    await expect(page.locator(".cs-summary-row")).toHaveCount(1);
-    await expect(page.locator(".cs-summary-row")).toContainText("@fieldwork.coffee");
+    await expect(page.locator(".cs-summary-row")).toHaveCount(0);
     await expect(page.locator(".cs-preview-panel")).not.toContainText("@fieldwork.roastery");
+  });
+
+  test("simplified composer keeps accounts compact, media first, optional link and collapsed customise", async ({
+    page,
+  }) => {
+    await freshFixture(page, "ripple-coffee");
+    await page.getByRole("button", { name: "New content" }).click();
+    const composer = page.getByRole("region", { name: "Content composer" });
+
+    // No technical identifiers, redundant counts or premature empty warnings.
+    await expect(composer).not.toContainText("conn_");
+    await expect(composer).not.toContainText("ig_1784");
+    await expect(composer).not.toContainText("fb_1024");
+    await expect(composer).not.toContainText("No accounts selected");
+    await expect(composer).not.toContainText("Select at least one account");
+    await expect(composer).not.toContainText("Add a caption.");
+    await expect(composer).not.toContainText("Attach media");
+    await expect(composer).not.toContainText("Blocked");
+    await expect(composer.getByRole("alert")).toHaveCount(0);
+
+    // Media comes before caption and the library only opens in a dialog.
+    const mediaHeading = composer.getByRole("heading", { name: "Media", exact: true });
+    const caption = composer.getByLabel("Caption", { exact: true });
+    await expect(mediaHeading).toBeVisible();
+    await expect(caption).toBeVisible();
+    expect((await mediaHeading.boundingBox())!.y).toBeLessThan((await caption.boundingBox())!.y);
+    await expect(composer.locator(".cs-quick-media")).toContainText("No media selected");
+    await expect(composer.locator(".cs-media-library")).toHaveCount(0);
+    const picker = await openMediaPicker(page);
+    await picker.getByRole("button", { name: "Select Morning ritual · pour-over" }).click();
+    await closeMediaPicker(page);
+    await expect(composer.locator(".cs-media-library")).toHaveCount(0);
+    await expect(composer.locator(".cs-quick-media")).toContainText("Cover");
+    await expect(composer.getByRole("button", { name: "Browse media" })).toBeFocused();
+    await openMediaPicker(page);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Media library" })).toHaveCount(0);
+    await expect(composer.getByRole("button", { name: "Browse media" })).toBeFocused();
+
+    // Link is optional until requested.
+    await expect(composer.getByLabel("Link", { exact: true })).toHaveCount(0);
+    await composer.getByRole("button", { name: "Add link" }).click();
+    await expect(composer.getByLabel("Link", { exact: true })).toBeVisible();
+
+    // Campaign & series stays collapsed; title and schedule are directly accessible.
+    expect(
+      await composer
+        .locator("details.cs-campaign-series")
+        .evaluate((element) => (element as HTMLDetailsElement).open),
+    ).toBe(false);
+    await expect(composer.locator("details.cs-organisation")).toHaveCount(0);
+    await expect(composer.getByLabel("Internal title")).toBeVisible();
+    await expect(composer.getByLabel("Target date")).toBeVisible();
+    await composer.getByLabel("Target date").fill("2026-12-22");
+    await composer.getByLabel(/^Time · /).fill("10:30");
+    await expect(composer.locator(".cs-context-row")).toContainText("Date · Tue, 22 Dec 2026 10:30");
+    await composer.getByRole("button", { name: "Remove schedule" }).click();
+    await expect(composer.getByLabel("Target date")).toHaveValue("");
+    await expect(composer.getByLabel(/^Time · /)).toHaveValue("");
+    await expect(composer.locator(".cs-context-row")).toHaveCount(0);
+    await expect(composer.getByRole("button", { name: "Remove schedule" })).toHaveCount(0);
+    await expect(composer.locator(".cs-schedule-summary")).toHaveCount(0);
+    await expect(composer).not.toContainText("Scheduling blocked");
+    await expect(composer).not.toContainText("Add an internal title.");
+
+    // Single account uses one editor with usable format controls and no customise panel.
+    await composer.getByRole("checkbox", { name: "Instagram @fieldwork.coffee" }).check();
+    await expect(composer.getByLabel("Caption", { exact: true })).toHaveCount(1);
+    await expect(composer.locator(".cs-customise")).toHaveCount(0);
+    await expect(composer.getByLabel("Format for @fieldwork.coffee")).toBeVisible();
+    await composer.getByLabel("Format for @fieldwork.coffee").selectOption("Story");
+    await expect(composer.getByLabel("Format for @fieldwork.coffee")).toHaveValue("Story");
+    await expect(composer.getByRole("button", { name: /Tailor per platform/ })).toHaveCount(0);
+
+    // Multiple accounts expose collapsed Customise for each account.
+    await composer.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).check();
+    const customise = composer.locator(".cs-customise");
+    await expect(customise).toHaveCount(2);
+    expect(
+      await customise.evaluateAll((nodes) =>
+        nodes.every((node) => !(node as HTMLDetailsElement).open),
+      ),
+    ).toBe(true);
+    const igCustomise = customise.filter({ hasText: "@fieldwork.coffee" });
+    await igCustomise.locator("summary").click();
+    await expect(igCustomise.getByLabel("Format for @fieldwork.coffee")).toHaveValue("Story");
+    await igCustomise.getByLabel("Format for @fieldwork.coffee").selectOption("Feed");
+    await expect(igCustomise.getByLabel("Format for @fieldwork.coffee")).toHaveValue("Feed");
+
+    // Removing the other account leaves the customised copy and media editable.
+    await igCustomise.getByLabel("Caption for @fieldwork.coffee").fill("Coffee only");
+    await igCustomise.getByLabel("Change media for @fieldwork.coffee").click();
+    await igCustomise.getByLabel("Add Iced pour-over close-up for @fieldwork.coffee").click();
+    await composer.getByRole("checkbox", { name: "Facebook Page Fieldwork Coffee Page" }).uncheck();
+    await expect(caption).toHaveValue("Coffee only");
+    await expect(composer.locator(".cs-quick-thumb")).toHaveCount(2);
+    await caption.fill("Updated coffee post");
+    await expect(composer.locator(".cs-preview-caption")).toContainText("Updated coffee post");
+  });
+
+  test("inline AI caption assist and platform tailoring apply only explicitly", async ({
+    page,
+  }) => {
+    await freshFixture(page, "ripple-coffee");
+    await openComposerItem(page, "Cold brew launch");
+    const composer = page.getByRole("region", { name: "Content composer" });
+    const originalCaption = await composer.getByLabel("Caption", { exact: true }).inputValue();
+
+    await composer.getByRole("button", { name: "AI assist", exact: false }).click();
+    await expect(
+      composer.getByRole("region", { name: "AI caption assistant" }),
+    ).toBeVisible();
+    await composer.getByLabel("Direction").fill("friendly cold brew launch");
+    await composer.getByRole("button", { name: "Generate caption" }).click();
+    const generated = await composer.getByLabel("Generated caption").inputValue();
+    expect(generated.toLowerCase()).toContain("friendly cold brew launch");
+    await composer.getByRole("button", { name: "Use caption" }).click();
+    await expect(composer.getByLabel("Caption", { exact: true })).toHaveValue(generated);
+    await page.getByText("Caption applied").waitFor();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(composer.getByLabel("Caption", { exact: true })).toHaveValue(originalCaption);
+
+    await composer.getByRole("button", { name: /Tailor per platform/ }).click();
+    await expect(composer.getByRole("region", { name: "Tailor captions" })).toBeVisible();
+    await composer.getByRole("button", { name: "Generate tailored captions" }).click();
+    await expect(
+      composer.getByRole("checkbox", { name: /Apply tailored caption to @fieldwork\.coffee/ }),
+    ).toBeChecked();
+    await expect(
+      composer.getByRole("checkbox", { name: /Apply tailored caption to Fieldwork Coffee Page/ }),
+    ).toBeChecked();
+    await composer.getByRole("button", { name: "Apply selected" }).click();
+    const overrides = await page.evaluate(() => {
+      const state = JSON.parse(
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
+      );
+      const item = state.deliverables.find(
+        (entry: { title: string }) => entry.title === "Cold brew launch",
+      );
+      return item.editorial.targets.map(
+        (target: { overrides: { caption?: string } }) => target.overrides.caption,
+      );
+    });
+    expect(overrides.filter(Boolean)).toHaveLength(2);
+
+    // A per-account tailor action only changes that account.
+    const igCustomise = await openCustomise(page, "@fieldwork.coffee");
+    await igCustomise.getByRole("button", { name: "Tailor for Instagram" }).click();
+    await expect(composer.getByRole("region", { name: "Tailor captions" })).toBeVisible();
+    await composer.getByLabel("Direction").fill("short story version");
+    await composer.getByRole("button", { name: "Generate tailored captions" }).click();
+    await expect(composer.getByRole("region", { name: "Tailor captions" })).toContainText(
+      "@fieldwork.coffee",
+    );
+    await composer.getByRole("button", { name: "Apply", exact: true }).click();
+    const tailored = await page.evaluate(() => {
+      const state = JSON.parse(
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
+      );
+      const item = state.deliverables.find(
+        (entry: { title: string }) => entry.title === "Cold brew launch",
+      );
+      return item.editorial.targets.map(
+        (target: { accountId: string; overrides: { caption?: string } }) => [
+          target.accountId,
+          target.overrides.caption,
+        ],
+      );
+    });
+    const coffeeCaption = tailored.find(([id]: [string, string]) => id === "acct_ig_fieldwork")?.[1];
+    expect(coffeeCaption?.toLowerCase()).toContain("short story version");
+  });
+
+  test("existing custom captions are protected when tailoring in bulk", async ({ page }) => {
+    await freshFixture(page, "ripple-coffee");
+    await openComposerItem(page, "Festive gift tin");
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await composer.getByRole("button", { name: /Tailor per platform/ }).click();
+    await composer.getByRole("button", { name: "Generate tailored captions" }).click();
+    await expect(composer.getByRole("region", { name: "Tailor captions" })).toContainText(
+      "Already customised",
+    );
+    const fbCheckbox = composer.getByRole("checkbox", {
+      name: /Apply tailored caption to Fieldwork Coffee Page/,
+    });
+    await expect(fbCheckbox).not.toBeChecked();
+    const before = await page.evaluate(() => {
+      const state = JSON.parse(
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
+      );
+      const item = state.deliverables.find(
+        (entry: { title: string }) => entry.title === "Festive gift tin",
+      );
+      return item.editorial.targets.find(
+        (target: { accountId: string }) => target.accountId === "acct_fb_fieldwork",
+      ).overrides.caption;
+    });
+    expect(before).toBeTruthy();
+    await fbCheckbox.check();
+    await composer.getByRole("button", { name: "Apply selected" }).click();
+    const after = await page.evaluate(() => {
+      const state = JSON.parse(
+        localStorage.getItem("kasitek-lab:marketing:growth:labs")!,
+      );
+      const item = state.deliverables.find(
+        (entry: { title: string }) => entry.title === "Festive gift tin",
+      );
+      return item.editorial.targets.find(
+        (target: { accountId: string }) => target.accountId === "acct_fb_fieldwork",
+      ).overrides.caption;
+    });
+    expect(after).not.toBe(before);
+  });
+
+  test("caption assistant is hidden on read-only scheduled content", async ({ page }) => {
+    await freshFixture(page, "ripple-coffee");
+    await page.getByRole("button", { name: /Sunday pour-over/ }).first().click();
+    await expect(page.getByRole("region", { name: "Content composer" })).toBeVisible();
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await expect(composer.getByRole("button", { name: /AI assist/ })).toHaveCount(0);
+    await expect(composer.getByRole("button", { name: /Tailor per platform/ })).toHaveCount(0);
+    await expect(composer.getByRole("button", { name: /Tailor for/ })).toHaveCount(0);
+  });
+
+  test("caption assistant stays usable on a narrow composer", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await freshFixture(page, "ripple-coffee");
+    await openComposerItem(page, "Cold brew launch");
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await composer.getByRole("button", { name: "AI assist", exact: false }).click();
+    await expect(
+      composer.getByRole("region", { name: "AI caption assistant" }),
+    ).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(2);
+  });
+
+  test("microphone denial leaves the typed direction usable", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: async () => {
+            throw new DOMException("Permission denied", "NotAllowedError");
+          },
+        },
+      });
+    });
+    await freshFixture(page, "ripple-coffee");
+    await openComposerItem(page, "Cold brew launch");
+    const composer = page.getByRole("region", { name: "Content composer" });
+    await composer.getByRole("button", { name: "AI assist", exact: false }).click();
+    await composer.getByRole("button", { name: "Record direction" }).click();
+    await expect(composer.getByRole("alert")).toContainText("Microphone permission was denied");
+    await composer.getByLabel("Direction").fill("friendly launch direction");
+    await expect(composer.getByLabel("Direction")).toHaveValue("friendly launch direction");
   });
 
   test("shared copy, per-account overrides, reset one override, IG carousel and FB link card previews", async ({
@@ -272,12 +553,14 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await openComposerItem(page, "Cold brew launch");
 
     // Add a second shared image so carousel order is visible.
-    await page.getByLabel("Search media").fill("Morning ritual");
-    await page.getByRole("button", { name: "Select Morning ritual · pour-over" }).click();
-    await page.getByLabel("Search media").fill("");
+    let mediaDialog = await openMediaPicker(page);
+    await mediaDialog.getByLabel("Search media").fill("Morning ritual");
+    await mediaDialog.getByRole("button", { name: "Select Morning ritual · pour-over" }).click();
+    await mediaDialog.getByLabel("Search media").fill("");
+    await closeMediaPicker(page);
 
-    const igTarget = targetCard(page, "@fieldwork.coffee");
-    const fbTarget = targetCard(page, "Fieldwork Coffee Page");
+    const igTarget = await openCustomise(page, "@fieldwork.coffee");
+    const fbTarget = await openCustomise(page, "Fieldwork Coffee Page");
 
     // Instagram carousel: order and cover.
     await igTarget.getByLabel("Format for @fieldwork.coffee").selectOption("Carousel");
@@ -285,20 +568,24 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(page.locator('.cs-preview-card[data-account="@fieldwork.coffee"] .cs-preview-slide')).toHaveCount(2);
     await expect(page.locator(".cs-carousel-order")).toContainText("1. Iced pour-over close-up");
     await expect(page.locator(".cs-carousel-order")).toContainText("2. Morning ritual · pour-over");
-    await page
+    mediaDialog = await openMediaPicker(page);
+    await mediaDialog
       .locator(".cs-selected-row")
       .filter({ hasText: "Morning ritual · pour-over" })
       .getByRole("button", { name: "Make cover" })
       .click();
+    await closeMediaPicker(page);
     await expect(page.locator(".cs-carousel-order")).toContainText("1. Morning ritual · pour-over");
     await expect(page.locator(".cs-carousel-order")).toContainText("2. Iced pour-over close-up");
 
     // Remove the second image and return Instagram to a single-image feed post.
-    await page
+    mediaDialog = await openMediaPicker(page);
+    await mediaDialog
       .locator(".cs-selected-row")
       .filter({ hasText: "Morning ritual · pour-over" })
       .getByRole("button", { name: "Remove", exact: true })
       .click();
+    await closeMediaPicker(page);
     await igTarget.getByLabel("Format for @fieldwork.coffee").selectOption("Feed");
 
     // Facebook link card with its own caption and link.
@@ -306,7 +593,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await fbTarget.getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
     await fbTarget.getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
     await fbTarget.getByLabel("Caption for Fieldwork Coffee Page").fill("Facebook-only cold brew caption.");
-    await expect(targetCard(page, "Fieldwork Coffee Page")).toContainText("Custom caption");
+    await expect(fbTarget.getByRole("button", { name: "Reset caption" })).toBeVisible();
     await page.getByRole("tab", { name: /Fieldwork Coffee Page/ }).click();
     const fbPreview = page.locator('.cs-preview-card[data-account="Fieldwork Coffee Page"]');
     await expect(fbPreview).toHaveAttribute("data-format", "Link card");
@@ -319,31 +606,33 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(fbPreview).toContainText("Simulated preview");
 
     // Shared copy change applies only to the non-overridden account.
-    await page.getByLabel("Shared caption").fill("Shared cold brew update.");
+    await page.getByLabel("Caption", { exact: true }).fill("Shared cold brew update.");
     await page.getByRole("tab", { name: /@fieldwork.coffee/ }).click();
     const igPreview = page.locator('.cs-preview-card[data-account="@fieldwork.coffee"]');
     await expect(igPreview).toContainText("Shared cold brew update.");
     await page.getByRole("tab", { name: /Fieldwork Coffee Page/ }).click();
     await expect(fbPreview).toContainText("Facebook-only cold brew caption.");
-    await expect(page.getByText(/use custom copy/)).toBeVisible();
+    await expect(fbTarget.getByLabel("Caption for Fieldwork Coffee Page")).toHaveValue(
+      "Facebook-only cold brew caption.",
+    );
 
     // Unsupported crop for a Facebook link card is flagged, then reset to the default crop.
-    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Crop for Fieldwork Coffee Page").selectOption("4:5");
-    await expect(targetCard(page, "Fieldwork Coffee Page")).toContainText("Custom crop");
+    await fbTarget.getByLabel("Crop for Fieldwork Coffee Page").selectOption("4:5");
+    await expect(fbTarget.getByRole("button", { name: "Reset crop" })).toBeVisible();
     await expect(fbPreview).toContainText("Unsupported combination");
     await expect(fbPreview).toContainText("Use a 1.91:1 crop for a Facebook link card.");
-    await targetCard(page, "Fieldwork Coffee Page").getByRole("button", { name: "Reset crop" }).click();
-    await expect(targetCard(page, "Fieldwork Coffee Page")).toContainText("Custom caption");
-    await expect(targetCard(page, "Fieldwork Coffee Page")).not.toContainText("Custom crop");
+    await fbTarget.getByRole("button", { name: "Reset crop" }).click();
+    await expect(fbTarget.getByRole("button", { name: "Reset caption" })).toBeVisible();
+    await expect(fbTarget.getByRole("button", { name: "Reset crop" })).toHaveCount(0);
     await expect(fbPreview).toHaveAttribute("data-crop", "1.91:1");
     await expect(fbPreview).not.toContainText("Unsupported combination");
     await expect(fbPreview).toContainText("Facebook-only cold brew caption.");
 
     // Unsupported Instagram story crop is flagged too.
     await page.getByRole("tab", { name: /@fieldwork.coffee/ }).click();
-    await targetCard(page, "@fieldwork.coffee").getByLabel("Format for @fieldwork.coffee").selectOption("Story");
+    await igTarget.getByLabel("Format for @fieldwork.coffee").selectOption("Story");
     await expect(igPreview).toHaveAttribute("data-crop", "9:16");
-    await targetCard(page, "@fieldwork.coffee").getByLabel("Crop for @fieldwork.coffee").selectOption("4:5");
+    await igTarget.getByLabel("Crop for @fieldwork.coffee").selectOption("4:5");
     await expect(igPreview).toContainText("Unsupported combination");
     await expect(igPreview).toContainText("Story and Reel require a 9:16 crop.");
   });
@@ -356,13 +645,17 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     const composer = page.getByRole("region", { name: "Content composer" });
     await expect(composer).toContainText("@fieldwork.archive");
     await expect(composer).toContainText("Expired");
-    await expect(targetCard(page, "@fieldwork.archive")).toContainText("Access expired");
+    const archiveCard = await openCustomise(page, "@fieldwork.archive");
+    await expect(archiveCard).toContainText("Access expired");
     await expect(page.locator('.cs-summary-row[data-account="@fieldwork.archive"]')).toContainText("Blocked");
     await expect(page.locator('.cs-summary-row[data-account="@fieldwork.coffee"]')).toContainText("Eligible");
     await expect(composer.getByRole("button", { name: "Schedule", exact: true })).toBeDisabled();
 
-    await targetCard(page, "@fieldwork.archive").getByRole("button", { name: "Reconnect @fieldwork.archive" }).click();
-    await expect(targetCard(page, "@fieldwork.archive")).not.toContainText("Access expired");
+    await composer
+      .locator(".cs-account-card", { hasText: "@fieldwork.archive" })
+      .getByRole("button", { name: "Reconnect @fieldwork.archive" })
+      .click();
+    await expect(archiveCard).not.toContainText("Access expired");
     await expect(page.locator('.cs-summary-row[data-account="@fieldwork.archive"]')).toContainText("Eligible");
     await expect(page.locator('.cs-summary-row[data-account="@fieldwork.coffee"]')).toContainText("Eligible");
     await expect(page.getByRole("button", { name: "Reconnect @fieldwork.archive" })).toHaveCount(0);
@@ -378,14 +671,15 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await closeSimulation(page);
     const composer = page.getByRole("region", { name: "Content composer" });
     await expect(composer).toContainText("@fieldwork.coffee.moved");
-    await expect(targetCard(page, "@fieldwork.coffee.moved")).toContainText("Account identity changed");
+    const movedCard = await openCustomise(page, "@fieldwork.coffee.moved");
+    await expect(movedCard).toContainText("Account identity changed");
     await expect(page.locator(".cs-preview-card")).toContainText("Account identity changed");
     await expect(page.locator(".cs-preview-card")).toContainText("Work stays bound to the previous account until confirmed");
     await page
       .getByRole("button", { name: "Confirm changed external account" })
       .first()
       .click();
-    await expect(targetCard(page, "@fieldwork.coffee.moved")).not.toContainText("Account identity changed");
+    await expect(movedCard).not.toContainText("Account identity changed");
     await expect(page.locator(".cs-preview-card")).not.toContainText("Work stays bound");
   });
 
@@ -394,7 +688,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
   }) => {
     await freshFixture(page, "ripple-coffee");
     await page.getByRole("button", { name: "New content" }).click();
-    await page.getByLabel("Shared caption").fill("A draft with only a caption.");
+    await page.getByLabel("Caption", { exact: true }).fill("A draft with only a caption.");
     await expect(page.locator(".cs-save-state")).toContainText("Saved");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.locator(".cs-alert-success")).toContainText("Draft saved");
@@ -409,7 +703,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     expect(saved).toEqual({ targets: 0, campaignId: null, date: "" });
 
     await page.reload();
-    await expect(page.getByLabel("Shared caption")).toHaveValue("A draft with only a caption.");
+    await expect(page.getByLabel("Caption", { exact: true })).toHaveValue("A draft with only a caption.");
     await expect(page.getByRole("button", { name: "Request review" })).toBeDisabled();
 
     // Storage failure preserves the in-memory edit and shows a failed state.
@@ -422,9 +716,9 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
         throw new DOMException("Quota exceeded", "QuotaExceededError");
       };
     });
-    await page.getByLabel("Shared caption").fill("Caption kept during storage failure.");
+    await page.getByLabel("Caption", { exact: true }).fill("Caption kept during storage failure.");
     await expect(page.locator(".cs-save-state")).toContainText("Save failed");
-    await expect(page.getByLabel("Shared caption")).toHaveValue("Caption kept during storage failure.");
+    await expect(page.getByLabel("Caption", { exact: true })).toHaveValue("Caption kept during storage failure.");
     await page.evaluate(() => (window as unknown as { __restoreSetItem: () => void }).__restoreSetItem());
     await page.getByRole("button", { name: "Retry" }).click();
     await expect(page.locator(".cs-save-state")).toContainText("Saved");
@@ -440,15 +734,15 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await other.goto(
       `${LAB}/growth/content?view=content&selected=coffee_draft_cold_brew&edit=coffee_draft_cold_brew`,
     );
-    await expect(other.getByLabel("Shared caption")).toHaveValue(/Cold brew season/);
+    await expect(other.getByLabel("Caption", { exact: true })).toHaveValue(/Cold brew season/);
 
-    await page.getByLabel("Shared caption").fill("Saved in the first tab.");
+    await page.getByLabel("Caption", { exact: true }).fill("Saved in the first tab.");
     await expect(page.locator(".cs-save-state")).toContainText("Saved");
     await expect(other.locator(".cs-save-state")).toContainText("Conflict");
 
-    await other.getByLabel("Shared caption").fill("Second tab keeps this edit.");
+    await other.getByLabel("Caption", { exact: true }).fill("Second tab keeps this edit.");
     await expect(other.locator(".cs-save-state")).toContainText("Conflict");
-    await expect(other.getByLabel("Shared caption")).toHaveValue("Second tab keeps this edit.");
+    await expect(other.getByLabel("Caption", { exact: true })).toHaveValue("Second tab keeps this edit.");
     await other.getByRole("button", { name: "Save anyway" }).click();
     await expect(other.locator(".cs-save-state")).toContainText("Saved");
     const stored = await other.evaluate(() => {
@@ -476,9 +770,8 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     const composer = page.getByRole("region", { name: "Content composer" });
 
     // Context summary and timing.
-    await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
     await page.getByLabel("Target date").fill("2026-12-22");
-    await page.getByLabel("Shared time · Africa/Johannesburg").fill("10:00");
+    await page.getByLabel("Time · Africa/Johannesburg").fill("10:00");
     await expect(page.locator(".cs-context-row")).toContainText("Date · Tue, 22 Dec 2026 10:00");
 
     // Review requires content; cold brew has copy, title, media and accounts.
@@ -537,8 +830,12 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await page.getByRole("tab", { name: "Calendar" }).click();
     await page.getByRole("button", { name: "Add content on 2026-12-22" }).click();
     await expect(page.locator(".cs-context-row")).toContainText("Date · Tue, 22 Dec 2026 09:00");
+    await expect(page.getByLabel("Target date")).toHaveValue("2026-12-22");
+    await expect(page.getByLabel(/^Time · /)).toHaveValue("09:00");
     await page.getByRole("button", { name: "Remove date context" }).click();
-    await expect(page.locator(".cs-context-row")).not.toContainText("Date ·");
+    await expect(page.locator(".cs-context-row")).toHaveCount(0);
+    await expect(page.getByLabel("Target date")).toHaveValue("");
+    await expect(page.getByLabel(/^Time · /)).toHaveValue("");
     await page.getByRole("button", { name: "← Back" }).click();
 
     await page.getByRole("tab", { name: "Series" }).click();
@@ -566,7 +863,11 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await page.getByRole("button", { name: "New content" }).click();
     const composer = page.getByRole("region", { name: "Content composer" });
 
-    // Failed upload then retry.
+    // Persistent library is replaced by selected thumbnails and a dialog picker.
+    await expect(composer.locator(".cs-media-library")).toHaveCount(0);
+    await expect(composer.locator(".cs-quick-media")).toContainText("No media selected");
+
+    // Failed upload then retry from the composer.
     const uploadInput = page.getByLabel("Upload media");
     await uploadInput.setInputFiles({
       name: "fail-photo.png",
@@ -577,32 +878,35 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(composer).toContainText("Uploaded");
 
-    // Template reuse fills shared caption and media.
-    await page.getByRole("button", { name: "Weekend ritual" }).click();
-    await expect(page.getByLabel("Shared caption")).toHaveValue(/slower morning/);
+    const mediaDialog = await openMediaPicker(page);
+    await expect(page.locator(".cs-media-library")).toHaveCount(1);
+
+    // Template reuse fills caption and media.
+    await mediaDialog.getByRole("button", { name: "Weekend ritual" }).click();
+    await expect(page.getByLabel("Caption", { exact: true })).toHaveValue(/slower morning/);
 
     // Alt text edit.
-    const altInput = page.getByLabel("Alt text for Morning ritual · pour-over");
+    const altInput = mediaDialog.getByLabel("Alt text for Morning ritual · pour-over");
     await altInput.fill("Sunlit pour-over on the counter");
     await expect(altInput).toHaveValue("Sunlit pour-over on the counter");
 
     // Video fixture appears with poster and duration, without a large binary.
-    await page.getByLabel("Upload media").setInputFiles({
+    await mediaDialog.getByLabel("Upload media").setInputFiles({
       name: "clip.mp4",
       mimeType: "video/mp4",
       buffer: Buffer.from("fake-video-bytes"),
     });
-    await expect(composer).toContainText("Uploaded");
-    await page.getByRole("tab", { name: "Videos" }).click();
-    await expect(page.locator(".cs-media-grid")).toContainText("clip.mp4");
-    await expect(page.locator(".cs-media-grid")).toContainText("0:15");
+    await expect(mediaDialog).toContainText("Uploaded");
+    await mediaDialog.getByRole("tab", { name: "Videos" }).click();
+    await expect(mediaDialog.locator(".cs-media-grid")).toContainText("clip.mp4");
+    await expect(mediaDialog.locator(".cs-media-grid")).toContainText("0:15");
 
-    await page.getByRole("tab", { name: "Brand" }).click();
-    await expect(page.locator(".cs-media-grid")).toContainText("Fieldwork Coffee wordmark");
+    await mediaDialog.getByRole("tab", { name: "Brand" }).click();
+    await expect(mediaDialog.locator(".cs-media-grid")).toContainText("Fieldwork Coffee wordmark");
 
     // Archive impact confirmation.
-    await page.getByRole("tab", { name: "All", exact: true }).click();
-    await page
+    await mediaDialog.getByRole("tab", { name: "All", exact: true }).click();
+    await mediaDialog
       .locator(".cs-media-card")
       .filter({ hasText: "Morning ritual · pour-over" })
       .getByRole("button", { name: "Archive" })
@@ -611,6 +915,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(archiveDialog).toContainText("Existing content keeps this asset");
     await archiveDialog.getByRole("button", { name: "Cancel" }).click();
     await expect(archiveDialog).toHaveCount(0);
+    await closeMediaPicker(page);
 
     const storageSize = await page.evaluate(() => {
       const raw = localStorage.getItem("kasitek-lab:marketing:growth:labs") ?? "";
@@ -644,7 +949,7 @@ test.describe("Vessel client review and mobile composer", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await freshFixture(page, "ripple-coffee");
     await page.getByRole("button", { name: "New content" }).click();
-    const caption = page.getByLabel("Shared caption");
+    const caption = page.getByLabel("Caption", { exact: true });
     await expect(caption).toBeVisible();
     const captionBox = await caption.boundingBox();
     expect(captionBox).not.toBeNull();
@@ -667,6 +972,13 @@ test.describe("Vessel client review and mobile composer", () => {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(previewOverflow).toBeLessThanOrEqual(2);
+
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.getByRole("tab", { name: "Edit", exact: true }).click();
+    const narrowOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(narrowOverflow).toBeLessThanOrEqual(2);
   });
 
   test("QA01 cold brew walkthrough links the draft and opens it from Content, Calendar and Campaigns", async ({
@@ -677,8 +989,10 @@ test.describe("Vessel client review and mobile composer", () => {
     await page.getByRole("button", { name: "New content" }).click();
 
     // Start with a photo and caption without accounts, campaign or schedule.
-    await page.getByRole("button", { name: "Add Morning ritual · pour-over" }).click();
-    await page.getByLabel("Shared caption").fill("Cold brew, slow mornings.");
+    const picker = await openMediaPicker(page);
+    await picker.getByRole("button", { name: "Select Morning ritual · pour-over" }).click();
+    await closeMediaPicker(page);
+    await page.getByLabel("Caption", { exact: true }).fill("Cold brew, slow mornings.");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page).toHaveURL(/edit=/);
 
@@ -686,11 +1000,11 @@ test.describe("Vessel client review and mobile composer", () => {
     await page.reload();
     const composer = page.getByRole("region", { name: "Content composer" });
     await expect(composer).toBeVisible();
-    await expect(page.getByLabel("Shared caption")).toHaveValue("Cold brew, slow mornings.");
+    await expect(page.getByLabel("Caption", { exact: true })).toHaveValue("Cold brew, slow mornings.");
 
     // Link the draft to a launch and date for the calendar entry.
-    await page.locator("summary", { hasText: "Organisation, timing and series" }).click();
     await page.getByLabel("Internal title").fill("Cold brew walkthrough");
+    await page.locator("summary", { hasText: "Campaign & series" }).click();
     await page.getByLabel("Campaign").selectOption({ label: "Christmas Collection Launch" });
     const linkDialog = page.getByRole("dialog");
     await expect(linkDialog).toContainText("Keeps the same ID, edit history, comments and existing schedule");
@@ -709,11 +1023,14 @@ test.describe("Vessel client review and mobile composer", () => {
     await expect(page.locator(".cs-summary-row")).toHaveCount(3);
 
     // Customize different crops and verify every destination preview.
-    await targetCard(page, "@fieldwork.coffee").getByLabel("Crop for @fieldwork.coffee").selectOption("1:1");
-    await targetCard(page, "@fieldwork.roastery").getByLabel("Crop for @fieldwork.roastery").selectOption("4:5");
-    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
-    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
-    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
+    const coffeeCard = await openCustomise(page, "@fieldwork.coffee");
+    await coffeeCard.getByLabel("Crop for @fieldwork.coffee").selectOption("1:1");
+    const roasteryCard = await openCustomise(page, "@fieldwork.roastery");
+    await roasteryCard.getByLabel("Crop for @fieldwork.roastery").selectOption("4:5");
+    const pageCard = await openCustomise(page, "Fieldwork Coffee Page");
+    await pageCard.getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
+    await pageCard.getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
+    await pageCard.getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
 
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
     await page.getByRole("tab", { name: /@fieldwork.coffee/ }).click();
@@ -736,16 +1053,18 @@ test.describe("Vessel client review and mobile composer", () => {
 
     // Remove Facebook from preview and schedule, then re-add deliberately.
     await page.getByRole("tab", { name: "Edit", exact: true }).click();
-    await targetCard(page, "Fieldwork Coffee Page").getByRole("button", { name: /Remove Fieldwork Coffee Page/ }).click();
+    const facebookCard = await openCustomise(page, "Fieldwork Coffee Page");
+    await facebookCard.getByRole("button", { name: /Remove Fieldwork Coffee Page/ }).click();
     await expect(page.locator(".cs-preview-tab")).toHaveCount(2);
     await expect(page.locator(".cs-summary-row")).toHaveCount(2);
     await expect(page.locator(".cs-preview-panel")).not.toContainText("Fieldwork Coffee Page");
     await fbPage.check();
     await expect(page.locator(".cs-preview-tab")).toHaveCount(3);
-    await expect(targetCard(page, "Fieldwork Coffee Page")).toContainText("Page post");
-    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
-    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
-    await targetCard(page, "Fieldwork Coffee Page").getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
+    const reAddedFacebook = await openCustomise(page, "Fieldwork Coffee Page");
+    await expect(reAddedFacebook.getByLabel("Format for Fieldwork Coffee Page")).toHaveValue("Page post");
+    await reAddedFacebook.getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
+    await reAddedFacebook.getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
+    await reAddedFacebook.getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
     await expect(page.locator(".cs-summary-row")).toHaveCount(3);
 
     // Save, then open the same draft from Content, Calendar and Campaigns.
@@ -754,7 +1073,7 @@ test.describe("Vessel client review and mobile composer", () => {
     await page.getByRole("button", { name: "← Back" }).click();
 
     await openComposerItem(page, "Cold brew walkthrough");
-    await expect(page.getByLabel("Shared caption")).toHaveValue("Cold brew, slow mornings.");
+    await expect(page.getByLabel("Caption", { exact: true })).toHaveValue("Cold brew, slow mornings.");
     await page.getByRole("button", { name: "← Back" }).click();
 
     await page.getByRole("tab", { name: "Calendar" }).click();
@@ -784,11 +1103,13 @@ test.describe("Vessel client review and mobile composer", () => {
 test("LinkedIn document preview preserves cover order and expands a mobile caption", async ({ page }) => {
   await freshFixture(page, "ripple-coffee");
   await page.getByRole("button", { name: "New content" }).click();
-  await page.getByLabel("Shared caption").fill("Summer roastery notes. ".repeat(9) + "Last page");
+  await page.getByLabel("Caption", { exact: true }).fill("Summer roastery notes. ".repeat(9) + "Last page");
   await page.getByRole("checkbox", { name: /LinkedIn Fieldwork Coffee/ }).check();
   await page.getByLabel("Format for Fieldwork Coffee Co.").selectOption("Document");
-  await page.locator(".cs-quick-add").first().click();
-  await page.getByRole("button", { name: "Select Iced pour-over close-up" }).click();
+  const picker = await openMediaPicker(page);
+  await picker.getByRole("button", { name: "Select Morning ritual · pour-over" }).click();
+  await picker.getByRole("button", { name: "Select Iced pour-over close-up" }).click();
+  await closeMediaPicker(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("tab", { name: "Preview", exact: true }).click();
   const preview = page.locator('.cs-preview-card[data-format="Document"]');
