@@ -1,3 +1,4 @@
+import { budgetMetrics } from "../lib/trajectory";
 import { useMemo, useState } from "react";
 import type { InspectionTrajectory, InspectionTrajectoryAction, InspectionTrajectoryStep } from "../lib/trajectory";
 import { Notice } from "./ui";
@@ -101,7 +102,7 @@ function TrajectoryActionCard({ action }: { action: InspectionTrajectoryAction }
 
 function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
   const metrics = step.metrics ?? {};
-  const metricBits: string[] = [];
+  const metricBits = budgetMetrics(step.extensions);
   if (metrics.prompt_tokens !== undefined || metrics.input_tokens !== undefined) {
     metricBits.push(`in ${numberLabel(metrics.prompt_tokens ?? metrics.input_tokens)}`);
   }

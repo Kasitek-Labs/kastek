@@ -414,3 +414,18 @@ export function trajectoryFromResponse(response: TrialTrajectoryResponse): Inspe
     emptyIsMeaningful: response.sourceFormat === "ATIF-v2.0" || response.sourceFormat === "ATIF-v1.8",
   };
 }
+
+/** Only display recognized, numeric counters from untrusted trace extensions. */
+export function budgetMetrics(extensions: unknown): string[] {
+  const context = rec(rec(rec(extensions)["com.kasitek.nexus"]).context);
+  const budget = arr(context.contextEvents).map(rec).reverse()
+    .find(event => event.type === "context.budget" && event.version === 1 && !event.auxiliary);
+  if (!budget) return [];
+  const { estimatedInputTokens, limit, toolTokens, activeTools, evictedTools } = budget;
+  if (![estimatedInputTokens, limit, toolTokens, activeTools, evictedTools]
+    .every(value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)) return [];
+  return [
+    `estimated input ${estimatedInputTokens} / ${limit}`,
+    `${activeTools} tools · ${toolTokens} tokens · ${evictedTools} evicted`,
+  ];
+}
