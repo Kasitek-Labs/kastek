@@ -19,6 +19,7 @@ docker build -f infra/backend/Dockerfile \
 | `@kasitek/billing` / `services/billing` | `node dist/api-main.js` | `node dist/worker-main.js` | `/health/ready` | Run `node dist/migrate-main.js`, then `node dist/seed-main.js` once before API and worker. |
 | `@kasitek/analytics` / `services/analytics` | `node dist/api-main.js` | `node dist/worker-main.js` | `/health/ready` | Run `node dist/migrate-main.js` once before API and worker. |
 | `@kasitek/operations` / `services/operations` | `node dist/api-main.js` | `node dist/worker-main.js` | `/health/ready` | Run `node dist/migrate-main.js` once before API and worker. |
+| `@kasitek/product-telemetry` / `services/product-telemetry` | `node dist/api-main.js` | N/A | `/health` | Run `node dist/migrate-main.js` once against the dedicated telemetry database before deploying the API. |
 
 Billing, Analytics and Operations must override the default image command. Workers without an HTTP
 listener use process and queue monitoring rather than the API health path. Set service-specific
