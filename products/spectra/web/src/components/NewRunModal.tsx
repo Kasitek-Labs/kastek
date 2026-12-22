@@ -14,8 +14,9 @@ import { useWorkflow } from "../state/workflow";
 import { errorMessage, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { resolveInitialNewRunTab, type NewRunTab } from "../lib/runs-ledger";
+import { defaultSuite, defaultTarget, targetOptionLabel } from "../lib/targets";
 import { EmptyState, ErrorBanner, Loading, Modal, Notice } from "./ui";
-import type { NexusTargetConfig, Target } from "../lib/types";
+import type { NexusTargetConfig } from "../lib/types";
 
 export interface NewRunModalOptions {
   tab?: NewRunTab;
@@ -33,18 +34,6 @@ interface NewRunModalContextValue {
 }
 
 const NewRunModalContext = createContext<NewRunModalContextValue | null>(null);
-
-function targetOptionLabel(target: Target): string {
-  if (target.kind === "fixture") {
-    return `${target.name} · sample ${(target.config as { variant?: string }).variant ?? "fixture"}`;
-  }
-  if (target.kind === "nexus") {
-    const config = target.config as NexusTargetConfig;
-    const revision = config.agentVersion !== undefined ? `v${config.agentVersion}` : `revision ${config.versionId.slice(0, 8)}`;
-    return `Nexus · ${config.agentName ?? config.agentId} · ${revision}`;
-  }
-  return `${target.name} · HTTP JSON`;
-}
 
 function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -176,9 +165,7 @@ function NewRunModalDialog({
     () =>
       suites.find((suite) => suite.id === suiteId) ??
       (options.suiteId ? suites.find((suite) => suite.id === options.suiteId) : undefined) ??
-      suites.find((suite) => suite.sample) ??
-      suites[0] ??
-      null,
+      defaultSuite(suites),
     [options.suiteId, suiteId, suites],
   );
 
@@ -186,9 +173,7 @@ function NewRunModalDialog({
     () =>
       targets.find((target) => target.id === targetId) ??
       (options.targetId ? targets.find((target) => target.id === options.targetId) : undefined) ??
-      targets.find((target) => target.sample && (target.config as { variant?: string }).variant === "good") ??
-      targets[0] ??
-      null,
+      defaultTarget(targets),
     [options.targetId, targetId, targets],
   );
 
