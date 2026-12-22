@@ -687,19 +687,18 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               pushToast(`${agent.name} Live is now v${result.version}.`);
             } else {
               const rawBlockers = result.details?.blockers;
-              setDeployBlockers(
-                Array.isArray(rawBlockers)
-                  ? rawBlockers
-                      .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
-                      .map((entry) => ({
-                        ...(typeof entry.code === "string" ? { code: entry.code } : {}),
-                        message: typeof entry.message === "string" ? entry.message : "Deployment requirement is not met.",
-                        ...(typeof entry.remedy === "string" ? { remedy: entry.remedy } : {}),
-                      }))
-                  : [],
-              );
+              const blockers = Array.isArray(rawBlockers)
+                ? rawBlockers
+                    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
+                    .map((entry) => ({
+                      ...(typeof entry.code === "string" ? { code: entry.code } : {}),
+                      message: typeof entry.message === "string" ? entry.message : "Deployment requirement is not met.",
+                      ...(typeof entry.remedy === "string" ? { remedy: entry.remedy } : {}),
+                    }))
+                : [];
+              setDeployBlockers(blockers);
               setDeployError(
-                `${result.message}${result.code ? ` (${result.code})` : ""}${result.requestId ? ` · request ${result.requestId}` : ""}`,
+                blockers.length > 0 ? null : cleanDeploymentError(result.message),
               );
             }
           });
@@ -734,9 +733,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
                     setRollbackVersion(null);
                     pushToast(`${agent.name} Live is now v${result.version}.`);
                   } else {
-                    setRollbackError(
-                      `${result.message}${result.code ? ` (${result.code})` : ""}${result.requestId ? ` · request ${result.requestId}` : ""}`,
-                    );
+                    setRollbackError(cleanDeploymentError(result.message));
                   }
                 });
               }}
@@ -2438,6 +2435,10 @@ function AgentVersions({
   );
 }
 
+function cleanDeploymentError(message: string): string {
+  return message.replace(/;\s*(?:live|traffic) is unchanged\.?$/i, "").trim();
+}
+
 function DeployDialog({
   agent,
   open,
@@ -2488,20 +2489,25 @@ function DeployDialog({
           <div><strong>Blocked:</strong> {agent.blocker}</div>
         </div>
       ) : null}
-      {error ? (
+      {error || blockers.length > 0 ? (
         <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
           <AlertTriangle size={16} />
           <div>
-            <strong>Deploy rejected. Live is unchanged.</strong> {error}
+            <strong>Deploy blocked.</strong> Live is unchanged.
             {blockers.length > 0 ? (
-              <ul className="plain-list" style={{ marginTop: 8 }}>
+              <ul className="plain-list" style={{ marginTop: 6 }}>
                 {blockers.map((blocker, index) => (
                   <li key={`${blocker.code ?? "blocker"}-${index}`}>
-                    {blocker.message}
-                    {blocker.remedy ? <span className="cell-sub"> {blocker.remedy}</span> : null}
+                    <div>{blocker.message}</div>
+                    {blocker.remedy ? (
+                      <div className="cell-sub" style={{ marginTop: 2 }}>{blocker.remedy}</div>
+                    ) : null}
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {blockers.length === 0 && error ? (
+              <div style={{ marginTop: 6 }}>{error}</div>
             ) : null}
           </div>
         </div>
@@ -2543,18 +2549,10 @@ function DeployDialog({
             changes.map((change) => <li key={change} className="changed">{change}</li>)
           ) : (
             <li className="changed">
-              {isDraftOnly ? "Initial draft published as the first Live version" : `Draft v${agent.draftVersion} becomes Live`}
+              {isDraftOnly ? "Initial draft published as the first Live version" : "No configuration changes"}
             </li>
           )}
-          <li className="added">Tools: {agent.tools.length} attached · permissions unchanged</li>
-          <li className="added">Knowledge: {agent.knowledge.length} collections · unchanged</li>
         </ul>
-      </div>
-      <div className="callout callout-info">
-        <ShieldCheck size={16} />
-        <div>
-          <strong>Only {agent.name} changes.</strong> Existing conversations stay pinned.
-        </div>
       </div>
     </Modal>
   );

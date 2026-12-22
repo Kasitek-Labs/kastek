@@ -151,6 +151,33 @@ function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
+function sameStringList(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  const normalize = (items: readonly string[] | undefined) =>
+    [...new Set((items ?? []).filter(Boolean))].sort();
+  const a = normalize(left);
+  const b = normalize(right);
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function draftChangesBetween(agent: AgentFixture, draft: SaveDraftInput): string[] {
+  const changes: string[] = [];
+  if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
+  if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
+  if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model provider updated");
+  if (
+    !sameStringList(draft.tools, agent.tools) ||
+    !sameStringList(draft.builtinTools ?? [], agent.builtinTools ?? [])
+  ) {
+    changes.push("Tools updated");
+  }
+  if (!sameStringList(draft.knowledge, agent.knowledge)) changes.push("Knowledge updated");
+  if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
+  return changes;
+}
+
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
@@ -1148,14 +1175,7 @@ export function AgentsUiRuntimeProvider({
       if (runtimeMode === "fixture") {
         const agent = liveAgentsRef.current.find((item) => item.id === agentId);
         if (!agent) return { ok: false, code: "NOT_FOUND", message: "Agent not found" };
-        const changes: string[] = [];
-        if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
-        if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
-        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model provider updated");
-        if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
-        if (JSON.stringify(draft.builtinTools ?? []) !== JSON.stringify(agent.builtinTools ?? [])) changes.push("Tools updated");
-        if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
-        if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
+        const changes = draftChangesBetween(agent, draft);
         const nextStatus = agent.liveVersion === null ? "draft" : "live_with_changes";
         setAllAgents((current) =>
           current.map((item) =>
@@ -1225,14 +1245,7 @@ export function AgentsUiRuntimeProvider({
               : (agent.draftRevision ?? 1) + 1;
         const configHash =
           typeof draftObject.configHash === "string" ? draftObject.configHash : agent.configHash ?? null;
-        const changes: string[] = [];
-        if (draft.instructions !== agent.instructions) changes.push("Instructions updated");
-        if (draft.model !== agent.model) changes.push(`Model changed to ${draft.model}`);
-        if ((draft.connectionId ?? null) !== (agent.connectionId ?? null)) changes.push("Model provider updated");
-        if (JSON.stringify(draft.tools) !== JSON.stringify(agent.tools)) changes.push("Tools updated");
-        if (JSON.stringify(draft.builtinTools ?? []) !== JSON.stringify(agent.builtinTools ?? [])) changes.push("Tools updated");
-        if (JSON.stringify(draft.knowledge) !== JSON.stringify(agent.knowledge)) changes.push("Knowledge updated");
-        if ((draft.memoryBindingId ?? "") !== (agent.memoryBindingId ?? "")) changes.push("Memory binding updated");
+        const changes = draftChangesBetween(agent, draft);
         setAllAgents((current) =>
           current.map((item) =>
             item.id === agentId
