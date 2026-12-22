@@ -75,8 +75,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install Vercel CLI
         run: npm install --global vercel@69.2.0
+      # Vercel CLI runs from the repository root: each project's Vercel
+      # rootDirectory points at matrix.directory, so running from inside that
+      # directory would resolve the project directory twice.
       - name: Build, verify and promote ${{ matrix.app }}
-        working-directory: ${{ matrix.directory }}
         env:
           PROJECT_ENV: ${{ matrix.project_env }}
           PROJECT_NAME: ${{ matrix.project_name }}
