@@ -1,9 +1,9 @@
 import {
   AgentServerClient,
   EnvironmentHostManager,
-  LocalContainerHostAdapter,
   PersistentServerManager,
   containerRuntimeEnvFromProcess,
+  createBuiltInEnvironmentHostManager,
   createNexusPersistentServers,
   deployStoredProfile,
   deriveEnvironmentScope,
@@ -19,11 +19,19 @@ import type {
   TrialResult,
 } from "@kasitek/evals-contracts";
 import type { HostExecutionAdapter } from "@kasitek/evals-host";
-import { AgentServerTargetAdapter } from "@kasitek/evals-targets";
-import type { NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
+import { AgnoAgentOSTargetAdapter, AgentServerTargetAdapter } from "@kasitek/evals-targets";
+import type { HttpTargetConfig, NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
 import type { SpectraStore } from "./store/types.js";
 import { SpectraEvalStoreView } from "./environment-store.js";
 import type { FetchLike, LookupLike } from "./engine.js";
+import {
+  AgnoAgentOSInstaller,
+  agnoProfileDigest,
+  agnoTrialOtlpEnv,
+  requireAgnoProfileConfig,
+  toAgnoAgentOSConfig,
+  type AgnoAgentProfileConfig,
+} from "./agno.js";
 
 export interface RunEnvironmentContext {
   runId: string;
@@ -48,6 +56,16 @@ export interface EnvironmentTrialOptions {
   owner: string;
   resolveSecret?: (workspaceId: string, name: string) => Promise<string | null>;
   resolveConnection?: (workspaceId: string, connectionId: string) => Promise<{ baseUrl: string; token: string } | null>;
+  issueOtlpToken?: (input: {
+    workspaceId: string;
+    runId: string;
+    trialId: string;
+    caseId: string;
+    suiteId: string;
+    profileId?: string;
+  }) => Promise<{ token: string; authorizationHeader: string; endpoint: string } | null>
+    | { token: string; authorizationHeader: string; endpoint: string }
+    | null;
   fetchImpl?: FetchLike;
   lookupImpl?: LookupLike;
   timeoutMs?: number;
@@ -192,6 +210,133 @@ function nexusExecutionAdapter(target: SafeTargetSnapshot, apiKey: string, runId
   };
 }
 
+async function loadAgnoProfile(input: {
+  store: SpectraStore;
+  workspaceId: string;
+  profileId: string;
+  revision?: number;
+}): Promise<{ profile: AgnoAgentProfileConfig; revision: number; checksum: string }> {
+  const profileRecord = await input.store.getWorkflow(input.workspaceId, "profiles", input.profileId);
+  if (!profileRecord) {
+    throw new EnvironmentRunnerError(`agent profile ${input.profileId} was not found`, "ENV_PROFILE_NOT_FOUND");
+  }
+  const profileData = profileRecord.data && typeof profileRecord.data === "object"
+    ? (profileRecord.data as Record<string, unknown>)
+    : {};
+  const latest = Number(profileData.currentRevision ?? 0);
+  const revision = input.revision ?? latest;
+  if (!Number.isInteger(revision) || revision < 1) {
+    throw new EnvironmentRunnerError(`agent profile ${input.profileId} has no published revision`, "ENV_PROFILE_NOT_PUBLISHED");
+  }
+  const revisionRecord = await input.store.getWorkflow(input.workspaceId, "profile_revisions", `${input.profileId}:${revision}`);
+  if (!revisionRecord) {
+    throw new EnvironmentRunnerError(`agent profile ${input.profileId} revision ${revision} was not found`, "ENV_PROFILE_REVISION_NOT_FOUND");
+  }
+  const revisionData = revisionRecord.data && typeof revisionRecord.data === "object"
+    ? (revisionRecord.data as Record<string, unknown>)
+    : {};
+  const draft = revisionData.draft && typeof revisionData.draft === "object" && !Array.isArray(revisionData.draft)
+    ? (revisionData.draft as Record<string, unknown>)
+    : {};
+  if (draft.runtimeKind !== "agno") {
+    throw new EnvironmentRunnerError(
+      `agent profile ${input.profileId} revision ${revision} is runtimeKind ${String(draft.runtimeKind ?? "nexus")}, not agno`,
+      "ENV_PROFILE_RUNTIME_MISMATCH",
+    );
+  }
+  try {
+    return {
+      profile: requireAgnoProfileConfig({ ...draft, runtimeKind: "agno" }),
+      revision,
+      checksum: String(revisionData.checksum ?? revisionData.contentHash ?? ""),
+    };
+  } catch (error) {
+    throw new EnvironmentRunnerError(
+      `Agno profile ${input.profileId} revision ${revision} is invalid: ${error instanceof Error ? error.message : String(error)}`,
+      "ENV_PROFILE_INVALID",
+    );
+  }
+}
+
+async function resolveAgnoProviderRuntimeEnv(input: {
+  providerConnectionId?: string;
+  storeView: SpectraEvalStoreView;
+  resolveSecret?: (workspaceId: string, name: string) => Promise<string | null>;
+  workspaceId: string;
+}): Promise<{ env: Record<string, string>; secrets: string[] }> {
+  if (!input.providerConnectionId) return { env: {}, secrets: [] };
+  const connection = await input.storeView.getWorkspaceConnection(input.providerConnectionId);
+  if (!connection) {
+    throw new EnvironmentRunnerError(`provider connection ${input.providerConnectionId} not found`, "ENV_PROVIDER_CONNECTION_MISSING");
+  }
+  if (connection.kind !== "model-provider") {
+    throw new EnvironmentRunnerError(`connection ${connection.id} is ${connection.kind}, not a model-provider`, "ENV_PROVIDER_CONNECTION_KIND");
+  }
+  const secretRef = connection.secretRef;
+  const apiKey = secretRef && input.resolveSecret ? await input.resolveSecret(input.workspaceId, secretRef) : undefined;
+  if (connection.authType !== "none" && !apiKey) {
+    throw new EnvironmentRunnerError(`provider connection ${connection.id} secret ${secretRef ?? "(missing)"} could not be resolved`, "ENV_PROVIDER_SECRET_MISSING");
+  }
+  const env: Record<string, string> = {};
+  if (apiKey) {
+    env.AGNO_MODEL_API_KEY = apiKey;
+    env.OPENAI_API_KEY = apiKey;
+    if (connection.service === "openrouter") env.OPENROUTER_API_KEY = apiKey;
+  }
+  if (connection.destination) {
+    env.AGNO_MODEL_BASE_URL = connection.destination;
+    env.OPENAI_BASE_URL = connection.destination;
+  }
+  if (connection.service) env.AGNO_MODEL_PROVIDER = connection.service;
+  return { env, secrets: apiKey ? [apiKey] : [] };
+}
+
+function syntheticAgnoTarget(input: {
+  environment: EvaluationEnvironmentRecord;
+  baseUrl: string;
+  agentId: string;
+  timeoutMs: number;
+}): SafeTargetSnapshot {
+  const config: HttpTargetConfig = {
+    url: `${input.baseUrl.replace(/\/+$/, "")}/agents/${encodeURIComponent(input.agentId)}/runs`,
+    method: "POST",
+    requestTemplate: '{"message":"{{input}}","stream":false}',
+    outputPath: "content",
+    timeoutMs: input.timeoutMs,
+  };
+  return {
+    id: `environment:${input.environment.id}`,
+    name: `${input.environment.definition.lifecycle} Agno AgentOS · ${input.agentId}`,
+    kind: "http-json",
+    config,
+  };
+}
+
+function agnoExecutionAdapter(input: {
+  targetSnapshot: SafeTargetSnapshot;
+  baseUrl: string;
+  apiKey: string;
+  agentId: string;
+  runId: string;
+  trialId: string;
+  timeoutMs: number;
+  fetchImpl?: FetchLike;
+}): HostExecutionAdapter {
+  return {
+    createTargetAdapter() {
+      return new AgnoAgentOSTargetAdapter({
+        id: input.targetSnapshot.id,
+        baseUrl: input.baseUrl,
+        apiKey: input.apiKey,
+        agentId: input.agentId,
+        timeoutMs: input.timeoutMs,
+        sessionIdPrefix: `spectra:env:${input.runId}:${input.trialId}`,
+        ...(input.fetchImpl ? { fetchImpl: input.fetchImpl as typeof fetch } : {}),
+      });
+    },
+  };
+}
+
 async function configureProviderForEnvironment(input: {
   client: AgentServerClient;
   providerConnectionId?: string;
@@ -270,14 +415,19 @@ export async function executeEnvironmentTrial(
   const timeoutMs = definition.resourceLimits?.timeoutSeconds ? definition.resourceLimits.timeoutSeconds * 1000 : (options.timeoutMs ?? 300_000);
 
   if (definition.lifecycle === "ephemeral") {
-    if (adapterId !== "nexus-agent-server") {
+    const isAgno = adapterId === "agno";
+    const isNexus = adapterId === "nexus-agent-server";
+    if (!isAgno && !isNexus) {
       throw new EnvironmentRunnerError(
-        `ephemeral adapter ${adapterId} is not supported by the hosted Nexus environment runner yet`,
+        `ephemeral adapter ${adapterId} is not supported by the hosted environment runner yet`,
         "ENV_ADAPTER_UNSUPPORTED",
       );
     }
     if (!context.profileId) {
-      throw new EnvironmentRunnerError("ephemeral Nexus environments require a pinned Agent Profile revision", "ENV_PROFILE_REQUIRED");
+      throw new EnvironmentRunnerError(
+        `ephemeral ${isAgno ? "Agno" : "Nexus"} environments require a pinned Agent Profile revision`,
+        "ENV_PROFILE_REQUIRED",
+      );
     }
     const containerCommand = process.env.EVALS_CONTAINER_COMMAND?.trim() || undefined;
     let runtimeEnv: Record<string, string> | undefined;
@@ -286,24 +436,59 @@ export async function executeEnvironmentTrial(
     } catch (error) {
       throw new EnvironmentRunnerError(error instanceof Error ? error.message : String(error), "ENV_RUNTIME_ENV_INVALID");
     }
-    const local = new LocalContainerHostAdapter({
-      ...(containerCommand ? { command: containerCommand } : {}),
-      approvedImages: capability.approvedImages ?? [],
-      approvedRuntimeRefs: capability.approvedRuntimeRefs ?? [],
-      ...(capability.postgresImage ? { postgresImage: capability.postgresImage } : {}),
-      ...(capability.postgresImageDigest ? { postgresImageDigest: capability.postgresImageDigest } : {}),
+    let agnoProfile: Awaited<ReturnType<typeof loadAgnoProfile>> | undefined;
+    let agnoRuntimeEnv: Record<string, string> = {};
+    let agnoSecrets: string[] = [];
+    let otlpToken: string | undefined;
+    if (isAgno) {
+      agnoProfile = await loadAgnoProfile({
+        store,
+        workspaceId,
+        profileId: context.profileId,
+        ...(context.profileRevision !== undefined ? { revision: context.profileRevision } : {}),
+      });
+      const provider = await resolveAgnoProviderRuntimeEnv({
+        providerConnectionId: context.providerConnectionId,
+        storeView,
+        resolveSecret: options.resolveSecret,
+        workspaceId,
+      });
+      agnoRuntimeEnv = {
+        ...provider.env,
+        AGNO_MODEL_ID: agnoProfile.profile.model.model,
+        ...(provider.env.AGNO_MODEL_PROVIDER || !agnoProfile.profile.model.provider
+          ? {}
+          : { AGNO_MODEL_PROVIDER: agnoProfile.profile.model.provider }),
+      };
+      agnoSecrets = provider.secrets;
+      if (options.issueOtlpToken) {
+        const issued = await options.issueOtlpToken({
+          workspaceId,
+          runId: run.id,
+          trialId: trial.id,
+          caseId: trial.caseId,
+          suiteId: run.suiteId,
+          profileId: context.profileId,
+        });
+        if (issued) {
+          otlpToken = issued.token;
+          agnoRuntimeEnv = {
+            ...agnoRuntimeEnv,
+            ...agnoTrialOtlpEnv({ endpoint: issued.endpoint, token: issued.token }),
+          };
+        }
+      }
+    }
+    const host = createBuiltInEnvironmentHostManager({
+      store: storeView as any,
+      workspaceId,
+      actor: owner,
+      capabilities: [capability],
+      bindings: bindingsForEnv,
       runnerId: capability.runnerId,
-      ...(capability.maxConcurrency !== undefined ? { maxConcurrency: capability.maxConcurrency } : {}),
+      ...(containerCommand ? { containerCommand } : {}),
       ...(process.env.EVALS_ALLOW_UNAPPROVED_LOCAL_BUILD === "true" ? { allowUnapprovedLocalBuild: true } : {}),
       ...(runtimeEnv ? { runtimeEnv } : {}),
-      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-    });
-    const host = new EnvironmentHostManager({
-      store: storeView as any,
-      adapters: [local],
-      workspaceId,
-      owner,
-      runnerId: capability.runnerId,
     });
     const lease = await host.reserve({
       environment,
@@ -323,19 +508,31 @@ export async function executeEnvironmentTrial(
         environment,
         scope,
         expectedBuildDigest: definition.runtimeDigest,
+        ...(isAgno && Object.keys(agnoRuntimeEnv).length > 0 ? { runtimeEnv: agnoRuntimeEnv } : {}),
       });
     } catch (error) {
       throw new EnvironmentRunnerError(error instanceof Error ? error.message : String(error), "ENV_PREPARE_FAILED");
     }
-    await assertLeaseReady(prepared);
+    try {
+      await assertLeaseReady(prepared);
+    } catch (error) {
+      await host.cancelLease({ leaseId: prepared.id, epoch: prepared.leaseEpoch, reason: "lease endpoint not ready" }).catch(() => undefined);
+      throw error;
+    }
     const credentials = await host.resolveLeaseCredentials({ leaseId: prepared.id, owner, epoch: prepared.leaseEpoch }).catch(() => ({} as Record<string, string>));
     const apiKey = credentials.apiKey;
     if (!apiKey) {
       await host.cancelLease({ leaseId: prepared.id, epoch: prepared.leaseEpoch, reason: "lease credentials unavailable" }).catch(() => undefined);
-      throw new EnvironmentRunnerError("ephemeral Nexus runtime did not expose scoped credentials", "ENV_LEASE_CREDENTIALS_MISSING");
+      throw new EnvironmentRunnerError(
+        `ephemeral ${isAgno ? "Agno" : "Nexus"} runtime did not expose scoped credentials`,
+        "ENV_LEASE_CREDENTIALS_MISSING",
+      );
     }
     const baseUrl = prepared.endpoint?.baseUrl;
-    if (!baseUrl) throw new EnvironmentRunnerError("ephemeral Nexus runtime has no endpoint URL", "ENV_ENDPOINT_MISSING");
+    if (!baseUrl) {
+      await host.cancelLease({ leaseId: prepared.id, epoch: prepared.leaseEpoch, reason: "ephemeral runtime endpoint missing" }).catch(() => undefined);
+      throw new EnvironmentRunnerError(`ephemeral ${isAgno ? "Agno" : "Nexus"} runtime has no endpoint URL`, "ENV_ENDPOINT_MISSING");
+    }
     let environmentInfo: Record<string, unknown> = {
       environmentId: environment.id,
       environmentRevision: environment.revision,
@@ -349,6 +546,15 @@ export async function executeEnvironmentTrial(
       endpoint: baseUrl,
       cleanupStatus: prepared.cleanupStatus,
       resetStatus: prepared.resetStatus,
+      ...(isAgno && agnoProfile
+        ? {
+            profileId: context.profileId,
+            profileRevision: agnoProfile.revision,
+            profileChecksum: agnoProfile.checksum,
+            profileDigest: agnoProfileDigest(agnoProfile.profile),
+            otlpTraceInjected: Boolean(otlpToken),
+          }
+        : {}),
     };
     let primaryError: unknown;
     try {
@@ -357,6 +563,49 @@ export async function executeEnvironmentTrial(
         owner,
         epoch: prepared.leaseEpoch,
         invoke: async () => {
+          if (isAgno && agnoProfile) {
+            const installer = new AgnoAgentOSInstaller({
+              baseUrl,
+              apiKey,
+              timeoutMs: Math.min(timeoutMs, 30_000),
+              ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as typeof fetch } : {}),
+            });
+            const deployment = await installer.deploy(agnoProfile.profile).catch((error) => {
+              throw new EnvironmentRunnerError(
+                `Agno profile deployment failed: ${error instanceof Error ? error.message : String(error)}`,
+                "ENV_PROFILE_DEPLOY_FAILED",
+              );
+            });
+            const targetSnapshot = syntheticAgnoTarget({
+              environment,
+              baseUrl,
+              agentId: deployment.agentId,
+              timeoutMs,
+            });
+            const executionAdapter = agnoExecutionAdapter({
+              targetSnapshot,
+              baseUrl,
+              apiKey,
+              agentId: deployment.agentId,
+              runId: run.id,
+              trialId: trial.id,
+              timeoutMs,
+              ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+            });
+            environmentInfo = {
+              ...environmentInfo,
+              profileId: context.profileId,
+              profileRevision: agnoProfile.revision,
+              profileChecksum: agnoProfile.checksum,
+              profileDigest: agnoProfileDigest(agnoProfile.profile),
+              deployedAgentId: deployment.agentId,
+              ...(deployment.version !== undefined ? { deployedVersion: deployment.version } : {}),
+              ...(deployment.changed !== undefined ? { deployedChanged: deployment.changed } : {}),
+              deploymentProtocol: deployment.protocol,
+            };
+            const extraSecrets = [apiKey, ...agnoSecrets, ...(otlpToken ? [otlpToken] : [])];
+            return await runTrial({ targetSnapshot, executionAdapter, extraSecrets });
+          }
           const client = new AgentServerClient({ baseUrl, apiKey, timeoutMs: Math.min(timeoutMs, 30_000) });
           await configureProviderForEnvironment({
             client,

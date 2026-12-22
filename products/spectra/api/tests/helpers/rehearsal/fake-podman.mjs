@@ -35,6 +35,7 @@ appendFileSync(
 );
 
 const serverScript = join(dirname(fileURLToPath(import.meta.url)), "fake-nexus-server.mjs");
+const agnoServerScript = join(dirname(fileURLToPath(import.meta.url)), "fake-agno-server.mjs");
 const failFlag = join(stateDir, "fail-rm");
 const failVerifyFlag = join(stateDir, "fail-verify");
 
@@ -195,13 +196,26 @@ if (args[0] === "run") {
   }
   const image = args.at(-1) ?? "";
   const digest = image.includes("@") ? image.split("@").pop() : image;
-  const child = spawn(
-    process.execPath,
-    [serverScript],
-    {
-      detached: true,
-      stdio: "ignore",
-      env: {
+  const isAgno = /agno/i.test(image);
+  const childEnv = isAgno
+    ? {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        EVALS_FAKE_AGNO_STATE: stateDir,
+        EVALS_FAKE_AGNO_PORT: String(port),
+        EVALS_FAKE_AGNO_DIGEST: digest ?? "sha256:unknown",
+        OS_SECURITY_KEY: containerEnv.OS_SECURITY_KEY ?? "",
+        OTEL_EXPORTER_OTLP_ENDPOINT: containerEnv.OTEL_EXPORTER_OTLP_ENDPOINT ?? "",
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: containerEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ?? "",
+        OTEL_EXPORTER_OTLP_HEADERS: containerEnv.OTEL_EXPORTER_OTLP_HEADERS ?? "",
+        OTEL_EXPORTER_OTLP_PROTOCOL: containerEnv.OTEL_EXPORTER_OTLP_PROTOCOL ?? "",
+        OTEL_SERVICE_NAME: containerEnv.OTEL_SERVICE_NAME ?? "",
+        AGNO_MODEL_ID: containerEnv.AGNO_MODEL_ID ?? "",
+        AGNO_MODEL_PROVIDER: containerEnv.AGNO_MODEL_PROVIDER ?? "",
+        AGNO_MODEL_BASE_URL: containerEnv.AGNO_MODEL_BASE_URL ?? "",
+        AGNO_MODEL_API_KEY: containerEnv.AGNO_MODEL_API_KEY ?? "",
+      }
+    : {
         PATH: process.env.PATH ?? "",
         HOME: process.env.HOME ?? "",
         EVALS_FAKE_NEXUS_STATE: stateDir,
@@ -210,7 +224,14 @@ if (args[0] === "run") {
         EVALS_FAKE_NEXUS_API_KEY: containerEnv.SERVER_API_KEY ?? "",
         EVALS_FAKE_NEXUS_TENANT: containerEnv.SERVER_TENANT_ID ?? "eval-tenant",
         EVALS_FAKE_NEXUS_SCOPE: containerEnv.EVALS_SCOPE_ID ?? "",
-      },
+      };
+  const child = spawn(
+    process.execPath,
+    [isAgno ? agnoServerScript : serverScript],
+    {
+      detached: true,
+      stdio: "ignore",
+      env: childEnv,
     },
   );
   child.unref();

@@ -49,6 +49,17 @@ export interface WorkerOptions {
   resolveSecret?: (workspaceId: string, name: string) => Promise<string | null>;
   /** Resolve an authorized workspace agent-server connection at dispatch time. */
   resolveConnection?: (workspaceId: string, connectionId: string) => Promise<{ baseUrl: string; token: string } | null>;
+  /** Resolve a short-lived per-trial OTLP scope token; the endpoint is absolute and host-reachable. */
+  resolveOtlpToken?: (input: {
+    workspaceId: string;
+    runId: string;
+    trialId: string;
+    caseId: string;
+    suiteId: string;
+    profileId?: string;
+  }) => Promise<{ token: string; authorizationHeader: string; endpoint: string } | null>
+    | { token: string; authorizationHeader: string; endpoint: string }
+    | null;
   evidenceStore?: EvidenceStore;
   fetchImpl?: FetchLike;
   lookupImpl?: LookupLike;
@@ -273,6 +284,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
             owner: workerId,
             ...(options.resolveSecret ? { resolveSecret: options.resolveSecret } : {}),
             ...(options.resolveConnection ? { resolveConnection: options.resolveConnection } : {}),
+            ...(options.resolveOtlpToken ? { issueOtlpToken: options.resolveOtlpToken } : {}),
             ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
             ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
             timeoutMs: policy.timeoutMs,

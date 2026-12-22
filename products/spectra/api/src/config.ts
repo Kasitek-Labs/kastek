@@ -29,6 +29,7 @@ const configurationSchema = z.object({
   SPECTRA_S3_BUCKET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  SPECTRA_OTLP_PUBLIC_URL: z.preprocess(emptyToUndefined, z.url().optional()),
 });
 
 export interface SpectraOryConfig {
@@ -73,6 +74,7 @@ export interface SpectraConfig {
   allowPrivateTargets: boolean;
   maintenanceMode: SpectraMaintenanceMode;
   objectStorage: SpectraObjectStorageConfig | null;
+  otlpPublicUrl: string | null;
 }
 
 export function decodeSecretKey(value: string): Buffer {
@@ -220,5 +222,6 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, 
     allowPrivateTargets: parsed.SPECTRA_ALLOW_PRIVATE_TARGETS === "true",
     maintenanceMode: parsed.SPECTRA_MAINTENANCE_MODE,
     objectStorage,
+    otlpPublicUrl: parsed.SPECTRA_OTLP_PUBLIC_URL ? parsed.SPECTRA_OTLP_PUBLIC_URL.replace(/\/+$/, "") : null,
   };
 }

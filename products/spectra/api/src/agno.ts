@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { AgnoAgentOSClient } from "@kasitek/evals-targets";
 
 const FORBIDDEN_KEYS = /^(?:api[_-]?key|apikey|token|access[_-]?token|refresh[_-]?token|secret|secrets|password|passwd|credential|credentials|private[_-]?key|authorization|auth[_-]?header|env|env[_-]?vars|environment|command|cmd|shell|script|entrypoint)$/i;
 const INLINE_SECRETS = [
@@ -27,6 +28,7 @@ export interface AgnoToolDefinition {
   method?: string;
   inputSchema?: Record<string, unknown>;
   mcpServer?: string;
+  toolkit?: string;
 }
 
 export interface AgnoMcpServerDefinition {
@@ -93,7 +95,7 @@ function optionalString(value: unknown, field: string, max = 2000): string | und
 
 function normalizeTool(raw: unknown, index: number): AgnoToolDefinition {
   if (!isRecord(raw)) throw new AgnoProfileError(`tools[${index}] must be an object`);
-  const allowed = new Set(["name", "type", "description", "endpoint", "method", "inputSchema", "mcpServer"]);
+  const allowed = new Set(["name", "type", "description", "endpoint", "method", "inputSchema", "mcpServer", "toolkit"]);
   for (const key of Object.keys(raw)) {
     if (!allowed.has(key)) throw new AgnoProfileError(`tools[${index}] has unknown field "${key}"`);
   }
@@ -126,6 +128,7 @@ function normalizeTool(raw: unknown, index: number): AgnoToolDefinition {
     ...(method ? { method } : {}),
     ...(isRecord(raw.inputSchema) ? { inputSchema: raw.inputSchema } : {}),
     ...(optionalString(raw.mcpServer, `tools[${index}].mcpServer`, 160) ? { mcpServer: optionalString(raw.mcpServer, `tools[${index}].mcpServer`, 160)! } : {}),
+    ...(optionalString(raw.toolkit, `tools[${index}].toolkit`, 160) ? { toolkit: optionalString(raw.toolkit, `tools[${index}].toolkit`, 160)! } : {}),
   };
 }
 
@@ -221,115 +224,117 @@ export function agnoProfileDigest(config: AgnoAgentProfileConfig): string {
 export interface AgnoDeployResult {
   agentId: string;
   deploymentId?: string;
+  version?: number;
   created: boolean;
+  changed?: boolean;
   endpoint: string;
   protocol: "components" | "agents";
 }
 
+export function agnoAgentIdForProfile(profile: AgnoAgentProfileConfig): string {
+  return (
+    profile.name
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80)
+    || `agno-${agnoProfileDigest(profile).slice(0, 8)}`
+  );
+}
+
+function mapAgnoProvider(provider: string | undefined, model: string): string {
+  const raw = (provider ?? "").trim();
+  const lowered = raw.toLowerCase();
+  if (!raw) {
+    if (lowered.startsWith("openai/") || model.includes("/")) return "OpenAI";
+    return "OpenAI";
+  }
+  if (["openai", "openrouter", "openai-compatible", "openai_compatible", "openai-like"].includes(lowered)) return "OpenAI";
+  if (lowered === "anthropic" || lowered === "claude") return "Anthropic";
+  if (lowered === "google" || lowered === "gemini") return "Google";
+  if (lowered === "groq") return "Groq";
+  if (lowered === "deepseek") return "DeepSeek";
+  if (lowered === "mistral") return "Mistral";
+  if (lowered === "cohere") return "Cohere";
+  if (lowered === "ollama") return "Ollama";
+  return raw;
+}
+
+/**
+ * Translate Spectra's portable Agno Agent Profile into the AgentOS stored
+ * component config. Credentials never appear here; they stay on the runtime
+ * host or workspace secret references.
+ */
+export function toAgnoAgentOSConfig(profile: AgnoAgentProfileConfig): Record<string, unknown> {
+  return {
+    name: profile.name,
+    instructions: profile.instructions,
+    model: {
+      id: profile.model.model,
+      provider: mapAgnoProvider(profile.model.provider, profile.model.model),
+      ...(profile.model.baseUrl ? { name: "OpenAILike" } : {}),
+    },
+    tools: profile.tools.map((tool) => ({
+      name: tool.name,
+      ...(tool.description ? { description: tool.description } : {}),
+      parameters: tool.inputSchema ?? { type: "object", properties: {} },
+      requires_confirmation: false,
+      external_execution: false,
+      ...(tool.toolkit ?? tool.mcpServer ? { toolkit: tool.toolkit ?? tool.mcpServer } : {}),
+    })),
+    ...(profile.mcpServers.length > 0 ? { mcp_servers: profile.mcpServers } : {}),
+    ...(profile.memory ? { memory: profile.memory } : {}),
+    ...(profile.metadata ? { metadata: profile.metadata } : {}),
+    telemetry: false,
+    markdown: false,
+  };
+}
+
+export function requireAgnoProfileConfig(raw: unknown): AgnoAgentProfileConfig {
+  const profile = normalizeAgnoProfileConfig(raw);
+  const runtimeKind = isRecord(raw) ? raw.runtimeKind : undefined;
+  if (runtimeKind !== undefined && runtimeKind !== "agno") {
+    throw new AgnoProfileError("profile runtimeKind must be agno for an Agno environment", "AGNO_PROFILE_RUNTIME_MISMATCH");
+  }
+  return profile;
+}
+
 export class AgnoAgentOSInstaller {
   private readonly baseUrl: string;
-  private readonly fetchImpl: typeof fetch;
-  private readonly headers: Record<string, string>;
-  private readonly timeoutMs: number;
+  private readonly client: AgnoAgentOSClient;
 
   constructor(options: { baseUrl: string; apiKey?: string; headers?: Record<string, string>; fetchImpl?: typeof fetch; timeoutMs?: number }) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
-    this.fetchImpl = options.fetchImpl ?? fetch;
-    this.headers = { accept: "application/json", ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}), ...(options.headers ?? {}) };
-    this.timeoutMs = options.timeoutMs ?? 30_000;
-  }
-
-  private async request(path: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; ok: boolean; payload: Record<string, unknown> }> {
-    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      method: init.method ?? "GET",
-      headers: { ...this.headers, ...(init.body !== undefined ? { "content-type": "application/json" } : {}) },
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-      signal: AbortSignal.timeout(this.timeoutMs),
+    this.client = new AgnoAgentOSClient({
+      baseUrl: this.baseUrl,
+      ...(options.apiKey ? { apiKey: options.apiKey } : {}),
+      ...(options.headers ? { headers: options.headers } : {}),
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     });
-    const text = await response.text();
-    let payload: Record<string, unknown> = {};
-    try {
-      const parsed = JSON.parse(text) as unknown;
-      if (isRecord(parsed)) payload = parsed;
-    } catch {
-      payload = text ? { text } : {};
-    }
-    return { status: response.status, ok: response.ok, payload };
   }
 
-  async health(): Promise<{ ok: boolean; version?: string; agentCount?: number }> {
-    const agents = await this.request("/agents").catch(() => null);
-    if (agents?.ok) {
-      const list = Array.isArray(agents.payload.agents) ? agents.payload.agents : Array.isArray(agents.payload.data) ? agents.payload.data : [];
-      const version = typeof agents.payload.version === "string" ? agents.payload.version : typeof agents.payload.server_version === "string" ? agents.payload.server_version : undefined;
-      return { ok: true, agentCount: list.length, ...(version ? { version } : {}) };
-    }
-    const health = await this.request("/health").catch(() => null);
-    return { ok: Boolean(health?.ok), ...(typeof health?.payload.version === "string" ? { version: health.payload.version } : {}) };
+  async health(): Promise<{ ok: boolean; version?: string; agentCount?: number; status?: string }> {
+    return await this.client.health();
   }
 
   async deploy(profileInput: unknown): Promise<AgnoDeployResult> {
-    const profile = isRecord(profileInput) && profileInput.schemaVersion === "1.0" && profileInput.instructions
-      ? normalizeAgnoProfileConfig(profileInput)
-      : normalizeAgnoProfileConfig(profileInput);
-    const agentId = profile.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || `agno-${agnoProfileDigest(profile).slice(0, 8)}`;
-    const agentConfig = {
-      instructions: profile.instructions,
-      model: profile.model,
-      tools: profile.tools,
-      mcp_servers: profile.mcpServers,
-      ...(profile.memory ? { memory: profile.memory } : {}),
-      ...(profile.metadata ? { metadata: profile.metadata } : {}),
-    };
-    const existing = await this.request("/agents").catch(() => null);
-    const existingAgents = existing?.ok && Array.isArray(existing.payload.agents) ? existing.payload.agents.filter(isRecord) : [];
-    const current = existingAgents.find((agent) => agent.id === agentId || agent.name === profile.name);
-    if (current) {
-      const update = await this.request(`/agents/${encodeURIComponent(String(current.id ?? agentId))}`, {
-        method: "PUT",
-        body: { name: profile.name, ...agentConfig },
-      }).catch(() => null);
-      if (update?.ok) {
-        return {
-          agentId: String(current.id ?? agentId),
-          ...(typeof update.payload.deployment_id === "string" ? { deploymentId: update.payload.deployment_id } : typeof update.payload.deploymentId === "string" ? { deploymentId: update.payload.deploymentId } : {}),
-          created: false,
-          endpoint: `${this.baseUrl}/agents/${encodeURIComponent(String(current.id ?? agentId))}`,
-          protocol: "agents",
-        };
-      }
-    }
-    const components = await this.request("/components", {
-      method: "POST",
-      body: { id: agentId, name: profile.name, type: "agent", config: agentConfig },
-    }).catch(() => null);
-    if (components?.ok) {
-      const result = isRecord(components.payload.component) ? components.payload.component : components.payload;
-      return {
-        agentId: String(result.id ?? agentId),
-        ...(typeof result.deployment_id === "string" ? { deploymentId: result.deployment_id } : {}),
-        created: !current,
-        endpoint: `${this.baseUrl}/agents/${encodeURIComponent(String(result.id ?? agentId))}`,
-        protocol: "components",
-      };
-    }
-    if (components && ![404, 405].includes(components.status)) {
-      throw new AgnoProfileError(`Agno /components deploy failed with HTTP ${components.status}: ${JSON.stringify(components.payload).slice(0, 200)}`, "AGNO_DEPLOY_FAILED");
-    }
-    const created = await this.request("/agents", {
-      method: "POST",
-      body: { id: agentId, name: profile.name, ...agentConfig },
+    const profile = requireAgnoProfileConfig(profileInput);
+    const agentId = agnoAgentIdForProfile(profile);
+    const result = await this.client.deployAgent({
+      agentId,
+      name: profile.name,
+      ...(profile.description ? { description: profile.description } : {}),
+      config: toAgnoAgentOSConfig(profile),
     });
-    if (!created.ok) {
-      throw new AgnoProfileError(`Agno /agents deploy failed with HTTP ${created.status}: ${JSON.stringify(created.payload).slice(0, 200)}`, "AGNO_DEPLOY_FAILED");
-    }
-    const result = isRecord(created.payload.agent) ? created.payload.agent : created.payload;
     return {
-      agentId: String(result.id ?? agentId),
-      ...(typeof result.deployment_id === "string" ? { deploymentId: result.deployment_id } : {}),
-      created: !current,
-      endpoint: `${this.baseUrl}/agents/${encodeURIComponent(String(result.id ?? agentId))}`,
-      protocol: "agents",
+      agentId: result.agentId,
+      ...(result.deploymentId ? { deploymentId: result.deploymentId } : {}),
+      ...(result.version !== undefined ? { version: result.version } : {}),
+      created: result.created,
+      changed: result.changed,
+      endpoint: `${this.baseUrl}/agents/${encodeURIComponent(result.agentId)}`,
+      protocol: result.protocol,
     };
   }
 }

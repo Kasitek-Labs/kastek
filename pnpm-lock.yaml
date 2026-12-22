@@ -2915,19 +2915,19 @@ packages:
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
   '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz':
-    resolution: {integrity: sha512-rq50BkJc2E+4pFby5MwTP4VxgOSnfpPgcT889rxBhdfvhLO8RHzC/yg2AJ2EgL8Yhq04PzwAxg2rp0bKdYzOyQ==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
+    resolution: {integrity: sha512-lZHFfZkfNnGu2COP7R5lrGuUbq9p2U8DjDL8rEXk31uvSCRnEpDwmd7JaJe6+B6w8uSMW35Nt+YOru0yHd0l3g==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-core@file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz':
-    resolution: {integrity: sha512-fQICQ5CPxR8gjwegcEnOLkKD5oJBK3t9dBaGjNMw8TT27qpnWeyHv49ySCaPFgX/l0MWVz4Bpuaj13qMSFyaig==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
+    resolution: {integrity: sha512-zOOriP1khZyj/AbK7sFJqhjF/Yx4i5583aUwae7doZiGzF25AsDEGp+6zSMtFXlLcpz6OpO9wmb10YZCFHjHLg==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-host@file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz':
-    resolution: {integrity: sha512-Abq1/LkLsKNAK3cQKmvUDe2Ht/RRXekcrTnSki5b7bO4EIpswb89bm2WT72hT4R0C+X97H1HL36s6bqSny6M/A==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    resolution: {integrity: sha512-X2fEGOhE/e3JlABO0P1uPvSpgDUDQYIF+heayaE9kapzWPV21SrqrESYuQi5gze6K3v0qHT5gZ8ems/5Bt8/Rw==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
-    resolution: {integrity: sha512-5OShYqLW3UoK6qL69O74T6OFwDWZPpDGCwUCT0HedQQbHPWXw3oglupO3nBcf5TCtqduZYQ5Oqk/k6Fl8kPw8A==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
+    resolution: {integrity: sha512-WcLELdlChcQBQtwpWCAKXiSNbKdyoZS8WtEJyJXfFHVkfji3DrDBb+Di3yhXZczFKS3sNy+6NTP1eEnesOWCog==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
     version: 0.2.0
 
   '@mdx-js/mdx@3.1.1':

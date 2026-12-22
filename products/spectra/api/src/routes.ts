@@ -7,7 +7,8 @@ import {
   migrateSpectraEvidenceV1ToV2,
   trajectoryViewForTrial,
 } from "@kasitek/evals-host";
-import { OtlpIngestError, OtlpTraceIngestor } from "@kasitek/evals-core";
+import { OtlpIngestError } from "@kasitek/evals-core";
+import { createSpectraOtlpIngestor } from "./otlp.js";
 import type { SpectraConfig } from "./config.js";
 import { decryptSecret, encryptSecret, hashToken, randomToken, sha256Hex } from "./crypto.js";
 import {
@@ -140,11 +141,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     if (existing.length === 0) await recordSuiteRevision(workspaceId, suite, "snapshot", accountId);
   };
 
-  const otlpSecret = process.env.SPECTRA_OTLP_SECRET
-    || (options.secretKey ? options.secretKey.toString("hex") : null)
-    || config.sessionSecret
-    || "spectra-local-otlp-secret";
-  const otlpIngestor = new OtlpTraceIngestor({ secret: otlpSecret });
+  const otlpIngestor = createSpectraOtlpIngestor(config, secretKey);
 
   const canRead = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "viewer");
   const canRun = (request: FastifyRequest, workspaceId: string) => requireWorkspace(store, request, principalFor, workspaceId, "runner");
