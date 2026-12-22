@@ -419,6 +419,7 @@ const store = {
     manageWorkspace: true,
     manageProviders: true,
     manageWebSearch: true,
+    manageTools: true,
     approve: true,
   },
   role: "owner",

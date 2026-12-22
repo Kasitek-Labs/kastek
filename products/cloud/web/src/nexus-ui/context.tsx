@@ -27,6 +27,7 @@ export interface SessionInfo {
   capabilities?: {
     manageProviders?: boolean;
     manageWebSearch?: boolean;
+    manageTools?: boolean;
   };
   hasPasswordAccount: boolean;
   email?: string;
@@ -51,6 +52,7 @@ export interface AgentsUiPermissions {
   manageWorkspace: boolean;
   manageProviders: boolean;
   manageWebSearch: boolean;
+  manageTools: boolean;
   approve: boolean;
 }
 
