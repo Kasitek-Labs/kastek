@@ -126,8 +126,19 @@ export function openConsoleStream(options: ConsoleStreamOptions): ConsoleStreamH
         credentials: transport?.credentials ?? "same-origin",
         signal: currentAbort.signal,
       });
-      if (response.status === 401) {
+      if (response.status === 401 || response.status === 403) {
         options.onUnauthorized?.();
+        close();
+        return;
+      }
+      if (
+        response.status >= 400 &&
+        response.status < 500 &&
+        response.status !== 408 &&
+        response.status !== 429
+      ) {
+        // Authorization, missing-run and validation failures are not transport
+        // drops: stop without bounded reconnect churn.
         close();
         return;
       }

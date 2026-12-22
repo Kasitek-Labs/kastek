@@ -42,11 +42,32 @@ import {
   notifyUnauthorized,
   subscribeNexusTransport,
 } from "../api";
-import { openConsoleStream, type ConsoleStreamHandle } from "../stream";
+import { openConsoleStream, type ConsoleStreamEvent, type ConsoleStreamHandle } from "../stream";
 import type { AgentFixture, PlaygroundModelSelection } from "../types";
 import { Badge, Button, Modal } from "../primitives";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
+import {
+  ActivityNoticeBanner,
+  ActivityTrace,
+  HistoricalActivityTrace,
+} from "./ActivityTrace";
+import {
+  approvalNotice,
+  applyRunEvent,
+  applyRunStatus,
+  createRunActivity,
+  decisionFailureKind,
+  isActivityTerminal,
+  normalizeRunEvent,
+  reconcileSnapshotApprovals,
+  streamNotice,
+  type ActivityNotice,
+  type ActivitySummary,
+  type RunActivity,
+  type RunScope,
+} from "../runActivity";
+import { fetchRunActivity, type RunDetailState } from "../runDetail";
 import { chatHeaderVersion, chatVersionTransitions } from "../agentVersions";
 import "../styles/playground-chat.css";
 
@@ -97,6 +118,10 @@ interface ChatMessage {
   deploymentId?: string | null;
   version?: number | null;
   versionSource?: "pinned" | "active" | "draft" | null;
+  /** Compact per-run summary returned with the transcript page. */
+  activitySummary?: ActivitySummary | null;
+  /** Recovery state when the persisted answer could not be reconciled. */
+  recovery?: "interrupted" | "unavailable" | null;
 }
 
 interface ChatDetail {
@@ -145,26 +170,89 @@ function storeMode(key: string, mode: ChatMode): void {
     // Storage can be unavailable in privacy modes.
   }
 }
-function readCursor(runId: string): string | undefined {
-  try {
-    return window.sessionStorage.getItem(`nexus.chat.cursor.${runId}`) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-function storeCursor(runId: string, cursor: string): void {
-  try {
-    window.sessionStorage.setItem(`nexus.chat.cursor.${runId}`, cursor);
-  } catch {
-    // Ignore storage failures.
-  }
-}
 function clearCursor(runId: string): void {
   try {
     window.sessionStorage.removeItem(`nexus.chat.cursor.${runId}`);
   } catch {
     // Ignore.
   }
+}
+
+/**
+ * Assistant messages restored from the transcript after an interrupted run
+ * stay readable and are marked honestly instead of pretending to finish.
+ */
+function markRecoveredMessages(messages: ChatMessage[], activeRunId: string | null): ChatMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "assistant") return message;
+    if (message.status === "streaming" || message.status === "pending") {
+      if (activeRunId && message.runId === activeRunId) return message;
+      return { ...message, status: "stopped", recovery: "interrupted" };
+    }
+    return message;
+  });
+}
+
+/** Merge replay text into the transcript without repeating an existing prefix. */
+function mergeRecoveredText(current: string, baseline: string | undefined): string {
+  if (!baseline) return current;
+  if (!current) return baseline;
+  if (current === baseline) return current;
+  if (current.startsWith(baseline)) return current;
+  if (baseline.startsWith(current)) return baseline;
+  return baseline.length > current.length ? baseline : current;
+}
+
+/**
+ * Rebuild the envelope shape `normalizeRunEvent` expects from the shared SSE
+ * parser, preferring the persisted row envelope when present.
+ */
+function streamEventEnvelope(event: ConsoleStreamEvent): unknown {
+  const parsed = event.parsed;
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const record = parsed as Record<string, unknown>;
+    if (typeof record.type === "string") {
+      return {
+        ...record,
+        ...(record.id === undefined && event.id !== undefined ? { id: event.id } : {}),
+      };
+    }
+    if (event.event) {
+      return { id: event.id, type: event.event, data: parsed };
+    }
+  }
+  return { id: event.id, type: event.event, data: parsed ?? undefined };
+}
+
+function activeRunScope(
+  runId: string,
+  options: {
+    installation?: string;
+    viewer?: string;
+    workspace?: string;
+    project?: string;
+  },
+): RunScope {
+  return {
+    ...(options.installation ? { installation: options.installation } : {}),
+    ...(options.viewer ? { viewer: options.viewer } : {}),
+    ...(options.workspace ? { workspace: options.workspace } : {}),
+    ...(options.project ? { project: options.project } : {}),
+    runId,
+  };
+}
+
+function numericEventId(value: string | undefined): number | undefined {
+  if (!value || !/^\d+$/.test(value)) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/** The UI never renders or persists raw pending approval payloads. */
+function sanitizeLatestRun<T extends Record<string, any> | null | undefined>(run: T): T {
+  if (!run || typeof run !== "object") return run;
+  const { pending_approvals: _pendingApprovals, ...safe } = run;
+  return safe as T;
 }
 
 /**
@@ -335,13 +423,27 @@ export function AgentChat({
   const [unauthorized, setUnauthorized] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
-  const [reconnectNonce, setReconnectNonce] = useState(0);
   const [lastAttempt, setLastAttempt] = useState<{
     text: string;
     clientRequestId: string;
     chatId: string | null;
   } | null>(null);
   const [sending, setSending] = useState(false);
+
+  // Execution state for the visible run, kept separate from message text.
+  const [runActivity, setRunActivity] = useState<RunActivity | null>(null);
+  const runActivityRef = useRef<RunActivity | null>(null);
+  runActivityRef.current = runActivity;
+  const [activityMessageId, setActivityMessageId] = useState<string | null>(null);
+  const activityMessageIdRef = useRef<string | null>(null);
+  activityMessageIdRef.current = activityMessageId;
+  const [activityStartedAt, setActivityStartedAt] = useState<number | null>(null);
+  const activityStartedAtRef = useRef<number | null>(null);
+  activityStartedAtRef.current = activityStartedAt;
+  const [decidingRequestIds, setDecidingRequestIds] = useState<string[]>([]);
+  const decidingRequestIdsRef = useRef<Set<string>>(new Set());
+  const [decideError, setDecideError] = useState<string | null>(null);
+  const [activityNotice, setActivityNotice] = useState<ActivityNotice | null>(null);
 
   const streamRef = useRef<ConsoleStreamHandle | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
@@ -435,10 +537,53 @@ export function AgentChat({
     [chatPath, navigate, rememberMode, route],
   );
 
+  const runScopeFor = useCallback(
+    (runId: string): RunScope =>
+      activeRunScope(runId, {
+        installation: storeRuntimeMode ?? runtimeMode,
+        viewer: session?.principalId ?? undefined,
+        workspace: session?.tenantId ?? undefined,
+        project: agent.projectId ?? undefined,
+      }),
+    [agent.projectId, runtimeMode, session?.principalId, session?.tenantId, storeRuntimeMode],
+  );
+
+  const resetActivity = useCallback(() => {
+    runActivityRef.current = null;
+    setRunActivity(null);
+    activityMessageIdRef.current = null;
+    setActivityMessageId(null);
+    activityStartedAtRef.current = null;
+    setActivityStartedAt(null);
+    decidingRequestIdsRef.current = new Set();
+    setDecidingRequestIds([]);
+    setDecideError(null);
+    setActivityNotice(null);
+  }, []);
+
+  const beginActivity = useCallback(
+    (runId: string, messageId?: string, startedAtMs?: number) => {
+      const next = createRunActivity(runScopeFor(runId), modeRef.current);
+      runActivityRef.current = next;
+      setRunActivity(next);
+      if (messageId) {
+        activityMessageIdRef.current = messageId;
+        setActivityMessageId(messageId);
+      }
+      const observed = startedAtMs ?? Date.now();
+      activityStartedAtRef.current = observed;
+      setActivityStartedAt(observed);
+      setActivityNotice(null);
+      setDecideError(null);
+    },
+    [runScopeFor],
+  );
+
   // Identity and transport changes clear all visible chat state immediately.
   useEffect(() => {
     const reset = () => {
       closeStream();
+      resetActivity();
       requestSeqRef.current += 1;
       setChats([]);
       setSelectedChatId(null);
@@ -463,7 +608,7 @@ export function AgentChat({
     };
     const unsubscribe = subscribeNexusTransport(reset);
     return () => unsubscribe();
-  }, [closeStream]);
+  }, [closeStream, resetActivity]);
 
   useEffect(() => {
     const goOnline = () => setOffline(false);
@@ -554,7 +699,7 @@ export function AgentChat({
   const loadChatDetail = useCallback(
     async (
       chatId: string,
-      options: { initial?: boolean; signal?: AbortSignal } = {},
+      options: { initial?: boolean; signal?: AbortSignal; requireCompletedRunId?: string } = {},
     ): Promise<ChatDetail | null> => {
       const response = await apiV1<ChatDetail>(
         "GET",
@@ -562,15 +707,38 @@ export function AgentChat({
         undefined,
         { signal: options.signal, skipUnauthorizedHandler: true },
       );
+      if (
+        options.requireCompletedRunId &&
+        !(response.messages ?? []).some(
+          (message) =>
+            message.role === "assistant" &&
+            message.runId === options.requireCompletedRunId &&
+            typeof message.content === "string" &&
+            message.content.trim().length > 0,
+        )
+      ) {
+        // The terminal SSE event can arrive while the final transcript row is
+        // still committing. Do not replace streamed content with a stale turn.
+        return null;
+      }
       if (selectedChatIdRef.current !== chatId) return null;
-      setDetail(response);
+      const latestRun = sanitizeLatestRun(response.latestRun);
+      const sanitizedResponse: ChatDetail = { ...response, ...(latestRun ? { latestRun } : {}) };
+      setDetail(sanitizedResponse);
+      const activeRunId =
+        latestRun && typeof latestRun.id === "string" && isActiveStatus(latestRun.status)
+          ? (latestRun.id as string)
+          : null;
       setMessages(
-        (response.messages ?? []).map((message) => ({
-          ...message,
-          status: (message.status as MessageStatus | undefined) ?? "done",
-        })),
+        markRecoveredMessages(
+          (response.messages ?? []).map((message) => ({
+            ...message,
+            status: (message.status as MessageStatus | undefined) ?? "done",
+          })),
+          activeRunId,
+        ),
       );
-      setLatestRun(response.latestRun ?? null);
+      setLatestRun(latestRun ?? null);
       setContextInfo(response.context ?? null);
       setHasMore(response.hasMore === true);
       setNextCursor(response.nextCursor ?? null);
@@ -580,7 +748,7 @@ export function AgentChat({
         if (response.session.mode !== modeRef.current) rememberMode(response.session.mode);
       }
       if (options.initial) setInput("");
-      return response;
+      return sanitizedResponse;
     },
     [rememberMode],
   );
@@ -593,6 +761,48 @@ export function AgentChat({
     titleRefreshTimers.current = [];
   }, []);
   useEffect(() => () => clearTitleRefresh(), [clearTitleRefresh]);
+
+  // The terminal SSE event can reach the browser in the same instant the
+  // final transcript turn is being committed. Retry the authoritative detail
+  // briefly so a completed reply never disappears until the next page load.
+  const completionRefreshTimers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const completionRefreshToken = useRef(0);
+  const clearCompletionRefresh = useCallback(() => {
+    completionRefreshToken.current += 1;
+    for (const timer of completionRefreshTimers.current) clearTimeout(timer);
+    completionRefreshTimers.current = [];
+  }, []);
+  useEffect(() => () => clearCompletionRefresh(), [clearCompletionRefresh]);
+  const loadCompletedChatWhenPersisted = useCallback(
+    (chatId: string, runId: string) => {
+      const token = completionRefreshToken.current;
+      void (async () => {
+        const delays = [0, 120, 250, 500, 1000, 2000];
+        for (const delay of delays) {
+          if (delay > 0) {
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(() => {
+                completionRefreshTimers.current = completionRefreshTimers.current.filter(
+                  (candidate) => candidate !== timer,
+                );
+                resolve();
+              }, delay);
+              completionRefreshTimers.current.push(timer);
+            });
+          }
+          if (token !== completionRefreshToken.current || selectedChatIdRef.current !== chatId) return;
+          const loaded = await loadChatDetail(chatId, { requireCompletedRunId: runId }).catch(() => null);
+          if (token !== completionRefreshToken.current || selectedChatIdRef.current !== chatId) return;
+          if (loaded) return;
+        }
+        // Reconcile even if the completed run produced no text reply.
+        if (token === completionRefreshToken.current && selectedChatIdRef.current === chatId) {
+          void loadChatDetail(chatId).catch(() => null);
+        }
+      })();
+    },
+    [loadChatDetail],
+  );
   const scheduleTitleRefresh = useCallback(
     (chatId: string) => {
       clearTitleRefresh();
@@ -633,167 +843,574 @@ export function AgentChat({
     [clearTitleRefresh, loadChatDetail, refreshList],
   );
 
-  // Attach SSE stream for a run, resuming from the last stored cursor.
+  const applySnapshotToActivity = useCallback(
+    (snapshot: RunDetailState, runId: string, messageId?: string | null) => {
+      const previous = runActivityRef.current?.scope.runId === runId ? runActivityRef.current : null;
+      // A snapshot query can race a live SSE frame that already advanced the
+      // state; never replace newer in-memory events with an older read.
+      const snapshotLast = numericEventId(snapshot.lastEventId ?? snapshot.activity.cursor);
+      const previousLast = numericEventId(previous?.cursor);
+      if (
+        previous &&
+        previousLast !== undefined &&
+        (snapshotLast === undefined || snapshotLast < previousLast)
+      ) {
+        const merged = reconcileSnapshotApprovals(previous, snapshot.activity.approvals);
+        if (merged !== previous) {
+          runActivityRef.current = merged;
+          setRunActivity(merged);
+        }
+        return merged;
+      }
+      const activity: RunActivity = {
+        ...snapshot.activity,
+        scope: runScopeFor(runId),
+        mode: modeRef.current,
+        ...(snapshot.activity.cursor ?? snapshot.lastEventId ?? previous?.cursor
+          ? { cursor: snapshot.activity.cursor ?? snapshot.lastEventId ?? previous?.cursor }
+          : {}),
+      };
+      runActivityRef.current = activity;
+      setRunActivity(activity);
+      const targetMessageId = messageId ?? activityMessageIdRef.current;
+      if (messageId) {
+        activityMessageIdRef.current = messageId;
+        setActivityMessageId(messageId);
+      }
+      if (activityStartedAtRef.current === null) {
+        const observed = activity.startedAt ?? Date.now();
+        activityStartedAtRef.current = observed;
+        setActivityStartedAt(observed);
+      }
+      if (snapshot.baselineText !== undefined && targetMessageId) {
+        const baseline = snapshot.baselineText;
+        setMessages((current) =>
+          current.map((message) => {
+            if (message.id !== targetMessageId) return message;
+            const merged = mergeRecoveredText(message.content, baseline);
+            if (merged === message.content) return message;
+            return {
+              ...message,
+              content: merged,
+              ...(message.status === "pending" && merged ? { status: "streaming" as const } : {}),
+            };
+          }),
+        );
+      }
+      return activity;
+    },
+    [runScopeFor],
+  );
+
+  const reconcileRunActivity = useCallback(
+    async (
+      runId: string,
+      options: { messageId?: string | null; closeOnTerminal?: boolean; retryAttempt?: number } = {},
+    ): Promise<boolean> => {
+      const epoch = transportEpochRef.current;
+      const chatIdAtStart = selectedChatIdRef.current;
+      const snapshot = await fetchRunActivity(runId, {
+        scope: runScopeFor(runId),
+        mode: modeRef.current,
+      });
+      if (
+        transportEpochRef.current !== epoch ||
+        selectedChatIdRef.current !== chatIdAtStart
+      ) {
+        return false;
+      }
+      if (snapshot.source !== "replay") return false;
+      const targetMessageId = options.messageId ?? activityMessageIdRef.current;
+      const activity = applySnapshotToActivity(snapshot, runId, targetMessageId);
+      // `approval.requested` / `run.waiting` can hit `run_events` just before
+      // the executor commits `runs.pending_approvals` and `approval_requests`.
+      // Retry briefly while waiting with no committed cards so eligible
+      // approvers never stay stuck on "Waiting for the server."
+      const retryAttempt = options.retryAttempt ?? 0;
+      const retryDelays = [150, 350, 700];
+      if (
+        !isActivityTerminal(activity) &&
+        activity.phase === "waiting" &&
+        activity.approvals.length === 0 &&
+        retryAttempt < retryDelays.length
+      ) {
+        window.setTimeout(() => {
+          if (
+            transportEpochRef.current !== epoch ||
+            selectedChatIdRef.current !== chatIdAtStart ||
+            runActivityRef.current?.scope.runId !== runId ||
+            isActivityTerminal(runActivityRef.current) ||
+            runActivityRef.current.approvals.length > 0
+          ) {
+            return;
+          }
+          void reconcileRunActivity(runId, {
+            ...options,
+            retryAttempt: retryAttempt + 1,
+          });
+        }, retryDelays[retryAttempt]!);
+      }
+      // A snapshot can already include the terminal event before the matching
+      // SSE frame is read. Finalize regardless of how the terminal state
+      // arrived; deduplication must never leave the chat stuck mid-run or
+      // skip loading the final reply.
+      if (isActivityTerminal(activity)) {
+        const phase = activity.phase;
+        const handedOff = activity.runStatus === "handoff";
+        clearCursor(runId);
+        if (streamRunIdRef.current === runId) closeStream();
+        setRunning(false);
+        runningRef.current = false;
+        setSending(false);
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === targetMessageId || message.runId === runId
+              ? {
+                  ...message,
+                  status:
+                    handedOff || phase === "completed"
+                      ? "done"
+                      : phase === "failed"
+                        ? "failed"
+                        : "stopped",
+                }
+              : message,
+          ),
+        );
+        if (handedOff) {
+          setAnnouncement("Run handed off.");
+          if (chatIdAtStart) void loadChatDetail(chatIdAtStart).catch(() => undefined);
+          refreshList();
+        } else if (phase === "completed") {
+          setAnnouncement("Assistant replied.");
+          if (chatIdAtStart) {
+            loadCompletedChatWhenPersisted(chatIdAtStart, runId);
+            scheduleTitleRefresh(chatIdAtStart);
+          }
+          refreshList();
+        } else if (phase === "cancelled") {
+          setAnnouncement("Run stopped.");
+        } else if (phase === "failed") {
+          setChatError({ kind: "error", message: "The run failed.", retryKind: "retry" });
+        }
+      }
+      return true;
+    },
+    [
+      applySnapshotToActivity,
+      closeStream,
+      loadCompletedChatWhenPersisted,
+      refreshList,
+      runScopeFor,
+      scheduleTitleRefresh,
+    ],
+  );
+
+  const processRunStreamEvent = useCallback(
+    (runId: string, chatId: string, assistantId: string, streamEvent: ConsoleStreamEvent, abort: AbortController) => {
+      if (streamRunIdRef.current !== runId || streamAbortRef.current !== abort) return;
+      const envelope = streamEventEnvelope(streamEvent);
+      const normalized = normalizeRunEvent(envelope, "live");
+      if (!normalized) return;
+      if (normalized.runId && normalized.runId !== runId) return;
+      const current = runActivityRef.current;
+      if (!current || current.scope.runId !== runId) return;
+      if (current.seenEventIds.includes(normalized.id)) return;
+      const stamped = { ...normalized, runId };
+      const next = applyRunEvent(current, stamped, { frameId: stamped.id });
+      if (next === current) return;
+      runActivityRef.current = next;
+      setRunActivity(next);
+      const data = normalized.data;
+      const type = normalized.type;
+
+      if (type === "closed") {
+        if (data.reason === "authorization_lost") {
+          closeStream();
+          resetActivity();
+          setMessages([]);
+          setDetail(null);
+          setLatestRun(null);
+          setContextInfo(null);
+          setUnauthorized(true);
+          setRunning(false);
+          runningRef.current = false;
+          setSending(false);
+          setChatError({
+            kind: "unauthorized",
+            message: "Your access changed while this reply was running.",
+          });
+          notifyUnauthorized();
+        }
+        return;
+      }
+      if (type === "text.delta") {
+        if (isActivityTerminal(next)) return;
+        const delta =
+          typeof data.delta === "string"
+            ? data.delta
+            : typeof data.text === "string"
+              ? data.text
+              : undefined;
+        if (delta) {
+          setMessages((messages) =>
+            messages.map((message) =>
+              message.id === assistantId
+                ? { ...message, content: message.content + delta, status: "streaming" }
+                : message,
+            ),
+          );
+          setAnnouncement("");
+        }
+        return;
+      }
+      if (type === "provider.resolved" || type === "provider.served") {
+        setPendingProvider((previous) => ({
+          ...(previous ?? {}),
+          ...(typeof data.model === "string" ? { model: data.model } : {}),
+          ...(typeof data.actualModel === "string" ? { actualModel: data.actualModel } : {}),
+          ...(typeof data.connectionId === "string" || data.connectionId === null
+            ? { connectionId: data.connectionId }
+            : {}),
+          ...(typeof data.presetId === "string" ? { presetId: data.presetId } : {}),
+        }));
+        return;
+      }
+      if (type === "run.waiting") {
+        if (!Array.isArray(data.pendingApprovals) && !Array.isArray(data.approvals)) {
+          // Older activity events only carried counts; read the safe pending
+          // list so eligibility still comes from the server.
+          void reconcileRunActivity(runId, { messageId: assistantId });
+        }
+        return;
+      }
+      if (type === "approval.requested") {
+        if (typeof data.canDecide !== "boolean") {
+          // Streamed approval events intentionally omit viewer eligibility;
+          // fetch authoritative pending cards so eligible approvers get controls.
+          void reconcileRunActivity(runId, { messageId: assistantId });
+        }
+        return;
+      }
+      if (type === "approval.expired") {
+        setActivityNotice(approvalNotice("expired"));
+        void reconcileRunActivity(runId, { messageId: assistantId, closeOnTerminal: true });
+        return;
+      }
+      if (type === "approval.decided") {
+        setDecideError(null);
+        setActivityNotice(null);
+        return;
+      }
+      if (type === "run.handoff") {
+        if (streamRunIdRef.current !== runId) return;
+        clearCursor(runId);
+        closeStream();
+        setRunning(false);
+        runningRef.current = false;
+        setSending(false);
+        setLastAttempt(null);
+        setMessages((currentMessages) =>
+          currentMessages.map((entry) =>
+            entry.id === assistantId ? { ...entry, status: "done" } : entry,
+          ),
+        );
+        setAnnouncement("Run handed off.");
+        void loadChatDetail(chatId).catch(() => undefined);
+        refreshList();
+        return;
+      }
+      if (type === "run.completed") {
+        if (streamRunIdRef.current !== runId) return;
+        clearCursor(runId);
+        closeStream();
+        setRunning(false);
+        runningRef.current = false;
+        setSending(false);
+        setLastAttempt(null);
+        const finishReason = typeof data.finishReason === "string" ? data.finishReason : null;
+        setMessages((currentMessages) =>
+          currentMessages.map((message) => {
+            if (message.id !== assistantId) return message;
+            return {
+              ...message,
+              status: "done",
+              ...(finishReason
+                ? {
+                    metadata: {
+                      ...message.metadata,
+                      finishReason,
+                      ...(finishReason === "max_tokens" ? { truncated: true, resumable: true } : {}),
+                    },
+                  }
+                : {}),
+            };
+          }),
+        );
+        setAnnouncement("Assistant replied.");
+        loadCompletedChatWhenPersisted(chatId, runId);
+        refreshList();
+        scheduleTitleRefresh(chatId);
+        return;
+      }
+      if (type === "run.failed") {
+        if (streamRunIdRef.current !== runId) return;
+        clearCursor(runId);
+        closeStream();
+        setRunning(false);
+        runningRef.current = false;
+        setSending(false);
+        const message =
+          typeof data.message === "string" ? data.message : "The run ended before completing.";
+        setMessages((currentMessages) =>
+          currentMessages.map((entry) =>
+            entry.id === assistantId
+              ? { ...entry, status: "failed", trace: entry.trace ?? "failed" }
+              : entry,
+          ),
+        );
+        setChatError({ kind: "error", message, retryKind: "retry" });
+        void loadChatDetail(chatId).catch(() => undefined);
+        refreshList();
+        return;
+      }
+      if (type === "run.cancelled") {
+        if (streamRunIdRef.current !== runId) return;
+        clearCursor(runId);
+        closeStream();
+        setRunning(false);
+        runningRef.current = false;
+        setSending(false);
+        setMessages((currentMessages) =>
+          currentMessages.map((entry) =>
+            entry.id === assistantId
+              ? {
+                  ...entry,
+                  status: "stopped",
+                  trace: entry.content ? entry.trace : "stopped",
+                }
+              : entry,
+          ),
+        );
+        setAnnouncement("Run stopped.");
+        void loadChatDetail(chatId).catch(() => undefined);
+        refreshList();
+      }
+    },
+    [closeStream, loadChatDetail, loadCompletedChatWhenPersisted, reconcileRunActivity, refreshList, resetActivity, scheduleTitleRefresh],
+  );
+
+  // Attach SSE stream for a run. A fresh reload/reconnect rebuilds the safe
+  // snapshot first and resumes after its matching cursor; the stored cursor is
+  // never allowed to skip earlier steps when in-memory state is empty.
   const attachRunStream = useCallback(
-    (runId: string, chatId: string, assistantId: string) => {
+    (
+      runId: string,
+      chatId: string,
+      assistantId: string,
+      options: { recover?: boolean } = {},
+    ) => {
       closeStream();
       streamRunIdRef.current = runId;
       activeAssistantIdRef.current = assistantId;
       const abort = new AbortController();
       streamAbortRef.current = abort;
       setStreamState("connecting");
-      const cursor = readCursor(runId);
-      const handle = openConsoleStream({
-        url: `/ui/run-events/stream?runId=${encodeURIComponent(runId)}`,
-        signal: abort.signal,
-        ...(cursor ? { lastEventId: cursor } : {}),
-        maxRetries: 4,
-        baseDelayMs: 500,
-        onUnauthorized: () => {
-          setUnauthorized(true);
-          setRunning(false);
-          runningRef.current = false;
-          setChatError({
-            kind: "unauthorized",
-            message: "Your access changed while this reply was running.",
-          });
-          notifyUnauthorized();
-        },
-        onStateChange: (state) => {
-          if (streamRunIdRef.current !== runId) return;
-          if (state === "connecting") setStreamState("connecting");
-          else if (state === "open") setStreamState("open");
-          else if (state === "reconnecting") setStreamState("reconnecting");
-          else if (state === "closed") {
-            if (streamRunIdRef.current === runId && runningRef.current) {
-              setStreamState("disconnected");
-              setChatError({
-                kind: offline ? "offline" : "error",
-                message: "The live connection was interrupted. Reconnect to reconcile the run.",
-                retryKind: "reconnect",
-              });
+      setActivityNotice(null);
+      setDecideError(null);
+
+      const isCurrent = () =>
+        streamAbortRef.current === abort &&
+        streamRunIdRef.current === runId &&
+        !abort.signal.aborted;
+
+      const openStream = (cursor?: string) => {
+        if (!isCurrent()) return;
+        const handle = openConsoleStream({
+          url: `/ui/run-events/stream?runId=${encodeURIComponent(runId)}&view=activity`,
+          signal: abort.signal,
+          ...(cursor ? { lastEventId: cursor } : {}),
+          maxRetries: 4,
+          baseDelayMs: 500,
+          onUnauthorized: () => {
+            if (!isCurrent()) return;
+            closeStream();
+            resetActivity();
+            setMessages([]);
+            setDetail(null);
+            setLatestRun(null);
+            setContextInfo(null);
+            setUnauthorized(true);
+            setRunning(false);
+            runningRef.current = false;
+            setSending(false);
+            setChatError({
+              kind: "unauthorized",
+              message: "Your access changed while this reply was running.",
+            });
+            notifyUnauthorized();
+          },
+          onStateChange: (state) => {
+            if (streamRunIdRef.current !== runId || streamAbortRef.current !== abort) return;
+            if (state === "connecting") setStreamState("connecting");
+            else if (state === "open") setStreamState("open");
+            else if (state === "reconnecting") setStreamState("reconnecting");
+            else if (state === "closed") {
+              if (streamRunIdRef.current === runId && runningRef.current) {
+                setStreamState("disconnected");
+              }
             }
-          }
-        },
-        onEvent: (event) => {
-          if (streamRunIdRef.current !== runId) return;
-          if (event.id) storeCursor(runId, event.id);
-          const frame = (event.parsed ?? {}) as Record<string, any>;
-          const data =
-            frame && typeof frame.data === "object" && frame.data !== null
-              ? (frame.data as Record<string, any>)
-              : frame;
-          const type = event.event ?? String(frame.type ?? data.type ?? "");
-          if (data.runId && String(data.runId) !== runId) return;
-          if (type === "text.delta" && typeof data.delta === "string") {
-            const delta = data.delta;
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId
+          },
+          onEvent: (event) => processRunStreamEvent(runId, chatId, assistantId, event, abort),
+        });
+        if (streamAbortRef.current === abort) streamRef.current = handle;
+        else handle.close();
+      };
+
+      const existing = runActivityRef.current?.scope.runId === runId ? runActivityRef.current : null;
+      const shouldRecover = options.recover === true || !existing;
+      if (!shouldRecover) {
+        openStream(existing?.cursor);
+        return;
+      }
+
+      void (async () => {
+        const snapshot = await fetchRunActivity(runId, {
+          scope: runScopeFor(runId),
+          mode: modeRef.current,
+          signal: abort.signal,
+        });
+        if (!isCurrent()) return;
+        if (snapshot.source === "replay") {
+          const activity = applySnapshotToActivity(snapshot, runId, assistantId);
+          if (isActivityTerminal(activity)) {
+            const phase = activity.phase;
+            const handedOff = activity.runStatus === "handoff";
+            clearCursor(runId);
+            closeStream();
+            setRunning(false);
+            runningRef.current = false;
+            setSending(false);
+            setMessages((currentMessages) =>
+              currentMessages.map((message) =>
+                message.id === assistantId || message.runId === runId
                   ? {
                       ...message,
-                      content: message.content + delta,
-                      status: "streaming",
+                      status:
+                        handedOff || phase === "completed"
+                          ? "done"
+                          : phase === "failed"
+                            ? "failed"
+                            : "stopped",
                     }
                   : message,
               ),
             );
-            setAnnouncement("");
-          } else if (type.startsWith("tool.")) {
-            const toolName =
-              (typeof data.toolName === "string" && data.toolName) ||
-              (typeof data.tool === "string" && data.tool) ||
-              "tool";
-            const toolState = type.split(".")[1] ?? "event";
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId
-                  ? { ...message, trace: `${message.trace ? `${message.trace} · ` : ""}${toolName} ${toolState}` }
-                  : message,
-              ),
-            );
-          } else if (type === "provider.resolved" || type === "provider.served") {
-            setPendingProvider((previous) => ({
-              ...(previous ?? {}),
-              ...(typeof data.model === "string" ? { model: data.model } : {}),
-              ...(typeof data.actualModel === "string" ? { actualModel: data.actualModel } : {}),
-              ...(typeof data.connectionId === "string" || data.connectionId === null
-                ? { connectionId: data.connectionId }
-                : {}),
-              ...(typeof data.presetId === "string" ? { presetId: data.presetId } : {}),
-            }));
-          } else if (type === "run.completed") {
-            if (streamRunIdRef.current !== runId) return;
-            clearCursor(runId);
-            closeStream();
-            setRunning(false);
-            runningRef.current = false;
-            setSending(false);
-            setLastAttempt(null);
-            const finishReason = typeof data.finishReason === "string" ? data.finishReason : null;
-            if (finishReason) {
-              setMessages((current) =>
-                current.map((message) =>
-                  message.id === assistantId
-                    ? {
-                        ...message,
-                        metadata: {
-                          ...message.metadata,
-                          finishReason,
-                          ...(finishReason === "max_tokens" ? { truncated: true, resumable: true } : {}),
-                        },
-                      }
-                    : message,
-                ),
-              );
+            if (handedOff) {
+              setAnnouncement("Run handed off.");
+              void loadChatDetail(chatId).catch(() => undefined);
+              refreshList();
+            } else if (phase === "completed") {
+              setAnnouncement("Assistant replied.");
+              loadCompletedChatWhenPersisted(chatId, runId);
+              refreshList();
+              scheduleTitleRefresh(chatId);
+            } else if (phase === "cancelled") {
+              setAnnouncement("Run stopped.");
+            } else if (phase === "failed") {
+              setChatError({
+                kind: "error",
+                message: "The run failed.",
+                retryKind: "retry",
+              });
             }
-            setAnnouncement("Assistant replied.");
-            void loadChatDetail(chatId).catch(() => undefined);
-            refreshList();
-            scheduleTitleRefresh(chatId);
-          } else if (type === "run.failed") {
-            if (streamRunIdRef.current !== runId) return;
-            clearCursor(runId);
-            closeStream();
-            setRunning(false);
-            runningRef.current = false;
-            setSending(false);
-            const message = typeof data.message === "string" ? data.message : "The run ended before completing.";
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId
-                  ? { ...message, status: "failed", trace: message.trace ?? "failed" }
-                  : message,
-              ),
-            );
-            setChatError({ kind: "error", message, retryKind: "retry" });
-            void loadChatDetail(chatId).catch(() => undefined);
-            refreshList();
-          } else if (type === "run.cancelled") {
-            if (streamRunIdRef.current !== runId) return;
-            clearCursor(runId);
-            closeStream();
-            setRunning(false);
-            runningRef.current = false;
-            setSending(false);
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === assistantId && !message.content
-                  ? { ...message, status: "stopped", trace: "stopped" }
-                  : message.id === assistantId
-                    ? { ...message, status: "stopped" }
-                    : message,
-              ),
-            );
-            setAnnouncement("Run stopped.");
-            void loadChatDetail(chatId).catch(() => undefined);
-            refreshList();
+            return;
           }
-        },
-      });
-      streamRef.current = handle;
+          openStream(snapshot.lastEventId ?? activity.cursor);
+          return;
+        }
+        // Legacy/offline snapshot: replay the stream from a safe boundary and
+        // rely on event-ID deduplication. Never use a stale stored cursor here.
+        openStream(existing?.cursor);
+      })();
     },
-    [closeStream, loadChatDetail, offline, refreshList, scheduleTitleRefresh],
+    [
+      applySnapshotToActivity,
+      closeStream,
+      loadChatDetail,
+      loadCompletedChatWhenPersisted,
+      processRunStreamEvent,
+      refreshList,
+      resetActivity,
+      runScopeFor,
+      scheduleTitleRefresh,
+    ],
+  );
+
+  const requestReconnect = useCallback(() => {
+    const chatId = selectedChatIdRef.current;
+    if (!chatId) return;
+    const activity = runActivityRef.current;
+    const runId =
+      activity && !activity.scope.runId.startsWith("pending:") && !isActivityTerminal(activity)
+        ? activity.scope.runId
+        : latestRun && typeof latestRun.id === "string" && isActiveStatus(latestRun.status)
+          ? latestRun.id
+          : null;
+    if (!runId) return;
+    const assistantId =
+      activityMessageIdRef.current ??
+      activeAssistantIdRef.current ??
+      `pending-assistant-${runId}`;
+    setChatError(null);
+    setActivityNotice(null);
+    setRunning(true);
+    runningRef.current = true;
+    attachRunStream(runId, chatId, assistantId, { recover: true });
+  }, [attachRunStream, latestRun]);
+
+  const decideApproval = useCallback(
+    async (runId: string, requestId: string, approved: boolean) => {
+      if (!runId || !requestId || runId.startsWith("pending:")) return;
+      if (decidingRequestIdsRef.current.has(requestId)) return;
+      const epoch = transportEpochRef.current;
+      const chatIdAtStart = selectedChatIdRef.current;
+      const isContextCurrent = () =>
+        transportEpochRef.current === epoch && selectedChatIdRef.current === chatIdAtStart;
+      const isLiveRun = () => runActivityRef.current?.scope.runId === runId;
+      decidingRequestIdsRef.current.add(requestId);
+      setDecidingRequestIds(Array.from(decidingRequestIdsRef.current));
+      setDecideError(null);
+      setActivityNotice(null);
+      try {
+        await apiV1(
+          "POST",
+          `/v1/runs/${encodeURIComponent(runId)}/approve`,
+          { requestId, approved, scope: "once" },
+          { skipUnauthorizedHandler: true },
+        );
+        // Never optimistically resolve the card: re-read the authoritative
+        // snapshot and let server-confirmed state drive dismissal.
+        if (isContextCurrent() && isLiveRun()) await reconcileRunActivity(runId);
+      } catch (error) {
+        const status = error instanceof ApiError ? error.status : undefined;
+        if (status === 401) setUnauthorized(true);
+        if (isContextCurrent()) {
+          setActivityNotice(approvalNotice(decisionFailureKind(status)));
+          setDecideError(errorMessage(error));
+          if (isLiveRun()) {
+            await reconcileRunActivity(runId, {
+              messageId: activityMessageIdRef.current,
+              closeOnTerminal: true,
+            });
+          }
+        }
+      } finally {
+        decidingRequestIdsRef.current.delete(requestId);
+        if (isContextCurrent()) setDecidingRequestIds(Array.from(decidingRequestIdsRef.current));
+      }
+    },
+    [reconcileRunActivity],
   );
 
   // Load the selected chat whenever selection changes.
@@ -801,6 +1418,8 @@ export function AgentChat({
     requestSeqRef.current += 1;
     const seq = requestSeqRef.current;
     closeStream();
+    clearCompletionRefresh();
+    resetActivity();
     setChatError(null);
     setContextInfo(null);
     setHasMore(false);
@@ -827,7 +1446,8 @@ export function AgentChat({
         if (!response || seq !== requestSeqRef.current) return;
         const active = isActiveStatus(response.latestRun?.status);
         if (active && typeof response.latestRun?.id === "string") {
-          const assistantId = `pending-assistant-${response.latestRun.id}`;
+          const activeRunId = response.latestRun.id as string;
+          const assistantId = `pending-assistant-${activeRunId}`;
           setMessages((current) => [
             ...current,
             ...(current.some((message) => message.id === assistantId)
@@ -839,13 +1459,15 @@ export function AgentChat({
                     content: "",
                     status: "streaming" as const,
                     trace: providerTrace(response.latestRun),
+                    runId: activeRunId,
                     createdAt: new Date().toISOString(),
                   },
                 ]),
           ]);
           setRunning(true);
           runningRef.current = true;
-          attachRunStream(response.latestRun.id, selectedChatId, assistantId);
+          beginActivity(activeRunId, assistantId, Date.now());
+          attachRunStream(activeRunId, selectedChatId, assistantId, { recover: true });
         } else {
           setRunning(false);
           runningRef.current = false;
@@ -867,21 +1489,7 @@ export function AgentChat({
       }
     })();
     return () => controller.abort();
-  }, [selectedChatId, closeStream, loadChatDetail, attachRunStream]);
-
-  // Explicit reconnect (from banner or reconnect button) after load.
-  useEffect(() => {
-    if (!reconnectNonce) return;
-    const chatId = selectedChatIdRef.current;
-    if (!chatId) return;
-    const run = latestRun;
-    if (!run || typeof run.id !== "string" || !isActiveStatus(run.status)) return;
-    const assistantId = activeAssistantIdRef.current ?? `pending-assistant-${run.id}`;
-    setChatError(null);
-    setRunning(true);
-    runningRef.current = true;
-    attachRunStream(run.id, chatId, assistantId);
-  }, [reconnectNonce, latestRun, attachRunStream]);
+  }, [selectedChatId, closeStream, clearCompletionRefresh, loadChatDetail, attachRunStream, beginActivity, resetActivity]);
 
   // Preserve scroll when prepending older messages or following new replies.
   const messagesKey = `${selectedChatId ?? "new"}:${messages.length}:${messages.reduce((total, message) => total + message.content.length, 0)}:${chatError?.message ?? ""}`;
@@ -1062,6 +1670,8 @@ export function AgentChat({
         { id: assistantId, role: "assistant", content: "", status: "pending", createdAt: now },
       ]);
     }
+    const pendingStartedAt = Date.now();
+    beginActivity(`pending:${assistantId}`, assistantId, pendingStartedAt);
     setInput("");
     setChatError(null);
     setPendingProvider(null);
@@ -1128,12 +1738,19 @@ export function AgentChat({
       }
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
-      if (runId && status && !["completed", "failed", "cancelled"].includes(status) && isActiveStatus(status)) {
-        attachRunStream(runId, chatId, assistantId);
-      } else if (runId && status === undefined) {
-        // Legacy/older test fixtures stream run events without an initial status.
-        attachRunStream(runId, chatId, assistantId);
+      const activeRun =
+        Boolean(runId) &&
+        (status === undefined || (isActiveStatus(status) && !["completed", "failed", "cancelled"].includes(status)));
+      if (runId && activeRun) {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === assistantId ? { ...message, runId } : message,
+          ),
+        );
+        beginActivity(runId, assistantId, pendingStartedAt);
+        attachRunStream(runId, chatId, assistantId, { recover: false });
       } else {
+        resetActivity();
         setRunning(false);
         runningRef.current = false;
         setSending(false);
@@ -1150,6 +1767,7 @@ export function AgentChat({
         if (status !== "failed") scheduleTitleRefresh(chatId);
       }
     } catch (error) {
+      if (activityMessageIdRef.current === assistantId) resetActivity();
       setRunning(false);
       runningRef.current = false;
       setSending(false);
@@ -1187,7 +1805,7 @@ export function AgentChat({
     const retryKind = chatError?.retryKind;
     if (!chatId) return;
     if (retryKind === "reconnect") {
-      setReconnectNonce((value) => value + 1);
+      requestReconnect();
       refreshList();
       return;
     }
@@ -1207,6 +1825,8 @@ export function AgentChat({
       ...current,
       { id: assistantId, role: "assistant", content: "", status: "pending", createdAt: new Date().toISOString() },
     ]);
+    const pendingStartedAt = Date.now();
+    beginActivity(`pending:${assistantId}`, assistantId, pendingStartedAt);
     try {
       const response = await apiV1<Record<string, any>>(
         "POST",
@@ -1237,8 +1857,15 @@ export function AgentChat({
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
       if (runId && (status === undefined || isActiveStatus(status))) {
-        attachRunStream(runId, chatId, assistantId);
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === assistantId ? { ...message, runId } : message,
+          ),
+        );
+        beginActivity(runId, assistantId, pendingStartedAt);
+        attachRunStream(runId, chatId, assistantId, { recover: false });
       } else {
+        resetActivity();
         setRunning(false);
         runningRef.current = false;
         setSending(false);
@@ -1246,6 +1873,7 @@ export function AgentChat({
         if (status !== "failed") scheduleTitleRefresh(chatId);
       }
     } catch (error) {
+      if (activityMessageIdRef.current === assistantId) resetActivity();
       setRunning(false);
       runningRef.current = false;
       setSending(false);
@@ -1270,6 +1898,8 @@ export function AgentChat({
     setRunning(true);
     runningRef.current = true;
     setSending(true);
+    const pendingStartedAt = Date.now();
+    beginActivity(`pending:${assistantId}`, assistantId, pendingStartedAt);
     try {
       const response = await apiV1<Record<string, any>>(
         "POST",
@@ -1280,14 +1910,22 @@ export function AgentChat({
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
       if (runId && (status === undefined || isActiveStatus(status))) {
-        attachRunStream(runId, chatId, assistantId);
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === assistantId ? { ...message, runId } : message,
+          ),
+        );
+        beginActivity(runId, assistantId, pendingStartedAt);
+        attachRunStream(runId, chatId, assistantId, { recover: false });
       } else {
+        resetActivity();
         setRunning(false);
         runningRef.current = false;
         setSending(false);
         await refreshChatAndList(chatId);
       }
     } catch (error) {
+      if (activityMessageIdRef.current === assistantId) resetActivity();
       setRunning(false);
       runningRef.current = false;
       setSending(false);
@@ -1309,28 +1947,151 @@ export function AgentChat({
   const stopRun = async () => {
     const chatId = selectedChatIdRef.current;
     if (!chatId || !runningRef.current) return;
-    closeStream();
-    setRunning(false);
-    runningRef.current = false;
-    setSending(false);
-    setMessages((current) =>
-      current.map((message) =>
-        message.role === "assistant" && (message.status === "streaming" || message.status === "pending")
-          ? { ...message, status: "stopped", trace: message.trace ? `${message.trace} · stopped` : "stopped" }
-          : message,
-      ),
-    );
-    setAnnouncement("Run stopped.");
-    try {
-      await apiV1("POST", `/v1/sessions/${encodeURIComponent(chatId)}/stop`, { reason: "Stopped by user" });
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        // Run already finished; reconcile below.
-      } else {
-        pushToast(errorMessage(error), "danger");
+    const currentActivity = runActivityRef.current;
+    const activeRunId =
+      currentActivity && !currentActivity.scope.runId.startsWith("pending:")
+        ? currentActivity.scope.runId
+        : latestRun && typeof latestRun.id === "string" && isActiveStatus(latestRun.status)
+          ? latestRun.id
+          : null;
+    const assistantId = activityMessageIdRef.current ?? activeAssistantIdRef.current;
+    const epoch = transportEpochRef.current;
+    const chatAtStart = chatId;
+    const isCurrent = () =>
+      transportEpochRef.current === epoch && selectedChatIdRef.current === chatAtStart;
+
+    const settleStopped = (runId: string | null) => {
+      if (runId) clearCursor(runId);
+      closeStream();
+      setRunning(false);
+      runningRef.current = false;
+      setSending(false);
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === assistantId ||
+          (message.role === "assistant" &&
+            (message.status === "streaming" || message.status === "pending"))
+            ? {
+                ...message,
+                status: "stopped",
+              }
+            : message,
+        ),
+      );
+      setAnnouncement("Run stopped.");
+      if (runId) {
+        const latestActivity = runActivityRef.current;
+        if (latestActivity && latestActivity.scope.runId === runId) {
+          const cancelled = applyRunStatus(
+            { ...latestActivity, scope: runScopeFor(runId) },
+            "cancelled",
+          );
+          runActivityRef.current = cancelled;
+          setRunActivity(cancelled);
+        }
+        void reconcileRunActivity(runId, { messageId: assistantId });
       }
+      refreshList();
+    };
+
+    try {
+      const response = await apiV1<{ stopped?: boolean; runId?: string | null; status?: string }>(
+        "POST",
+        `/v1/sessions/${encodeURIComponent(chatId)}/stop`,
+        { reason: "Stopped by user" },
+        { skipUnauthorizedHandler: true },
+      );
+      if (!isCurrent()) return;
+      if (response.stopped === false) {
+        // Already terminal or raced with completion: reconcile instead of
+        // claiming the user stopped it.
+        const stoppedRunId =
+          activeRunId ?? (typeof response.runId === "string" ? response.runId : null);
+        clearCursor(stoppedRunId ?? "");
+        closeStream();
+        setRunning(false);
+        runningRef.current = false;
+        setSending(false);
+        if (stoppedRunId) {
+          const snapshot = await fetchRunActivity(stoppedRunId, {
+            scope: runScopeFor(stoppedRunId),
+            mode: modeRef.current,
+          });
+          if (!isCurrent()) return;
+          if (snapshot.source === "replay") {
+            const activity = applySnapshotToActivity(snapshot, stoppedRunId, assistantId);
+            const phase = activity.phase;
+            const handedOff = activity.runStatus === "handoff";
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === assistantId || message.runId === stoppedRunId
+                  ? {
+                      ...message,
+                      status:
+                        handedOff || phase === "completed"
+                          ? "done"
+                          : phase === "failed"
+                            ? "failed"
+                            : "stopped",
+                    }
+                  : message,
+              ),
+            );
+            if (isActivityTerminal(activity)) {
+              if (handedOff) setAnnouncement("Run handed off.");
+              else if (phase === "completed") setAnnouncement("Assistant replied.");
+              else if (phase === "cancelled") setAnnouncement("Run stopped.");
+            }
+          }
+        }
+        refreshList();
+        return;
+      }
+      const stoppedRunId =
+        activeRunId ?? (typeof response.runId === "string" ? response.runId : null);
+      settleStopped(stoppedRunId);
+    } catch (error) {
+      if (!isCurrent()) return;
+      const state = errorKind(error);
+      if (state.kind === "unauthorized") setUnauthorized(true);
+      const conflict = error instanceof ApiError && error.status === 409;
+      if (!conflict) pushToast(errorMessage(error), "danger");
+      if (activeRunId) {
+        const snapshot = await fetchRunActivity(activeRunId, {
+          scope: runScopeFor(activeRunId),
+          mode: modeRef.current,
+        });
+        if (!isCurrent()) return;
+        if (snapshot.source === "replay") {
+          const activity = applySnapshotToActivity(snapshot, activeRunId, assistantId);
+          if (isActivityTerminal(activity)) {
+            const phase = activity.phase;
+            const handedOff = activity.runStatus === "handoff";
+            clearCursor(activeRunId);
+            closeStream();
+            setRunning(false);
+            runningRef.current = false;
+            setSending(false);
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === assistantId || message.runId === activeRunId
+                  ? {
+                      ...message,
+                      status:
+                        handedOff || phase === "completed"
+                          ? "done"
+                          : phase === "failed"
+                            ? "failed"
+                            : "stopped",
+                    }
+                  : message,
+              ),
+            );
+          }
+        }
+      }
+      refreshList();
     }
-    refreshList();
   };
 
   const changeMode = (nextMode: ChatMode) => {
@@ -1341,6 +2102,7 @@ export function AgentChat({
     setSelectedChatId(null);
     selectedChatIdRef.current = null;
     setDetail(null);
+    resetActivity();
     setMessages([]);
     setLatestRun(null);
     setChatError(null);
@@ -1357,6 +2119,7 @@ export function AgentChat({
       runningRef.current = false;
       setSending(false);
     }
+    resetActivity();
     autoSelectedRef.current = true;
     setSelectedChatId(null);
     selectedChatIdRef.current = null;
@@ -1380,6 +2143,7 @@ export function AgentChat({
       runningRef.current = false;
       setSending(false);
     }
+    if (chat.id !== selectedChatIdRef.current) resetActivity();
     autoSelectedRef.current = true;
     selectChat(chat.id, (chat.mode as ChatMode) ?? mode);
   };
@@ -1505,10 +2269,6 @@ export function AgentChat({
     [chats],
   );
   const chatGroups = useMemo(() => groupChats(orderedChats), [orderedChats]);
-  const requestReconnect = () => {
-    setChatError({ kind: "error", message: "Reconnecting to active run…", retryKind: "reconnect" });
-    setReconnectNonce((value) => value + 1);
-  };
 
   const retryLabel =
     chatError?.retryKind === "resend"
@@ -1744,6 +2504,13 @@ export function AgentChat({
   );
 
   const showTemporaryBanner = !persistenceAvailable;
+  const chatActivityScope = {
+    installation: storeRuntimeMode ?? runtimeMode,
+    viewer: session?.principalId ?? undefined,
+    workspace: session?.tenantId ?? undefined,
+    project: agent.projectId ?? undefined,
+  };
+  const liveStreamNotice = streamNotice(streamState, running);
 
   return (
     <div className="stack chat-shell">
@@ -1875,11 +2642,17 @@ export function AgentChat({
               ref={logRef}
               onScroll={handleScroll}
               role="log"
-              aria-live="polite"
+              aria-live="off"
               aria-busy={running}
               aria-label="Chat transcript"
             >
               <div className="sr-only" aria-live="polite">{announcement}</div>
+              {liveStreamNotice ? (
+                <ActivityNoticeBanner
+                  notice={liveStreamNotice}
+                  {...(streamState === "disconnected" ? { onRetry: requestReconnect } : {})}
+                />
+              ) : null}
               {loadingChat ? (
                 <div className="pg-empty" role="status">
                   <div className="pg-empty-icon" aria-hidden="true">
@@ -1973,6 +2746,12 @@ export function AgentChat({
                   ) : null}
                   {messages.map((message, index) => {
                     const transition = versionTransitions[index];
+                    const liveActivityMatches = Boolean(
+                      runActivity &&
+                        message.role === "assistant" &&
+                        (message.id === activityMessageId ||
+                          (message.runId && message.runId === runActivity.scope.runId)),
+                    );
                     return (
                       <Fragment key={message.id}>
                         {mode === "live" && transition?.change ? (
@@ -1990,43 +2769,82 @@ export function AgentChat({
                           {message.role === "user" ? (
                             <div className="pg-user-bubble">{message.content}</div>
                           ) : (
-                            <div className="pg-assistant-body">
-                              {message.content ? (
-                                <MarkdownContent content={message.content} />
-                              ) : message.status === "pending" || message.status === "streaming" ? (
-                                <div className="pg-typing" aria-label="Assistant is responding">
-                                  <span />
-                                  <span />
-                                  <span />
-                                </div>
+                            <>
+                              {liveActivityMatches && runActivity ? (
+                                <>
+                                  {activityNotice ? <ActivityNoticeBanner notice={activityNotice} /> : null}
+                                  <ActivityTrace
+                                    activity={runActivity}
+                                    canDecide={!unauthorized}
+                                    onDecide={(requestId, approved) =>
+                                      void decideApproval(runActivity.scope.runId, requestId, approved)
+                                    }
+                                    decidingRequestIds={decidingRequestIds}
+                                    decideError={decideError}
+                                    startedAtMs={activityStartedAt ?? undefined}
+                                    onReload={() =>
+                                      void reconcileRunActivity(runActivity.scope.runId, {
+                                        messageId: message.id,
+                                      })
+                                    }
+                                  />
+                                </>
+                              ) : message.runId ? (
+                                <HistoricalActivityTrace
+                                  runId={message.runId}
+                                  mode={mode}
+                                  summary={message.activitySummary}
+                                  scope={chatActivityScope}
+                                  canDecide={!unauthorized}
+                                  onDecide={(runId, requestId, approved) =>
+                                    decideApproval(runId, requestId, approved)
+                                  }
+                                  decidingRequestIds={decidingRequestIds}
+                                  decideError={decideError}
+                                />
+                              ) : message.content &&
+                                message.status !== "streaming" &&
+                                message.status !== "pending" ? (
+                                <div className="run-activity-unavailable">Activity unavailable</div>
                               ) : null}
-                              {message.status === "stopped" ? (
-                                <div className="pg-msg-note">Stopped</div>
-                              ) : message.status === "failed" ? (
-                                <div className="pg-msg-note">Reply failed</div>
-                              ) : null}
-                              {message.trace ? (
-                                <details className="pg-trace">
-                                  <summary>
-                                    <Wrench size={12} aria-hidden="true" />
-                                    <span>Trace</span>
-                                  </summary>
-                                  <div className="pg-trace-body">{message.trace}</div>
-                                </details>
-                              ) : null}
-                              {message.id === resumableMessageId ? (
-                                <div className="pg-msg-actions">
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={() => void continueGenerating()}
-                                    title="Continue this response from where it stopped"
-                                  >
-                                    <ArrowRight size={13} aria-hidden="true" /> Continue generating
-                                  </Button>
-                                </div>
-                              ) : null}
-                            </div>
+                              <div className="pg-assistant-body">
+                                {message.content ? (
+                                  <MarkdownContent content={message.content} />
+                                ) : message.status === "pending" || message.status === "streaming" ? (
+                                  <div className="pg-typing" aria-label="Assistant is responding">
+                                    <span />
+                                    <span />
+                                    <span />
+                                  </div>
+                                ) : null}
+                                {message.status === "stopped" ? (
+                                  <div className="pg-msg-note">Stopped</div>
+                                ) : message.status === "failed" ? (
+                                  <div className="pg-msg-note">Reply failed</div>
+                                ) : null}
+                                {!message.runId && message.trace ? (
+                                  <details className="pg-trace">
+                                    <summary>
+                                      <Wrench size={12} aria-hidden="true" />
+                                      <span>Trace</span>
+                                    </summary>
+                                    <div className="pg-trace-body">{message.trace}</div>
+                                  </details>
+                                ) : null}
+                                {message.id === resumableMessageId ? (
+                                  <div className="pg-msg-actions">
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      onClick={() => void continueGenerating()}
+                                      title="Continue this response from where it stopped"
+                                    >
+                                      <ArrowRight size={13} aria-hidden="true" /> Continue generating
+                                    </Button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            </>
                           )}
                         </article>
                       </Fragment>
@@ -2055,12 +2873,7 @@ export function AgentChat({
                 </>
               )}
             </div>
-            {running && streamState === "disconnected" ? (
-              <button type="button" className="pg-jump" onClick={requestReconnect}>
-                <RefreshCw size={13} aria-hidden="true" />
-                <span>Reconnect</span>
-              </button>
-            ) : pinnedToBottomRef.current ? null : (
+            {running && streamState === "disconnected" ? null : pinnedToBottomRef.current ? null : (
               <button type="button" className="pg-jump" onClick={jumpToLatest} aria-label="Jump to latest message">
                 <ArrowDown size={13} aria-hidden="true" />
                 <span>Latest</span>

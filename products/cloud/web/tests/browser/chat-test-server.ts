@@ -67,6 +67,18 @@ class ChatE2EModel {
     const messages = Array.isArray(request.messages) ? request.messages : [];
     const lastUser = [...messages].reverse().find((message: any) => message.role === "user");
     const prompt = typeof lastUser?.content === "string" ? lastUser.content : "";
+    if (prompt.startsWith("Trace scenario")) {
+      const completed = messages.filter((message: any) => message.role === "tool").length;
+      const names = completed === 0 && prompt.endsWith("parallel")
+        ? ["lookup_alpha", "lookup_beta"]
+        : completed < (prompt.endsWith("parallel") ? 3 : 1) ? ["save_report"] : [];
+      return {
+        content: names.length ? "" : "Trace scenario finished.",
+        toolCalls: names.map(name => ({ callId: name + "-id", name, arguments: { note: "PRIVATE_TEST_ARGUMENT" } })),
+        finishReason: names.length ? "tool_calls" : "stop",
+        usage: { inputTokens: 10, outputTokens: 4, totalTokens: 14 },
+      };
+    }
     if (prompt.includes("Continue the previous response exactly where it stopped")) {
       await sleep(40);
       return {
@@ -158,6 +170,38 @@ const executor = new LocalRunExecutor({
   config: serverConfig,
   modelFactory: () => model as never,
   generateSessionTitles: true,
+});
+
+// Hold only fresh echo tool claims in this isolated process. Preserve the real
+// authorization, approval, effect deduplication and completion paths.
+const { PgToolEffectStore } = await importFromAgents("packages/core/src/tool-effects.ts");
+const gates = new Map<string, () => void>();
+const begin = PgToolEffectStore.prototype.begin;
+let reportWrites = 0;
+PgToolEffectStore.prototype.begin = async function (scope: string, ...args: unknown[]) {
+  const claim = await begin.call(this, scope, ...args);
+  if (claim.state === "new") {
+    if (scope === "save_report") reportWrites++;
+    if (scope === "lookup_alpha" || scope === "lookup_beta") {
+      await new Promise<void>(resolve => gates.set(scope, resolve));
+    }
+  }
+  return claim;
+};
+app.get("/__test/activity", async () => ({ blocked: [...gates.keys()], reportWrites }));
+app.post("/__test/expire/:runId", async (req: any) => {
+  const { expirePendingApprovals } = await importFromAgents("packages/core/src/approvals/expiry.ts");
+  await db.query(
+    `update approval_requests set expires_at = now() - interval '1 second'
+     where run_id = $1 and tenant_id = 'tenant-chat-e2e' and status = 'pending'`,
+    [req.params.runId],
+  );
+  return { expired: await expirePendingApprovals(db, "tenant-chat-e2e") };
+});
+app.post("/__test/activity/:name", async (req: any) => {
+  const name = req.params.name;
+  gates.get(name)?.();
+  return { released: gates.delete(name) };
 });
 
 let agentId = "";
