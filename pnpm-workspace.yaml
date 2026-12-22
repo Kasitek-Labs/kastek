@@ -27,6 +27,7 @@ packages:
   - services/billing
   - services/channels
   - services/operations
+  - services/product-telemetry
 
 onlyBuiltDependencies:
   - '@prisma/client'

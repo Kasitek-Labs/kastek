@@ -72,7 +72,12 @@
     "start:channels": "pnpm --filter @kasitek/channels start",
     "start:channels-worker": "pnpm --filter @kasitek/channels start:worker",
     "migrate:channels": "pnpm --filter @kasitek/channels migrate",
-    "test:channels": "pnpm --filter @kasitek/channels test"
+    "test:channels": "pnpm --filter @kasitek/channels test",
+    "build:product-telemetry": "pnpm --filter @kasitek/product-telemetry build",
+    "test:product-telemetry": "pnpm --filter @kasitek/product-telemetry test",
+    "dev:product-telemetry": "pnpm --filter @kasitek/product-telemetry dev",
+    "start:product-telemetry": "pnpm --filter @kasitek/product-telemetry start",
+    "migrate:product-telemetry": "pnpm --filter @kasitek/product-telemetry migrate"
   },
   "devDependencies": {
     "typescript": "5.9.3",
