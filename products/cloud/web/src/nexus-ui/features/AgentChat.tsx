@@ -1518,21 +1518,14 @@ export function AgentChat({
           </div>
         </div>
       ) : null}
-      {mode === "live" ? (
-        <div className="callout callout-danger">
-          <AlertTriangle size={16} />
-          <div>
-            <strong>Live actions.</strong> Uses the deployed agent, real tools and policies.
-          </div>
-        </div>
-      ) : (
+      {mode === "draft" ? (
         <div className="callout callout-warning">
           <CircleDashed size={16} />
           <div>
             <strong>Draft sandbox.</strong> Runs against the current draft with simulated tools; nothing is deployed or written to production.
           </div>
         </div>
-      )}
+      ) : null}
 
       <div className={`chat-layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
         {historyPanel}
