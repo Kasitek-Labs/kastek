@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runWorkerOnce } from "../src/worker.js";
+import { resolveSpectraOtlpSecret } from "../src/otlp.js";
+import type { SpectraConfig } from "../src/config.js";
 import { as, createTestApp, session } from "./helpers.js";
 
 function attr(key: string, value: unknown): Record<string, unknown> {
@@ -156,4 +158,22 @@ test("OTLP scope tokens are trial-scoped and ingested spans attach to the trial 
   assert.equal(replay.json().accepted, false);
   assert.equal(replay.json().duplicateBatch, true);
   void evidenceStore;
+});
+
+test("resolveSpectraOtlpSecret fails closed in production and falls back only in non-production", () => {
+  const prev = process.env.SPECTRA_OTLP_SECRET;
+  delete process.env.SPECTRA_OTLP_SECRET;
+  try {
+    assert.throws(
+      () => resolveSpectraOtlpSecret({ nodeEnv: "production", sessionSecret: null } as SpectraConfig, null),
+      /SPECTRA_OTLP_SECRET.*required in production/,
+    );
+    assert.equal(
+      resolveSpectraOtlpSecret({ nodeEnv: "development", sessionSecret: null } as SpectraConfig, null),
+      "spectra-local-otlp-secret",
+    );
+  } finally {
+    if (prev === undefined) delete process.env.SPECTRA_OTLP_SECRET;
+    else process.env.SPECTRA_OTLP_SECRET = prev;
+  }
 });

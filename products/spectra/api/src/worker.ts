@@ -220,48 +220,6 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       // retry rather than an automatic duplicate external write.
       await store.markDispatchAttempted(trial.id, workerId);
     }
-    if (run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode") {
-      await store.markDispatchAttempted(trial.id, workerId);
-      const cli = await executeRuntimeCliTrial({
-        run,
-        trial,
-        config: run.targetSnapshot.config as import("./types.js").RuntimeCliTargetConfig,
-        policy,
-      });
-      const outcome = hostedTrialOutcome(cli.trial);
-      const trialFingerprint = canonicalTrialFingerprint(cli.trial);
-      const completed = await store.completeTrial({
-        trialId: trial.id,
-        workerId,
-        status: outcome.status,
-        actual: outcome.actual,
-        grades: outcome.grades,
-        passed: outcome.passed,
-        latencyMs: outcome.latencyMs,
-        costUsd: outcome.costUsd,
-        error: outcome.error,
-        completedAt: new Date().toISOString(),
-        canonical: {
-          engineVersion: "0.2.0",
-          planId: `run:${run.id}:${trial.caseId}:1`,
-          planDigest: sha256Json({ runId: run.id, trialId: trial.id, target: run.targetSnapshot } as never),
-          suiteHash: sha256Json(hostedSuiteForRun(run) as never),
-          trialFingerprint,
-          score: outcome.score,
-          passAtK: null,
-          verdict: outcome.status,
-          trial: cli.trial,
-        },
-      });
-      await store.putWorkflow(run.workspaceId, "trial_runtime_targets", trial.id, {
-        trialId: trial.id,
-        runId: run.id,
-        ...cli.runtimeInfo,
-        capturedAt: new Date().toISOString(),
-      });
-      await persistEvidenceIfTerminal(completed.run, options);
-      return true;
-    }
     const runEnvironment = await readRunEnvironmentContext(store, run.workspaceId, run.id);
     if (runEnvironment) {
       const environmentRecord = await store.getWorkflow(run.workspaceId, "environments", runEnvironment.environmentId);
@@ -363,6 +321,48 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
         await persistEvidenceIfTerminal(completed.run, options);
         return true;
       }
+    }
+    if (run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode") {
+      await store.markDispatchAttempted(trial.id, workerId);
+      const cli = await executeRuntimeCliTrial({
+        run,
+        trial,
+        config: run.targetSnapshot.config as import("./types.js").RuntimeCliTargetConfig,
+        policy,
+      });
+      const outcome = hostedTrialOutcome(cli.trial);
+      const trialFingerprint = canonicalTrialFingerprint(cli.trial);
+      const completed = await store.completeTrial({
+        trialId: trial.id,
+        workerId,
+        status: outcome.status,
+        actual: outcome.actual,
+        grades: outcome.grades,
+        passed: outcome.passed,
+        latencyMs: outcome.latencyMs,
+        costUsd: outcome.costUsd,
+        error: outcome.error,
+        completedAt: new Date().toISOString(),
+        canonical: {
+          engineVersion: "0.2.0",
+          planId: `run:${run.id}:${trial.caseId}:1`,
+          planDigest: sha256Json({ runId: run.id, trialId: trial.id, target: run.targetSnapshot } as never),
+          suiteHash: sha256Json(hostedSuiteForRun(run) as never),
+          trialFingerprint,
+          score: outcome.score,
+          passAtK: null,
+          verdict: outcome.status,
+          trial: cli.trial,
+        },
+      });
+      await store.putWorkflow(run.workspaceId, "trial_runtime_targets", trial.id, {
+        trialId: trial.id,
+        runId: run.id,
+        ...cli.runtimeInfo,
+        capturedAt: new Date().toISOString(),
+      });
+      await persistEvidenceIfTerminal(completed.run, options);
+      return true;
     }
     let nexusAdapter: ReturnType<HostExecutionAdapter["createTargetAdapter"]> | undefined;
     let nexusSecret: string | undefined;

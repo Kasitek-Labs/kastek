@@ -65,6 +65,10 @@ test("Agno profile translates to AgentOS stored component config without secrets
   assert.deepEqual(tools[1]?.parameters, VALID_PROFILE.tools[1]?.inputSchema);
   assert.equal(config.telemetry, false);
   assert.equal(JSON.stringify(config).includes("sk-"), false);
+  const anthropic = toAgnoAgentOSConfig(requireAgnoProfileConfig({ ...VALID_PROFILE, model: { model: "claude-3-5-sonnet" } }));
+  assert.equal((anthropic.model as Record<string, unknown>).provider, "Anthropic");
+  const google = toAgnoAgentOSConfig(requireAgnoProfileConfig({ ...VALID_PROFILE, model: { model: "gemini-2.5-pro" } }));
+  assert.equal((google.model as Record<string, unknown>).provider, "Google");
 });
 
 test("Agno AgentOS installer creates/updates components via real AgentOS endpoints and health reports agents", async () => {

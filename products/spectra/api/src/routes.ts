@@ -658,6 +658,23 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       if (data.revokedAt || data.status === "revoked") throw conflict("RUNNER_REVOKED", "Runner has been revoked");
       privateRunnerId = body.runnerId;
     }
+    if (body.environmentId) {
+      const environmentRecord = await store.getWorkflow(workspaceId, "environments", body.environmentId);
+      if (!environmentRecord) throw notFound("Evaluation environment");
+      const environmentData = environmentRecord.data as Record<string, unknown>;
+      const lifecycle = environmentData.status;
+      if (lifecycle === "archived") throw conflict("ENVIRONMENT_ARCHIVED", "Archived environments cannot be launched");
+      if (lifecycle === "draft") throw conflict("ENVIRONMENT_NOT_PUBLISHED", "Publish the environment before launch");
+      const definition = environmentData.definition as Record<string, unknown> | undefined;
+      const envLifecycle = typeof definition?.lifecycle === "string" ? definition.lifecycle : "";
+      const envAdapterId = typeof (definition?.adapter as Record<string, unknown> | undefined)?.id === "string"
+        ? String((definition?.adapter as Record<string, unknown>).id)
+        : "";
+      const isCliAdapter = envAdapterId === "codex" || envAdapterId === "opencode";
+      if (envLifecycle !== "connected" && !isCliAdapter && !body.profileId) {
+        throw badRequest("Ephemeral and persistent environments require a pinned profileId", "ENVIRONMENT_PROFILE_REQUIRED");
+      }
+    }
     const result = await store.createRun({
       workspaceId,
       suiteId: body.suiteId,
@@ -669,17 +686,6 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       privateRunnerId,
     });
     if (body.environmentId) {
-      const environmentRecord = await store.getWorkflow(workspaceId, "environments", body.environmentId);
-      if (!environmentRecord) throw notFound("Evaluation environment");
-      const environmentData = environmentRecord.data as Record<string, unknown>;
-      const lifecycle = environmentData.status;
-      if (lifecycle === "archived") throw conflict("ENVIRONMENT_ARCHIVED", "Archived environments cannot be launched");
-      if (lifecycle === "draft") throw conflict("ENVIRONMENT_NOT_PUBLISHED", "Publish the environment before launch");
-      const definition = environmentData.definition as Record<string, unknown> | undefined;
-      const envLifecycle = typeof definition?.lifecycle === "string" ? definition.lifecycle : "";
-      if (envLifecycle !== "connected" && !body.profileId) {
-        throw badRequest("Ephemeral and persistent environments require a pinned profileId", "ENVIRONMENT_PROFILE_REQUIRED");
-      }
       await store.putWorkflow(workspaceId, "run_environments", result.run.id, {
         runId: result.run.id,
         workspaceId,

@@ -1,9 +1,10 @@
 import {
   AgentServerClient,
+  DaytonaSandboxHostAdapter,
   EnvironmentHostManager,
   PersistentServerManager,
   containerRuntimeEnvFromProcess,
-  createBuiltInEnvironmentHostManager,
+  createBuiltInEnvironmentHostAdapters,
   createNexusPersistentServers,
   deployStoredProfile,
   deriveEnvironmentScope,
@@ -16,11 +17,25 @@ import type {
   EnvironmentDerivedScope,
   EnvironmentLeaseRecord,
   EvaluationEnvironmentRecord,
+  JsonObject,
+  ToolCallRecord,
   TrialResult,
 } from "@kasitek/evals-contracts";
-import type { HostExecutionAdapter } from "@kasitek/evals-host";
-import { AgnoAgentOSTargetAdapter, AgentServerTargetAdapter } from "@kasitek/evals-targets";
-import type { HttpTargetConfig, NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
+import { gradeHostedOutput, type HostExecutionAdapter } from "@kasitek/evals-host";
+import {
+  AgnoAgentOSTargetAdapter,
+  AgentServerTargetAdapter,
+  openCodeEvidenceFromParse,
+  parseOpenCodeJsonLines,
+} from "@kasitek/evals-targets";
+import type {
+  HttpTargetConfig,
+  NexusTargetConfig,
+  RunRecord,
+  RuntimeCliTargetConfig,
+  SafeTargetSnapshot,
+  TrialRecord,
+} from "./types.js";
 import type { SpectraStore } from "./store/types.js";
 import { SpectraEvalStoreView } from "./environment-store.js";
 import type { FetchLike, LookupLike } from "./engine.js";
@@ -337,14 +352,173 @@ function agnoExecutionAdapter(input: {
   };
 }
 
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+function redactSecretsText(value: string, secrets: string[]): string {
+  let out = value;
+  for (const secret of secrets) {
+    if (secret && secret.length >= 4) out = out.split(secret).join("[REDACTED]");
+  }
+  return out
+    .replace(/(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [REDACTED]")
+    .replace(/\b(sk|pk)[-_][A-Za-z0-9_-]{8,}/g, "[REDACTED]");
+}
+
+function redactSecretsDeep<T>(value: T, secrets: string[]): T {
+  if (typeof value === "string") return redactSecretsText(value, secrets) as T;
+  if (Array.isArray(value)) return value.map((entry) => redactSecretsDeep(entry, secrets)) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, entry]) => [key, redactSecretsDeep(entry, secrets)]),
+    ) as T;
+  }
+  return value;
+}
+
+interface SandboxVerifierConfig {
+  command: string;
+  args?: string[];
+  timeoutMs?: number;
+}
+
+function sandboxVerifierConfigFrom(options: Record<string, unknown> | undefined): SandboxVerifierConfig | undefined {
+  const raw = options?.verifier;
+  if (raw === undefined || raw === null) return undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new EnvironmentRunnerError("Runtime options.verifier must be an object", "ENV_VERIFIER_INVALID");
+  }
+  const record = raw as Record<string, unknown>;
+  const allowed = new Set(["command", "args", "timeoutMs"]);
+  for (const key of Object.keys(record)) {
+    if (!allowed.has(key)) throw new EnvironmentRunnerError(`Runtime options.verifier has unknown field "${key}"`, "ENV_VERIFIER_INVALID");
+  }
+  if (typeof record.command !== "string" || !record.command.trim()) {
+    throw new EnvironmentRunnerError("Runtime options.verifier.command must be a non-empty string", "ENV_VERIFIER_INVALID");
+  }
+  let args: string[] | undefined;
+  if (record.args !== undefined) {
+    if (!Array.isArray(record.args) || record.args.some((entry) => typeof entry !== "string" || entry.includes("\0"))) {
+      throw new EnvironmentRunnerError("Runtime options.verifier.args must be an array of strings", "ENV_VERIFIER_INVALID");
+    }
+    args = record.args.map(String);
+  }
+  if (record.timeoutMs !== undefined && (typeof record.timeoutMs !== "number" || !Number.isFinite(record.timeoutMs) || record.timeoutMs < 1)) {
+    throw new EnvironmentRunnerError("Runtime options.verifier.timeoutMs must be a positive number", "ENV_VERIFIER_INVALID");
+  }
+  return {
+    command: record.command.trim(),
+    ...(args ? { args } : {}),
+    ...(record.timeoutMs !== undefined ? { timeoutMs: Math.min(Math.round(record.timeoutMs as number), 600_000) } : {}),
+  };
+}
+
+async function resolveCliProviderRuntimeEnv(input: {
+  kind: "codex" | "opencode";
+  providerConnectionId?: string;
+  storeView: SpectraEvalStoreView;
+  resolveSecret?: (workspaceId: string, name: string) => Promise<string | null>;
+  workspaceId: string;
+}): Promise<{ env: Record<string, string>; secrets: string[] }> {
+  if (!input.providerConnectionId) return { env: {}, secrets: [] };
+  const connection = await input.storeView.getWorkspaceConnection(input.providerConnectionId);
+  if (!connection) {
+    throw new EnvironmentRunnerError(`provider connection ${input.providerConnectionId} not found`, "ENV_PROVIDER_CONNECTION_MISSING");
+  }
+  if (connection.kind !== "model-provider") {
+    throw new EnvironmentRunnerError(`connection ${connection.id} is ${connection.kind}, not a model-provider`, "ENV_PROVIDER_CONNECTION_KIND");
+  }
+  const secretRef = connection.secretRef;
+  const apiKey = secretRef && input.resolveSecret ? await input.resolveSecret(input.workspaceId, secretRef) : undefined;
+  if (connection.authType !== "none" && !apiKey) {
+    throw new EnvironmentRunnerError(`provider connection ${connection.id} secret ${secretRef ?? "(missing)"} could not be resolved`, "ENV_PROVIDER_SECRET_MISSING");
+  }
+  const env: Record<string, string> = {};
+  const service = (connection.service ?? "").toLowerCase();
+  if (apiKey) {
+    if (service === "anthropic") env.ANTHROPIC_API_KEY = apiKey;
+    else if (service === "openrouter") env.OPENROUTER_API_KEY = apiKey;
+    else if (service === "google" || service === "gemini") env.GOOGLE_GENERATIVE_AI_API_KEY = apiKey;
+    else env.OPENAI_API_KEY = apiKey;
+    if (input.kind === "codex" && !env.OPENAI_API_KEY && !env.OPENROUTER_API_KEY) env.CODEX_API_KEY = apiKey;
+    if (input.kind === "opencode" && !env.OPENAI_API_KEY && !env.ANTHROPIC_API_KEY && !env.OPENROUTER_API_KEY && !env.GOOGLE_GENERATIVE_AI_API_KEY) {
+      env.OPENCODE_API_KEY = apiKey;
+    }
+  }
+  if (connection.destination) env.OPENAI_BASE_URL = connection.destination;
+  return { env, secrets: apiKey ? [apiKey] : [] };
+}
+
+function parseCodexStdoutFallback(stdout: string, secrets: string[]): {
+  finalOutput: string;
+  toolCalls: ToolCallRecord[];
+  modelCalls: number | null;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+} {
+  let finalOutput = "";
+  const toolCalls: ToolCallRecord[] = [];
+  let modelCalls: number | null = null;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let costUsd = 0;
+  let recognized = 0;
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith("{")) continue;
+    try {
+      const event = JSON.parse(line) as Record<string, unknown>;
+      const type = String(event.type ?? "");
+      if (type === "final" || type === "result") {
+        recognized += 1;
+        const content = event.content ?? event.output ?? event.text;
+        if (typeof content === "string") finalOutput = content;
+      } else if (type === "message" && event.role === "assistant" && typeof event.content === "string") {
+        recognized += 1;
+        finalOutput = event.content;
+      } else if (type === "tool_call") {
+        recognized += 1;
+        toolCalls.push({
+          id: typeof event.id === "string" ? event.id : `tool-${toolCalls.length + 1}`,
+          name: typeof event.name === "string" ? event.name : "tool",
+          arguments: (event.arguments && typeof event.arguments === "object" && !Array.isArray(event.arguments)
+            ? event.arguments
+            : {}) as JsonObject,
+          ...(event.result !== undefined ? { result: event.result as JsonObject } : {}),
+          status: event.status === "error" ? "error" : "ok",
+        });
+      } else if (type === "model_call") {
+        recognized += 1;
+        modelCalls = (modelCalls ?? 0) + 1;
+        if (typeof event.inputTokens === "number" && Number.isFinite(event.inputTokens)) inputTokens += event.inputTokens;
+        if (typeof event.outputTokens === "number" && Number.isFinite(event.outputTokens)) outputTokens += event.outputTokens;
+        if (typeof event.costUsd === "number" && Number.isFinite(event.costUsd)) costUsd += event.costUsd;
+      }
+    } catch {
+      // Ignore non-JSON lines.
+    }
+  }
+  const output = recognized > 0 ? finalOutput : stdout.trim();
+  return {
+    finalOutput: redactSecretsText(output, secrets),
+    toolCalls: redactSecretsDeep(toolCalls, secrets),
+    modelCalls,
+    inputTokens,
+    outputTokens,
+    costUsd,
+  };
+}
+
 async function configureProviderForEnvironment(input: {
   client: AgentServerClient;
   providerConnectionId?: string;
   storeView: SpectraEvalStoreView;
   resolveSecret?: (workspaceId: string, name: string) => Promise<string | null>;
   workspaceId: string;
-}): Promise<void> {
-  if (!input.providerConnectionId) return;
+}): Promise<string[]> {
+  if (!input.providerConnectionId) return [];
   const connection = await input.storeView.getWorkspaceConnection(input.providerConnectionId);
   if (!connection) {
     throw new EnvironmentRunnerError(`provider connection ${input.providerConnectionId} not found`, "ENV_PROVIDER_CONNECTION_MISSING");
@@ -364,6 +538,7 @@ async function configureProviderForEnvironment(input: {
     ...(typeof metadata.model === "string" && metadata.model ? { model: metadata.model } : {}),
     ...(apiKey ? { apiKey } : {}),
   });
+  return apiKey ? [apiKey] : [];
 }
 
 async function assertLeaseReady(lease: EnvironmentLeaseRecord): Promise<void> {
@@ -394,7 +569,7 @@ export async function executeEnvironmentTrial(
   if (binding?.approved === false) {
     throw new EnvironmentRunnerError(`host binding for environment ${environment.id} is not approved`, "ENV_HOST_BINDING_UNAPPROVED");
   }
-  const requestedRunner = definition.lifecycle === "persistent" ? binding?.runnerId : binding?.runnerId;
+  const requestedRunner = binding?.runnerId;
   const adapterId = definition.adapter.id;
   const capability = selectCapability(capabilities, environment, requestedRunner, workspaceId, adapterId);
   if (definition.lifecycle === "persistent" && !(capability.resetModes ?? []).includes("verified-reset")) {
@@ -417,13 +592,14 @@ export async function executeEnvironmentTrial(
   if (definition.lifecycle === "ephemeral") {
     const isAgno = adapterId === "agno";
     const isNexus = adapterId === "nexus-agent-server";
-    if (!isAgno && !isNexus) {
+    const isCli = adapterId === "codex" || adapterId === "opencode";
+    if (!isAgno && !isNexus && !isCli) {
       throw new EnvironmentRunnerError(
         `ephemeral adapter ${adapterId} is not supported by the hosted environment runner yet`,
         "ENV_ADAPTER_UNSUPPORTED",
       );
     }
-    if (!context.profileId) {
+    if (!isCli && !context.profileId) {
       throw new EnvironmentRunnerError(
         `ephemeral ${isAgno ? "Agno" : "Nexus"} environments require a pinned Agent Profile revision`,
         "ENV_PROFILE_REQUIRED",
@@ -440,11 +616,13 @@ export async function executeEnvironmentTrial(
     let agnoRuntimeEnv: Record<string, string> = {};
     let agnoSecrets: string[] = [];
     let otlpToken: string | undefined;
+    let cliProviderEnv: Record<string, string> = {};
+    let cliSecrets: string[] = [];
     if (isAgno) {
       agnoProfile = await loadAgnoProfile({
         store,
         workspaceId,
-        profileId: context.profileId,
+        profileId: context.profileId!,
         ...(context.profileRevision !== undefined ? { revision: context.profileRevision } : {}),
       });
       const provider = await resolveAgnoProviderRuntimeEnv({
@@ -478,27 +656,55 @@ export async function executeEnvironmentTrial(
           };
         }
       }
+    } else if (isCli) {
+      const provider = await resolveCliProviderRuntimeEnv({
+        kind: adapterId as "codex" | "opencode",
+        providerConnectionId: context.providerConnectionId,
+        storeView,
+        resolveSecret: options.resolveSecret,
+        workspaceId,
+      });
+      cliProviderEnv = provider.env;
+      cliSecrets = provider.secrets;
     }
-    const host = createBuiltInEnvironmentHostManager({
+    const adapters = createBuiltInEnvironmentHostAdapters({
       store: storeView as any,
       workspaceId,
       actor: owner,
       capabilities: [capability],
       bindings: bindingsForEnv,
-      runnerId: capability.runnerId,
       ...(containerCommand ? { containerCommand } : {}),
       ...(process.env.EVALS_ALLOW_UNAPPROVED_LOCAL_BUILD === "true" ? { allowUnapprovedLocalBuild: true } : {}),
       ...(runtimeEnv ? { runtimeEnv } : {}),
     });
-    const lease = await host.reserve({
-      environment,
-      scope,
-      executionId: context.executionId ?? run.id,
-      jobId: trial.id,
-      arm: "single",
-      attempt: 1,
+    const host = new EnvironmentHostManager({
+      store: storeView as any,
+      adapters,
+      workspaceId,
       owner,
+      runnerId: capability.runnerId,
     });
+    const daytonaAdapter = adapters.find(
+      (entry): entry is DaytonaSandboxHostAdapter => entry instanceof DaytonaSandboxHostAdapter,
+    );
+    let lease: EnvironmentLeaseRecord;
+    try {
+      lease = await host.reserve({
+        environment,
+        scope,
+        executionId: context.executionId ?? run.id,
+        jobId: trial.id,
+        arm: "single",
+        attempt: 1,
+        owner,
+      });
+    } catch (error) {
+      const code =
+        error && typeof error === "object" && "code" in error && typeof (error as { code?: unknown }).code === "string"
+          ? String((error as { code: string }).code)
+          : "ENV_RESERVE_FAILED";
+      throw new EnvironmentRunnerError(error instanceof Error ? error.message : String(error), code);
+    }
     let prepared: EnvironmentLeaseRecord;
     try {
       prepared = await host.prepare({
@@ -512,6 +718,236 @@ export async function executeEnvironmentTrial(
       });
     } catch (error) {
       throw new EnvironmentRunnerError(error instanceof Error ? error.message : String(error), "ENV_PREPARE_FAILED");
+    }
+    if (isCli) {
+      const workdir = prepared.endpoint?.workdir;
+      const sandboxId = prepared.resources.find((entry) => entry.kind === "container" && entry.owned)?.resourceId;
+      if (prepared.phase !== "ready" || prepared.provider !== "daytona" || !workdir || !daytonaAdapter || !sandboxId) {
+        await host.cancelLease({ leaseId: prepared.id, epoch: prepared.leaseEpoch, reason: "sandbox workdir not ready" }).catch(() => undefined);
+        throw new EnvironmentRunnerError(
+          `ephemeral ${adapterId} environment requires a ready Daytona sandbox with workdir`,
+          "ENV_LEASE_NOT_READY",
+        );
+      }
+      let environmentInfo: Record<string, unknown> = {
+        environmentId: environment.id,
+        environmentRevision: environment.revision,
+        lifecycle: definition.lifecycle,
+        runtimeRef: definition.runtimeRef,
+        runtimeDigest: prepared.identity?.buildDigest ?? definition.runtimeDigest,
+        adapterId,
+        runnerId: capability.runnerId,
+        provider: prepared.provider,
+        leaseId: prepared.id,
+        workdir,
+        sandboxId,
+        cleanupStatus: prepared.cleanupStatus,
+        resetStatus: prepared.resetStatus,
+      };
+      let primaryError: unknown;
+      try {
+        const trialResult = await host.invoke({
+          leaseId: prepared.id,
+          owner,
+          epoch: prepared.leaseEpoch,
+          invoke: async () => {
+            const targetConfig = (run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode")
+              ? (run.targetSnapshot.config as RuntimeCliTargetConfig)
+              : undefined;
+            const rawOptions = targetConfig?.options;
+            const files: Record<string, string> = rawOptions && typeof rawOptions.files === "object" && rawOptions.files && !Array.isArray(rawOptions.files)
+              ? Object.fromEntries(
+                  Object.entries(rawOptions.files as Record<string, unknown>).filter(
+                    (entry): entry is [string, string] => typeof entry[1] === "string",
+                  ),
+                )
+              : {};
+            if (Object.keys(files).length > 0) {
+              await daytonaAdapter.syncFiles({ sandboxId, files, root: workdir });
+            }
+            const cliBinary = adapterId;
+            const model = targetConfig?.model?.trim();
+            const cliArgs = adapterId === "opencode"
+              ? ["run", "--format", "json", ...(model ? ["--model", model] : []), trial.input]
+              : ["exec", "--json", "--skip-git-repo-check", ...(model ? ["--model", model] : []), trial.input];
+            const timeoutSeconds = Math.max(1, Math.ceil((targetConfig?.timeoutMs ?? timeoutMs) / 1000));
+            const startedAt = new Date().toISOString();
+            const execOutcome = await daytonaAdapter.execute({
+              sandboxId,
+              command: [cliBinary, ...cliArgs].map(shellQuote).join(" "),
+              cwd: workdir,
+              ...(Object.keys(cliProviderEnv).length > 0 ? { env: cliProviderEnv } : {}),
+              timeoutSeconds,
+            });
+            const completedAt = new Date().toISOString();
+            const task = {
+              id: trial.caseId,
+              title: trial.caseTitle,
+              turns: [{ content: trial.input }],
+              graders: [],
+            };
+            let finalOutput = "";
+            let toolCalls: ToolCallRecord[] = [];
+            let transcript: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }> = [];
+            let metrics: TrialResult["execution"]["metrics"] = {
+              latencyMs: Math.max(0, Date.parse(completedAt) - Date.parse(startedAt)),
+              turns: 1,
+              toolCalls: 0,
+            };
+            let atifV2: Record<string, unknown> | undefined;
+            if (adapterId === "opencode") {
+              const parsed = parseOpenCodeJsonLines(execOutcome.stdout, {
+                task,
+                ...(model ? { modelName: model } : {}),
+                durationMs: metrics.latencyMs,
+                redaction: {
+                  redactText: (value) => redactSecretsText(value, cliSecrets),
+                  redactJson: (value) => redactSecretsDeep(value, cliSecrets),
+                },
+              });
+              if (parsed.recognizedEvents > 0) {
+                finalOutput = parsed.finalOutput;
+                toolCalls = parsed.toolCalls;
+                transcript = parsed.transcript;
+                metrics = { ...metrics, ...parsed.metrics, latencyMs: metrics.latencyMs };
+                atifV2 = openCodeEvidenceFromParse(parsed, {
+                  producer: `spectra-daytona:${adapterId}`,
+                  runId: run.id,
+                  capturedAt: completedAt,
+                }) as unknown as Record<string, unknown>;
+              } else {
+                finalOutput = redactSecretsText(execOutcome.stdout.trim(), cliSecrets);
+              }
+            } else {
+              const parsed = parseCodexStdoutFallback(execOutcome.stdout, cliSecrets);
+              finalOutput = parsed.finalOutput;
+              toolCalls = parsed.toolCalls;
+              metrics.toolCalls = toolCalls.length;
+              if (parsed.modelCalls !== null) metrics.modelCalls = parsed.modelCalls;
+              if (parsed.inputTokens > 0) metrics.inputTokens = parsed.inputTokens;
+              if (parsed.outputTokens > 0) metrics.outputTokens = parsed.outputTokens;
+              if (parsed.costUsd > 0) metrics.costUsd = parsed.costUsd;
+            }
+            const verifier = sandboxVerifierConfigFrom(rawOptions);
+            let verifierEvidence: { name: string; status: "passed" | "failed"; detail: string; exitCode: number; timedOut: boolean } | undefined;
+            if (verifier) {
+              const vCommand = [verifier.command, ...(verifier.args ?? [])].map(shellQuote).join(" ");
+              const vOutcome = await daytonaAdapter.execute({
+                sandboxId,
+                command: vCommand,
+                cwd: workdir,
+                timeoutSeconds: Math.max(1, Math.ceil((verifier.timeoutMs ?? timeoutMs) / 1000)),
+              });
+              const vOutput = redactSecretsText(
+                [vOutcome.stdout, vOutcome.stderr].filter((part) => part && part.trim()).join("\n").trim(),
+                cliSecrets,
+              ).slice(0, 4000);
+              verifierEvidence = {
+                name: "independent verifier",
+                status: vOutcome.exitCode === 0 && !vOutcome.timedOut ? "passed" : "failed",
+                exitCode: vOutcome.exitCode,
+                timedOut: vOutcome.timedOut,
+                detail: `exit ${vOutcome.exitCode}${vOutcome.timedOut ? " (timed out)" : ""} · ${[verifier.command, ...(verifier.args ?? [])].join(" ")}${vOutput ? ` · ${vOutput}` : ""}`,
+              };
+            }
+            const executionFailed = execOutcome.exitCode !== 0 || execOutcome.timedOut;
+            const verifierFailed = verifierEvidence?.status === "failed";
+            const errorText = executionFailed
+              ? redactSecretsText(execOutcome.stderr.trim() || `${adapterId} exited with status ${execOutcome.exitCode}`, cliSecrets)
+              : undefined;
+            const graded = gradeHostedOutput(trial.grader, finalOutput, trial.expected, trial.caseId);
+            const passed = !executionFailed && !verifierFailed && graded.passed;
+            const status = executionFailed ? "error" : passed ? "passed" : "failed";
+            environmentInfo = {
+              ...environmentInfo,
+              exitStatus: execOutcome.exitCode,
+              ...(verifierEvidence ? { verifierExitCode: verifierEvidence.exitCode, verifierStatus: verifierEvidence.status } : {}),
+            };
+            const runtimeEvidence = {
+              exitStatus: execOutcome.exitCode,
+              durationMs: metrics.latencyMs,
+              secretsRedacted: true,
+              ...(verifierEvidence
+                ? {
+                    testResults: [{ name: verifierEvidence.name, status: verifierEvidence.status, detail: verifierEvidence.detail }],
+                    verifier: {
+                      command: verifier!.command,
+                      ...(verifier!.args ? { args: verifier!.args } : {}),
+                      exitCode: verifierEvidence.exitCode,
+                      timedOut: verifierEvidence.timedOut,
+                      result: { name: verifierEvidence.name, status: verifierEvidence.status, detail: verifierEvidence.detail },
+                    },
+                  }
+                : {}),
+            } as unknown as JsonObject;
+            return {
+              runId: run.id,
+              taskId: trial.caseId,
+              taskTitle: trial.caseTitle,
+              trial: 1,
+              trialId: trial.id,
+              targetId: run.targetId,
+              startedAt,
+              completedAt,
+              status: executionFailed ? "failed" : "completed",
+              execution: {
+                finalOutput,
+                transcript,
+                toolCalls,
+                approvals: [],
+                metrics,
+                status: executionFailed ? "failed" : "completed",
+                ...(errorText ? { error: errorText } : {}),
+                runtimeEvidence,
+                ...(atifV2 ? { atifV2: atifV2 as any } : {}),
+              },
+              grades: [{
+                graderIndex: 0,
+                type: "text",
+                label: trial.caseTitle,
+                status,
+                score: passed ? 1 : 0,
+                weight: 1,
+                hardGate: false,
+                required: true,
+                evidence: {
+                  output: finalOutput,
+                  ...(verifierEvidence ? { verifier: { exitCode: verifierEvidence.exitCode, status: verifierEvidence.status, detail: verifierEvidence.detail } } : {}),
+                },
+                message: errorText ?? (verifierFailed ? `independent verifier failed: ${verifierEvidence!.detail}` : graded.message),
+              }],
+              score: passed ? 1 : 0,
+              passed,
+              hardGateViolations: 0,
+              ...(errorText ? { error: errorText } : {}),
+            } satisfies TrialResult;
+          },
+        });
+        const released = await host.release({
+          leaseId: prepared.id,
+          owner,
+          epoch: prepared.leaseEpoch,
+          details: { adapterId, suiteId: run.suiteId, trialId: trial.id },
+        });
+        environmentInfo = {
+          ...environmentInfo,
+          cleanupStatus: released.lease.cleanupStatus,
+          resetStatus: released.lease.resetStatus,
+        };
+        return { trial: trialResult, environmentInfo };
+      } catch (error) {
+        primaryError = error;
+        throw error;
+      } finally {
+        const latest = await storeView.getEnvironmentLease(prepared.id).catch(() => undefined);
+        if (latest && latest.phase !== "released" && latest.phase !== "failed") {
+          try {
+            await host.release({ leaseId: prepared.id, owner, epoch: latest.leaseEpoch, details: { adapterId, suiteId: run.suiteId } });
+          } catch (releaseError) {
+            if (!primaryError) throw releaseError;
+          }
+        }
+      }
     }
     try {
       await assertLeaseReady(prepared);
@@ -607,7 +1043,7 @@ export async function executeEnvironmentTrial(
             return await runTrial({ targetSnapshot, executionAdapter, extraSecrets });
           }
           const client = new AgentServerClient({ baseUrl, apiKey, timeoutMs: Math.min(timeoutMs, 30_000) });
-          await configureProviderForEnvironment({
+          const providerSecrets = await configureProviderForEnvironment({
             client,
             providerConnectionId: context.providerConnectionId,
             storeView,
@@ -650,7 +1086,7 @@ export async function executeEnvironmentTrial(
             deployedDeploymentId: deployment.deployment.deploymentId,
             deployedVersion: deployment.deployment.version,
           };
-          return await runTrial({ targetSnapshot, executionAdapter, extraSecrets: [apiKey] });
+          return await runTrial({ targetSnapshot, executionAdapter, extraSecrets: [apiKey, ...providerSecrets] });
         },
       });
       let released: EnvironmentLeaseRecord;
@@ -659,7 +1095,7 @@ export async function executeEnvironmentTrial(
           leaseId: prepared.id,
           owner,
           epoch: prepared.leaseEpoch,
-          details: { profileId: context.profileId, suiteId: run.suiteId, trialId: trial.id },
+          details: { ...(context.profileId ? { profileId: context.profileId } : {}), suiteId: run.suiteId, trialId: trial.id },
         });
         released = result.lease;
       } catch (error) {
@@ -681,7 +1117,7 @@ export async function executeEnvironmentTrial(
       const latest = await storeView.getEnvironmentLease(prepared.id).catch(() => undefined);
       if (latest && latest.phase !== "released" && latest.phase !== "failed") {
         try {
-          await host.release({ leaseId: prepared.id, owner, epoch: latest.leaseEpoch, details: { profileId: context.profileId, suiteId: run.suiteId } });
+          await host.release({ leaseId: prepared.id, owner, epoch: latest.leaseEpoch, details: { ...(context.profileId ? { profileId: context.profileId } : {}), suiteId: run.suiteId } });
         } catch (releaseError) {
           if (!primaryError) throw releaseError;
           // Preserve the invocation failure while recording the cleanup failure in the lease/quarantine.
@@ -780,7 +1216,7 @@ export async function executeEnvironmentTrial(
   let primaryError: unknown;
   try {
     const client = new AgentServerClient({ baseUrl, apiKey, timeoutMs: Math.min(timeoutMs, 30_000) });
-    await configureProviderForEnvironment({
+    const providerSecrets = await configureProviderForEnvironment({
       client,
       providerConnectionId: context.providerConnectionId,
       storeView,
@@ -825,7 +1261,7 @@ export async function executeEnvironmentTrial(
       deployedVersion: deployment.deployment.version,
     };
     const executionAdapter = nexusExecutionAdapter(targetSnapshot, apiKey, run.id, trial.id);
-    const result = await runTrial({ targetSnapshot, executionAdapter, extraSecrets: [apiKey] });
+    const result = await runTrial({ targetSnapshot, executionAdapter, extraSecrets: [apiKey, ...providerSecrets] });
     try {
       const finished = await manager.finishTrial({ leaseId: prepared.id, owner, epoch: prepared.leaseEpoch, driver: entry.driver });
       environmentInfo = { ...environmentInfo, cleanupStatus: finished.cleanupStatus, resetStatus: finished.resetStatus };
