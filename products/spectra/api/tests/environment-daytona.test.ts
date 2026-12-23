@@ -56,6 +56,12 @@ async function startFakeDaytonaServer() {
       res.end();
       return;
     }
+    const folderMatch = url.pathname.match(/^\/toolbox\/([^/]+)\/files\/folder$/);
+    if (folderMatch && req.method === "POST") {
+      res.statusCode = 201;
+      res.end();
+      return;
+    }
     const uploadMatch = url.pathname.match(/^\/toolbox\/([^/]+)\/files\/upload-v2$/);
     if (uploadMatch && req.method === "POST") {
       state.uploads.push({ path: url.searchParams.get("path") ?? "", body: bodyText });
