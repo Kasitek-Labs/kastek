@@ -96,6 +96,50 @@ function isRuntimeInternalPath(path: string): boolean {
   return RUNTIME_INTERNAL_PREFIXES.some((prefix) => path === prefix.replace(/\/$/, "") || path.startsWith(prefix));
 }
 
+function parseCommandAllowlist(envVar: string): Set<string> {
+  const raw = process.env[envVar] ?? "";
+  return new Set(
+    raw
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  );
+}
+
+function collectSeededSecrets(filename: string, content: string): string[] {
+  const secrets: string[] = [];
+  const push = (value: unknown) => {
+    if (typeof value === "string" && value.length >= 8) secrets.push(value);
+  };
+  if (filename.endsWith(".json")) {
+    try {
+      const parsed: unknown = JSON.parse(content);
+      const walk = (node: unknown) => {
+        if (typeof node === "string") {
+          push(node);
+          return;
+        }
+        if (Array.isArray(node)) {
+          node.forEach(walk);
+          return;
+        }
+        if (node && typeof node === "object") {
+          for (const value of Object.values(node as Record<string, unknown>)) walk(value);
+        }
+      };
+      walk(parsed);
+    } catch {
+      // Non-JSON auth files are still redacted via pattern rules below.
+    }
+    return secrets;
+  }
+  for (const line of content.split(/\r?\n/)) {
+    const match = line.match(/(?:token|key|secret|password)\s*=\s*["']?([^"'\s#]+)/i);
+    if (match?.[1]) push(match[1]);
+  }
+  return secrets;
+}
+
 function redactRuntimeOutput(value: string, secrets: string[]): string {
   let out = value;
   for (const secret of secrets) {
@@ -163,15 +207,31 @@ export async function executeRuntimeCliTrial(
   options: RuntimeCliExecutionOptions,
 ): Promise<{ trial: TrialResult; runtimeInfo: Record<string, unknown> }> {
   const kind = options.run.targetSnapshot.kind === "opencode" ? "opencode" : "codex";
-  if (!options.policy.allowPrivateTargets && process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS !== "true") {
+  if (process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS !== "true") {
     throw new TargetExecutionError(
       "runtime_runner_required",
-      `${kind} targets require an ephemeral sandbox environment or an authorized local/private runner; no compatible runner is available`,
+      `${kind} local host targets require SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS=true or an ephemeral sandbox environment`,
     );
   }
   const config = options.config;
-  const verifier = verifierConfigFrom(config.options);
   const command = config.command ?? kind;
+  const allowedRuntimeCommands = parseCommandAllowlist("SPECTRA_ALLOWED_RUNTIME_COMMANDS");
+  if (command !== kind && !allowedRuntimeCommands.has(command)) {
+    throw new TargetExecutionError(
+      "runtime_command_not_allowed",
+      `Runtime command "${command}" is not allowed on this host; use "${kind}" or add it to SPECTRA_ALLOWED_RUNTIME_COMMANDS`,
+    );
+  }
+  const verifier = verifierConfigFrom(config.options);
+  if (verifier) {
+    const allowedVerifierCommands = parseCommandAllowlist("SPECTRA_ALLOWED_VERIFIER_COMMANDS");
+    if (!allowedVerifierCommands.has(verifier.command)) {
+      throw new TargetExecutionError(
+        "runtime_verifier_not_allowed",
+        `Verifier command "${verifier.command}" is not allowed on this host; configure SPECTRA_ALLOWED_VERIFIER_COMMANDS`,
+      );
+    }
+  }
   const version = config.version;
   const versionPin = { kind, ...(version ? { version } : {}) } as const;
   const workspaces = new IsolatedRuntimeWorkspaceManager();
@@ -216,7 +276,14 @@ export async function executeRuntimeCliTrial(
         ),
       )
     : {};
+  const seededSecrets: string[] = [];
   if (config.options?.hostAuthSeed === true) {
+    if (process.env.SPECTRA_ALLOW_HOST_AUTH_SEED !== "true") {
+      throw new TargetExecutionError(
+        "runtime_host_auth_seed_disabled",
+        "Host auth seeding is disabled on this runner; set SPECTRA_ALLOW_HOST_AUTH_SEED=true only on trusted local development hosts",
+      );
+    }
     const home = process.env.HOME || homedir();
     const candidates = kind === "codex"
       ? [
@@ -230,7 +297,9 @@ export async function executeRuntimeCliTrial(
     for (const candidate of candidates) {
       try {
         await access(candidate.source);
-        optionFiles[candidate.target] = await readFile(candidate.source, "utf8");
+        const content = await readFile(candidate.source, "utf8");
+        optionFiles[candidate.target] = content;
+        seededSecrets.push(...collectSeededSecrets(candidate.source, content));
       } catch {
         // Optional host auth seed; missing files leave the CLI to its own authentication.
       }
@@ -292,7 +361,10 @@ export async function executeRuntimeCliTrial(
       } catch (error) {
         verifierError = error;
       }
-      const secretValues = Object.values(hostRuntimeEnv(kind)).filter((value) => value.length >= 4);
+      const secretValues = [
+        ...Object.values(hostRuntimeEnv(kind)),
+        ...seededSecrets,
+      ].filter((value) => value.length >= 4);
       check = verifierResult({
         config: verifier,
         ...(outcome ? { result: outcome } : {}),

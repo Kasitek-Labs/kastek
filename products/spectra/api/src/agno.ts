@@ -246,7 +246,11 @@ function mapAgnoProvider(provider: string | undefined, model: string): string {
   const raw = (provider ?? "").trim();
   const lowered = raw.toLowerCase();
   if (!raw) {
-    if (lowered.startsWith("openai/") || model.includes("/")) return "OpenAI";
+    const modelLower = model.trim().toLowerCase();
+    if (modelLower.startsWith("anthropic/") || modelLower.includes("claude")) return "Anthropic";
+    if (modelLower.startsWith("google/") || modelLower.includes("gemini")) return "Google";
+    if (modelLower.startsWith("deepseek/") || modelLower.includes("deepseek")) return "DeepSeek";
+    if (modelLower.startsWith("mistral/") || modelLower.includes("mistral")) return "Mistral";
     return "OpenAI";
   }
   if (["openai", "openrouter", "openai-compatible", "openai_compatible", "openai-like"].includes(lowered)) return "OpenAI";

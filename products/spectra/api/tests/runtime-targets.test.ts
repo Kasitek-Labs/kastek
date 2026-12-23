@@ -108,38 +108,57 @@ console.log("verified workspace output: " + result.trim());
   assert.equal(submitted.statusCode, 201, submitted.body);
   const runId = submitted.json().run.id;
   const policy = { allowHttpTargets: false, allowPrivateTargets: true, timeoutMs: 5000 };
-  while (await runWorkerOnce({ store, policy, evidenceStore })) {
-    // drain
-  }
-  const detail = (await app.inject({ method: "GET", url: `${base}/runs/${runId}`, headers })).json();
-  assert.equal(detail.run.status, "completed");
-  assert.equal(detail.trials.length, 3);
-  assert.ok(detail.trials.every((trial: any) => trial.status === "passed"));
-  const greetingTrial = detail.trials.find((trial: any) => trial.caseId === "greeting");
-  const canonical = greetingTrial.canonical;
-  assert.ok(canonical?.trial?.execution, "canonical execution retained");
-  assert.equal(canonical.trial.execution.finalOutput, "Hello! How can I help?");
-  assert.equal(canonical.trial.execution.toolCalls.length, 1);
-  assert.equal(canonical.trial.execution.runtimeEvidence.secretsRedacted, true);
-  assert.equal(canonical.trial.execution.runtimeEvidence.exitStatus, 0);
-  assert.ok(detail.trialRuntimes, "runtime provenance exposed");
-  const runtimeInfo = detail.trialRuntimes[greetingTrial.id];
-  assert.equal(runtimeInfo.kind, "codex");
-  assert.equal(runtimeInfo.version, "0.179.0");
-  assert.equal(runtimeInfo.cleanupStatus, "cleaned");
-  assert.equal(runtimeInfo.verifierExitCode, 0);
-  assert.equal(runtimeInfo.verifierResults[0].name, "independent verifier");
-  assert.equal(runtimeInfo.verifierResults[0].status, "passed");
-  assert.match(runtimeInfo.verifierResults[0].detail, /exit 0.*verified workspace output: Hello! How can I help\?/);
-  assert.ok(greetingTrial.canonical.trial.execution.runtimeEvidence.verifier, "structured verifier evidence retained");
-  assert.ok(greetingTrial.canonical.trial.execution.runtimeEvidence.filesystemDiff.some((entry: any) => entry.path === "result.txt" && entry.change === "added"));
+  const prevEnv = {
+    allowLocal: process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS,
+    allowedRuntime: process.env.SPECTRA_ALLOWED_RUNTIME_COMMANDS,
+    allowedVerifier: process.env.SPECTRA_ALLOWED_VERIFIER_COMMANDS,
+  };
+  process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS = "true";
+  process.env.SPECTRA_ALLOWED_RUNTIME_COMMANDS = script;
+  process.env.SPECTRA_ALLOWED_VERIFIER_COMMANDS = process.execPath;
+  try {
+    while (await runWorkerOnce({ store, policy, evidenceStore })) {
+      // drain
+    }
+    const detail = (await app.inject({ method: "GET", url: `${base}/runs/${runId}`, headers })).json();
+    assert.equal(detail.run.status, "completed");
+    assert.equal(detail.trials.length, 3);
+    assert.ok(detail.trials.every((trial: any) => trial.status === "passed"));
+    const greetingTrial = detail.trials.find((trial: any) => trial.caseId === "greeting");
+    const canonical = greetingTrial.canonical;
+    assert.ok(canonical?.trial?.execution, "canonical execution retained");
+    assert.equal(canonical.trial.execution.finalOutput, "Hello! How can I help?");
+    assert.equal(canonical.trial.execution.toolCalls.length, 1);
+    assert.equal(canonical.trial.execution.runtimeEvidence.secretsRedacted, true);
+    assert.equal(canonical.trial.execution.runtimeEvidence.exitStatus, 0);
+    assert.ok(detail.trialRuntimes, "runtime provenance exposed");
+    const runtimeInfo = detail.trialRuntimes[greetingTrial.id];
+    assert.equal(runtimeInfo.kind, "codex");
+    assert.equal(runtimeInfo.version, "0.179.0");
+    assert.equal(runtimeInfo.cleanupStatus, "cleaned");
+    assert.equal(runtimeInfo.verifierExitCode, 0);
+    assert.equal(runtimeInfo.verifierResults[0].name, "independent verifier");
+    assert.equal(runtimeInfo.verifierResults[0].status, "passed");
+    assert.match(runtimeInfo.verifierResults[0].detail, /exit 0.*verified workspace output: Hello! How can I help\?/);
+    assert.ok(greetingTrial.canonical.trial.execution.runtimeEvidence.verifier, "structured verifier evidence retained");
+    assert.ok(greetingTrial.canonical.trial.execution.runtimeEvidence.filesystemDiff.some((entry: any) => entry.path === "result.txt" && entry.change === "added"));
 
-  // Fail closed when the worker is not authorized to run local processes.
-  const second = await app.inject({ method: "POST", url: `${base}/runs`, headers, payload: { suiteId, targetId, idempotencyKey: "runtime-codex-denied" } });
-  assert.equal(second.statusCode, 201, second.body);
-  await runWorkerOnce({ store, policy: { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 5000 }, evidenceStore });
-  const denied = (await app.inject({ method: "GET", url: `${base}/runs/${second.json().run.id}`, headers })).json();
-  assert.ok(denied.trials.some((trial: any) => trial.status === "error" && /runtime_runner_required|authorized local\/private runner/i.test(String(trial.error))));
+    // Fail closed when SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS is not enabled (even if allowPrivateTargets is true).
+    delete process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS;
+    const second = await app.inject({ method: "POST", url: `${base}/runs`, headers, payload: { suiteId, targetId, idempotencyKey: "runtime-codex-denied" } });
+    assert.equal(second.statusCode, 201, second.body);
+    await runWorkerOnce({ store, policy: { allowHttpTargets: false, allowPrivateTargets: true, timeoutMs: 5000 }, evidenceStore });
+    const denied = (await app.inject({ method: "GET", url: `${base}/runs/${second.json().run.id}`, headers })).json();
+    assert.ok(denied.trials.some((trial: any) => trial.status === "error" && /runtime_runner_required|SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS/i.test(String(trial.error))));
+  } finally {
+    const restore = (key: string, value: string | undefined) => {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    };
+    restore("SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS", prevEnv.allowLocal);
+    restore("SPECTRA_ALLOWED_RUNTIME_COMMANDS", prevEnv.allowedRuntime);
+    restore("SPECTRA_ALLOWED_VERIFIER_COMMANDS", prevEnv.allowedVerifier);
+  }
   void workspaceId;
 });
 
@@ -187,15 +206,110 @@ console.log(JSON.stringify({ type: "final", content: "Hello! How can I help?" })
   assert.equal(submitted.statusCode, 201, submitted.body);
   const runId = submitted.json().run.id;
   const policy = { allowHttpTargets: false, allowPrivateTargets: true, timeoutMs: 5000 };
-  while (await runWorkerOnce({ store, policy, evidenceStore })) { /* drain */ }
-  const detail = (await app.inject({ method: "GET", url: `${base}/runs/${runId}`, headers })).json();
-  assert.equal(detail.run.status, "completed");
-  assert.equal(detail.trials[0].status, "failed");
-  assert.equal(detail.trials[0].error, null);
-  assert.match(String(detail.trials[0].grades?.[0]?.message ?? detail.trials[0].canonical?.trial?.grades?.[0]?.message), /independent verifier failed.*exit 3/i);
-  const runtimeInfo = detail.trialRuntimes[detail.trials[0].id];
-  assert.equal(runtimeInfo.verifierExitCode, 3);
-  assert.equal(runtimeInfo.verifierResults[0].status, "failed");
-  assert.match(runtimeInfo.verifierResults[0].detail, /exit 3.*expected suite to fail: 1 assertion failed/);
-  assert.equal(detail.trials[0].canonical.trial.execution.status, "completed");
+  const prevEnv = {
+    allowLocal: process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS,
+    allowedRuntime: process.env.SPECTRA_ALLOWED_RUNTIME_COMMANDS,
+    allowedVerifier: process.env.SPECTRA_ALLOWED_VERIFIER_COMMANDS,
+  };
+  process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS = "true";
+  process.env.SPECTRA_ALLOWED_RUNTIME_COMMANDS = script;
+  process.env.SPECTRA_ALLOWED_VERIFIER_COMMANDS = process.execPath;
+  try {
+    while (await runWorkerOnce({ store, policy, evidenceStore })) { /* drain */ }
+    const detail = (await app.inject({ method: "GET", url: `${base}/runs/${runId}`, headers })).json();
+    assert.equal(detail.run.status, "completed");
+    assert.equal(detail.trials[0].status, "failed");
+    assert.equal(detail.trials[0].error, null);
+    assert.match(String(detail.trials[0].grades?.[0]?.message ?? detail.trials[0].canonical?.trial?.grades?.[0]?.message), /independent verifier failed.*exit 3/i);
+    const runtimeInfo = detail.trialRuntimes[detail.trials[0].id];
+    assert.equal(runtimeInfo.verifierExitCode, 3);
+    assert.equal(runtimeInfo.verifierResults[0].status, "failed");
+    assert.match(runtimeInfo.verifierResults[0].detail, /exit 3.*expected suite to fail: 1 assertion failed/);
+    assert.equal(detail.trials[0].canonical.trial.execution.status, "completed");
+  } finally {
+    const restore = (key: string, value: string | undefined) => {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    };
+    restore("SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS", prevEnv.allowLocal);
+    restore("SPECTRA_ALLOWED_RUNTIME_COMMANDS", prevEnv.allowedRuntime);
+    restore("SPECTRA_ALLOWED_VERIFIER_COMMANDS", prevEnv.allowedVerifier);
+  }
+});
+
+test("local runtime targets reject unallowlisted commands, unallowlisted verifiers, and gated hostAuthSeed", async () => {
+  const { app, store, evidenceStore } = await createTestApp();
+  const { base, headers } = await workspaceBase(app, "runtime-hardening@example.com");
+  const suite = (await app.inject({
+    method: "POST", url: `${base}/suites`, headers,
+    payload: { name: "Hardening suite", cases: [{ id: "c1", title: "C1", input: "hi", expected: "ok", grader: { type: "contains", value: "ok" } }] },
+  })).json().suite;
+  const prevEnv = {
+    allowLocal: process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS,
+    allowedRuntime: process.env.SPECTRA_ALLOWED_RUNTIME_COMMANDS,
+    allowedVerifier: process.env.SPECTRA_ALLOWED_VERIFIER_COMMANDS,
+    allowAuthSeed: process.env.SPECTRA_ALLOW_HOST_AUTH_SEED,
+  };
+  const restore = (key: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  };
+  const policy = { allowHttpTargets: false, allowPrivateTargets: true, timeoutMs: 5000 };
+  process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS = "true";
+  delete process.env.SPECTRA_ALLOWED_RUNTIME_COMMANDS;
+  delete process.env.SPECTRA_ALLOWED_VERIFIER_COMMANDS;
+  delete process.env.SPECTRA_ALLOW_HOST_AUTH_SEED;
+  try {
+    // 1. Unallowlisted runtime command
+    const badCmdTarget = (await app.inject({
+      method: "POST", url: `${base}/targets`, headers,
+      payload: { name: "Shell target", kind: "codex", config: { command: "/bin/sh", timeoutMs: 5000 } },
+    })).json().target.id;
+    const badCmdRun = (await app.inject({
+      method: "POST", url: `${base}/runs`, headers,
+      payload: { suiteId: suite.id, targetId: badCmdTarget, idempotencyKey: "hardening-bad-cmd" },
+    })).json().run.id;
+    await runWorkerOnce({ store, policy, evidenceStore });
+    const badCmdDetail = (await app.inject({ method: "GET", url: `${base}/runs/${badCmdRun}`, headers })).json();
+    assert.equal(badCmdDetail.trials[0].status, "error");
+    assert.match(String(badCmdDetail.trials[0].error), /not allowed|SPECTRA_ALLOWED_RUNTIME_COMMANDS/i);
+
+    // 2. Unallowlisted verifier command
+    const badVerifierTarget = (await app.inject({
+      method: "POST", url: `${base}/targets`, headers,
+      payload: { name: "Verifier target", kind: "codex", config: { command: "codex", timeoutMs: 5000, options: { verifier: { command: "/bin/sh", args: ["-c", "echo hi"] } } } },
+    })).json().target.id;
+    const badVerifierRun = (await app.inject({
+      method: "POST", url: `${base}/runs`, headers,
+      payload: { suiteId: suite.id, targetId: badVerifierTarget, idempotencyKey: "hardening-bad-verifier" },
+    })).json().run.id;
+    await runWorkerOnce({ store, policy, evidenceStore });
+    const badVerifierDetail = (await app.inject({ method: "GET", url: `${base}/runs/${badVerifierRun}`, headers })).json();
+    assert.equal(badVerifierDetail.trials[0].status, "error");
+    assert.match(String(badVerifierDetail.trials[0].error), /verifier.*not allowed|SPECTRA_ALLOWED_VERIFIER_COMMANDS/i);
+
+    // 3. hostAuthSeed without explicit host opt-in
+    const dir = await mkdtemp(join(tmpdir(), "spectra-auth-seed-"));
+    const script = join(dir, "fake-codex.mjs");
+    await writeFile(script, `#!/usr/bin/env node\nif (process.argv.includes("--version")) { console.log("codex-cli 0.179.0"); process.exit(0); }\nconsole.log(JSON.stringify({ type: "final", content: "ok" }));\n`);
+    await chmod(script, 0o755);
+    process.env.SPECTRA_ALLOWED_RUNTIME_COMMANDS = script;
+    const seedTarget = (await app.inject({
+      method: "POST", url: `${base}/targets`, headers,
+      payload: { name: "Seed target", kind: "codex", config: { command: script, version: "0.179.0", timeoutMs: 5000, options: { hostAuthSeed: true } } },
+    })).json().target.id;
+    const seedRun = (await app.inject({
+      method: "POST", url: `${base}/runs`, headers,
+      payload: { suiteId: suite.id, targetId: seedTarget, idempotencyKey: "hardening-auth-seed" },
+    })).json().run.id;
+    await runWorkerOnce({ store, policy, evidenceStore });
+    const seedDetail = (await app.inject({ method: "GET", url: `${base}/runs/${seedRun}`, headers })).json();
+    assert.equal(seedDetail.trials[0].status, "error");
+    assert.match(String(seedDetail.trials[0].error), /host auth seeding is disabled|SPECTRA_ALLOW_HOST_AUTH_SEED/i);
+  } finally {
+    restore("SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS", prevEnv.allowLocal);
+    restore("SPECTRA_ALLOWED_RUNTIME_COMMANDS", prevEnv.allowedRuntime);
+    restore("SPECTRA_ALLOWED_VERIFIER_COMMANDS", prevEnv.allowedVerifier);
+    restore("SPECTRA_ALLOW_HOST_AUTH_SEED", prevEnv.allowAuthSeed);
+  }
 });

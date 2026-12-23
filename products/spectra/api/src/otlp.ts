@@ -6,12 +6,16 @@ import type { SpectraConfig } from "./config.js";
  * per-trial token issuer. Never persisted in run/trial evidence.
  */
 export function resolveSpectraOtlpSecret(config: SpectraConfig, secretKey?: Buffer | null): string {
-  return (
+  const configured =
     process.env.SPECTRA_OTLP_SECRET?.trim()
     || (secretKey && secretKey.length > 0 ? secretKey.toString("hex") : "")
     || config.sessionSecret
-    || "spectra-local-otlp-secret"
-  );
+    || "";
+  if (configured) return configured;
+  if (config.nodeEnv === "production") {
+    throw new Error("SPECTRA_OTLP_SECRET, SPECTRA_SECRET_KEY, or SPECTRA_SESSION_SECRET is required in production");
+  }
+  return "spectra-local-otlp-secret";
 }
 
 export function createSpectraOtlpIngestor(config: SpectraConfig, secretKey?: Buffer | null): OtlpTraceIngestor {
