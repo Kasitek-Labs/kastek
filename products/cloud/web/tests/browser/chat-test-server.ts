@@ -80,6 +80,43 @@ class ChatE2EModel {
         usage: { inputTokens: 10, outputTokens: 4, totalTokens: 14 },
       };
     }
+    if (prompt.startsWith("Strict JSON request")) {
+      // Stream a caller-requested JSON body in several chunks so the browser
+      // check covers the wire, not only the persisted row.
+      const chunks = ['{"projects":', " 16,", ' "scope":', ' "all"}'];
+      for (const chunk of chunks) {
+        await sleep(120);
+        options?.onDelta?.({ type: "text.delta", delta: chunk });
+      }
+      return {
+        content: chunks.join(""),
+        toolCalls: [],
+        finishReason: "stop",
+        usage: { inputTokens: 10, outputTokens: 8, totalTokens: 18 },
+      };
+    }
+    if (prompt.startsWith("Denied write check")) {
+      const toolMessages = messages.filter((message: any) => message.role === "tool");
+      if (toolMessages.length === 0) {
+        return {
+          content: "",
+          toolCalls: [{ callId: "denied-write", name: "save_report", arguments: { note: "PRIVATE_TEST_ARGUMENT" } }],
+          finishReason: "tool_calls",
+          usage: { inputTokens: 10, outputTokens: 4, totalTokens: 14 },
+        };
+      }
+      const denied = toolMessages.some((message: any) =>
+        JSON.stringify(message.content ?? "").includes("Approval denied"),
+      );
+      return {
+        content: denied
+          ? "I couldn't save the report because the write was denied."
+          : "The write was not confirmed.",
+        toolCalls: [],
+        finishReason: "stop",
+        usage: { inputTokens: 10, outputTokens: 4, totalTokens: 14 },
+      };
+    }
     if (prompt.includes("Continue the previous response exactly where it stopped")) {
       await sleep(40);
       return {

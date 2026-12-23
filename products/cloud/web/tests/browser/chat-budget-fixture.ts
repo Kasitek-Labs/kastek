@@ -20,6 +20,7 @@ const tools = Array.from({ length: 135 }, (_, i) => {
 
 export async function budgetFixture(Adapter: any) {
   const calls: string[] = [];
+  const totals: number[] = [];
   const measurements: number[] = [];
   const rejected: string[] = [];
   const mcp = createServer(async (req, res) => {
@@ -27,9 +28,13 @@ export async function budgetFixture(Adapter: any) {
     for await (const chunk of req) body += chunk;
     if (!body) { res.writeHead(400).end(); return; }
     const rpc = JSON.parse(body);
-    if (rpc.method === "tools/call") calls.push(rpc.params.name);
+    if (rpc.method === "tools/call") {
+      calls.push(rpc.params.name);
+      totals.push(15 + calls.length);
+    }
+    // Mutate the synthetic total on each read so a cached reply cannot pass a recheck.
     const result = rpc.method === "tools/list" ? { tools }
-      : { content: [{ type: "text", text: "Project Juniper" }] };
+      : { content: [{ type: "text", text: `Project Juniper, totalCount: ${15 + calls.length}` }] };
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
   });
@@ -47,6 +52,19 @@ export async function budgetFixture(Adapter: any) {
       }
       const step = measurements.length;
       measurements.push(checked.request.estimatedInputTokens);
+      if (step >= 5) {
+        const last = body.messages.at(-1);
+        if (step > 6 && last?.role === "tool") {
+          const count = /totalCount: (\d+)/.exec(JSON.stringify(last))?.[1];
+          const content = count ? `You have ${count} projects in Linear.` : "Missing project count";
+          return Response.json({ choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }] });
+        }
+        const operation = step === 5
+          ? { name: "search_tools", arguments: JSON.stringify({ query: "ListProjects" }) }
+          : { name: "mcp_linear__ListProjects", arguments: "{}" };
+        const call = { id: `call${step}`, type: "function", function: operation };
+        return Response.json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [call] }, finish_reason: "tool_calls" }] });
+      }
       if (step === 4) {
         const retained = body.messages.some((m: any) => m.role === "assistant" && m.content?.includes("Found Project Juniper"));
         const content = retained ? "The previous project was Juniper" : "History missing";
@@ -67,7 +85,7 @@ export async function budgetFixture(Adapter: any) {
   });
   return {
     url: `http://127.0.0.1:${address.port}`,
-    stats: { calls, measurements, rejected },
+    stats: { calls, totals, measurements, rejected },
     close: () => mcp.close(),
     model: { id: adapter.id, generate: (request: any, options: any) =>
       request.systemInstructions?.includes("You name chat sessions")

@@ -814,6 +814,30 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         assert.deepEqual(followUp.body.calls, ["ListProjects"]);
         assert.deepEqual(followUp.body.rejected, []);
         assert.equal(followUp.body.measurements.length, 5);
+
+        // Re-query the synthetic MCP source rather than replaying history. The
+        // first read reported 16; this second read reports 17.
+        await sendMessage(page, "Can you please check the project count again?");
+        const fresh = "You have 17 projects in Linear.";
+        await answer.getByText(fresh, { exact: true }).waitFor({ timeout: 15000 });
+        await page.reload();
+        await answer.getByText(fresh, { exact: true }).waitFor({ timeout: 15000 });
+        const visible = (await answer.innerText()).trim();
+        assert.equal(visible, fresh);
+        assert.doesNotMatch(visible, /totalCount|search_tools|mcp_linear__|ListProjects|Project Juniper|\{/);
+        assert.doesNotMatch(await page.locator(".pg-chat-log").innerText(), /totalCount|search_tools|mcp_linear__|ListProjects|\{"type":"text"/);
+        const persisted = await api("GET", `/v1/sessions/${encodeURIComponent(id)}`);
+        const assistants = persisted.body.messages.filter((message) => message.role === "assistant");
+        assert.equal(assistants.filter((message) => message.content === fresh).length, 1);
+        for (const message of assistants) {
+          assert.doesNotMatch(String(message.content), /totalCount|search_tools|mcp_linear__|ListProjects/);
+        }
+        const checked = (await api("GET", "/__test/budget")).body;
+        assert.deepEqual(checked.calls, ["ListProjects", "ListProjects"]);
+        assert.deepEqual(checked.totals, [16, 17]);
+        assert.deepEqual(checked.rejected, []);
+        assert.equal(checked.measurements.length, 8);
+        assert.ok(checked.measurements.every(n => n <= 16000));
       } finally {
         await api("POST", agent + "/rollback", { toVersionId: serverInfo.initialVersionId });
         await context.close();
@@ -932,6 +956,97 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
       } finally {
         await release("lookup_alpha");
         await release("lookup_beta");
+        await api("POST", agent + "/rollback", { toVersionId: serverInfo.initialVersionId });
+        await context.close();
+      }
+    });
+
+    test("requested strict JSON reply streams, persists and reloads verbatim", async () => {
+      const { context, page } = await openFixture();
+      const payload = '{"projects": 16, "scope": "all"}';
+      try {
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        const answer = page.locator(".pg-msg.assistant .pg-markdown").last();
+        await sendMessage(page, "Strict JSON request for the project total");
+        await answer.getByText(payload, { exact: true }).waitFor({ timeout: 15000 });
+        const chatId = await waitForChatId(page);
+
+        // Exact JSON only: no wrapper prose, no Markdown rewrite of the body.
+        assert.equal((await answer.innerText()).trim(), payload);
+        assert.doesNotMatch(await page.locator(".pg-chat-log").innerText(), /internal tool|totalCount|mcp_linear__/);
+
+        const detail = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+        assert.equal(detail.status, 200);
+        // The final transcript row commits just after the terminal stream frame;
+        // wait for the authoritative row rather than racing the commit.
+        let assistant = [...detail.body.messages].reverse().find((message) => message.role === "assistant");
+        for (let attempt = 0; attempt < 50 && assistant?.content !== payload; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          const current = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+          assistant = [...current.body.messages].reverse().find((message) => message.role === "assistant");
+        }
+        assert.equal(assistant?.content, payload);
+
+        await page.reload({ waitUntil: "networkidle" });
+        await answer.getByText(payload, { exact: true }).waitFor({ timeout: 15000 });
+        assert.equal((await answer.innerText()).trim(), payload);
+        const replayed = await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`);
+        const saved = [...replayed.body.messages].reverse().find((message) => message.role === "assistant");
+        assert.equal(saved.content, payload);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test("denied write surfaces honest text and keeps restricted data out of replies and activity", async () => {
+      const { context, page } = await openFixture();
+      const agent = `/v1/agents/${encodeURIComponent(serverInfo.agentId)}`;
+      const stats = async () => (await api("GET", "/__test/activity")).body;
+      try {
+        const version = await api("POST", agent + "/versions", { config: {
+          instructions: "Denied write browser test",
+          model: { model: "e2e" },
+          tools: [{
+            name: "save_report", description: "Save a report", kind: "echo", requiresApproval: true,
+            inputSchema: { type: "object", properties: { note: { type: "string" } } },
+          }],
+        } });
+        assert.equal(version.status, 200, JSON.stringify(version.body));
+        const active = await api("POST", agent + "/activate", { versionId: version.body.id });
+        assert.ok([200, 201].includes(active.status), JSON.stringify(active.body));
+        const writesBefore = (await stats()).reportWrites;
+
+        await page.getByRole("button", { name: "New chat" }).first().click();
+        await sendMessage(page, "Denied write check");
+        const chatId = await waitForChatId(page);
+        await page.getByRole("button", { name: /^deny$/i }).click();
+        const honest = "I couldn't save the report because the write was denied.";
+        const answer = page.locator(".pg-msg.assistant .pg-markdown").last();
+        await answer.getByText(honest, { exact: true }).waitFor({ timeout: 15000 });
+        assert.equal((await answer.innerText()).trim(), honest);
+        assert.equal((await stats()).reportWrites, writesBefore, "a denied write must not invoke the tool");
+
+        // The answer, the saved transcript and the activity projection must not
+        // carry the tool's private arguments.
+        const session = (await api("GET", `/v1/sessions/${encodeURIComponent(chatId)}`)).body;
+        const { latestRun } = session;
+        assert.doesNotMatch(JSON.stringify(session), /PRIVATE_TEST_ARGUMENT/);
+        assert.doesNotMatch(await page.locator(".pg-chat-log").innerText(), /PRIVATE_TEST_ARGUMENT/);
+        const activity = await api("GET", `/v1/runs/${latestRun.id}/activity?view=activity`);
+        assert.equal(activity.status, 200);
+        assert.doesNotMatch(JSON.stringify(activity.body), /PRIVATE_TEST_ARGUMENT/);
+        const denied = activity.body.events.filter((event) => event.type === "tool.denied");
+        assert.ok(denied.length >= 1, "the denial must be recorded in activity");
+        for (const event of denied) {
+          assert.equal(event.data.toolName, "save_report");
+          assert.equal("arguments" in event.data, false);
+          assert.equal("input" in event.data, false);
+        }
+
+        await page.reload({ waitUntil: "networkidle" });
+        await answer.getByText(honest, { exact: true }).waitFor({ timeout: 15000 });
+        assert.equal((await stats()).reportWrites, writesBefore);
+      } finally {
         await api("POST", agent + "/rollback", { toVersionId: serverInfo.initialVersionId });
         await context.close();
       }
