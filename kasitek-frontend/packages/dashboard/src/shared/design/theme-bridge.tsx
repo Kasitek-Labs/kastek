@@ -2,6 +2,7 @@ import "@kasitek/design/styles.css";
 import type { ReactNode } from "react";
 import { DesignProvider } from "@kasitek/design";
 import { useTheme } from "@/shared/theme";
+import "./pilot-theme.css";
 
 type DesignPilotProduct = "growth" | "agency" | "demo";
 

@@ -1,8 +1,19 @@
+import { lazy, Suspense } from "react";
 import { AppShell } from "@/shared/shell/app-shell";
 import { OrgMenu } from "@/shared/shell/org-menu";
 import { growthProduct } from "@/shared/products";
+import { designPilotEnabled } from "@/shared/design/pilot";
 
-export function GrowthShell() {
+const DesignPilotProvider = designPilotEnabled
+  ? lazy(async () => {
+      const { DashboardDesignProvider } = await import(
+        "@/shared/design/theme-bridge"
+      );
+      return { default: DashboardDesignProvider };
+    })
+  : null;
+
+function RippleShell() {
   return (
     <AppShell
       product={growthProduct}
@@ -26,5 +37,17 @@ export function GrowthShell() {
         />
       }
     />
+  );
+}
+
+export function GrowthShell() {
+  if (!DesignPilotProvider) return <RippleShell />;
+
+  return (
+    <Suspense fallback={null}>
+      <DesignPilotProvider product="growth" className="kasitek-design-pilot">
+        <RippleShell />
+      </DesignPilotProvider>
+    </Suspense>
   );
 }

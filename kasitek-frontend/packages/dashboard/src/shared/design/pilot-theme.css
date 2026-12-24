@@ -1,0 +1,104 @@
+/*
+ * Ripple design-pilot theme bridge (Step 3).
+ * Scoped to `.kt-design.kasitek-design-pilot`; nothing here applies when the
+ * pilot flag is off or outside the Growth/Ripple shell.
+ */
+
+.kt-design.kasitek-design-pilot {
+  /* Legacy dashboard + Tailwind tokens mapped onto the design tokens. */
+  --canvas: var(--kt-bg);
+  --background: var(--kt-bg);
+  --surface: var(--kt-surface);
+  --surface-2: var(--kt-hover);
+  --surface-3: var(--kt-hover);
+  --line: var(--kt-line);
+  --line-strong: var(--kt-strong);
+  --ink-1: var(--kt-ink);
+  --ink-2: var(--kt-muted);
+  --ink-3: color-mix(in srgb, var(--kt-muted) 78%, transparent);
+  --foreground: var(--kt-ink);
+  --muted-foreground: var(--kt-muted);
+  --card: var(--kt-surface);
+  --card-foreground: var(--kt-ink);
+  --popover: var(--kt-surface);
+  --popover-foreground: var(--kt-ink);
+  --primary: var(--kt-accent);
+  --primary-foreground: var(--kt-on-accent);
+  --secondary: var(--kt-hover);
+  --secondary-foreground: var(--kt-ink);
+  --muted: var(--kt-hover);
+  --accent: var(--kt-soft);
+  --accent-foreground: var(--kt-ink);
+  --brand: var(--kt-accent);
+  --brand-strong: color-mix(in srgb, var(--kt-accent) 82%, var(--kt-ink));
+  --brand-soft: var(--kt-soft);
+  --brand-2: var(--kt-accent);
+  --destructive: var(--kt-red);
+  --destructive-foreground: var(--kt-on-accent);
+  --border: var(--kt-line);
+  --input: var(--kt-line);
+  --ring: var(--kt-accent);
+  --success: var(--kt-green);
+  --warning: var(--kt-warning);
+  --danger: var(--kt-red);
+  --info: var(--kt-info);
+  --status-attention: var(--kt-warning);
+  --status-attention-soft: color-mix(in srgb, var(--kt-warning) 12%, transparent);
+  --status-success: var(--kt-green);
+  --status-success-soft: color-mix(in srgb, var(--kt-green) 12%, transparent);
+  --status-info: var(--kt-info);
+  --status-info-soft: color-mix(in srgb, var(--kt-info) 12%, transparent);
+  --status-danger-soft: color-mix(in srgb, var(--kt-red) 12%, transparent);
+  --chart-1: var(--kt-accent);
+  --sidebar: var(--kt-surface);
+  --sidebar-foreground: var(--kt-ink);
+  --sidebar-primary: var(--kt-accent);
+  --sidebar-primary-foreground: var(--kt-on-accent);
+  --sidebar-accent: var(--kt-soft);
+  --sidebar-accent-foreground: var(--kt-ink);
+  --sidebar-border: var(--kt-line);
+  --sidebar-ring: var(--kt-accent);
+  --overlay: color-mix(in srgb, var(--kt-ink) 40%, transparent);
+  --v-shadow-card: var(--kt-shadow-1);
+  --v-shadow-pop: var(--kt-shadow-2);
+  --shadow-panel: var(--kt-shadow-1);
+  --shadow-floating: var(--kt-shadow-2);
+
+  /* Dashboard shell: flat design surfaces instead of the lab wallpaper/glass. */
+  --lab-glass-strength: 0;
+  --lab-page-transparency: 0;
+  --lab-bg-blur: 0;
+  --lab-bg-overlay: 0;
+  --lab-bg-opacity: 0;
+  --lab-page-rgb: 244 245 246;
+  --lab-glass-rgb: 255 255 255;
+  --lab-chrome-bg: var(--kt-surface);
+  --lab-control-bg: var(--kt-surface);
+  --lab-border-soft: var(--kt-line);
+  --lab-edge-line: var(--kt-line);
+  --lab-line: var(--kt-line);
+  --lab-hover: var(--kt-hover);
+  --lab-active: var(--kt-soft);
+  --lab-floating-bg: var(--kt-surface);
+  --lab-section-bg: var(--kt-surface);
+  --lab-section-border: var(--kt-line);
+  --lab-section-shadow: none;
+  --lab-shadow-page: none;
+  --lab-section-radius: 10px;
+
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: var(--kt-bg);
+  color: var(--kt-ink);
+}
+
+.kt-design.kasitek-design-pilot[data-mode="dark"] {
+  --lab-page-rgb: 20 20 22;
+  --lab-glass-rgb: 33 33 36;
+}
+
+.kasitek-design-pilot .lab-bg,
+.kasitek-design-pilot .lab-bg-overlay {
+  display: none;
+}
