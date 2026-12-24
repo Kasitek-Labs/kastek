@@ -1,7 +1,24 @@
 import "@kasitek/design/styles.css";
 import type { ReactNode } from "react";
-import { DesignProvider } from "@kasitek/design";
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  DesignProvider,
+  EmptyState,
+  Grid,
+  Heading,
+  Input,
+  NativeSelect,
+  PageHeader,
+  SearchField,
+  SegmentedControl,
+  Stack,
+  Text,
+} from "@kasitek/design";
 import { useTheme } from "@/shared/theme";
+import { DesignPilotKitContext, type DesignPilotKit } from "./pilot-kit";
 import "./pilot-theme.css";
 
 type DesignPilotProduct = "growth" | "agency" | "demo";
@@ -11,6 +28,25 @@ const PRODUCT_ACCENTS = {
   agency: "vessel",
   demo: "teal",
 } as const satisfies Record<DesignPilotProduct, "ripple" | "vessel" | "teal">;
+
+// Stable kit instance so pilot screens can read components from context without
+// importing @kasitek/design into the main bundle.
+const designPilotKit: DesignPilotKit = {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  EmptyState,
+  Grid,
+  Heading,
+  Input,
+  NativeSelect,
+  PageHeader,
+  SearchField,
+  SegmentedControl,
+  Stack,
+  Text,
+};
 
 /**
  * Bridges the dashboard's existing ThemeProvider into @kasitek/design.
@@ -40,7 +76,9 @@ export function DashboardDesignProvider({
       motion={reduceMotion ? "reduce" : "system"}
       className={className}
     >
-      {children}
+      <DesignPilotKitContext.Provider value={designPilotKit}>
+        {children}
+      </DesignPilotKitContext.Provider>
     </DesignProvider>
   );
 }
