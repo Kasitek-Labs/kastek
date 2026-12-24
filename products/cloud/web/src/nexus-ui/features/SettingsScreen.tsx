@@ -15,13 +15,15 @@ import {
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
 import { Badge, Button, Field, Modal, PasswordField, cx } from "../primitives";
-export type SettingsTab = "account" | "team" | "governance" | "system";
+import { OAuthAppsPanel } from "./OAuthAppsPanel";
+export type SettingsTab = "account" | "team" | "governance" | "system" | "oauth-apps";
 
 const settingsTabs: Array<{ id: SettingsTab; label: string }> = [
   { id: "account", label: "Account & security" },
   { id: "team", label: "Team" },
   { id: "governance", label: "Governance" },
   { id: "system", label: "System" },
+  { id: "oauth-apps", label: "OAuth apps" },
 ];
 
 export function SettingsScreen({ tab }: { tab: SettingsTab }) {
@@ -30,7 +32,9 @@ export function SettingsScreen({ tab }: { tab: SettingsTab }) {
   const visibleTabs =
     runtimeMode === "live" && !isAdmin
       ? settingsTabs.filter((item) => item.id === "account")
-      : settingsTabs;
+      : runtimeMode === "fixture"
+        ? settingsTabs.filter((item) => item.id !== "oauth-apps")
+        : settingsTabs;
   const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : "account";
   return (
     <>
@@ -59,6 +63,7 @@ export function SettingsScreen({ tab }: { tab: SettingsTab }) {
           {activeTab === "team" && <TeamPanel />}
           {activeTab === "governance" && <GovernancePanel />}
           {activeTab === "system" && <SystemPanel />}
+          {activeTab === "oauth-apps" && runtimeMode === "live" && isAdmin ? <OAuthAppsPanel /> : null}
         </div>
       </div>
     </>

@@ -1,3 +1,7 @@
+import type { McpOAuthAppStatus } from "./oauthApps";
+
+export type { McpOAuthAppStatus } from "./oauthApps";
+
 export interface McpCatalogueItem {
   id: string;
   name: string;
@@ -12,6 +16,7 @@ export interface McpCatalogueItem {
   requiresSetup: boolean;
   setupNote?: string;
   icon: { text: string; color: string };
+  oauthApp?: McpOAuthAppStatus | null;
 }
 
 export type McpConnectionStatus = "pending" | "connected" | "needs_auth" | "error" | "disabled";
@@ -161,7 +166,7 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     risk: "high",
     requiresSetup: true,
     setupNote:
-      "Requires GitHub Copilot access. Enter a GitHub OAuth app client ID and secret, or use a bearer token.",
+      "Requires GitHub Copilot access. Configure a GitHub OAuth app in Settings → OAuth apps or use a bearer token.",
     icon: { text: "G", color: "#24292f" },
   },
   {
@@ -175,7 +180,7 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     docsUrl: "https://docs.slack.dev/ai/slack-mcp-server",
     risk: "high",
     requiresSetup: true,
-    setupNote: "Requires a Slack app client ID and secret with the MCP feature enabled.",
+    setupNote: "Configure a Slack OAuth app with the MCP feature enabled in Settings → OAuth apps.",
     icon: { text: "S", color: "#4a154b" },
   },
   {
@@ -190,7 +195,7 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     risk: "high",
     requiresSetup: true,
     setupNote:
-      "Requires a Google Cloud OAuth 2.0 Web application client with AI-powered agent access enabled. Register the callback URL shown here.",
+      "Requires a Google Cloud OAuth 2.0 Web application client with AI-powered agent access enabled. Register the callback URL shown in Settings → OAuth apps.",
     icon: { text: "D", color: "#4285f4" },
   },
   {
@@ -205,7 +210,7 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     risk: "high",
     requiresSetup: true,
     setupNote:
-      "Requires a Google Cloud OAuth 2.0 Web application client with AI-powered agent access enabled. Register the callback URL shown here.",
+      "Requires a Google Cloud OAuth 2.0 Web application client with AI-powered agent access enabled. Register the callback URL shown in Settings → OAuth apps.",
     icon: { text: "M", color: "#ea4335" },
   },
   {
@@ -220,7 +225,7 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     risk: "high",
     requiresSetup: true,
     setupNote:
-      "Requires a Google Cloud OAuth 2.0 Web application client with AI-powered agent access enabled. Register the callback URL shown here.",
+      "Requires a Google Cloud OAuth 2.0 Web application client with AI-powered agent access enabled. Register the callback URL shown in Settings → OAuth apps.",
     icon: { text: "C", color: "#4285f4" },
   },
   {
@@ -234,7 +239,7 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     docsUrl: "https://developers.asana.com/docs/using-asanas-mcp-server",
     risk: "high",
     requiresSetup: true,
-    setupNote: "Requires an Asana app client ID and secret.",
+    setupNote: "Configure an Asana OAuth app in Settings → OAuth apps.",
     icon: { text: "A", color: "#f06a6a" },
   },
   {
@@ -340,7 +345,7 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     risk: "high",
     requiresSetup: true,
     setupNote:
-      "Requires a PayPal developer app client ID and secret with the MCP features enabled.",
+      "Configure a PayPal OAuth app with MCP features enabled in Settings → OAuth apps.",
     icon: { text: "P", color: "#003087" },
   },
   {
@@ -394,7 +399,7 @@ export const FALLBACK_MCP_CATALOGUE: readonly McpCatalogueItem[] = [
     risk: "high",
     requiresSetup: true,
     setupNote:
-      "Requires a Box OAuth app client ID and secret configured for the remote MCP server. Register the callback URL shown here.",
+      "Configure a Box OAuth app for the remote MCP server in Settings → OAuth apps and register the callback URL shown there.",
     icon: { text: "B", color: "#0061d5" },
   },
   {

@@ -25,7 +25,7 @@ const MemoryScreen = lazy(() => import("./features/MemoryScreen").then((module) 
 type AgentTab = "chat" | "configure" | "activity" | "versions";
 const agentTabs: AgentTab[] = ["chat", "configure", "activity", "versions"];
 const developerTabs: DeveloperTab[] = ["quickstart", "api-keys", "webhooks", "documentation"];
-const settingsTabs: SettingsTab[] = ["account", "team", "governance", "system"];
+const settingsTabs: SettingsTab[] = ["account", "team", "governance", "system", "oauth-apps"];
 
 function RouteRedirect({ to }: { to: string }) {
   const { navigate } = useAgentsUi();

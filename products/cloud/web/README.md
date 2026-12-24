@@ -34,7 +34,7 @@ Open `http://127.0.0.1:3160`. The Vite dev server proxies `/api` and `/health` t
 - `/settings/connections`: connected and managed Agent Servers
 - `/settings/connections/connect`: connect and test an external local or remote Agent Server
 - `/settings/connections/:hostId`: connection detail, health check and agent list
-- `/settings/connections/:hostId/workspace`: shared Agent Server workspace (Agents, Activity, Approvals, Applications, Knowledge, Workflows, Evaluations, Memory, Usage, Developers, Settings)
+- `/settings/connections/:hostId/workspace`: shared Agent Server workspace (Agents, Activity, Approvals, Tools/Applications, Knowledge, Workflows, Evaluations, Memory, Usage, Developers, Settings including admin-only **Settings → OAuth apps**)
 - `/deployments`: managed deployment records
 - `/usage`: usage and plan entitlements
 - `/settings`: account, workspace creation and theme
@@ -60,5 +60,9 @@ pnpm --filter @kasitek/cloud-web test
 pnpm --filter @kasitek/cloud-web test:browser
 pnpm --filter @kasitek/cloud-web build
 ```
+
+## MCP OAuth apps
+
+Workspace admins/owners configure the official pre-registered MCP provider families (Google shared by Gmail, Calendar and Drive, Slack, GitHub, Asana, PayPal and Box) in **Settings → OAuth apps**. The panel shows workspace/deployment status, masked client ID with reveal/copy, read-only callback URL and scopes, write-only secret configure/replace flows and remove confirmation with reconnect guidance. The Tools Connect modal no longer asks for per-connection OAuth client credentials; missing apps show setup guidance and members see status without client IDs. Automatic providers such as Linear keep using DCR/CIMD with no app setup. See [Nexus MCP OAuth apps](../docs/mcp-oauth-apps.md).
 
 `test:browser` includes an isolated Playwright fixture under `tests/fixtures/playground/` that verifies Markdown rendering, XSS handling, click-to-load images, IME/keyboard behavior, draft context isolation, per-thread Live sessions, stop/retry, autoscroll, model picking/filtering/pagination/keyboard selection, per-chat model isolation and reset, Live session model overrides, and a small dark viewport without using live workspace services.
