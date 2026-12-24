@@ -783,7 +783,7 @@ test("workspace billing overview, checkouts and subscription actions are role-ga
     assert.equal(checkoutCalls[0]!.planKey, "agents-starter");
     assert.equal(checkoutCalls[0]!.email, "owner@example.com");
     assert.equal(checkoutCalls[0]!.idempotencyKey, "sub-checkout-1");
-    assert.equal(checkoutCalls[0]!.returnUrl, `${ORIGIN}/billing?payment=complete`);
+    assert.equal(checkoutCalls[0]!.returnUrl, `${ORIGIN}/usage`);
 
     const packCheckout = await app.inject({
       method: "POST",

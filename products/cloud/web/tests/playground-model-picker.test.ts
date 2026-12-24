@@ -49,6 +49,31 @@ test("fixture provider groups keep provider icons/names and free models with con
   const longContext = modelDisplay({ id: "gpt-4.1", name: "GPT-4.1", contextLength: 1_047_576 });
   assert.equal(longContext.context, "1M");
   assert.equal(longContext.free, false);
+
+  const starterCredit = modelDisplay({
+    id: "deepseek/deepseek-v4.1-flash-1214",
+    name: "DeepSeek Flash",
+    free: false,
+    tier: "free_credit",
+    pricing: { inputMicroUsdPerMillion: 23_000, outputMicroUsdPerMillion: 115_000 },
+  });
+  assert.equal(starterCredit.tier, "free_credit");
+  assert.equal(starterCredit.free, false);
+  assert.equal(starterCredit.priceLabel, "$0.023 / $0.115 per 1M");
+
+  const paid = modelDisplay({
+    id: "openai/gpt-6-luna-pro",
+    name: "Luna Pro",
+    free: false,
+    tier: "paid",
+    pricing: { inputMicroUsdPerMillion: 115_000, outputMicroUsdPerMillion: 575_000 },
+  });
+  assert.equal(paid.tier, "paid");
+  assert.equal(paid.priceLabel, "$0.115 / $0.575 per 1M");
+
+  const untiered = modelDisplay({ id: "custom/model", name: "Custom model", free: false });
+  assert.equal(untiered.tier, null);
+  assert.equal(untiered.priceLabel, null);
 });
 
 test("grouped models search by provider, account, model name and respect active/live restrictions", () => {

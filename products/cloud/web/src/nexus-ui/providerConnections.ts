@@ -104,6 +104,14 @@ export interface ProviderConnectionModel {
   contextLength?: number;
   maxOutputTokens?: number;
   free?: boolean;
+  tier?: "free" | "free_credit" | "paid";
+  available?: boolean;
+  requiresCredits?: boolean;
+  requiresUpgrade?: boolean;
+  pricing?: {
+    inputMicroUsdPerMillion?: number;
+    outputMicroUsdPerMillion?: number;
+  };
 }
 
 export interface ProviderConnectionModelsPage {

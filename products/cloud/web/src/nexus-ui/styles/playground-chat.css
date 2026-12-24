@@ -2135,3 +2135,40 @@
     flex-basis: 100%;
   }
 }
+
+.pg-error-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pg-error-link:hover {
+  background: var(--hover);
+}
+
+.pg-model-tier {
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.pg-model-tier-credit {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.pg-model-tier-paid {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}

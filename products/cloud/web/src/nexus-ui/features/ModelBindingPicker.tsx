@@ -1423,7 +1423,13 @@ export function ModelBindingPicker({
                             {managedSelected && model.id === MANAGED_INFERENCE_MODEL ? (
                               <Badge tone="accent">Default</Badge>
                             ) : null}
-                            {model.free ? <Badge tone="success">Free</Badge> : null}
+                            {model.tier === "free" || (!model.tier && model.free) ? (
+                              <Badge tone="success">Free</Badge>
+                            ) : model.tier === "free_credit" ? (
+                              <Badge tone="info">Starter credit</Badge>
+                            ) : model.tier === "paid" ? (
+                              <Badge tone="accent">Starter+</Badge>
+                            ) : null}
                             {model.contextLength ? (
                               <span className="cell-sub">{formatContextLength(model.contextLength)}</span>
                             ) : null}

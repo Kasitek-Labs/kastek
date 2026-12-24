@@ -82,6 +82,11 @@ test("platform inference failure labels cover quota, config, grant and cancellat
   assert.equal(inferenceFailureLabel("INFERENCE_NOT_CONFIGURED"), "Nexus Default is unavailable");
   assert.equal(inferenceFailureLabel("GRANT_REVOKED"), "Workspace grant revoked");
   assert.equal(inferenceFailureLabel("UPSTREAM_RATE_LIMITED"), "Free model upstream is rate limited");
+  assert.equal(inferenceFailureLabel("PLAN_REQUIRED"), "Upgrade your plan to use this model");
+  assert.equal(inferenceFailureLabel("INSUFFICIENT_CREDITS"), "Out of AI credits");
+  assert.equal(inferenceFailureLabel("BILLING_NOT_CONFIGURED"), "Paid models are not configured");
+  assert.equal(inferenceFailureLabel("PAID_INFERENCE_NOT_CONFIGURED"), "Paid models are not configured");
+  assert.equal(inferenceFailureLabel("BILLING_UNAVAILABLE"), "Billing service is unavailable");
   assert.equal(inferenceFailureLabel("CLIENT_CANCELLED"), "Request was cancelled");
   assert.equal(inferenceFailureLabel("SOMETHING_NEW"), "Request failed");
 });

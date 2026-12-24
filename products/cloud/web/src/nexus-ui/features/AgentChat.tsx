@@ -47,6 +47,7 @@ import type { AgentFixture, PlaygroundModelSelection } from "../types";
 import { Badge, Button, Modal } from "../primitives";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
+import { modelBillingAction, modelErrorMessage } from "./modelErrors";
 import {
   ActivityNoticeBanner,
   ActivityTrace,
@@ -1161,7 +1162,9 @@ export function AgentChat({
         runningRef.current = false;
         setSending(false);
         const message =
-          typeof data.message === "string" ? data.message : "The run ended before completing.";
+          typeof data.message === "string" && data.message.trim()
+            ? modelErrorMessage(data.message)
+            : "The run ended before completing.";
         setMessages((currentMessages) =>
           currentMessages.map((entry) =>
             entry.id === assistantId
@@ -1474,7 +1477,12 @@ export function AgentChat({
           if (response.latestRun?.status === "failed" && response.latestRun?.error) {
             const error = response.latestRun.error as Record<string, unknown>;
             const message =
-              typeof error.message === "string" ? error.message : "The last run failed.";
+              typeof error.message === "string"
+                ? modelErrorMessage(
+                    error.message,
+                    typeof error.code === "string" ? error.code : undefined,
+                  )
+                : "The last run failed.";
             setChatError({ kind: "error", message, retryKind: "retry" });
           }
         }
@@ -1757,7 +1765,9 @@ export function AgentChat({
         if (status === "failed") {
           setChatError({
             kind: "error",
-            message: response.error?.message ? String(response.error.message) : "The run failed.",
+            message: response.error?.message
+              ? modelErrorMessage(String(response.error.message))
+              : "The run failed.",
             retryKind: "retry",
           });
         }
@@ -2865,6 +2875,15 @@ export function AgentChat({
                             <Button size="sm" variant="secondary" onClick={() => void retryLast()}>
                               <RotateCcw size={13} /> {retryLabel}
                             </Button>
+                          </div>
+                        ) : null}
+                        {modelBillingAction(chatError.message) ? (
+                          <div className="pg-error-actions">
+                            <a className="pg-error-link" href="/usage">
+                              {modelBillingAction(chatError.message) === "credits"
+                                ? "Buy credits"
+                                : "Upgrade plan"}
+                            </a>
                           </div>
                         ) : null}
                       </div>

@@ -62,6 +62,15 @@ export function inferenceFailureLabel(code: string | null | undefined): string {
       return "Free model is temporarily unavailable; no paid fallback was used";
     case "INFERENCE_TIMEOUT":
       return "Free model request timed out";
+    case "PLAN_REQUIRED":
+      return "Upgrade your plan to use this model";
+    case "INSUFFICIENT_CREDITS":
+      return "Out of AI credits";
+    case "BILLING_NOT_CONFIGURED":
+    case "PAID_INFERENCE_NOT_CONFIGURED":
+      return "Paid models are not configured";
+    case "BILLING_UNAVAILABLE":
+      return "Billing service is unavailable";
     case "CLIENT_CANCELLED":
       return "Request was cancelled";
     default:

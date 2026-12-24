@@ -38,7 +38,7 @@ function requireWorkspaceManager(role: string): void {
 function checkoutReturnUrl(config: CloudConfig, override?: string): string {
   if (override) return override;
   const base = (config.frontendUrl ?? config.publicUrl).replace(/\/+$/, "");
-  return `${base}/billing?payment=complete`;
+  return `${base}/usage`;
 }
 
 function disabledOverview(tenantId: string): CloudBillingOverview {

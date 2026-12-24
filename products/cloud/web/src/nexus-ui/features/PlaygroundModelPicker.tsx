@@ -838,8 +838,17 @@ export function PlaygroundModelPicker({
                                       </span>
                                     </span>
                                     <span className="pg-model-option-meta">
-                                      {display.free ? (
+                                      {display.tier === "free" ? (
                                         <span className="pg-model-free">Free</span>
+                                      ) : display.tier === "free_credit" ? (
+                                        <span className="pg-model-tier pg-model-tier-credit">Starter credit</span>
+                                      ) : display.tier === "paid" ? (
+                                        <span className="pg-model-tier pg-model-tier-paid">Starter+</span>
+                                      ) : null}
+                                      {display.priceLabel ? (
+                                        <span className="pg-model-context" title="Price per 1M tokens">
+                                          {display.priceLabel}
+                                        </span>
                                       ) : null}
                                       {display.context ? (
                                         <span className="pg-model-context">{display.context}</span>

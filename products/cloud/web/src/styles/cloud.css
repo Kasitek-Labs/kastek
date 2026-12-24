@@ -638,3 +638,163 @@
   border-radius: 6px;
 }
 .nexus-profile button:hover { background: var(--line); }
+
+/* Billing & usage */
+.billing-plan-list,
+.billing-invoice-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.billing-plan-list {
+  border-top: 1px solid var(--line);
+}
+
+.billing-plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.billing-plan-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.billing-plan-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.billing-plan-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.billing-plan-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.billing-plan-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.billing-invoice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.billing-invoice-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.billing-invoice-row:hover .billing-invoice-number {
+  text-decoration: underline;
+}
+
+.billing-invoice-main,
+.billing-invoice-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.billing-invoice-main {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.billing-invoice-number {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.billing-invoice-date {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.billing-invoice-side {
+  justify-content: flex-end;
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.billing-ledger-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.billing-invoice-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.billing-invoice-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.billing-invoice-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.billing-invoice-line span:last-child {
+  flex: none;
+  font-weight: 550;
+}
+
+@media (max-width: 480px) {
+  .billing-plan-row {
+    flex-wrap: wrap;
+  }
+
+  .billing-invoice-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .billing-invoice-side {
+    justify-content: flex-start;
+  }
+}

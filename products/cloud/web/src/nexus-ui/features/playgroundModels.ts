@@ -35,10 +35,32 @@ export interface PlaygroundModelOption {
   model: ProviderConnectionModel;
 }
 
+export type PlaygroundModelTier = "free" | "free_credit" | "paid";
+
 export interface PlaygroundModelDisplay {
   secondaryName: string | null;
   context: string | null;
   free: boolean;
+  tier: PlaygroundModelTier | null;
+  priceLabel: string | null;
+}
+
+function formatRateMicroUsdPerMillion(value: number): string {
+  const usd = value / 1_000_000;
+  const fixed = usd >= 1 ? usd.toFixed(2) : usd.toFixed(4);
+  return `$${fixed.replace(/0+$/, "").replace(/\.$/, "")}`;
+}
+
+export function modelPriceLabel(pricing: ProviderConnectionModel["pricing"]): string | null {
+  if (!pricing) return null;
+  const input = pricing.inputMicroUsdPerMillion;
+  const output = pricing.outputMicroUsdPerMillion;
+  if (input === undefined && output === undefined) return null;
+  if ((input ?? 0) === 0 && (output ?? 0) === 0) return null;
+  const parts: string[] = [];
+  if (input !== undefined) parts.push(formatRateMicroUsdPerMillion(input));
+  if (output !== undefined) parts.push(formatRateMicroUsdPerMillion(output));
+  return `${parts.join(" / ")} per 1M`;
 }
 
 export function modelOptionKey(connectionId: string, modelId: string): string {
@@ -57,10 +79,18 @@ export function dedupeProviderModels(models: ProviderConnectionModel[]): Provide
 }
 
 export function modelDisplay(model: ProviderConnectionModel): PlaygroundModelDisplay {
+  const tier: PlaygroundModelTier | null =
+    model.tier === "free" || model.tier === "free_credit" || model.tier === "paid"
+      ? model.tier
+      : model.free === true
+        ? "free"
+        : null;
   return {
     secondaryName: modelSecondaryName(model.id, model.name),
     context: formatContextLength(model.contextLength),
-    free: model.free === true,
+    free: tier === "free",
+    tier,
+    priceLabel: tier === "free" ? null : modelPriceLabel(model.pricing),
   };
 }
 
