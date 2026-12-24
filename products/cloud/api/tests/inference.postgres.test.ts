@@ -248,3 +248,46 @@ test(
   }
 },
 );
+
+test(
+  "Postgres store resolves the workspace owner billing contact",
+  { skip: !databaseUrl },
+  async () => {
+    const pool = new Pool({ connectionString: databaseUrl!, connectionTimeoutMillis: 5_000 });
+    try {
+      await runMigrations(pool, schemaDirectory);
+      const store = new PostgresCloudStore(pool);
+      const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+      const owner = await store.ensureAccount({
+        issuer: "https://auth.example.test",
+        subject: `billing-owner-${suffix}@example.com`,
+        email: `billing-owner-${suffix}@example.com`,
+        displayName: "Billing Owner",
+      });
+      const workspace = await store.createWorkspace(owner.id, "Billing Contact Workspace", "owner");
+      const member = await store.ensureAccount({
+        issuer: "https://auth.example.test",
+        subject: `billing-member-${suffix}@example.com`,
+        email: `billing-member-${suffix}@example.com`,
+        displayName: "Billing Member",
+      });
+      await store.addWorkspaceMember(workspace.id, member.id, "member");
+      const contact = await store.getWorkspaceBillingContact(workspace.id);
+      assert.deepEqual(contact, {
+        workspaceId: workspace.id,
+        workspaceName: "Billing Contact Workspace",
+        ownerAccountId: owner.id,
+        ownerIssuer: "https://auth.example.test",
+        ownerSubject: `billing-owner-${suffix}@example.com`,
+        billingEmail: `billing-owner-${suffix}@example.com`,
+        billingName: "Billing Contact Workspace",
+      });
+      assert.equal(
+        await store.getWorkspaceBillingContact("99999999-9999-4999-8999-999999999999"),
+        null,
+      );
+    } finally {
+      await pool.end();
+    }
+  },
+);

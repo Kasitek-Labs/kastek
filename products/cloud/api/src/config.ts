@@ -24,6 +24,38 @@ const configurationSchema = z.object({
   CLOUD_INFERENCE_ENABLED: z.enum(["true", "false"]).default("true"),
   CLOUD_OPENROUTER_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CLOUD_INFERENCE_OPENROUTER_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  CLOUD_INFERENCE_MARKUP_BPS: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(0).max(10_000).default(1_500),
+  ),
+  CLOUD_INFERENCE_FREE_CREDIT_MODELS: z.preprocess(emptyToUndefined, z.string().optional()),
+  CLOUD_INFERENCE_PAID_MODELS: z.preprocess(emptyToUndefined, z.string().optional()),
+  CLOUD_INFERENCE_FREE_CREDIT_MAX_INPUT_MICRO_USD_PER_M: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(0).max(1_000_000_000).default(2_000_000),
+  ),
+  CLOUD_INFERENCE_FREE_CREDIT_MAX_OUTPUT_MICRO_USD_PER_M: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(0).max(1_000_000_000).default(10_000_000),
+  ),
+  CLOUD_INFERENCE_MAX_RESERVATION_OUTPUT_TOKENS: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(200_000).default(4096),
+  ),
+  CLOUD_SEARCH_PROVIDER: z.preprocess(
+    emptyToUndefined,
+    z.enum(["tavily", "brave", "exa"]).optional(),
+  ),
+  CLOUD_SEARCH_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  CLOUD_SEARCH_BASE_COST_MICRO_USD: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(1_000_000).default(5_000),
+  ),
+  CLOUD_SEARCH_TIMEOUT_MS: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1_000).max(120_000).default(20_000),
+  ),
   CLOUD_INFERENCE_GLOBAL_DAILY_REQUESTS: z.preprocess(
     emptyToUndefined,
     z.coerce.number().int().min(1).max(1_000_000).default(1_000),
@@ -116,6 +148,13 @@ export interface CloudInferenceLimitsConfig {
 export interface CloudInferenceConfig {
   enabled: boolean;
   openRouterApiKey: string | null;
+  paidOpenRouterApiKey: string | null;
+  markupBps: number;
+  freeCreditModels: string[];
+  paidModels: string[];
+  freeCreditMaxInputMicroUsdPerM: number;
+  freeCreditMaxOutputMicroUsdPerM: number;
+  maxReservationOutputTokens: number;
   publicUrl: string;
   endpoint: string;
   model: "openrouter/free";
@@ -129,6 +168,14 @@ export interface CloudInferenceConfig {
   global: CloudInferenceLimitsConfig;
   workspaceDefaults: CloudInferenceLimitsConfig;
   workspaceMax: CloudInferenceLimitsConfig;
+}
+
+export interface CloudSearchConfig {
+  enabled: boolean;
+  provider: "tavily" | "brave" | "exa" | null;
+  apiKey: string | null;
+  baseCostMicroUsd: number;
+  timeoutMs: number;
 }
 
 export interface CloudConfig {
@@ -149,8 +196,11 @@ export interface CloudConfig {
   billing: {
     configured: boolean;
     serviceUrl: string | null;
+    serviceSecret: string | null;
+    snapshotSecret: string | null;
   };
   inference: CloudInferenceConfig;
+  search: CloudSearchConfig;
 }
 
 export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): CloudConfig {
@@ -213,6 +263,8 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
     requestsPerMinute: parsed.CLOUD_INFERENCE_MAX_WORKSPACE_REQUESTS_PER_MINUTE,
     maxConcurrent: parsed.CLOUD_INFERENCE_MAX_WORKSPACE_MAX_CONCURRENT,
   };
+  const searchProvider = parsed.CLOUD_SEARCH_PROVIDER ?? null;
+  const searchApiKey = parsed.CLOUD_SEARCH_API_KEY ?? null;
   for (const key of ["dailyRequestLimit", "dailyTokenLimit", "requestsPerMinute", "maxConcurrent"] as const) {
     if (workspaceDefaults[key] > workspaceMax[key]) {
       throw new Error(`CLOUD_INFERENCE workspace default ${key} cannot exceed the configured per-workspace max`);
@@ -241,10 +293,27 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
         parsed.CLOUD_BILLING_SNAPSHOT_SECRET,
       ),
       serviceUrl: parsed.CLOUD_BILLING_SERVICE_URL ?? null,
+      serviceSecret: parsed.CLOUD_BILLING_SERVICE_SECRET ?? null,
+      snapshotSecret: parsed.CLOUD_BILLING_SNAPSHOT_SECRET ?? null,
     },
     inference: {
       enabled: parsed.CLOUD_INFERENCE_ENABLED === "true",
       openRouterApiKey,
+      paidOpenRouterApiKey: parsed.CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY ?? null,
+      markupBps: parsed.CLOUD_INFERENCE_MARKUP_BPS,
+      freeCreditModels: modelAllowlist(
+        parsed.CLOUD_INFERENCE_FREE_CREDIT_MODELS,
+        "CLOUD_INFERENCE_FREE_CREDIT_MODELS",
+      ),
+      paidModels: modelAllowlist(
+        parsed.CLOUD_INFERENCE_PAID_MODELS,
+        "CLOUD_INFERENCE_PAID_MODELS",
+      ),
+      freeCreditMaxInputMicroUsdPerM:
+        parsed.CLOUD_INFERENCE_FREE_CREDIT_MAX_INPUT_MICRO_USD_PER_M,
+      freeCreditMaxOutputMicroUsdPerM:
+        parsed.CLOUD_INFERENCE_FREE_CREDIT_MAX_OUTPUT_MICRO_USD_PER_M,
+      maxReservationOutputTokens: parsed.CLOUD_INFERENCE_MAX_RESERVATION_OUTPUT_TOKENS,
       publicUrl,
       endpoint: `${publicUrl}/v1/inference`,
       model: "openrouter/free",
@@ -259,7 +328,40 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
       workspaceDefaults,
       workspaceMax,
     },
+    search: {
+      enabled: Boolean(searchProvider && searchApiKey),
+      provider: searchProvider,
+      apiKey: searchApiKey,
+      baseCostMicroUsd: parsed.CLOUD_SEARCH_BASE_COST_MICRO_USD,
+      timeoutMs: parsed.CLOUD_SEARCH_TIMEOUT_MS,
+    },
   };
+}
+
+function modelAllowlist(value: string | undefined, name: string): string[] {
+  if (!value) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`${name} must be a JSON array of model ids`);
+  }
+  if (!Array.isArray(parsed))
+    throw new Error(`${name} must be a JSON array of model ids`);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const entry of parsed) {
+    if (typeof entry !== "string")
+      throw new Error(`${name} contains an invalid model id`);
+    const id = entry.trim();
+    if (!id || id.length > 200)
+      throw new Error(`${name} contains an invalid model id`);
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
 }
 
 export function decodeSecretKey(value: string): Buffer {

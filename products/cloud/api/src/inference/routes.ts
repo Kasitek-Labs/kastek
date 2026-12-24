@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import type {
   CloudInferenceAllowance,
+  CloudInferenceBillingStatus,
   CloudInferenceGrant,
+  CloudInferenceModelSummary,
   CloudInferencePolicy,
   CloudInferenceRequestSummary,
   CloudInferenceStatus,
@@ -16,6 +18,14 @@ import { requireWorkspace } from "../accounts/session.js";
 import { CloudHttpError } from "../http/errors.js";
 import { NotFoundError } from "../store/errors.js";
 import type { FetchLike } from "../hosts/verify.js";
+import type { CloudBillingClient } from "../billing/client.js";
+import {
+  billingHttpError,
+  canUseManagedWebSearch,
+  creditAvailableMicroUsd,
+  isPaidPlanSnapshot,
+  loadWorkspaceBilling,
+} from "../billing/service.js";
 import type {
   InferenceAdmissionResult,
   InferenceFinalizationInput,
@@ -23,8 +33,17 @@ import type {
   InferencePolicyOverrides,
   InferencePolicyRecord,
 } from "./types.js";
-import { createFreeModelCatalog } from "./free-models.js";
+import { authenticateInferenceGrant } from "./grant-auth.js";
 import { managedInferenceConstraints } from "./constraints.js";
+import {
+  catalogPricingConfig,
+  computeActualChargeMicroUsd,
+  createModelCatalog,
+  customerRatePerMillionMicroUsd,
+  defaultCatalogModel,
+  estimateReservationMicroUsd,
+  type CatalogModel,
+} from "./model-catalog.js";
 import {
   MANAGED_INFERENCE_LABEL,
   MANAGED_INFERENCE_MODEL,
@@ -35,10 +54,10 @@ import {
   extractActualModel,
   generateInferenceGrantToken,
   mapUpstreamStatus,
+  parseUpstreamCostUsd,
   parseUpstreamUsage,
   resolveTokenAccounting,
   sanitizeInferenceChatRequest,
-  sha256Hex,
   upstreamInferenceHeaders,
 } from "./upstream.js";
 
@@ -140,6 +159,7 @@ async function buildStatus(
   store: CloudStore,
   workspaceId: string,
   now = new Date(),
+  billing?: CloudInferenceBillingStatus,
 ): Promise<CloudInferenceStatus> {
   const [policy, usage, grants] = await Promise.all([
     store.getInferencePolicy(workspaceId),
@@ -203,6 +223,7 @@ async function buildStatus(
     grants: grants.map((grant) => publicInferenceGrant(grant, now.getTime())),
     lastRequest: recent[0] ?? null,
     error,
+    ...(billing ? { billing } : {}),
   };
 }
 
@@ -210,18 +231,6 @@ function requireWorkspaceManager(role: string): void {
   if (role !== "owner" && role !== "admin") {
     throw new CloudHttpError(403, "FORBIDDEN", "Workspace owner or admin role required");
   }
-}
-
-function parseBearerToken(header: string | string[] | undefined): string {
-  const raw = Array.isArray(header) ? header[0] : header;
-  if (!raw || typeof raw !== "string") {
-    throw new CloudHttpError(401, "AUTH_REQUIRED", "A workspace inference grant is required");
-  }
-  const match = /^Bearer\s+(\S+)$/i.exec(raw.trim());
-  if (!match?.[1] || match[1].length > 512) {
-    throw new CloudHttpError(401, "INVALID_GRANT", "The inference grant is invalid");
-  }
-  return match[1];
 }
 
 function safeDurationMs(startedAt: number): number {
@@ -235,71 +244,77 @@ export function registerInferenceRoutes(
     store: CloudStore;
     principalFor: PrincipalResolver;
     fetchImpl: FetchLike;
+    billing?: CloudBillingClient | null;
   },
 ): void {
-  const { config, store, principalFor, fetchImpl } = options;
+  const { config, store, principalFor, fetchImpl, billing } = options;
   const inferenceConfig = config.inference;
-  const freeModels = createFreeModelCatalog({ fetchImpl });
-
-  const requireInferenceAccess = async (
-    request: FastifyRequest,
-  ): Promise<{ grant: InferenceGrantRecord; policy: InferencePolicyRecord | null; apiKey: string }> => {
-    const token = parseBearerToken(request.headers.authorization);
-    const grant = await store.findInferenceGrantByTokenHash(sha256Hex(token));
-    if (!grant) {
-      throw new CloudHttpError(401, "INVALID_GRANT", "The inference grant is invalid");
-    }
-    if (grant.scope !== "inference:invoke") {
-      throw new CloudHttpError(403, "INVALID_GRANT_SCOPE", "The inference grant does not allow inference");
-    }
-    if (grant.revokedAt) {
-      throw new CloudHttpError(403, "GRANT_REVOKED", "The inference grant has been revoked");
-    }
-    if (Date.parse(grant.expiresAt) <= Date.now()) {
-      throw new CloudHttpError(401, "GRANT_EXPIRED", "The inference grant has expired");
-    }
-    if (!inferenceConfig.enabled) {
-      throw new CloudHttpError(503, "INFERENCE_DISABLED", "Platform inference is disabled");
-    }
-    const apiKey = inferenceConfig.openRouterApiKey;
-    if (!apiKey) {
-      throw new CloudHttpError(
-        503,
-        "INFERENCE_NOT_CONFIGURED",
-        "Platform inference is not configured: CLOUD_OPENROUTER_API_KEY is missing",
-      );
-    }
-    const policy = await store.getInferencePolicy(grant.workspaceId);
-    if (policy && policy.enabled === false) {
-      throw new CloudHttpError(403, "INFERENCE_NOT_ENTITLED", "Platform inference is disabled for this workspace");
-    }
-    return { grant, policy, apiKey };
-  };
+  const modelCatalog = createModelCatalog({
+    fetchImpl,
+    config: catalogPricingConfig(inferenceConfig),
+  });
 
   app.get("/v1/inference/models", async (request, reply) => {
-    await requireInferenceAccess(request);
+    const { grant } = await authenticateInferenceGrant(store, config, request, {
+      requireFreeApiKey: true,
+    });
     const query = (request.query ?? {}) as Record<string, unknown>;
-    let models: Array<{ id: string; name: string; contextLength?: number }>;
+    let catalogModels: CatalogModel[];
     try {
-      models = await freeModels.list({ refresh: query.refresh === "true" || query.refresh === "1" });
+      catalogModels = await modelCatalog.list({
+        refresh: query.refresh === "true" || query.refresh === "1",
+      });
     } catch {
-      models = [{ id: MANAGED_INFERENCE_MODEL, name: "Nexus Default" }];
+      catalogModels = [defaultCatalogModel(inferenceConfig.model)];
     }
-    reply.header("cache-control", "no-store");
-    // Versioned, additive constraints. Advertised from the same configuration
-    // the request path enforces, so an Agent Server can plan each call
-    // against the real gateway limits instead of guessing. Legacy clients
-    // that ignore `constraints` keep using `contextLength` and receive the
-    // same 413/400 shape as before.
-    return {
-      defaultModel: MANAGED_INFERENCE_MODEL,
-      models: models.map((model) => ({
+    const visibleModels = billing
+      ? catalogModels
+      : catalogModels.filter((model) => model.tier === "free");
+    let snapshot = null;
+    if (billing) {
+      try {
+        snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId);
+      } catch {
+        snapshot = null;
+      }
+    }
+    const paidPlan = snapshot ? isPaidPlanSnapshot(snapshot) : false;
+    const hasCredits = snapshot ? creditAvailableMicroUsd(snapshot) > 0n : false;
+    const models: CloudInferenceModelSummary[] = visibleModels.map((model) => {
+      const available =
+        model.tier === "free"
+          ? true
+          : model.tier === "free_credit"
+            ? hasCredits
+            : paidPlan && hasCredits;
+      return {
         id: model.id,
         name: model.name,
-        free: true,
-        ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
-      })),
-      constraints: managedInferenceConstraints(inferenceConfig, models),
+        free: model.tier === "free",
+        ...(model.contextLength !== undefined
+          ? { contextLength: model.contextLength }
+          : {}),
+        tier: model.tier,
+        available,
+        requiresCredits: model.tier !== "free",
+        requiresUpgrade: model.tier === "paid",
+        pricing: {
+          inputMicroUsdPerMillion: customerRatePerMillionMicroUsd(
+            model.inputMicroUsdPerMillion,
+            inferenceConfig.markupBps,
+          ),
+          outputMicroUsdPerMillion: customerRatePerMillionMicroUsd(
+            model.outputMicroUsdPerMillion,
+            inferenceConfig.markupBps,
+          ),
+        },
+      };
+    });
+    reply.header("cache-control", "no-store");
+    return {
+      defaultModel: inferenceConfig.model,
+      models,
+      constraints: managedInferenceConstraints(inferenceConfig, visibleModels),
     };
   });
 
@@ -307,7 +322,36 @@ export function registerInferenceRoutes(
     const account = await principalFor(request);
     const { workspaceId } = request.params as { workspaceId: string };
     await requireWorkspace(store, account.id, workspaceId);
-    return { inference: await buildStatus(config, store, workspaceId) };
+    let billingStatus: CloudInferenceBillingStatus | undefined;
+    if (billing) {
+      try {
+        const snapshot = await billing.snapshot(workspaceId);
+        billingStatus = {
+          configured: true,
+          linked: true,
+          planKey: snapshot.plan?.key ?? null,
+          planName: snapshot.plan?.name ?? null,
+          access: snapshot.access,
+          canUsePaidModels: isPaidPlanSnapshot(snapshot),
+          canUseManagedSearch: canUseManagedWebSearch(snapshot),
+          credits: snapshot.credits,
+        };
+      } catch {
+        billingStatus = {
+          configured: true,
+          linked: false,
+          planKey: null,
+          planName: null,
+          access: null,
+          canUsePaidModels: false,
+          canUseManagedSearch: false,
+          credits: null,
+        };
+      }
+    }
+    return {
+      inference: await buildStatus(config, store, workspaceId, new Date(), billingStatus),
+    };
   });
 
   app.post(
@@ -435,25 +479,37 @@ export function registerInferenceRoutes(
       const requestId = randomUUID();
       const startedAt = Date.now();
       reply.header("x-kasitek-request-id", requestId);
-      const { grant, policy, apiKey } = await requireInferenceAccess(request);
+      const { grant, policy, apiKey: freeApiKey } = await authenticateInferenceGrant(
+        store,
+        config,
+        request,
+      );
       const bodyRecord =
         request.body && typeof request.body === "object" && !Array.isArray(request.body)
           ? (request.body as Record<string, unknown>)
           : null;
       const rawRequestedModel =
         typeof bodyRecord?.model === "string" ? bodyRecord.model.trim() : "";
-      let allowedFreeModels: ReadonlySet<string> | undefined;
-      if (rawRequestedModel && rawRequestedModel !== MANAGED_INFERENCE_MODEL) {
+      let allowedModelIds: ReadonlySet<string> | undefined;
+      let selectedCatalogModel: CatalogModel | null = null;
+      if (rawRequestedModel && rawRequestedModel !== inferenceConfig.model) {
+        let catalogModels: CatalogModel[] = [];
         try {
-          allowedFreeModels = await freeModels.allowedModelIds();
+          catalogModels = await modelCatalog.list();
         } catch {
-          allowedFreeModels = new Set();
+          catalogModels = [];
         }
+        const selectableModels = billing
+          ? catalogModels
+          : catalogModels.filter((entry) => entry.tier === "free");
+        allowedModelIds = new Set(selectableModels.map((entry) => entry.id));
+        selectedCatalogModel =
+          selectableModels.find((entry) => entry.id === rawRequestedModel) ?? null;
       }
       const sanitized = sanitizeInferenceChatRequest(
         request.body,
         inferenceConfig,
-        allowedFreeModels,
+        allowedModelIds,
       );
       if (!sanitized.ok) {
         throw new CloudHttpError(sanitized.status, sanitized.code, sanitized.message, {
@@ -462,6 +518,150 @@ export function registerInferenceRoutes(
       }
       const prepared = sanitized.request;
       const requestedModel = prepared.model;
+      const model =
+        requestedModel === inferenceConfig.model
+          ? defaultCatalogModel(inferenceConfig.model)
+          : selectedCatalogModel ?? defaultCatalogModel(inferenceConfig.model);
+      reply.header("x-kasitek-model-tier", model.tier);
+
+      let upstreamApiKey: string;
+      let upstreamBody = prepared.upstreamBody;
+      let billingReservation: {
+        reservationId: string;
+        tenantId: string;
+        reservedMicroUsd: string;
+        model: CatalogModel;
+      } | null = null;
+      let billingFinalized = false;
+      const settleBilling = async (
+        actualMicroUsd: number,
+        detail: Record<string, unknown>,
+      ): Promise<void> => {
+        if (!billing || !billingReservation || billingFinalized) return;
+        billingFinalized = true;
+        try {
+          await billing.settleCreditReservation(billingReservation.reservationId, {
+            tenantId: billingReservation.tenantId,
+            actualMicroUsd: actualMicroUsd.toString(),
+            meterKey: "agent_ai_cost",
+            reference: requestId,
+            metadata: {
+              model: billingReservation.model.id,
+              tier: billingReservation.model.tier,
+              ...detail,
+            },
+          });
+        } catch (error) {
+          request.log.error(
+            {
+              requestId,
+              message: error instanceof Error ? error.message.slice(0, 200) : "settlement failed",
+            },
+            "inference credit settlement failed",
+          );
+        }
+      };
+      const releaseBilling = async (reason: string): Promise<void> => {
+        if (!billing || !billingReservation || billingFinalized) return;
+        billingFinalized = true;
+        try {
+          await billing.releaseCreditReservation(billingReservation.reservationId, {
+            tenantId: billingReservation.tenantId,
+            reason,
+          });
+        } catch (error) {
+          request.log.error(
+            {
+              requestId,
+              message: error instanceof Error ? error.message.slice(0, 200) : "release failed",
+            },
+            "inference credit release failed",
+          );
+        }
+      };
+
+      if (model.tier === "free") {
+        if (!freeApiKey) {
+          throw new CloudHttpError(
+            503,
+            "INFERENCE_NOT_CONFIGURED",
+            "Platform inference is not configured: CLOUD_OPENROUTER_API_KEY is missing",
+          );
+        }
+        upstreamApiKey = freeApiKey;
+      } else {
+        if (!billing) {
+          throw new CloudHttpError(
+            503,
+            "BILLING_NOT_CONFIGURED",
+            "Managed paid inference requires the billing service to be configured",
+          );
+        }
+        const paidApiKey = inferenceConfig.paidOpenRouterApiKey;
+        if (!paidApiKey) {
+          throw new CloudHttpError(
+            503,
+            "PAID_INFERENCE_NOT_CONFIGURED",
+            "Managed paid inference is not configured: CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY is missing",
+          );
+        }
+        const snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId);
+        if (model.tier === "paid" && !isPaidPlanSnapshot(snapshot)) {
+          throw new CloudHttpError(402, "PLAN_REQUIRED", "Upgrade to a paid plan to use this model", {
+            details: { model: model.id, tier: "paid", requiredPlan: "agents-starter" },
+          });
+        }
+        const effectiveMaxOutputTokens =
+          prepared.maxOutputTokens > 0
+            ? prepared.maxOutputTokens
+            : inferenceConfig.maxReservationOutputTokens;
+        if (prepared.maxOutputTokens === 0) {
+          upstreamBody = { ...prepared.upstreamBody, max_tokens: effectiveMaxOutputTokens };
+        }
+        const reservationMicroUsd = estimateReservationMicroUsd({
+          model,
+          inputTokens: prepared.estimatedInputTokens,
+          maxOutputTokens: effectiveMaxOutputTokens,
+          markupBps: inferenceConfig.markupBps,
+        });
+        let reservation;
+        try {
+          reservation = await billing.reserveCredits({
+            tenantId: grant.workspaceId,
+            amountMicroUsd: reservationMicroUsd.toString(),
+            reference: requestId,
+            idempotencyKey: `inference:${requestId}`,
+            ttlSeconds: Math.max(30, Math.ceil(inferenceConfig.requestTimeoutMs / 1000) + 15),
+            metadata: {
+              model: model.id,
+              tier: model.tier,
+              requestId,
+              estimatedInputTokens: prepared.estimatedInputTokens,
+              maxOutputTokens: effectiveMaxOutputTokens,
+            },
+          });
+        } catch (error) {
+          throw billingHttpError(error);
+        }
+        if (!reservation.reserved || !reservation.reservationId) {
+          throw new CloudHttpError(402, "INSUFFICIENT_CREDITS", "Insufficient AI credits for this model", {
+            details: {
+              availableMicroUsd: reservation.availableMicroUsd,
+              requiredMicroUsd: reservation.requiredMicroUsd,
+              fallbackModel: inferenceConfig.model,
+              topUpRequired: true,
+            },
+          });
+        }
+        billingReservation = {
+          reservationId: reservation.reservationId,
+          tenantId: grant.workspaceId,
+          reservedMicroUsd: reservation.reservedMicroUsd,
+          model,
+        };
+        upstreamApiKey = paidApiKey;
+      }
+
       const workspaceLimits = effectiveInferenceLimits(inferenceConfig, policy);
       const now = new Date();
       const reservationExpiresAt = new Date(now.getTime() + inferenceConfig.requestTimeoutMs + 10_000);
@@ -470,22 +670,29 @@ export function registerInferenceRoutes(
       // capacity; the finalizer reconciles actual upstream usage instead, and
       // the per-workspace concurrency limit bounds in-flight work.
       const reservedTokens = Math.max(1, prepared.estimatedInputTokens + prepared.maxOutputTokens);
-      const admission: InferenceAdmissionResult = await store.admitInferenceRequest({
-        requestId,
-        workspaceId: grant.workspaceId,
-        grantId: grant.id,
-        accountId: grant.createdByAccountId,
-        requestedModel,
-        stream: prepared.stream,
-        estimatedInputTokens: prepared.estimatedInputTokens,
-        maxOutputTokens: prepared.maxOutputTokens,
-        reservedTokens,
-        now,
-        expiresAt: reservationExpiresAt,
-        workspaceLimits,
-        globalLimits: inferenceConfig.global,
-      });
+      let admission: InferenceAdmissionResult;
+      try {
+        admission = await store.admitInferenceRequest({
+          requestId,
+          workspaceId: grant.workspaceId,
+          grantId: grant.id,
+          accountId: grant.createdByAccountId,
+          requestedModel,
+          stream: prepared.stream,
+          estimatedInputTokens: prepared.estimatedInputTokens,
+          maxOutputTokens: prepared.maxOutputTokens,
+          reservedTokens,
+          now,
+          expiresAt: reservationExpiresAt,
+          workspaceLimits,
+          globalLimits: inferenceConfig.global,
+        });
+      } catch (error) {
+        await releaseBilling("admission_error");
+        throw error;
+      }
       if (!admission.admitted) {
+        await releaseBilling("inference_not_admitted");
         const code = admission.code ?? "RATE_LIMITED";
         const statusCode = code === "INFERENCE_NOT_ENTITLED" ? 403 : 429;
         throw new CloudHttpError(statusCode, code, admission.message ?? "Inference request was not admitted", {
@@ -542,14 +749,15 @@ export function registerInferenceRoutes(
       try {
         upstream = await fetchImpl(inferenceConfig.upstreamUrl, {
           method: "POST",
-          headers: upstreamInferenceHeaders(apiKey, prepared.stream),
-          body: JSON.stringify(prepared.upstreamBody),
+          headers: upstreamInferenceHeaders(upstreamApiKey, prepared.stream),
+          body: JSON.stringify(upstreamBody),
           signal: controller.signal,
           redirect: "manual",
         });
       } catch {
         cleanup();
         if (clientCancelled) {
+          await releaseBilling("client_cancelled");
           await finalizeOnce({
             status: "cancelled",
             inputTokens: 0,
@@ -563,6 +771,7 @@ export function registerInferenceRoutes(
           return reply.code(499).send();
         }
         if (timedOut) {
+          await releaseBilling("upstream_timeout");
           await finalizeOnce({
             status: "failed",
             inputTokens: 0,
@@ -575,6 +784,7 @@ export function registerInferenceRoutes(
           });
           throw new CloudHttpError(504, "INFERENCE_TIMEOUT", "The free model timed out");
         }
+        await releaseBilling("upstream_unavailable");
         await finalizeOnce({
           status: "failed",
           inputTokens: 0,
@@ -591,6 +801,7 @@ export function registerInferenceRoutes(
       if (upstream.status >= 300 && upstream.status < 400) {
         cleanup();
         await upstream.body?.cancel().catch(() => undefined);
+        await releaseBilling("upstream_redirect_blocked");
         await finalizeOnce({
           status: "failed",
           inputTokens: 0,
@@ -607,6 +818,7 @@ export function registerInferenceRoutes(
         cleanup();
         await upstream.body?.cancel().catch(() => undefined);
         const mapped = mapUpstreamStatus(upstream.status);
+        await releaseBilling("upstream_error");
         await finalizeOnce({
           status: "failed",
           inputTokens: 0,
@@ -633,6 +845,7 @@ export function registerInferenceRoutes(
           payload = await upstream.json();
         } catch {
           cleanup();
+          await releaseBilling("upstream_invalid_response");
           await finalizeOnce({
             status: "failed",
             inputTokens: 0,
@@ -653,6 +866,7 @@ export function registerInferenceRoutes(
           !Array.isArray((payload as Record<string, unknown>).choices) ||
           (payload as Record<string, unknown>).error
         ) {
+          await releaseBilling("upstream_invalid_response");
           await finalizeOnce({
             status: "failed",
             inputTokens: 0,
@@ -673,6 +887,22 @@ export function registerInferenceRoutes(
         );
         const responsePayload = payload as Record<string, unknown>;
         responsePayload.model = actualModel;
+        if (billingReservation) {
+          const actualCost = computeActualChargeMicroUsd({
+            model: billingReservation.model,
+            inputTokens: tokens.inputTokens,
+            outputTokens: tokens.outputTokens,
+            upstreamCostUsd: parseUpstreamCostUsd(responsePayload.usage),
+            markupBps: inferenceConfig.markupBps,
+          });
+          await settleBilling(actualCost, {
+            status: "completed",
+            inputTokens: tokens.inputTokens,
+            outputTokens: tokens.outputTokens,
+            totalTokens: tokens.totalTokens,
+          });
+          reply.header("x-kasitek-cost-micro-usd", String(actualCost));
+        }
         try {
           await finalizeOnce({
             status: "completed",
@@ -700,6 +930,7 @@ export function registerInferenceRoutes(
 
       if (!upstream.body) {
         cleanup();
+        await releaseBilling("upstream_empty_stream");
         await finalizeOnce({
           status: "failed",
           inputTokens: 0,
@@ -731,6 +962,9 @@ export function registerInferenceRoutes(
         cleanup();
         const cancelled = clientCancelled;
         const timeout = timedOut;
+        await releaseBilling(
+          cancelled ? "client_cancelled" : timeout ? "upstream_timeout" : "upstream_stream_failed",
+        );
         await finalizeOnce({
           status: cancelled ? "cancelled" : "failed",
           inputTokens: 0,
@@ -754,6 +988,8 @@ export function registerInferenceRoutes(
       const contentType = upstream.headers.get("content-type")?.includes("text/event-stream")
         ? upstream.headers.get("content-type")!
         : "text/event-stream; charset=utf-8";
+      if (billingReservation)
+        reply.header("x-kasitek-reserved-micro-usd", billingReservation.reservedMicroUsd);
       reply
         .code(200)
         .header("content-type", contentType)
@@ -816,6 +1052,33 @@ export function registerInferenceRoutes(
               inspector.outputChars,
             );
             const actualModel = inspector.model ?? requestedModel;
+            if (billingReservation) {
+              const hasMeteredOutput =
+                inspector.usage !== null ||
+                inspector.costUsd !== null ||
+                inspector.outputChars > 0;
+              if (hasMeteredOutput) {
+                const actualCost = computeActualChargeMicroUsd({
+                  model: billingReservation.model,
+                  inputTokens: tokens.inputTokens,
+                  outputTokens: tokens.outputTokens,
+                  upstreamCostUsd: inspector.costUsd,
+                  markupBps: inferenceConfig.markupBps,
+                });
+                await settleBilling(actualCost, {
+                  status: streamError.status,
+                  stream: true,
+                  inputTokens: tokens.inputTokens,
+                  outputTokens: tokens.outputTokens,
+                  totalTokens: tokens.totalTokens,
+                });
+              } else {
+                await releaseBilling(
+                  streamError.code ??
+                    (streamError.status === "cancelled" ? "client_cancelled" : "upstream_stream_failed"),
+                );
+              }
+            }
             try {
               await finalizeOnce({
                 status: streamError.status,

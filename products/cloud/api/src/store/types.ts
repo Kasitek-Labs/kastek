@@ -31,6 +31,16 @@ export interface EnsureAccountInput {
   displayName: string;
 }
 
+export interface WorkspaceBillingContact {
+  workspaceId: string;
+  workspaceName: string;
+  ownerAccountId: string | null;
+  ownerIssuer: string | null;
+  ownerSubject: string | null;
+  billingEmail: string;
+  billingName: string;
+}
+
 export type CloudHostPairingStatus = "unpaired" | "active" | "revoked";
 
 export interface HostPatch {
@@ -140,6 +150,7 @@ export interface CloudStore {
   ensureDefaultWorkspace(accountId: string): Promise<CloudWorkspace>;
   listWorkspaces(accountId: string): Promise<CloudWorkspace[]>;
   getWorkspace(accountId: string, workspaceId: string): Promise<CloudWorkspace | null>;
+  getWorkspaceBillingContact(workspaceId: string): Promise<WorkspaceBillingContact | null>;
   createWorkspace(accountId: string, name: string, role?: CloudWorkspaceRole): Promise<CloudWorkspace>;
   addWorkspaceMember(workspaceId: string, accountId: string, role: CloudWorkspaceRole): Promise<void>;
   removeWorkspaceMember(workspaceId: string, accountId: string): Promise<void>;
