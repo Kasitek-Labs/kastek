@@ -143,7 +143,10 @@ export class BillingClient {
       `/internal/entitlements?product=${this.config.product}&tenantId=${encodeURIComponent(tenantId)}`,
     );
     if (response.status === 404) {
-      throw new Error("Billing account is not linked for this tenant");
+      throw new BillingRequestError(
+        404,
+        "Billing account is not linked for this tenant",
+      );
     }
     const body = await this.json<{
       snapshot: BillingEntitlementSnapshot;
