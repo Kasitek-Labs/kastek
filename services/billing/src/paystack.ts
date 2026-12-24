@@ -57,7 +57,7 @@ export interface BillingProvider {
   readonly name: string;
   initializeCheckout(request: {
     email: string;
-    planCode: string;
+    planCode?: string;
     amountMinor: bigint;
     currency: string;
     reference: string;
@@ -181,7 +181,7 @@ export class PaystackProvider implements BillingProvider {
 
   async initializeCheckout(request: {
     email: string;
-    planCode: string;
+    planCode?: string;
     amountMinor: bigint;
     currency: string;
     reference: string;
@@ -195,7 +195,7 @@ export class PaystackProvider implements BillingProvider {
         email: request.email,
         amount: Number(request.amountMinor),
         currency: request.currency,
-        plan: request.planCode,
+        ...(request.planCode ? { plan: request.planCode } : {}),
         reference: request.reference,
         callback_url: request.callbackUrl,
         metadata: request.metadata,

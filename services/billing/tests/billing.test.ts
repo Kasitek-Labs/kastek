@@ -9,6 +9,7 @@ import {
   createBillingAuthority,
 } from "@kasitek-labs/server-support/billing-authority";
 import { createAdminAuthority } from "@kasitek-labs/server-support/admin-authority";
+import { expireCreditReservations } from "../src/credits.js";
 import { loadConfig } from "../src/config.js";
 import { buildApi } from "../src/api.js";
 import { expireTrialsAndGrace, renewalPeriod } from "../src/subscriptions.js";
@@ -37,6 +38,12 @@ interface FakeTransaction {
   periodStart: string;
   periodEnd: string;
   status: string;
+}
+
+function fakeTransactionId(reference: string): number {
+  let hash = 7;
+  for (const char of reference) hash = (hash * 31 + char.charCodeAt(0)) % 1_000_000_000;
+  return 100_000 + hash;
 }
 
 class FakePaystack {
@@ -107,7 +114,7 @@ class FakePaystack {
       return send(200, {
         status: true,
         data: {
-          id: 123456,
+          id: fakeTransactionId(reference),
           status: value.status,
           reference,
           amount: value.amount,
@@ -1845,4 +1852,660 @@ test("invalid webhook signature is rejected", { skip }, async () => {
     payload: JSON.stringify({ event: "charge.success", data: {} }),
   });
   assert.equal(response.statusCode, 401);
+});
+
+async function postPaystackWebhook(event: unknown) {
+  const raw = JSON.stringify(event);
+  const signature = createHmac("sha512", PAYSTACK_SECRET).update(raw).digest("hex");
+  return app.inject({
+    method: "POST",
+    url: "/webhooks/paystack",
+    headers: {
+      "content-type": "application/json",
+      "x-paystack-signature": signature,
+    },
+    payload: raw,
+  });
+}
+
+test("credit packs checkout grants purchase credits and a full refund revokes them", { skip }, async () => {
+  const packs = await app.inject({
+    method: "GET",
+    url: "/internal/credit-packs",
+    headers: productHeaders("GET", "/internal/credit-packs", undefined, "agents"),
+  });
+  assert.equal(packs.statusCode, 200, packs.body);
+  const packList = packs.json().packs as Array<{
+    key: string;
+    grossAmountMinor: string;
+    creditsMicroUsd: string;
+  }>;
+  assert.deepEqual(
+    packList.map((pack) => pack.key),
+    ["agents-credits-10usd", "agents-credits-25usd", "agents-credits-50usd"],
+  );
+  assert.equal(packList[0]!.creditsMicroUsd, "10000000");
+  assert.equal(packList[0]!.grossAmountMinor, "19900");
+
+  const accountBody = {
+    product: "agents",
+    tenantId: "agents-pack-test",
+    name: "Pack Test",
+    billingEmail: "pack-test@example.test",
+  };
+  const account = await app.inject({
+    method: "POST",
+    url: "/internal/accounts/ensure",
+    headers: productHeaders("POST", "/internal/accounts/ensure", accountBody, "agents"),
+    payload: accountBody,
+  });
+  assert.equal(account.statusCode, 200, account.body);
+
+  const initial = await app.inject({
+    method: "GET",
+    url: "/internal/credits?product=agents&tenantId=agents-pack-test",
+    headers: productHeaders("GET", "/internal/credits", undefined, "agents"),
+  });
+  assert.equal(initial.statusCode, 200, initial.body);
+  assert.equal(initial.json().credits.balance, "1000000");
+  assert.equal(initial.json().credits.expiringAvailable, "1000000");
+  assert.equal(initial.json().credits.purchasedAvailable, "0");
+
+  const checkoutBody = {
+    tenantId: "agents-pack-test",
+    packKey: "agents-credits-10usd",
+    idempotencyKey: "pack-checkout-1",
+    returnUrl: "http://localhost:3000/billing?payment=complete",
+  };
+  const checkout = await app.inject({
+    method: "POST",
+    url: "/internal/checkout/credit-pack",
+    headers: productHeaders("POST", "/internal/checkout/credit-pack", checkoutBody, "agents"),
+    payload: checkoutBody,
+  });
+  assert.equal(checkout.statusCode, 200, checkout.body);
+  const reference = checkout.json().reference as string;
+  assert.equal(checkout.json().packKey, "agents-credits-10usd");
+  assert.equal(checkout.json().reused, false);
+  assert.match(checkout.json().authorizationUrl, /pay\.example/);
+
+  const replayCheckout = await app.inject({
+    method: "POST",
+    url: "/internal/checkout/credit-pack",
+    headers: productHeaders("POST", "/internal/checkout/credit-pack", checkoutBody, "agents"),
+    payload: checkoutBody,
+  });
+  assert.equal(replayCheckout.statusCode, 200, replayCheckout.body);
+  assert.equal(replayCheckout.json().reference, reference);
+  assert.equal(replayCheckout.json().reused, true);
+
+  const verified = await app.inject({
+    method: "POST",
+    url: `/internal/checkout/${reference}/verify`,
+    headers: productHeaders(
+      "POST",
+      `/internal/checkout/${reference}/verify`,
+      { tenantId: "agents-pack-test" },
+      "agents",
+    ),
+    payload: { tenantId: "agents-pack-test" },
+  });
+  assert.equal(verified.statusCode, 200, verified.body);
+  assert.equal(verified.json().status, "completed");
+  assert.equal(verified.json().kind, "credit_pack");
+  assert.equal(verified.json().creditPackKey, "agents-credits-10usd");
+  assert.equal(verified.json().creditsGrantedMicroUsd, "10000000");
+  assert.equal(verified.json().subscriptionId, null);
+  assert.ok(verified.json().invoiceId);
+
+  const afterPurchase = await app.inject({
+    method: "GET",
+    url: "/internal/credits?product=agents&tenantId=agents-pack-test",
+    headers: productHeaders("GET", "/internal/credits", undefined, "agents"),
+  });
+  assert.equal(afterPurchase.statusCode, 200, afterPurchase.body);
+  assert.equal(afterPurchase.json().credits.balance, "11000000");
+  assert.equal(afterPurchase.json().credits.expiringAvailable, "1000000");
+  assert.equal(afterPurchase.json().credits.purchasedAvailable, "10000000");
+  assert.equal(afterPurchase.json().credits.reserved, "0");
+  assert.equal(afterPurchase.json().credits.available, "11000000");
+  assert.equal(afterPurchase.json().credits.totalAvailable, "11000000");
+  const purchaseGrant = afterPurchase
+    .json()
+    .grants.find((grant: { source: string }) => grant.source === "PURCHASE");
+  assert.ok(purchaseGrant);
+  assert.equal(purchaseGrant.remainingAmount, 10000000);
+
+  const invoices = await app.inject({
+    method: "GET",
+    url: "/internal/invoices?product=agents&tenantId=agents-pack-test",
+    headers: productHeaders("GET", "/internal/invoices", undefined, "agents"),
+  });
+  assert.equal(invoices.statusCode, 200, invoices.body);
+  const packInvoice = invoices
+    .json()
+    .invoices.find((invoice: { id: string }) => invoice.id === verified.json().invoiceId);
+  assert.ok(packInvoice);
+  assert.equal(packInvoice.status, "paid");
+  assert.equal(packInvoice.totalMinor, "19900");
+  assert.match(packInvoice.lines[0].description, /AI credit top-up/);
+
+  const replayVerify = await app.inject({
+    method: "POST",
+    url: `/internal/checkout/${reference}/verify`,
+    headers: productHeaders(
+      "POST",
+      `/internal/checkout/${reference}/verify`,
+      { tenantId: "agents-pack-test" },
+      "agents",
+    ),
+    payload: { tenantId: "agents-pack-test" },
+  });
+  assert.equal(replayVerify.statusCode, 200, replayVerify.body);
+  assert.equal(replayVerify.json().status, "completed");
+  const afterReplay = await pool.query<{ balance: string }>(
+    `SELECT balance::text FROM billing.credit_accounts
+      WHERE billing_account_id=$1`,
+    [account.json().accountId],
+  );
+  assert.equal(afterReplay.rows[0]!.balance, "11000000");
+
+  const refund = await postPaystackWebhook({
+    event: "refund.processed",
+    data: { transaction_reference: reference, amount: 19900 },
+  });
+  assert.equal(refund.statusCode, 200, refund.body);
+  assert.equal(refund.json().processed, true);
+
+  const afterRefund = await app.inject({
+    method: "GET",
+    url: "/internal/credits?product=agents&tenantId=agents-pack-test",
+    headers: productHeaders("GET", "/internal/credits", undefined, "agents"),
+  });
+  assert.equal(afterRefund.statusCode, 200, afterRefund.body);
+  assert.equal(afterRefund.json().credits.balance, "1000000");
+  assert.equal(afterRefund.json().credits.purchasedAvailable, "0");
+  assert.equal(afterRefund.json().credits.expiringAvailable, "1000000");
+
+  const refundedInvoices = await app.inject({
+    method: "GET",
+    url: "/internal/invoices?product=agents&tenantId=agents-pack-test",
+    headers: productHeaders("GET", "/internal/invoices", undefined, "agents"),
+  });
+  const refundedInvoice = refundedInvoices
+    .json()
+    .invoices.find((invoice: { id: string }) => invoice.id === verified.json().invoiceId);
+  assert.equal(refundedInvoice.status, "refunded");
+});
+
+test("credit pack webhook activation and consumed-credit refund reconciliation", { skip }, async () => {
+  const accountBody = {
+    product: "agents",
+    tenantId: "agents-pack-webhook",
+    name: "Pack Webhook",
+    billingEmail: "pack-webhook@example.test",
+  };
+  const account = await app.inject({
+    method: "POST",
+    url: "/internal/accounts/ensure",
+    headers: productHeaders("POST", "/internal/accounts/ensure", accountBody, "agents"),
+    payload: accountBody,
+  });
+  assert.equal(account.statusCode, 200, account.body);
+
+  const checkoutBody = {
+    tenantId: "agents-pack-webhook",
+    packKey: "agents-credits-25usd",
+    idempotencyKey: "pack-webhook-checkout-1",
+    returnUrl: "http://localhost:3000/billing?payment=complete",
+  };
+  const checkout = await app.inject({
+    method: "POST",
+    url: "/internal/checkout/credit-pack",
+    headers: productHeaders("POST", "/internal/checkout/credit-pack", checkoutBody, "agents"),
+    payload: checkoutBody,
+  });
+  assert.equal(checkout.statusCode, 200, checkout.body);
+  const reference = checkout.json().reference as string;
+
+  const webhook = await postPaystackWebhook({
+    event: "charge.success",
+    data: {
+      id: 9091,
+      status: "success",
+      reference,
+      amount: 49900,
+      currency: "ZAR",
+      customer: { customer_code: "CUS_TEST" },
+    },
+  });
+  assert.equal(webhook.statusCode, 200, webhook.body);
+  assert.equal(webhook.json().processed, true);
+
+  const granted = await app.inject({
+    method: "GET",
+    url: "/internal/credits?product=agents&tenantId=agents-pack-webhook",
+    headers: productHeaders("GET", "/internal/credits", undefined, "agents"),
+  });
+  assert.equal(granted.statusCode, 200, granted.body);
+  assert.equal(granted.json().credits.balance, "26000000");
+  assert.equal(granted.json().credits.purchasedAvailable, "25000000");
+
+  const usageBody = {
+    product: "agents",
+    tenantId: "agents-pack-webhook",
+    meterKey: "agent_ai_cost",
+    quantity: "5000000",
+    idempotencyKey: "agents-pack-usage-1",
+  };
+  const usage = await app.inject({
+    method: "POST",
+    url: "/internal/usage",
+    headers: productHeaders("POST", "/internal/usage", usageBody, "agents"),
+    payload: usageBody,
+  });
+  assert.equal(usage.statusCode, 200, usage.body);
+  assert.equal(usage.json().creditsCharged, "5000000");
+  assert.equal(usage.json().balance, "21000000");
+
+  const afterUsage = await app.inject({
+    method: "GET",
+    url: "/internal/credits?product=agents&tenantId=agents-pack-webhook",
+    headers: productHeaders("GET", "/internal/credits", undefined, "agents"),
+  });
+  assert.equal(afterUsage.json().credits.expiringAvailable, "0");
+  assert.equal(afterUsage.json().credits.purchasedAvailable, "21000000");
+
+  const refund = await postPaystackWebhook({
+    event: "refund.processed",
+    data: { transaction_reference: reference, amount: 49900 },
+  });
+  assert.equal(refund.statusCode, 200, refund.body);
+  assert.equal(refund.json().processed, true);
+
+  const afterRefund = await app.inject({
+    method: "GET",
+    url: "/internal/credits?product=agents&tenantId=agents-pack-webhook",
+    headers: productHeaders("GET", "/internal/credits", undefined, "agents"),
+  });
+  assert.equal(afterRefund.json().credits.balance, "0");
+  assert.equal(afterRefund.json().credits.purchasedAvailable, "0");
+
+  const issues = await pool.query<{ details: Record<string, string> }>(
+    `SELECT details FROM billing.reconciliation_issues
+      WHERE provider='paystack' AND resource_type='credit_pack'
+        AND resource_id=$1 AND issue_type='credit_pack_refund_consumed_credits'`,
+    [reference],
+  );
+  assert.equal(issues.rowCount, 1);
+  assert.equal(issues.rows[0]!.details.grantedMicroUsd, "25000000");
+  assert.equal(issues.rows[0]!.details.revokedMicroUsd, "21000000");
+  assert.equal(issues.rows[0]!.details.consumedMicroUsd, "4000000");
+});
+
+test("starter credit is granted once per billing account and respects the promo ceiling", { skip }, async () => {
+  const accountBody = {
+    product: "agents",
+    tenantId: "agents-starter-once",
+    name: "Starter Once",
+    billingEmail: "starter-once@example.test",
+  };
+  const first = await app.inject({
+    method: "POST",
+    url: "/internal/accounts/ensure",
+    headers: productHeaders("POST", "/internal/accounts/ensure", accountBody, "agents"),
+    payload: accountBody,
+  });
+  assert.equal(first.statusCode, 200, first.body);
+  const accountId = first.json().accountId as string;
+
+  const second = await app.inject({
+    method: "POST",
+    url: "/internal/accounts/ensure",
+    headers: productHeaders("POST", "/internal/accounts/ensure", accountBody, "agents"),
+    payload: accountBody,
+  });
+  assert.equal(second.statusCode, 200, second.body);
+  assert.equal(second.json().accountId, accountId);
+
+  const grants = await pool.query(
+    `SELECT g.id FROM billing.credit_grants g
+       JOIN billing.credit_accounts c ON c.id=g.account_id
+      WHERE c.billing_account_id=$1 AND g.source='PROMOTION'`,
+    [accountId],
+  );
+  assert.equal(grants.rowCount, 1);
+  const credits = await app.inject({
+    method: "GET",
+    url: "/internal/credits?product=agents&tenantId=agents-starter-once",
+    headers: productHeaders("GET", "/internal/credits", undefined, "agents"),
+  });
+  assert.equal(credits.json().credits.balance, "1000000");
+
+  const previousLimit = config.promoDailyLimitMicroUsd;
+  config.promoDailyLimitMicroUsd = 0;
+  try {
+    const cappedBody = {
+      product: "agents",
+      tenantId: "agents-starter-cap",
+      name: "Starter Cap",
+      billingEmail: "starter-cap@example.test",
+    };
+    const capped = await app.inject({
+      method: "POST",
+      url: "/internal/accounts/ensure",
+      headers: productHeaders("POST", "/internal/accounts/ensure", cappedBody, "agents"),
+      payload: cappedBody,
+    });
+    assert.equal(capped.statusCode, 200, capped.body);
+    const cappedGrants = await pool.query(
+      `SELECT g.id FROM billing.credit_grants g
+         JOIN billing.credit_accounts c ON c.id=g.account_id
+        WHERE c.billing_account_id=$1 AND g.source='PROMOTION'`,
+      [capped.json().accountId],
+    );
+    assert.equal(cappedGrants.rowCount, 0);
+    const cappedCredits = await app.inject({
+      method: "GET",
+      url: "/internal/credits?product=agents&tenantId=agents-starter-cap",
+      headers: productHeaders("GET", "/internal/credits", undefined, "agents"),
+    });
+    assert.equal(cappedCredits.json().credits.balance, "0");
+  } finally {
+    config.promoDailyLimitMicroUsd = previousLimit;
+  }
+});
+
+test("concurrent credit reservations cannot overdraw available balance", { skip }, async () => {
+  const accountBody = {
+    product: "growth",
+    tenantId: "org-reservation-race",
+    name: "Reservation Race",
+    billingEmail: "reservation-race@example.test",
+  };
+  const account = await app.inject({
+    method: "POST",
+    url: "/internal/accounts/ensure",
+    headers: productHeaders("POST", "/internal/accounts/ensure", accountBody),
+    payload: accountBody,
+  });
+  assert.equal(account.statusCode, 200, account.body);
+  const accountId = account.json().accountId as string;
+
+  const grantBody = {
+    product: "growth",
+    source: "PROMOTION",
+    amount: "1000000",
+    idempotencyKey: "grant-reservation-race-1",
+  };
+  const grant = await app.inject({
+    method: "POST",
+    url: `/admin/accounts/${accountId}/credits/grant`,
+    headers: adminHeaders("POST", `/admin/accounts/${accountId}/credits/grant`, grantBody),
+    payload: grantBody,
+  });
+  assert.equal(grant.statusCode, 200, grant.body);
+
+  const requests = Array.from({ length: 10 }, (_, index) => {
+    const body = {
+      tenantId: "org-reservation-race",
+      amountMicroUsd: "300000",
+      idempotencyKey: `race-${index}`,
+      ttlSeconds: 120,
+      reference: `race-ref-${index}`,
+    };
+    return app.inject({
+      method: "POST",
+      url: "/internal/credits/reserve",
+      headers: productHeaders("POST", "/internal/credits/reserve", body),
+      payload: body,
+    });
+  });
+  const responses = await Promise.all(requests);
+  for (const response of responses) assert.equal(response.statusCode, 200, response.body);
+  const successes = responses.filter((response) => response.json().reserved === true);
+  const failures = responses.filter((response) => response.json().reserved === false);
+  assert.equal(successes.length, 3);
+  assert.equal(failures.length, 7);
+  for (const failure of failures) {
+    assert.equal(failure.json().availableMicroUsd, "100000");
+    assert.equal(failure.json().requiredMicroUsd, "300000");
+    assert.equal(failure.json().reservationId, null);
+  }
+
+  const summary = await app.inject({
+    method: "GET",
+    url: "/internal/credits?product=growth&tenantId=org-reservation-race",
+    headers: productHeaders("GET", "/internal/credits"),
+  });
+  assert.equal(summary.statusCode, 200, summary.body);
+  assert.equal(summary.json().credits.balance, "1000000");
+  assert.equal(summary.json().credits.reserved, "900000");
+  assert.equal(summary.json().credits.available, "100000");
+
+  const open = await pool.query(
+    `SELECT r.id FROM billing.credit_reservations r
+       JOIN billing.credit_accounts c ON c.id=r.account_id
+      WHERE c.billing_account_id=$1 AND r.status='reserved'`,
+    [accountId],
+  );
+  assert.equal(open.rowCount, 3);
+
+  const winnerIndex = responses.findIndex((response) => response.json().reserved === true);
+  const replayBody = {
+    tenantId: "org-reservation-race",
+    amountMicroUsd: "300000",
+    idempotencyKey: `race-${winnerIndex}`,
+    ttlSeconds: 120,
+    reference: `race-ref-${winnerIndex}`,
+  };
+  const replay = await app.inject({
+    method: "POST",
+    url: "/internal/credits/reserve",
+    headers: productHeaders("POST", "/internal/credits/reserve", replayBody),
+    payload: replayBody,
+  });
+  assert.equal(replay.statusCode, 200, replay.body);
+  assert.equal(replay.json().replayed, true);
+  assert.equal(replay.json().reserved, true);
+  assert.equal(replay.json().reservationId, responses[winnerIndex]!.json().reservationId);
+  assert.equal(replay.json().availableMicroUsd, "100000");
+
+  const mismatchedBody = { ...replayBody, amountMicroUsd: "300001" };
+  const mismatch = await app.inject({
+    method: "POST",
+    url: "/internal/credits/reserve",
+    headers: productHeaders("POST", "/internal/credits/reserve", mismatchedBody),
+    payload: mismatchedBody,
+  });
+  assert.equal(mismatch.statusCode, 409, mismatch.body);
+});
+
+test("credit reservations settle with shortfall protection, release and expire", { skip }, async () => {
+  async function createAccount(tenantId: string, email: string, amountMicroUsd: string) {
+    const body = { product: "growth", tenantId, name: "Reservation Lifecycle", billingEmail: email };
+    const ensured = await app.inject({
+      method: "POST",
+      url: "/internal/accounts/ensure",
+      headers: productHeaders("POST", "/internal/accounts/ensure", body),
+      payload: body,
+    });
+    assert.equal(ensured.statusCode, 200, ensured.body);
+    const accountId = ensured.json().accountId as string;
+    const grantBody = {
+      product: "growth",
+      source: "PROMOTION",
+      amount: amountMicroUsd,
+      idempotencyKey: `grant-${tenantId}-1`,
+    };
+    const granted = await app.inject({
+      method: "POST",
+      url: `/admin/accounts/${accountId}/credits/grant`,
+      headers: adminHeaders("POST", `/admin/accounts/${accountId}/credits/grant`, grantBody),
+      payload: grantBody,
+    });
+    assert.equal(granted.statusCode, 200, granted.body);
+    return accountId;
+  }
+
+  async function reserve(tenantId: string, amountMicroUsd: string, idempotencyKey: string, expiresAt?: string) {
+    const body = {
+      tenantId,
+      amountMicroUsd,
+      idempotencyKey,
+      reference: `ref-${idempotencyKey}`,
+      ...(expiresAt ? { expiresAt } : { ttlSeconds: 120 }),
+    };
+    return app.inject({
+      method: "POST",
+      url: "/internal/credits/reserve",
+      headers: productHeaders("POST", "/internal/credits/reserve", body),
+      payload: body,
+    });
+  }
+
+  // Settle with actual > reserved and actual > available clamps to available and reports shortfall.
+  const settleTenant = "org-reservation-settle";
+  const settleAccountId = await createAccount(
+    settleTenant,
+    "reservation-settle@example.test",
+    "100000",
+  );
+  const reserved = await reserve(settleTenant, "90000", "lifecycle-settle-1");
+  assert.equal(reserved.statusCode, 200, reserved.body);
+  assert.equal(reserved.json().reserved, true);
+  assert.equal(reserved.json().availableMicroUsd, "10000");
+  const reservationId = reserved.json().reservationId as string;
+
+  const settleBody = {
+    tenantId: settleTenant,
+    actualMicroUsd: "120000",
+    meterKey: "growth_ai_cost",
+    reference: "overrun-test",
+  };
+  const settled = await app.inject({
+    method: "POST",
+    url: `/internal/credits/reservations/${reservationId}/settle`,
+    headers: productHeaders(
+      "POST",
+      `/internal/credits/reservations/${reservationId}/settle`,
+      settleBody,
+    ),
+    payload: settleBody,
+  });
+  assert.equal(settled.statusCode, 200, settled.body);
+  assert.equal(settled.json().settled, true);
+  assert.equal(settled.json().replayed, false);
+  assert.equal(settled.json().chargedMicroUsd, "100000");
+  assert.equal(settled.json().shortfallMicroUsd, "20000");
+  assert.equal(settled.json().balance, "0");
+  const ledgerId = settled.json().ledgerId as string;
+  assert.ok(ledgerId);
+
+  const settleReplay = await app.inject({
+    method: "POST",
+    url: `/internal/credits/reservations/${reservationId}/settle`,
+    headers: productHeaders(
+      "POST",
+      `/internal/credits/reservations/${reservationId}/settle`,
+      settleBody,
+    ),
+    payload: settleBody,
+  });
+  assert.equal(settleReplay.statusCode, 200, settleReplay.body);
+  assert.equal(settleReplay.json().replayed, true);
+  assert.equal(settleReplay.json().ledgerId, ledgerId);
+  assert.equal(settleReplay.json().balance, "0");
+
+  const settleSummary = await app.inject({
+    method: "GET",
+    url: `/internal/credits?product=growth&tenantId=${settleTenant}`,
+    headers: productHeaders("GET", "/internal/credits"),
+  });
+  assert.equal(settleSummary.json().credits.balance, "0");
+  assert.equal(settleSummary.json().credits.reserved, "0");
+  const ledger = await pool.query(
+    `SELECT l.id FROM billing.credit_ledger l
+       JOIN billing.credit_accounts c ON c.id=l.account_id
+      WHERE c.billing_account_id=$1 AND l.idempotency_key=$2`,
+    [settleAccountId, `debit:reservation:${reservationId}`],
+  );
+  assert.equal(ledger.rowCount, 1);
+  const usage = await pool.query(
+    `SELECT meter_key, quantity::text, credits_charged::text
+       FROM billing.usage_events WHERE source_id=$1 AND source_type='credit_reservation'`,
+    [reservationId],
+  );
+  assert.equal(usage.rowCount, 1);
+  assert.equal(usage.rows[0]!.meter_key, "growth_ai_cost");
+  assert.equal(Number(usage.rows[0]!.quantity), 120000);
+  assert.equal(usage.rows[0]!.credits_charged, "100000");
+
+  // Release restores reserved credit, idempotently.
+  const releaseTenant = "org-reservation-release";
+  await createAccount(releaseTenant, "reservation-release@example.test", "200000");
+  const toRelease = await reserve(releaseTenant, "150000", "lifecycle-release-1");
+  assert.equal(toRelease.statusCode, 200, toRelease.body);
+  const releaseId = toRelease.json().reservationId as string;
+  const releaseBody = { tenantId: releaseTenant, reason: "request cancelled" };
+  const released = await app.inject({
+    method: "POST",
+    url: `/internal/credits/reservations/${releaseId}/release`,
+    headers: productHeaders(
+      "POST",
+      `/internal/credits/reservations/${releaseId}/release`,
+      releaseBody,
+    ),
+    payload: releaseBody,
+  });
+  assert.equal(released.statusCode, 200, released.body);
+  assert.equal(released.json().released, true);
+  assert.equal(released.json().status, "released");
+  assert.equal(released.json().replayed, false);
+  const releaseReplay = await app.inject({
+    method: "POST",
+    url: `/internal/credits/reservations/${releaseId}/release`,
+    headers: productHeaders(
+      "POST",
+      `/internal/credits/reservations/${releaseId}/release`,
+      releaseBody,
+    ),
+    payload: releaseBody,
+  });
+  assert.equal(releaseReplay.json().replayed, true);
+  const releaseSummary = await app.inject({
+    method: "GET",
+    url: `/internal/credits?product=growth&tenantId=${releaseTenant}`,
+    headers: productHeaders("GET", "/internal/credits"),
+  });
+  assert.equal(releaseSummary.json().credits.reserved, "0");
+  assert.equal(releaseSummary.json().credits.available, "200000");
+
+  // Expired reservations are swept by the worker helper.
+  const expiryTenant = "org-reservation-expiry";
+  await createAccount(expiryTenant, "reservation-expiry@example.test", "200000");
+  const expiring = await reserve(
+    expiryTenant,
+    "150000",
+    "lifecycle-expiry-1",
+    new Date(Date.now() - 1_000).toISOString(),
+  );
+  assert.equal(expiring.statusCode, 200, expiring.body);
+  assert.equal(expiring.json().reserved, true);
+  assert.equal(expiring.json().availableMicroUsd, "50000");
+  const swept = await expireCreditReservations(pool);
+  assert.ok(swept >= 1);
+  assert.equal(await expireCreditReservations(pool), 0);
+  const expirySummary = await app.inject({
+    method: "GET",
+    url: `/internal/credits?product=growth&tenantId=${expiryTenant}`,
+    headers: productHeaders("GET", "/internal/credits"),
+  });
+  assert.equal(expirySummary.json().credits.reserved, "0");
+  assert.equal(expirySummary.json().credits.available, "200000");
+  const expired = await pool.query<{ status: string }>(
+    `SELECT status FROM billing.credit_reservations WHERE id=$1`,
+    [expiring.json().reservationId],
+  );
+  assert.equal(expired.rows[0]!.status, "expired");
 });

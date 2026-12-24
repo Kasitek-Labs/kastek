@@ -3,11 +3,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { BillingConfig } from "./config.js";
 import { activateCheckout } from "./subscriptions.js";
 import { expireTrialsAndGrace, reconcileSubscription } from "./subscriptions.js";
-import { expireCreditGrants } from "./credits.js";
+import { expireCreditGrants, expireCreditReservations } from "./credits.js";
 import { retryFailedWebhooks } from "./webhooks.js";
 import { activateDueScheduledPlanVersions } from "./catalog.js";
 import type { BillingProvider } from "./paystack.js";
-import type { CheckoutRow } from "./types.js";
+import { CHECKOUT_COLUMNS, type CheckoutRow } from "./types.js";
 import { jsonObject } from "./util.js";
 
 export async function runWorker(
@@ -41,6 +41,10 @@ export async function runWorker(
           pool,
           config.reconciliationBatchSize,
         );
+        const expiredReservations = await expireCreditReservations(
+          pool,
+          config.reconciliationBatchSize,
+        );
         const lifecycle = await expireTrialsAndGrace(pool, config);
         const scheduledPlans = await activateDueScheduledPlanVersions(pool);
         const checkouts = await reconcilePendingCheckouts(
@@ -57,6 +61,7 @@ export async function runWorker(
         const result = {
           webhooks,
           expiredCredits,
+          expiredReservations,
           trialsExpired: lifecycle.trialsExpired,
           graceExpired: lifecycle.graceExpired,
           scheduledPlans,
@@ -94,11 +99,7 @@ async function reconcilePendingCheckouts(
   limit: number,
 ): Promise<number> {
   const rows = await pool.query<CheckoutRow>(
-    `SELECT id, reference, idempotency_key, billing_account_id, plan_version_id,
-            product_key, provider, status, authorization_url, return_url,
-            expected_amount_minor::text, expected_currency, expected_tax_inclusive,
-            expected_tax_rate_bps, provider_transaction_id, provider_response,
-            completed_at, created_at, updated_at
+    `SELECT ${CHECKOUT_COLUMNS}
        FROM billing.checkouts
       WHERE provider=$1 AND status='pending' AND created_at < now() - interval '5 minutes'
       ORDER BY created_at LIMIT $2`,

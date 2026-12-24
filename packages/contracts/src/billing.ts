@@ -78,6 +78,92 @@ export interface BillingCreditSummary {
   reserved: string;
   available: string;
   currency: string;
+  /** Remaining included/starter credits (non-purchase grants); consumed before purchased top-ups. */
+  expiringAvailable: string;
+  /** Remaining purchased top-up credits. */
+  purchasedAvailable: string;
+  /** Same as `available`: balance minus active reservations. */
+  totalAvailable: string;
+}
+
+export interface BillingCreditPackSummary {
+  key: string;
+  product: BillingProduct;
+  name: string;
+  description: string | null;
+  currency: string;
+  amountMinor: string;
+  taxInclusive: boolean;
+  taxRateBps: number;
+  /** Customer-facing gross charge in minor currency units (includes VAT when tax-inclusive). */
+  grossAmountMinor: string;
+  /** AI credit value added to the wallet on payment, in micro-USD. */
+  creditsMicroUsd: string;
+  expiresInDays: number | null;
+  displayOrder: number;
+  active: boolean;
+}
+
+export interface BillingCreditPackCheckoutInput {
+  product: BillingProduct;
+  tenantId: string;
+  packKey: string;
+  email?: string;
+  idempotencyKey: string;
+  returnUrl: string;
+}
+
+export interface BillingCreditPackCheckoutResult {
+  reference: string;
+  authorizationUrl: string;
+  packKey: string;
+  reused: boolean;
+}
+
+export interface BillingCreditReservationInput {
+  tenantId: string;
+  amountMicroUsd: string;
+  reference?: string | null;
+  idempotencyKey: string;
+  ttlSeconds?: number;
+  expiresAt?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BillingCreditReservationResult {
+  reserved: boolean;
+  replayed: boolean;
+  reservationId: string | null;
+  status: "reserved" | "settled" | "released" | "expired" | null;
+  reservedMicroUsd: string;
+  availableMicroUsd: string;
+  requiredMicroUsd: string;
+}
+
+export interface BillingCreditSettlementInput {
+  tenantId: string;
+  actualMicroUsd: string;
+  meterKey?: string;
+  reference?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BillingCreditSettlementResult {
+  settled: boolean;
+  replayed: boolean;
+  reservationId: string;
+  status: "settled";
+  chargedMicroUsd: string;
+  shortfallMicroUsd: string;
+  balance: string;
+  ledgerId: string | null;
+}
+
+export interface BillingCreditReleaseResult {
+  released: boolean;
+  replayed: boolean;
+  reservationId: string;
+  status: "released" | "expired" | "settled";
 }
 
 export interface BillingEntitlementSnapshot {
@@ -163,6 +249,9 @@ export interface BillingCheckoutVerification {
   status: "completed" | "pending" | "failed";
   subscriptionId: string | null;
   invoiceId: string | null;
+  kind?: "subscription" | "credit_pack";
+  creditPackKey?: string | null;
+  creditsGrantedMicroUsd?: string | null;
 }
 
 export interface BillingInvoiceLine {

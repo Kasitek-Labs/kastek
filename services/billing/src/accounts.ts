@@ -229,16 +229,34 @@ async function ensureFreePlanTx(
       [subscriptionId, accountId, plan.id, product],
     );
     const credits = BigInt(plan.credits_per_period ?? "0");
-    if (credits > 0n)
-      await grantCreditsTx(client, {
-        billingAccountId: accountId,
-        product,
-        source: "PLAN",
-        amount: credits,
-        reference: `free:${freePlanKey}:${subscriptionId}`,
-        idempotencyKey: `free-plan:${subscriptionId}`,
-        metadata: { planKey: freePlanKey, subscriptionId, free: true },
-      });
+    if (credits > 0n) {
+      // Free starter credits are a one-time PROMOTION grant per verified
+      // billing account and product, never a repeatable per-workspace grant.
+      // A global daily promotion ceiling bounds total promotional exposure.
+      const starterKey = `starter:${product}:${accountId}`;
+      const existingStarter = await client.query<{ id: string }>(
+        `SELECT id FROM billing.credit_grants WHERE idempotency_key=$1`,
+        [starterKey],
+      );
+      if (!existingStarter.rows[0] && config.promoDailyLimitMicroUsd > 0) {
+        const daily = await client.query<{ total: string }>(
+          `SELECT COALESCE(SUM(amount),0)::text AS total
+             FROM billing.credit_grants
+            WHERE source='PROMOTION' AND created_at >= date_trunc('day', now())`,
+        );
+        const usedToday = BigInt(daily.rows[0]?.total ?? "0");
+        if (usedToday + credits <= BigInt(config.promoDailyLimitMicroUsd))
+          await grantCreditsTx(client, {
+            billingAccountId: accountId,
+            product,
+            source: "PROMOTION",
+            amount: credits,
+            reference: starterKey,
+            idempotencyKey: starterKey,
+            metadata: { starter: true, planKey: freePlanKey, subscriptionId, free: true },
+          });
+      }
+    }
   } catch (error) {
     // A missing free plan must not block account creation. The account can
     // be assigned a plan through the admin API once the catalog exists.

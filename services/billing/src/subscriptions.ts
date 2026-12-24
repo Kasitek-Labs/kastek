@@ -12,7 +12,9 @@ import {
   grantCreditsTx,
   revokeUnspentPlanCredits,
   revokeUnspentPlanCreditsTx,
+  revokeUnspentPurchaseCreditsTx,
 } from "./credits.js";
+import { getCreditPackByKey } from "./credit-packs.js";
 import { createInvoiceTx, findInvoiceByCheckout, markInvoiceRefunded } from "./invoices.js";
 import { addMonth, taxBreakdown } from "./money.js";
 import type { BillingProvider, ProviderEvent, VerifiedTransaction } from "./paystack.js";
@@ -21,7 +23,7 @@ import {
   getAccountForTenant,
 } from "./accounts.js";
 import type { CheckoutRow, SubscriptionRow } from "./types.js";
-import { SUBSCRIPTION_COLUMNS } from "./types.js";
+import { CHECKOUT_COLUMNS, SUBSCRIPTION_COLUMNS } from "./types.js";
 import {
   bad,
   conflict,
@@ -33,9 +35,12 @@ import {
 } from "./util.js";
 
 export interface ActivationResult {
-  subscriptionId: string;
+  kind: "subscription" | "credit_pack";
+  subscriptionId: string | null;
   invoiceId: string;
   status: "completed";
+  creditPackKey?: string | null;
+  creditsGrantedMicroUsd?: string | null;
 }
 
 function planGross(plan: PlanVersionRow): bigint {
@@ -94,6 +99,11 @@ export async function activateCheckout(
     conflict("Payment amount or currency did not match the checkout");
   }
 
+  if (checkout.kind === "credit_pack")
+    return activateCreditPackCheckout(pool, config, provider, checkout, verification);
+
+  if (!checkout.plan_version_id)
+    conflict("Subscription checkout is missing its plan version");
   const plan = await getPlanVersionById(pool, checkout.plan_version_id);
   if (plan.product_key !== checkout.product_key)
     conflict("Checkout plan product does not match the account product");
@@ -133,12 +143,7 @@ export async function activateCheckout(
 
   const activation = await transaction(pool, async (client) => {
     const locked = await client.query<CheckoutRow>(
-      `SELECT id, reference, idempotency_key, billing_account_id, plan_version_id,
-              product_key, provider, status, authorization_url, return_url,
-              expected_amount_minor::text, expected_currency, expected_tax_inclusive,
-              expected_tax_rate_bps, provider_transaction_id, provider_response,
-              completed_at, created_at, updated_at
-         FROM billing.checkouts WHERE id=$1 FOR UPDATE`,
+      `SELECT ${CHECKOUT_COLUMNS} FROM billing.checkouts WHERE id=$1 FOR UPDATE`,
       [checkout.id],
     );
     if (!locked.rows[0]) missing("Checkout not found");
@@ -148,6 +153,7 @@ export async function activateCheckout(
       if (invoice?.subscription_id)
         return {
           result: {
+            kind: "subscription" as const,
             subscriptionId: invoice.subscription_id,
             invoiceId: invoice.id,
             status: "completed" as const,
@@ -162,6 +168,7 @@ export async function activateCheckout(
       if (!subscription) conflict("Completed checkout has no subscription");
       return {
         result: {
+          kind: "subscription" as const,
           subscriptionId: subscription.id,
           invoiceId: invoice?.id ?? "",
           status: "completed" as const,
@@ -311,7 +318,12 @@ export async function activateCheckout(
     );
     await bumpEntitlementRevision(client, current.billing_account_id);
     return {
-      result: { subscriptionId, invoiceId: invoice.id, status: "completed" as const },
+      result: {
+        kind: "subscription" as const,
+        subscriptionId,
+        invoiceId: invoice.id,
+        status: "completed" as const,
+      },
       canceledProviderSubscriptions: canceled.rows
         .map((row) => row.provider_subscription_id)
         .filter(
@@ -340,6 +352,148 @@ export async function activateCheckout(
   }
 
   return activation.result;
+}
+
+async function activateCreditPackCheckout(
+  pool: Pool,
+  config: BillingConfig,
+  provider: BillingProvider,
+  checkout: CheckoutRow,
+  verification: VerifiedTransaction,
+): Promise<ActivationResult> {
+  if (!checkout.credit_pack_key)
+    conflict("Credit pack checkout is missing its pack reference");
+  const pack = await getCreditPackByKey(pool, checkout.credit_pack_key);
+  if (pack.product_key !== checkout.product_key)
+    conflict("Credit pack product does not match the checkout product");
+  const expectedAmount = BigInt(checkout.expected_amount_minor);
+
+  const activation = await transaction(pool, async (client) => {
+    const locked = await client.query<CheckoutRow>(
+      `SELECT ${CHECKOUT_COLUMNS} FROM billing.checkouts WHERE id=$1 FOR UPDATE`,
+      [checkout.id],
+    );
+    if (!locked.rows[0]) missing("Checkout not found");
+    const current = locked.rows[0];
+    if (current.status === "completed") {
+      const invoice = await findInvoiceByCheckout(client, current.id);
+      if (!invoice) conflict("Completed credit pack checkout has no invoice");
+      return { invoiceId: invoice.id };
+    }
+    if (current.status !== "pending") conflict("Checkout is not pending");
+
+    const now = new Date();
+    const invoice = await createInvoiceTx(
+      client,
+      {
+        billingAccountId: current.billing_account_id,
+        subscriptionId: null,
+        checkoutId: current.id,
+        plan: {
+          id: pack.id,
+          plan_key: pack.key,
+          plan_name: pack.name,
+          product_key: pack.product_key,
+          version: 1,
+          currency: pack.currency,
+          amount_minor: pack.amount_minor,
+          tax_inclusive: pack.tax_inclusive,
+          tax_rate_bps: pack.tax_rate_bps,
+        },
+        lineDescription: `${pack.name} — AI credit top-up`,
+        periodStart: null,
+        periodEnd: null,
+        provider: provider.name,
+        providerInvoiceId: null,
+        providerTransactionId: verification.providerTransactionId ?? current.reference,
+        status: "paid",
+        metadata: {
+          checkoutReference: current.reference,
+          kind: "credit_pack",
+          creditPackKey: pack.key,
+          creditsMicroUsd: pack.credits_micro_usd,
+        },
+      },
+      config.invoicePrefix,
+    );
+    await client.query(
+      `UPDATE billing.checkouts
+          SET status='completed', completed_at=now(), provider_transaction_id=$2,
+              provider_response=COALESCE(provider_response,'{}'::jsonb) || $3::jsonb,
+              updated_at=now()
+        WHERE id=$1`,
+      [
+        current.id,
+        verification.providerTransactionId,
+        JSON.stringify({
+          customerId: verification.customerId,
+          amountMinor: expectedAmount.toString(),
+          currency: checkout.expected_currency,
+          creditPackKey: pack.key,
+          creditsMicroUsd: pack.credits_micro_usd,
+        }),
+      ],
+    );
+    await client.query(
+      `INSERT INTO billing.provider_transactions(
+         id, billing_account_id, provider, provider_transaction_id, reference,
+         kind, status, amount_minor, currency, invoice_id, subscription_id,
+         checkout_id, payload
+       ) VALUES($1,$2,$3,$4,$5,'charge','succeeded',$6,$7,$8,NULL,$9,$10)
+       ON CONFLICT (provider, provider_transaction_id) DO NOTHING`,
+      [
+        `ptx_${randomUUID()}`,
+        current.billing_account_id,
+        provider.name,
+        verification.providerTransactionId ?? current.reference,
+        current.reference,
+        expectedAmount.toString(),
+        current.expected_currency,
+        invoice.id,
+        current.id,
+        JSON.stringify({ reference: current.reference, kind: "credit_pack", creditPackKey: pack.key }),
+      ],
+    );
+    const credits = BigInt(pack.credits_micro_usd);
+    const endsAt =
+      pack.expires_in_days != null
+        ? new Date(now.getTime() + pack.expires_in_days * 86_400_000)
+        : null;
+    await grantCreditsTx(client, {
+      billingAccountId: current.billing_account_id,
+      product: current.product_key,
+      source: "PURCHASE",
+      amount: credits,
+      endsAt: endsAt ?? undefined,
+      reference: current.reference,
+      idempotencyKey: `purchase:${current.reference}`,
+      metadata: {
+        kind: "credit_pack",
+        creditPackKey: pack.key,
+        creditPackName: pack.name,
+        checkoutId: current.id,
+        invoiceId: invoice.id,
+        amountMinor: pack.amount_minor,
+        currency: pack.currency,
+      },
+    });
+    await client.query(
+      `UPDATE billing.accounts
+          SET entitlements_revision=entitlements_revision+1, updated_at=now()
+        WHERE id=$1`,
+      [current.billing_account_id],
+    );
+    return { invoiceId: invoice.id };
+  });
+
+  return {
+    kind: "credit_pack",
+    subscriptionId: null,
+    invoiceId: activation.invoiceId,
+    status: "completed",
+    creditPackKey: pack.key,
+    creditsGrantedMicroUsd: pack.credits_micro_usd,
+  };
 }
 
 export async function grantPlanCredits(
@@ -903,10 +1057,11 @@ export async function processRefund(
     billing_account_id: string;
     invoice_id: string | null;
     subscription_id: string | null;
+    checkout_id: string | null;
     amount_minor: string;
     currency: string;
   }>(
-    `SELECT billing_account_id, invoice_id, subscription_id,
+    `SELECT billing_account_id, invoice_id, subscription_id, checkout_id,
             amount_minor::text, currency
        FROM billing.provider_transactions
       WHERE provider=$1 AND reference=$2 AND kind='charge'
@@ -946,6 +1101,11 @@ export async function processRefund(
     });
     return true;
   }
+  const purchaseRevocations: Array<{
+    product: BillingProduct;
+    granted: bigint;
+    revoked: bigint;
+  }> = [];
   await transaction(pool, async (client) => {
     await markInvoiceRefunded(client, original.invoice_id!, "refunded");
     if (original.subscription_id) {
@@ -968,6 +1128,23 @@ export async function processRefund(
           "Full refund",
         );
     }
+    if (!original.subscription_id && original.checkout_id) {
+      const checkout = await client.query<{ product_key: BillingProduct; kind: string }>(
+        `SELECT product_key, kind FROM billing.checkouts WHERE id=$1`,
+        [original.checkout_id],
+      );
+      const checkoutRow = checkout.rows[0];
+      if (checkoutRow?.kind === "credit_pack") {
+        const revoked = await revokeUnspentPurchaseCreditsTx(
+          client,
+          original.billing_account_id,
+          checkoutRow.product_key,
+          event.transactionReference,
+          "Full refund",
+        );
+        purchaseRevocations.push({ product: checkoutRow.product_key, ...revoked });
+      }
+    }
     await client.query(
       `INSERT INTO billing.provider_transactions(
          id, billing_account_id, provider, provider_transaction_id, reference,
@@ -989,6 +1166,22 @@ export async function processRefund(
     );
     await bumpEntitlementRevision(client, original.billing_account_id);
   });
+  for (const revocation of purchaseRevocations) {
+    if (revocation.revoked < revocation.granted)
+      await recordIssue(pool, {
+        billingAccountId: original.billing_account_id,
+        provider: provider.name,
+        resourceType: "credit_pack",
+        resourceId: event.transactionReference,
+        issueType: "credit_pack_refund_consumed_credits",
+        details: {
+          product: revocation.product,
+          grantedMicroUsd: revocation.granted.toString(),
+          revokedMicroUsd: revocation.revoked.toString(),
+          consumedMicroUsd: (revocation.granted - revocation.revoked).toString(),
+        },
+      });
+  }
   return true;
 }
 
@@ -1001,11 +1194,7 @@ export async function processProviderEvent(
   switch (event.kind) {
     case "charge_succeeded": {
       const checkout = await pool.query<CheckoutRow>(
-        `SELECT id, reference, idempotency_key, billing_account_id, plan_version_id,
-                product_key, provider, status, authorization_url, return_url,
-                expected_amount_minor::text, expected_currency, expected_tax_inclusive,
-                expected_tax_rate_bps, provider_transaction_id, provider_response,
-                completed_at, created_at, updated_at
+        `SELECT ${CHECKOUT_COLUMNS}
            FROM billing.checkouts WHERE provider=$1 AND reference=$2`,
         [provider.name, event.reference],
       );
@@ -1079,20 +1268,71 @@ export async function processProviderEvent(
     case "refund_processed":
       return processRefund(pool, provider, event);
     case "dispute_opened": {
-      const charge = await pool.query<{ billing_account_id: string }>(
-        `SELECT billing_account_id FROM billing.provider_transactions
+      const charge = await pool.query<{
+        billing_account_id: string;
+        checkout_id: string | null;
+      }>(
+        `SELECT billing_account_id, checkout_id FROM billing.provider_transactions
           WHERE provider=$1 AND reference=$2 AND kind='charge'
           ORDER BY created_at DESC LIMIT 1`,
         [provider.name, event.transactionReference],
       );
+      const chargeRow = charge.rows[0] ?? null;
+      const disputed = await transaction(pool, async (client) => {
+        if (!chargeRow?.checkout_id) return null;
+        const checkout = await client.query<{ product_key: BillingProduct; kind: string }>(
+          `SELECT product_key, kind FROM billing.checkouts WHERE id=$1`,
+          [chargeRow.checkout_id],
+        );
+        const checkoutRow = checkout.rows[0];
+        if (checkoutRow?.kind !== "credit_pack") return null;
+        const revoked = await revokeUnspentPurchaseCreditsTx(
+          client,
+          chargeRow.billing_account_id,
+          checkoutRow.product_key,
+          event.transactionReference,
+          "Payment disputed",
+        );
+        if (revoked.revoked > 0n) {
+          await client.query(
+            `UPDATE billing.accounts
+                SET entitlements_revision=entitlements_revision+1, updated_at=now()
+              WHERE id=$1`,
+            [chargeRow.billing_account_id],
+          );
+        }
+        return { product: checkoutRow.product_key, ...revoked };
+      });
       await recordIssue(pool, {
-        billingAccountId: charge.rows[0]?.billing_account_id ?? null,
+        billingAccountId: chargeRow?.billing_account_id ?? null,
         provider: provider.name,
         resourceType: "transaction",
         resourceId: event.transactionReference,
         issueType: "dispute_opened",
-        details: event,
+        details: {
+          ...event,
+          ...(disputed
+            ? {
+                grantedMicroUsd: disputed.granted.toString(),
+                revokedMicroUsd: disputed.revoked.toString(),
+              }
+            : {}),
+        },
       });
+      if (disputed && disputed.revoked < disputed.granted)
+        await recordIssue(pool, {
+          billingAccountId: chargeRow?.billing_account_id ?? null,
+          provider: provider.name,
+          resourceType: "credit_pack",
+          resourceId: event.transactionReference,
+          issueType: "credit_pack_dispute_consumed_credits",
+          details: {
+            product: disputed.product,
+            grantedMicroUsd: disputed.granted.toString(),
+            revokedMicroUsd: disputed.revoked.toString(),
+            consumedMicroUsd: (disputed.granted - disputed.revoked).toString(),
+          },
+        });
       return true;
     }
     case "ignored":
@@ -1323,11 +1563,7 @@ export async function checkoutForAccount(
   reference: string,
 ): Promise<CheckoutRow> {
   const result = await pool.query<CheckoutRow>(
-    `SELECT id, reference, idempotency_key, billing_account_id, plan_version_id,
-            product_key, provider, status, authorization_url, return_url,
-            expected_amount_minor::text, expected_currency, expected_tax_inclusive,
-            expected_tax_rate_bps, provider_transaction_id, provider_response,
-            completed_at, created_at, updated_at
+    `SELECT ${CHECKOUT_COLUMNS}
        FROM billing.checkouts
       WHERE reference=$1 AND billing_account_id=$2 AND product_key=$3`,
     [reference, accountId, product],

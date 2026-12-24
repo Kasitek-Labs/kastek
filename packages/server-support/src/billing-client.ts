@@ -4,6 +4,14 @@ import type {
   BillingCheckoutInput,
   BillingCheckoutResult,
   BillingCheckoutVerification,
+  BillingCreditPackCheckoutInput,
+  BillingCreditPackCheckoutResult,
+  BillingCreditPackSummary,
+  BillingCreditReleaseResult,
+  BillingCreditReservationInput,
+  BillingCreditReservationResult,
+  BillingCreditSettlementInput,
+  BillingCreditSettlementResult,
   BillingCreditSummary,
   BillingEntitlementSnapshot,
   BillingInvoiceSummary,
@@ -344,5 +352,68 @@ export class BillingClient {
         `/internal/credits?product=${this.config.product}&tenantId=${encodeURIComponent(tenantId)}`,
       ),
     );
+  }
+
+  async creditPacks(currency?: string): Promise<BillingCreditPackSummary[]> {
+    const query = currency
+      ? `?currency=${encodeURIComponent(currency.toUpperCase())}`
+      : "";
+    return (
+      await this.json<{ packs: BillingCreditPackSummary[] }>(
+        await this.request("GET", `/internal/credit-packs${query}`),
+      )
+    ).packs;
+  }
+
+  async checkoutCreditPack(
+    input: Omit<BillingCreditPackCheckoutInput, "product">,
+  ): Promise<BillingCreditPackCheckoutResult> {
+    return this.json<BillingCreditPackCheckoutResult>(
+      await this.request("POST", "/internal/checkout/credit-pack", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+  }
+
+  async reserveCredits(
+    input: BillingCreditReservationInput,
+  ): Promise<BillingCreditReservationResult> {
+    return this.json<BillingCreditReservationResult>(
+      await this.request("POST", "/internal/credits/reserve", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+  }
+
+  async settleCreditReservation(
+    reservationId: string,
+    input: BillingCreditSettlementInput,
+  ): Promise<BillingCreditSettlementResult> {
+    const result = await this.json<BillingCreditSettlementResult>(
+      await this.request(
+        "POST",
+        `/internal/credits/reservations/${encodeURIComponent(reservationId)}/settle`,
+        { ...input, product: this.config.product },
+      ),
+    );
+    this.cache.delete(input.tenantId);
+    return result;
+  }
+
+  async releaseCreditReservation(
+    reservationId: string,
+    input: { tenantId: string; reason?: string },
+  ): Promise<BillingCreditReleaseResult> {
+    const result = await this.json<BillingCreditReleaseResult>(
+      await this.request(
+        "POST",
+        `/internal/credits/reservations/${encodeURIComponent(reservationId)}/release`,
+        { ...input, product: this.config.product },
+      ),
+    );
+    this.cache.delete(input.tenantId);
+    return result;
   }
 }

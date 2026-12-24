@@ -43,14 +43,19 @@ import {
 } from "./catalog.js";
 import {
   createCheckout,
+  createCreditPackCheckout,
   verifyCheckout,
 } from "./checkouts.js";
+import { listCreditPacks } from "./credit-packs.js";
 import {
   getCreditSummary,
   grantCredits,
   listCreditLedger,
+  releaseCreditReservation,
+  reserveCredits,
   revokeCreditGrant,
   setCreditBalance,
+  settleCreditReservation,
 } from "./credits.js";
 import {
   accountSummary,
@@ -84,6 +89,7 @@ import {
   bigValue,
   dateValue,
   HttpError,
+  integerValue,
   jsonObject,
   missing,
   objectValue,
@@ -322,6 +328,88 @@ export async function buildApi(
       product,
       tenantId: text(body.tenantId, "Tenant id", 256),
       reference: text((request.params as { reference: string }).reference, "Checkout reference", 256),
+    });
+  });
+
+  app.get("/internal/credit-packs", async (request) => {
+    const { product } = await productRequest(request as RawBodyRequest);
+    const query = (request.query ?? {}) as { currency?: unknown };
+    const currency =
+      typeof query.currency === "string" && query.currency.trim()
+        ? text(query.currency, "Pack currency", 3).toUpperCase()
+        : undefined;
+    return { packs: await listCreditPacks(pool, product, currency) };
+  });
+
+  app.post("/internal/checkout/credit-pack", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    return createCreditPackCheckout(pool, config, productProvider(), {
+      product,
+      tenantId: text(body.tenantId, "Tenant id", 256),
+      packKey: text(body.packKey, "Credit pack key", 120),
+      email: optionalText(body.email, 320) ?? undefined,
+      idempotencyKey: text(body.idempotencyKey, "Checkout idempotency key", 128),
+      returnUrl: text(body.returnUrl, "Checkout return URL", 2048),
+    });
+  });
+
+  app.post("/internal/credits/reserve", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    const tenant = parseTenantQuery({ product, tenantId: body.tenantId });
+    const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
+    const amountMicroUsd = bigValue(body.amountMicroUsd, "Reservation amount", 1n);
+    const ttlSeconds =
+      body.ttlSeconds != null
+        ? integerValue(body.ttlSeconds, "Reservation TTL", 5, 3600)
+        : 120;
+    const expiresAt = body.expiresAt
+      ? dateValue(body.expiresAt, "Reservation expiry")
+      : new Date(Date.now() + ttlSeconds * 1000);
+    return reserveCredits(pool, {
+      billingAccountId: account.id,
+      product,
+      amountMicroUsd,
+      reference: optionalText(body.reference, 240),
+      idempotencyKey: text(body.idempotencyKey, "Reservation idempotency key", 240),
+      expiresAt,
+      metadata: jsonObject(body.metadata),
+    });
+  });
+
+  app.post("/internal/credits/reservations/:id/settle", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    const tenant = parseTenantQuery({ product, tenantId: body.tenantId });
+    const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
+    const reservationId = text(
+      (request.params as { id: string }).id,
+      "Reservation id",
+      120,
+    );
+    return settleCreditReservation(pool, {
+      billingAccountId: account.id,
+      product,
+      tenantId: tenant.tenantId,
+      reservationId,
+      actualMicroUsd: bigValue(body.actualMicroUsd, "Settled amount", 0n),
+      meterKey: optionalText(body.meterKey, 120),
+      reference: optionalText(body.reference, 240),
+      metadata: jsonObject(body.metadata),
+    });
+  });
+
+  app.post("/internal/credits/reservations/:id/release", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    const tenant = parseTenantQuery({ product, tenantId: body.tenantId });
+    const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
+    const reservationId = text(
+      (request.params as { id: string }).id,
+      "Reservation id",
+      120,
+    );
+    return releaseCreditReservation(pool, {
+      billingAccountId: account.id,
+      reservationId,
+      reason: optionalText(body.reason, 240),
     });
   });
 

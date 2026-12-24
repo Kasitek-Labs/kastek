@@ -53,6 +53,7 @@ const CAPABILITIES: Array<{
   { key: "agents.feature.branding", product: "agents", name: "Remove KasiTek badge", description: "Hide the Powered by KasiTek footer on website widgets.", kind: "feature", valueType: "boolean", displayGroup: "Branding", displayOrder: 10, implementationStatus: "implemented" },
   { key: "agents.feature.web_search", product: "agents", name: "Web search", description: "Search the public web and cite results in agent answers.", kind: "feature", valueType: "boolean", displayGroup: "Features", displayOrder: 50, implementationStatus: "implemented" },
   { key: "agent_ai_cost", product: "agents", name: "AI usage", description: "Managed model cost settled by agent tasks, in micro-USD.", kind: "meter", unit: "micro_usd", valueType: "decimal", displayGroup: "Usage", displayOrder: 5, implementationStatus: "implemented", creditCostPerUnit: "1", creditCostMinimum: "0" },
+  { key: "agent_web_search_cost", product: "agents", name: "Web search usage", description: "Managed web search cost settled by agent tasks, in micro-USD.", kind: "meter", unit: "micro_usd", valueType: "decimal", displayGroup: "Usage", displayOrder: 6, implementationStatus: "implemented", creditCostPerUnit: "1", creditCostMinimum: "0" },
   { key: "agent_tokens", product: "agents", name: "Agent tokens", description: "Accounted model tokens settled by agent tasks.", kind: "meter", unit: "token", valueType: "decimal", displayGroup: "Usage", displayOrder: 10, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
   { key: "web_search", product: "agents", name: "Web search usage", description: "Public web searches made by agent tasks.", kind: "meter", unit: "search", valueType: "integer", displayGroup: "Usage", displayOrder: 15, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
   { key: "limit.agent_seats", product: "agents", name: "Team seats", description: "Active team members in the Agents workspace.", kind: "limit", unit: "seats", valueType: "integer", displayGroup: "Team", displayOrder: 5, implementationStatus: "implemented" },
@@ -459,6 +460,73 @@ async function seedPlan(client: PoolClient, plan: SeedPlan): Promise<void> {
     );
 }
 
+export interface SeedCreditPack {
+  key: string;
+  product: ProductKey;
+  name: string;
+  description: string;
+  amountMinor: number;
+  creditsMicroUsd: number;
+  expiresInDays: number | null;
+  displayOrder: number;
+}
+
+export const CREDIT_PACKS: SeedCreditPack[] = [
+  {
+    key: "agents-credits-10usd",
+    product: "agents",
+    name: "$10 AI credits",
+    description: "Top up $10 of managed AI and web-search credits.",
+    amountMinor: 19_900,
+    creditsMicroUsd: 10_000_000,
+    expiresInDays: null,
+    displayOrder: 10,
+  },
+  {
+    key: "agents-credits-25usd",
+    product: "agents",
+    name: "$25 AI credits",
+    description: "Top up $25 of managed AI and web-search credits.",
+    amountMinor: 49_900,
+    creditsMicroUsd: 25_000_000,
+    expiresInDays: null,
+    displayOrder: 20,
+  },
+  {
+    key: "agents-credits-50usd",
+    product: "agents",
+    name: "$50 AI credits",
+    description: "Top up $50 of managed AI and web-search credits.",
+    amountMinor: 99_900,
+    creditsMicroUsd: 50_000_000,
+    expiresInDays: null,
+    displayOrder: 30,
+  },
+];
+
+async function seedCreditPacks(client: PoolClient): Promise<void> {
+  for (const pack of CREDIT_PACKS)
+    await client.query(
+      `INSERT INTO billing.credit_packs(
+         id, key, product_key, name, description, currency,
+         amount_minor, tax_inclusive, tax_rate_bps, credits_micro_usd,
+         expires_in_days, display_order, active
+       ) VALUES($1,$2,$3,$4,$5,'ZAR',$6,true,1500,$7,$8,$9,true)
+       ON CONFLICT (key) DO NOTHING`,
+      [
+        `crp_${randomUUID()}`,
+        pack.key,
+        pack.product,
+        pack.name,
+        pack.description,
+        pack.amountMinor,
+        pack.creditsMicroUsd,
+        pack.expiresInDays,
+        pack.displayOrder,
+      ],
+    );
+}
+
 export async function seed(databaseUrl: string): Promise<void> {
   const pool = createPool(databaseUrl);
   try {
@@ -468,6 +536,7 @@ export async function seed(databaseUrl: string): Promise<void> {
       );
       await seedCapabilities(client);
       for (const plan of PLANS) await seedPlan(client, plan);
+      await seedCreditPacks(client);
       await client.query(
         `INSERT INTO billing.settings(key, value) VALUES('catalog_defaults_version','{"version":1}'::jsonb)
          ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`,

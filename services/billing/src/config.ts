@@ -25,6 +25,8 @@ export interface BillingConfig {
   trialPlans: Partial<Record<BillingProduct, string>>;
   trialDays: number;
   snapshotTtlSeconds: number;
+  /** Global daily ceiling for PROMOTION credit grants (micro-USD). 0 disables promo grants. */
+  promoDailyLimitMicroUsd: number;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -158,6 +160,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
       30,
       3600,
       "BILLING_SNAPSHOT_TTL_SECONDS",
+    ),
+    promoDailyLimitMicroUsd: integer(
+      env.BILLING_PROMO_DAILY_MICRO_USD,
+      100_000_000,
+      0,
+      9_000_000_000_000,
+      "BILLING_PROMO_DAILY_MICRO_USD",
     ),
   };
 }
