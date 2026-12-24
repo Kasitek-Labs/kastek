@@ -1,15 +1,20 @@
 # Managed platform inference ("Nexus Default")
 
-Status: current as of 2026-12-20.
+Status: current as of 2026-12-24.
 
-Hosted Nexus provides one bounded free inference route through the Cloud API.
+Hosted Nexus provides a bounded managed inference route through the Cloud API.
 The module lives inside `products/cloud/api`; there is no separate inference
-service. It serves free OpenRouter chat models, defaulting to the
+service. It always serves free OpenRouter chat models, defaulting to the
 `openrouter/free` router, through the fixed upstream endpoint
-`https://openrouter.ai/api/v1/chat/completions`. The free chat model list is
-read from `https://openrouter.ai/api/v1/models` and cached in memory. There is
-no automatic paid fallback, no paid model override and no caller-supplied
-upstream URL.
+`https://openrouter.ai/api/v1/chat/completions`. The model catalogue is read
+from `https://openrouter.ai/api/v1/models` and cached in memory.
+
+When the central billing service is configured (`CLOUD_BILLING_*`), Nexus Cloud
+also serves allowlisted paid models on a separate OpenRouter key using the
+workspace AI credit wallet, and exposes a managed web-search proxy
+(`POST /v1/search`). Without billing wiring, only `$0` free models are
+available and callers cannot select paid models. There is no automatic paid
+fallback, no caller-supplied upstream URL and no arbitrary paid model override.
 
 ## Security model
 
@@ -24,10 +29,11 @@ upstream URL.
   header authenticates inference requests; only the workspace grant token does.
 - Request bodies are narrowed to OpenAI-compatible chat fields. Forbidden
   fields (`provider`, `models`, `route`, `transforms`, `plugins`, `endpoint`,
-  `base_url`, `api_key`, `fallbacks`) and any model other than
-  `openrouter/free` or a model in the discovered free OpenRouter chat list are
-  rejected. If the free list cannot be fetched, only `openrouter/free` is
-  accepted. Upstream redirects are never followed.
+  `base_url`, `api_key`, `fallbacks`) are rejected. Only `openrouter/free`,
+  discovered free chat models, or allowlisted `free_credit`/`paid` models
+  advertised by the catalogue are accepted. When billing is not configured,
+  only free models are accepted. If the model list cannot be fetched, only
+  `openrouter/free` is accepted. Upstream redirects are never followed.
 - Only the platform key is sent upstream. Caller cookies, bearer grants and
   other credentials are not forwarded.
 - Stored request accounting contains tokens, status, duration, model IDs and an
@@ -44,12 +50,20 @@ membership. Grant/revoke/policy mutations require workspace `owner` or `admin`.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/v1/workspaces/:workspaceId/inference` | Availability, allowance, policy, grants (prefixes only) and last redacted request. |
+| `GET` | `/api/v1/workspaces/:workspaceId/inference` | Availability, allowance, policy, grants (prefixes only), last redacted request and billing summary when configured. |
 | `POST` | `/api/v1/workspaces/:workspaceId/inference/grants` | Create a scoped grant (`inference:invoke`). Returns the raw token once. |
 | `POST` | `/api/v1/workspaces/:workspaceId/inference/grants/:grantId/revoke` | Revoke a grant immediately. |
 | `PUT` | `/api/v1/workspaces/:workspaceId/inference/policy` | Enable/disable workspace entitlement or set bounded limit overrides. |
-| `GET` | `/v1/inference/models` | Free OpenRouter chat models authenticated by grant Bearer token, default `openrouter/free` first, plus versioned route `constraints`. |
-| `POST` | `/v1/inference/chat/completions` | OpenAI-compatible inference proxy authenticated by grant Bearer token. |
+| `GET` | `/v1/inference/models` | Catalogue authenticated by grant Bearer token: free models first, then allowlisted free-credit and paid models with tier, availability and customer pricing, plus versioned route `constraints`. |
+| `POST` | `/v1/inference/chat/completions` | OpenAI-compatible inference proxy authenticated by grant Bearer token. Free, free-credit and paid tiers use separate upstream keys and credit reservations. |
+| `POST` | `/v1/search` | Managed web search authenticated by the same workspace grant token. Requires the `agents.feature.web_search` plan feature and reserves/settles credits on `agent_web_search_cost`. |
+| `GET` | `/api/v1/workspaces/:workspaceId/billing/overview` | Workspace billing snapshot, wallet split, usage breakdown, plans, credit packs, invoices and ledger (billing must be configured). |
+| `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/subscription` | Owner/admin creates a Paystack subscription checkout for a plan. |
+| `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/credit-pack` | Owner/admin creates a one-time Paystack credit pack checkout. |
+| `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/:reference/verify` | Owner/admin verifies a Paystack return reference and refreshes the billing snapshot. |
+| `POST` | `/api/v1/workspaces/:workspaceId/billing/subscription/cancel` | Owner/admin cancels at period end. |
+| `POST` | `/api/v1/workspaces/:workspaceId/billing/subscription/reactivate` | Owner/admin reactivates a subscription scheduled to cancel. |
+| `GET` | `/api/v1/workspaces/:workspaceId/billing/invoices` / `/billing/ledger` | Workspace invoices and credit ledger. |
 
 ### Advertised constraints (v1)
 
@@ -112,15 +126,26 @@ Representative codes: `AUTH_REQUIRED`, `INVALID_GRANT`, `GRANT_REVOKED`,
 `INFERENCE_UPSTREAM_AUTH_FAILED`, `INFERENCE_UPSTREAM_UNAVAILABLE`,
 `INFERENCE_UPSTREAM_REDIRECT_BLOCKED`.
 
+Billing-managed requests add `PLAN_REQUIRED` (402, paid plan needed),
+`INSUFFICIENT_CREDITS` (402, wallet balance cannot cover the reservation),
+`BILLING_NOT_CONFIGURED` / `PAID_INFERENCE_NOT_CONFIGURED` (503),
+`BILLING_UNAVAILABLE` (503), and search-specific `SEARCH_NOT_CONFIGURED`,
+`SEARCH_UPSTREAM_UNAVAILABLE`, `SEARCH_UPSTREAM_REDIRECT_BLOCKED`,
+`SEARCH_TIMEOUT` and `SEARCH_QUOTA_EXCEEDED` (429).
+
 ## Quotas and durable accounting
 
-Output length is caller-controlled. The gateway does not apply a default output
-limit and does not cap an explicit `max_tokens`/`max_completion_tokens`; a
-supplied value is forwarded unchanged and an absent value is omitted so the
-upstream model applies its own maximum. Consequently a reservation covers the
-estimated input plus only an explicit caller output limit — never an assumed or
-model-wide output capacity. Actual upstream usage is reconciled at
-finalization, and the workspace/global concurrency limits bound in-flight work.
+On the free tier, output length is caller-controlled. The gateway does not
+apply a default output limit and does not cap an explicit
+`max_tokens`/`max_completion_tokens`; a supplied value is forwarded unchanged
+and an absent value is omitted so the upstream model applies its own maximum.
+Consequently a free routing reservation covers the estimated input plus only
+an explicit caller output limit — never an assumed or model-wide output
+capacity. For billed (`free_credit`/`paid`) requests, an omitted `max_tokens`
+is bounded by `CLOUD_INFERENCE_MAX_RESERVATION_OUTPUT_TOKENS` so the credit
+reservation covers worst-case output; explicit limits are forwarded unchanged.
+Actual upstream usage is reconciled at finalization, and the
+workspace/global concurrency limits bound in-flight work.
 
 Every admitted request reserves estimated input tokens plus any explicit output
 limit in one database transaction before any upstream call. The transaction
@@ -148,6 +173,67 @@ cannot exceed per-workspace maxima and per-workspace maxima cannot exceed global
 limits. Per-workspace policy overrides are validated against the configured
 per-workspace maximums.
 
+## Billing-managed tiers, credits and web search
+
+When `CLOUD_BILLING_SERVICE_URL`, `CLOUD_BILLING_SERVICE_SECRET` and
+`CLOUD_BILLING_SNAPSHOT_SECRET` are set, Nexus Cloud uses the `agents` billing
+product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
+
+- **Model catalogue tiers.** Zero-price OpenRouter text models and
+  `openrouter/free` are `free` and use `CLOUD_OPENROUTER_API_KEY`. Models in
+  `CLOUD_INFERENCE_FREE_CREDIT_MODELS` (wholesale prices must stay within the
+  configured per-million guardrails) are `free_credit`: usable on either the
+  Free or a paid plan while the wallet has credits. Models in
+  `CLOUD_INFERENCE_PAID_MODELS` are `paid`: they require an active, trialing or
+  grace non-free plan and wallet credits. Both billed tiers use
+  `CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY`. Unknown or unlisted slugs fail
+  closed, as does the whole billed path when billing is not configured.
+- **Pricing metadata.** OpenRouter wholesale prices (`pricing.prompt` /
+  `pricing.completion` per token) are converted to integer micro-USD per
+  1,000,000 tokens. `GET /v1/inference/models` exposes additive fields `tier`,
+  `available`, `requiresCredits`, `requiresUpgrade` and post-markup
+  `pricing: { inputMicroUsdPerMillion, outputMicroUsdPerMillion }`. Wholesale
+  prices, upstream keys and `CLOUD_INFERENCE_MARKUP_BPS` are never returned.
+  Agent Server maps the same metadata onto provider-connection models and lets
+  managed overrides use any model advertised by the cached gateway catalogue.
+- **Billing account and entitlements.** On first use Cloud resolves the
+  workspace owner contact (`getWorkspaceBillingContact`) and calls
+  `ensureAccount` with the shared OIDC issuer/subject and email, then reads the
+  signed snapshot. The Free plan receives a one-time starter credit
+  (`PROMOTION`) at account setup. Paid plans grant monthly `PLAN` credits;
+  credit pack purchases grant non-expiring `PURCHASE` credits. Settled debits
+  drain included/starter credits first, then top-ups.
+- **Pre-flight reservations.** Billed requests reserve worst-case cost before
+  local admission: estimated input tokens plus explicit `max_tokens`, or
+  `CLOUD_INFERENCE_MAX_RESERVATION_OUTPUT_TOKENS` default output cap when the
+  caller omits `max_tokens` (the gateway sets that `max_tokens` on billed
+  requests only). The reservation is `ceil(((input * inputRate + output *
+  outputRate) * (10000 + markupBps)) / (10000 * 1_000_000))` micro-USD, minimum
+  1, with idempotency key `inference:<requestId>` and TTL request timeout +
+  15s. Local admission failure, upstream error/timeout or client cancellation
+  before output releases the reservation. Completed responses settle the actual
+  cost from OpenRouter `usage.cost` (or token counts at catalogue rates) with
+  markup and record an `agent_ai_cost` usage event. Streams settle or release
+  when the stream ends; the billing worker expires abandoned reservations.
+  Non-stream responses include `x-kasitek-cost-micro-usd`; streams include
+  `x-kasitek-reserved-micro-usd`.
+- **Managed web search.** `POST /v1/search` accepts
+  `{ query, maxResults?, allowedDomains?, blockedDomains?, safeSearch? }` with
+  the workspace grant token. It requires `agents.feature.web_search`, checks
+  the monthly `web_search` meter limit, reserves
+  `ceil(baseCostMicroUsd * (10000 + markupBps) / 10000)`, calls the configured
+  provider (`tavily`, `brave` or `exa`) at its fixed endpoint, filters
+  allowed/blocked domains, and settles `agent_web_search_cost` plus a zero-cost
+  `web_search` count event. Upstream errors, redirects and timeouts release
+  the reservation. Responses include `x-kasitek-cost-micro-usd` and
+  `x-kasitek-search-provider`.
+- **BYOK.** Provider connections that store customer API keys never touch the
+  workspace AI wallet.
+- **Workspace billing UI.** The Cloud web **Billing & usage** page shows plan,
+  wallet split, usage breakdown, invoices and ledger, and starts Paystack
+  checkouts for plans and credit packs. Paystack returns to `/usage`; the page
+  verifies the `reference`, refreshes the snapshot and clears the query.
+
 ## Configuration
 
 Server-only environment (see `api/.env.example`; never commit real values):
@@ -155,6 +241,18 @@ Server-only environment (see `api/.env.example`; never commit real values):
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `CLOUD_OPENROUTER_API_KEY` | unset | Required to enable platform inference. Alias: `CLOUD_INFERENCE_OPENROUTER_API_KEY`. |
+| `CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY` | unset | Isolated upstream key for `free_credit` and `paid` models. |
+| `CLOUD_INFERENCE_MARKUP_BPS` | `1500` | Server-only customer markup on model and search cost (basis points). |
+| `CLOUD_INFERENCE_FREE_CREDIT_MODELS` | `[]` | JSON allowlist of paid OpenRouter slugs usable with starter/plan credits. |
+| `CLOUD_INFERENCE_PAID_MODELS` | `[]` | JSON allowlist of paid slugs for paid plans. |
+| `CLOUD_INFERENCE_FREE_CREDIT_MAX_INPUT_MICRO_USD_PER_M` / `..._OUTPUT_...` | `2000000` / `10000000` | Wholesale price guardrails that fail closed for free-credit models. |
+| `CLOUD_INFERENCE_MAX_RESERVATION_OUTPUT_TOKENS` | `4096` | Worst-case output cap/reservation for billed requests without `max_tokens`. |
+| `CLOUD_SEARCH_PROVIDER` / `CLOUD_SEARCH_API_KEY` | unset | Managed web-search provider (`tavily`, `brave`, `exa`) and server key. |
+| `CLOUD_SEARCH_BASE_COST_MICRO_USD` | `5000` | Base provider cost per search before markup. |
+| `CLOUD_SEARCH_TIMEOUT_MS` | `20000` | Managed search timeout. |
+| `CLOUD_BILLING_SERVICE_URL` | unset | Billing service URL (`agents` product). |
+| `CLOUD_BILLING_SERVICE_SECRET` | unset | Product authority secret; must match `BILLING_INTERNAL_SECRET`. |
+| `CLOUD_BILLING_SNAPSHOT_SECRET` | unset | Signed snapshot verification; must match `BILLING_SNAPSHOT_SECRET`. |
 | `CLOUD_PUBLIC_URL` | `http://HOST:PORT` | Public Cloud API origin that Agent Servers can reach for `/v1/inference`. Required in production when inference is configured. |
 | `CLOUD_INFERENCE_ENABLED` | `true` | Operator kill switch. |
 | `CLOUD_INFERENCE_GLOBAL_DAILY_REQUESTS` | `1000` | Global daily admitted requests. |
@@ -192,9 +290,13 @@ Postgres store starts.
    pnpm --filter @kasitek/cloud-api migrate
    ```
 2. Configure `products/cloud/api/.env` with `CLOUD_STORE=postgres`,
-   `CLOUD_DATABASE_URL`, `CLOUD_SECRET_KEY`, `CLOUD_OPENROUTER_API_KEY`,
-   and `CLOUD_PUBLIC_URL=http://127.0.0.1:4160`. Keep quotas at defaults or lower
-   them for testing.
+   `CLOUD_DATABASE_URL`, `CLOUD_SECRET_KEY`, `CLOUD_OPENROUTER_API_KEY`, and
+   `CLOUD_PUBLIC_URL=http://127.0.0.1:4160`. Keep quotas at defaults or lower
+   them for testing. For billed models, credits and managed search also set
+   `CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY`, the tier allowlists,
+   `CLOUD_SEARCH_*` and the three `CLOUD_BILLING_*` values matching the billing
+   service, then seed/migrate and publish the `agents-starter` plan with a
+   Paystack test plan code in `services/billing`.
 3. Start the Cloud API (`pnpm dev:cloud-api`) and hosted Nexus
    (`pnpm dev:cloud`).
 4. On a self-hosted Agent Server, configure `KASITEK_INFERENCE_URL` to the
@@ -274,3 +376,24 @@ prompts or paid OpenRouter calls are made.
   and preflight checks.
 - `products/cloud/web/tests/platform-inference.test.ts`: UI status, error,
   quota and cancellation labels.
+- `products/cloud/api/tests/managed-billing.test.ts` and
+  `model-catalog.test.ts`: tiered catalogue mapping, markup and guardrails,
+  free-credit/paid gating, reserve/settle/release on success, stream, error,
+  timeout and admission denial, managed search billing/limits, workspace
+  billing routes and fail-closed disabled/unavailable behavior.
+- `products/cloud/api/tests/inference.postgres.test.ts`: workspace owner
+  billing-contact resolution against Postgres.
+- `services/billing/tests/billing.test.ts`: credit pack checkout/VAT invoice,
+  webhook activation, consumed-credit refund reconciliation, starter grant
+  idempotency and promo ceiling, concurrent reservation races, shortfall
+  clamping, release and expiry sweep.
+- `products/cloud/web/tests/browser/billing.browser.test.mjs`: Playwright
+  journey over Usage/Billing (wallet, credit-pack checkout, upgrade, invoices,
+  cancel/reactivate and responsive layouts).
+- `agents/test/managed-inference-catalog.test.ts` and
+  `managed-inference.test.ts`: gateway tier metadata mapping, allowlist cache
+  and managed override validation.
+- Local end-to-end verification runs the real Billing service and `BillingClient`
+  against Postgres with a fake Paystack server and fake OpenRouter fetch:
+  starter-credit inference, `402` plan gate, pack and subscription checkouts,
+  paid inference, managed search and refund revocation.

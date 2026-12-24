@@ -1,8 +1,9 @@
 # KasiTek Billing
 
-Central billing service for Growth, Agents, and Agency. It owns payment provider integration,
-billing accounts, the plan catalog, subscriptions, invoices, credits, usage records, and the
-signed entitlement snapshots products use for access.
+Central billing service for Growth, Agents, Agency, and Spectra. It owns payment provider
+integration, billing accounts, the plan catalog, subscriptions, one-time credit top-up packs,
+invoices, micro-USD credit balances/grants/ledger/reservations, usage records, and the signed
+entitlement snapshots products use for access.
 
 ## Boundary
 
@@ -76,6 +77,34 @@ Admin endpoints: `GET /admin/catalog`, `POST /admin/products`, `POST /admin/capa
 `PUT /admin/plan-versions/:id/entitlements`, `POST /admin/plan-versions/:id/schedule`,
 `POST /admin/plan-versions/:id/publish`, and `POST /admin/plan-versions/:id/retire`.
 
+## Credits, reservations, top-up packs and starter promotions
+
+Migration `009_credit_reservations_and_topups.sql` adds:
+
+- `billing.credit_packs`: one-time ZAR credit packs (e.g. `agents-credits-10usd` at R199 for
+  10,000,000 micro-USD). Checkouts reuse `billing.checkouts` with `kind='credit_pack'` and a
+  nullable `plan_version_id`; paid packs issue a VAT invoice and grant `PURCHASE` credits.
+- `billing.credit_reservations`: atomic pre-flight holds backed by
+  `billing.credit_accounts.reserved_balance`. `reserveCredits`, `settleCreditReservation`,
+  `releaseCreditReservation` and the worker `expireCreditReservations` sweep guarantee
+  balances never go below zero and abandoned holds are recovered. Settlement records an
+  `agent_ai_cost`/`agent_web_search_cost` usage event when a meter key is supplied.
+- `agent_web_search_cost` meter (micro-USD, 1 credit per micro-USD) for managed web search.
+- Free-plan starter credits are granted once per verified billing account and product as a
+  `PROMOTION` grant (`starter:<product>:<accountId>`), bounded by the global daily
+  `BILLING_PROMO_DAILY_MICRO_USD` ceiling (default 100,000,000 = $100/day; 0 disables grants).
+- Credit summaries include `expiringAvailable` (non-purchase grants), `purchasedAvailable`
+  (`PURCHASE` top-ups), `reserved` and `totalAvailable`. Debits drain expiring plan/promo
+  grants before non-expiring top-ups (`ends_at NULLS LAST`).
+- Full refunds and disputes on credit-pack charges revoke the remaining unused `PURCHASE`
+  credits and record a `credit_pack_refund_consumed_credits` /
+  `credit_pack_dispute_consumed_credits` reconciliation issue when credits were already spent.
+
+Additional internal endpoints (signed product authority): `GET /internal/credit-packs`,
+`POST /internal/checkout/credit-pack`, `POST /internal/credits/reserve`,
+`POST /internal/credits/reservations/:id/settle` and
+`POST /internal/credits/reservations/:id/release`.
+
 ## Account linking and payer identity
 
 A billing account may link to one active workspace per product. Growth and Agents auto-link when
@@ -127,5 +156,11 @@ The integration fixture covers signed product authority, free-plan assignment, c
 account linking, checkout, VAT invoice math, AI usage debit and daily usage aggregation,
 recurring charge visibility, full-refund credit revocation, amount mismatch reconciliation,
 dynamic plan publication, plan-version pinning, trial administration, display-only limit
-validation, and invalid webhook signatures. It uses a local fake Paystack HTTP server; no real
-payment is made.
+validation, invalid webhook signatures, credit-pack checkout/webhook activation and refund
+reconciliation, starter-credit idempotency and promo cap, concurrent reservation races,
+settlement shortfall clamping, release and expiry sweeping. It uses a local fake Paystack HTTP
+server; no real payment is made.
+
+The seeded paid agent plans (`agents-starter`, etc.) start as drafts without Paystack plan
+codes. Publish them with `apply:plans` and `BILLING_PLAN_CODES_JSON` (or the admin catalog)
+before enabling paid checkouts.

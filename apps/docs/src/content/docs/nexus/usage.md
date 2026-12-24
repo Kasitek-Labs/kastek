@@ -1,40 +1,70 @@
 ---
 title: Usage and entitlements
-description: Check metered usage and plan features for a Nexus workspace.
+description: Manage a Nexus workspace plan, AI credits, managed usage and invoices.
 ---
 
 # Usage and entitlements
 
-The **Usage** page shows metered usage for the current period and the plan attached to the workspace.
+The **Billing & usage** page shows the workspace plan, AI credit wallet, monthly managed usage, invoices and credit activity.
 
 ## What the page shows
 
-**This period**
-
-- Each recorded usage metric and its unit.
-- The total for the period.
-- The period start date when there is no usage yet.
-
 **Plan**
 
-- Whether the billing service is connected.
-- The plan name, when configured.
-- Enabled plan features, when configured.
+- Current plan name, billing status and renewal or cancellation date.
+- Whether paid AI models and managed web search are included.
+- Available higher plans with monthly ZAR prices and included credits.
+- Owner/admin actions to upgrade or switch plans and cancel or reactivate the subscription.
 
-## Check your usage
+**AI wallet**
 
-1. Open **Usage** from the Nexus navigation.
-2. Review the metrics for the current period.
-3. Compare the listed plan features with what your workspace expects.
+- **Available**: total credits remaining after active reservations.
+- **Included**: monthly plan credits and one-time starter credits. These are used first and may expire.
+- **Top-up**: purchased credit packs. These do not expire and are used after included credits.
+- **Reserved**: credits temporarily held for in-flight model or search calls.
 
-If the plan panel says **Billing not configured**, Nexus is not connected to a billing service for this workspace. Usage may still be recorded, but plan entitlements are not available from Nexus.
+**Usage this month**
+
+- **AI models**: managed model usage settled from the wallet.
+- **Web search**: managed web search usage settled from the wallet.
+- **Total**: combined settled credit usage for the month.
+
+**Invoices and credit ledger**
+
+- Paid ZAR invoices with VAT breakdown and line items.
+- Recent credit grants, usage debits, adjustments and expiries with running balance.
+
+## Plans and credits
+
+- **Free**: `$0` OpenRouter free models plus a one-time starter credit grant for selected fast paid models. When the credit runs out, free models remain available and paid models stop.
+- **Paid plans**: unlock the paid model catalogue, managed web search and a monthly included credit allowance.
+- **Top-up packs**: one-time ZAR purchases that add non-expiring credits to the workspace wallet.
+
+Credits are denominated in USD and managed prices include the platform markup in the price shown on model pickers. A failed or cancelled model or search request releases its reservation. When a paid or starter-credit model cannot be used because of balance or plan limits, the response is HTTP `402` (`INSUFFICIENT_CREDITS` or `PLAN_REQUIRED`) and chat offers a direct link to buy credits or upgrade.
+
+## Buy credits or change plan
+
+1. Open **Billing & usage** from the account menu or **Settings**.
+2. Use **Buy credits** to choose a top-up pack, or choose **Upgrade** on a paid plan.
+3. Complete payment in Paystack (ZAR).
+4. Paystack returns to **Billing & usage**, where Nexus verifies the payment, shows the result and refreshes the wallet. If verification does not finish immediately, refresh the page.
+
+Only workspace owners and admins can start checkouts, verify payments or cancel/reactivate a subscription. Other members can view the page.
+
+## Bring your own provider keys
+
+Provider connections configured on an Agent Server use the customer's own API keys and do not debit the Nexus AI wallet. Nexus Default managed models and managed web search use the workspace wallet. Both can be used side by side in the same workspace.
 
 ## Common questions
 
-**No usage recorded yet.** The period has no metered events, or usage aggregation has not received events from connected servers.
+**No usage recorded yet.** No managed model or web search calls have settled in the current month.
 
-**Plan shows None.** The billing service is not connected or has not returned an entitlement snapshot for this workspace.
+**Wallet shows Reserve or Top-up only.** Included monthly or starter credits were used up first; purchased top-up credits remain.
 
-**Usage does not match the server.** Nexus aggregates usage reported by connected servers. Check the Agent Server's own usage view and confirm the server connection is healthy.
+**Billing not configured.** Nexus is not connected to the central billing service. Free models remain available, but plans, credits, top-ups and managed web search are unavailable.
 
-For billing changes, see [Platform billing and plans](/platform/billing/).
+**Plan shows None.** The billing service has not returned an entitlement snapshot for this workspace yet.
+
+**Usage does not match the model provider dashboard.** Nexus settles managed calls only; calls made with your own provider keys are not included.
+
+For the billing platform overview, see [Platform billing and plans](/platform/billing/).
