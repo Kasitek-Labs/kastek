@@ -33,6 +33,7 @@ import { resolveToolLabel } from "../toolBindings";
 import { agentStatusMeta, statusTone } from "./AgentsDirectory";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
+import { modelBillingAction, modelErrorMessage } from "./modelErrors";
 import { AgentChat } from "./AgentChat";
 import {
   activeThreadOf,
@@ -124,35 +125,7 @@ interface PlaygroundActiveRun {
 }
 
 function draftRunErrorText(error: PlaygroundRunResult["error"] | undefined): string {
-  const raw = error?.message?.trim();
-  if (!raw) return "The model request failed. Try another model or openrouter/free.";
-  const jsonStart = raw.indexOf("{");
-  if (jsonStart >= 0) {
-    try {
-      const parsed = JSON.parse(raw.slice(jsonStart)) as {
-        error?: { code?: unknown; message?: unknown };
-      };
-      const code = typeof parsed.error?.code === "string" ? parsed.error.code : error?.code;
-      const message = typeof parsed.error?.message === "string" ? parsed.error.message.trim() : "";
-      if (code === "MODEL_NOT_ALLOWED") return "This model is not available for Nexus Default.";
-      if (code === "INFERENCE_UPSTREAM_REJECTED" || code === "UPSTREAM_REJECTED") {
-        return "OpenRouter could not serve this model right now. Try another free model or openrouter/free.";
-      }
-      if (message) return message;
-    } catch {
-      // Keep the raw message when the provider body is truncated.
-    }
-  }
-  if (raw.includes("INFERENCE_UPSTREAM_REJECTED") || raw.includes("The free model could not complete this request")) {
-    return "OpenRouter could not serve this model right now. Try another free model or openrouter/free.";
-  }
-  if (
-    error?.code === "RETRYABLE_OPERATION_ERROR" ||
-    /transient HTTP 50[234]/.test(raw)
-  ) {
-    return "The model is temporarily unavailable. Try again or switch to openrouter/free.";
-  }
-  return raw.length > 240 ? `${raw.slice(0, 240)}…` : raw;
+  return modelErrorMessage(error?.message, error?.code);
 }
 
 export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }) {
@@ -1406,7 +1379,11 @@ function AgentPlayground({
                 return {
                   ...current,
                   messages,
-                  error: failed ? "The run ended before completing." : "The run was cancelled.",
+                  error: failed
+                    ? typeof frameData.message === "string" && frameData.message.trim()
+                      ? modelErrorMessage(frameData.message)
+                      : "The run ended before completing."
+                    : "The run was cancelled.",
                   updatedAt: Date.now(),
                 };
               });
@@ -1710,6 +1687,15 @@ function AgentPlayground({
                         <Button size="sm" variant="secondary" onClick={retryLastPrompt} aria-label="Retry last message">
                           <RotateCcw size={13} /> Retry
                         </Button>
+                      </div>
+                    ) : null}
+                    {modelBillingAction(activeThread.error) ? (
+                      <div className="pg-error-actions">
+                        <a className="pg-error-link" href="/usage">
+                          {modelBillingAction(activeThread.error) === "credits"
+                            ? "Buy credits"
+                            : "Upgrade plan"}
+                        </a>
                       </div>
                     ) : null}
                   </div>

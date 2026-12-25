@@ -410,6 +410,148 @@ export async function recordServiceUsage(
   );
 }
 
+export async function serviceCreditPacks(
+  config: BillingServiceConfig,
+  currency?: string,
+): Promise<Array<Record<string, unknown>>> {
+  const query = currency
+    ? `?currency=${encodeURIComponent(currency.toUpperCase())}`
+    : "";
+  return (
+    await json<{ packs: Array<Record<string, unknown>> }>(
+      await request(config, "growth", "GET", `/internal/credit-packs${query}`),
+    )
+  ).packs;
+}
+
+export async function createServiceCreditPackCheckout(
+  config: BillingServiceConfig,
+  input: {
+    orgId: string;
+    packKey: string;
+    email: string;
+    idempotencyKey: string;
+    returnUrl: string;
+  },
+): Promise<BillingCheckoutResult> {
+  return json<BillingCheckoutResult>(
+    await request(config, "growth", "POST", "/internal/checkout/credit-pack", {
+      product: "growth",
+      tenantId: input.orgId,
+      packKey: input.packKey,
+      email: input.email,
+      idempotencyKey: input.idempotencyKey,
+      returnUrl: input.returnUrl,
+    }),
+  );
+}
+
+export async function serviceActivations(
+  config: BillingServiceConfig,
+  orgId: string,
+): Promise<Array<Record<string, unknown>>> {
+  return (
+    await json<{ activations: Array<Record<string, unknown>> }>(
+      await request(
+        config,
+        "growth",
+        "GET",
+        `/internal/activations?product=growth&tenantId=${encodeURIComponent(orgId)}`,
+      ),
+    )
+  ).activations;
+}
+
+export async function serviceSpendCaps(
+  config: BillingServiceConfig,
+  orgId: string,
+): Promise<Array<Record<string, unknown>>> {
+  return (
+    await json<{ caps: Array<Record<string, unknown>> }>(
+      await request(
+        config,
+        "growth",
+        "GET",
+        `/internal/spend-caps?product=growth&tenantId=${encodeURIComponent(orgId)}`,
+      ),
+    )
+  ).caps;
+}
+
+export async function upsertServiceSpendCap(
+  config: BillingServiceConfig,
+  input: {
+    orgId: string;
+    targetProduct: BillingProduct;
+    workspaceId?: string | null;
+    monthlyLimitMicroUsd: string;
+    active?: boolean;
+  },
+): Promise<Record<string, unknown>> {
+  return json<Record<string, unknown>>(
+    await request(config, "growth", "PUT", "/internal/spend-caps", {
+      product: "growth",
+      tenantId: input.orgId,
+      targetProduct: input.targetProduct,
+      workspaceId: input.workspaceId ?? null,
+      monthlyLimitMicroUsd: input.monthlyLimitMicroUsd,
+      active: input.active ?? true,
+    }),
+  );
+}
+
+export async function deleteServiceSpendCap(
+  config: BillingServiceConfig,
+  orgId: string,
+  capId: string,
+): Promise<{ deleted: boolean }> {
+  return json<{ deleted: boolean }>(
+    await request(
+      config,
+      "growth",
+      "DELETE",
+      `/internal/spend-caps/${encodeURIComponent(capId)}?product=growth&tenantId=${encodeURIComponent(orgId)}`,
+    ),
+  );
+}
+
+export async function scheduleServiceDowngrade(
+  config: BillingServiceConfig,
+  orgId: string,
+  subscriptionId: string,
+  planKey: string,
+): Promise<Record<string, unknown>> {
+  const result = await json<Record<string, unknown>>(
+    await request(
+      config,
+      "growth",
+      "POST",
+      `/internal/subscriptions/${encodeURIComponent(subscriptionId)}/schedule-downgrade`,
+      { tenantId: orgId, planKey },
+    ),
+  );
+  invalidateBillingSnapshot(orgId);
+  return result;
+}
+
+export async function cancelServiceScheduledDowngrade(
+  config: BillingServiceConfig,
+  orgId: string,
+  subscriptionId: string,
+): Promise<Record<string, unknown>> {
+  const result = await json<Record<string, unknown>>(
+    await request(
+      config,
+      "growth",
+      "POST",
+      `/internal/subscriptions/${encodeURIComponent(subscriptionId)}/cancel-downgrade`,
+      { tenantId: orgId },
+    ),
+  );
+  invalidateBillingSnapshot(orgId);
+  return result;
+}
+
 export function planProduct(plan: BillingPlanSummary): BillingProduct {
   return plan.product;
 }

@@ -18,6 +18,7 @@ import type {
   HostRecord,
   PendingPairingInput,
   PendingPairingRecord,
+  WorkspaceBillingContact,
 } from "./types.js";
 import type {
   CreateInferenceGrantInput,
@@ -152,6 +153,41 @@ export class MemoryCloudStore implements CloudStore {
     if (!workspace) return null;
     const role = this.memberships.get(this.memberKey(workspaceId, accountId));
     return role ? this.publicWorkspace(workspace, role) : null;
+  }
+
+  async getWorkspaceBillingContact(workspaceId: string): Promise<WorkspaceBillingContact | null> {
+    const workspace = this.workspaceRows.get(workspaceId);
+    if (!workspace) return null;
+    let ownerAccountId: string | null = null;
+    for (const [key, role] of this.memberships) {
+      const separator = key.indexOf(":");
+      if (separator < 0) continue;
+      if (key.slice(0, separator) === workspaceId && role === "owner") {
+        ownerAccountId = key.slice(separator + 1);
+        break;
+      }
+    }
+    if (!ownerAccountId) {
+      for (const key of this.memberships.keys()) {
+        const separator = key.indexOf(":");
+        if (separator >= 0 && key.slice(0, separator) === workspaceId) {
+          ownerAccountId = key.slice(separator + 1);
+          break;
+        }
+      }
+    }
+    ownerAccountId ??= workspace.accountId;
+    const account = [...this.accounts.values()].find((entry) => entry.id === ownerAccountId);
+    if (!account) return null;
+    return {
+      workspaceId,
+      workspaceName: workspace.name,
+      ownerAccountId: account.id,
+      ownerIssuer: account.issuer,
+      ownerSubject: account.subject,
+      billingEmail: account.email,
+      billingName: workspace.name || account.displayName,
+    };
   }
 
   async createWorkspace(accountId: string, name: string, role: CloudWorkspaceRole = "owner"): Promise<CloudWorkspace> {

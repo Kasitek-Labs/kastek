@@ -10,8 +10,6 @@ import { AuthError, Login, Signup } from "@/platform/login";
 import { AgentDirectory, AgentWelcome } from "@/platform/agent-directory";
 import { TasksPage } from "@/platform/tasks";
 import { SettingsPage } from "@/platform/settings";
-import { UpgradePage } from "@/platform/upgrade";
-import { PricingPage } from "@/platform/pricing";
 import { ConnectionsPage } from "@/platform/connections";
 import { CustomersPage } from "@/platform/customer-records";
 import { InboxPage } from "@/platform/inbox";
@@ -30,7 +28,6 @@ function NotFound() {
 }
 export const router = createBrowserRouter([
   { path: "/", element: <Navigate to="/login" replace /> },
-  { path: "/pricing", Component: PricingPage },
   { path: "/signup", Component: Signup },
   { path: "/login", Component: Login },
   { path: "/auth-error", Component: AuthError },
@@ -55,7 +52,6 @@ export const router = createBrowserRouter([
     { path: "analytics", Component: InboxAnalyticsPage },
     { path: "customers", Component: CustomersPage },
     { path: "settings", Component: SettingsPage },
-    { path: "upgrade", Component: UpgradePage },
     { path: "knowledge", Component: KnowledgePage },
     { path: "connections", Component: ConnectionsPage },
     { path: "schedules", Component: SchedulesPage },

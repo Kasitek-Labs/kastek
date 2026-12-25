@@ -1,5 +1,5 @@
 import type { Org } from "@/lib/orgs";
-import type { BillingCredits, BillingSummary, AvailablePlan, BillingUsage } from "@/lib/billing";
+import type { BillingCredits, BillingSummary, BillingUsage } from "@/lib/billing";
 import { apiUrl } from "@/lib/server-api";
 import { cn } from "@/lib/utils";
 import { BarChart3, Bell, Building2, CreditCard, ImagePlus, Palette, Upload, UserRound, X } from "lucide-react";
@@ -46,20 +46,16 @@ export function WorkspaceSettingsClient({
   profile,
   initialTab,
   billingSummary,
-  billingPlans,
   billingCredits,
   billingUsage,
-  billingQuery,
 }: {
   org: Org;
   canManage: boolean;
   profile: WorkspaceProfile;
   initialTab: LocalSettingsTab;
   billingSummary: BillingSummary | null;
-  billingPlans: { plans: AvailablePlan[] };
   billingCredits: BillingCredits | null;
   billingUsage: BillingUsage | null;
-  billingQuery: { payment?: string; reference?: string; trxref?: string };
 }) {
   const navigateTo = useNavigate();
   const revalidator = useRevalidator();
@@ -185,7 +181,7 @@ export function WorkspaceSettingsClient({
                   <Button asChild variant="outline" className="mt-4"><Link to="/workspace/team">Team</Link></Button>
                 </section>
               </div>
-            ) : tab === "appearance" ? <AppearancePanel /> : tab === "notifications" ? <WorkspaceNotificationsPanel /> : tab === "billing" ? <BillingPanel embedded summary={billingSummary} planResponse={billingPlans} billingCredits={billingCredits} query={billingQuery} /> : tab === "usage" ? <UsagePanel embedded usage={billingUsage} credits={billingCredits} /> : tab === "organization" ? (
+            ) : tab === "appearance" ? <AppearancePanel /> : tab === "notifications" ? <WorkspaceNotificationsPanel /> : tab === "billing" ? <BillingPanel embedded summary={billingSummary} billingCredits={billingCredits} /> : tab === "usage" ? <UsagePanel embedded usage={billingUsage} credits={billingCredits} /> : tab === "organization" ? (
               <section className="v-settings-card rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
                 <h2 className="text-base font-semibold text-foreground">Organization settings</h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">Manage the identity shown across Ripple.</p>

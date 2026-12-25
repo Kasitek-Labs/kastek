@@ -8,14 +8,22 @@ import {
   billingAccountCurrency,
   billingPlan,
   billingPlans,
+  cancelServiceScheduledDowngrade,
   cancelServiceSubscription,
   createServiceCheckout,
+  createServiceCreditPackCheckout,
+  deleteServiceSpendCap,
   getBillingSnapshot,
   reactivateServiceSubscription,
+  scheduleServiceDowngrade,
+  serviceActivations,
+  serviceCreditPacks,
   serviceCredits,
+  serviceSpendCaps,
   serviceTrialEligibility,
   serviceUsage,
   startServiceTrial,
+  upsertServiceSpendCap,
   verifyServiceCheckout,
   type BillingServiceConfig,
 } from "../services/billing-service.js";
@@ -36,6 +44,9 @@ function publicPlan(plan: Awaited<ReturnType<typeof billingPlans>>[number]) {
     interval: "MONTHLY" as const,
     currency: plan.currency,
     amountMinor: numberValue(plan.amountMinor),
+    taxRateBps: plan.taxRateBps,
+    taxInclusive: plan.taxInclusive,
+    grossAmountMinor: numberValue(plan.grossAmountMinor),
     creditsPerPeriod:
       plan.creditsPerPeriod == null ? null : numberValue(plan.creditsPerPeriod),
     checkoutReady: plan.checkoutReady,
@@ -52,6 +63,7 @@ function publicPlan(plan: Awaited<ReturnType<typeof billingPlans>>[number]) {
       .filter((item) => item.visibleToCustomer)
       .map((item) => ({
         key: item.key,
+        product: item.product,
         name: item.name,
         description: item.description,
         kind: item.kind === "meter" ? "limit" : item.kind,
@@ -305,6 +317,107 @@ export function registerBillingServiceRoutes(
       status: result.status,
       activated: result.status === "completed",
     };
+  });
+
+  app.get("/api/billing/credit-packs", async (request) => {
+    const { org } = await access(request);
+    const currency = await billingAccountCurrency(service, org).catch(() => null);
+    const packs = await serviceCreditPacks(service, currency ?? undefined);
+    return { packs };
+  });
+
+  app.post("/api/billing/checkout/credit-pack", async (request) => {
+    const { user, org } = await access(request);
+    await requireAdmin(context.pool, org, user.id);
+    const body = request.body as
+      | { packKey?: unknown; idempotencyKey?: unknown; returnUrl?: unknown }
+      | null;
+    if (
+      typeof body?.packKey !== "string" ||
+      typeof body.idempotencyKey !== "string"
+    )
+      throw new ApiError(
+        400,
+        "bad_request",
+        "Pack key and checkout idempotency key are required",
+      );
+    if (!user.email?.trim())
+      throw new ApiError(
+        400,
+        "bad_request",
+        "An account email is required for checkout",
+      );
+    const defaultReturn = `${context.config.frontendUrl.replace(/\/+$/, "")}/workspace/settings?section=billing&payment=complete`;
+    const result = await createServiceCreditPackCheckout(service, {
+      orgId: org,
+      packKey: body.packKey,
+      email: user.email,
+      idempotencyKey: body.idempotencyKey,
+      returnUrl: typeof body.returnUrl === "string" && body.returnUrl.trim() ? body.returnUrl : defaultReturn,
+    });
+    return {
+      authorizationUrl: result.authorizationUrl,
+      reference: result.reference,
+      packKey: body.packKey,
+      reused: result.reused,
+    };
+  });
+
+  app.get("/api/billing/activations", async (request) => {
+    const { org } = await access(request);
+    return { activations: await serviceActivations(service, org) };
+  });
+
+  app.get("/api/billing/spend-caps", async (request) => {
+    const { org } = await access(request);
+    return { caps: await serviceSpendCaps(service, org) };
+  });
+
+  app.put("/api/billing/spend-caps", async (request) => {
+    const { user, org } = await access(request);
+    await requireAdmin(context.pool, org, user.id);
+    const body = request.body as {
+      targetProduct?: unknown;
+      workspaceId?: unknown;
+      monthlyLimitMicroUsd?: unknown;
+      active?: unknown;
+    } | null;
+    if (
+      typeof body?.targetProduct !== "string" ||
+      (typeof body.monthlyLimitMicroUsd !== "string" && typeof body.monthlyLimitMicroUsd !== "number")
+    )
+      throw new ApiError(400, "bad_request", "targetProduct and monthlyLimitMicroUsd are required");
+    return upsertServiceSpendCap(service, {
+      orgId: org,
+      targetProduct: body.targetProduct,
+      workspaceId: typeof body.workspaceId === "string" ? body.workspaceId : null,
+      monthlyLimitMicroUsd: String(body.monthlyLimitMicroUsd),
+      active: typeof body.active === "boolean" ? body.active : true,
+    });
+  });
+
+  app.delete("/api/billing/spend-caps/:id", async (request) => {
+    const { user, org } = await access(request);
+    await requireAdmin(context.pool, org, user.id);
+    const { id } = request.params as { id: string };
+    return deleteServiceSpendCap(service, org, id);
+  });
+
+  app.post("/api/billing/subscriptions/:id/schedule-downgrade", async (request) => {
+    const { user, org } = await access(request);
+    await requireAdmin(context.pool, org, user.id);
+    const { id } = request.params as { id: string };
+    const body = request.body as { planKey?: unknown } | null;
+    if (typeof body?.planKey !== "string" || !body.planKey.trim())
+      throw new ApiError(400, "bad_request", "Target plan key is required");
+    return scheduleServiceDowngrade(service, org, id, body.planKey.trim());
+  });
+
+  app.post("/api/billing/subscriptions/:id/cancel-downgrade", async (request) => {
+    const { user, org } = await access(request);
+    await requireAdmin(context.pool, org, user.id);
+    const { id } = request.params as { id: string };
+    return cancelServiceScheduledDowngrade(service, org, id);
   });
 
   app.post("/api/billing/subscriptions/:id/:action", async (request) => {

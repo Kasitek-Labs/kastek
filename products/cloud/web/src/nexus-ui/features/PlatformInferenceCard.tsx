@@ -6,6 +6,19 @@ import { inferenceFailureLabel, usePlatformInference } from "../platformInferenc
 
 const MANAGED_PRESET = "kasitek-auto";
 
+function formatCreditUsd(value: string | null | undefined): string {
+  if (value == null) return "—";
+  try {
+    const micro = BigInt(value);
+    const negative = micro < 0n;
+    const absolute = negative ? -micro : micro;
+    const cents = (absolute + 5_000n) / 10_000n;
+    return `${negative ? "−" : ""}$${(cents / 100n).toString()}.${(cents % 100n).toString().padStart(2, "0")}`;
+  } catch {
+    return "—";
+  }
+}
+
 function formatCount(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`;
   if (value >= 1_000) return value.toLocaleString("en-US");
@@ -70,7 +83,10 @@ export function PlatformInferenceCard({
         <div>
           <h2 className="card-title">Nexus Default</h2>
           <p className="card-subtitle">
-            Free · <span className="mono">{status?.model.id ?? "openrouter/free"}</span>
+            {status?.billing?.canUsePaidModels
+              ? `${status.billing.planName ?? "Paid"} · `
+              : "Free · "}
+            <span className="mono">{status?.model.id ?? "openrouter/free"}</span>
           </p>
         </div>
         <div className="provider-badge-row">
@@ -139,6 +155,28 @@ export function PlatformInferenceCard({
                   {status.allowance.concurrency.active} / {status.allowance.concurrency.limit} active
                 </span>
               </div>
+              {status.billing?.credits ? (
+                <div className="provider-allowance-item">
+                  <span className="kv-key">AI credits</span>
+                  <span className="kv-val">{formatCreditUsd(status.billing.credits.totalAvailable)}</span>
+                </div>
+              ) : null}
+              {status.billing ? (
+                <div className="provider-allowance-item">
+                  <span className="kv-key">Web search</span>
+                  <span className="kv-val">
+                    {status.billing.canUseManagedSearch ? "Included" : "Not included"}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {status.billing?.configured ? (
+            <div className="row wrap" style={{ marginTop: 10 }}>
+              <a className="btn btn-ghost btn-sm" href="/usage">
+                Billing &amp; usage
+              </a>
             </div>
           ) : null}
 

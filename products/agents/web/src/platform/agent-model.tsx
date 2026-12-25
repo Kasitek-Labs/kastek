@@ -91,7 +91,7 @@ export function ChatModelPicker({ organizationId, agentId, configuration, dirty,
         label:choice.model.name,provider:`${choice.connection.name} · ${choice.model.id}`,...details(choice),disabled:Boolean(modelIncompatibility(choice,requiresTools)),reason:modelIncompatibility(choice,requiresTools)??undefined}))]}
     loading={loading} saving={saving} error={saveError||error} saveDisabled={dirty||pending===activeKey}
     onSave={()=>void apply()} onReload={reload} footer={<>
-      {!paidModelsAllowed?<p role="status" className="text-sm text-muted-foreground">AI allowance used up. Free managed models only. <Link className="underline underline-offset-4" to="/app/upgrade">Upgrade</Link></p>:null}
+      {!paidModelsAllowed?<p role="status" className="text-sm text-muted-foreground">AI allowance used up. Free managed models only. <a className="underline underline-offset-4" href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`} target="_blank" rel="noreferrer">Manage plan →</a></p>:null}
       {dirty?<p role="status" className="text-sm text-muted-foreground">Save configuration changes before switching models.</p>:null}
       <Link to="/app/settings" className="text-sm underline underline-offset-4">Manage model providers</Link>
     </>} />;
@@ -198,7 +198,7 @@ export function AgentModel({ organizationId, agentId, configuration, onChange, o
         disabled={saving} loading={loading} saving={savingModel} error={saveError || error} saveDisabled={pending === current || !modelOptions.some(option => option.id === pending && !option.disabled)}
         onSave={() => void applyModel()} onReload={reload} description="Saves and publishes the model immediately."
         footer={<div className="space-y-2">
-          {!paidModelsAllowed ? <p role="status" className="text-sm text-muted-foreground">AI allowance used up. Free managed models only. <Link className="underline underline-offset-4" to="/app/upgrade">Upgrade</Link></p> : null}
+          {!paidModelsAllowed ? <p role="status" className="text-sm text-muted-foreground">AI allowance used up. Free managed models only. <a className="underline underline-offset-4" href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`} target="_blank" rel="noreferrer">Manage plan →</a></p> : null}
           <p className="text-xs text-muted-foreground">Selecting Save model publishes this change immediately.</p>
           <Link to="/app/settings" className="text-sm underline underline-offset-4">Manage model providers</Link>
         </div>} />
@@ -224,7 +224,7 @@ export function AgentModel({ organizationId, agentId, configuration, onChange, o
         {readOnly ? null : <button type="button" className="min-h-10 text-sm underline underline-offset-4" disabled={saving} onClick={() => void applyGeneration(nextGeneration({ reasoning: undefined }))}>Reset to model default</button>}
       </div> : null}
     </div>
-    {!paidModelsAllowed ? <p role="status" className="text-sm text-muted-foreground">AI allowance used up. Free managed models only. <Link className="underline underline-offset-4" to="/app/upgrade">Upgrade</Link></p> : null}
+    {!paidModelsAllowed ? <p role="status" className="text-sm text-muted-foreground">AI allowance used up. Free managed models only. <a className="underline underline-offset-4" href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`} target="_blank" rel="noreferrer">Manage plan →</a></p> : null}
     {available && (!available.available || available.model.lifecycle === "retired") && <p role="status" className="text-sm text-muted-foreground">Saved model unavailable. Choose another model.</p>}
     {error && <p role="status" className="text-sm text-muted-foreground">{error}</p>}
     {available && incompatibility(available) && available.available && available.model.lifecycle !== "retired" && <p role="status" className="text-sm text-muted-foreground">{incompatibility(available)}. {requiresTools && available.toolSupport === "needs_verification" ? "Test tool support in Model providers." : "Choose a compatible model."}</p>}

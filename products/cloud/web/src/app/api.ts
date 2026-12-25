@@ -1,4 +1,11 @@
 import type {
+  CloudBillingCheckoutResponse,
+  CloudBillingCreditPackCheckoutResponse,
+  CloudBillingInvoicesResponse,
+  CloudBillingLedgerResponse,
+  CloudBillingOverview,
+  CloudBillingSubscriptionActionResponse,
+  CloudBillingVerificationResponse,
   CloudDeployment,
   CloudEntitlementSummary,
   CloudHost,
@@ -177,6 +184,25 @@ export const cloudApi = {
   usage: (workspaceId: string) => request<{ usage: CloudUsageSummary }>(`${workspacePath(workspaceId)}/usage`),
   entitlements: (workspaceId: string) =>
     request<{ entitlements: CloudEntitlementSummary }>(`${workspacePath(workspaceId)}/entitlements`),
+  billingOverview: (workspaceId: string) =>
+    request<{ billing: CloudBillingOverview }>(`${workspacePath(workspaceId)}/billing/overview`),
+  checkoutCreditPack: (
+    workspaceId: string,
+    input: { packKey: string; idempotencyKey: string; returnUrl?: string },
+  ) =>
+    request<CloudBillingCreditPackCheckoutResponse>(
+      `${workspacePath(workspaceId)}/billing/checkout/credit-pack`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  verifyBillingCheckout: (workspaceId: string, reference: string) =>
+    request<CloudBillingVerificationResponse>(
+      `${workspacePath(workspaceId)}/billing/checkout/${encodeURIComponent(reference)}/verify`,
+      { method: "POST", body: "{}" },
+    ),
+  billingLedger: (workspaceId: string) =>
+    request<CloudBillingLedgerResponse>(`${workspacePath(workspaceId)}/billing/ledger`),
+  billingInvoices: (workspaceId: string) =>
+    request<CloudBillingInvoicesResponse>(`${workspacePath(workspaceId)}/billing/invoices`),
   inferenceStatus: (workspaceId: string) =>
     request<{ inference: CloudInferenceStatus }>(`${workspacePath(workspaceId)}/inference`),
   createInferenceGrant: (

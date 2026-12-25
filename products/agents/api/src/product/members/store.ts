@@ -343,7 +343,7 @@ export class MemberStore {
       await assertAgentsBillingLimit(
         this.pool,
         scope.organizationId,
-        "limit.agent_seats",
+        "platform.limit.seats",
         await activeSeats(db, scope.organizationId),
       );
       if (existing) {
@@ -406,7 +406,7 @@ export class MemberStore {
       await assertAgentsBillingLimit(
         this.pool,
         scope.organizationId,
-        "limit.agent_seats",
+        "platform.limit.seats",
         Number(seats),
       );
       const id = randomUUID();
@@ -566,7 +566,7 @@ export class MemberStore {
         await assertAgentsBillingLimit(
           this.pool,
           invitation.organization_id,
-          "limit.agent_seats",
+          "platform.limit.seats",
           Number(seats),
         );
         if (existing) {

@@ -23,6 +23,7 @@ export interface ConsoleConfig {
   products: ProductDefinition[]
   oidc: OidcConfig | null
   missingOidc: string[]
+  apiUrl: string | null
 }
 
 export const PRODUCT_DEFAULTS: ReadonlyArray<Omit<ProductDefinition, 'url'> & { defaultUrl: string; envKey: string }> = [
@@ -144,12 +145,18 @@ export function resolveOidcConfig(
   }
 }
 
+export function resolveApiUrl(env: EnvRecord): string | null {
+  const raw = readString(env, 'VITE_CONSOLE_API_URL')
+  if (!raw || !isSafeHttpUrl(raw)) return null
+  return normalizeBaseUrl(raw)
+}
+
 export function resolveConsoleConfig(env: EnvRecord, mode: string, origin: string): ConsoleConfig {
   const isDemo = mode === 'demo'
   const products = resolveProducts(env)
   if (isDemo) {
-    return { mode: 'demo', products, oidc: null, missingOidc: [] }
+    return { mode: 'demo', products, oidc: null, missingOidc: [], apiUrl: null }
   }
   const { config, missing } = resolveOidcConfig(env, origin)
-  return { mode: 'production', products, oidc: config, missingOidc: missing }
+  return { mode: 'production', products, oidc: config, missingOidc: missing, apiUrl: resolveApiUrl(env) }
 }

@@ -5,7 +5,9 @@ export interface CheckoutRow {
   reference: string;
   idempotency_key: string;
   billing_account_id: string;
-  plan_version_id: string;
+  kind: "subscription" | "credit_pack";
+  plan_version_id: string | null;
+  credit_pack_key: string | null;
   product_key: BillingProduct;
   provider: string;
   status: string;
@@ -26,6 +28,7 @@ export interface SubscriptionRow {
   id: string;
   billing_account_id: string;
   plan_version_id: string;
+  scheduled_plan_version_id: string | null;
   product_key: BillingProduct;
   status: BillingSubscriptionStatus;
   provider: string | null;
@@ -42,12 +45,13 @@ export interface SubscriptionRow {
 }
 
 export const CHECKOUT_COLUMNS = `id, reference, idempotency_key, billing_account_id,
-  plan_version_id, product_key, provider, status, authorization_url, return_url,
-  expected_amount_minor::text, expected_currency, expected_tax_inclusive,
-  expected_tax_rate_bps, provider_transaction_id, provider_response,
-  completed_at, created_at, updated_at`;
+  kind, plan_version_id, credit_pack_key, product_key, provider, status,
+  authorization_url, return_url, expected_amount_minor::text, expected_currency,
+  expected_tax_inclusive, expected_tax_rate_bps, provider_transaction_id,
+  provider_response, completed_at, created_at, updated_at`;
 
 export const SUBSCRIPTION_COLUMNS = `id, billing_account_id, plan_version_id,
-  product_key, status, provider, provider_customer_id, provider_subscription_id,
-  current_period_start, current_period_end, trial_ends_at, grace_ends_at,
-  cancel_at_period_end, canceled_at, created_at, updated_at`;
+  scheduled_plan_version_id, product_key, status, provider, provider_customer_id,
+  provider_subscription_id, current_period_start, current_period_end,
+  trial_ends_at, grace_ends_at, cancel_at_period_end, canceled_at,
+  created_at, updated_at`;

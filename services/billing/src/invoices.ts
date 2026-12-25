@@ -5,14 +5,26 @@ import type {
   BillingProduct,
 } from "@kasitek-labs/contracts";
 import { taxBreakdown } from "./money.js";
-import type { PlanVersionRow } from "./catalog.js";
 import { missing, wire } from "./util.js";
+
+export interface InvoicePlan {
+  id: string;
+  plan_key: string;
+  plan_name: string;
+  product_key: BillingProduct;
+  version: number;
+  currency: string;
+  amount_minor: string;
+  tax_inclusive: boolean;
+  tax_rate_bps: number;
+}
 
 export interface CreateInvoiceInput {
   billingAccountId: string;
   subscriptionId: string | null;
   checkoutId: string | null;
-  plan: PlanVersionRow;
+  plan: InvoicePlan;
+  lineDescription?: string;
   periodStart: Date | null;
   periodEnd: Date | null;
   provider: string | null;
@@ -103,9 +115,10 @@ export async function createInvoiceTx(
     ],
   );
   const description =
-    input.periodStart && input.periodEnd
+    input.lineDescription ??
+    (input.periodStart && input.periodEnd
       ? `${input.plan.plan_name} — ${input.periodStart.toISOString().slice(0, 10)} to ${input.periodEnd.toISOString().slice(0, 10)}`
-      : `${input.plan.plan_name} — one billing period`;
+      : `${input.plan.plan_name} — one billing period`);
   await client.query(
     `INSERT INTO billing.invoice_lines(
        id, invoice_id, product_key, plan_key, description, quantity,

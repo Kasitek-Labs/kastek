@@ -12,6 +12,9 @@ import { registerEntitlementRoutes } from "./entitlements/routes.js";
 import { registerUsageRoutes } from "./usage/routes.js";
 import { registerInferenceRoutes } from "./inference/routes.js";
 import { registerNexusPairingRoutes } from "./pairing/routes.js";
+import { registerBillingRoutes } from "./billing/routes.js";
+import { createCloudBillingClient, type CloudBillingClient } from "./billing/client.js";
+import { registerSearchRoutes } from "./search/routes.js";
 import { PairingHttpError, createCloudTokenAuthority } from "./pairing/tokens.js";
 import { CloudHttpError } from "./http/errors.js";
 import { DuplicateResourceError, NotFoundError } from "./store/errors.js";
@@ -27,6 +30,7 @@ export interface BuildCloudAppOptions {
   store: CloudStore;
   fetchImpl?: FetchLike;
   productTelemetry?: ProductTelemetryClient;
+  billingClient?: CloudBillingClient | null;
 }
 
 export async function buildCloudApp(options: BuildCloudAppOptions): Promise<FastifyInstance> {
@@ -98,7 +102,13 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
   registerDeploymentRoutes(app, { store, principalFor });
   registerEntitlementRoutes(app, { config, store, principalFor });
   registerUsageRoutes(app, { store, principalFor });
-  registerInferenceRoutes(app, { config, store, principalFor, fetchImpl });
+  const billing =
+    options.billingClient === undefined
+      ? createCloudBillingClient(config)
+      : options.billingClient;
+  registerBillingRoutes(app, { config, store, principalFor, billing });
+  registerInferenceRoutes(app, { config, store, principalFor, fetchImpl, billing });
+  registerSearchRoutes(app, { config, store, fetchImpl, billing });
 
   app.setErrorHandler((error: FastifyError | Error, request, reply) => {
     if (error instanceof ZodError) {

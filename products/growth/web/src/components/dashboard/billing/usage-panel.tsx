@@ -2,7 +2,6 @@ import { Badge } from "@/components/ui/badge";
 import type { BillingCredits, BillingUsage, BillingUsageDay, MeterUsage } from "@/lib/billing";
 import { fetchBillingUsage } from "@/lib/billing-client";
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/components/ui/page-header";
-import { Link } from "react-router";
 import { billingAllowance } from "@kasitek-labs/ui/billing-allowance";
 import { Activity, AlertTriangle, BarChart3, Wallet, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -234,7 +233,7 @@ export function UsagePanel({
                       <p className="text-sm font-medium text-destructive">AI usage allowance used up</p>
                       <p className="mt-1 text-sm text-destructive">
                         New AI requests are blocked until the next billing period.{" "}
-                        <Link className="font-medium underline underline-offset-2" to="/upgrade">View plans</Link>
+                        <a className="font-medium underline underline-offset-2" href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`} target="_blank" rel="noreferrer">Manage plan →</a>
                       </p>
                     </div>
                   </div>
@@ -247,7 +246,7 @@ export function UsagePanel({
                       <p className="text-sm font-medium text-status-attention">AI usage at {allowance.percent}%</p>
                       <p className="mt-1 text-sm text-status-attention">
                         New AI requests stop at 100%.{" "}
-                        <Link className="font-medium underline underline-offset-2" to="/upgrade">View plans</Link>
+                        <a className="font-medium underline underline-offset-2" href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`} target="_blank" rel="noreferrer">Manage plan →</a>
                       </p>
                     </div>
                   </div>

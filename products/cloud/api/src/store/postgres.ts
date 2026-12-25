@@ -19,6 +19,7 @@ import type {
   HostRecord,
   PendingPairingInput,
   PendingPairingRecord,
+  WorkspaceBillingContact,
 } from "./types.js";
 import type {
   CreateInferenceGrantInput,
@@ -387,6 +388,44 @@ export class PostgresCloudStore implements CloudStore {
     );
     const row = rows[0];
     return row ? mapWorkspace(row) : null;
+  }
+
+  async getWorkspaceBillingContact(workspaceId: string): Promise<WorkspaceBillingContact | null> {
+    const rows = await this.query<{
+      workspace_id: string;
+      workspace_name: string;
+      owner_account_id: string | null;
+      owner_issuer: string | null;
+      owner_subject: string | null;
+      email: string | null;
+      display_name: string | null;
+    }>(
+      `SELECT w.id::text AS workspace_id, w.name AS workspace_name,
+              a.id::text AS owner_account_id, a.issuer AS owner_issuer,
+              a.subject AS owner_subject, a.email, a.display_name
+         FROM cloud_control.workspaces w
+         LEFT JOIN LATERAL (
+           SELECT m.account_id
+             FROM cloud_control.workspace_members m
+            WHERE m.workspace_id = w.id
+            ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, m.created_at
+            LIMIT 1
+         ) owner ON true
+         LEFT JOIN cloud_control.accounts a ON a.id = owner.account_id
+        WHERE w.id::text = $1`,
+      [workspaceId],
+    );
+    const row = rows[0];
+    if (!row || !row.owner_account_id || !row.email) return null;
+    return {
+      workspaceId: row.workspace_id,
+      workspaceName: row.workspace_name,
+      ownerAccountId: row.owner_account_id,
+      ownerIssuer: row.owner_issuer,
+      ownerSubject: row.owner_subject,
+      billingEmail: row.email,
+      billingName: row.workspace_name || row.display_name || row.email,
+    };
   }
 
   async createWorkspace(

@@ -28,6 +28,11 @@ import {
 import { cn } from '@kasitek-labs/ui/utils'
 import type { ConsoleConfig, ProductId } from '../lib/config'
 import {
+  productIdToCatalogKey,
+  type BillingHubActions,
+  type BillingHubState,
+} from '../lib/billing-data'
+import {
   countProductsForPerson,
   MAX_ORG_NAME_LENGTH,
   normalizeOrgName,
@@ -36,6 +41,7 @@ import {
   type Role,
 } from '../lib/model'
 import { LogoMark, NineDots, PersonAvatar, ProductMark, Waves } from './Brand'
+import { InvoicesView, SubscriptionsView, UsageWalletView } from './BillingViews'
 import {
   InviteDialog,
   ManageAccessDialog,
@@ -115,6 +121,8 @@ interface ConsoleAppProps {
   config: ConsoleConfig
   state: DemoState
   actions: ConsoleActions
+  billing?: BillingHubState
+  billingActions?: BillingHubActions
 }
 
 type PopupType = 'products' | 'org' | null
@@ -223,8 +231,25 @@ function GeneralPage({ org, onSave, onResetRequest }: GeneralPageProps) {
   )
 }
 
-export function ConsoleApp({ config, state, actions }: ConsoleAppProps) {
-  const [page, setPage] = React.useState<Page>('Products & access')
+function pageFromHash(hash: string): Page | null {
+  const normalized = hash.replace(/^#/, '').trim().toLowerCase()
+  if (normalized === 'subscriptions') return 'Subscriptions'
+  if (normalized === 'usage') return 'Usage'
+  if (normalized === 'invoices') return 'Invoices'
+  return null
+}
+
+function hashForPage(page: Page): string | null {
+  if (page === 'Subscriptions') return '#subscriptions'
+  if (page === 'Usage') return '#usage'
+  if (page === 'Invoices') return '#invoices'
+  return null
+}
+
+export function ConsoleApp({ config, state, actions, billing, billingActions }: ConsoleAppProps) {
+  const [page, setPage] = React.useState<Page>(
+    () => pageFromHash(typeof window === 'undefined' ? '' : window.location.hash) ?? 'Products & access',
+  )
   const [tab, setTab] = React.useState<0 | 1>(0)
   const [query, setQuery] = React.useState('')
   const [popup, setPopup] = React.useState<PopupType>(null)
@@ -250,6 +275,20 @@ export function ConsoleApp({ config, state, actions }: ConsoleAppProps) {
     setQuery('')
     setPopup(null)
     setMenuOpen(false)
+    if (typeof window !== 'undefined') {
+      const nextHash = hashForPage(next)
+      const target = `${window.location.pathname}${window.location.search}${nextHash ?? ''}`
+      window.history.replaceState({}, '', target)
+    }
+  }, [])
+
+  React.useEffect(() => {
+    function onHashChange() {
+      const target = pageFromHash(window.location.hash)
+      if (target) setPage(target)
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
   React.useEffect(() => {
@@ -335,6 +374,9 @@ export function ConsoleApp({ config, state, actions }: ConsoleAppProps) {
                 const members = state.people.filter((person) =>
                   state.access[product.id].includes(person.id),
                 )
+                const activation = billing?.activations.find(
+                  (item) => item.product === productIdToCatalogKey(product.id),
+                )
                 return (
                   <section
                     key={product.id}
@@ -348,8 +390,25 @@ export function ConsoleApp({ config, state, actions }: ConsoleAppProps) {
                       target="_blank"
                       rel="noopener noreferrer"
                       title={`Open ${product.name} at ${product.url}`}
+                      onClick={() => {
+                        if (activation?.status === 'included_unclaimed') {
+                          billingActions?.activateProduct?.(product.id)
+                        }
+                      }}
                     >
-                      <ProductMark productId={product.id} />
+                      <div className="product-head-row">
+                        <ProductMark productId={product.id} />
+                        {activation ? (
+                          <span
+                            className={cn(
+                              'activation-pill',
+                              activation.status === 'active' && 'is-active',
+                            )}
+                          >
+                            {activation.status === 'active' ? 'Active' : 'Included — Set up'}
+                          </span>
+                        ) : null}
+                      </div>
                       <h2>
                         {product.name}
                         <ArrowUpRight aria-hidden="true" />
@@ -473,6 +532,12 @@ export function ConsoleApp({ config, state, actions }: ConsoleAppProps) {
         onResetRequest={() => openDialog({ kind: 'reset' })}
       />
     )
+  } else if (page === 'Subscriptions' && billing && billingActions) {
+    body = <SubscriptionsView billing={billing} actions={billingActions} notify={notify} />
+  } else if (page === 'Usage' && billing && billingActions) {
+    body = <UsageWalletView billing={billing} actions={billingActions} notify={notify} />
+  } else if (page === 'Invoices' && billing) {
+    body = <InvoicesView billing={billing} />
   } else {
     let entries: React.ReactNode = null
     if (page === 'Members') {
@@ -542,33 +607,6 @@ export function ConsoleApp({ config, state, actions }: ConsoleAppProps) {
           end="Read only"
           lead={<Lock aria-hidden="true" />}
         />
-      )
-    } else if (page === 'Subscriptions') {
-      entries = config.products.map((product, index) => (
-        <EntryRow
-          key={product.id}
-          name={product.name}
-          description={['Team', 'Community', 'Pro', 'Partner'][index] ?? 'Team'}
-          end={<span className="status">Active</span>}
-          lead={<ProductMark productId={product.id} />}
-        />
-      ))
-    } else if (page === 'Usage') {
-      entries = config.products.map((product, index) => (
-        <EntryRow
-          key={product.id}
-          name={product.name}
-          description="This month"
-          end={['1,284 runs', '480 trials', '12 campaigns', '4 clients'][index] ?? '0'}
-          lead={<ProductMark productId={product.id} />}
-        />
-      ))
-    } else if (page === 'Invoices') {
-      entries = (
-        <>
-          <EntryRow name="December 2026" description="KT-0241" end="Paid" />
-          <EntryRow name="November 2026" description="KT-0214" end="Paid" />
-        </>
       )
     } else if (page === 'Sessions') {
       entries = (

@@ -5,6 +5,7 @@ import type { TenantContext } from '../context.js';
 import { transaction } from '../db.js';
 import { TenantError, bad, forbidden, missing } from '../error.js';
 import { createWorkspaceBase } from '../workspace-provisioning.js';
+import { assertAgencyWorkspaceLimit } from '../capabilities/billing.js';
 import {
   requireAgencyPartner,
   requirePartnerSameOrigin,
@@ -144,10 +145,17 @@ async function createBusiness(
         throw new TenantError(409, 'Idempotency-Key was already used for a different business');
       return { row: existing, replayed: true };
     }
-    const count = Number((await tx.query(
-      'SELECT COUNT(*) AS count FROM agency_partner_memberships WHERE partner_id=$1',
+    const usage = (await tx.query<{ count: string; existing_workspace_id: string | null }>(
+      'SELECT COUNT(*)::text AS count, MIN(workspace_id) AS existing_workspace_id FROM agency_partner_memberships WHERE partner_id=$1',
       [partner.id],
-    )).rows[0]?.count ?? 0);
+    )).rows[0];
+    const count = Number(usage?.count ?? 0);
+    await assertAgencyWorkspaceLimit(
+      context,
+      partner,
+      count,
+      usage?.existing_workspace_id ?? null,
+    );
     if (count >= context.config.partner_max_businesses)
       throw new TenantError(409, 'business creation limit reached');
 

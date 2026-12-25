@@ -4,6 +4,7 @@ import type {
   BillingAccessState,
   BillingEntitlementSnapshot,
   BillingProduct,
+  BillingProductActivation,
   BillingSubscriptionSummary,
   BillingUsageEventInput,
   BillingUsageEventResult,
@@ -22,6 +23,7 @@ import {
   iso,
   jsonObject,
   optionalText,
+  slug,
   text,
   wire,
 } from "./util.js";
@@ -50,22 +52,48 @@ export async function resolveEntitlementSnapshot(
   config: BillingConfig,
 ): Promise<BillingEntitlementSnapshot> {
   const account = await getAccountById(pool, accountId);
-  const subscription = await currentSubscription(pool, accountId, product);
+  const subscription = await currentSubscription(pool, accountId, "kasitek");
   const plan = subscription
     ? await getPlanVersionById(pool, subscription.plan_version_id)
     : null;
+  const scheduledPlan = subscription?.scheduled_plan_version_id
+    ? await getPlanVersionById(pool, subscription.scheduled_plan_version_id).catch(() => null)
+    : null;
+
+  const capabilities = await pool.query<{
+    key: string;
+    kind: string;
+    product: string;
+    reset_policy: "none" | "daily" | "monthly";
+  }>(
+    product === "kasitek"
+      ? `SELECT key, kind, product, reset_policy FROM billing.capabilities WHERE active=true`
+      : `SELECT key, kind, product, reset_policy FROM billing.capabilities
+          WHERE active=true AND product IN ($1, 'platform')`,
+    product === "kasitek" ? [] : [product],
+  );
+  const allowedKeys = new Set(capabilities.rows.map((row) => row.key));
+
   const values = new Map<string, unknown>();
-  if (plan)
-    for (const item of await getPlanEntitlements(pool, plan.id))
-      values.set(item.key, mergeValue(values.get(item.key), item.value));
-  const grants = await pool.query<{ key: string; value: unknown }>(
-    `SELECT key, value FROM billing.account_grants
+  if (plan) {
+    for (const item of await getPlanEntitlements(pool, plan.id)) {
+      if (allowedKeys.has(item.key))
+        values.set(item.key, mergeValue(values.get(item.key), item.value));
+    }
+  }
+  const grants = await pool.query<{ key: string; value: unknown; source: string }>(
+    `SELECT key, value, source FROM billing.account_grants
       WHERE billing_account_id=$1 AND starts_at<=now()
-        AND (ends_at IS NULL OR ends_at>now())`,
+        AND (ends_at IS NULL OR ends_at>now())
+      ORDER BY CASE WHEN source='MANUAL' THEN 2 ELSE 1 END, created_at`,
     [accountId],
   );
-  for (const item of grants.rows)
-    values.set(item.key, mergeValue(values.get(item.key), item.value));
+  for (const item of grants.rows) {
+    if (!allowedKeys.has(item.key)) continue;
+    // Deterministic precedence: plan_entitlements < additive grants < MANUAL overrides.
+    if (item.source === "MANUAL") values.set(item.key, item.value);
+    else values.set(item.key, mergeValue(values.get(item.key), item.value));
+  }
 
   const access = accessState(subscription, account.status);
   const features: Record<string, boolean> = {};
@@ -75,34 +103,43 @@ export async function resolveEntitlementSnapshot(
     else if (typeof value === "number" || typeof value === "string")
       limits[key] = value;
   }
-  const capabilities = await pool.query<{ key: string; kind: string }>(
-    `SELECT key, kind FROM billing.capabilities
-      WHERE product=$1 AND active=true AND (kind='meter' OR key = ANY($2::text[]))`,
-    [product, [...values.keys()]],
-  );
   for (const capability of capabilities.rows) {
     if (capability.kind === "feature" && !(capability.key in features))
       features[capability.key] = false;
     if (capability.kind === "limit" && !(capability.key in limits))
       limits[capability.key] = null;
   }
-  const meterUsage = await pool.query<{
-    meter_key: string;
-    used: string;
-  }>(
-    `SELECT meter_key, COALESCE(SUM(quantity),0)::text AS used
-       FROM billing.usage_events
-      WHERE billing_account_id=$1 AND product=$2
-        AND occurred_at>=date_trunc('month', now())
-      GROUP BY meter_key`,
-    [accountId, product],
-  );
+
+  const [monthlyUsage, dailyUsage] = await Promise.all([
+    pool.query<{ meter_key: string; used: string }>(
+      `SELECT meter_key, COALESCE(SUM(quantity),0)::text AS used
+         FROM billing.usage_events
+        WHERE billing_account_id=$1
+          AND ($2::text = 'kasitek' OR product=$2)
+          AND occurred_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+        GROUP BY meter_key`,
+      [accountId, product],
+    ),
+    pool.query<{ meter_key: string; used: string }>(
+      `SELECT meter_key, COALESCE(SUM(quantity),0)::text AS used
+         FROM billing.usage_events
+        WHERE billing_account_id=$1
+          AND ($2::text = 'kasitek' OR product=$2)
+          AND occurred_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+        GROUP BY meter_key`,
+      [accountId, product],
+    ),
+  ]);
+  const monthlyMap = new Map(monthlyUsage.rows.map((row) => [row.meter_key, row.used]));
+  const dailyMap = new Map(dailyUsage.rows.map((row) => [row.meter_key, row.used]));
+
   const meters: Record<string, { used: string; limit: string | null }> = {};
   for (const capability of capabilities.rows) {
     if (capability.kind !== "meter") continue;
     const limit = limits[`limit.${capability.key}`];
+    const usedMap = capability.reset_policy === "daily" ? dailyMap : monthlyMap;
     meters[capability.key] = {
-      used: meterUsage.rows.find((row) => row.meter_key === capability.key)?.used ?? "0",
+      used: usedMap.get(capability.key) ?? "0",
       limit: limit == null ? null : String(limit),
     };
   }
@@ -119,7 +156,7 @@ export async function resolveEntitlementSnapshot(
     plan: plan
       ? { key: plan.plan_key, name: plan.plan_name, version: plan.version }
       : null,
-    subscription: subscription ? subscriptionSummary(subscription, plan) : null,
+    subscription: subscription ? subscriptionSummary(subscription, plan, scheduledPlan) : null,
     features,
     limits,
     meters,
@@ -152,6 +189,7 @@ function accessState(
 function subscriptionSummary(
   subscription: NonNullable<Awaited<ReturnType<typeof currentSubscription>>>,
   plan: Awaited<ReturnType<typeof getPlanVersionById>> | null,
+  scheduledPlan: Awaited<ReturnType<typeof getPlanVersionById>> | null = null,
 ): BillingSubscriptionSummary {
   return {
     id: subscription.id,
@@ -166,6 +204,9 @@ function subscriptionSummary(
     graceEndsAt: iso(subscription.grace_ends_at),
     cancelAtPeriodEnd: subscription.cancel_at_period_end,
     provider: subscription.provider,
+    scheduledPlanVersionId: subscription.scheduled_plan_version_id,
+    scheduledPlanKey: scheduledPlan?.plan_key ?? null,
+    scheduledPlanName: scheduledPlan?.plan_name ?? null,
   };
 }
 
@@ -409,13 +450,13 @@ export async function usageSummary(
         [accountId, product, from, to],
       ),
       pool.query(
-        `SELECT g.id, g.source, g.amount::text, g.remaining::text,
+        `SELECT g.id, g.product_key, g.source, g.amount::text, g.remaining::text,
                 g.starts_at, g.ends_at, g.reference
            FROM billing.credit_grants g
            JOIN billing.credit_accounts c ON c.id=g.account_id
-          WHERE c.billing_account_id=$1 AND g.product_key=$2
+          WHERE c.billing_account_id=$1
           ORDER BY g.created_at DESC LIMIT 100`,
-        [accountId, product],
+        [accountId],
       ),
     ]);
   const creditsUsed = daily.rows.reduce(
@@ -550,12 +591,58 @@ export async function accountSummary(
   };
 }
 
+export async function listProductActivations(
+  pool: Pool,
+  accountId: string,
+): Promise<BillingProductActivation[]> {
+  const [products, links] = await Promise.all([
+    pool.query<{
+      key: string;
+      name: string;
+      description: string | null;
+      tenant_mode: "single" | "multi";
+    }>(
+      `SELECT key, name, description, tenant_mode
+         FROM billing.catalog_products
+        WHERE active=true AND key NOT IN ('kasitek', 'platform')
+        ORDER BY key`,
+    ),
+    pool.query<{
+      product: string;
+      tenant_id: string;
+      role: string;
+      status: string;
+    }>(
+      `SELECT product, tenant_id, role, status
+         FROM billing.account_links
+        WHERE billing_account_id=$1 AND status='active'
+        ORDER BY product, created_at`,
+      [accountId],
+    ),
+  ]);
+  const byProduct = new Map<string, Array<{ tenantId: string; role: string; status: string }>>();
+  for (const link of links.rows) {
+    const list = byProduct.get(link.product) ?? [];
+    list.push({ tenantId: link.tenant_id, role: link.role, status: link.status });
+    byProduct.set(link.product, list);
+  }
+  return products.rows.map((product) => {
+    const tenants = byProduct.get(product.key) ?? [];
+    return {
+      product: product.key,
+      name: product.name,
+      description: product.description,
+      tenantMode: product.tenant_mode,
+      status: tenants.length > 0 ? "active" : "included_unclaimed",
+      tenants,
+    };
+  });
+}
+
 export function parseTenantQuery(
   value: unknown,
 ): { product: BillingProduct; tenantId: string } {
   const query = jsonObject(value);
-  const product = query.product;
-  if (product !== "growth" && product !== "agents" && product !== "agency" && product !== "spectra")
-    bad("Product must be growth, agents, agency, or spectra");
+  const product = slug(query.product, "Product");
   return { product, tenantId: text(query.tenantId, "Tenant id", 256) };
 }

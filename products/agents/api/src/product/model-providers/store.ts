@@ -20,7 +20,7 @@ import { probeProviderModel, type ModelProviderProbeRequest, type ModelProviderP
 import { modelDescriptorSchema, modelIdSchema } from "../../contracts/model-providers";
 import { manualModelInput, manualModelDescriptor, overlayManualModel } from "./manual-model";
 import { ProviderTransportError } from "../../adapters/models/pi-transport";
-import { assertAgentsPaidPlan } from "../billing/billing";
+import { assertAgentsBillingFeature } from "../billing/billing";
 
 const createInput = z.strictObject({ providerId: z.string().min(1).max(64), name: z.string().trim().min(1).max(120),
   apiKey: modelApiKeySchema, endpoint: modelEndpointSchema.optional() });
@@ -82,7 +82,7 @@ export class ModelProviderStore {
     const input = createInput.parse(raw), definition = getProviderDefinition(input.providerId, this.registry);
     if (!definition) throw new PlatformError("MODEL_PROVIDER_UNSUPPORTED", 400, "Model provider is not supported");
     const vault = this.requireVault();
-    await assertAgentsPaidPlan(this.pool, scope.organizationId);
+    await assertAgentsBillingFeature(this.pool, scope.organizationId, "platform.feature.byok");
     return transaction(this.pool, async db => {
       await owner(db, scope);
       const id = randomUUID(), endpoint = input.endpoint ?? definition.baseUrl;

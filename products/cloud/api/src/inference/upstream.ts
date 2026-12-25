@@ -206,14 +206,14 @@ function sanitizeTools(raw: unknown): { ok: true; tools: Array<Record<string, un
 
 /**
  * Validate and narrow an OpenAI-compatible chat completion request to the
- * fields the hosted free endpoint understands. Only free OpenRouter models are
- * accepted (defaulting to openrouter/free); request payloads cannot select a
- * paid model, provider routing, arbitrary upstream endpoint or extra credentials.
+ * fields the hosted gateway understands. Only models in `allowedModels` (plus
+ * the configured default model) are accepted; request payloads cannot select
+ * arbitrary upstream models, provider routing, endpoints or extra credentials.
  */
 export function sanitizeInferenceChatRequest(
   body: unknown,
   config: CloudInferenceConfig,
-  allowedFreeModels?: ReadonlySet<string>,
+  allowedModels?: ReadonlySet<string>,
 ): SanitizeInferenceResult {
   if (!isRecord(body)) {
     return { ok: false, status: 400, code: "INVALID_REQUEST", message: "Request body must be a JSON object" };
@@ -224,7 +224,7 @@ export function sanitizeInferenceChatRequest(
         ok: false,
         status: 400,
         code: "UNSUPPORTED_INFERENCE_FIELD",
-        message: `field "${key}" is not accepted by Nexus Default`,
+        message: `field "${key}" is not accepted by this gateway`,
         details: { field: key },
       };
     }
@@ -237,16 +237,16 @@ export function sanitizeInferenceChatRequest(
         ok: false,
         status: 400,
         code: "MODEL_NOT_ALLOWED",
-        message: "Nexus Default only serves free OpenRouter models",
+        message: "This model is not available on the managed gateway",
         details: { allowedModel: MANAGED_INFERENCE_MODEL },
       };
     }
-    if (candidate !== MANAGED_INFERENCE_MODEL && !allowedFreeModels?.has(candidate)) {
+    if (candidate !== MANAGED_INFERENCE_MODEL && !allowedModels?.has(candidate)) {
       return {
         ok: false,
         status: 400,
         code: "MODEL_NOT_ALLOWED",
-        message: "Nexus Default only serves free OpenRouter models",
+        message: "This model is not available on the managed gateway",
         details: { allowedModel: MANAGED_INFERENCE_MODEL },
       };
     }
@@ -387,6 +387,17 @@ function nonNegativeInt(value: unknown): number | undefined {
   return undefined;
 }
 
+export function parseUpstreamCostUsd(usage: unknown): number | null {
+  if (!isRecord(usage)) return null;
+  const raw = usage.cost;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return raw;
+  if (typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw.trim())) {
+    const parsed = Number(raw.trim());
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return null;
+}
+
 export function parseUpstreamUsage(usage: unknown): InferenceUsageTokens | null {
   if (!isRecord(usage)) return null;
   const inputTokens = nonNegativeInt(usage.prompt_tokens ?? usage.input_tokens);
@@ -487,6 +498,7 @@ export function mapUpstreamStatus(status: number): {
 export class InferenceStreamInspector {
   model: string | null = null;
   usage: InferenceUsageTokens | null = null;
+  costUsd: number | null = null;
   outputChars = 0;
   upstreamError: string | null = null;
   sawPayload = false;
@@ -541,6 +553,8 @@ export class InferenceStreamInspector {
     }
     const usage = parseUpstreamUsage(parsed.usage);
     if (usage) this.usage = usage;
+    const costUsd = parseUpstreamCostUsd(parsed.usage);
+    if (costUsd !== null) this.costUsd = costUsd;
     if (Array.isArray(parsed.choices)) {
       for (const choice of parsed.choices) {
         if (!isRecord(choice) || !isRecord(choice.delta)) continue;

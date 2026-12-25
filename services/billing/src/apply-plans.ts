@@ -17,7 +17,6 @@ const pool = createPool(databaseUrl);
 
 try {
   for (const plan of PLANS) {
-    if (plan.product === "agency") continue;
     if (only.size && !only.has(plan.key)) continue;
     const paystackPlanCode = codes[plan.key] ?? null;
     if (plan.amountMinor > 0 && !paystackPlanCode) {
@@ -36,9 +35,9 @@ try {
       const same =
         current.plan_name === plan.name &&
         BigInt(current.amount_minor) === BigInt(plan.amountMinor) &&
-        (current.credits_per_period === null
-          ? plan.credits === null
-          : plan.credits !== null && BigInt(current.credits_per_period) === BigInt(plan.credits)) &&
+        current.tax_rate_bps === 0 &&
+        current.tax_inclusive === false &&
+        BigInt(current.credits_per_period ?? "0") === BigInt(plan.credits) &&
         current.paystack_plan_code === paystackPlanCode &&
         JSON.stringify(existing) === JSON.stringify(desired);
       if (same) {
@@ -51,11 +50,13 @@ try {
       key: plan.key,
       name: plan.name,
       description: plan.description,
+      interval: "monthly",
+      creditGrantInterval: "monthly",
       amountMinor: String(plan.amountMinor),
       currency: "ZAR",
-      taxInclusive: true,
-      taxRateBps: 1_500,
-      creditsPerPeriod: plan.credits == null ? null : String(plan.credits),
+      taxInclusive: false,
+      taxRateBps: 0,
+      creditsPerPeriod: String(plan.credits),
       paystackPlanCode,
       active: plan.amountMinor === 0 || Boolean(paystackPlanCode),
       entitlements: plan.entitlements.map((item) => ({

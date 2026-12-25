@@ -12,8 +12,8 @@ Nexus (formerly KasiTek Cloud) is the commercial control plane for Agent Servers
 | Agent Server connections (`hosts`) | Cloud API | Paired external URL + server identity, workspace/issuer binding, local ceiling; no stored static credential. See [Secure server pairing](../secure-server-pairing.md). |
 | Managed deployments | Cloud API | Deployment records now; provisioning worker later |
 | Usage and audit | Cloud API | `cloud_control.usage_events` and `audit_events` |
-| Managed platform inference | Cloud API | Module in `products/cloud/api/src/inference`; free OpenRouter models (default `openrouter/free`), scoped workspace grants, durable bounded accounting. See [Managed inference](../managed-inference.md). |
-| Billing and plans | `services/billing` | Cloud API verifies entitlements; never stores payment state |
+| Managed platform inference & search | Cloud API | Module in `products/cloud/api/src/inference` and `src/search`; free OpenRouter models (default `openrouter/free`) plus billing-managed free-credit/paid tiers, scoped workspace grants, durable bounded accounting and managed web search. See [Managed inference](../managed-inference.md). |
+| Billing and plans | `services/billing` | Owns Paystack subscriptions/top-ups, VAT invoices, AI credit ledger, reservations and signed entitlement snapshots. Cloud API calls it for billing overview/checkout and settles managed usage. See [Billing](../../services/billing/README.md). |
 | Agent runtime and configuration | Agent Server (`Kasitek-Labs/agents`) | Reached over HTTP; never copied into this backend |
 | Commercial client | `products/cloud/web` | React/Vite app seeded from the Agents console UI |
 
@@ -63,7 +63,6 @@ Nexus requires shared KasiTek Ory authorization-code login with PKCE locally and
 
 ## Next steps
 
-1. Integrate `services/billing` signed entitlement snapshots and plan gates.
-2. Add managed deployment provisioning and host handoff on completion.
-3. Add member invitations/RBAC routes and UI.
-4. Add background health checks and usage event ingestion.
+1. Add managed deployment provisioning and host handoff on completion.
+2. Add member invitations/RBAC routes and UI.
+3. Add background health checks and usage event ingestion.

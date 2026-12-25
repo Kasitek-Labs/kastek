@@ -1,4 +1,15 @@
 import { z } from "zod";
+import type {
+  BillingAccessState,
+  BillingCheckoutResult,
+  BillingCheckoutVerification,
+  BillingCreditPackCheckoutResult,
+  BillingCreditPackSummary,
+  BillingCreditSummary,
+  BillingInvoiceSummary,
+  BillingPlanSummary,
+  BillingSubscriptionSummary,
+} from "./billing.js";
 
 /** KasiTek Cloud control-plane contracts. */
 export const cloudHostKinds = ["managed", "external"] as const;
@@ -178,6 +189,34 @@ export interface CloudInferenceRequestSummary {
   completedAt: string | null;
 }
 
+export type CloudInferenceModelTier = "free" | "free_credit" | "paid";
+
+export interface CloudInferenceModelSummary {
+  id: string;
+  name: string;
+  free: boolean;
+  contextLength?: number;
+  tier: CloudInferenceModelTier;
+  available: boolean;
+  requiresCredits: boolean;
+  requiresUpgrade: boolean;
+  pricing: {
+    inputMicroUsdPerMillion: number;
+    outputMicroUsdPerMillion: number;
+  };
+}
+
+export interface CloudInferenceBillingStatus {
+  configured: boolean;
+  linked: boolean;
+  planKey: string | null;
+  planName: string | null;
+  access: BillingAccessState | null;
+  canUsePaidModels: boolean;
+  canUseManagedSearch: boolean;
+  credits: BillingCreditSummary | null;
+}
+
 export interface CloudInferenceStatus {
   available: boolean;
   configured: boolean;
@@ -191,6 +230,56 @@ export interface CloudInferenceStatus {
   grants: CloudInferenceGrant[];
   lastRequest: CloudInferenceRequestSummary | null;
   error: { code: string; message: string } | null;
+  billing?: CloudInferenceBillingStatus;
+}
+
+export interface CloudBillingOverview {
+  configured: boolean;
+  linked: boolean;
+  accountId: string | null;
+  tenantId: string;
+  access: BillingAccessState | null;
+  revision: string | null;
+  plan: { key: string; name: string; version: number } | null;
+  subscription: BillingSubscriptionSummary | null;
+  features: Record<string, boolean>;
+  limits: Record<string, string | number | null>;
+  meters: Record<string, { used: string; limit: string | null }>;
+  credits: BillingCreditSummary | null;
+  usage: Record<string, unknown> | null;
+  plans: BillingPlanSummary[];
+  creditPacks: BillingCreditPackSummary[];
+  invoices: BillingInvoiceSummary[];
+  grants: unknown[];
+  ledger: unknown[];
+}
+
+export interface CloudBillingCheckoutResponse {
+  checkout: BillingCheckoutResult;
+}
+
+export interface CloudBillingCreditPackCheckoutResponse {
+  checkout: BillingCreditPackCheckoutResult;
+}
+
+export interface CloudBillingVerificationResponse {
+  verification: BillingCheckoutVerification;
+}
+
+export interface CloudBillingLedgerResponse {
+  credits: BillingCreditSummary;
+  grants: unknown[];
+  ledger: unknown[];
+}
+
+export interface CloudBillingInvoicesResponse {
+  invoices: BillingInvoiceSummary[];
+}
+
+export interface CloudBillingSubscriptionActionResponse {
+  canceled?: boolean;
+  cancelAtPeriodEnd?: boolean;
+  reactivated?: boolean;
 }
 
 export interface CloudSessionResponse {

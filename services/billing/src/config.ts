@@ -1,5 +1,3 @@
-import type { BillingProduct } from "@kasitek-labs/contracts";
-
 export interface BillingConfig {
   environment: string;
   databaseUrl: string;
@@ -21,10 +19,12 @@ export interface BillingConfig {
   reconciliationIntervalSeconds: number;
   reconciliationBatchSize: number;
   returnOrigins: string[];
-  freePlans: Partial<Record<BillingProduct, string>>;
-  trialPlans: Partial<Record<BillingProduct, string>>;
+  freePlanKey: string | null;
+  trialPlanKey: string | null;
   trialDays: number;
   snapshotTtlSeconds: number;
+  /** Global daily ceiling for PROMOTION credit grants (micro-USD). 0 disables promo grants. */
+  promoDailyLimitMicroUsd: number;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -70,23 +70,17 @@ function origin(value: string): string {
   return url.origin;
 }
 
-function planMap(
+function optionalPlanKey(
   value: string | undefined,
+  fallback: string | null,
   name: string,
-): Partial<Record<BillingProduct, string>> {
-  if (!value) return {};
-  const parsed: unknown = JSON.parse(value);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    throw new Error(`${name} must be an object`);
-  const result: Partial<Record<BillingProduct, string>> = {};
-  for (const product of ["growth", "agents", "agency", "spectra"] as const) {
-    const key = (parsed as Record<string, unknown>)[product];
-    if (key === undefined) continue;
-    if (typeof key !== "string" || !/^[a-z0-9._-]{1,80}$/.test(key))
-      throw new Error(`Invalid plan key for ${product}`);
-    result[product] = key;
-  }
-  return result;
+): string | null {
+  if (value === undefined) return fallback;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!/^[a-z0-9._-]{1,80}$/.test(trimmed))
+    throw new Error(`${name} must be a valid plan key`);
+  return trimmed;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig {
@@ -132,7 +126,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
         }
       : null,
     defaultCurrency: (env.BILLING_DEFAULT_CURRENCY ?? "ZAR").trim().toUpperCase(),
-    taxRateBps: integer(env.BILLING_TAX_RATE_BPS, 1500, 0, 10_000, "BILLING_TAX_RATE_BPS"),
+    taxRateBps: integer(env.BILLING_TAX_RATE_BPS, 0, 0, 10_000, "BILLING_TAX_RATE_BPS"),
     invoicePrefix: (env.BILLING_INVOICE_PREFIX ?? "KS").trim().toUpperCase(),
     reconciliationIntervalSeconds: integer(
       env.BILLING_RECONCILIATION_INTERVAL_SECONDS,
@@ -149,8 +143,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
       "BILLING_RECONCILIATION_BATCH_SIZE",
     ),
     returnOrigins,
-    freePlans: planMap(env.BILLING_FREE_PLANS_JSON, "BILLING_FREE_PLANS_JSON"),
-    trialPlans: planMap(env.BILLING_TRIAL_PLANS_JSON, "BILLING_TRIAL_PLANS_JSON"),
+    freePlanKey: optionalPlanKey(
+      env.BILLING_FREE_PLAN_KEY,
+      "kasitek-free",
+      "BILLING_FREE_PLAN_KEY",
+    ),
+    trialPlanKey: optionalPlanKey(
+      env.BILLING_TRIAL_PLAN_KEY,
+      null,
+      "BILLING_TRIAL_PLAN_KEY",
+    ),
     trialDays: integer(env.BILLING_TRIAL_DAYS, 14, 1, 365, "BILLING_TRIAL_DAYS"),
     snapshotTtlSeconds: integer(
       env.BILLING_SNAPSHOT_TTL_SECONDS,
@@ -158,6 +160,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
       30,
       3600,
       "BILLING_SNAPSHOT_TTL_SECONDS",
+    ),
+    promoDailyLimitMicroUsd: integer(
+      env.BILLING_PROMO_DAILY_MICRO_USD,
+      100_000_000,
+      0,
+      9_000_000_000_000,
+      "BILLING_PROMO_DAILY_MICRO_USD",
     ),
   };
 }

@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BillingEntitlementSnapshot } from "@kasitek-labs/contracts";
 import { billingSnapshotToken } from "@kasitek-labs/server-support/billing-authority";
-import { assertAgentsBillingAccess, assertAgentsPaidPlan, assertManagedModelAllowance, agentsManagedModelCatalogueAllowed, billingPaidPlan } from "../src/product/billing/billing";
+import { assertAgentsBillingAccess, assertAgentsBillingFeature, assertManagedModelAllowance, agentsManagedModelCatalogueAllowed, billingPaidPlan } from "../src/product/billing/billing";
 import { BillingClient } from "@kasitek-labs/server-support/billing-client";
 
 const serviceSecret = "agents-test-billing-secret-0000000000000";
@@ -24,7 +24,8 @@ const pool = {
 let server: Server;
 let url: string;
 let availableCredits = "1000000";
-let planKey = "agents-growth";
+let planKey = "kasitek-pro";
+let byokEnabled = true;
 const previousEnv = { ...process.env };
 
 function snapshot(tenantId: string): BillingEntitlementSnapshot {
@@ -39,9 +40,9 @@ function snapshot(tenantId: string): BillingEntitlementSnapshot {
     plan: { key: planKey, name: planKey, version: 2 },
     subscription: {
       id: `sub_${tenantId}`,
-      product: "agents",
-      planKey: "agents-growth",
-      planName: "Growth",
+      product: "kasitek",
+      planKey,
+      planName: planKey,
       planVersion: 2,
       status: "active",
       currentPeriodStart: issuedAt.toISOString(),
@@ -51,8 +52,8 @@ function snapshot(tenantId: string): BillingEntitlementSnapshot {
       cancelAtPeriodEnd: false,
       provider: null,
     },
-    features: { "agents.feature.manage": true },
-    limits: { "limit.agent_seats": 10 },
+    features: { "agents.feature.manage": true, "platform.feature.byok": byokEnabled },
+    limits: { "platform.limit.seats": 10 },
     meters: {
       // A stale token cap from an older plan version must not block access.
       agent_tokens: { used: "12500000", limit: "12500000" },
@@ -123,7 +124,7 @@ afterAll(async () => {
 
 describe("Agents AI allowance access", () => {
   it("allows work while credit is available and ignores a stale token cap", async () => {
-    planKey = "agents-growth";
+    planKey = "kasitek-pro";
     availableCredits = "1000000";
     await expect(
       assertAgentsBillingAccess(pool, "org_credit"),
@@ -131,7 +132,7 @@ describe("Agents AI allowance access", () => {
   });
 
   it("stops managed models at zero without blocking customer keys", async () => {
-    planKey = "agents-growth";
+    planKey = "kasitek-pro";
     availableCredits = "0";
     const snapshot = await assertAgentsBillingAccess(pool, "org_exhausted");
     expect(() => assertManagedModelAllowance(snapshot, "platform_managed")).toThrow(
@@ -141,7 +142,7 @@ describe("Agents AI allowance access", () => {
   });
 
   it("restores access as soon as credit is granted", async () => {
-    planKey = "agents-growth";
+    planKey = "kasitek-pro";
     availableCredits = "1000000";
     await expect(
       assertAgentsBillingAccess(pool, "org_exhausted"),
@@ -149,28 +150,32 @@ describe("Agents AI allowance access", () => {
   });
 
   it("treats the free plan as unpaid and every other plan as paid", async () => {
-    planKey = "agents-free";
+    planKey = "kasitek-free";
     const free = await assertAgentsBillingAccess(pool, "org_free");
     expect(free && billingPaidPlan(free)).toBe(false);
-    planKey = "agents-starter";
+    planKey = "kasitek-starter";
     const paid = await assertAgentsBillingAccess(pool, "org_paid");
     expect(paid && billingPaidPlan(paid)).toBe(true);
   });
 
-  it("allows customer provider keys on paid plans only", async () => {
-    planKey = "agents-free";
+  it("allows customer provider keys when platform.feature.byok is enabled, including on free", async () => {
+    planKey = "kasitek-free";
+    byokEnabled = true;
     await expect(
-      assertAgentsPaidPlan(pool, "org_free"),
+      assertAgentsBillingFeature(pool, "org_free", "platform.feature.byok"),
+    ).resolves.toBeUndefined();
+    byokEnabled = false;
+    await expect(
+      assertAgentsBillingFeature(pool, "org_free", "platform.feature.byok"),
     ).rejects.toMatchObject({ code: "BILLING_PLAN_REQUIRED", statusCode: 403 });
-    planKey = "agents-starter";
-    await expect(assertAgentsPaidPlan(pool, "org_paid")).resolves.toBeUndefined();
+    byokEnabled = true;
   });
 
   it("keeps the managed catalogue while the AI allowance lasts", async () => {
-    planKey = "agents-free";
+    planKey = "kasitek-free";
     availableCredits = "1000000";
     await expect(agentsManagedModelCatalogueAllowed(pool, "org_free")).resolves.toBe(true);
-    planKey = "agents-growth";
+    planKey = "kasitek-pro";
     availableCredits = "0";
     await expect(agentsManagedModelCatalogueAllowed(pool, "org_growth")).resolves.toBe(false);
     availableCredits = "1000000";
@@ -192,7 +197,7 @@ describe("Agents AI allowance access", () => {
     await expect(
       client.checkout({
         tenantId: "org_credit",
-        planKey: "agents-starter",
+        planKey: "kasitek-starter",
         email: "owner@example.test",
         idempotencyKey: "checkout-rejected",
         returnUrl: "http://localhost:3150/app/settings?payment=complete",

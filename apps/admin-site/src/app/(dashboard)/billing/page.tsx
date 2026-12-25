@@ -1,4 +1,8 @@
 import { BillingCatalogManager } from "@/components/admin/billing-catalog-manager";
+import {
+  BillingCreditPacksManager,
+  type AdminCreditPack,
+} from "@/components/admin/billing-credit-packs-manager";
 import { BillingCreditControls } from "@/components/admin/billing-credit-controls";
 import { BillingSubscriptionControls } from "@/components/admin/billing-subscription-controls";
 import { billingJson } from "@/lib/billing-api";
@@ -7,19 +11,24 @@ import { AdminPageHeader } from "@/components/admin/page-header";
 
 export default async function BillingAdminPage() {
   const actor = await requireAdminSession();
-  const catalog = await billingJson<{
-    products?: unknown[];
-    capabilities?: unknown[];
-    plans?: unknown[];
-    versions?: unknown[];
-    entitlements?: unknown[];
-    accessDefinitions?: unknown[];
-  }>(actor, "GET", "/admin/catalog");
+  const [catalog, creditPacks] = await Promise.all([
+    billingJson<{
+      products?: unknown[];
+      capabilities?: unknown[];
+      plans?: unknown[];
+      versions?: unknown[];
+      entitlements?: unknown[];
+      accessDefinitions?: unknown[];
+    }>(actor, "GET", "/admin/catalog"),
+    billingJson<{ packs?: AdminCreditPack[] }>(actor, "GET", "/admin/credit-packs").catch(
+      () => ({ packs: [] }),
+    ),
+  ]);
   return (
     <div className="admin-page">
       <AdminPageHeader
         title="Workspace billing"
-        description="Manage plans, versions, capabilities, entitlements, and credit controls."
+        description="Manage plans, versions, provider prices, credit packs, capabilities, entitlements, and credit controls."
       />
       <BillingCatalogManager
         products={(catalog.products ?? []) as never[]}
@@ -29,6 +38,7 @@ export default async function BillingAdminPage() {
         entitlements={(catalog.entitlements ?? []) as never[]}
         accessDefinitions={(catalog.accessDefinitions ?? []) as never[]}
       />
+      <BillingCreditPacksManager packs={creditPacks.packs ?? []} />
       <BillingSubscriptionControls plans={(catalog.plans ?? []) as never[]} />
       <BillingCreditControls />
     </div>

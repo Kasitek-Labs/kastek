@@ -244,9 +244,9 @@ async function verifyDemo(baseUrl) {
     ['Members', /Lerato Mokoena[\s\S]*Tendai Moyo/],
     ['Connected servers', /Local server[\s\S]*Production/],
     ['API keys', /Ripple integration/],
-    ['Subscriptions', /Nexus[\s\S]*Spectra[\s\S]*Ripple[\s\S]*Vessel/],
-    ['Usage', /1,284 runs/],
-    ['Invoices', /December 2026/],
+    ['Subscriptions', /One subscription for every KasiTek product[\s\S]*Most popular[\s\S]*Need custom limits/],
+    ['Usage', /Shared AI wallet[\s\S]*Spend caps/],
+    ['Invoices', /KT-0241/],
     ['Sessions', /Chrome on Linux/],
     ['Audit log', /Lerato connected a Nexus server/],
   ]

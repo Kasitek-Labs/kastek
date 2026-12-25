@@ -20,6 +20,7 @@ regexes = [
   '''sk_live_1234567890123456''',
   '''sk-1234567890abcdef''',
   '''sk-or-v1-constraints-sentinel''',
+  '''sk-or-v1-(?:free|paid)-test''',
   '''github_pat_(?:fixture|rotated)_[a-z_]+''',
   '''(?:header|query|bearer|basic)-secret-1234''',
   '''isolated-trial-signing-secret-32-characters''',

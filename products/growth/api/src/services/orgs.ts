@@ -50,7 +50,7 @@ export async function createInvitation(context: CoreContext,orgId: string,orgNam
  if(already&&!allowExistingMember)throw new ApiError(409,'conflict','That person is already a member of this organisation');
  if(!(already&&allowExistingMember)) {
    const seats=(await context.pool.query<{used:string}>(`SELECT ((SELECT count(*) FROM "OrganizationMember" WHERE "orgId"=$1)+(SELECT count(*) FROM "OrganizationInvitation" WHERE "orgId"=$1 AND "acceptedAt" IS NULL AND "revokedAt" IS NULL AND LOWER(email)<>LOWER($2)))::text AS used`,[orgId,email])).rows[0]!.used;
-   await requireResourceLimit(context.pool,orgId,'limit.team_seats',Number(seats));
+   await requireResourceLimit(context.pool,orgId,'platform.limit.seats',Number(seats));
  }
  const token=randomBytes(48).toString('base64url');const expires=new Date(Date.now()+7*86400000);
  await context.pool.query('DELETE FROM "OrganizationInvitation" WHERE "orgId"=$1 AND LOWER(email)=LOWER($2) AND "acceptedAt" IS NULL',[orgId,email]);
@@ -66,7 +66,7 @@ export async function acceptInvitation(pool: Pool,token: string,userId: string):
   if(userEmail.toLowerCase()!==inv.email.toLowerCase())throw new ApiError(403,'forbidden','Sign in with the email address that received this invitation');
   const seats=(await tx.query<{used:string}>('SELECT count(*)::text AS used FROM "OrganizationMember" WHERE "orgId"=$1',[inv.orgId])).rows[0]!.used;
   const existing=(await tx.query('SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2',[inv.orgId,userId])).rowCount;
-  if(!existing) await requireResourceLimit(pool,inv.orgId,'limit.team_seats',Number(seats));
+  if(!existing) await requireResourceLimit(pool,inv.orgId,'platform.limit.seats',Number(seats));
   await tx.query('INSERT INTO "OrganizationMember"(id,"orgId","userId",role,"joinedAt","createdAt","updatedAt") VALUES($1,$2,$3,$4::"OrgRole",NOW(),NOW(),NOW()) ON CONFLICT("orgId","userId") DO NOTHING',[createId(),inv.orgId,userId,inv.role]);
   await tx.query('UPDATE "OrganizationInvitation" SET "acceptedAt"=NOW(),"updatedAt"=NOW() WHERE id=$1',[inv.id]);return inv.orgId as string;
  });

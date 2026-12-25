@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type {
+  BillingPlanInterval,
   BillingPlanSummary,
   BillingProduct,
 } from "@kasitek-labs/contracts";
@@ -30,7 +31,8 @@ export interface PlanVersionRow {
   product_key: BillingProduct;
   version: number;
   status: "draft" | "scheduled" | "active" | "retired";
-  interval: "monthly";
+  interval: BillingPlanInterval;
+  credit_grant_interval: BillingPlanInterval;
   currency: string;
   amount_minor: string;
   tax_inclusive: boolean;
@@ -45,6 +47,13 @@ export interface PlanVersionRow {
   notes: string | null;
 }
 
+export interface ProviderPriceRow {
+  provider: string;
+  currency: string;
+  externalPriceId: string;
+  active: boolean;
+}
+
 export interface PlanEntitlementRow {
   key: string;
   value: unknown;
@@ -57,6 +66,9 @@ export interface CapabilityRow {
   name: string;
   description: string | null;
   kind: "feature" | "limit" | "meter";
+  scope: "org" | "workspace";
+  reset_policy: "none" | "daily" | "monthly";
+  enforcement: "hard_limit" | "soft_limit" | "feature_flag";
   unit: string | null;
   value_type: "boolean" | "integer" | "decimal" | "string";
   display_group: string | null;
@@ -71,10 +83,10 @@ export interface CapabilityRow {
 const VERSION_COLUMNS = `v.id, v.plan_id, p.key AS plan_key, p.name AS plan_name,
   p.description AS plan_description, p.status AS plan_status,
   p.product_key,
-  v.version, v.status, v.interval, v.currency, v.amount_minor::text,
-  v.tax_inclusive, v.tax_rate_bps, v.credits_per_period::text,
-  v.paystack_plan_code, v.active, v.effective_from, v.effective_to,
-  v.published_at, v.published_by, v.notes`;
+  v.version, v.status, v.interval, v.credit_grant_interval, v.currency,
+  v.amount_minor::text, v.tax_inclusive, v.tax_rate_bps,
+  v.credits_per_period::text, v.paystack_plan_code, v.active,
+  v.effective_from, v.effective_to, v.published_at, v.published_by, v.notes`;
 
 export async function getPlanVersionById(
   pool: Pool | PoolClient,
@@ -150,13 +162,132 @@ export async function loadCapabilityMap(
   pool: Pool | PoolClient,
 ): Promise<Map<string, CapabilityRow>> {
   const result = await pool.query<CapabilityRow>(
-    `SELECT key, product, name, description, kind, unit, value_type,
-            display_group, display_order, visible_to_customer,
-            implementation_status, credit_cost_per_unit::text,
-            credit_cost_minimum::text, active
+    `SELECT key, product, name, description, kind, scope, reset_policy,
+            enforcement, unit, value_type, display_group, display_order,
+            visible_to_customer, implementation_status,
+            credit_cost_per_unit::text, credit_cost_minimum::text, active
        FROM billing.capabilities WHERE active=true`,
   );
   return new Map(result.rows.map((row) => [row.key, row]));
+}
+
+export async function loadProviderPricesMap(
+  pool: Pool | PoolClient,
+  versionIds: string[],
+): Promise<Map<string, ProviderPriceRow[]>> {
+  const map = new Map<string, ProviderPriceRow[]>();
+  if (!versionIds.length) return map;
+  const result = await pool.query<{
+    plan_version_id: string;
+    provider: string;
+    currency: string;
+    external_price_id: string;
+    active: boolean;
+  }>(
+    `SELECT plan_version_id, provider, currency, external_price_id, active
+       FROM billing.plan_provider_prices
+      WHERE plan_version_id = ANY($1::text[])
+      ORDER BY provider, currency`,
+    [versionIds],
+  );
+  for (const row of result.rows) {
+    const list = map.get(row.plan_version_id) ?? [];
+    list.push({
+      provider: row.provider,
+      currency: row.currency,
+      externalPriceId: row.external_price_id,
+      active: row.active,
+    });
+    map.set(row.plan_version_id, list);
+  }
+  return map;
+}
+
+export async function syncPaystackProviderPriceTx(
+  client: PoolClient,
+  planVersionId: string,
+  currency: string,
+  paystackPlanCode: string | null,
+): Promise<void> {
+  if (!paystackPlanCode) {
+    await client.query(
+      `DELETE FROM billing.plan_provider_prices
+        WHERE plan_version_id=$1 AND provider='paystack' AND currency=$2`,
+      [planVersionId, currency.toUpperCase()],
+    );
+    return;
+  }
+  await client.query(
+    `INSERT INTO billing.plan_provider_prices(
+       id, plan_version_id, provider, currency, external_price_id, active
+     ) VALUES($1,$2,'paystack',$3,$4,true)
+     ON CONFLICT (plan_version_id, provider, currency) DO UPDATE SET
+       external_price_id=EXCLUDED.external_price_id, active=true, updated_at=now()`,
+    [`ppp_${randomUUID()}`, planVersionId, currency.toUpperCase(), paystackPlanCode],
+  );
+}
+
+export async function resolveProviderPriceCode(
+  pool: Pool | PoolClient,
+  planVersionId: string,
+  provider: string,
+  currency: string,
+): Promise<string | null> {
+  const mapped = await pool.query<{ external_price_id: string }>(
+    `SELECT external_price_id FROM billing.plan_provider_prices
+      WHERE plan_version_id=$1 AND provider=$2 AND currency=$3 AND active=true
+      LIMIT 1`,
+    [planVersionId, provider, currency.toUpperCase()],
+  );
+  if (mapped.rows[0]?.external_price_id) return mapped.rows[0].external_price_id;
+  if (provider === "paystack") {
+    const legacy = await pool.query<{ paystack_plan_code: string | null }>(
+      `SELECT paystack_plan_code FROM billing.plan_versions WHERE id=$1`,
+      [planVersionId],
+    );
+    return legacy.rows[0]?.paystack_plan_code ?? null;
+  }
+  return null;
+}
+
+export async function upsertProviderPrice(
+  pool: Pool,
+  input: {
+    planVersionId: string;
+    provider: string;
+    currency: string;
+    externalPriceId: string;
+    active: boolean;
+  },
+): Promise<ProviderPriceRow> {
+  const provider = slug(input.provider, "Provider");
+  const currency = text(input.currency, "Currency", 3).toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) bad("Currency is invalid");
+  const externalPriceId = text(input.externalPriceId, "External price id", 200);
+  await getPlanVersionById(pool, input.planVersionId);
+  const result = await pool.query<{
+    provider: string;
+    currency: string;
+    external_price_id: string;
+    active: boolean;
+  }>(
+    `INSERT INTO billing.plan_provider_prices(
+       id, plan_version_id, provider, currency, external_price_id, active
+     ) VALUES($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (plan_version_id, provider, currency) DO UPDATE SET
+       external_price_id=EXCLUDED.external_price_id,
+       active=EXCLUDED.active,
+       updated_at=now()
+     RETURNING provider, currency, external_price_id, active`,
+    [`ppp_${randomUUID()}`, input.planVersionId, provider, currency, externalPriceId, input.active],
+  );
+  const row = result.rows[0]!;
+  return {
+    provider: row.provider,
+    currency: row.currency,
+    externalPriceId: row.external_price_id,
+    active: row.active,
+  };
 }
 
 function entitlementKind(
@@ -173,9 +304,15 @@ export function planSummary(
   version: PlanVersionRow,
   entitlements: PlanEntitlementRow[],
   capabilities: Map<string, CapabilityRow>,
+  providerPrices: ProviderPriceRow[] = [],
 ): BillingPlanSummary {
   const amount = BigInt(version.amount_minor);
   const tax = taxBreakdown(amount, version.tax_inclusive, version.tax_rate_bps);
+  const hasProviderPrice =
+    Boolean(version.paystack_plan_code) ||
+    providerPrices.some(
+      (item) => item.active && item.provider === "paystack" && item.currency === version.currency,
+    );
   return {
     key: version.plan_key,
     name: version.plan_name,
@@ -185,13 +322,15 @@ export function planSummary(
     versionId: version.id,
     status: version.status,
     interval: version.interval,
+    creditGrantInterval: version.credit_grant_interval,
     currency: version.currency,
     amountMinor: wire(amount),
     taxInclusive: version.tax_inclusive,
     taxRateBps: version.tax_rate_bps,
     grossAmountMinor: wire(tax.totalMinor),
     creditsPerPeriod: version.credits_per_period,
-    checkoutReady: Boolean(version.paystack_plan_code) && amount > 0n,
+    checkoutReady: hasProviderPrice && amount > 0n,
+    providerPrices,
     effectiveFrom: version.effective_from.toISOString(),
     effectiveTo: version.effective_to?.toISOString() ?? null,
     notes: version.notes,
@@ -201,7 +340,11 @@ export function planSummary(
         return {
           key: item.key,
           value: item.value,
+          product: capability?.product,
           kind: entitlementKind(item.key, capabilities),
+          scope: capability?.scope ?? "org",
+          resetPolicy: capability?.reset_policy ?? "none",
+          enforcement: capability?.enforcement ?? "hard_limit",
           name: capability?.name ?? item.key,
           description: capability?.description ?? null,
           unit: capability?.unit ?? null,
@@ -214,6 +357,8 @@ export function planSummary(
         };
       })
       .sort((left, right) => {
+        const productCmp = (left.product ?? "").localeCompare(right.product ?? "");
+        if (productCmp !== 0) return productCmp;
         const group = (left.displayGroup ?? "").localeCompare(
           right.displayGroup ?? "",
         );
@@ -226,7 +371,10 @@ export async function listPlans(
   pool: Pool,
   product?: BillingProduct,
   currency?: string,
+  options?: { allowedFreePlanKey?: string | null },
 ): Promise<BillingPlanSummary[]> {
+  const allowedFreePlanKey =
+    options?.allowedFreePlanKey === undefined ? null : options.allowedFreePlanKey;
   const result = await pool.query<PlanVersionRow>(
     `SELECT DISTINCT ON (p.id) ${VERSION_COLUMNS}
        FROM billing.plan_versions v
@@ -237,14 +385,24 @@ export async function listPlans(
         AND (v.effective_to IS NULL OR v.effective_to>now())
         AND ($1::text IS NULL OR p.product_key=$1)
         AND ($2::text IS NULL OR v.currency=$2)
+        AND (v.amount_minor > 0 OR ($3::text IS NOT NULL AND p.key = $3))
       ORDER BY p.id, v.version DESC`,
-    [product ?? null, currency ?? null],
+    [product ?? null, currency ?? null, allowedFreePlanKey],
   );
   const capabilities = await loadCapabilityMap(pool);
+  const prices = await loadProviderPricesMap(
+    pool,
+    result.rows.map((row) => row.id),
+  );
   const summaries: BillingPlanSummary[] = [];
   for (const version of result.rows)
     summaries.push(
-      planSummary(version, await getPlanEntitlements(pool, version.id), capabilities),
+      planSummary(
+        version,
+        await getPlanEntitlements(pool, version.id),
+        capabilities,
+        prices.get(version.id) ?? [],
+      ),
     );
   return summaries.sort((a, b) => {
     const productSort = a.product.localeCompare(b.product);
@@ -260,27 +418,47 @@ export async function getPlanDetails(
   pool: Pool,
   planKey: string,
   currency?: string,
+  options?: { allowedFreePlanKey?: string | null },
 ): Promise<BillingPlanSummary> {
   const version = await getActivePlanVersion(pool, planKey, currency);
+  if (
+    options !== undefined &&
+    BigInt(version.amount_minor) === 0n &&
+    version.plan_key !== options.allowedFreePlanKey
+  ) {
+    missing("Active plan not found");
+  }
+  const prices = await loadProviderPricesMap(pool, [version.id]);
   return planSummary(
     version,
     await getPlanEntitlements(pool, version.id),
     await loadCapabilityMap(pool),
+    prices.get(version.id) ?? [],
   );
 }
 
 export async function upsertProduct(
   pool: Pool,
-  input: { key: string; name: string; description: string | null; active: boolean },
+  input: {
+    key: string;
+    name: string;
+    description: string | null;
+    tenantMode?: "single" | "multi";
+    active: boolean;
+  },
 ): Promise<unknown> {
   const key = slug(input.key, "Product key");
+  const tenantMode = input.tenantMode ?? "single";
+  if (tenantMode !== "single" && tenantMode !== "multi")
+    bad("Tenant mode must be single or multi");
   const result = await pool.query(
-    `INSERT INTO billing.catalog_products(key, name, description, active)
-     VALUES($1,$2,$3,$4)
+    `INSERT INTO billing.catalog_products(key, name, description, tenant_mode, active)
+     VALUES($1,$2,$3,$4,$5)
      ON CONFLICT (key) DO UPDATE SET
-       name=EXCLUDED.name, description=EXCLUDED.description, active=EXCLUDED.active, updated_at=now()
-     RETURNING key, name, description, active`,
-    [key, text(input.name, "Product name", 120), input.description, input.active],
+       name=EXCLUDED.name, description=EXCLUDED.description,
+       tenant_mode=EXCLUDED.tenant_mode, active=EXCLUDED.active, updated_at=now()
+     RETURNING key, name, description, tenant_mode, active`,
+    [key, text(input.name, "Product name", 120), input.description, tenantMode, input.active],
   );
   return result.rows[0];
 }
@@ -293,6 +471,9 @@ export async function upsertCapability(
     name: string;
     description: string | null;
     kind: "feature" | "limit" | "meter";
+    scope?: "org" | "workspace";
+    resetPolicy?: "none" | "daily" | "monthly";
+    enforcement?: "hard_limit" | "soft_limit" | "feature_flag";
     unit: string | null;
     valueType: "boolean" | "integer" | "decimal" | "string";
     displayGroup: string | null;
@@ -305,16 +486,22 @@ export async function upsertCapability(
   },
 ): Promise<unknown> {
   const key = slug(input.key, "Capability key");
+  const scope = input.scope ?? "org";
+  const resetPolicy = input.resetPolicy ?? "none";
+  const enforcement =
+    input.enforcement ?? (input.kind === "feature" ? "feature_flag" : "hard_limit");
   const result = await pool.query(
     `INSERT INTO billing.capabilities(
-       key, product, name, description, kind, unit, value_type,
-       display_group, display_order, visible_to_customer,
+       key, product, name, description, kind, scope, reset_policy, enforcement,
+       unit, value_type, display_group, display_order, visible_to_customer,
        implementation_status, credit_cost_per_unit, credit_cost_minimum, active
-     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
      ON CONFLICT (key) DO UPDATE SET
        product=EXCLUDED.product, name=EXCLUDED.name,
        description=EXCLUDED.description, kind=EXCLUDED.kind,
-       unit=EXCLUDED.unit, value_type=EXCLUDED.value_type,
+       scope=EXCLUDED.scope, reset_policy=EXCLUDED.reset_policy,
+       enforcement=EXCLUDED.enforcement, unit=EXCLUDED.unit,
+       value_type=EXCLUDED.value_type,
        display_group=EXCLUDED.display_group,
        display_order=EXCLUDED.display_order,
        visible_to_customer=EXCLUDED.visible_to_customer,
@@ -322,13 +509,16 @@ export async function upsertCapability(
        credit_cost_per_unit=EXCLUDED.credit_cost_per_unit,
        credit_cost_minimum=EXCLUDED.credit_cost_minimum,
        active=EXCLUDED.active, updated_at=now()
-     RETURNING key, product, name, kind, active`,
+     RETURNING key, product, name, kind, scope, reset_policy, enforcement, active`,
     [
       key,
       input.product,
       text(input.name, "Capability name", 120),
       input.description,
       input.kind,
+      scope,
+      resetPolicy,
+      enforcement,
       input.unit,
       input.valueType,
       input.displayGroup,
@@ -369,6 +559,8 @@ export async function upsertPlan(
     key: string;
     name: string;
     description?: string | null;
+    interval?: BillingPlanInterval;
+    creditGrantInterval?: BillingPlanInterval;
     amountMinor: string;
     currency: string;
     taxInclusive: boolean;
@@ -380,6 +572,8 @@ export async function upsertPlan(
   },
 ): Promise<BillingPlanSummary> {
   validatePlanInput(input);
+  const interval = input.interval ?? "monthly";
+  const creditGrantInterval = input.creditGrantInterval ?? "monthly";
   return transaction(pool, async (client) => {
     const key = slug(input.key, "Plan key");
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
@@ -433,15 +627,17 @@ export async function upsertPlan(
     const versionId = `plv_${randomUUID()}`;
     await client.query(
       `INSERT INTO billing.plan_versions(
-         id, plan_id, version, status, interval, currency, amount_minor,
-         tax_inclusive, tax_rate_bps, credits_per_period, paystack_plan_code,
-         active, published_at, published_by
-       ) VALUES($1,$2,$3,$4,'monthly',$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+         id, plan_id, version, status, interval, credit_grant_interval, currency,
+         amount_minor, tax_inclusive, tax_rate_bps, credits_per_period,
+         paystack_plan_code, active, published_at, published_by
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [
         versionId,
         planId,
         next.rows[0]!.version,
         input.active ? "active" : "draft",
+        interval,
+        creditGrantInterval,
         input.currency,
         input.amountMinor,
         input.taxInclusive,
@@ -453,11 +649,14 @@ export async function upsertPlan(
         input.active ? "catalog" : null,
       ],
     );
+    await syncPaystackProviderPriceTx(client, versionId, input.currency, input.paystackPlanCode);
     await replacePlanEntitlementsTx(client, versionId, input.entitlements, true);
+    const prices = await loadProviderPricesMap(client, [versionId]);
     return planSummary(
       await getPlanVersionById(client, versionId),
       await getPlanEntitlements(client, versionId),
       await loadCapabilityMap(client),
+      prices.get(versionId) ?? [],
     );
   });
 }
@@ -469,6 +668,8 @@ export async function createPlanDraft(
     key: string;
     name: string;
     description: string | null;
+    interval?: BillingPlanInterval;
+    creditGrantInterval?: BillingPlanInterval;
     amountMinor: string;
     currency: string;
     taxInclusive: boolean;
@@ -479,6 +680,8 @@ export async function createPlanDraft(
   },
 ): Promise<BillingPlanSummary> {
   validatePlanInput({ ...input, active: false });
+  const interval = input.interval ?? "monthly";
+  const creditGrantInterval = input.creditGrantInterval ?? "monthly";
   return transaction(pool, async (client) => {
     const key = slug(input.key, "Plan key");
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
@@ -498,12 +701,15 @@ export async function createPlanDraft(
     const versionId = `plv_${randomUUID()}`;
     await client.query(
       `INSERT INTO billing.plan_versions(
-         id, plan_id, version, status, interval, currency, amount_minor,
-         tax_inclusive, tax_rate_bps, credits_per_period, paystack_plan_code, active
-       ) VALUES($1,$2,1,'draft','monthly',$3,$4,$5,$6,$7,$8,false)`,
+         id, plan_id, version, status, interval, credit_grant_interval, currency,
+         amount_minor, tax_inclusive, tax_rate_bps, credits_per_period,
+         paystack_plan_code, active
+       ) VALUES($1,$2,1,'draft',$3,$4,$5,$6,$7,$8,$9,$10,false)`,
       [
         versionId,
         planId,
+        interval,
+        creditGrantInterval,
         input.currency,
         input.amountMinor,
         input.taxInclusive,
@@ -512,11 +718,14 @@ export async function createPlanDraft(
         input.paystackPlanCode,
       ],
     );
+    await syncPaystackProviderPriceTx(client, versionId, input.currency, input.paystackPlanCode);
     await replacePlanEntitlementsTx(client, versionId, input.entitlements ?? [], true);
+    const prices = await loadProviderPricesMap(client, [versionId]);
     return planSummary(
       await getPlanVersionById(client, versionId),
       await getPlanEntitlements(client, versionId),
       await loadCapabilityMap(client),
+      prices.get(versionId) ?? [],
     );
   });
 }
@@ -525,6 +734,8 @@ export async function createPlanVersionDraft(
   pool: Pool,
   planKey: string,
   input?: {
+    interval?: BillingPlanInterval;
+    creditGrantInterval?: BillingPlanInterval;
     amountMinor?: string;
     currency?: string;
     taxInclusive?: boolean;
@@ -555,13 +766,15 @@ export async function createPlanVersionDraft(
     );
     if (!latest.rows[0]) conflict("Plan has no version to clone");
     const source = latest.rows[0];
+    const interval = input?.interval ?? source.interval;
+    const creditGrantInterval = input?.creditGrantInterval ?? source.credit_grant_interval;
     const amount = input?.amountMinor ?? source.amount_minor;
     const currency = input?.currency ?? source.currency;
     const taxInclusive = input?.taxInclusive ?? source.tax_inclusive;
     const taxRateBps = input?.taxRateBps ?? source.tax_rate_bps;
     const credits = input?.creditsPerPeriod ?? source.credits_per_period;
     const priceChanged =
-      amount !== source.amount_minor || currency !== source.currency;
+      amount !== source.amount_minor || currency !== source.currency || interval !== source.interval;
     const paystack =
       input?.paystackPlanCode !== undefined
         ? input.paystackPlanCode
@@ -583,14 +796,16 @@ export async function createPlanVersionDraft(
     const versionId = `plv_${randomUUID()}`;
     await client.query(
       `INSERT INTO billing.plan_versions(
-         id, plan_id, version, status, interval, currency, amount_minor,
-         tax_inclusive, tax_rate_bps, credits_per_period, paystack_plan_code,
-         active, notes
-       ) VALUES($1,$2,$3,'draft','monthly',$4,$5,$6,$7,$8,$9,false,$10)`,
+         id, plan_id, version, status, interval, credit_grant_interval, currency,
+         amount_minor, tax_inclusive, tax_rate_bps, credits_per_period,
+         paystack_plan_code, active, notes
+       ) VALUES($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,false,$12)`,
       [
         versionId,
         plan.rows[0].id,
         next.rows[0]!.version,
+        interval,
+        creditGrantInterval,
         currency,
         amount,
         taxInclusive,
@@ -600,6 +815,7 @@ export async function createPlanVersionDraft(
         input?.notes ?? null,
       ],
     );
+    await syncPaystackProviderPriceTx(client, versionId, currency, paystack);
     const entitlements =
       input?.entitlements ??
       (await getPlanEntitlements(client, source.id)).map((item) => ({
@@ -608,10 +824,12 @@ export async function createPlanVersionDraft(
         metadata: item.metadata,
       }));
     await replacePlanEntitlementsTx(client, versionId, entitlements, true);
+    const prices = await loadProviderPricesMap(client, [versionId]);
     return planSummary(
       await getPlanVersionById(client, versionId),
       await getPlanEntitlements(client, versionId),
       await loadCapabilityMap(client),
+      prices.get(versionId) ?? [],
     );
   });
 }
@@ -620,6 +838,8 @@ export async function updatePlanVersionDraft(
   pool: Pool,
   versionId: string,
   input: {
+    interval?: BillingPlanInterval;
+    creditGrantInterval?: BillingPlanInterval;
     amountMinor?: string;
     currency?: string;
     taxInclusive?: boolean;
@@ -634,11 +854,14 @@ export async function updatePlanVersionDraft(
     const version = await getPlanVersionById(client, versionId, true);
     if (version.status !== "draft" && version.status !== "scheduled")
       conflict("Only draft or scheduled plan versions can be edited");
+    const interval = input.interval ?? version.interval;
+    const creditGrantInterval = input.creditGrantInterval ?? version.credit_grant_interval;
     const amount = input.amountMinor ?? version.amount_minor;
     const currency = input.currency ?? version.currency;
     const taxRateBps = input.taxRateBps ?? version.tax_rate_bps;
     const credits = input.creditsPerPeriod ?? version.credits_per_period;
-    const paystack = input.paystackPlanCode ?? version.paystack_plan_code;
+    const paystack =
+      input.paystackPlanCode === undefined ? version.paystack_plan_code : input.paystackPlanCode;
     validatePlanInput({
       amountMinor: amount,
       currency,
@@ -649,12 +872,15 @@ export async function updatePlanVersionDraft(
     });
     await client.query(
       `UPDATE billing.plan_versions
-          SET amount_minor=$2, currency=$3, tax_inclusive=$4,
-              tax_rate_bps=$5, credits_per_period=$6, paystack_plan_code=$7,
-              notes=$8, effective_from=COALESCE($9,effective_from), updated_at=now()
+          SET interval=$2, credit_grant_interval=$3, amount_minor=$4, currency=$5,
+              tax_inclusive=$6, tax_rate_bps=$7, credits_per_period=$8,
+              paystack_plan_code=$9, notes=$10,
+              effective_from=COALESCE($11,effective_from), updated_at=now()
         WHERE id=$1`,
       [
         versionId,
+        interval,
+        creditGrantInterval,
         amount,
         currency,
         input.taxInclusive ?? version.tax_inclusive,
@@ -665,10 +891,13 @@ export async function updatePlanVersionDraft(
         input.effectiveFrom ?? null,
       ],
     );
+    await syncPaystackProviderPriceTx(client, versionId, currency, paystack);
+    const prices = await loadProviderPricesMap(client, [versionId]);
     return planSummary(
       await getPlanVersionById(client, versionId),
       await getPlanEntitlements(client, versionId),
       await loadCapabilityMap(client),
+      prices.get(versionId) ?? [],
     );
   });
 }
@@ -946,13 +1175,15 @@ export async function clonePlan(
     const versionId = `plv_${randomUUID()}`;
     await client.query(
       `INSERT INTO billing.plan_versions(
-         id, plan_id, version, status, interval, currency, amount_minor,
-         tax_inclusive, tax_rate_bps, credits_per_period, paystack_plan_code,
-         active, notes
-       ) VALUES($1,$2,1,'draft','monthly',$3,$4,$5,$6,$7,$8,false,$9)`,
+         id, plan_id, version, status, interval, credit_grant_interval, currency,
+         amount_minor, tax_inclusive, tax_rate_bps, credits_per_period,
+         paystack_plan_code, active, notes
+       ) VALUES($1,$2,1,'draft',$3,$4,$5,$6,$7,$8,$9,$10,false,$11)`,
       [
         versionId,
         planId,
+        version.interval,
+        version.credit_grant_interval,
         version.currency,
         version.amount_minor,
         version.tax_inclusive,
@@ -962,6 +1193,7 @@ export async function clonePlan(
         version.notes,
       ],
     );
+    await syncPaystackProviderPriceTx(client, versionId, version.currency, version.paystack_plan_code);
     await replacePlanEntitlementsTx(
       client,
       versionId,
@@ -972,23 +1204,25 @@ export async function clonePlan(
       })),
       true,
     );
+    const prices = await loadProviderPricesMap(client, [versionId]);
     return planSummary(
       await getPlanVersionById(client, versionId),
       await getPlanEntitlements(client, versionId),
       await loadCapabilityMap(client),
+      prices.get(versionId) ?? [],
     );
   });
 }
 
 export async function adminCatalog(pool: Pool): Promise<unknown> {
   const products = await pool.query(
-    `SELECT key, name, description, active FROM billing.catalog_products ORDER BY name`,
+    `SELECT key, name, description, tenant_mode, active FROM billing.catalog_products ORDER BY name`,
   );
   const capabilities = await pool.query<CapabilityRow>(
-    `SELECT key, product, name, description, kind, unit, value_type,
-            display_group, display_order, visible_to_customer,
-            implementation_status, credit_cost_per_unit::text,
-            credit_cost_minimum::text, active
+    `SELECT key, product, name, description, kind, scope, reset_policy,
+            enforcement, unit, value_type, display_group, display_order,
+            visible_to_customer, implementation_status,
+            credit_cost_per_unit::text, credit_cost_minimum::text, active
        FROM billing.capabilities ORDER BY product, display_group NULLS FIRST, display_order, key`,
   );
   const versions = await pool.query<PlanVersionRow>(
@@ -1004,6 +1238,10 @@ export async function adminCatalog(pool: Pool): Promise<unknown> {
     metadata: Record<string, unknown>;
   }>(
     `SELECT plan_version_id AS version_id, key, value, metadata FROM billing.plan_entitlements ORDER BY plan_version_id, key`,
+  );
+  const prices = await loadProviderPricesMap(
+    pool,
+    versions.rows.map((row) => row.id),
   );
   const capabilityMap = new Map(capabilities.rows.map((row) => [row.key, row]));
   const summaries = new Map<string, BillingPlanSummary>();
@@ -1021,16 +1259,26 @@ export async function adminCatalog(pool: Pool): Promise<unknown> {
               metadata: item.metadata,
             })),
           capabilityMap,
+          prices.get(version.id) ?? [],
         ),
       );
   return {
-    products: products.rows,
+    products: products.rows.map((row) => ({
+      key: row.key,
+      name: row.name,
+      description: row.description,
+      tenantMode: row.tenant_mode,
+      active: row.active,
+    })),
     capabilities: capabilities.rows.map((row) => ({
       key: row.key,
       product: row.product,
       name: row.name,
       description: row.description,
       kind: row.kind,
+      scope: row.scope,
+      resetPolicy: row.reset_policy,
+      enforcement: row.enforcement,
       unit: row.unit,
       valueType: row.value_type,
       displayGroup: row.display_group,
@@ -1059,6 +1307,7 @@ export async function adminCatalog(pool: Pool): Promise<unknown> {
             metadata: item.metadata,
           })),
         capabilityMap,
+        prices.get(row.id) ?? [],
       ),
       planKey: row.plan_key,
       paystackPlanCode: row.paystack_plan_code,
@@ -1096,6 +1345,10 @@ export async function adminPlanDetail(
     [planKey],
   );
   const capabilities = await loadCapabilityMap(pool);
+  const prices = await loadProviderPricesMap(
+    pool,
+    versions.rows.map((row) => row.id),
+  );
   const counts = await pool.query<{ plan_version_id: string; count: string }>(
     `SELECT plan_version_id, count(*)::text AS count
        FROM billing.subscriptions
@@ -1110,7 +1363,12 @@ export async function adminPlanDetail(
   return {
     plan: plan.rows[0],
     versions: versions.rows.map((version) => ({
-      ...planSummary(version, entitlements.get(version.id) ?? [], capabilities),
+      ...planSummary(
+        version,
+        entitlements.get(version.id) ?? [],
+        capabilities,
+        prices.get(version.id) ?? [],
+      ),
       planKey: version.plan_key,
       paystackPlanCode: version.paystack_plan_code,
       activeSubscriptions: Number(countMap.get(version.id) ?? "0"),
@@ -1135,9 +1393,28 @@ export function parsePlanEntitlements(
 }
 
 export function parseProduct(value: unknown): BillingProduct {
-  if (value !== "growth" && value !== "agents" && value !== "agency" && value !== "spectra")
-    bad("Product must be growth, agents, agency, or spectra");
-  return value;
+  return slug(value, "Product");
+}
+
+export function parseInterval(value: unknown): BillingPlanInterval {
+  if (value === "monthly" || value === "annual") return value;
+  bad("Interval must be monthly or annual");
+}
+
+export function parseScope(value: unknown): "org" | "workspace" {
+  if (value === "org" || value === "workspace") return value;
+  bad("Scope must be org or workspace");
+}
+
+export function parseResetPolicy(value: unknown): "none" | "daily" | "monthly" {
+  if (value === "none" || value === "daily" || value === "monthly") return value;
+  bad("Reset policy must be none, daily, or monthly");
+}
+
+export function parseEnforcement(value: unknown): "hard_limit" | "soft_limit" | "feature_flag" {
+  if (value === "hard_limit" || value === "soft_limit" || value === "feature_flag")
+    return value;
+  bad("Enforcement must be hard_limit, soft_limit, or feature_flag");
 }
 
 export function parseCapabilityKind(value: unknown): "feature" | "limit" | "meter" {
