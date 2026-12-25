@@ -80,6 +80,26 @@ function StatusLabel({
   );
 }
 
+function SurfaceCard({
+  className = "",
+  children,
+  ...props
+}: React.ComponentProps<"div">) {
+  const kit = useDesignPilotKit();
+  if (kit) {
+    return (
+      <kit.Card {...props} className={className}>
+        {children}
+      </kit.Card>
+    );
+  }
+  return (
+    <div {...props} className={"lab-glass-card " + className}>
+      {children}
+    </div>
+  );
+}
+
 const PORTFOLIO_TABS: { key: PortfolioTab; label: string }[] = [
   { key: "Overview", label: "All" },
   { key: "ongoing", label: "Active" },
@@ -398,7 +418,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
   const tabBody = tab === "Playbooks" ? (
           <div className="lab-section-grid md:grid-cols-2">
             {playbooks.map((playbook) => (
-              <div key={playbook.id} className="lab-glass-card flex flex-col justify-between">
+              <SurfaceCard key={playbook.id} className="flex flex-col justify-between">
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -462,7 +482,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     </Button>
                   )}
                 </div>
-              </div>
+              </SurfaceCard>
             ))}
           </div>
         ) : (
@@ -928,11 +948,8 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 <div className="lab-section-grid p-4 @lg:grid-cols-2 @min-[1060px]:grid-cols-5">
                   {BOARD_COLUMNS.map((col) => {
                     const colItems = visibleCampaigns.filter((c) => c.status === col.status);
-                    return (
-                      <div
-                        key={col.status}
-                        className="flex flex-col rounded-xl border bg-muted/25 p-3"
-                      >
+                    const columnBody = (
+                      <>
                         <div className="flex items-center justify-between pb-2.5">
                           <StatusLabel tone={CAMPAIGN_STATUS_META[col.status].tone}>
                             {col.label}
@@ -942,31 +959,63 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                           </span>
                         </div>
                         <div className="space-y-2.5">
-                          {colItems.map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => openCampaign(item)}
-                              className="w-full rounded-lg border bg-background p-3.5 text-left transition-colors hover:border-primary/45"
-                            >
-                              <div className="text-[13px] font-semibold text-foreground">
-                                {item.name}
-                              </div>
-                              <p className="mt-1 text-xs leading-4 text-muted-foreground">
-                                {summary(item).next}
-                              </p>
-                              <div className="mt-3 flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
-                                <span>{item.brief.budgetTotal}</span>
-                                <span>{item.channels.length} ch</span>
-                              </div>
-                            </button>
-                          ))}
+                          {colItems.map((item) => {
+                            const cardContent = (
+                              <>
+                                <div className="text-[13px] font-semibold text-foreground">
+                                  {item.name}
+                                </div>
+                                <p className="mt-1 text-xs leading-4 text-muted-foreground">
+                                  {summary(item).next}
+                                </p>
+                                <div className="mt-3 flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
+                                  <span>{item.brief.budgetTotal}</span>
+                                  <span>{item.channels.length} ch</span>
+                                </div>
+                              </>
+                            );
+                            return kit ? (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => openCampaign(item)}
+                                className="w-full cursor-pointer border-0 bg-transparent p-0 text-left"
+                              >
+                                <kit.Card>{cardContent}</kit.Card>
+                              </button>
+                            ) : (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => openCampaign(item)}
+                                className="w-full rounded-lg border bg-background p-3.5 text-left transition-colors hover:border-primary/45"
+                              >
+                                {cardContent}
+                              </button>
+                            );
+                          })}
                           {colItems.length === 0 ? (
                             <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                               None
                             </div>
                           ) : null}
                         </div>
+                      </>
+                    );
+                    return kit ? (
+                      <kit.Card
+                        key={col.status}
+                        className="flex flex-col"
+                        style={{ padding: 12, background: "var(--kt-bg)" }}
+                      >
+                        {columnBody}
+                      </kit.Card>
+                    ) : (
+                      <div
+                        key={col.status}
+                        className="flex flex-col rounded-xl border bg-muted/25 p-3"
+                      >
+                        {columnBody}
                       </div>
                     );
                   })}
@@ -1172,16 +1221,29 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                   <span className="font-medium text-foreground">{sch.nextRunLabel}</span>
                   <div className="flex items-center gap-3">
                     {parent ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSchedulesOpen(false);
-                          openCampaign(parent);
-                        }}
-                        className="font-medium text-muted-foreground underline hover:text-foreground"
-                      >
-                        Open
-                      </button>
+                      kit ? (
+                        <kit.Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setSchedulesOpen(false);
+                            openCampaign(parent);
+                          }}
+                        >
+                          Open
+                        </kit.Button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSchedulesOpen(false);
+                            openCampaign(parent);
+                          }}
+                          className="font-medium text-muted-foreground underline hover:text-foreground"
+                        >
+                          Open
+                        </button>
+                      )
                     ) : null}
                   </div>
                 </div>

@@ -15,6 +15,7 @@ export type DesignPilotKit = Pick<
   | "Button"
   | "Card"
   | "Checkbox"
+  | "Drawer"
   | "EmptyState"
   | "Grid"
   | "Heading"
