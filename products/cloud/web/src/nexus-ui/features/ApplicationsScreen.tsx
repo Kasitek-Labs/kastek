@@ -103,6 +103,7 @@ export function ApplicationsScreen() {
   const [tab, setTab] = useState<ToolsTab>("discover");
   const [filter, setFilter] = useState<"all" | "attention" | "connected">("all");
   const canManage = runtimeMode === "fixture" ? role !== "member" : permissions.manageTools;
+  const canManageOAuthApps = runtimeMode === "live" && (isAdmin || permissions.manageProviders);
 
   // MCP catalogue + connections
   const [catalogue, setCatalogue] = useState<McpCatalogueItem[]>([...FALLBACK_MCP_CATALOGUE]);
@@ -1495,7 +1496,7 @@ export function ApplicationsScreen() {
                       {selectedCatalogue.setupNote ??
                         "Configure an OAuth app in Settings → OAuth apps."}
                     </div>
-                    {isAdmin ? (
+                    {canManageOAuthApps ? (
                       <div>
                         <Button
                           size="sm"

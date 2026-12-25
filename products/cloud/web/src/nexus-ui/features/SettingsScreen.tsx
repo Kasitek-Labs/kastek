@@ -27,11 +27,14 @@ const settingsTabs: Array<{ id: SettingsTab; label: string }> = [
 ];
 
 export function SettingsScreen({ tab }: { tab: SettingsTab }) {
-  const { navigate, runtimeMode, isAdmin } = useAgentsUi();
+  const { navigate, runtimeMode, isAdmin, permissions } = useAgentsUi();
   const serverId = useLocation().pathname.split("/")[3];
+  const canManageOAuthApps = runtimeMode === "live" && (isAdmin || permissions.manageProviders);
   const visibleTabs =
     runtimeMode === "live" && !isAdmin
-      ? settingsTabs.filter((item) => item.id === "account")
+      ? settingsTabs.filter(
+          (item) => item.id === "account" || (item.id === "oauth-apps" && permissions.manageProviders),
+        )
       : runtimeMode === "fixture"
         ? settingsTabs.filter((item) => item.id !== "oauth-apps")
         : settingsTabs;
@@ -63,7 +66,7 @@ export function SettingsScreen({ tab }: { tab: SettingsTab }) {
           {activeTab === "team" && <TeamPanel />}
           {activeTab === "governance" && <GovernancePanel />}
           {activeTab === "system" && <SystemPanel />}
-          {activeTab === "oauth-apps" && runtimeMode === "live" && isAdmin ? <OAuthAppsPanel /> : null}
+          {activeTab === "oauth-apps" && canManageOAuthApps ? <OAuthAppsPanel /> : null}
         </div>
       </div>
     </>
