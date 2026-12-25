@@ -3,6 +3,7 @@ import { buildSpectraApp } from "../app.js";
 import { createSpectraStore } from "../store/index.js";
 import { createEvidenceStore } from "../evidence.js";
 import { resolveAgentConnectionCredential, startWorkerLoop, type WorkerLoop } from "../worker.js";
+import { spectraBillingClient, spectraMarkupBps } from "../billing.js";
 import { decryptSecret } from "../crypto.js";
 import { createSpectraOtlpIngestor, issueSpectraOtlpToken } from "../otlp.js";
 import { ProductTelemetryClient, detectTelemetryDeployment } from "@kasitek-labs/server-support/product-telemetry";
@@ -27,6 +28,8 @@ async function main(): Promise<void> {
       store,
       evidenceStore,
       productTelemetry,
+      billing: spectraBillingClient(),
+      markupBps: spectraMarkupBps(),
       isClaimingEnabled: () => config.maintenanceMode === "off",
       policy: {
         allowHttpTargets: config.allowHttpTargets,

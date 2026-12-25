@@ -204,9 +204,19 @@ function WorkspaceTab({
       <section className="panel">
         <div className="panel-head">
           <h2>Usage &amp; limits</h2>
-          <button type="button" className="btn btn-small" onClick={usageQuery.reload}>
-            Refresh usage
-          </button>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <a
+              className="btn btn-small"
+              href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Billing &amp; plan →
+            </a>
+            <button type="button" className="btn btn-small" onClick={usageQuery.reload}>
+              Refresh usage
+            </button>
+          </div>
         </div>
         <ErrorBanner error={usageQuery.error} onRetry={usageQuery.reload} />
         {usage ? (

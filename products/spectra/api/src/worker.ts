@@ -24,12 +24,15 @@ import {
   TargetExecutionError,
   assertNetworkAllowed,
   compareRunToBaseline,
+  estimateTrialCostUsd,
   validateTargetConfig,
   validateTargetUrl,
   type FetchLike,
   type LookupLike,
   type TargetPolicy,
 } from "./engine.js";
+import type { BillingClient } from "@kasitek-labs/server-support/billing-client";
+import { chargeTrialWithWallet, spectraMarkupBps } from "./billing.js";
 import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
 import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
@@ -66,6 +69,8 @@ export interface WorkerOptions {
   leaseMs?: number;
   maxAttempts?: number;
   productTelemetry?: ProductTelemetryClient;
+  billing?: BillingClient | null;
+  markupBps?: number;
 }
 
 /** Resolve an authorized workspace agent-server connection at dispatch time. */
@@ -232,58 +237,73 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       if (environmentLifecycle && environmentLifecycle !== "connected") {
         await store.markDispatchAttempted(trial.id, workerId);
         let compiledForEnvironment: ReturnType<typeof compileHostedPlan> | undefined;
-        const environmentResult = await executeEnvironmentTrial(
-          {
-            store,
-            workspaceId: run.workspaceId,
-            run,
-            trial,
-            context: runEnvironment,
-            owner: workerId,
-            ...(options.resolveSecret ? { resolveSecret: options.resolveSecret } : {}),
-            ...(options.resolveConnection ? { resolveConnection: options.resolveConnection } : {}),
-            ...(options.resolveOtlpToken ? { issueOtlpToken: options.resolveOtlpToken } : {}),
-            ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-            ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
-            timeoutMs: policy.timeoutMs,
-          },
-          async ({ targetSnapshot, executionAdapter, extraSecrets }) => {
-            const suite = hostedSuiteForRun(run);
-            const compiled = compileHostedPlan({
-              suite,
-              target: targetSnapshot as any,
-              planId: `run:${run.id}:${trial.caseId}:1`,
-              now: run.startedAt ?? run.createdAt,
-            });
-            compiledForEnvironment = compiled;
-            if (!compiled.ok || !compiled.plan) {
-              throw new TargetExecutionError(
-                "worker_error",
-                `Plan compilation failed: ${compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ")}`,
-              );
-            }
-            const runtime: HostRuntimeOptions = {
-              storage: { recordTrial() {} },
-              network: {
-                policy,
-                fetch: options.fetchImpl ?? fetch,
-                lookup: options.lookupImpl ?? (async (hostname) => lookup(hostname, { all: true, verbatim: true })),
+        const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
+        const { result: environmentResult } = await chargeTrialWithWallet({
+          billing: options.billing ?? null,
+          markupBps: options.markupBps ?? spectraMarkupBps(),
+          workspaceId: run.workspaceId,
+          runId: run.id,
+          trialId: trial.id,
+          targetKind: run.targetSnapshot.kind,
+          estimatedCostUsd: estimateTrialCostUsd(run.targetSnapshot.kind),
+          runMaxCostUsd: workspace?.limits.maxCostUsd ?? 0,
+          currentRunCostUsd: run.costUsd,
+          execute: async () => {
+            const value = await executeEnvironmentTrial(
+              {
+                store,
+                workspaceId: run.workspaceId,
+                run,
+                trial,
+                context: runEnvironment,
+                owner: workerId,
+                ...(options.resolveSecret ? { resolveSecret: options.resolveSecret } : {}),
+                ...(options.resolveConnection ? { resolveConnection: options.resolveConnection } : {}),
+                ...(options.resolveOtlpToken ? { issueOtlpToken: options.resolveOtlpToken } : {}),
+                ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+                ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+                timeoutMs: policy.timeoutMs,
               },
-              credentials: { async resolve() { return null; } },
-              execution: executionAdapter,
-            };
-            return await executeHostedTrial(runtime, {
-              plan: compiled.plan,
-              runId: run.id,
-              suite,
-              target: targetSnapshot as any,
-              taskId: trial.caseId,
-              trial: 1,
-              now: () => new Date().toISOString(),
-              ...(extraSecrets.length > 0 ? { redaction: { extraSecrets } } : {}),
-            });
+              async ({ targetSnapshot, executionAdapter, extraSecrets }) => {
+                const suite = hostedSuiteForRun(run);
+                const compiled = compileHostedPlan({
+                  suite,
+                  target: targetSnapshot as any,
+                  planId: `run:${run.id}:${trial.caseId}:1`,
+                  now: run.startedAt ?? run.createdAt,
+                });
+                compiledForEnvironment = compiled;
+                if (!compiled.ok || !compiled.plan) {
+                  throw new TargetExecutionError(
+                    "worker_error",
+                    `Plan compilation failed: ${compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ")}`,
+                  );
+                }
+                const runtime: HostRuntimeOptions = {
+                  storage: { recordTrial() {} },
+                  network: {
+                    policy,
+                    fetch: options.fetchImpl ?? fetch,
+                    lookup: options.lookupImpl ?? (async (hostname) => lookup(hostname, { all: true, verbatim: true })),
+                  },
+                  credentials: { async resolve() { return null; } },
+                  execution: executionAdapter,
+                };
+                return await executeHostedTrial(runtime, {
+                  plan: compiled.plan,
+                  runId: run.id,
+                  suite,
+                  target: targetSnapshot as any,
+                  taskId: trial.caseId,
+                  trial: 1,
+                  now: () => new Date().toISOString(),
+                  ...(extraSecrets.length > 0 ? { redaction: { extraSecrets } } : {}),
+                });
+              },
+            );
+            return { result: value, actualCostUsd: hostedTrialOutcome(value.trial).costUsd };
           },
-        );
+        });
         const outcome = hostedTrialOutcome(environmentResult.trial);
         const canonical = environmentResult.trial;
         const trialFingerprint = canonicalTrialFingerprint(canonical);
@@ -324,11 +344,26 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     }
     if (run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode") {
       await store.markDispatchAttempted(trial.id, workerId);
-      const cli = await executeRuntimeCliTrial({
-        run,
-        trial,
-        config: run.targetSnapshot.config as import("./types.js").RuntimeCliTargetConfig,
-        policy,
+      const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
+      const { result: cli } = await chargeTrialWithWallet({
+        billing: options.billing ?? null,
+        markupBps: options.markupBps ?? spectraMarkupBps(),
+        workspaceId: run.workspaceId,
+        runId: run.id,
+        trialId: trial.id,
+        targetKind: run.targetSnapshot.kind,
+        estimatedCostUsd: estimateTrialCostUsd(run.targetSnapshot.kind),
+        runMaxCostUsd: workspace?.limits.maxCostUsd ?? 0,
+        currentRunCostUsd: run.costUsd,
+        execute: async () => {
+          const value = await executeRuntimeCliTrial({
+            run,
+            trial,
+            config: run.targetSnapshot.config as import("./types.js").RuntimeCliTargetConfig,
+            policy,
+          });
+          return { result: value, actualCostUsd: hostedTrialOutcome(value.trial).costUsd };
+        },
       });
       const outcome = hostedTrialOutcome(cli.trial);
       const trialFingerprint = canonicalTrialFingerprint(cli.trial);
@@ -469,15 +504,30 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       ...(executionAdapter ? { execution: executionAdapter } : {}),
     };
     const extraSecrets = [secret, nexusSecret].filter((value): value is string => typeof value === "string" && value.length > 0);
-    const canonical = await executeHostedTrial(runtime, {
-      plan: compiled.plan,
+    const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
+    const { result: canonical } = await chargeTrialWithWallet({
+      billing: options.billing ?? null,
+      markupBps: options.markupBps ?? spectraMarkupBps(),
+      workspaceId: run.workspaceId,
       runId: run.id,
-      suite,
-      target: run.targetSnapshot as any,
-      taskId: trial.caseId,
-      trial: 1,
-      now: () => new Date().toISOString(),
-      ...(extraSecrets.length > 0 ? { redaction: { extraSecrets } } : {}),
+      trialId: trial.id,
+      targetKind: run.targetSnapshot.kind,
+      estimatedCostUsd: estimateTrialCostUsd(run.targetSnapshot.kind),
+      runMaxCostUsd: workspace?.limits.maxCostUsd ?? 0,
+      currentRunCostUsd: run.costUsd,
+      execute: async () => {
+        const value = await executeHostedTrial(runtime, {
+          plan: compiled.plan!,
+          runId: run.id,
+          suite,
+          target: run.targetSnapshot as any,
+          taskId: trial.caseId,
+          trial: 1,
+          now: () => new Date().toISOString(),
+          ...(extraSecrets.length > 0 ? { redaction: { extraSecrets } } : {}),
+        });
+        return { result: value, actualCostUsd: hostedTrialOutcome(value).costUsd };
+      },
     });
     const outcome = hostedTrialOutcome(canonical);
     const trialFingerprint = canonicalTrialFingerprint(canonical);

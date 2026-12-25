@@ -22,11 +22,16 @@ export async function ensureAgencyBillingAccount(
   const row = await context.pool.query<{
     display_name: string;
     email: string | null;
+    issuer: string | null;
+    subject: string | null;
   }>(
-    `SELECT w.display_name, u.email
+    `SELECT w.display_name, u.email, ap.issuer, ap.subject
        FROM workspaces w
        JOIN tenant_user_roles r ON r.role='owner'
        JOIN tenant_users u ON u.id=r.tenant_user_id AND u.workspace_id=w.id
+       LEFT JOIN agency_partner_memberships pm
+         ON pm.workspace_id=w.id AND pm.tenant_user_id=u.id
+       LEFT JOIN agency_partners ap ON ap.id=pm.partner_id
       WHERE w.id=$1
       LIMIT 1`,
     [workspaceId],
@@ -39,7 +44,53 @@ export async function ensureAgencyBillingAccount(
     tenantId: workspaceId,
     name: row.rows[0].display_name,
     billingEmail: email,
+    ownerIssuer: row.rows[0].issuer ?? null,
+    ownerSubject: row.rows[0].subject ?? null,
   });
+}
+
+export async function assertAgencyWorkspaceLimit(
+  context: TenantContext,
+  partner: {
+    id: string;
+    issuer: string;
+    subject: string;
+    email: string;
+    display_name: string | null;
+  },
+  currentWorkspaceCount: number,
+  existingWorkspaceId?: string | null,
+): Promise<void> {
+  if (!context.config.billing_enforcement) return;
+  const client = agencyBillingClient(context);
+  if (!client) return;
+  const tenantId = existingWorkspaceId?.trim() || partner.id;
+  try {
+    await client.ensureAccount({
+      tenantId,
+      name: partner.display_name?.trim() || partner.email,
+      billingEmail: partner.email,
+      ownerIssuer: partner.issuer,
+      ownerSubject: partner.subject,
+    });
+    const snapshot = await client.snapshot(tenantId);
+    const raw = snapshot.limits["limit.agency_workspaces"];
+    if (raw == null) return;
+    const limit = Number(raw);
+    if (!Number.isFinite(limit)) return;
+    if (currentWorkspaceCount + 1 > limit) {
+      throw new TenantError(
+        403,
+        `This KasiTek plan allows up to ${limit} client workspaces`,
+      );
+    }
+  } catch (error) {
+    if (error instanceof TenantError) throw error;
+    throw new TenantError(
+      503,
+      error instanceof Error ? error.message : "Billing service is unavailable",
+    );
+  }
 }
 
 export async function assertAgencyBillingAccess(
