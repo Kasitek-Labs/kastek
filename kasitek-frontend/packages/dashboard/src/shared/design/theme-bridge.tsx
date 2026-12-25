@@ -1,5 +1,5 @@
 import "@kasitek/design/styles.css";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
   Badge,
   Button,
@@ -61,6 +61,11 @@ const designPilotKit: DesignPilotKit = {
  * for the demo host), while light/dark and reduced-motion follow the stored
  * user preferences. The dashboard has no density or size preference yet, so
  * design defaults are used.
+ *
+ * While mounted, the body also receives the `.kt-design` portal-root class and
+ * matching mode/accent attributes. Radix portals render into `document.body`,
+ * so this lets dialog/menu portals inherit the design tokens and focus styling
+ * instead of falling back to the legacy root theme.
  */
 export function DashboardDesignProvider({
   product,
@@ -72,11 +77,27 @@ export function DashboardDesignProvider({
   className?: string;
 }) {
   const { theme, reduceMotion } = useTheme();
+  const accent = PRODUCT_ACCENTS[product];
+
+  useEffect(() => {
+    const body = document.body;
+    body.classList.add("kt-design", "kasitek-design-pilot-portal-root");
+    return () => {
+      body.classList.remove("kt-design", "kasitek-design-pilot-portal-root");
+      delete body.dataset.mode;
+      delete body.dataset.accent;
+    };
+  }, []);
+
+  useEffect(() => {
+    document.body.dataset.mode = theme;
+    document.body.dataset.accent = accent;
+  }, [accent, theme]);
 
   return (
     <DesignProvider
       mode={theme}
-      accent={PRODUCT_ACCENTS[product]}
+      accent={accent}
       motion={reduceMotion ? "reduce" : "system"}
       className={className}
     >

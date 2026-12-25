@@ -1,10 +1,13 @@
 /*
- * Ripple design-pilot theme bridge (Step 3).
- * Scoped to `.kt-design.kasitek-design-pilot`; nothing here applies when the
- * pilot flag is off or outside the Growth/Ripple shell.
+ * Ripple design-pilot theme bridge.
+ *
+ * Scoped to `.kt-design.kasitek-design-pilot` and the portal-root body class
+ * that DashboardDesignProvider adds while mounted. Nothing here applies when
+ * the pilot flag is off.
  */
 
-.kt-design.kasitek-design-pilot {
+.kt-design.kasitek-design-pilot,
+body.kt-design.kasitek-design-pilot-portal-root {
   /* Legacy dashboard + Tailwind tokens mapped onto the design tokens. */
   --canvas: var(--kt-bg);
   --background: var(--kt-bg);
@@ -63,7 +66,9 @@
   --v-shadow-pop: var(--kt-shadow-2);
   --shadow-panel: var(--kt-shadow-1);
   --shadow-floating: var(--kt-shadow-2);
+}
 
+.kt-design.kasitek-design-pilot {
   /* Dashboard shell: flat design surfaces instead of the lab wallpaper/glass. */
   --lab-glass-strength: 0;
   --lab-page-transparency: 0;
@@ -91,6 +96,10 @@
   overflow: hidden;
   background: var(--kt-bg);
   color: var(--kt-ink);
+}
+
+body.kt-design.kasitek-design-pilot-portal-root {
+  background: var(--kt-bg);
 }
 
 .kt-design.kasitek-design-pilot[data-mode="dark"] {
