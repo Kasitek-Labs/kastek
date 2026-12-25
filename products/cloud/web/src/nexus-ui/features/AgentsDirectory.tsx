@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -13,6 +13,15 @@ import type { AgentFixture, AgentStatus } from "../types";
 import { Badge, Button, EmptyState, Field, Modal, cx } from "../primitives";
 import { ModelBindingPicker } from "./ModelBindingPicker";
 import { ToolBindingPicker } from "./ToolBindingPicker";
+import {
+  clearNewAgentDraft,
+  hasNewAgentDraftContent,
+  loadNewAgentDraft,
+  newAgentDraftStorageKey,
+  saveNewAgentDraft,
+  type NewAgentWizardDraft,
+  type StorageLike,
+} from "../newAgentDraft";
 
 export function agentStatusMeta(agent: AgentFixture, role: string) {
   switch (agent.status) {
@@ -51,6 +60,14 @@ export function statusTone(status: AgentStatus) {
   return "info" as const;
 }
 
+function wizardSessionStorage(): StorageLike | undefined {
+  try {
+    return typeof window === "undefined" ? undefined : window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: boolean }) {
   const {
     agents,
@@ -77,6 +94,14 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
   const [toolIds, setToolIds] = useState<string[]>([]);
   const [builtinTools, setBuiltinTools] = useState<string[]>([]);
   const [formError, setFormError] = useState("");
+  const [wizardStep, setWizardStep] = useState(0);
+  const [wizardMaxStep, setWizardMaxStep] = useState(0);
+  const wizardStorageKey = useMemo(
+    () => newAgentDraftStorageKey(typeof window === "undefined" ? "" : window.location.pathname),
+    [],
+  );
+  const initializedWizard = useRef(false);
+  const previousAutoOpenCreate = useRef(autoOpenCreate);
 
   const projectNames = useMemo(() => {
     const set = new Set<string>(projects.map((item) => item.name));
@@ -102,38 +127,112 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
 
   const canCreate = runtimeMode === "fixture" ? role !== "member" : permissions.author;
 
+  const resetWizard = useCallback(() => {
+    setName("");
+    setProject("");
+    setInstructions("");
+    setModel(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
+    setConnectionId("");
+    setToolIds([]);
+    setBuiltinTools([]);
+    setFormError("");
+    setWizardStep(0);
+    setWizardMaxStep(0);
+  }, [runtimeMode]);
+
+  const currentWizardDraft = useCallback(
+    (): NewAgentWizardDraft => ({
+      version: 1,
+      name,
+      project,
+      instructions,
+      model,
+      connectionId,
+      toolIds,
+      builtinTools,
+      step: wizardStep,
+      maxStep: wizardMaxStep,
+    }),
+    [name, project, instructions, model, connectionId, toolIds, builtinTools, wizardStep, wizardMaxStep],
+  );
+
+  const applyWizardDraft = useCallback((draft: NewAgentWizardDraft) => {
+    setName(draft.name);
+    setProject(draft.project);
+    setInstructions(draft.instructions);
+    setModel(draft.model);
+    setConnectionId(draft.connectionId);
+    setToolIds(draft.toolIds);
+    setBuiltinTools(draft.builtinTools);
+    setWizardStep(draft.step);
+    setWizardMaxStep(draft.maxStep);
+    setFormError("");
+  }, []);
+
+  const persistWizardDraft = useCallback(() => {
+    const draft = currentWizardDraft();
+    const storage = wizardSessionStorage();
+    if (hasNewAgentDraftContent(draft)) saveNewAgentDraft(storage, wizardStorageKey, draft);
+    else clearNewAgentDraft(storage, wizardStorageKey);
+  }, [currentWizardDraft, wizardStorageKey]);
+
   const openNewAgent = () => {
     if (!canCreate) {
       pushToast("Builder or owner access is required to create agents.", "info");
       return;
     }
-    setName("");
-    setProject("");
-    setInstructions("");
-    setModel(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
-    setConnectionId("");
-    setToolIds([]);
-    setBuiltinTools([]);
-    setFormError("");
+    const storage = wizardSessionStorage();
+    const stored = loadNewAgentDraft(storage, wizardStorageKey);
+    if (stored && hasNewAgentDraftContent(stored)) {
+      applyWizardDraft(stored);
+    } else {
+      clearNewAgentDraft(storage, wizardStorageKey);
+      resetWizard();
+    }
     setDialogOpen(true);
   };
 
+  // Restore an in-progress wizard when returning from provider setup, or open
+  // a fresh one for /agents?new=1.
   useEffect(() => {
-    if (!autoOpenCreate) return;
-    setName("");
-    setProject("");
-    setInstructions("");
-    setModel(runtimeMode === "fixture" ? "openai/gpt-4.1-mini" : "");
-    setConnectionId("");
-    setToolIds([]);
-    setBuiltinTools([]);
-    setFormError("");
+    if (initializedWizard.current || !canCreate) return;
+    initializedWizard.current = true;
+    const stored = loadNewAgentDraft(wizardSessionStorage(), wizardStorageKey);
+    if (stored && hasNewAgentDraftContent(stored)) {
+      applyWizardDraft(stored);
+      setDialogOpen(true);
+      return;
+    }
+    if (autoOpenCreate) {
+      resetWizard();
+      setDialogOpen(true);
+    }
+  }, [applyWizardDraft, autoOpenCreate, canCreate, resetWizard, wizardStorageKey]);
+
+  useEffect(() => {
+    const wasAutoOpen = previousAutoOpenCreate.current;
+    previousAutoOpenCreate.current = autoOpenCreate;
+    if (wasAutoOpen || !autoOpenCreate || !canCreate) return;
+    clearNewAgentDraft(wizardSessionStorage(), wizardStorageKey);
+    resetWizard();
     setDialogOpen(true);
-  }, [autoOpenCreate]);
+  }, [autoOpenCreate, canCreate, resetWizard, wizardStorageKey]);
+
+  // Save the in-progress wizard so provider navigation does not lose it.
+  useEffect(() => {
+    if (!dialogOpen || creating) return;
+    persistWizardDraft();
+  }, [creating, dialogOpen, persistWizardDraft, wizardStep, wizardMaxStep, name, project, instructions, model, connectionId, toolIds, builtinTools]);
 
   const closeNewAgent = () => {
     setDialogOpen(false);
+    clearNewAgentDraft(wizardSessionStorage(), wizardStorageKey);
     if (autoOpenCreate) navigate("/agents");
+  };
+
+  const navigateFromWizard = (path: string) => {
+    if (dialogOpen) persistWizardDraft();
+    navigate(path);
   };
 
   const submitNewAgent = async () => {
@@ -160,6 +259,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
         builtinTools,
       });
       setDialogOpen(false);
+      clearNewAgentDraft(wizardSessionStorage(), wizardStorageKey);
       pushToast(`${agent.name} created as a draft. Test it before deploying.`);
       navigate(`/agents/${agent.id}/chat`);
     } catch (error) {
@@ -212,7 +312,11 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
           builtinTools={builtinTools}
           setBuiltinTools={setBuiltinTools}
           runtimeMode={runtimeMode}
-          onNavigate={navigate}
+          onNavigate={navigateFromWizard}
+          step={wizardStep}
+          maxStep={wizardMaxStep}
+          onStepChange={setWizardStep}
+          onMaxStepChange={setWizardMaxStep}
           formError={formError}
           onSubmit={() => void submitNewAgent()}
           submitting={creating}
@@ -388,7 +492,11 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
         builtinTools={builtinTools}
         setBuiltinTools={setBuiltinTools}
         runtimeMode={runtimeMode}
-        onNavigate={navigate}
+        onNavigate={navigateFromWizard}
+        step={wizardStep}
+        maxStep={wizardMaxStep}
+        onStepChange={setWizardStep}
+        onMaxStepChange={setWizardMaxStep}
         formError={formError}
         onSubmit={() => void submitNewAgent()}
         submitting={creating}
@@ -423,6 +531,10 @@ function NewAgentDialog({
   setBuiltinTools,
   runtimeMode,
   onNavigate,
+  step,
+  maxStep,
+  onStepChange,
+  onMaxStepChange,
   formError,
   onSubmit,
   submitting = false,
@@ -446,25 +558,24 @@ function NewAgentDialog({
   setBuiltinTools: (value: string[]) => void;
   runtimeMode: "fixture" | "live";
   onNavigate: (path: string) => void;
+  step: number;
+  maxStep: number;
+  onStepChange: (step: number) => void;
+  onMaxStepChange: (step: number) => void;
   formError: string;
   onSubmit: () => void;
   submitting?: boolean;
 }) {
-  const [step, setStep] = useState(0);
-  const [maxStep, setMaxStep] = useState(0);
   const [stepError, setStepError] = useState("");
 
   useEffect(() => {
-    if (!open) return;
-    setStep(0);
-    setMaxStep(0);
-    setStepError("");
+    if (open) setStepError("");
   }, [open]);
 
   const goTo = (next: number) => {
     if (submitting) return;
     setStepError("");
-    setStep(next);
+    onStepChange(next);
   };
 
   const next = () => {
@@ -478,8 +589,8 @@ function NewAgentDialog({
     }
     setStepError("");
     const following = Math.min(step + 1, NEW_AGENT_STEPS.length - 1);
-    setMaxStep((current) => Math.max(current, following));
-    setStep(following);
+    onMaxStepChange(Math.max(maxStep, following));
+    onStepChange(following);
   };
 
   const lastStep = step === NEW_AGENT_STEPS.length - 1;
