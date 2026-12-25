@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -47,9 +47,9 @@ import {
 } from "../providerConnections";
 import { BrandTile, ModelBindingPicker } from "./ModelBindingPicker";
 import { ConnectionFormDialog, submitProviderConnection, type ConnectionFormPayload } from "./ProviderConnectionDialog";
+import { ProviderPickerDialog, type ProviderPickerSelection } from "./ProviderPickerDialog";
 import { PlatformInferenceCard } from "./PlatformInferenceCard";
 import { usePlatformInference } from "../platformInference";
-import { ProviderIcon } from "../ProviderIcon";
 
 // ---------------------------------------------------------------------------
 // Fixture catalogue for the prototype fixture mode only. Live mode always
@@ -221,18 +221,6 @@ export function ProvidersPanel() {
   const [legacyDialogOpen, setLegacyDialogOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const providerListId = useId();
-  const pickerInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (pickerOpen) pickerInput.current?.focus();
-  }, [pickerOpen]);
-  const [highlight, setHighlight] = useState(0);
-  const closePicker = () => {
-    setPickerOpen(false);
-    setCatalogueSearch("");
-    setHighlight(0);
-  };
-  const [catalogueSearch, setCatalogueSearch] = useState("");
   const [cardStatus, setCardStatus] = useState<Record<string, { tone: "success" | "danger"; message: string }>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
 
@@ -300,6 +288,7 @@ export function ProvidersPanel() {
 
   // Close dialogs and clear action state when the connection/server changes.
   useEffect(() => {
+    setPickerOpen(false);
     setFormDialog(null);
     setOtherDialog(null);
     setLegacyDialogOpen(false);
@@ -319,45 +308,15 @@ export function ProvidersPanel() {
     return map;
   }, [catalogue]);
 
-  const filteredBrands = useMemo(() => {
-    if (!catalogue) return [];
-    const query = catalogueSearch.trim().toLowerCase();
-    return catalogue.brands.filter((brand) => {
-      if (!brand.presetIds.some(id => presetById.has(id))) return false;
-      if (brand.id === "kasitek" || brand.id === "nexus" || brand.presetIds.some((id) => presetById.get(id)?.managedInference)) return false;
-      if (!query) return true;
-      const presets = brand.presetIds
-        .map((id) => catalogue.presets.find((preset) => preset.id === id))
-        .filter((preset): preset is ProviderCataloguePreset => Boolean(preset));
-      const haystack = [
-        brand.name,
-        brand.description,
-        ...presets.flatMap((preset) => [preset.id, preset.displayName, preset.variantName, preset.protocol, preset.description]),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    });
-  }, [catalogue, catalogueSearch, presetById]);
-
-  const activeIndex = Math.min(highlight, filteredBrands.length - 1);
-  useEffect(() => {
-    if (pickerOpen) document.getElementById(providerListId + activeIndex)?.scrollIntoView({ block: "nearest" });
-  }, [pickerOpen, activeIndex, providerListId, catalogueSearch]);
-
   const refreshAll = () => setReloadTick((value) => value + 1);
 
-  const openFormForBrand = (brand: ProviderCatalogueBrand) => {
+  const handlePickerSelect = ({ brand, presetId }: ProviderPickerSelection) => {
     if (!canManageProviders) {
       pushToast("You need provider management access to connect model providers.", "info");
       return;
     }
-    closePicker();
-    const primary = presetById.has(brand.primaryPresetId)
-      ? brand.primaryPresetId
-      : brand.presetIds.find(id => presetById.has(id));
-    if (!primary) return;
-    setFormDialog({ kind: "connect", brandId: brand.id, presetId: primary });
+    setPickerOpen(false);
+    setFormDialog({ kind: "connect", brandId: brand.id, presetId });
   };
 
   const handleFormSubmit = async (payload: ConnectionFormPayload): Promise<void> => {
@@ -899,73 +858,16 @@ export function ProvidersPanel() {
               onChanged={refreshAll}
             />
           ) : null}
-          <Modal open={pickerOpen && canManageProviders} title="Connect provider" onClose={closePicker} size="lg">
-            <div className="provider-picker">
-              <div className="search-field">
-                <Search aria-hidden="true" />
-                <input
-                  className="search-input"
-                  role="combobox"
-                  aria-label="Search provider catalogue"
-                  aria-expanded={pickerOpen}
-                  aria-controls={pickerOpen ? providerListId : undefined}
-                  aria-autocomplete="list"
-                  aria-activedescendant={pickerOpen && activeIndex >= 0 ? providerListId + activeIndex : undefined}
-                  name="provider-catalogue-search"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                  type="search"
-                  placeholder="Search providers"
-                  value={catalogueSearch}
-                  ref={pickerInput}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setCatalogueSearch(/^\s*https?:\/\//i.test(value) ? "" : value);
-                    setHighlight(0);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return;
-                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                      event.preventDefault();
-                      const count = filteredBrands.length;
-                      const down = event.key === "ArrowDown";
-                      if (count) setHighlight((activeIndex + (down ? 1 : -1) + count) % count);
-                    }
-                    if (event.key === "Enter" && pickerOpen) {
-                      event.preventDefault();
-                      if (canManageProviders && filteredBrands[activeIndex]) openFormForBrand(filteredBrands[activeIndex]);
-                    }
-                  }}
-                />
-              </div>
-              <div id={providerListId} role="listbox" aria-label="Providers" className="provider-picker-grid">
-                {filteredBrands.length === 0 ? (
-                  <div role="status" className="provider-picker-empty muted">No matching providers</div>
-                ) : null}
-                {filteredBrands.map((brand, index) => (
-                  <div
-                    key={brand.id}
-                    id={providerListId + index}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    aria-disabled={!canManageProviders}
-                    className="provider-pick-card"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setHighlight(index)}
-                    onClick={() => canManageProviders && openFormForBrand(brand)}
-                  >
-                    <ProviderIcon brandId={brand.id} name={brand.name} size={24} />
-                    <span className="provider-pick-name">{brand.name}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Modal>
         </>
       )}
+
+      <ProviderPickerDialog
+        open={pickerOpen && canManageProviders}
+        catalogue={catalogue}
+        canManage={canManageProviders}
+        onClose={() => setPickerOpen(false)}
+        onSelectBrand={handlePickerSelect}
+      />
 
       {formDialog ? (
         <ConnectionFormDialog

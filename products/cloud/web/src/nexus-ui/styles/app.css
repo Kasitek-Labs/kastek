@@ -5654,6 +5654,16 @@ button.ov-agent:hover {
   padding-right: 2px;
 }
 
+.provider-select-footer {
+  display: flex;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+
+.provider-field-hint {
+  margin-top: 4px;
+}
+
 .provider-account-list {
   display: flex;
   flex-direction: column;

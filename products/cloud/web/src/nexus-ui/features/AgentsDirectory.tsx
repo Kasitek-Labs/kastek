@@ -696,7 +696,6 @@ function NewAgentDialog({
           runtimeMode={runtimeMode}
           disabled={submitting}
           allowUnbound={false}
-          onNavigate={onNavigate}
         />
       ) : null}
       {step === 2 ? (

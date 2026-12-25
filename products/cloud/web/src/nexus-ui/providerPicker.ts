@@ -229,6 +229,20 @@ function brandHaystack(catalogue: ProviderCatalogue, brand: ProviderCatalogueBra
   ].join(" ");
 }
 
+/** Searchable, connectable provider brands shared by the provider chooser and picker. */
+export function filterConnectableBrands(
+  catalogue: ProviderCatalogue | null | undefined,
+  query = "",
+): ProviderCatalogueBrand[] {
+  if (!catalogue) return [];
+  const terms = searchTerms(query);
+  return catalogue.brands.filter(
+    (brand) =>
+      isBrandConnectable(brand, catalogue) &&
+      matchesSearchTerms(brandHaystack(catalogue, brand), terms),
+  );
+}
+
 function accountHaystack(connection: ProviderConnection, catalogue: ProviderCatalogue): string {
   return [
     connection.id,
