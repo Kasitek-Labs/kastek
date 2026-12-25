@@ -44,7 +44,7 @@ export function GrowthShell() {
   if (!DesignPilotProvider) return <RippleShell />;
 
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<div className="min-h-dvh bg-background" aria-hidden="true" />}>
       <DesignPilotProvider product="growth" className="kasitek-design-pilot">
         <RippleShell />
       </DesignPilotProvider>

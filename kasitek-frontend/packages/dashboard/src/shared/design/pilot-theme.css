@@ -66,9 +66,7 @@ body.kt-design.kasitek-design-pilot-portal-root {
   --v-shadow-pop: var(--kt-shadow-2);
   --shadow-panel: var(--kt-shadow-1);
   --shadow-floating: var(--kt-shadow-2);
-}
 
-.kt-design.kasitek-design-pilot {
   /* Dashboard shell: flat design surfaces instead of the lab wallpaper/glass. */
   --lab-glass-strength: 0;
   --lab-page-transparency: 0;
@@ -90,7 +88,9 @@ body.kt-design.kasitek-design-pilot-portal-root {
   --lab-section-shadow: none;
   --lab-shadow-page: none;
   --lab-section-radius: 10px;
+}
 
+.kt-design.kasitek-design-pilot {
   height: 100dvh;
   min-height: 100dvh;
   overflow: hidden;
@@ -102,9 +102,60 @@ body.kt-design.kasitek-design-pilot-portal-root {
   background: var(--kt-bg);
 }
 
-.kt-design.kasitek-design-pilot[data-mode="dark"] {
+.kt-design.kasitek-design-pilot[data-mode="dark"],
+body.kt-design.kasitek-design-pilot-portal-root[data-mode="dark"] {
   --lab-page-rgb: 20 20 22;
   --lab-glass-rgb: 33 33 36;
+}
+
+/* Legacy fields inside the design pilot use a single accent border on focus. */
+.kt-design.kasitek-design-pilot
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible,
+body.kt-design.kasitek-design-pilot-portal-root
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible {
+  outline: none;
+  box-shadow: none;
+  border-color: var(--kt-accent);
+}
+
+.kt-design.kasitek-design-pilot
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"]:focus-visible,
+body.kt-design.kasitek-design-pilot-portal-root
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"]:focus-visible {
+  border-color: var(--kt-red);
+  box-shadow: 0 0 0 var(--kt-focus-width) var(--kt-accent);
+}
+
+/* Align legacy primary buttons with @kasitek/design's charcoal primary fill. */
+.kt-design.kasitek-design-pilot [data-slot="button"][data-variant="default"],
+body.kt-design.kasitek-design-pilot-portal-root [data-slot="button"][data-variant="default"] {
+  background: var(--kt-ink);
+  color: var(--kt-bg);
+}
+
+.kt-design.kasitek-design-pilot [data-slot="button"][data-variant="default"]:hover:not(:disabled),
+body.kt-design.kasitek-design-pilot-portal-root
+  [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--kt-ink) 88%, var(--kt-bg));
+}
+
+.kasitek-pilot-toolbar .kt-datepicker-trigger {
+  min-height: max(1.75rem, calc(var(--kt-ui) * 2));
+  padding: 0.25em 0.55em;
+  border-radius: 6px;
+  font-size: var(--kt-sm);
+  gap: 0.4em;
+}
+
+.kasitek-pilot-board-card,
+.kasitek-pilot-stat-link {
+  cursor: pointer;
+  transition: border-color var(--kt-motion-fast) var(--kt-motion-ease);
+}
+
+.kasitek-pilot-board-card:hover,
+.kasitek-pilot-stat-link:hover {
+  border-color: var(--kt-strong);
 }
 
 .kasitek-design-pilot .lab-bg,

@@ -549,14 +549,13 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                       </>
                     );
                     return stat.href ? (
-                      <kit.Card key={stat.label}>
-                        <Link
-                          to={stat.href}
-                          style={{ display: "block", color: "inherit", textDecoration: "none" }}
-                        >
-                          {content}
-                        </Link>
-                      </kit.Card>
+                      <Link
+                        key={stat.label}
+                        to={stat.href}
+                        className="kt-card kasitek-pilot-stat-link block text-inherit no-underline"
+                      >
+                        {content}
+                      </Link>
                     ) : (
                       <kit.Card key={stat.label}>{content}</kit.Card>
                     );
@@ -623,7 +622,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
 
             <section className="lab-section @container overflow-hidden" aria-label="Campaigns">
               {kit ? (
-                <div className="flex flex-wrap items-end gap-2 border-b px-[var(--lab-section-x)] py-3">
+                <div className="kasitek-pilot-toolbar flex flex-wrap items-center gap-2 border-b px-[var(--lab-section-x)] py-3">
                   <div className="min-w-48 flex-1">
                     <kit.SearchField
                       aria-label="Search campaigns"
@@ -634,73 +633,78 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                       onClear={() => setParam("q", "")}
                     />
                   </div>
-                  <kit.NativeSelect
+                  <kit.Select
                     aria-label="Filter by owner"
+                    size="sm"
                     value={owner ?? ""}
-                    onChange={(e) => setParam("owner", e.target.value)}
-                    style={{ width: "9rem", maxWidth: "100%" }}
-                  >
-                    <option value="">All owners</option>
-                    {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
-                      <option key={o}>{o}</option>
-                    ))}
-                  </kit.NativeSelect>
-                  <kit.NativeSelect
+                    onChange={(value) => setParam("owner", value)}
+                    className="w-36 max-w-full"
+                    options={[
+                      { value: "", label: "All owners" },
+                      ...[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => ({
+                        value: o,
+                        label: o,
+                      })),
+                    ]}
+                  />
+                  <kit.Select
                     aria-label="Filter by channel"
+                    size="sm"
                     value={channel ?? ""}
-                    onChange={(e) => setParam("channel", e.target.value)}
-                    style={{ width: "10rem", maxWidth: "100%" }}
-                  >
-                    <option value="">All channels</option>
-                    {Object.entries(CHANNEL_META).map(([key, info]) => (
-                      <option key={key} value={key}>
-                        {info.shortLabel}
-                      </option>
-                    ))}
-                  </kit.NativeSelect>
-                  <kit.NativeSelect
+                    onChange={(value) => setParam("channel", value)}
+                    className="w-36 max-w-full"
+                    options={[
+                      { value: "", label: "All channels" },
+                      ...Object.entries(CHANNEL_META).map(([key, info]) => ({
+                        value: key,
+                        label: info.shortLabel,
+                      })),
+                    ]}
+                  />
+                  <kit.Select
                     aria-label="Filter by duration"
+                    size="sm"
                     value={durationFilter}
-                    onChange={(e) =>
-                      setParam("duration", e.target.value === "all" ? "" : e.target.value)
-                    }
-                    style={{ width: "9.5rem", maxWidth: "100%" }}
-                  >
-                    <option value="all">All durations</option>
-                    <option value="open">Open-ended</option>
-                    <option value="fixed">Fixed window</option>
-                  </kit.NativeSelect>
-                  <kit.NativeSelect
+                    onChange={(value) => setParam("duration", value === "all" ? "" : value)}
+                    className="w-36 max-w-full"
+                    options={[
+                      { value: "all", label: "All durations" },
+                      { value: "open", label: "Open-ended" },
+                      { value: "fixed", label: "Fixed window" },
+                    ]}
+                  />
+                  <kit.Select
                     aria-label="Filter by objective"
+                    size="sm"
                     value={objectiveFilter}
-                    onChange={(e) => setParam("objective", e.target.value)}
-                    style={{ width: "10rem", maxWidth: "100%" }}
-                  >
-                    <option value="">All objectives</option>
-                    {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
-                      <option key={obj} value={obj}>
-                        {obj}
-                      </option>
-                    ))}
-                  </kit.NativeSelect>
-                  <label className="inline-flex items-center gap-1.5 text-xs">
-                    From
-                    <kit.Input
-                      type="date"
-                      value={from ?? ""}
-                      onChange={(e) => setParam("from", e.target.value)}
-                      style={{ width: "9rem", maxWidth: "100%" }}
-                    />
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 text-xs">
-                    To
-                    <kit.Input
-                      type="date"
-                      value={to ?? ""}
-                      onChange={(e) => setParam("to", e.target.value)}
-                      style={{ width: "9rem", maxWidth: "100%" }}
-                    />
-                  </label>
+                    onChange={(value) => setParam("objective", value)}
+                    className="w-40 max-w-full"
+                    options={[
+                      { value: "", label: "All objectives" },
+                      ...[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => ({
+                        value: obj,
+                        label: obj,
+                      })),
+                    ]}
+                  />
+                  <kit.DateRangePicker
+                    aria-label="Filter by date range"
+                    placeholder="Date range"
+                    clearable
+                    className="w-48 max-w-full"
+                    value={{
+                      start: from ? kit.parseDateInput(from) : null,
+                      end: to ? kit.parseDateInput(to) : null,
+                    }}
+                    onChange={({ start, end }) => {
+                      const next = new URLSearchParams(params);
+                      if (start) next.set("from", kit.toISODate(start));
+                      else next.delete("from");
+                      if (end) next.set("to", kit.toISODate(end));
+                      else next.delete("to");
+                      setParams(next, { replace: true });
+                    }}
+                  />
                   <kit.Button
                     size="sm"
                     variant="ghost"
@@ -712,22 +716,21 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     Save view
                   </kit.Button>
                   {savedViews.length ? (
-                    <kit.NativeSelect
+                    <kit.Select
                       aria-label="Saved campaign views"
+                      placeholder="Saved views"
+                      size="sm"
                       value=""
-                      onChange={(event) => {
-                        const view = savedViews.find((entry) => entry.name === event.target.value);
+                      className="w-40 max-w-full"
+                      options={savedViews.map((view) => ({
+                        value: view.name,
+                        label: view.name,
+                      }))}
+                      onChange={(value) => {
+                        const view = savedViews.find((entry) => entry.name === value);
                         if (view) setParams(new URLSearchParams(view.query), { replace: true });
                       }}
-                      style={{ width: "10rem", maxWidth: "100%" }}
-                    >
-                      <option value="">Saved views</option>
-                      {savedViews.map((view) => (
-                        <option key={view.name} value={view.name}>
-                          {view.name}
-                        </option>
-                      ))}
-                    </kit.NativeSelect>
+                    />
                   ) : null}
                 </div>
               ) : (
@@ -838,17 +841,20 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     Filter by campaign type
                   </label>
                   {kit ? (
-                    <kit.NativeSelect
+                    <kit.Select
                       id="campaign-type-filter"
+                      aria-label="Filter by campaign type"
+                      size="sm"
+                      className="w-44 max-w-full"
                       value={modeFilter}
-                      onChange={(e) => setParam("mode", e.target.value)}
-                      style={{ width: "11rem", maxWidth: "100%" }}
-                    >
-                      <option value="all">All types</option>
-                      <option value="ongoing">Open-ended programme</option>
-                      <option value="multi_phase">Phased launch</option>
-                      <option value="quick_send">Quick promotion</option>
-                    </kit.NativeSelect>
+                      onChange={(value) => setParam("mode", value)}
+                      options={[
+                        { value: "all", label: "All types" },
+                        { value: "ongoing", label: "Open-ended programme" },
+                        { value: "multi_phase", label: "Phased launch" },
+                        { value: "quick_send", label: "Quick promotion" },
+                      ]}
+                    />
                   ) : (
                     <select
                       id="campaign-type-filter"
@@ -962,16 +968,16 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                           {colItems.map((item) => {
                             const cardContent = (
                               <>
-                                <div className="text-[13px] font-semibold text-foreground">
+                                <span className="block text-[13px] font-semibold text-foreground">
                                   {item.name}
-                                </div>
-                                <p className="mt-1 text-xs leading-4 text-muted-foreground">
+                                </span>
+                                <span className="mt-1 block text-xs leading-4 text-muted-foreground">
                                   {summary(item).next}
-                                </p>
-                                <div className="mt-3 flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
+                                </span>
+                                <span className="mt-3 flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
                                   <span>{item.brief.budgetTotal}</span>
                                   <span>{item.channels.length} ch</span>
-                                </div>
+                                </span>
                               </>
                             );
                             return kit ? (
@@ -979,9 +985,9 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                                 key={item.id}
                                 type="button"
                                 onClick={() => openCampaign(item)}
-                                className="w-full cursor-pointer border-0 bg-transparent p-0 text-left"
+                                className="kt-card kasitek-pilot-board-card block w-full text-left"
                               >
-                                <kit.Card>{cardContent}</kit.Card>
+                                {cardContent}
                               </button>
                             ) : (
                               <button
@@ -1024,18 +1030,36 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 /* OVERVIEW: ROADMAP VIEW */
                 <div className="lab-section-stack p-2 sm:p-4">
                   {overlayAlwaysOn && collisionDates.size > 0 ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-[13px]">
-                      <div className="flex items-center gap-2.5 text-foreground">
-                        <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                        <span>Content and campaign posts share {collisionDates.size} dates.</span>
-                      </div>
-                      <Link
-                        to={context.contentHref}
-                        className="text-xs font-semibold text-foreground underline hover:opacity-80"
+                    kit ? (
+                      <kit.Callout
+                        tone="warning"
+                        className="flex flex-wrap items-center justify-between gap-3"
                       >
-                        Open Content →
-                      </Link>
-                    </div>
+                        <div className="flex items-center gap-2.5 text-foreground">
+                          <AlertTriangle className="size-4 shrink-0" />
+                          <span>Content and campaign posts share {collisionDates.size} dates.</span>
+                        </div>
+                        <Link
+                          to={context.contentHref}
+                          className="text-xs font-semibold text-foreground underline hover:opacity-80"
+                        >
+                          Open Content →
+                        </Link>
+                      </kit.Callout>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-[13px]">
+                        <div className="flex items-center gap-2.5 text-foreground">
+                          <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <span>Content and campaign posts share {collisionDates.size} dates.</span>
+                        </div>
+                        <Link
+                          to={context.contentHref}
+                          className="text-xs font-semibold text-foreground underline hover:opacity-80"
+                        >
+                          Open Content →
+                        </Link>
+                      </div>
+                    )
                   ) : null}
 
                   <div className="overflow-hidden rounded-xl border">

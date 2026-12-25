@@ -54,6 +54,7 @@ import {
   MessageSquare,
   Users,
 } from "@/shared/icons";
+import { useDesignPilotKit } from "@/shared/design/pilot-kit";
 import { ColorScheme } from "./color-scheme";
 import "./settings.css";
 import { useTheme } from "@/shared/theme";
@@ -109,6 +110,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
     now,
   } = store;
   const { accentPreset, reduceMotion, setReduceMotion } = useTheme();
+  const kit = useDesignPilotKit();
   const { confirm } = useConfirmationDialog();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -777,6 +779,12 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
         </TabsContent>
 
         <TabsContent value="appearance">
+          {kit ? (
+            <kit.Callout tone="info" className="mb-3">
+              Design pilot active — surface finish and the Ripple product accent are controlled by{" "}
+              <code>@kasitek/design</code>. Color scheme and Reduce motion still apply.
+            </kit.Callout>
+          ) : null}
           <ColorScheme />
           <div className="settings-accent">
             <h2 className="settings-label">

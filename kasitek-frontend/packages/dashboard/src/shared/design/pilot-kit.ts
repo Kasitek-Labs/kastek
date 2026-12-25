@@ -13,20 +13,20 @@ export type DesignPilotKit = Pick<
   DesignModule,
   | "Badge"
   | "Button"
+  | "Callout"
   | "Card"
   | "Checkbox"
+  | "DateRangePicker"
   | "Drawer"
   | "EmptyState"
   | "Grid"
-  | "Heading"
-  | "Input"
-  | "NativeSelect"
-  | "PageHeader"
   | "SearchField"
   | "SegmentedControl"
-  | "Stack"
+  | "Select"
   | "Tabs"
   | "Text"
+  | "parseDateInput"
+  | "toISODate"
 >;
 
 export const DesignPilotKitContext = createContext<DesignPilotKit | null>(null);

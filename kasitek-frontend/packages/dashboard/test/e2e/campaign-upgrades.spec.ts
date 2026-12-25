@@ -1,14 +1,16 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
 
+const PILOT_ENABLED = /^(1|true|yes|on)$/i.test(process.env.VITE_RIPPLE_DESIGN_PILOT ?? "");
+
 function portfolioTab(page: Page, name: RegExp | string) {
-  return page.getByRole("tab", { name }).or(page.getByRole("button", { name }));
+  return PILOT_ENABLED ? page.getByRole("tab", { name }) : page.getByRole("button", { name });
 }
 
 function portfolioView(page: Page, name: string) {
-  return page
-    .getByRole("radio", { name, exact: true })
-    .or(page.getByRole("button", { name, exact: true }));
+  return PILOT_ENABLED
+    ? page.getByRole("radio", { name, exact: true })
+    : page.getByRole("button", { name, exact: true });
 }
 
 // Phase 2B campaign creation, linking and operations run against the shared
@@ -60,6 +62,22 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
 }) => {
   const external = watchExternal(page);
   await reset(page);
+  if (PILOT_ENABLED) {
+    await expect(page.locator(".kt-design.kasitek-design-pilot")).toBeVisible();
+    const portalTokens = await page.evaluate(() => ({
+      hasClass: document.body.classList.contains("kt-design"),
+      ktUi: getComputedStyle(document.body).getPropertyValue("--kt-ui").trim(),
+    }));
+    expect(portalTokens.hasClass).toBe(true);
+    expect(portalTokens.ktUi).not.toBe("");
+    const dateRangeTrigger = page.getByRole("button", { name: "Filter by date range" });
+    await dateRangeTrigger.click();
+    await expect(page.getByRole("dialog", { name: "Choose date range" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Choose date range" })).toHaveCount(0);
+  } else {
+    await expect(page.locator(".kt-design")).toHaveCount(0);
+  }
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "Always-On Meta & Google Lead Gen",
   );
@@ -83,9 +101,19 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
   const prompt = page.getByRole("dialog");
   await prompt.getByLabel("View name").fill("Paused wholesale");
   await prompt.getByRole("button", { name: "Save view" }).click();
-  await expect(page.getByLabel("Saved campaign views")).toContainText("Paused wholesale");
-  await portfolioTab(page, /^All/).click();
-  await page.getByLabel("Saved campaign views").selectOption("Paused wholesale");
+  if (PILOT_ENABLED) {
+    const savedViewsTrigger = page.getByRole("combobox", { name: "Saved campaign views" });
+    await expect(savedViewsTrigger).toBeVisible();
+    await portfolioTab(page, /^All/).click();
+    await savedViewsTrigger.click();
+    const pausedOption = page.getByRole("option", { name: "Paused wholesale" });
+    await expect(pausedOption).toBeVisible();
+    await pausedOption.click();
+  } else {
+    await expect(page.getByLabel("Saved campaign views")).toContainText("Paused wholesale");
+    await portfolioTab(page, /^All/).click();
+    await page.getByLabel("Saved campaign views").selectOption("Paused wholesale");
+  }
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "B2B Café & Office Wholesale Outreach",
   );
