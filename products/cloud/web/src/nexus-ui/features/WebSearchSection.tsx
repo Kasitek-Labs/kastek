@@ -107,11 +107,15 @@ export function WebSearchView({
   const needsKey = !selectedHasSavedKey || draft.replacingKey;
   const canSave = !isModalBusy && (!needsKey || draft.apiKey.trim().length > 0);
   const canTestModal = !isModalBusy && (!needsKey || draft.apiKey.trim().length > 0);
-  const providerNames = webSearch?.providers.map((provider) => provider.name).join(", ") ?? "";
+  const hasVisibleStatus = Boolean(cardStatus && cardStatus !== "Testing…");
+  const hasBody = !webSearch || Boolean(cardError) || hasVisibleStatus || hasSavedCredential;
 
   return (
     <section className="card card-pad">
-      <div className="card-head" style={{ alignItems: "flex-start" }}>
+      <div
+        className="row-between wrap"
+        style={{ alignItems: "center", gap: 10, marginBottom: hasBody ? 14 : 0 }}
+      >
         <div>
           <h2 className="card-title">Web search</h2>
           <div className="card-subtitle">Give agents live web results and page fetch.</div>
@@ -122,7 +126,14 @@ export function WebSearchView({
               {webSearch.enabled ? "Connected" : "Disabled"}
             </Badge>
           ) : (
-            <Badge tone="neutral">Not connected</Badge>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => onOpenModal("connect")}
+              disabled={isBusy}
+            >
+              <Plus size={14} /> Connect web search
+            </Button>
           )
         ) : null}
       </div>
@@ -131,7 +142,7 @@ export function WebSearchView({
         <p className="muted" style={{ fontSize: 12.5 }}>
           {cardError ? `Web search unavailable: ${cardError}` : "Loading…"}
         </p>
-      ) : (
+      ) : hasBody ? (
         <div className="stack" style={{ gap: 12 }}>
           {cardError ? (
             <div className="callout callout-danger" role="alert">
@@ -139,7 +150,7 @@ export function WebSearchView({
               <div>{cardError}</div>
             </div>
           ) : null}
-          {cardStatus && cardStatus !== "Testing…" ? (
+          {hasVisibleStatus ? (
             <div className="callout callout-success" role="status">
               <CheckCircle2 size={16} />
               <div>{cardStatus}</div>
@@ -215,39 +226,15 @@ export function WebSearchView({
                 </Button>
               </div>
             </div>
-          ) : (
-            <div className="muted-box row-between wrap" style={{ gap: 12 }}>
-              <div className="row" style={{ gap: 10, minWidth: 0 }}>
-                <span className="web-search-provider-icon" aria-hidden="true">
-                  <Search size={18} />
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <div className="cell-title">No web search provider connected</div>
-                  <div className="cell-sub">
-                    {providerNames
-                      ? `Connect a search provider (${providerNames}) to enable web search and page fetch for agents.`
-                      : "Connect a search provider to enable web search and page fetch for agents."}
-                  </div>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => onOpenModal("connect")}
-                disabled={isBusy}
-              >
-                <Plus size={14} /> Connect web search
-              </Button>
-            </div>
-          )}
+          ) : null}
         </div>
-      )}
+      ) : null}
 
       {webSearch && modalMode !== null ? (
         <Modal
           open={true}
           title={MODAL_TITLES[modalMode]}
-          description="Select a search provider and provide its API key so agents can run live web searches and fetch pages."
+          description="Choose a provider and enter its API key."
           onClose={() => {
             if (!isModalBusy) onCloseModal();
           }}

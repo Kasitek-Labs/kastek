@@ -105,10 +105,11 @@ test("initialWebSearchModalDraft sets mode-appropriate defaults", () => {
 test("unconnected card keeps setup closed behind a Connect web search button", () => {
   const html = renderToStaticMarkup(createElement(WebSearchView, baseProps(UNCONNECTED_STATE)));
 
-  assert.match(html, /Not connected/);
-  assert.match(html, /No web search provider connected/);
-  assert.match(html, /Tavily, Brave/);
+  assert.match(html, /Web search/);
+  assert.match(html, /Give agents live web results and page fetch\./);
   assert.match(html, /Connect web search/);
+  assert.doesNotMatch(html, /Not connected/);
+  assert.doesNotMatch(html, /No web search provider connected/);
   assert.doesNotMatch(html, /web-search-api-key/);
   assert.doesNotMatch(html, /<select/);
   assert.doesNotMatch(html, /<input/);
