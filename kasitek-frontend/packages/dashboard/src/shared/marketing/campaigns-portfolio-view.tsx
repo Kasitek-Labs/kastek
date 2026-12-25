@@ -387,56 +387,15 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
     );
   }
 
-  return (
-    <LabPageLayout>
-      <LabPage
-        title="Campaigns"
-        description={context.product === "agency" ? context.workspaceName : undefined}
-        actions={
-          kit ? (
-            <kit.Button
-              id="new-campaign-trigger"
-              disabled={!canEdit}
-              size="sm"
-              variant="primary"
-              onClick={() => setNewCampaignOpen(true)}
-            >
-              <Plus className="size-4" aria-hidden />
-              New campaign
-            </kit.Button>
-          ) : (
-            <Button id="new-campaign-trigger" disabled={!canEdit} size="sm" onClick={() => setNewCampaignOpen(true)}>
-              <Plus className="size-4" />
-              New campaign
-            </Button>
-          )
-        }
-      >
-        {/* Top-level Organization tabs */}
-        <nav className="lab-content-nav" aria-label="Campaign organization">
-          {PORTFOLIO_TABS.map((item) => {
-            const count =
-              item.key === "Overview"
-                ? campaigns.length
-                : item.key === "Playbooks"
-                  ? playbooks.length
-                  : campaigns.filter((c) => c.status === item.key).length;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setParam("status", item.key)}
-                className={tab === item.key ? "is-active" : ""}
-                aria-current={tab === item.key ? "page" : undefined}
-              >
-                <span>{item.label}</span>
-                <span className="ml-1.5 tabular-nums text-xs text-muted-foreground">{count}</span>
-              </button>
-            );
-          })}
-        </nav>
+  function tabCount(item: (typeof PORTFOLIO_TABS)[number]) {
+    return item.key === "Overview"
+      ? campaigns.length
+      : item.key === "Playbooks"
+        ? playbooks.length
+        : campaigns.filter((c) => c.status === item.key).length;
+  }
 
-        {tab === "Playbooks" ? (
+  const tabBody = tab === "Playbooks" ? (
           <div className="lab-section-grid md:grid-cols-2">
             {playbooks.map((playbook) => (
               <div key={playbook.id} className="lab-glass-card flex flex-col justify-between">
@@ -891,41 +850,75 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 {tab === "Overview" ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {viewMode === "roadmap" ? (
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground">
-                        <input
-                          type="checkbox"
+                      kit ? (
+                        <kit.Checkbox
+                          label="Overlay Content"
                           checked={overlayAlwaysOn}
                           onChange={(e) => setOverlayAlwaysOn(e.target.checked)}
                         />
-                        Overlay Content
-                      </label>
+                      ) : (
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={overlayAlwaysOn}
+                            onChange={(e) => setOverlayAlwaysOn(e.target.checked)}
+                          />
+                          Overlay Content
+                        </label>
+                      )
                     ) : null}
-                    <div className="flex max-w-full flex-wrap items-center gap-0.5 rounded-md border bg-background p-0.5">
-                      {(
-                        [
-                          { key: "list", label: "List", icon: List },
-                          { key: "board", label: "Board", icon: Columns3 },
-                          { key: "roadmap", label: "Roadmap", icon: CalendarRange },
-                        ] as const
-                      ).map((opt) => {
-                        const Icon = opt.icon;
-                        return (
-                          <button
-                            key={opt.key}
-                            type="button"
-                            onClick={() => setViewMode(opt.key)}
-                            className={`inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
-                              viewMode === opt.key
-                                ? "bg-muted text-foreground"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            <Icon className="size-3.5" />
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {kit ? (
+                      <kit.SegmentedControl<"list" | "board" | "roadmap">
+                        label="Campaign view"
+                        size="sm"
+                        value={viewMode}
+                        onChange={(value) => setViewMode(value)}
+                        options={[
+                          {
+                            value: "list",
+                            label: "List",
+                            icon: <List className="size-3.5" />,
+                          },
+                          {
+                            value: "board",
+                            label: "Board",
+                            icon: <Columns3 className="size-3.5" />,
+                          },
+                          {
+                            value: "roadmap",
+                            label: "Roadmap",
+                            icon: <CalendarRange className="size-3.5" />,
+                          },
+                        ]}
+                      />
+                    ) : (
+                      <div className="flex max-w-full flex-wrap items-center gap-0.5 rounded-md border bg-background p-0.5">
+                        {(
+                          [
+                            { key: "list", label: "List", icon: List },
+                            { key: "board", label: "Board", icon: Columns3 },
+                            { key: "roadmap", label: "Roadmap", icon: CalendarRange },
+                          ] as const
+                        ).map((opt) => {
+                          const Icon = opt.icon;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => setViewMode(opt.key)}
+                              className={`inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
+                                viewMode === opt.key
+                                  ? "bg-muted text-foreground"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              <Icon className="size-3.5" />
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -1077,6 +1070,79 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 </div>
               )}
             </section>
+          </>
+  );
+
+  return (
+    <LabPageLayout>
+      <LabPage
+        title="Campaigns"
+        description={context.product === "agency" ? context.workspaceName : undefined}
+        actions={
+          kit ? (
+            <kit.Button
+              id="new-campaign-trigger"
+              disabled={!canEdit}
+              size="sm"
+              variant="primary"
+              onClick={() => setNewCampaignOpen(true)}
+            >
+              <Plus className="size-4" aria-hidden />
+              New campaign
+            </kit.Button>
+          ) : (
+            <Button id="new-campaign-trigger" disabled={!canEdit} size="sm" onClick={() => setNewCampaignOpen(true)}>
+              <Plus className="size-4" />
+              New campaign
+            </Button>
+          )
+        }
+      >
+        {kit ? (
+          <kit.Tabs
+            label="Campaign organization"
+            value={tab}
+            onChange={(id) => setParam("status", id)}
+            items={PORTFOLIO_TABS.map((item) => ({
+              id: item.key,
+              label: (
+                <span className="inline-flex items-center gap-2">
+                  <span>{item.label}</span>
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      fontSize: "var(--kt-caption)",
+                      color: "var(--kt-muted)",
+                      fontWeight: 500,
+                    }}
+                  >
+                    {tabCount(item)}
+                  </span>
+                </span>
+              ),
+              content: tab === item.key ? tabBody : null,
+            }))}
+          />
+        ) : (
+          <>
+            {/* Top-level Organization tabs */}
+            <nav className="lab-content-nav" aria-label="Campaign organization">
+              {PORTFOLIO_TABS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setParam("status", item.key)}
+                  className={tab === item.key ? "is-active" : ""}
+                  aria-current={tab === item.key ? "page" : undefined}
+                >
+                  <span>{item.label}</span>
+                  <span className="ml-1.5 tabular-nums text-xs text-muted-foreground">
+                    {tabCount(item)}
+                  </span>
+                </button>
+              ))}
+            </nav>
+            {tabBody}
           </>
         )}
       </LabPage>

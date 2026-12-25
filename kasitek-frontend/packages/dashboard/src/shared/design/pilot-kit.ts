@@ -24,6 +24,7 @@ export type DesignPilotKit = Pick<
   | "SearchField"
   | "SegmentedControl"
   | "Stack"
+  | "Tabs"
   | "Text"
 >;
 

@@ -15,6 +15,7 @@ import {
   SearchField,
   SegmentedControl,
   Stack,
+  Tabs,
   Text,
 } from "@kasitek/design";
 import { useTheme } from "@/shared/theme";
@@ -45,6 +46,7 @@ const designPilotKit: DesignPilotKit = {
   SearchField,
   SegmentedControl,
   Stack,
+  Tabs,
   Text,
 };
 

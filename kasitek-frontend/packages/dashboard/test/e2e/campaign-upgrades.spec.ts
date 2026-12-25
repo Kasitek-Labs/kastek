@@ -1,6 +1,16 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
 
+function portfolioTab(page: Page, name: RegExp | string) {
+  return page.getByRole("tab", { name }).or(page.getByRole("button", { name }));
+}
+
+function portfolioView(page: Page, name: string) {
+  return page
+    .getByRole("radio", { name, exact: true })
+    .or(page.getByRole("button", { name, exact: true }));
+}
+
 // Phase 2B campaign creation, linking and operations run against the shared
 // Demo Lab fixture scopes. No network request leaves localhost.
 test.use({ baseURL: "http://127.0.0.1:3024" });
@@ -54,18 +64,18 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
     "Always-On Meta & Google Lead Gen",
   );
   // Board and roadmap views remain available and show the next action.
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await portfolioView(page, "Board").click();
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "Review active programme",
   );
-  await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+  await portfolioView(page, "Roadmap").click();
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "Review held work and resume",
   );
-  await page.getByRole("button", { name: "List", exact: true }).click();
+  await portfolioView(page, "List").click();
 
   // Status filters and saving a named view.
-  await page.getByRole("button", { name: /^Paused/ }).click();
+  await portfolioTab(page, /^Paused/).click();
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "B2B Café & Office Wholesale Outreach",
   );
@@ -74,7 +84,7 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
   await prompt.getByLabel("View name").fill("Paused wholesale");
   await prompt.getByRole("button", { name: "Save view" }).click();
   await expect(page.getByLabel("Saved campaign views")).toContainText("Paused wholesale");
-  await page.getByRole("button", { name: /^All/ }).click();
+  await portfolioTab(page, /^All/).click();
   await page.getByLabel("Saved campaign views").selectOption("Paused wholesale");
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "B2B Café & Office Wholesale Outreach",
@@ -84,7 +94,7 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
   );
 
   // Playbooks and duplication prefill New campaign without creating anything yet.
-  await page.getByRole("button", { name: /^Playbooks/ }).click();
+  await portfolioTab(page, /^Playbooks/).click();
   await expect(page.locator(".lab-content")).toContainText("Ongoing Always-On Lead Gen");
   await page.getByRole("button", { name: "Use playbook" }).first().click();
   let dialog = page.getByRole("dialog");
@@ -93,7 +103,7 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
   await expect(dialog).toHaveCount(0);
 
   const before = await readLab(page);
-  await page.getByRole("button", { name: /^All/ }).click();
+  await portfolioTab(page, /^All/).click();
   await page.getByLabel("Search campaigns").fill("Always-On Meta");
   const row = page.locator("section[aria-label='Campaigns'] [role='button']", {
     hasText: "Always-On Meta & Google Lead Gen",
