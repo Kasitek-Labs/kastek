@@ -14,6 +14,8 @@ export type ProductAccess = {
   currentPeriodEnd: string | null;
   trialEndsAt: string | null;
   cancelAtPeriodEnd: boolean;
+  scheduledPlanKey?: string | null;
+  scheduledPlanName?: string | null;
   usage: Record<string, number>;
   limits: Record<string, number>;
 };
@@ -84,6 +86,9 @@ export type BillingInvoiceItem = {
   status: string;
   currency: string;
   amountMinor: number | null;
+  taxMinor?: number | null;
+  taxRateBps?: number;
+  taxInclusive?: boolean;
   issuedAt: string;
   paidAt: string | null;
 };
@@ -96,6 +101,9 @@ export type AvailablePlan = {
   interval: "MONTHLY";
   currency: string;
   amountMinor: number | null;
+  taxRateBps?: number;
+  taxInclusive?: boolean;
+  grossAmountMinor?: number | null;
   creditsPerPeriod: number | null;
   checkoutReady: boolean;
   highlights: string[];
@@ -104,6 +112,7 @@ export type AvailablePlan = {
 
 export type PlanEntitlement = {
   key: string;
+  product?: string;
   name: string;
   description: string | null;
   kind: "feature" | "limit";
@@ -235,25 +244,6 @@ export function planAllowsAnalytics(summary: BillingSummary | null): boolean {
     summary?.features.find((feature) => feature.key === "feature.analytics.view")
       ?.enabled !== false
   );
-}
-
-export function fetchBillingPlans() {
-  return fetchCoreJson<{ plans: AvailablePlan[] }>("/api/billing/plans");
-}
-
-export function fetchBillingTrial() {
-  return fetchCoreJson<BillingTrial>("/api/billing/trial");
-}
-
-export function startBillingTrial() {
-  return fetchCoreJson<{ started: boolean; subscription: Record<string, unknown> }>(
-    "/api/billing/trial",
-    { method: "POST" },
-  );
-}
-
-export function fetchBillingPlanDetails(planKey: string) {
-  return fetchCoreJson<AvailablePlanDetails>(`/api/billing/plans/${encodeURIComponent(planKey)}`);
 }
 
 export function fetchBillingCredits() {

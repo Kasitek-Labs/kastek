@@ -101,7 +101,7 @@ test("private, public and token navigations always use network without caching t
   const service = worker();
   await service.emit("install");
   const initialAssets = [...service.stores.get("kasitek-pwa-v3-static").keys()];
-  for (const path of ["/", "/agents", "/calls", "/developers/api-keys", "/upgrade/pro", "/invite/secret", "/onboarding", "/login?returnTo=/inbox"]) {
+  for (const path of ["/", "/agents", "/calls", "/developers/api-keys", "/pricing", "/invite/secret", "/onboarding", "/login?returnTo=/inbox"]) {
     const response = await service.emit("fetch", { request: service.request(path) });
     assert.equal(await response.text(), "network response");
   }

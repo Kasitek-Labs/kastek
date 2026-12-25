@@ -353,18 +353,27 @@ export async function getBillingSummary(
     string,
     { name: string; description: string }
   > = {
+    kasitek: {
+      name: "KasiTek",
+      description:
+        "Unified subscription across Ripple, Nexus, Vessel, and Spectra.",
+    },
     growth: {
-      name: "KasiTek Growth",
+      name: "Ripple",
       description:
         "Customer conversations, campaigns, content, bookings, and workspace agents.",
     },
     agents: {
-      name: "KasiTek Agents",
-      description: "Standalone customer-service agents and channels.",
+      name: "Nexus",
+      description: "Autonomous customer-service agents and channels.",
     },
     agency: {
-      name: "KasiTek Agency",
-      description: "Partner workspaces, client agents, and reporting.",
+      name: "Vessel",
+      description: "Client workspaces, agent portals, and reporting.",
+    },
+    spectra: {
+      name: "Spectra",
+      description: "Evaluations, suites, and regression runs.",
     },
   };
   const accountSubscriptions = Array.isArray(account.subscriptions)
@@ -376,23 +385,23 @@ export async function getBillingSummary(
     : [];
   const products = accountSubscriptions.length
     ? accountSubscriptions.map((item) => {
-        const key = String(item.product ?? "growth");
+        const key = String(item.product ?? "kasitek");
         const definition = productDefinitions[key] ?? {
           name: key,
           description: null,
         };
-        const isGrowth = key === "growth";
+        const isPrimary = key === "kasitek" || key === "growth";
         return {
           key,
           name: definition.name,
           description: definition.description,
-          hasAccess: isGrowth
+          hasAccess: isPrimary
             ? snapshot.access !== "none"
             : ["trialing", "active", "past_due", "grace"].includes(
                 String(item.status ?? ""),
               ),
           state:
-            isGrowth && snapshot.access === "none"
+            isPrimary && snapshot.access === "none"
               ? "upgrade_required"
               : "enabled",
           planKey: item.planKey ? String(item.planKey) : null,
@@ -403,15 +412,17 @@ export async function getBillingSummary(
           currentPeriodEnd: item.currentPeriodEnd ?? null,
           trialEndsAt: item.trialEndsAt ?? null,
           cancelAtPeriodEnd: item.cancelAtPeriodEnd === true,
-          usage: isGrowth ? usage : {},
-          limits: isGrowth ? limits : {},
+          scheduledPlanKey: item.scheduledPlanKey ? String(item.scheduledPlanKey) : null,
+          scheduledPlanName: item.scheduledPlanName ? String(item.scheduledPlanName) : null,
+          usage: isPrimary ? usage : {},
+          limits: isPrimary ? limits : {},
         };
       })
     : [
         {
-          key: "growth",
-          name: productDefinitions.growth!.name,
-          description: productDefinitions.growth!.description,
+          key: "kasitek",
+          name: productDefinitions.kasitek!.name,
+          description: productDefinitions.kasitek!.description,
           hasAccess: snapshot.access !== "none",
           state: snapshot.access === "none" ? "upgrade_required" : "enabled",
           planKey: snapshot.plan?.key ?? null,
@@ -422,12 +433,14 @@ export async function getBillingSummary(
           currentPeriodEnd: snapshot.subscription?.currentPeriodEnd ?? null,
           trialEndsAt: snapshot.subscription?.trialEndsAt ?? null,
           cancelAtPeriodEnd: snapshot.subscription?.cancelAtPeriodEnd ?? false,
+          scheduledPlanKey: snapshot.subscription?.scheduledPlanKey ?? null,
+          scheduledPlanName: snapshot.subscription?.scheduledPlanName ?? null,
           usage,
           limits,
         },
       ];
   const invoiceItems = invoices.map((invoice) => {
-    const product = invoice.lines[0]?.product ?? "growth";
+    const product = invoice.lines[0]?.product ?? "kasitek";
     return {
       invoiceNumber: invoice.invoiceNumber,
       productName: productDefinitions[product]?.name ?? product,
@@ -435,6 +448,9 @@ export async function getBillingSummary(
       status: invoice.status,
       currency: invoice.currency,
       amountMinor: numberValue(invoice.totalMinor),
+      taxMinor: numberValue(invoice.taxMinor),
+      taxRateBps: invoice.taxRateBps,
+      taxInclusive: invoice.taxInclusive,
       issuedAt: invoice.issuedAt,
       paidAt: invoice.paidAt,
     };

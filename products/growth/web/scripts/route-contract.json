@@ -158,14 +158,6 @@
       "source": "products/growth/web/src/app/(dashboard)/templates/page.tsx"
     },
     {
-      "path": "/upgrade/:planKey",
-      "source": "products/growth/web/src/app/(dashboard)/upgrade/[planKey]/page.tsx"
-    },
-    {
-      "path": "/upgrade",
-      "source": "products/growth/web/src/app/(dashboard)/upgrade/page.tsx"
-    },
-    {
       "path": "/workspace/notifications",
       "source": "products/growth/web/src/app/(dashboard)/workspace/notifications/page.tsx"
     },

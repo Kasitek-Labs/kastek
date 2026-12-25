@@ -39,8 +39,6 @@ export default [
     route("content/posts", "app/(dashboard)/content/posts/page.tsx"),
     route("inbox", "app/(dashboard)/inbox/page.tsx"),
     route("templates", "app/(dashboard)/templates/page.tsx"),
-    route("upgrade/:planKey", "app/(dashboard)/upgrade/[planKey]/page.tsx"),
-    route("upgrade", "app/(dashboard)/upgrade/page.tsx"),
     route("workspace/notifications", "app/(dashboard)/workspace/notifications/page.tsx"),
     route("workspace", "app/(dashboard)/workspace/page.tsx"),
     route("workspace/profile", "app/(dashboard)/workspace/profile/page.tsx"),

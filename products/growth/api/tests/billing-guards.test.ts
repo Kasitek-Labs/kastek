@@ -5,10 +5,10 @@ import { analyticsQueryNeedsPlan } from "../src/routes/analytics.js";
 import { runBillingUsageForwarder } from "../src/workers/billing-usage-forwarder.js";
 
 test("seat and channel guards allow within the plan and deny above it", async () => {
-  await requireResourceLimit(null as never, "org-guard", "limit.team_seats", 2);
+  await requireResourceLimit(null as never, "org-guard", "platform.limit.seats", 2);
   await assert.rejects(
-    requireResourceLimit(null as never, "org-guard", "limit.team_seats", 3),
-    /team seats limit/,
+    requireResourceLimit(null as never, "org-guard", "platform.limit.seats", 3),
+    /seats limit/,
   );
   await assert.rejects(
     requireResourceLimit(null as never, "org-guard", "limit.connected_channels", 1),

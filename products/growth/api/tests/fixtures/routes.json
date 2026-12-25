@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generatedBy": "scripts/refresh-route-contracts.ts",
-  "routeCount": 430,
+  "routeCount": 431,
   "routes": [
     "DELETE /api/admin/invoices/:id",
     "DELETE /api/admin/leads/:id",
@@ -224,7 +224,6 @@
     "GET /v1/content/posts/:id",
     "GET /v1/content/posts/:id/activity",
     "GET /v1/health",
-    "GET /v1/identities/:issuer/:subject/organisations",
     "GET /v1/inbox/conversations",
     "GET /v1/inbox/conversations/:id/messages",
     "GET /v1/metrics",
@@ -338,6 +337,8 @@
     "POST /api/bookings/services",
     "POST /api/calls/providers/twilio/connections",
     "POST /api/calls/twilio/browser-token",
+    "POST /api/caption-assist/generate",
+    "POST /api/caption-assist/transcribe",
     "POST /api/comments/:commentId/draft",
     "POST /api/comments/:commentId/reply",
     "POST /api/developers/api-keys",

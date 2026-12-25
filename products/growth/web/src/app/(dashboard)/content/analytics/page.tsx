@@ -10,7 +10,7 @@ export async function clientLoader({ request }: { request: Request }) {
   const session = await getWorkspaceSession(request);
   if (!session?.user?.id) throw redirect("/login");
   const summary = await fetchBillingSummary().catch(() => null);
-  if (!planAllowsAnalytics(summary)) throw redirect("/upgrade");
+  if (!planAllowsAnalytics(summary)) throw redirect("/workspace/settings?section=billing");
   return null;
 }
 

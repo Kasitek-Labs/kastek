@@ -234,7 +234,7 @@ export function UsagePanel({
                       <p className="text-sm font-medium text-destructive">AI usage allowance used up</p>
                       <p className="mt-1 text-sm text-destructive">
                         New AI requests are blocked until the next billing period.{" "}
-                        <Link className="font-medium underline underline-offset-2" to="/upgrade">View plans</Link>
+                        <a className="font-medium underline underline-offset-2" href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`} target="_blank" rel="noreferrer">Manage plan →</a>
                       </p>
                     </div>
                   </div>
@@ -247,7 +247,7 @@ export function UsagePanel({
                       <p className="text-sm font-medium text-status-attention">AI usage at {allowance.percent}%</p>
                       <p className="mt-1 text-sm text-status-attention">
                         New AI requests stop at 100%.{" "}
-                        <Link className="font-medium underline underline-offset-2" to="/upgrade">View plans</Link>
+                        <a className="font-medium underline underline-offset-2" href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`} target="_blank" rel="noreferrer">Manage plan →</a>
                       </p>
                     </div>
                   </div>

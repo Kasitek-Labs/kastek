@@ -1,11 +1,10 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PaymentReturnStatus } from "@/components/dashboard/billing/payment-return-status";
-import { SubscriptionActionButton } from "@/components/dashboard/billing/subscription-action-button";
-import type { AvailablePlan, BillingCredits, BillingSummary, ProductAccess } from "@/lib/billing";
+import type { BillingCredits, BillingSummary, ProductAccess } from "@/lib/billing";
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from "@/components/ui/page-header";
 import { MotionReveal } from "@/components/ui/motion-reveal";
-import { Link } from "react-router";
+
+const CONSOLE_BILLING_URL = `${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`;
 
 function productStateLabel(product: ProductAccess) {
   if (product.subscriptionStatus === "trialing") return "Trial";
@@ -16,10 +15,6 @@ function productStateLabel(product: ProductAccess) {
   if (!product.hasAccess) return "Upgrade required";
   if (product.cancelAtPeriodEnd) return "Cancels at period end";
   return "Active";
-}
-
-function renewable(product: ProductAccess) {
-  return ["active", "grace"].includes(product.subscriptionStatus ?? "");
 }
 
 function formatPrice(amountMinor: number | null, currency: string) {
@@ -40,24 +35,20 @@ function formatStatus(value: string) {
   return value.replaceAll("_", " ").toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
-function matchingPlan(plans: AvailablePlan[], product: ProductAccess) {
-  return plans.find((plan) => plan.name === product.planName);
-}
-
 export function BillingPanel({
   summary,
-  planResponse,
   billingCredits,
-  query,
   embedded = false,
 }: {
   summary: BillingSummary | null;
-  planResponse: { plans: AvailablePlan[] };
   billingCredits: BillingCredits | null;
-  query: { payment?: string; reference?: string; trxref?: string };
   embedded?: boolean;
 }) {
-  const subscriptions = summary?.products.filter((product) => product.subscriptionId) ?? [];
+  const current =
+    summary?.products.find((product) => product.key === "kasitek") ??
+    summary?.products.find((product) => product.subscriptionId) ??
+    summary?.products[0] ??
+    null;
 
   return (
     <div className={embedded ? "space-y-5" : "min-h-[100dvh] p-4 sm:p-6"}>
@@ -66,17 +57,9 @@ export function BillingPanel({
           <PageHeader>
             <PageHeaderContent>
               <PageHeaderTitle>Billing</PageHeaderTitle>
-              <PageHeaderDescription>Plans, payments, and invoices.</PageHeaderDescription>
+              <PageHeaderDescription>Your unified KasiTek plan, wallet, and invoices.</PageHeaderDescription>
             </PageHeaderContent>
           </PageHeader>
-        ) : null}
-
-        {query.payment === "complete" && (query.reference || query.trxref) ? (
-          <MotionReveal><PaymentReturnStatus reference={query.reference || query.trxref || ""} /></MotionReveal>
-        ) : query.payment === "complete" ? (
-          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-            Paystack returned without a transaction reference. No workspace access was changed.
-          </div>
         ) : null}
 
         {!summary ? (
@@ -90,70 +73,66 @@ export function BillingPanel({
                 <div className="border-b border-border bg-gradient-to-br from-primary/[0.13] via-card to-card p-5 sm:p-7">
                   <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                      <p className="text-xs font-medium uppercase tracking-[0.16em] text-primary">Current plan</p>
-                      {subscriptions.length ? (
+                      <p className="text-xs font-medium uppercase tracking-[0.16em] text-primary">KasiTek plan</p>
+                      {current ? (
                         <div className="mt-2 flex flex-wrap items-center gap-3">
                           <h2 className="text-2xl font-semibold tracking-[-0.03em] text-foreground">
-                            {subscriptions[0].planName ?? subscriptions[0].name}
+                            {current.planName ?? "Free"}
                           </h2>
-                          <Badge>{productStateLabel(subscriptions[0])}</Badge>
+                          <Badge>{productStateLabel(current)}</Badge>
                         </div>
                       ) : (
-                        <h2 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-foreground">Free workspace</h2>
+                        <h2 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-foreground">Free</h2>
                       )}
                       <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-                        {subscriptions.length
-                          ? subscriptions[0].cancelAtPeriodEnd
-                            ? `Access ends ${formatDate(subscriptions[0].currentPeriodEnd) ?? "at the end of the billing period"}.`
-                            : `Renews ${formatDate(subscriptions[0].currentPeriodEnd) ?? "at the end of the billing period"}.`
-                          : "Choose a plan when your workspace needs more access and AI usage."}
+                        {current?.scheduledPlanName
+                          ? `Moves to ${current.scheduledPlanName} on ${formatDate(current.currentPeriodEnd) ?? "period end"}.`
+                          : current?.cancelAtPeriodEnd
+                            ? `Access ends ${formatDate(current.currentPeriodEnd) ?? "at the end of the billing period"}.`
+                            : current?.currentPeriodEnd
+                              ? `Renews ${formatDate(current.currentPeriodEnd)}.`
+                              : "One subscription covers Ripple, Nexus, Vessel, and Spectra. Manage plans and top-ups in KasiTek Console."}
                       </p>
                     </div>
-                    <Button asChild><Link to="/upgrade">Change plan</Link></Button>
+                    <Button asChild>
+                      <a href={CONSOLE_BILLING_URL} target="_blank" rel="noreferrer">Manage plan →</a>
+                    </Button>
                   </div>
                 </div>
 
-                {subscriptions.length ? (
-                  <div className="grid gap-3 p-5 sm:grid-cols-4 sm:p-7">
-                    {subscriptions.map((product) => {
-                      const plan = matchingPlan(planResponse.plans, product);
-                      return (
-                        <div key={product.key} className="rounded-xl border border-border bg-secondary/20 p-4">
-                          <p className="text-xs text-muted-foreground">{product.name}</p>
-                          <p className="mt-1 text-lg font-semibold text-foreground">
-                            {plan ? formatPrice(plan.amountMinor, plan.currency) : product.planName ?? "—"}
-                            {plan ? <span className="ml-1 text-xs font-normal text-muted-foreground">/ month</span> : null}
-                          </p>
-                        </div>
-                      );
-                    })}
-                    <div className="rounded-xl border border-border bg-secondary/20 p-4">
-                      <p className="text-xs text-muted-foreground">Billing status</p>
-                      <p className="mt-1 text-lg font-semibold text-foreground">{formatStatus(subscriptions[0].subscriptionStatus ?? "ACTIVE")}</p>
-                    </div>
-                    <div className="rounded-xl border border-border bg-secondary/20 p-4">
-                      <p className="text-xs text-muted-foreground">AI usage available</p>
-                      <p className="mt-1 text-lg font-semibold text-foreground">{formatUsd(billingCredits?.account.availableBalance)}</p>
-                    </div>
-                    <div className="rounded-xl border border-border bg-secondary/20 p-4">
-                      <p className="text-xs text-muted-foreground">Next date</p>
-                      <p className="mt-1 text-lg font-semibold text-foreground">{formatDate(subscriptions[0].currentPeriodEnd) ?? "—"}</p>
-                    </div>
+                <div className="grid gap-3 p-5 sm:grid-cols-3 sm:p-7">
+                  <div className="rounded-xl border border-border bg-secondary/20 p-4">
+                    <p className="text-xs text-muted-foreground">Billing status</p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">{formatStatus(current?.subscriptionStatus ?? "ACTIVE")}</p>
                   </div>
-                ) : null}
+                  <div className="rounded-xl border border-border bg-secondary/20 p-4">
+                    <p className="text-xs text-muted-foreground">Shared AI wallet</p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">{formatUsd(billingCredits?.account.availableBalance)}</p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-secondary/20 p-4">
+                    <p className="text-xs text-muted-foreground">Next date</p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">{formatDate(current?.currentPeriodEnd ?? null) ?? "—"}</p>
+                  </div>
+                </div>
               </section>
             </MotionReveal>
 
-            {subscriptions.some(renewable) ? (
+            {summary.meters.length ? (
               <MotionReveal delay={0.06}>
                 <section className="rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-panel)] sm:p-7">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <h2 className="text-base font-semibold text-foreground">Subscription settings</h2>
-                      <p className="mt-1 text-sm text-muted-foreground">Manage renewal for your active workspace plan.</p>
-                    </div>
-                    {subscriptions.filter(renewable).map((product) => (
-                      <SubscriptionActionButton key={product.subscriptionId} subscriptionId={product.subscriptionId!} cancelAtPeriodEnd={product.cancelAtPeriodEnd} />
+                  <h2 className="text-base font-semibold text-foreground">Usage meters</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">Current billing period limits across your organisation.</p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {summary.meters.map((meter) => (
+                      <div key={meter.key} className="rounded-xl border border-border bg-secondary/20 p-4">
+                        <p className="text-xs text-muted-foreground">{meter.name}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {meter.used.toLocaleString()}
+                          {meter.limit !== null ? (
+                            <span className="ml-1 text-xs font-normal text-muted-foreground">/ {meter.limit.toLocaleString()}</span>
+                          ) : null}
+                        </p>
+                      </div>
                     ))}
                   </div>
                 </section>
@@ -187,7 +166,14 @@ export function BillingPanel({
                             <td className="py-4 font-mono text-xs text-foreground">{invoice.invoiceNumber}</td>
                             <td className="py-4 text-muted-foreground">{invoice.productName} · {invoice.planName}</td>
                             <td className="py-4 text-muted-foreground">{formatDate(invoice.issuedAt) ?? "—"}</td>
-                            <td className="py-4 text-right font-medium text-foreground">{formatPrice(invoice.amountMinor, invoice.currency)}</td>
+                            <td className="py-4 text-right font-medium text-foreground">
+                              {formatPrice(invoice.amountMinor, invoice.currency)}
+                              {(invoice.taxRateBps ?? 0) > 0 && invoice.taxMinor != null ? (
+                                <span className="block text-[11px] font-normal text-muted-foreground">
+                                  incl. {formatPrice(invoice.taxMinor, invoice.currency)} VAT
+                                </span>
+                              ) : null}
+                            </td>
                             <td className="py-4 text-right"><Badge variant="outline">{formatStatus(invoice.status)}</Badge></td>
                           </tr>
                         ))}

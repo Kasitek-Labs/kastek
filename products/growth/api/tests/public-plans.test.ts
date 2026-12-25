@@ -28,14 +28,17 @@ test("public plans expose only customer-visible, non-internal fields", async () 
       plans: Array<Record<string, unknown> & { entitlements: Array<Record<string, unknown>> }>;
     };
     assert.equal(body.configured, true);
-    const plan = body.plans.find((item) => item.key === "growth-public-test");
+    const plan = body.plans.find((item) => item.key === "kasitek-public-test");
     assert.ok(plan, "fixture plan must be returned");
-    assert.equal(plan.amountMinor, 35000);
+    assert.equal(plan.amountMinor, 49900);
+    assert.equal(plan.taxRateBps, 0);
+    assert.equal(plan.taxInclusive, false);
+    assert.equal(plan.grossAmountMinor, 49900);
     assert.equal(plan.creditsPerPeriod, 10_000_000);
     assert.equal(plan.checkoutReady, true);
     assert.deepEqual(
       plan.entitlements.map((item) => item.key),
-      ["feature.agents.manage", "limit.team_seats"],
+      ["feature.agents.manage", "platform.limit.seats"],
     );
     for (const item of plan.entitlements) {
       assert.equal("metadata" in item, false);
