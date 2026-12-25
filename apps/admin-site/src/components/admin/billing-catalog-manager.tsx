@@ -27,6 +27,9 @@ type Capability = {
   implementationStatus: "implemented" | "product_pending" | "display_only";
   creditCostPerUnit: string | null;
   creditCostMinimum: string;
+  scope?: string;
+  resetPolicy?: string;
+  enforcement?: string;
   active: boolean;
 };
 type Entitlement = {
@@ -54,9 +57,16 @@ type Plan = {
   checkoutReady: boolean;
   entitlements?: Entitlement[];
 };
+type ProviderPrice = {
+  provider: string;
+  currency: string;
+  externalPriceId: string;
+  active: boolean;
+};
 type Version = Plan & {
   activeSubscriptions?: number;
   paystackPlanCode: string | null;
+  providerPrices?: ProviderPrice[];
   entitlements: Entitlement[];
   effectiveFrom: string;
   effectiveTo: string | null;
@@ -117,7 +127,7 @@ function statusVariant(status: string) {
   return "secondary" as const;
 }
 
-const PRODUCT_ORDER = ["growth", "agents", "agency"];
+const PRODUCT_ORDER = ["kasitek", "platform", "growth", "agents", "agency", "spectra"];
 
 function groupByProduct<T>(items: T[], product: (item: T) => string) {
   const groups = new Map<string, T[]>();
@@ -528,10 +538,29 @@ function PlanEditor({
             </div>
           </form>
 
+          <ProviderPricesForm
+            version={selected}
+            saving={saving}
+            onSave={async (input) => {
+              await run(() =>
+                mutate(
+                  `/api/billing/plan-versions/${encodeURIComponent(selected.versionId)}/provider-prices`,
+                  "PUT",
+                  input,
+                ),
+              );
+            }}
+          />
+
           <EntitlementMatrix
             key={selected.versionId}
             version={selected}
-            capabilities={capabilities.filter((capability) => capability.product === detail.plan.product_key)}
+            capabilities={
+              detail.plan.product_key === "kasitek"
+                ? capabilities
+                : capabilities.filter((capability) => capability.product === detail.plan.product_key)
+            }
+            products={products}
             editable={editable}
             saving={saving}
             onSave={async (rows) => {
@@ -576,15 +605,82 @@ type EntitlementRow = {
   visible: boolean;
 };
 
+function ProviderPricesForm({
+  version,
+  saving,
+  onSave,
+}: {
+  version: Version;
+  saving: boolean;
+  onSave: (input: { provider: string; currency: string; externalPriceId: string; active: boolean }) => Promise<void>;
+}) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    await onSave({
+      provider: String(data.get("provider") ?? "paystack").trim().toLowerCase(),
+      currency: String(data.get("currency") ?? version.currency).trim().toUpperCase(),
+      externalPriceId: String(data.get("externalPriceId") ?? "").trim(),
+      active: data.get("active") === "on",
+    });
+    form.reset();
+  }
+  return (
+    <div className="space-y-3 border-t border-line pt-4">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">Provider prices</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Map external billing provider plan codes (e.g. Paystack, Stripe) to this version.
+        </p>
+      </div>
+      {version.providerPrices?.length ? (
+        <div className="divide-y divide-line rounded-lg border border-line px-3">
+          {version.providerPrices.map((price) => (
+            <div key={`${price.provider}:${price.currency}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+              <span className="font-medium text-foreground">
+                {price.provider} · {price.currency}
+              </span>
+              <span className="font-mono text-muted-foreground">{price.externalPriceId}</span>
+              <Badge variant={price.active ? "success" : "secondary"}>
+                {price.active ? "active" : "inactive"}
+              </Badge>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <form className="grid gap-3 sm:grid-cols-[120px_90px_minmax(0,1fr)_auto_auto] sm:items-end" onSubmit={(event) => void submit(event)}>
+        <FormField id="pp-provider" label="Provider" required>
+          <Input id="pp-provider" name="provider" defaultValue="paystack" required />
+        </FormField>
+        <FormField id="pp-currency" label="Currency" required>
+          <Input id="pp-currency" name="currency" defaultValue={version.currency} maxLength={3} required />
+        </FormField>
+        <FormField id="pp-external" label="External price / plan code" required>
+          <Input id="pp-external" name="externalPriceId" placeholder="PLN_..." required />
+        </FormField>
+        <label className="flex items-center gap-2 pb-2 text-xs text-muted-foreground">
+          <Checkbox name="active" defaultChecked /> Active
+        </label>
+        <button type="submit" disabled={saving} className={buttonClassName({ variant: "outline", size: "sm" })}>
+          Upsert
+        </button>
+      </form>
+    </div>
+  );
+}
+
 function EntitlementMatrix({
   version,
   capabilities,
+  products,
   editable,
   saving,
   onSave,
 }: {
   version: Version;
   capabilities: Capability[];
+  products: Product[];
   editable: boolean;
   saving: boolean;
   onSave: (rows: Array<{ key: string; value: unknown; metadata: Record<string, unknown> }>) => Promise<void>;
@@ -620,11 +716,12 @@ function EntitlementMatrix({
     for (const capability of capabilities) {
       const row = rows.find((item) => item.key === capability.key);
       if (!row) continue;
-      const group = capability.displayGroup ?? capability.kind;
+      const productName = products.find((item) => item.key === capability.product)?.name ?? capability.product;
+      const group = `${productName} · ${capability.displayGroup ?? capability.kind}`;
       map.set(group, [...(map.get(group) ?? []), { capability, row }]);
     }
     return [...map.entries()].sort((left, right) => left[0].localeCompare(right[0]));
-  }, [capabilities, rows]);
+  }, [capabilities, products, rows]);
 
   function update(key: string, patch: Partial<EntitlementRow>) {
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -755,8 +852,8 @@ function NewPlanForm({
         description: String(data.get("description") ?? "").trim() || null,
         amountMinor: String(Math.round(Number(data.get("amount")) * 100)),
         currency: String(data.get("currency") ?? "ZAR").toUpperCase(),
-        taxInclusive: true,
-        taxRateBps: 1500,
+        taxInclusive: false,
+        taxRateBps: 0,
         creditsPerPeriod: String(Math.round(Number(data.get("credits")) * 1_000_000)),
         paystackPlanCode: String(data.get("paystackPlanCode") ?? "").trim() || null,
         entitlements: [],
@@ -774,12 +871,17 @@ function NewPlanForm({
       <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">New plan</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <FormField id="new-plan-product" label="Product" required>
-          <Select id="new-plan-product" name="product" required defaultValue="">
+          <Select
+            id="new-plan-product"
+            name="product"
+            required
+            defaultValue={products.some((product) => product.key === "kasitek") ? "kasitek" : ""}
+          >
             <option value="" disabled>Select product</option>
             {products.map((product) => <option key={product.key} value={product.key}>{product.name}</option>)}
           </Select>
         </FormField>
-        <FormField id="new-plan-key" label="Plan key" required><Input id="new-plan-key" name="key" placeholder="growth-entry" required /></FormField>
+        <FormField id="new-plan-key" label="Plan key" required><Input id="new-plan-key" name="key" placeholder="kasitek-enterprise" required /></FormField>
         <FormField id="new-plan-name" label="Name" required><Input id="new-plan-name" name="name" placeholder="Growth" required /></FormField>
         <FormField id="new-plan-currency" label="Currency" required><Input id="new-plan-currency" name="currency" defaultValue="ZAR" maxLength={3} required /></FormField>
         <FormField id="new-plan-amount" label="Price per month" required><Input id="new-plan-amount" name="amount" type="number" min="0" step="0.01" required /></FormField>
@@ -834,6 +936,9 @@ function CapabilityManager({
         implementationStatus: data.get("implementationStatus"),
         creditCostPerUnit: String(data.get("creditCostPerUnit") ?? "").trim() || null,
         creditCostMinimum: String(data.get("creditCostMinimum") ?? "0").trim() || "0",
+        scope: String(data.get("scope") ?? "organization"),
+        resetPolicy: String(data.get("resetPolicy") ?? "none"),
+        enforcement: String(data.get("enforcement") ?? "hard_limit"),
         active: data.get("active") === "on",
       });
       setEditing(null);
@@ -868,8 +973,11 @@ function CapabilityManager({
                         <p className="font-medium text-foreground">{capability.name}</p>
                         <p className="text-xs text-muted-foreground">{capability.key} · {capability.kind}</p>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Badge variant={capability.implementationStatus === "implemented" ? "success" : "attention"}>{capability.implementationStatus.replaceAll("_", " ")}</Badge>
+                        {capability.scope ? <Badge variant="outline">{capability.scope}</Badge> : null}
+                        {capability.resetPolicy && capability.resetPolicy !== "none" ? <Badge variant="outline">{capability.resetPolicy}</Badge> : null}
+                        {capability.enforcement ? <Badge variant="outline">{capability.enforcement.replaceAll("_", " ")}</Badge> : null}
                         {!capability.active ? <Badge variant="secondary">inactive</Badge> : null}
                       </div>
                     </button>
@@ -923,6 +1031,26 @@ function CapabilityManager({
           <FormField id="capability-order" label="Display order"><Input id="capability-order" name="displayOrder" type="number" defaultValue={editing?.displayOrder ?? 0} /></FormField>
           <FormField id="capability-credit-cost" label="Credit cost / unit"><Input id="capability-credit-cost" name="creditCostPerUnit" defaultValue={editing?.creditCostPerUnit ?? ""} /></FormField>
           <FormField id="capability-credit-min" label="Minimum credit cost"><Input id="capability-credit-min" name="creditCostMinimum" defaultValue={editing?.creditCostMinimum ?? "0"} /></FormField>
+          <FormField id="capability-scope" label="Scope">
+            <Select id="capability-scope" name="scope" defaultValue={editing?.scope ?? "organization"}>
+              <option value="organization">Organization</option>
+              <option value="workspace">Workspace</option>
+            </Select>
+          </FormField>
+          <FormField id="capability-reset-policy" label="Reset policy">
+            <Select id="capability-reset-policy" name="resetPolicy" defaultValue={editing?.resetPolicy ?? "none"}>
+              <option value="none">None</option>
+              <option value="monthly">Monthly</option>
+              <option value="daily">Daily</option>
+            </Select>
+          </FormField>
+          <FormField id="capability-enforcement" label="Enforcement">
+            <Select id="capability-enforcement" name="enforcement" defaultValue={editing?.enforcement ?? "hard_limit"}>
+              <option value="hard_limit">Hard limit</option>
+              <option value="soft_lock">Soft lock</option>
+              <option value="display_only">Display only</option>
+            </Select>
+          </FormField>
           <div className="sm:col-span-2"><FormField id="capability-description" label="Description"><Textarea id="capability-description" name="description" defaultValue={editing?.description ?? ""} /></FormField></div>
           <label className="flex items-center gap-2 text-sm text-muted-foreground"><Checkbox name="visibleToCustomer" defaultChecked={editing?.visibleToCustomer ?? true} /> Visible to customers</label>
           <label className="flex items-center gap-2 text-sm text-muted-foreground"><Checkbox name="active" defaultChecked={editing?.active ?? true} /> Active</label>
