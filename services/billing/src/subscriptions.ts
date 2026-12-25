@@ -117,6 +117,28 @@ export async function activateCheckout(
   let providerSubscriptionId = verification.subscriptionId;
   if (
     !providerSubscriptionId &&
+    verification.customerId &&
+    resolvedPriceCode
+  ) {
+    const unmatched = await pool.query<{ resource_id: string }>(
+      `SELECT resource_id
+         FROM billing.reconciliation_issues
+        WHERE provider=$1
+          AND resource_type='subscription'
+          AND issue_type='unmatched_subscription_created'
+          AND status='open'
+          AND details->>'customerId'=$2
+          AND details->>'planCode'=$3
+        ORDER BY detected_at DESC
+        LIMIT 1`,
+      [provider.name, verification.customerId, resolvedPriceCode],
+    );
+    if (unmatched.rows[0]?.resource_id) {
+      providerSubscriptionId = unmatched.rows[0].resource_id;
+    }
+  }
+  if (
+    !providerSubscriptionId &&
     verification.providerCustomerId &&
     resolvedPriceCode
   ) {
@@ -223,6 +245,21 @@ export async function activateCheckout(
         periodEnd,
       ],
     );
+    if (providerSubscriptionId) {
+      await client.query(
+        `UPDATE billing.reconciliation_issues
+            SET status='resolved',
+                billing_account_id=$3,
+                resolved_at=now(),
+                updated_at=now()
+          WHERE provider=$1
+            AND resource_type='subscription'
+            AND resource_id=$2
+            AND issue_type='unmatched_subscription_created'
+            AND status='open'`,
+        [provider.name, providerSubscriptionId, current.billing_account_id],
+      );
+    }
     if (verification.customerId) {
       const account = await client.query<{ provider_customer_id: string | null }>(
         `SELECT provider_customer_id FROM billing.accounts WHERE id=$1 FOR UPDATE`,
@@ -1408,7 +1445,7 @@ export async function processProviderEvent(
           amountMinor: event.amountMinor,
           currency: event.currency,
           customerId: event.customerId,
-          providerCustomerId: null,
+          providerCustomerId: event.providerCustomerId,
           subscriptionId: event.subscriptionId,
           providerTransactionId: event.transactionId,
           providerAuthorizationId: null,

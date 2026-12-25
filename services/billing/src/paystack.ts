@@ -26,6 +26,7 @@ export type ProviderEvent =
       kind: "charge_succeeded";
       reference: string;
       customerId: string | null;
+      providerCustomerId: string | null;
       subscriptionId: string | null;
       transactionId: string | null;
       invoiceId: string | null;
@@ -290,6 +291,7 @@ export class PaystackProvider implements BillingProvider {
           kind: "charge_succeeded",
           reference: optionalText(data.reference) ?? bad("Paystack reference is missing"),
           customerId: optionalText(jsonObject(data.customer).customer_code),
+          providerCustomerId: external(jsonObject(data.customer).id),
           subscriptionId: subscription,
           transactionId: external(data.id),
           invoiceId:

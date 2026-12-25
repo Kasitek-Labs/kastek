@@ -881,3 +881,97 @@ test("admin credit-pack CRUD, provider price mapping, scheduled plans, trial exp
   const expired = await expireTrialsAndGrace(pool, config);
   assert.equal(typeof expired.trialsExpired, "number");
 });
+
+test("out-of-order subscription.create before charge.success attaches real Paystack subscription code", { skip }, async () => {
+  const tenantId = `ag_ooo_${randomUUID()}`;
+  const email = `ooo-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({
+    product: "growth",
+    tenantId,
+    name: "OOO Webhook Org",
+    email,
+  });
+  const chk = await productRequest("growth", "POST", "/internal/checkout", {
+    tenantId,
+    planKey: "kasitek-starter",
+    email,
+    idempotencyKey: `ooo-chk-${accountId}`,
+    returnUrl: "https://app.kasitek.test/billing",
+  });
+  assert.equal(chk.statusCode, 200, chk.body);
+  const ref = (chk.json() as { reference: string }).reference;
+  const subCode = `SUB_OOO_${randomUUID().slice(0, 8)}`;
+  const customerCode = `CUS_OOO_${randomUUID().slice(0, 8)}`;
+  const customerNumericId = 428856999;
+
+  // 1) Paystack sends subscription.create ~160ms before charge.success
+  const subCreatePayload = JSON.stringify({
+    event: "subscription.create",
+    data: {
+      id: Date.now(),
+      subscription_code: subCode,
+      status: "active",
+      customer: { id: customerNumericId, customer_code: customerCode },
+      plan: { plan_code: "PLN_KASITEK_STARTER" },
+    },
+  });
+  const subWh = await app.inject({
+    method: "POST",
+    url: "/webhooks/paystack",
+    headers: webhookHeaders(subCreatePayload),
+    payload: subCreatePayload,
+  });
+  assert.equal(subWh.statusCode, 200, subWh.body);
+
+  // 2) Paystack sends charge.success with subscription_code: null and numeric customer.id
+  const chargePayload = JSON.stringify({
+    event: "charge.success",
+    data: {
+      id: fakeTransactionId(ref),
+      status: "success",
+      reference: ref,
+      amount: 49900,
+      currency: "ZAR",
+      subscription_code: null,
+      customer: { id: customerNumericId, customer_code: customerCode },
+      plan: { plan_code: "PLN_KASITEK_STARTER" },
+    },
+  });
+  const chargeWh = await app.inject({
+    method: "POST",
+    url: "/webhooks/paystack",
+    headers: webhookHeaders(chargePayload),
+    payload: chargePayload,
+  });
+  assert.equal(chargeWh.statusCode, 200, chargeWh.body);
+
+  const subRow = await pool.query<{ id: string; provider_subscription_id: string }>(
+    `SELECT id, provider_subscription_id
+       FROM billing.subscriptions
+      WHERE billing_account_id = $1 AND status = 'active'
+      ORDER BY created_at DESC LIMIT 1`,
+    [accountId],
+  );
+  assert.equal(subRow.rows[0]?.provider_subscription_id, subCode);
+
+  const openIssues = await pool.query(
+    `SELECT id FROM billing.reconciliation_issues
+      WHERE provider = 'paystack'
+        AND resource_type = 'subscription'
+        AND resource_id = $1
+        AND issue_type = 'unmatched_subscription_created'
+        AND status = 'open'`,
+    [subCode],
+  );
+  assert.equal(openIssues.rowCount, 0);
+
+  // Subsequent cancel disables the real Paystack subscription code
+  const cancelRes = await productRequest(
+    "growth",
+    "POST",
+    `/internal/subscriptions/${subRow.rows[0]!.id}/cancel`,
+    { tenantId },
+  );
+  assert.equal(cancelRes.statusCode, 200, cancelRes.body);
+  assert.ok(paystack.disabled.includes(subCode), `Expected ${subCode} to be disabled`);
+});
