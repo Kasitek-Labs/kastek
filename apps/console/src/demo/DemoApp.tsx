@@ -1,6 +1,16 @@
 import * as React from 'react'
 import type { ConsoleConfig, ProductId } from '../lib/config'
 import {
+  productIdToCatalogKey,
+  type BillingHubActions,
+  type BillingHubState,
+} from '../lib/billing-data'
+import {
+  applyDemoCreditPackPurchase,
+  applyDemoPlanChange,
+  createInitialDemoBillingState,
+} from './billing-demo'
+import {
   addInvitation,
   createInitialDemoState,
   DEMO_STORAGE_KEY,
@@ -24,6 +34,9 @@ function readStoredState(): DemoState {
 
 export function DemoApp({ config }: { config: ConsoleConfig }) {
   const [state, setState] = React.useState<DemoState>(() => readStoredState())
+  const [billing, setBilling] = React.useState<BillingHubState>(() =>
+    createInitialDemoBillingState(),
+  )
 
   React.useEffect(() => {
     try {
@@ -54,10 +67,105 @@ export function DemoApp({ config }: { config: ConsoleConfig }) {
           // Ignore storage access failures; state still resets in memory.
         }
         setState(createInitialDemoState())
+        setBilling(createInitialDemoBillingState())
       },
     }),
     [],
   )
 
-  return <ConsoleApp config={config} state={state} actions={actions} />
+  const billingActions = React.useMemo<BillingHubActions>(
+    () => ({
+      checkoutPlan: async (planKey) => {
+        setBilling((current) => applyDemoPlanChange(current, planKey))
+      },
+      scheduleDowngrade: async (_subscriptionId, planKey) => {
+        setBilling((current) => applyDemoPlanChange(current, planKey))
+      },
+      cancelScheduledDowngrade: async () => {
+        setBilling((current) =>
+          current.subscription
+            ? {
+                ...current,
+                subscription: {
+                  ...current.subscription,
+                  scheduledPlanKey: null,
+                  scheduledPlanName: null,
+                },
+              }
+            : current,
+        )
+      },
+      cancelSubscription: async () => {
+        setBilling((current) =>
+          current.subscription
+            ? {
+                ...current,
+                subscription: { ...current.subscription, cancelAtPeriodEnd: true },
+              }
+            : current,
+        )
+      },
+      reactivateSubscription: async () => {
+        setBilling((current) =>
+          current.subscription
+            ? {
+                ...current,
+                subscription: { ...current.subscription, cancelAtPeriodEnd: false },
+              }
+            : current,
+        )
+      },
+      checkoutCreditPack: async (packKey) => {
+        setBilling((current) => applyDemoCreditPackPurchase(current, packKey))
+      },
+      upsertSpendCap: async (input) => {
+        setBilling((current) => ({
+          ...current,
+          spendCaps: [
+            ...current.spendCaps.filter(
+              (cap) =>
+                !(
+                  cap.product === input.targetProduct &&
+                  cap.workspaceId === input.workspaceId
+                ),
+            ),
+            {
+              id: `cap_${Date.now()}`,
+              product: input.targetProduct,
+              workspaceId: input.workspaceId,
+              monthlyLimitMicroUsd: input.monthlyLimitMicroUsd,
+              active: true,
+              currentSpentMicroUsd: '0',
+            },
+          ],
+        }))
+      },
+      deleteSpendCap: async (capId) => {
+        setBilling((current) => ({
+          ...current,
+          spendCaps: current.spendCaps.filter((cap) => cap.id !== capId),
+        }))
+      },
+      activateProduct: (productId) => {
+        const key = productIdToCatalogKey(productId)
+        setBilling((current) => ({
+          ...current,
+          activations: current.activations.map((item) =>
+            item.product === key ? { ...item, status: 'active' } : item,
+          ),
+        }))
+      },
+    }),
+    [],
+  )
+
+  return (
+    <ConsoleApp
+      config={config}
+      state={state}
+      actions={actions}
+      billing={{ ...billing, orgName: state.org }}
+      billingActions={billingActions}
+    />
+  )
 }

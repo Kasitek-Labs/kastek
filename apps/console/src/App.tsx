@@ -3,6 +3,7 @@ import { LogIn, LogOut } from 'lucide-react'
 import { Avatar, AvatarFallback, Skeleton } from '@kasitek-labs/ui'
 import kasitekLogo from './marks/kasitek.png'
 import { createUserManager, isCallbackPath, safeAuthError } from './auth/oidc'
+import { LiveConsole } from './console/LiveConsole'
 import type { ConsoleConfig, OidcConfig } from './lib/config'
 
 interface GateBrandProps {
@@ -112,7 +113,7 @@ async function initialAuthState(manager: ReturnType<typeof createUserManager>): 
   }
 }
 
-function AuthGate({ oidc }: { oidc: OidcConfig }) {
+function AuthGate({ config, oidc }: { config: ConsoleConfig; oidc: OidcConfig }) {
   const manager = React.useMemo(() => createUserManager(oidc), [oidc])
   const initRef = React.useRef<Promise<AuthState> | null>(null)
   const [state, setState] = React.useState<AuthState>(() => ({
@@ -216,6 +217,16 @@ function AuthGate({ oidc }: { oidc: OidcConfig }) {
   }
 
   if (state.status === 'signed-in') {
+    if (config.apiUrl) {
+      return (
+        <LiveConsole
+          config={config}
+          apiUrl={config.apiUrl}
+          userName={state.name}
+          userEmail={state.email}
+        />
+      )
+    }
     return (
       <GateBrand>
         <div data-testid="gate-api-unavailable">
@@ -271,5 +282,5 @@ export function App({ config }: { config: ConsoleConfig }) {
   if (!config.oidc) {
     return <ConfigUnavailable missing={config.missingOidc} />
   }
-  return <AuthGate oidc={config.oidc} />
+  return <AuthGate config={config} oidc={config.oidc} />
 }
