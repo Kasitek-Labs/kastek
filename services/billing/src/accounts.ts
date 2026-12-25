@@ -9,7 +9,7 @@ import type { BillingConfig } from "./config.js";
 import { transaction } from "./db.js";
 import { getActivePlanVersion } from "./catalog.js";
 import { ensureCreditAccountTx, grantCreditsTx } from "./credits.js";
-import { bad, conflict, missing, optionalText, text } from "./util.js";
+import { bad, conflict, missing, optionalText, slug, text } from "./util.js";
 
 export interface AccountRow {
   id: string;
@@ -28,11 +28,25 @@ export interface AccountRow {
   metadata: unknown;
 }
 
+export async function getProductTenantMode(
+  pool: Pool | PoolClient,
+  product: BillingProduct,
+): Promise<"single" | "multi"> {
+  const key = slug(product, "Product");
+  const result = await pool.query<{ tenant_mode: "single" | "multi" }>(
+    `SELECT tenant_mode FROM billing.catalog_products WHERE key=$1 AND active=true`,
+    [key],
+  );
+  if (!result.rows[0]) bad(`Unknown or inactive product: ${key}`);
+  return result.rows[0].tenant_mode;
+}
+
 export async function getAccountForTenant(
   pool: Pool | PoolClient,
   product: BillingProduct,
   tenantId: string,
 ): Promise<{ account: AccountRow; linkId: string; role: string }> {
+  const cleanTenantId = text(tenantId, "Tenant id", 256);
   const result = await pool.query<AccountRow & { link_id: string; role: string }>(
     `SELECT a.id, a.name, a.status, a.currency, a.tax_rate_bps, a.vat_number,
             a.billing_email, a.billing_email_normalized, a.owner_issuer,
@@ -42,11 +56,27 @@ export async function getAccountForTenant(
        FROM billing.account_links l
        JOIN billing.accounts a ON a.id=l.billing_account_id
       WHERE l.product=$1 AND l.tenant_id=$2 AND l.status='active'`,
-    [product, text(tenantId, "Tenant id", 256)],
+    [product, cleanTenantId],
   );
-  if (!result.rows[0]) missing("Billing account is not linked for this tenant");
-  const { link_id, role, ...account } = result.rows[0];
-  return { account, linkId: link_id, role };
+  if (result.rows[0]) {
+    const { link_id, role, ...account } = result.rows[0];
+    return { account, linkId: link_id, role };
+  }
+  if (product === "kasitek") {
+    const direct = await pool.query<AccountRow>(
+      `SELECT id, name, status, currency, tax_rate_bps, vat_number,
+              billing_email, billing_email_normalized, owner_issuer,
+              owner_subject, billing_address, provider_customer_id,
+              entitlements_revision::text, metadata
+         FROM billing.accounts
+        WHERE id=$1 AND status='active'`,
+      [cleanTenantId],
+    );
+    if (direct.rows[0]) {
+      return { account: direct.rows[0], linkId: direct.rows[0].id, role: "payer" };
+    }
+  }
+  missing("Billing account is not linked for this tenant");
 }
 
 export async function getAccountById(
@@ -81,9 +111,7 @@ export async function ensureAccount(
   input: BillingAccountEnsureInput,
   config: BillingConfig,
 ): Promise<BillingAccountEnsureResult> {
-  const product = input.product;
-  if (!["growth", "agents", "agency", "spectra"].includes(product))
-    bad("Product is invalid");
+  const product = slug(input.product, "Product");
   const tenantId = text(input.tenantId, "Tenant id", 256);
   const name = text(input.name, "Account name", 200);
   const email = text(input.billingEmail, "Billing email", 320);
@@ -96,6 +124,7 @@ export async function ensureAccount(
     bad("Owner issuer and subject must be provided together");
 
   return transaction(pool, async (client) => {
+    const tenantMode = await getProductTenantMode(client, product);
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `account-link:${product}:${tenantId}`,
     ]);
@@ -132,21 +161,26 @@ export async function ensureAccount(
       );
       const account = candidate.rows[0];
       if (account) {
-        const productLink = await client.query(
-          `SELECT 1 FROM billing.account_links
-            WHERE billing_account_id=$1 AND product=$2 AND status='active'`,
-          [account.id, product],
-        );
-        if (productLink.rowCount)
-          conflict(
-            `This billing email is already linked to another ${product} workspace; use a different billing email`,
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          `account-product:${account.id}:${product}`,
+        ]);
+        if (tenantMode === "single") {
+          const productLink = await client.query(
+            `SELECT 1 FROM billing.account_links
+              WHERE billing_account_id=$1 AND product=$2 AND status='active'`,
+            [account.id, product],
           );
+          if (productLink.rowCount)
+            conflict(
+              `This billing email is already linked to another ${product} workspace; use a different billing email`,
+            );
+        }
         await client.query(
           `INSERT INTO billing.account_links(id, billing_account_id, product, tenant_id)
            VALUES($1,$2,$3,$4)`,
           [`lnk_${randomUUID()}`, account.id, product, tenantId],
         );
-        await ensureFreePlanTx(client, config, account.id, product, account.currency);
+        await ensureFreePlanTx(client, config, account.id, account.currency);
         await bumpEntitlementRevision(client, account.id);
         const revision = await client.query<{ entitlements_revision: string }>(
           `SELECT entitlements_revision::text FROM billing.accounts WHERE id=$1`,
@@ -186,7 +220,7 @@ export async function ensureAccount(
     );
     await ensureCreditAccountTx(client, accountId);
 
-    await ensureFreePlanTx(client, config, accountId, product, currency);
+    await ensureFreePlanTx(client, config, accountId, currency);
     await bumpEntitlementRevision(client, accountId);
     const result = await client.query<{ entitlements_revision: string }>(
       `SELECT entitlements_revision::text FROM billing.accounts WHERE id=$1`,
@@ -201,39 +235,38 @@ export async function ensureAccount(
   });
 }
 
-async function ensureFreePlanTx(
+export async function ensureFreePlanTx(
   client: PoolClient,
   config: BillingConfig,
   accountId: string,
-  product: BillingProduct,
   currency: string,
 ): Promise<void> {
-  const freePlanKey = config.freePlans[product];
+  const freePlanKey = config.freePlanKey;
   if (!freePlanKey) return;
   try {
     const plan = await getActivePlanVersion(client, freePlanKey, currency);
-    if (plan.product_key !== product)
-      throw new Error(`Free plan ${freePlanKey} belongs to ${plan.product_key}`);
+    if (plan.product_key !== "kasitek")
+      throw new Error(`Free plan ${freePlanKey} must belong to kasitek, got ${plan.product_key}`);
     const active = await client.query(
       `SELECT 1 FROM billing.subscriptions
-        WHERE billing_account_id=$1 AND product_key=$2
+        WHERE billing_account_id=$1 AND product_key='kasitek'
           AND status IN ('trialing','active','past_due','grace') LIMIT 1`,
-      [accountId, product],
+      [accountId],
     );
     if (active.rowCount) return;
     const subscriptionId = `sub_${randomUUID()}`;
     await client.query(
       `INSERT INTO billing.subscriptions(
          id, billing_account_id, plan_version_id, product_key, status, provider
-       ) VALUES($1,$2,$3,$4,'active',NULL)`,
-      [subscriptionId, accountId, plan.id, product],
+       ) VALUES($1,$2,$3,'kasitek','active',NULL)`,
+      [subscriptionId, accountId, plan.id],
     );
     const credits = BigInt(plan.credits_per_period ?? "0");
     if (credits > 0n) {
       // Free starter credits are a one-time PROMOTION grant per verified
-      // billing account and product, never a repeatable per-workspace grant.
+      // organization billing account, never a repeatable per-workspace grant.
       // A global daily promotion ceiling bounds total promotional exposure.
-      const starterKey = `starter:${product}:${accountId}`;
+      const starterKey = `starter:kasitek:${accountId}`;
       const existingStarter = await client.query<{ id: string }>(
         `SELECT id FROM billing.credit_grants WHERE idempotency_key=$1`,
         [starterKey],
@@ -248,7 +281,7 @@ async function ensureFreePlanTx(
         if (usedToday + credits <= BigInt(config.promoDailyLimitMicroUsd))
           await grantCreditsTx(client, {
             billingAccountId: accountId,
-            product,
+            product: "kasitek",
             source: "PROMOTION",
             amount: credits,
             reference: starterKey,
@@ -274,28 +307,35 @@ export async function linkTenant(
     role?: "payer" | "member";
   },
 ): Promise<unknown> {
+  const product = slug(input.product, "Product");
   const tenantId = text(input.tenantId, "Tenant id", 256);
   return transaction(pool, async (client) => {
+    const tenantMode = await getProductTenantMode(client, product);
     const account = await client.query<{ id: string }>(
       `SELECT id FROM billing.accounts WHERE id=$1 FOR UPDATE`,
       [input.accountId],
     );
     if (!account.rows[0]) missing("Billing account not found");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `account-product:${input.accountId}:${product}`,
+    ]);
     const existing = await client.query<{ id: string; billing_account_id: string }>(
       `SELECT id, billing_account_id FROM billing.account_links
         WHERE product=$1 AND tenant_id=$2 FOR UPDATE`,
-      [input.product, tenantId],
+      [product, tenantId],
     );
-    const activeProductLink = await client.query<{ tenant_id: string }>(
-      `SELECT tenant_id FROM billing.account_links
-        WHERE billing_account_id=$1 AND product=$2 AND status='active'
-          AND tenant_id<>$3 FOR UPDATE`,
-      [input.accountId, input.product, tenantId],
-    );
-    if (activeProductLink.rows[0])
-      conflict(
-        `This billing account already has a ${input.product} workspace; use a different billing account`,
+    if (tenantMode === "single") {
+      const activeProductLink = await client.query<{ tenant_id: string }>(
+        `SELECT tenant_id FROM billing.account_links
+          WHERE billing_account_id=$1 AND product=$2 AND status='active'
+            AND tenant_id<>$3 FOR UPDATE`,
+        [input.accountId, product, tenantId],
       );
+      if (activeProductLink.rows[0])
+        conflict(
+          `This billing account already has a ${product} workspace; use a different billing account`,
+        );
+    }
     if (existing.rows[0]) {
       if (existing.rows[0].billing_account_id !== input.accountId)
         conflict("Tenant is already linked to another billing account");
@@ -309,7 +349,7 @@ export async function linkTenant(
     await client.query(
       `INSERT INTO billing.account_links(id, billing_account_id, product, tenant_id, role)
        VALUES($1,$2,$3,$4,$5)`,
-      [`lnk_${randomUUID()}`, input.accountId, input.product, tenantId, input.role ?? "payer"],
+      [`lnk_${randomUUID()}`, input.accountId, product, tenantId, input.role ?? "payer"],
     );
     await bumpEntitlementRevision(client, input.accountId);
     return { linked: true, reused: false };

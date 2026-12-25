@@ -28,6 +28,7 @@ export interface SubscriptionRow {
   id: string;
   billing_account_id: string;
   plan_version_id: string;
+  scheduled_plan_version_id: string | null;
   product_key: BillingProduct;
   status: BillingSubscriptionStatus;
   provider: string | null;
@@ -50,6 +51,7 @@ export const CHECKOUT_COLUMNS = `id, reference, idempotency_key, billing_account
   provider_response, completed_at, created_at, updated_at`;
 
 export const SUBSCRIPTION_COLUMNS = `id, billing_account_id, plan_version_id,
-  product_key, status, provider, provider_customer_id, provider_subscription_id,
-  current_period_start, current_period_end, trial_ends_at, grace_ends_at,
-  cancel_at_period_end, canceled_at, created_at, updated_at`;
+  scheduled_plan_version_id, product_key, status, provider, provider_customer_id,
+  provider_subscription_id, current_period_start, current_period_end,
+  trial_ends_at, grace_ends_at, cancel_at_period_end, canceled_at,
+  created_at, updated_at`;

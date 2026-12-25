@@ -13,6 +13,7 @@ import type {
 export const BILLING_AUTHORITY_HEADER = "x-kasitek-billing-authority";
 export const BILLING_SNAPSHOT_HEADER = "x-kasitek-billing-snapshot";
 export const BILLING_AUTHORITY_AUDIENCE = "kasitek-billing";
+const PRODUCT_SLUG = /^[a-z0-9._-]{1,80}$/;
 
 export interface BillingAuthority {
   issuer: "kasitek-product";
@@ -107,7 +108,8 @@ export async function verifyBillingAuthority(
   if (
     claims.issuer !== "kasitek-product" ||
     claims.audience !== BILLING_AUTHORITY_AUDIENCE ||
-    !["growth", "agents", "agency", "spectra"].includes(claims.product) ||
+    typeof claims.product !== "string" ||
+    !PRODUCT_SLUG.test(claims.product) ||
     (input.product != null && claims.product !== input.product) ||
     claims.method !== input.method.toUpperCase() ||
     claims.path !== input.path.split("?")[0] ||
@@ -151,7 +153,8 @@ export function verifySignedBillingSnapshot(
   ) as BillingEntitlementSnapshot;
   if (
     snapshot.version !== 1 ||
-    !["growth", "agents", "agency", "spectra"].includes(snapshot.product) ||
+    typeof snapshot.product !== "string" ||
+    !PRODUCT_SLUG.test(snapshot.product) ||
     typeof snapshot.accountId !== "string" ||
     typeof snapshot.tenantId !== "string" ||
     typeof snapshot.expiresAt !== "string" ||

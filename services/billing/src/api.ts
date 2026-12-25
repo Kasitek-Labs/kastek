@@ -27,10 +27,14 @@ import {
   listPlans,
   parseBoolean,
   parseCapabilityKind,
+  parseEnforcement,
   parseImplementationStatus,
+  parseInterval,
   parseOptionalWire,
   parsePlanEntitlements,
   parseProduct,
+  parseResetPolicy,
+  parseScope,
   parseTaxRate,
   parseValueType,
   publishPlanVersion,
@@ -40,25 +44,35 @@ import {
   updatePlanVersionDraft,
   upsertCapability,
   upsertProduct,
+  upsertProviderPrice,
 } from "./catalog.js";
 import {
   createCheckout,
   createCreditPackCheckout,
   verifyCheckout,
 } from "./checkouts.js";
-import { listCreditPacks } from "./credit-packs.js";
 import {
+  createCreditPack,
+  deactivateCreditPack,
+  listCreditPacks,
+  updateCreditPack,
+} from "./credit-packs.js";
+import {
+  deleteSpendCap,
   getCreditSummary,
   grantCredits,
   listCreditLedger,
+  listSpendCaps,
   releaseCreditReservation,
   reserveCredits,
   revokeCreditGrant,
   setCreditBalance,
   settleCreditReservation,
+  upsertSpendCap,
 } from "./credits.js";
 import {
   accountSummary,
+  listProductActivations,
   parseTenantQuery,
   recordUsage,
   signedEntitlementSnapshot,
@@ -67,10 +81,12 @@ import {
 import { listInvoices } from "./invoices.js";
 import {
   assignPlan,
+  cancelScheduledDowngrade,
   cancelSubscription,
   endTrialSubscription,
   extendTrialSubscription,
   reactivateSubscription,
+  scheduleDowngrade,
   startTrial,
   trialEligibility,
   recordIssue,
@@ -285,17 +301,21 @@ export async function buildApi(
   });
 
   app.get("/internal/plans", async (request) => {
-    const { product } = await productRequest(request as RawBodyRequest);
+    await productRequest(request as RawBodyRequest);
     const query = (request.query ?? {}) as { currency?: string };
     const currency =
       typeof query.currency === "string" && query.currency.trim()
         ? text(query.currency, "Plan currency", 3).toUpperCase()
         : undefined;
-    return { plans: await listPlans(pool, product, currency) };
+    return {
+      plans: await listPlans(pool, "kasitek", currency, {
+        allowedFreePlanKey: config.freePlanKey,
+      }),
+    };
   });
 
   app.get("/internal/plans/:planKey", async (request) => {
-    const { product } = await productRequest(request as RawBodyRequest);
+    await productRequest(request as RawBodyRequest);
     const query = (request.query ?? {}) as { currency?: string };
     const currency =
       typeof query.currency === "string" && query.currency.trim()
@@ -305,8 +325,9 @@ export async function buildApi(
       pool,
       text((request.params as { planKey: string }).planKey, "Plan key", 80),
       currency,
+      { allowedFreePlanKey: config.freePlanKey },
     );
-    if (plan.product !== product) missing("Plan not found");
+    if (plan.product !== "kasitek") missing("Plan not found");
     return plan;
   });
 
@@ -332,13 +353,13 @@ export async function buildApi(
   });
 
   app.get("/internal/credit-packs", async (request) => {
-    const { product } = await productRequest(request as RawBodyRequest);
+    await productRequest(request as RawBodyRequest);
     const query = (request.query ?? {}) as { currency?: unknown };
     const currency =
       typeof query.currency === "string" && query.currency.trim()
         ? text(query.currency, "Pack currency", 3).toUpperCase()
         : undefined;
-    return { packs: await listCreditPacks(pool, product, currency) };
+    return { packs: await listCreditPacks(pool, { product: "kasitek", currency }) };
   });
 
   app.post("/internal/checkout/credit-pack", async (request) => {
@@ -368,6 +389,7 @@ export async function buildApi(
     return reserveCredits(pool, {
       billingAccountId: account.id,
       product,
+      workspaceId: optionalText(body.workspaceId, 256),
       amountMicroUsd,
       reference: optionalText(body.reference, 240),
       idempotencyKey: text(body.idempotencyKey, "Reservation idempotency key", 240),
@@ -389,6 +411,7 @@ export async function buildApi(
       billingAccountId: account.id,
       product,
       tenantId: tenant.tenantId,
+      workspaceId: optionalText(body.workspaceId, 256),
       reservationId,
       actualMicroUsd: bigValue(body.actualMicroUsd, "Settled amount", 0n),
       meterKey: optionalText(body.meterKey, 120),
@@ -503,6 +526,47 @@ export async function buildApi(
     );
   });
 
+  app.get("/internal/activations", async (request) => {
+    const { product } = await productRequest(request as RawBodyRequest);
+    const query = parseTenantQuery(request.query);
+    if (query.product !== product) bad("Request product does not match authority");
+    const { account } = await getAccountForTenant(pool, product, query.tenantId);
+    return { activations: await listProductActivations(pool, account.id) };
+  });
+
+  app.get("/internal/spend-caps", async (request) => {
+    const { product } = await productRequest(request as RawBodyRequest);
+    const query = parseTenantQuery(request.query);
+    if (query.product !== product) bad("Request product does not match authority");
+    const { account } = await getAccountForTenant(pool, product, query.tenantId);
+    return { caps: await listSpendCaps(pool, account.id) };
+  });
+
+  app.put("/internal/spend-caps", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    const tenant = parseTenantQuery({ product, tenantId: body.tenantId });
+    const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
+    return upsertSpendCap(pool, {
+      billingAccountId: account.id,
+      product: parseProduct(body.targetProduct ?? product),
+      workspaceId: optionalText(body.workspaceId, 256),
+      monthlyLimitMicroUsd: bigValue(body.monthlyLimitMicroUsd, "Monthly spend cap", 0n),
+      active: parseBoolean(body.active, true),
+    });
+  });
+
+  app.delete("/internal/spend-caps/:id", async (request) => {
+    const { product } = await productRequest(request as RawBodyRequest);
+    const query = parseTenantQuery(request.query);
+    if (query.product !== product) bad("Request product does not match authority");
+    const { account } = await getAccountForTenant(pool, product, query.tenantId);
+    return deleteSpendCap(
+      pool,
+      account.id,
+      text((request.params as { id: string }).id, "Spend cap id", 120),
+    );
+  });
+
   app.post("/internal/subscriptions/:id/cancel", async (request) => {
     const { product, body } = await productRequest(request as RawBodyRequest);
     const tenant = tenantInput(body, product);
@@ -511,7 +575,6 @@ export async function buildApi(
       pool,
       config.paystack ? productProvider() : null,
       account.id,
-      product,
       text((request.params as { id: string }).id, "Subscription id", 120),
     );
   });
@@ -524,7 +587,31 @@ export async function buildApi(
       pool,
       config.paystack ? productProvider() : null,
       account.id,
-      product,
+      text((request.params as { id: string }).id, "Subscription id", 120),
+    );
+  });
+
+  app.post("/internal/subscriptions/:id/schedule-downgrade", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    const tenant = tenantInput(body, product);
+    const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
+    return scheduleDowngrade(
+      pool,
+      config.paystack ? productProvider() : null,
+      account.id,
+      text((request.params as { id: string }).id, "Subscription id", 120),
+      text(body.planKey, "Target plan key", 80),
+    );
+  });
+
+  app.post("/internal/subscriptions/:id/cancel-downgrade", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    const tenant = tenantInput(body, product);
+    const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
+    return cancelScheduledDowngrade(
+      pool,
+      config.paystack ? productProvider() : null,
+      account.id,
       text((request.params as { id: string }).id, "Subscription id", 120),
     );
   });
@@ -538,10 +625,13 @@ export async function buildApi(
 
   app.post("/admin/products", async (request) => {
     const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const tenantMode =
+      body.tenantMode === "multi" ? "multi" : body.tenantMode === "single" || body.tenantMode == null ? "single" : bad("Tenant mode must be single or multi");
     const product = await upsertProduct(pool, {
       key: text(body.key, "Product key", 80),
       name: text(body.name, "Product name", 120),
       description: optionalText(body.description, 2000),
+      tenantMode,
       active: parseBoolean(body.active, true),
     });
     await audit(pool, actor.id, "product.upsert", "product", String(body.key), body);
@@ -550,12 +640,21 @@ export async function buildApi(
 
   app.post("/admin/capabilities", async (request) => {
     const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const kind = parseCapabilityKind(body.kind);
     const capability = await upsertCapability(pool, {
       key: text(body.key, "Capability key", 120),
       product: parseProduct(body.product),
       name: text(body.name, "Capability name", 120),
       description: optionalText(body.description, 2000),
-      kind: parseCapabilityKind(body.kind),
+      kind,
+      scope: body.scope == null ? "org" : parseScope(body.scope),
+      resetPolicy: body.resetPolicy == null ? "none" : parseResetPolicy(body.resetPolicy),
+      enforcement:
+        body.enforcement == null
+          ? kind === "feature"
+            ? "feature_flag"
+            : "hard_limit"
+          : parseEnforcement(body.enforcement),
       unit: optionalText(body.unit, 80),
       valueType: parseValueType(body.valueType ?? "boolean"),
       displayGroup: optionalText(body.displayGroup, 120),
@@ -570,6 +669,84 @@ export async function buildApi(
     return capability;
   });
 
+  app.get("/admin/credit-packs", async (request) => {
+    await adminRequest(request as RawBodyRequest, "admin:read");
+    return { packs: await listCreditPacks(pool, { product: null, includeInactive: true }) };
+  });
+
+  app.post("/admin/credit-packs", async (request) => {
+    const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const pack = await createCreditPack(pool, {
+      key: text(body.key, "Credit pack key", 120),
+      product: body.product == null ? "kasitek" : parseProduct(body.product),
+      name: text(body.name, "Credit pack name", 120),
+      description: optionalText(body.description, 2000),
+      currency: body.currency == null ? config.defaultCurrency : text(body.currency, "Currency", 3).toUpperCase(),
+      amountMinor: bigValue(body.amountMinor, "Pack amount", 1n).toString(),
+      taxInclusive: parseBoolean(body.taxInclusive, false),
+      taxRateBps: parseTaxRate(body.taxRateBps ?? config.taxRateBps),
+      creditsMicroUsd: bigValue(body.creditsMicroUsd, "Credits micro-USD", 1n).toString(),
+      expiresInDays:
+        body.expiresInDays == null ? null : integerValue(body.expiresInDays, "Expires in days", 1, 3650),
+      displayOrder: body.displayOrder == null ? 0 : integerValue(body.displayOrder, "Display order", -1000, 10000),
+      active: parseBoolean(body.active, true),
+    });
+    await audit(pool, actor.id, "credit_pack.create", "credit_pack", pack.key, body);
+    return pack;
+  });
+
+  app.put("/admin/credit-packs/:key", async (request) => {
+    const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const packKey = text((request.params as { key: string }).key, "Credit pack key", 120);
+    const pack = await updateCreditPack(pool, packKey, {
+      name: body.name === undefined ? undefined : text(body.name, "Credit pack name", 120),
+      description: body.description === undefined ? undefined : optionalText(body.description, 2000),
+      currency: body.currency === undefined ? undefined : text(body.currency, "Currency", 3).toUpperCase(),
+      amountMinor: body.amountMinor === undefined ? undefined : bigValue(body.amountMinor, "Pack amount", 1n).toString(),
+      taxInclusive: body.taxInclusive === undefined ? undefined : parseBoolean(body.taxInclusive, false),
+      taxRateBps: body.taxRateBps === undefined ? undefined : parseTaxRate(body.taxRateBps),
+      creditsMicroUsd:
+        body.creditsMicroUsd === undefined ? undefined : bigValue(body.creditsMicroUsd, "Credits micro-USD", 1n).toString(),
+      expiresInDays:
+        body.expiresInDays === undefined
+          ? undefined
+          : body.expiresInDays === null
+            ? null
+            : integerValue(body.expiresInDays, "Expires in days", 1, 3650),
+      displayOrder:
+        body.displayOrder === undefined ? undefined : integerValue(body.displayOrder, "Display order", -1000, 10000),
+      active: body.active === undefined ? undefined : parseBoolean(body.active, true),
+    });
+    await audit(pool, actor.id, "credit_pack.update", "credit_pack", pack.key, body);
+    return pack;
+  });
+
+  app.delete("/admin/credit-packs/:key", async (request) => {
+    const { actor } = await adminRequest(request as RawBodyRequest);
+    const packKey = text((request.params as { key: string }).key, "Credit pack key", 120);
+    const result = await deactivateCreditPack(pool, packKey);
+    await audit(pool, actor.id, "credit_pack.deactivate", "credit_pack", packKey, {});
+    return result;
+  });
+
+  app.put("/admin/plan-versions/:versionId/provider-prices", async (request) => {
+    const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const versionId = text(
+      (request.params as { versionId: string }).versionId,
+      "Plan version id",
+      120,
+    );
+    const price = await upsertProviderPrice(pool, {
+      planVersionId: versionId,
+      provider: text(body.provider, "Provider", 40),
+      currency: text(body.currency, "Currency", 3).toUpperCase(),
+      externalPriceId: text(body.externalPriceId, "External price id", 200),
+      active: parseBoolean(body.active, true),
+    });
+    await audit(pool, actor.id, "plan_version.provider_price.upsert", "plan_version", versionId, body);
+    return price;
+  });
+
   app.get("/admin/plans/:planKey", async (request) => {
     await adminRequest(request as RawBodyRequest, "admin:read");
     return adminPlanDetail(
@@ -581,13 +758,16 @@ export async function buildApi(
   app.post("/admin/plans", async (request) => {
     const { actor, body } = await adminRequest(request as RawBodyRequest);
     const plan = await createPlanDraft(pool, {
-      product: parseProduct(body.product),
+      product: body.product == null ? "kasitek" : parseProduct(body.product),
       key: text(body.key, "Plan key", 80),
       name: text(body.name, "Plan name", 120),
       description: optionalText(body.description, 2000),
+      interval: body.interval == null ? "monthly" : parseInterval(body.interval),
+      creditGrantInterval:
+        body.creditGrantInterval == null ? "monthly" : parseInterval(body.creditGrantInterval),
       amountMinor: bigValue(body.amountMinor, "Plan amount", 0n).toString(),
       currency: text(body.currency, "Plan currency", 3).toUpperCase(),
-      taxInclusive: parseBoolean(body.taxInclusive, true),
+      taxInclusive: parseBoolean(body.taxInclusive, false),
       taxRateBps: parseTaxRate(body.taxRateBps ?? config.taxRateBps),
       creditsPerPeriod: parseOptionalWire(body.creditsPerPeriod, "Plan credits"),
       paystackPlanCode: optionalText(body.paystackPlanCode, 120),
@@ -602,6 +782,9 @@ export async function buildApi(
     const { actor, body } = await adminRequest(request as RawBodyRequest);
     const planKey = text((request.params as { planKey: string }).planKey, "Plan key", 80);
     const plan = await createPlanVersionDraft(pool, planKey, {
+      interval: body.interval == null ? undefined : parseInterval(body.interval),
+      creditGrantInterval:
+        body.creditGrantInterval == null ? undefined : parseInterval(body.creditGrantInterval),
       amountMinor:
         body.amountMinor == null
           ? undefined
@@ -611,7 +794,7 @@ export async function buildApi(
           ? undefined
           : text(body.currency, "Plan currency", 3).toUpperCase(),
       taxInclusive:
-        body.taxInclusive == null ? undefined : parseBoolean(body.taxInclusive, true),
+        body.taxInclusive == null ? undefined : parseBoolean(body.taxInclusive, false),
       taxRateBps:
         body.taxRateBps == null ? undefined : parseTaxRate(body.taxRateBps),
       creditsPerPeriod:
@@ -639,6 +822,9 @@ export async function buildApi(
     );
     const before = await getPlanVersionById(pool, versionId).catch(() => null);
     const plan = await updatePlanVersionDraft(pool, versionId, {
+      interval: body.interval == null ? undefined : parseInterval(body.interval),
+      creditGrantInterval:
+        body.creditGrantInterval == null ? undefined : parseInterval(body.creditGrantInterval),
       amountMinor:
         body.amountMinor == null
           ? undefined
@@ -648,7 +834,7 @@ export async function buildApi(
           ? undefined
           : text(body.currency, "Plan currency", 3).toUpperCase(),
       taxInclusive:
-        body.taxInclusive == null ? undefined : parseBoolean(body.taxInclusive, true),
+        body.taxInclusive == null ? undefined : parseBoolean(body.taxInclusive, false),
       taxRateBps:
         body.taxRateBps == null ? undefined : parseTaxRate(body.taxRateBps),
       creditsPerPeriod:
@@ -1164,7 +1350,7 @@ export async function buildApi(
     const { account } = await getAccountForTenant(pool, product, tenantId);
     const planKey = text(body.planKey, "Plan key", 80);
     const plan = await getPlanDetails(pool, planKey);
-    if (plan.product !== product) bad("That plan belongs to another product");
+    if (plan.product !== "kasitek") bad("Only unified kasitek plans can be assigned");
     const subscription = await assignPlan(pool, {
       accountId: account.id,
       planKey,

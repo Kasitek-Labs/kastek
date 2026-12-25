@@ -1,8 +1,12 @@
 import type { Pool } from "pg";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BillingConfig } from "./config.js";
-import { activateCheckout } from "./subscriptions.js";
-import { expireTrialsAndGrace, reconcileSubscription } from "./subscriptions.js";
+import {
+  activateCheckout,
+  applyDueScheduledDowngrades,
+  expireTrialsAndGrace,
+  reconcileSubscription,
+} from "./subscriptions.js";
 import { expireCreditGrants, expireCreditReservations } from "./credits.js";
 import { retryFailedWebhooks } from "./webhooks.js";
 import { activateDueScheduledPlanVersions } from "./catalog.js";
@@ -46,6 +50,7 @@ export async function runWorker(
           config.reconciliationBatchSize,
         );
         const lifecycle = await expireTrialsAndGrace(pool, config);
+        const downgradesApplied = await applyDueScheduledDowngrades(pool, config);
         const scheduledPlans = await activateDueScheduledPlanVersions(pool);
         const checkouts = await reconcilePendingCheckouts(
           pool,
@@ -64,6 +69,7 @@ export async function runWorker(
           expiredReservations,
           trialsExpired: lifecycle.trialsExpired,
           graceExpired: lifecycle.graceExpired,
+          downgradesApplied,
           scheduledPlans,
           checkouts,
           subscriptions,

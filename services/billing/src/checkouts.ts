@@ -10,7 +10,7 @@ import type {
 import type { BillingConfig } from "./config.js";
 import { assertReturnUrl } from "./config.js";
 import { getAccountForTenant } from "./accounts.js";
-import { getActivePlanVersion } from "./catalog.js";
+import { getActivePlanVersion, resolveProviderPriceCode } from "./catalog.js";
 import { getCreditPack } from "./credit-packs.js";
 import { taxBreakdown } from "./money.js";
 import type { BillingProvider } from "./paystack.js";
@@ -30,12 +30,18 @@ export async function createCheckout(
     text(input.planKey, "Plan key", 80),
     account.currency,
   );
-  if (plan.product_key !== input.product)
-    bad("That plan belongs to another product");
-  if (!plan.paystack_plan_code)
-    bad("This plan is not connected to Paystack yet");
+  if (plan.product_key !== "kasitek")
+    bad("Only unified kasitek plans can be checked out");
   if (BigInt(plan.amount_minor) <= 0n)
     bad("This plan does not have a checkout amount");
+  const priceCode = await resolveProviderPriceCode(
+    pool,
+    plan.id,
+    provider.name,
+    plan.currency,
+  );
+  if (!priceCode)
+    bad(`This plan is not connected to ${provider.name} yet`);
   const idempotencyKey = text(input.idempotencyKey, "Checkout idempotency key", 128);
   const email = account.billing_email;
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
@@ -57,7 +63,7 @@ export async function createCheckout(
   );
   if (existing.rows[0]) {
     const checkout = existing.rows[0];
-    if (checkout.plan_version_id !== plan.id)
+    if (checkout.kind !== "subscription" || checkout.plan_version_id !== plan.id)
       conflict("Checkout idempotency key is already used for another plan");
     if (checkout.status === "completed" || checkout.status === "pending") {
       if (!checkout.authorization_url && checkout.status === "pending")
@@ -78,7 +84,7 @@ export async function createCheckout(
        id, reference, idempotency_key, billing_account_id, plan_version_id,
        product_key, provider, status, return_url, expected_amount_minor,
        expected_currency, expected_tax_inclusive, expected_tax_rate_bps
-     ) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10,$11,$12)
+     ) VALUES($1,$2,$3,$4,$5,'kasitek',$6,'pending',$7,$8,$9,$10,$11)
      ON CONFLICT (billing_account_id, provider, idempotency_key) DO NOTHING
      RETURNING ${CHECKOUT_COLUMNS}`,
     [
@@ -87,7 +93,6 @@ export async function createCheckout(
       idempotencyKey,
       account.id,
       plan.id,
-      plan.product_key,
       provider.name,
       returnUrl,
       expected.toString(),
@@ -118,21 +123,22 @@ export async function createCheckout(
   try {
     const initialized = await provider.initializeCheckout({
       email,
-      planCode: plan.paystack_plan_code,
+      planCode: priceCode,
       amountMinor: expected,
       currency: plan.currency,
       reference,
       callbackUrl: returnUrl,
       metadata: {
         billingAccountId: account.id,
-        product: plan.product_key,
+        product: "kasitek",
+        originProduct: input.product,
         tenantId: input.tenantId,
         planKey: plan.plan_key,
         planVersion: plan.version,
       },
     });
     if (initialized.reference !== reference)
-      throw new Error("Paystack returned a different checkout reference");
+      throw new Error("Payment provider returned a different checkout reference");
     await pool.query(
       `UPDATE billing.checkouts
           SET authorization_url=$2, provider_response=$3::jsonb, updated_at=now()
@@ -163,7 +169,6 @@ export async function createCreditPackCheckout(
   const { account } = await getAccountForTenant(pool, input.product, input.tenantId);
   const pack = await getCreditPack(
     pool,
-    input.product,
     text(input.packKey, "Credit pack key", 120),
   );
   const email = input.email?.trim() || account.billing_email;
@@ -209,7 +214,7 @@ export async function createCreditPackCheckout(
        credit_pack_key, product_key, provider, status, return_url,
        expected_amount_minor, expected_currency, expected_tax_inclusive,
        expected_tax_rate_bps
-     ) VALUES($1,$2,$3,$4,'credit_pack',NULL,$5,$6,$7,'pending',$8,$9,$10,$11,$12)
+     ) VALUES($1,$2,$3,$4,'credit_pack',NULL,$5,'kasitek',$6,'pending',$7,$8,$9,$10,$11)
      ON CONFLICT (billing_account_id, provider, idempotency_key) DO NOTHING
      RETURNING ${CHECKOUT_COLUMNS}`,
     [
@@ -218,7 +223,6 @@ export async function createCreditPackCheckout(
       idempotencyKey,
       account.id,
       pack.key,
-      pack.product_key,
       provider.name,
       returnUrl,
       expected.toString(),
@@ -258,12 +262,13 @@ export async function createCreditPackCheckout(
         packKey: pack.key,
         creditsMicroUsd: pack.credits_micro_usd,
         billingAccountId: account.id,
-        product: pack.product_key,
+        product: "kasitek",
+        originProduct: input.product,
         tenantId: input.tenantId,
       },
     });
     if (initialized.reference !== reference)
-      throw new Error("Paystack returned a different checkout reference");
+      throw new Error("Payment provider returned a different checkout reference");
     await pool.query(
       `UPDATE billing.checkouts
           SET authorization_url=$2, provider_response=$3::jsonb, updated_at=now()
@@ -299,7 +304,6 @@ export async function verifyCheckout(
   const checkout = await checkoutForAccount(
     pool,
     account.id,
-    input.product,
     text(input.reference, "Checkout reference", 256),
   );
   if (checkout.status === "completed") {

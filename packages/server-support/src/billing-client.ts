@@ -17,6 +17,8 @@ import type {
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingProduct,
+  BillingProductActivation,
+  BillingSpendCap,
   BillingUsageEventInput,
   BillingUsageEventResult,
 } from "@kasitek-labs/contracts";
@@ -417,6 +419,90 @@ export class BillingClient {
       ),
     );
     this.cache.delete(input.tenantId);
+    return result;
+  }
+
+  async activations(tenantId: string): Promise<BillingProductActivation[]> {
+    return (
+      await this.json<{ activations: BillingProductActivation[] }>(
+        await this.request(
+          "GET",
+          `/internal/activations?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+        ),
+      )
+    ).activations;
+  }
+
+  async spendCaps(tenantId: string): Promise<BillingSpendCap[]> {
+    return (
+      await this.json<{ caps: BillingSpendCap[] }>(
+        await this.request(
+          "GET",
+          `/internal/spend-caps?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+        ),
+      )
+    ).caps;
+  }
+
+  async upsertSpendCap(input: {
+    tenantId: string;
+    targetProduct: BillingProduct;
+    workspaceId?: string | null;
+    monthlyLimitMicroUsd: string;
+    active?: boolean;
+  }): Promise<BillingSpendCap> {
+    return this.json<BillingSpendCap>(
+      await this.request("PUT", "/internal/spend-caps", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+  }
+
+  async deleteSpendCap(
+    tenantId: string,
+    capId: string,
+  ): Promise<{ deleted: boolean }> {
+    return this.json<{ deleted: boolean }>(
+      await this.request(
+        "DELETE",
+        `/internal/spend-caps/${encodeURIComponent(capId)}?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+      ),
+    );
+  }
+
+  async scheduleDowngrade(
+    tenantId: string,
+    subscriptionId: string,
+    planKey: string,
+  ): Promise<{ scheduled: boolean; planKey: string; effectiveAt: string | null }> {
+    const result = await this.json<{
+      scheduled: boolean;
+      planKey: string;
+      effectiveAt: string | null;
+    }>(
+      await this.request(
+        "POST",
+        `/internal/subscriptions/${encodeURIComponent(subscriptionId)}/schedule-downgrade`,
+        { tenantId, planKey, product: this.config.product },
+      ),
+    );
+    this.cache.delete(tenantId);
+    return result;
+  }
+
+  async cancelScheduledDowngrade(
+    tenantId: string,
+    subscriptionId: string,
+  ): Promise<{ canceled: boolean }> {
+    const result = await this.json<{ canceled: boolean }>(
+      await this.request(
+        "POST",
+        `/internal/subscriptions/${encodeURIComponent(subscriptionId)}/cancel-downgrade`,
+        { tenantId, product: this.config.product },
+      ),
+    );
+    this.cache.delete(tenantId);
     return result;
   }
 }

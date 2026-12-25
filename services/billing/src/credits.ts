@@ -6,9 +6,10 @@ import type {
   BillingCreditSettlementResult,
   BillingCreditSummary,
   BillingProduct,
+  BillingSpendCap,
 } from "@kasitek-labs/contracts";
 import { transaction } from "./db.js";
-import { bad, bigValue, conflict, missing, optionalText, text, wire } from "./util.js";
+import { bad, bigValue, conflict, missing, optionalText, slug, text, wire } from "./util.js";
 
 export interface CreditGrantInput {
   billingAccountId: string;
@@ -197,11 +198,21 @@ export async function debitCreditsTx(
   const grants = await client.query<{ id: string; remaining: string; ends_at: string | null }>(
     `SELECT id, remaining::text, ends_at::text
        FROM billing.credit_grants
-      WHERE account_id=$1 AND product_key=$2 AND remaining>0
+      WHERE account_id=$1 AND remaining>0
         AND starts_at<=now() AND (ends_at IS NULL OR ends_at>now())
-      ORDER BY ends_at NULLS LAST, starts_at, created_at
+      ORDER BY
+        CASE source
+          WHEN 'PROMOTION' THEN 1
+          WHEN 'TRIAL' THEN 2
+          WHEN 'PLAN' THEN 3
+          WHEN 'PURCHASE' THEN 5
+          ELSE 4
+        END,
+        ends_at NULLS LAST,
+        starts_at,
+        created_at
       FOR UPDATE`,
-    [account.id, input.product],
+    [account.id],
   );
   const allocations: Array<{ grantId: string; amount: string }> = [];
   for (const grant of grants.rows) {
@@ -616,6 +627,7 @@ interface ReservationRow {
   id: string;
   account_id: string;
   product_key: BillingProduct;
+  workspace_id: string | null;
   reference: string | null;
   idempotency_key: string;
   reserved_micro_usd: string;
@@ -624,12 +636,13 @@ interface ReservationRow {
   expires_at: Date;
 }
 
-const RESERVATION_COLUMNS = `id, account_id, product_key, reference, idempotency_key,
+const RESERVATION_COLUMNS = `id, account_id, product_key, workspace_id, reference, idempotency_key,
   reserved_micro_usd::text, settled_micro_usd::text, status, expires_at`;
 
 export interface ReserveCreditsInput {
   billingAccountId: string;
   product: BillingProduct;
+  workspaceId?: string | null;
   amountMicroUsd: bigint | number | string;
   reference?: string | null;
   idempotencyKey: string;
@@ -637,10 +650,147 @@ export interface ReserveCreditsInput {
   metadata?: Record<string, unknown>;
 }
 
+async function monthlyProductSpendMicroUsd(
+  client: Pool | PoolClient,
+  billingAccountId: string,
+  creditAccountId: string,
+  product: BillingProduct,
+  workspaceId: string | null,
+): Promise<bigint> {
+  const result = await client.query<{ spent: string }>(
+    `SELECT (
+       COALESCE((
+         SELECT SUM(credits_charged)
+           FROM billing.usage_events
+          WHERE billing_account_id = $1
+            AND product = $2
+            AND ($3::text IS NULL OR workspace_id = $3)
+            AND occurred_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+       ), 0)
+       +
+       COALESCE((
+         SELECT SUM(reserved_micro_usd)
+           FROM billing.credit_reservations
+          WHERE account_id = $4
+            AND product_key = $2
+            AND ($3::text IS NULL OR workspace_id = $3)
+            AND status = 'reserved'
+            AND expires_at > now()
+       ), 0)
+     )::text AS spent`,
+    [billingAccountId, product, workspaceId, creditAccountId],
+  );
+  return BigInt(result.rows[0]?.spent ?? "0");
+}
+
+export async function listSpendCaps(
+  pool: Pool | PoolClient,
+  billingAccountId: string,
+): Promise<BillingSpendCap[]> {
+  const account = await pool.query<{ id: string }>(
+    `SELECT id FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [billingAccountId],
+  );
+  const creditAccountId = account.rows[0]?.id ?? "";
+  const caps = await pool.query<{
+    id: string;
+    product_key: BillingProduct;
+    workspace_id: string | null;
+    monthly_limit_micro_usd: string;
+    active: boolean;
+  }>(
+    `SELECT id, product_key, workspace_id, monthly_limit_micro_usd::text, active
+       FROM billing.spend_caps
+      WHERE billing_account_id=$1
+      ORDER BY product_key, workspace_id NULLS FIRST`,
+    [billingAccountId],
+  );
+  const out: BillingSpendCap[] = [];
+  for (const row of caps.rows) {
+    const spent = creditAccountId
+      ? await monthlyProductSpendMicroUsd(
+          pool,
+          billingAccountId,
+          creditAccountId,
+          row.product_key,
+          row.workspace_id,
+        )
+      : 0n;
+    out.push({
+      id: row.id,
+      product: row.product_key,
+      workspaceId: row.workspace_id,
+      monthlyLimitMicroUsd: row.monthly_limit_micro_usd,
+      active: row.active,
+      currentSpentMicroUsd: spent.toString(),
+    });
+  }
+  return out;
+}
+
+export async function upsertSpendCap(
+  pool: Pool,
+  input: {
+    billingAccountId: string;
+    product: BillingProduct;
+    workspaceId?: string | null;
+    monthlyLimitMicroUsd: bigint | number | string;
+    active?: boolean;
+  },
+): Promise<BillingSpendCap> {
+  const product = slug(input.product, "Product");
+  const workspaceId = optionalText(input.workspaceId, 256);
+  const limit = bigValue(input.monthlyLimitMicroUsd, "Monthly spend cap", 0n);
+  const active = input.active ?? true;
+  const existingProduct = await pool.query(
+    `SELECT 1 FROM billing.catalog_products WHERE key=$1 AND active=true`,
+    [product],
+  );
+  if (!existingProduct.rowCount) bad(`Unknown or inactive product: ${product}`);
+  const result = await pool.query<{
+    id: string;
+    product_key: BillingProduct;
+    workspace_id: string | null;
+    monthly_limit_micro_usd: string;
+    active: boolean;
+  }>(
+    `INSERT INTO billing.spend_caps(
+       id, billing_account_id, product_key, workspace_id, monthly_limit_micro_usd, active
+     ) VALUES($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (billing_account_id, product_key, COALESCE(workspace_id, '')) DO UPDATE SET
+       monthly_limit_micro_usd=EXCLUDED.monthly_limit_micro_usd,
+       active=EXCLUDED.active,
+       updated_at=now()
+     RETURNING id, product_key, workspace_id, monthly_limit_micro_usd::text, active`,
+    [`cap_${randomUUID()}`, input.billingAccountId, product, workspaceId, limit.toString(), active],
+  );
+  const row = result.rows[0]!;
+  return {
+    id: row.id,
+    product: row.product_key,
+    workspaceId: row.workspace_id,
+    monthlyLimitMicroUsd: row.monthly_limit_micro_usd,
+    active: row.active,
+  };
+}
+
+export async function deleteSpendCap(
+  pool: Pool,
+  billingAccountId: string,
+  capId: string,
+): Promise<{ deleted: boolean }> {
+  const result = await pool.query(
+    `DELETE FROM billing.spend_caps WHERE id=$1 AND billing_account_id=$2`,
+    [capId, billingAccountId],
+  );
+  if (!result.rowCount) missing("Spend cap not found");
+  return { deleted: true };
+}
+
 /**
  * Atomically reserve credit balance for an in-flight charge. Locks the credit
  * account row so concurrent requests can never reserve more than the available
- * balance (balance - reserved_balance).
+ * balance (balance - reserved_balance) or bypass active spend caps.
  */
 export async function reserveCredits(
   pool: Pool,
@@ -649,6 +799,7 @@ export async function reserveCredits(
   const amount = bigValue(input.amountMicroUsd, "Reservation amount", 1n);
   const idempotencyKey = text(input.idempotencyKey, "Reservation idempotency key", 240);
   const reference = optionalText(input.reference, 240);
+  const workspaceId = optionalText(input.workspaceId, 256);
   if (!(input.expiresAt instanceof Date) || !Number.isFinite(input.expiresAt.getTime()))
     bad("Reservation expiry is invalid");
   return transaction(pool, async (client) => {
@@ -676,8 +827,12 @@ export async function reserveCredits(
         reservedMicroUsd: reservation.reserved_micro_usd,
         availableMicroUsd: summary.available,
         requiredMicroUsd: amount.toString(),
+        rejectionReason: null,
       };
     }
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `credit-account:${account.id}`,
+    ]);
     const locked = await client.query<{ balance: string; reserved_balance: string }>(
       `SELECT balance::text, reserved_balance::text
          FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
@@ -686,6 +841,41 @@ export async function reserveCredits(
     const balance = BigInt(locked.rows[0]!.balance);
     const reserved = BigInt(locked.rows[0]!.reserved_balance);
     const available = balance - reserved > 0n ? balance - reserved : 0n;
+
+    const caps = await client.query<{
+      workspace_id: string | null;
+      monthly_limit_micro_usd: string;
+    }>(
+      `SELECT workspace_id, monthly_limit_micro_usd::text
+         FROM billing.spend_caps
+        WHERE billing_account_id=$1
+          AND product_key=$2
+          AND active=true
+          AND (workspace_id IS NULL OR ($3::text IS NOT NULL AND workspace_id=$3))`,
+      [input.billingAccountId, input.product, workspaceId],
+    );
+    for (const cap of caps.rows) {
+      const spent = await monthlyProductSpendMicroUsd(
+        client,
+        input.billingAccountId,
+        account.id,
+        input.product,
+        cap.workspace_id,
+      );
+      if (spent + amount > BigInt(cap.monthly_limit_micro_usd)) {
+        return {
+          reserved: false,
+          replayed: false,
+          reservationId: null,
+          status: null,
+          reservedMicroUsd: "0",
+          availableMicroUsd: available.toString(),
+          requiredMicroUsd: amount.toString(),
+          rejectionReason: "spend_cap_exceeded" as const,
+        };
+      }
+    }
+
     if (amount > available)
       return {
         reserved: false,
@@ -695,6 +885,7 @@ export async function reserveCredits(
         reservedMicroUsd: "0",
         availableMicroUsd: available.toString(),
         requiredMicroUsd: amount.toString(),
+        rejectionReason: "insufficient_balance" as const,
       };
     const reservationId = `crr_${randomUUID()}`;
     await client.query(
@@ -705,13 +896,14 @@ export async function reserveCredits(
     );
     await client.query(
       `INSERT INTO billing.credit_reservations(
-         id, account_id, product_key, reference, idempotency_key,
+         id, account_id, product_key, workspace_id, reference, idempotency_key,
          reserved_micro_usd, status, expires_at, metadata
-       ) VALUES($1,$2,$3,$4,$5,$6,'reserved',$7,$8)`,
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,'reserved',$8,$9)`,
       [
         reservationId,
         account.id,
         input.product,
+        workspaceId,
         reference,
         idempotencyKey,
         amount.toString(),
@@ -727,6 +919,7 @@ export async function reserveCredits(
       reservedMicroUsd: amount.toString(),
       availableMicroUsd: (available - amount).toString(),
       requiredMicroUsd: amount.toString(),
+      rejectionReason: null,
     };
   });
 }
@@ -735,6 +928,7 @@ export interface SettleCreditReservationInput {
   billingAccountId: string;
   product: BillingProduct;
   tenantId: string;
+  workspaceId?: string | null;
   reservationId: string;
   actualMicroUsd: bigint | number | string;
   meterKey?: string | null;
@@ -823,18 +1017,20 @@ export async function settleCreditReservation(
       ],
     );
     if (meterKey) {
+      const workspaceId = optionalText(input.workspaceId, 256) ?? row.workspace_id;
       await client.query(
         `INSERT INTO billing.usage_events(
-           id, billing_account_id, product, tenant_id, meter_key, quantity,
+           id, billing_account_id, product, tenant_id, workspace_id, meter_key, quantity,
            occurred_at, source_type, source_id, idempotency_key,
            currency, credits_charged, credit_ledger_id, metadata
-         ) VALUES($1,$2,$3,$4,$5,$6,now(),'credit_reservation',$7,$8,'USD',$9,$10,$11)
+         ) VALUES($1,$2,$3,$4,$5,$6,$7,now(),'credit_reservation',$8,$9,'USD',$10,$11,$12)
          ON CONFLICT (idempotency_key) DO NOTHING`,
         [
           `use_${randomUUID()}`,
           input.billingAccountId,
           input.product,
           tenantId,
+          workspaceId,
           meterKey,
           actual.toString(),
           row.id,

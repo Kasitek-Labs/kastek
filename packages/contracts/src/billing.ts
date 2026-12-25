@@ -1,7 +1,14 @@
 // Central billing contracts shared by Growth, Agents, Agency, Spectra, and the
 // billing service. Money is always a decimal string in minor units so JavaScript
 // consumers never lose integer precision through JSON.
-export type BillingProduct = "growth" | "agents" | "agency" | "spectra";
+export type BillingProduct =
+  | "kasitek"
+  | "platform"
+  | "growth"
+  | "agents"
+  | "agency"
+  | "spectra"
+  | (string & {});
 export type BillingSubscriptionStatus =
   | "trialing"
   | "active"
@@ -15,7 +22,7 @@ export type BillingAccessState =
   | "grace"
   | "read_only"
   | "none";
-export type BillingPlanInterval = "monthly";
+export type BillingPlanInterval = "monthly" | "annual";
 export type BillingInvoiceStatus =
   | "draft"
   | "open"
@@ -33,6 +40,7 @@ export interface BillingPlanSummary {
   versionId: string;
   status: "draft" | "scheduled" | "active" | "retired";
   interval: BillingPlanInterval;
+  creditGrantInterval?: BillingPlanInterval;
   currency: string;
   amountMinor: string;
   taxInclusive: boolean;
@@ -40,13 +48,23 @@ export interface BillingPlanSummary {
   grossAmountMinor: string;
   creditsPerPeriod: string | null;
   checkoutReady: boolean;
+  providerPrices?: Array<{
+    provider: string;
+    currency: string;
+    externalPriceId: string;
+    active: boolean;
+  }>;
   effectiveFrom: string | null;
   effectiveTo: string | null;
   notes: string | null;
   entitlements: Array<{
     key: string;
     value: unknown;
+    product?: BillingProduct;
     kind: "feature" | "limit" | "meter";
+    scope?: "org" | "workspace";
+    resetPolicy?: "none" | "daily" | "monthly";
+    enforcement?: "hard_limit" | "soft_limit" | "feature_flag";
     name: string;
     description: string | null;
     unit: string | null;
@@ -71,6 +89,9 @@ export interface BillingSubscriptionSummary {
   graceEndsAt: string | null;
   cancelAtPeriodEnd: boolean;
   provider: string | null;
+  scheduledPlanVersionId?: string | null;
+  scheduledPlanKey?: string | null;
+  scheduledPlanName?: string | null;
 }
 
 export interface BillingCreditSummary {
@@ -95,7 +116,7 @@ export interface BillingCreditPackSummary {
   amountMinor: string;
   taxInclusive: boolean;
   taxRateBps: number;
-  /** Customer-facing gross charge in minor currency units (includes VAT when tax-inclusive). */
+  /** Customer-facing total charge in minor currency units (includes tax only when taxRateBps > 0). */
   grossAmountMinor: string;
   /** AI credit value added to the wallet on payment, in micro-USD. */
   creditsMicroUsd: string;
@@ -123,6 +144,7 @@ export interface BillingCreditPackCheckoutResult {
 export interface BillingCreditReservationInput {
   tenantId: string;
   amountMicroUsd: string;
+  workspaceId?: string | null;
   reference?: string | null;
   idempotencyKey: string;
   ttlSeconds?: number;
@@ -138,14 +160,38 @@ export interface BillingCreditReservationResult {
   reservedMicroUsd: string;
   availableMicroUsd: string;
   requiredMicroUsd: string;
+  rejectionReason?: "insufficient_balance" | "spend_cap_exceeded" | null;
 }
 
 export interface BillingCreditSettlementInput {
   tenantId: string;
   actualMicroUsd: string;
+  workspaceId?: string | null;
   meterKey?: string;
   reference?: string | null;
   metadata?: Record<string, unknown>;
+}
+
+export interface BillingSpendCap {
+  id: string;
+  product: BillingProduct;
+  workspaceId: string | null;
+  monthlyLimitMicroUsd: string;
+  active: boolean;
+  currentSpentMicroUsd?: string;
+}
+
+export interface BillingProductActivation {
+  product: BillingProduct;
+  name: string;
+  description: string | null;
+  tenantMode: "single" | "multi";
+  status: "active" | "included_unclaimed";
+  tenants: Array<{
+    tenantId: string;
+    role: string;
+    status: string;
+  }>;
 }
 
 export interface BillingCreditSettlementResult {
