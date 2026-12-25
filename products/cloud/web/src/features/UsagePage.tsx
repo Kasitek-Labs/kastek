@@ -10,7 +10,6 @@ import {
 import type {
   BillingCreditPackSummary,
   BillingInvoiceSummary,
-  BillingPlanSummary,
   CloudBillingOverview,
   CloudEntitlementSummary,
   CloudUsageSummary,
@@ -33,6 +32,8 @@ import {
   readLedger,
   usageMetricLabel,
 } from "./billingFormat";
+
+const CONSOLE_BILLING_URL = `${(import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "")}/#subscriptions`;
 
 type Notice = { tone: "success" | "warning" | "danger" | "info"; message: string };
 
@@ -57,11 +58,8 @@ export function UsagePage({ serverId }: { serverId?: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [checkoutBusy, setCheckoutBusy] = useState<string | null>(null);
   const [buyOpen, setBuyOpen] = useState(false);
   const [packBusy, setPackBusy] = useState<string | null>(null);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [subscriptionBusy, setSubscriptionBusy] = useState(false);
   const [selectedInvoice, setSelectedInvoice] =
     useState<BillingInvoiceSummary | null>(null);
   const verifiedReference = useRef<string | null>(null);
@@ -157,22 +155,6 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     );
   }
 
-  const upgradePlan = async (plan: BillingPlanSummary) => {
-    if (!activeWorkspace) return;
-    setCheckoutBusy(plan.key);
-    setNotice(null);
-    try {
-      const { checkout } = await cloudApi.checkoutSubscription(activeWorkspace.id, {
-        planKey: plan.key,
-        idempotencyKey: createIdempotencyKey(`plan-${plan.key}`),
-      });
-      window.location.assign(checkout.authorizationUrl);
-    } catch (cause) {
-      setNotice({ tone: "danger", message: errorMessage(cause) });
-      setCheckoutBusy(null);
-    }
-  };
-
   const buyCredits = async (pack: BillingCreditPackSummary) => {
     if (!activeWorkspace) return;
     setPackBusy(pack.key);
@@ -189,75 +171,13 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     }
   };
 
-  const cancelSubscription = async () => {
-    if (!activeWorkspace || !overview?.subscription) return;
-    setSubscriptionBusy(true);
-    setNotice(null);
-    try {
-      const result = await cloudApi.cancelBillingSubscription(
-        activeWorkspace.id,
-        overview.subscription.id,
-      );
-      setCancelOpen(false);
-      setNotice({
-        tone: "success",
-        message: result.cancelAtPeriodEnd
-          ? "Subscription cancels at period end."
-          : "Subscription canceled.",
-      });
-      await load();
-      void refresh();
-    } catch (cause) {
-      setCancelOpen(false);
-      setNotice({ tone: "danger", message: errorMessage(cause) });
-    } finally {
-      setSubscriptionBusy(false);
-    }
-  };
-
-  const reactivateSubscription = async () => {
-    if (!activeWorkspace || !overview?.subscription) return;
-    setSubscriptionBusy(true);
-    setNotice(null);
-    try {
-      await cloudApi.reactivateBillingSubscription(
-        activeWorkspace.id,
-        overview.subscription.id,
-      );
-      setNotice({ tone: "success", message: "Subscription reactivated." });
-      await load();
-      void refresh();
-    } catch (cause) {
-      setNotice({ tone: "danger", message: errorMessage(cause) });
-    } finally {
-      setSubscriptionBusy(false);
-    }
-  };
-
   const billing = overview;
   const configured = billing?.configured === true;
   const credits = billing?.credits ?? null;
   const isFreePlan =
     !billing?.plan ||
-    billing.plan.key === "agents-free" ||
+    billing.plan.key === "kasitek-free" ||
     billing.plan.key.endsWith("-free");
-  const paidPlans = (billing?.plans ?? [])
-    .filter((plan) => {
-      try {
-        return BigInt(plan.amountMinor) > 0n && plan.status === "active";
-      } catch {
-        return false;
-      }
-    })
-    .sort((left, right) => {
-      try {
-        const leftAmount = BigInt(left.amountMinor);
-        const rightAmount = BigInt(right.amountMinor);
-        return leftAmount < rightAmount ? -1 : leftAmount > rightAmount ? 1 : 0;
-      } catch {
-        return 0;
-      }
-    });
   const activePurchasePacks = (billing?.creditPacks ?? []).filter(
     (pack) => pack.active !== false,
   );
@@ -371,7 +291,11 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                     <Badge tone={accessTone(billing.access)}>
                       {accessLabel(billing.access)}
                     </Badge>
-                    {billing.subscription?.cancelAtPeriodEnd ? (
+                    {billing.subscription?.scheduledPlanKey ? (
+                      <Badge tone="warning">
+                        Switches to {billing.subscription.scheduledPlanName ?? billing.subscription.scheduledPlanKey}
+                      </Badge>
+                    ) : billing.subscription?.cancelAtPeriodEnd ? (
                       <Badge tone="warning">Cancels at period end</Badge>
                     ) : null}
                   </div>
@@ -395,66 +319,16 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                   </div>
                 </div>
 
-                {paidPlans.length > 0 ? (
-                  <div className="billing-plan-list" style={{ marginTop: 14 }}>
-                    {paidPlans.map((plan) => {
-                      const current = billing.plan?.key === plan.key;
-                      return (
-                        <div className="billing-plan-row" key={plan.key}>
-                          <div className="billing-plan-copy">
-                            <span className="billing-plan-name">{plan.name}</span>
-                            <span className="billing-plan-meta">
-                              {formatZarMinor(plan.grossAmountMinor)}/mo
-                              {plan.creditsPerPeriod
-                                ? ` · ${formatCredits(plan.creditsPerPeriod)} credits`
-                                : ""}
-                            </span>
-                          </div>
-                          {current ? (
-                            <Badge tone="success">Current</Badge>
-                          ) : canManage ? (
-                            <Button
-                              size="sm"
-                              variant={isFreePlan ? "primary" : "secondary"}
-                              disabled={!plan.checkoutReady || checkoutBusy !== null}
-                              onClick={() => void upgradePlan(plan)}
-                            >
-                              {checkoutBusy === plan.key
-                                ? "Opening…"
-                                : isFreePlan
-                                  ? "Upgrade"
-                                  : "Switch"}
-                            </Button>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-
-                {canManage && !isFreePlan && billing.subscription ? (
-                  <div className="billing-plan-actions">
-                    {billing.subscription.cancelAtPeriodEnd ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={subscriptionBusy}
-                        onClick={() => void reactivateSubscription()}
-                      >
-                        {subscriptionBusy ? "Working…" : "Reactivate"}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={subscriptionBusy}
-                        onClick={() => setCancelOpen(true)}
-                      >
-                        Cancel plan
-                      </Button>
-                    )}
-                  </div>
-                ) : null}
+                <div className="billing-plan-actions" style={{ marginTop: 14 }}>
+                  <a
+                    href={CONSOLE_BILLING_URL}
+                    className="btn btn-secondary btn-sm"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Manage plan →
+                  </a>
+                </div>
               </section>
 
               <section className="card card-pad" aria-label="Usage this month">
@@ -625,7 +499,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                   <span className="billing-plan-name">{pack.name}</span>
                   <span className="billing-plan-meta">
                     {formatZarMinor(pack.grossAmountMinor)}
-                    {pack.taxInclusive ? " incl. VAT" : " + VAT"}
+                    {pack.taxRateBps > 0 ? (pack.taxInclusive ? " incl. VAT" : " + VAT") : ""}
                   </span>
                 </div>
                 <Button
@@ -640,36 +514,6 @@ export function UsagePage({ serverId }: { serverId?: string }) {
             ))}
           </div>
         )}
-      </Modal>
-
-      <Modal
-        open={cancelOpen}
-        title="Cancel plan?"
-        onClose={() => {
-          if (!subscriptionBusy) setCancelOpen(false);
-        }}
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              disabled={subscriptionBusy}
-              onClick={() => setCancelOpen(false)}
-            >
-              Keep plan
-            </Button>
-            <Button
-              variant="danger"
-              disabled={subscriptionBusy}
-              onClick={() => void cancelSubscription()}
-            >
-              {subscriptionBusy ? "Canceling…" : "Cancel plan"}
-            </Button>
-          </>
-        }
-      >
-        <p className="muted">
-          Paid features stay active until the current period ends.
-        </p>
       </Modal>
 
       <Modal
@@ -703,12 +547,14 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                   {formatZarMinor(selectedInvoice.totalMinor)}
                 </span>
               </div>
-              <div className="kv-row">
-                <span className="kv-key">VAT ({formatPercent(selectedInvoice.taxRateBps)})</span>
-                <span className="kv-val">
-                  {formatZarMinor(selectedInvoice.taxMinor)}
-                </span>
-              </div>
+              {selectedInvoice.taxRateBps > 0 ? (
+                <div className="kv-row">
+                  <span className="kv-key">VAT ({formatPercent(selectedInvoice.taxRateBps)})</span>
+                  <span className="kv-val">
+                    {formatZarMinor(selectedInvoice.taxMinor)}
+                  </span>
+                </div>
+              ) : null}
             </div>
             {selectedInvoice.lines.length > 0 ? (
               <div className="billing-invoice-lines">

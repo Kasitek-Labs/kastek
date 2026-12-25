@@ -186,14 +186,6 @@ export const cloudApi = {
     request<{ entitlements: CloudEntitlementSummary }>(`${workspacePath(workspaceId)}/entitlements`),
   billingOverview: (workspaceId: string) =>
     request<{ billing: CloudBillingOverview }>(`${workspacePath(workspaceId)}/billing/overview`),
-  checkoutSubscription: (
-    workspaceId: string,
-    input: { planKey: string; idempotencyKey: string; returnUrl?: string },
-  ) =>
-    request<CloudBillingCheckoutResponse>(`${workspacePath(workspaceId)}/billing/checkout/subscription`, {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
   checkoutCreditPack: (
     workspaceId: string,
     input: { packKey: string; idempotencyKey: string; returnUrl?: string },
@@ -206,16 +198,6 @@ export const cloudApi = {
     request<CloudBillingVerificationResponse>(
       `${workspacePath(workspaceId)}/billing/checkout/${encodeURIComponent(reference)}/verify`,
       { method: "POST", body: "{}" },
-    ),
-  cancelBillingSubscription: (workspaceId: string, subscriptionId: string) =>
-    request<CloudBillingSubscriptionActionResponse>(
-      `${workspacePath(workspaceId)}/billing/subscription/cancel`,
-      { method: "POST", body: JSON.stringify({ subscriptionId }) },
-    ),
-  reactivateBillingSubscription: (workspaceId: string, subscriptionId: string) =>
-    request<CloudBillingSubscriptionActionResponse>(
-      `${workspacePath(workspaceId)}/billing/subscription/reactivate`,
-      { method: "POST", body: JSON.stringify({ subscriptionId }) },
     ),
   billingLedger: (workspaceId: string) =>
     request<CloudBillingLedgerResponse>(`${workspacePath(workspaceId)}/billing/ledger`),

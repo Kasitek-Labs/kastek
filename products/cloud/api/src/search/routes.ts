@@ -259,7 +259,7 @@ export function registerSearchRoutes(
         402,
         "PLAN_REQUIRED",
         "Managed web search requires a Starter plan or higher",
-        { details: { feature: "agents.feature.web_search", requiredPlan: "agents-starter" } },
+        { details: { feature: "agents.feature.web_search", requiredPlan: "kasitek-starter" } },
       );
     }
     const monthlyLimit = snapshot.meters.web_search?.limit;

@@ -64,7 +64,7 @@ interface FakeTenant {
 }
 
 export const FREE_PLAN: FakeTenantConfig = {
-  planKey: "agents-free",
+  planKey: "kasitek-free",
   planName: "Free",
   access: "active",
   creditsMicroUsd: "1000000",
@@ -82,7 +82,7 @@ export const FREE_PLAN: FakeTenantConfig = {
 };
 
 export const PAID_PLAN: FakeTenantConfig = {
-  planKey: "agents-starter",
+  planKey: "kasitek-starter",
   planName: "Starter",
   access: "active",
   creditsMicroUsd: "10000000",
@@ -90,29 +90,29 @@ export const PAID_PLAN: FakeTenantConfig = {
   features: { "agents.feature.manage": true, "agents.feature.web_search": true },
   limits: {
     "limit.agent_count": 3,
-    "limit.web_search_monthly": 500,
+    "limit.web_search_monthly": 250,
   },
   meters: {
-    web_search: { used: "0", limit: "500" },
+    web_search: { used: "0", limit: "250" },
     agent_ai_cost: { used: "0", limit: null },
     agent_web_search_cost: { used: "0", limit: null },
   },
 };
 
 export const SAMPLE_PLAN: BillingPlanSummary = {
-  key: "agents-starter",
+  key: "kasitek-starter",
   name: "Starter",
-  description: "Three agents, web search and monthly AI credits.",
-  product: "agents",
+  description: "Small teams launching agents, campaigns, client portals and evaluations.",
+  product: "kasitek",
   version: 1,
   versionId: "plv_test_starter",
   status: "active",
   interval: "monthly",
   currency: "ZAR",
-  amountMinor: "35000",
-  taxInclusive: true,
-  taxRateBps: 1500,
-  grossAmountMinor: "35000",
+  amountMinor: "49900",
+  taxInclusive: false,
+  taxRateBps: 0,
+  grossAmountMinor: "49900",
   creditsPerPeriod: "10000000",
   checkoutReady: true,
   effectiveFrom: new Date("2026-01-01T00:00:00.000Z").toISOString(),
@@ -123,15 +123,15 @@ export const SAMPLE_PLAN: BillingPlanSummary = {
 
 export const SAMPLE_PACKS: BillingCreditPackSummary[] = [
   {
-    key: "agents-credits-10usd",
-    product: "agents",
+    key: "kasitek-credits-10usd",
+    product: "kasitek",
     name: "$10 AI credits",
-    description: "Top up $10 of managed AI and web-search credits.",
+    description: "Top up $10 of non-expiring AI credits usable across all KasiTek products.",
     currency: "ZAR",
-    amountMinor: "19900",
-    taxInclusive: true,
-    taxRateBps: 1500,
-    grossAmountMinor: "19900",
+    amountMinor: "24900",
+    taxInclusive: false,
+    taxRateBps: 0,
+    grossAmountMinor: "24900",
     creditsMicroUsd: "10000000",
     expiresInDays: null,
     displayOrder: 10,
@@ -160,7 +160,7 @@ export class FakeBillingClient implements CloudBillingClient {
 
   seed(tenantId: string, config: FakeTenantConfig = FREE_PLAN): void {
     const merged: FakeTenantConfig = { ...this.defaults, ...config };
-    const planKey = merged.planKey ?? "agents-free";
+    const planKey = merged.planKey ?? "kasitek-free";
     const access = merged.access ?? "active";
     const balance = BigInt(merged.creditsMicroUsd ?? "1000000");
     const purchased = BigInt(merged.purchasedAvailableMicroUsd ?? "0");
@@ -175,11 +175,11 @@ export class FakeBillingClient implements CloudBillingClient {
       ...(merged.meters ?? {}),
     };
     const subscription =
-      planKey === "agents-free"
+      planKey === "kasitek-free"
         ? null
         : {
             id: `sub_${this.counter++}`,
-            product: "agents" as const,
+            product: "kasitek" as const,
             planKey,
             planName: merged.planName ?? "Starter",
             planVersion: 1,
@@ -195,7 +195,7 @@ export class FakeBillingClient implements CloudBillingClient {
       accountId: `acct_${tenantId}`,
       product: "agents",
       access,
-      plan: { key: planKey, name: merged.planName ?? (planKey === "agents-free" ? "Free" : "Starter"), version: 1 },
+      plan: { key: planKey, name: merged.planName ?? (planKey === "kasitek-free" ? "Free" : "Starter"), version: 1 },
       subscription,
       features,
       limits,
@@ -206,7 +206,7 @@ export class FakeBillingClient implements CloudBillingClient {
       grants: [
         {
           id: `grt_${tenantId}`,
-          source: purchased > 0n ? "PURCHASE" : planKey === "agents-free" ? "PROMOTION" : "PLAN",
+          source: purchased > 0n ? "PURCHASE" : planKey === "kasitek-free" ? "PROMOTION" : "PLAN",
           amount: balance.toString(),
           remainingAmount: balance.toString(),
         },
@@ -340,7 +340,7 @@ export class FakeBillingClient implements CloudBillingClient {
       subscriptionId: null,
       invoiceId: "inv_test_pack",
       kind: "credit_pack",
-      creditPackKey: "agents-credits-10usd",
+      creditPackKey: "kasitek-credits-10usd",
       creditsGrantedMicroUsd: "10000000",
     };
   }

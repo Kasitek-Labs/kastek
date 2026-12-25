@@ -6,9 +6,7 @@ import type { AdmissionEntitlements } from "../../execution/admission/entitlemen
 
 /** Plans without a paid entitlement. They keep free managed models only. */
 export const freePlanKeys: ReadonlySet<string> = new Set([
-  "agents-free",
-  "growth-free",
-  "agency-free",
+  "kasitek-free",
 ]);
 
 export function billingPaidPlan(snapshot: BillingEntitlementSnapshot): boolean {
@@ -220,22 +218,6 @@ export function assertManagedModelAllowance(
     403,
     "The monthly AI usage allowance is used up. Upgrade the plan, add your own provider, or wait for the next billing period.",
   );
-}
-
-/** Customer-supplied provider keys are a paid-plan capability. Credits are not required to add one. */
-export async function assertAgentsPaidPlan(
-  pool: Pool,
-  organizationId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<void> {
-  if (!agentsBillingEnforcementEnabled(env)) return;
-  const snapshot = await agentsBillingSnapshot(pool, organizationId, env);
-  if (!billingPaidPlan(snapshot))
-    throw new PlatformError(
-      "BILLING_PLAN_REQUIRED",
-      403,
-      "Bringing your own model provider is available on a paid plan",
-    );
 }
 
 /** Admission checks backed by the Agents billing service. Composition injects this port. */

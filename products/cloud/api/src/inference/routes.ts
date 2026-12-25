@@ -608,7 +608,7 @@ export function registerInferenceRoutes(
         const snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId);
         if (model.tier === "paid" && !isPaidPlanSnapshot(snapshot)) {
           throw new CloudHttpError(402, "PLAN_REQUIRED", "Upgrade to a paid plan to use this model", {
-            details: { model: model.id, tier: "paid", requiredPlan: "agents-starter" },
+            details: { model: model.id, tier: "paid", requiredPlan: "kasitek-starter" },
           });
         }
         const effectiveMaxOutputTokens =

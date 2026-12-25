@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Alert02Icon } from "@hugeicons/core-free-icons";
 import { billingAllowance } from "@kasitek-labs/ui/billing-allowance";
 import { PiArrowClockwise as RefreshCw } from "react-icons/pi";
 import { Button } from "@/components/ui/button";
-import { useConfirmationDialog } from "@/components/ui/confirmation-provider";
 import { api, organizationPath } from "./api";
 import "./management.css";
 import "./workspace-surfaces.css";
+
+export const CONSOLE_BILLING_URL = `${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`;
 
 type Invoice = {
   invoiceNumber: string;
@@ -21,27 +21,6 @@ type Invoice = {
   product: string | null;
 };
 
-export type Plan = {
-  key: string;
-  name: string;
-  description: string | null;
-  product: string;
-  currency: string;
-  amountMinor: string;
-  creditsPerPeriod: string | null;
-  checkoutReady: boolean;
-  entitlements: Array<{
-    key: string;
-    name: string;
-    description: string | null;
-    kind: "feature" | "limit";
-    value: unknown;
-    unit: string | null;
-    displayGroup: string | null;
-    displayOrder: number;
-  }>;
-};
-
 type Subscription = {
   id: string;
   product: string;
@@ -50,6 +29,8 @@ type Subscription = {
   status: string;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  scheduledPlanKey?: string | null;
+  scheduledPlanName?: string | null;
 };
 
 type Usage = {
@@ -82,7 +63,6 @@ export type Billing = {
     issues?: Array<{ id: string; issueType: string; status: string; createdAt: string }>;
   } | null;
   invoices: Invoice[];
-  plans: Plan[];
   usage?: Usage | null;
   snapshot?: {
     plan?: { key: string; name: string; version: number } | null;
@@ -132,10 +112,6 @@ function statusLabel(value: string | null | undefined) {
 export function useBillingData(organizationId: string) {
   const [data, setData] = useState<Billing | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [checkoutBusy, setCheckoutBusy] = useState("");
-  const [subscriptionBusy, setSubscriptionBusy] = useState(false);
-  const verified = useRef(false);
 
   async function refresh() {
     setError("");
@@ -151,105 +127,36 @@ export function useBillingData(organizationId: string) {
     let active = true;
     setData(null);
     setError("");
-    const params = new URLSearchParams(window.location.search);
-    const reference = params.get("reference");
-    const payment = params.get("payment");
-    const verification =
-      payment === "complete" && reference && !verified.current
-        ? (verified.current = true,
-          api(
-            `${organizationPath(organizationId)}/billing/checkout/${encodeURIComponent(reference)}/verify`,
-            {},
-            "POST",
-          )
-            .then(() => setNotice("Payment received. Your plan will update shortly."))
-            .catch((cause) =>
-              setError(cause instanceof Error ? cause.message : "Payment could not be verified"),
-            )
-            .finally(() => {
-              params.delete("payment");
-              params.delete("reference");
-              params.delete("trxref");
-              const query = params.toString();
-              window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
-            }))
-        : Promise.resolve();
-    void verification
-      .then(() =>
-        api<Billing>(`${organizationPath(organizationId)}/billing`)
-          .then((result) => {
-            if (active) setData(result);
-          })
-          .catch((cause) => {
-            if (active) setError(cause instanceof Error ? cause.message : "Billing could not be loaded");
-          }),
-      );
+    void api<Billing>(`${organizationPath(organizationId)}/billing`)
+      .then((result) => {
+        if (active) setData(result);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Billing could not be loaded");
+      });
     return () => {
       active = false;
     };
   }, [organizationId]);
 
-  async function startCheckout(planKey: string) {
-    setCheckoutBusy(planKey);
-    setError("");
-    setNotice("");
-    try {
-      const result = await api<{ authorizationUrl: string }>(
-        `${organizationPath(organizationId)}/billing/checkout`,
-        { planKey, idempotencyKey: crypto.randomUUID() },
-        "POST",
-      );
-      window.location.assign(result.authorizationUrl);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Checkout could not be started");
-      setCheckoutBusy("");
-    }
-  }
-
-  async function changeSubscription(action: "cancel" | "reactivate") {
-    setSubscriptionBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      await api(`${organizationPath(organizationId)}/billing/subscription/${action}`, {}, "POST");
-      setNotice(action === "cancel"
-        ? "Plan canceled. Access continues until the end of the current period."
-        : "Plan resumed.");
-      await refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The plan could not be updated");
-    } finally {
-      setSubscriptionBusy(false);
-    }
-  }
-
   return {
     data,
     error,
-    notice,
-    checkoutBusy,
-    startCheckout,
     refresh,
-    subscriptionBusy,
-    cancelPlan: () => changeSubscription("cancel"),
-    resumePlan: () => changeSubscription("reactivate"),
   };
 }
 
 export function BillingSettings({ organizationId }: { organizationId: string }) {
-  const { data, error, notice, refresh, cancelPlan, resumePlan, subscriptionBusy } = useBillingData(organizationId);
-  const { confirm } = useConfirmationDialog();
+  const { data, error, refresh } = useBillingData(organizationId);
   const account = data?.account;
   const subscription =
-    account?.subscriptions?.find((item) => item.product === "agents") ??
+    account?.subscriptions?.find((item) => item.product === "kasitek") ??
     account?.subscriptions?.[0];
-  const paidSubscription = Boolean(subscription && subscription.planKey !== "agents-free");
   const invoices = data?.invoices ?? account?.invoices ?? [];
 
   return (
     <div className="space-y-5">
       {error ? <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p> : null}
-      {notice ? <p className="rounded-lg border border-primary/25 bg-primary/5 p-3 text-sm text-primary">{notice}</p> : null}
       {!data && !error ? <p className="text-sm text-muted-foreground">Loading billing…</p> : null}
       {data && !data.configured ? (
         <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
@@ -272,11 +179,13 @@ export function BillingSettings({ organizationId }: { organizationId: string }) 
                   </span>
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  {subscription?.cancelAtPeriodEnd
-                    ? `Access ends ${date(subscription.currentPeriodEnd)}`
-                    : subscription?.currentPeriodEnd
-                      ? `Renews ${date(subscription.currentPeriodEnd)}`
-                      : "No renewal date"}
+                  {subscription?.scheduledPlanName
+                    ? `Moves to ${subscription.scheduledPlanName} on ${date(subscription.currentPeriodEnd)}`
+                    : subscription?.cancelAtPeriodEnd
+                      ? `Access ends ${date(subscription.currentPeriodEnd)}`
+                      : subscription?.currentPeriodEnd
+                        ? `Renews ${date(subscription.currentPeriodEnd)}`
+                        : "Managed in KasiTek Console"}
                 </p>
               </div>
               <div className="flex flex-col items-end gap-3">
@@ -290,31 +199,9 @@ export function BillingSettings({ organizationId }: { organizationId: string }) 
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Button asChild variant="outline" size="sm"><Link to="/app/upgrade">Change plan</Link></Button>
-                  {paidSubscription ? (
-                    subscription?.cancelAtPeriodEnd ? (
-                      <Button size="sm" variant="outline" disabled={subscriptionBusy} onClick={() => void resumePlan()}>
-                        {subscriptionBusy ? "Working…" : "Resume plan"}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={subscriptionBusy}
-                        onClick={() => void (async () => {
-                          if (!await confirm({
-                            title: "Cancel plan?",
-                            description: "Access continues until the end of the current period. The workspace then moves to Free.",
-                            confirmLabel: "Cancel plan",
-                            variant: "destructive",
-                          })) return;
-                          await cancelPlan();
-                        })()}
-                      >
-                        Cancel plan
-                      </Button>
-                    )
-                  ) : null}
+                  <Button asChild variant="outline" size="sm">
+                    <a href={CONSOLE_BILLING_URL} target="_blank" rel="noreferrer">Manage plan →</a>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -412,7 +299,7 @@ export function UsageSettings({ organizationId }: { organizationId: string }) {
   const usage = data?.usage;
   const account = data?.account;
   const subscription =
-    account?.subscriptions?.find((item) => item.product === "agents") ??
+    account?.subscriptions?.find((item) => item.product === "kasitek") ??
     account?.subscriptions?.[0];
   const tokenMeter = data?.snapshot?.meters?.agent_tokens;
   const modelRequests = (data?.modelUsage ?? []).reduce((sum, item) => sum + item.requests, 0);
@@ -454,7 +341,7 @@ export function UsageSettings({ organizationId }: { organizationId: string }) {
                     <p className="text-sm font-medium text-destructive">AI usage allowance used up</p>
                     <p className="mt-1 text-sm text-destructive">
                       New AI requests are blocked until the next billing period.{" "}
-                      <Link className="font-medium underline underline-offset-2" to="/app/upgrade">View plans</Link>
+                      <a className="font-medium underline underline-offset-2" href={CONSOLE_BILLING_URL} target="_blank" rel="noreferrer">Manage plan →</a>
                     </p>
                   </div>
                 </div>
@@ -467,7 +354,7 @@ export function UsageSettings({ organizationId }: { organizationId: string }) {
                     <p className="text-sm font-medium text-status-attention">AI usage at {allowance.percent}%</p>
                     <p className="mt-1 text-sm text-status-attention">
                       New AI requests stop at 100%.{" "}
-                      <Link className="font-medium underline underline-offset-2" to="/app/upgrade">View plans</Link>
+                      <a className="font-medium underline underline-offset-2" href={CONSOLE_BILLING_URL} target="_blank" rel="noreferrer">Manage plan →</a>
                     </p>
                   </div>
                 </div>

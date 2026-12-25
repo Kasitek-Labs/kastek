@@ -50,7 +50,7 @@ async function waitForServer(url, child) {
 function createBillingApi(fixtureOrigin) {
   const now = () => new Date().toISOString();
   const state = {
-    plan: { key: "agents-free", name: "Free", version: 1 },
+    plan: { key: "kasitek-free", name: "Free", version: 1 },
     paid: false,
     subscription: null,
     balance: 1_000_000n,
@@ -63,7 +63,7 @@ function createBillingApi(fixtureOrigin) {
         type: "grant",
         amount: "1000000",
         balanceAfter: "1000000",
-        reference: "starter:agents:acct_billing",
+        reference: "starter:kasitek:acct_billing",
         createdAt: "2026-12-01T10:00:00.000Z",
       },
     ],
@@ -98,7 +98,7 @@ function createBillingApi(fixtureOrigin) {
       "limit.web_search_monthly": state.paid ? 500 : 0,
     },
     meters: {
-      web_search: { used: "2", limit: state.paid ? "500" : "0" },
+      web_search: { used: "2", limit: state.paid ? "250" : "0" },
       agent_ai_cost: { used: "1200", limit: null },
       agent_web_search_cost: { used: "5750", limit: null },
     },
@@ -110,40 +110,18 @@ function createBillingApi(fixtureOrigin) {
         { meterKey: "agent_web_search_cost", creditsUsed: "5750", operations: "2" },
       ],
     },
-    plans: [
-      {
-        key: "agents-starter",
-        name: "Starter",
-        description: "Three agents, web search and monthly AI credits.",
-        product: "agents",
-        version: 1,
-        versionId: "plv_starter",
-        status: "active",
-        interval: "monthly",
-        currency: "ZAR",
-        amountMinor: "35000",
-        taxInclusive: true,
-        taxRateBps: 1500,
-        grossAmountMinor: "35000",
-        creditsPerPeriod: "10000000",
-        checkoutReady: true,
-        effectiveFrom: "2026-01-01T00:00:00.000Z",
-        effectiveTo: null,
-        notes: null,
-        entitlements: [],
-      },
-    ],
+    plans: [],
     creditPacks: [
       {
-        key: "agents-credits-10usd",
-        product: "agents",
+        key: "kasitek-credits-10usd",
+        product: "kasitek",
         name: "$10 AI credits",
         description: "Top up $10 of managed AI and web-search credits.",
         currency: "ZAR",
-        amountMinor: "19900",
-        taxInclusive: true,
-        taxRateBps: 1500,
-        grossAmountMinor: "19900",
+        amountMinor: "24900",
+        taxInclusive: false,
+        taxRateBps: 0,
+        grossAmountMinor: "24900",
         creditsMicroUsd: "10000000",
         expiresInDays: null,
         displayOrder: 10,
@@ -246,18 +224,6 @@ function createBillingApi(fixtureOrigin) {
         },
       });
     }
-    if (req.method === "POST" && url.pathname === "/api/v1/workspaces/ws_e2e/billing/checkout/subscription") {
-      const reference = `ks_sub_${++state.sequence}`;
-      state.checkouts.set(reference, { kind: "subscription", planKey: body.planKey, paid: false });
-      return json(200, {
-        checkout: {
-          reference,
-          authorizationUrl: `http://${req.headers.host}/pay/${reference}`,
-          planKey: body.planKey,
-          reused: false,
-        },
-      });
-    }
     if (req.method === "POST" && /\/billing\/checkout\/[^/]+\/verify$/.test(url.pathname)) {
       const reference = decodeURIComponent(
         url.pathname.split("/billing/checkout/")[1].replace(/\/verify$/, ""),
@@ -272,11 +238,11 @@ function createBillingApi(fixtureOrigin) {
           invoiceNumber: "KS-2026-000002",
           status: "paid",
           currency: "ZAR",
-          subtotalMinor: "17304",
-          taxMinor: "2596",
-          totalMinor: "19900",
-          taxRateBps: 1500,
-          taxInclusive: true,
+          subtotalMinor: "24900",
+          taxMinor: "0",
+          totalMinor: "24900",
+          taxRateBps: 0,
+          taxInclusive: false,
           periodStart: null,
           periodEnd: null,
           issuedAt: now(),
@@ -286,10 +252,10 @@ function createBillingApi(fixtureOrigin) {
               id: "inl_pack",
               description: "$10 AI credits — AI credit top-up",
               quantity: 1,
-              unitAmountMinor: "17304",
-              amountMinor: "17304",
-              product: "agents",
-              planKey: "agents-credits-10usd",
+              unitAmountMinor: "24900",
+              amountMinor: "24900",
+              product: "kasitek",
+              planKey: "kasitek-credits-10usd",
             },
           ],
         };
@@ -309,74 +275,8 @@ function createBillingApi(fixtureOrigin) {
             subscriptionId: null,
             invoiceId: invoice.id,
             kind: "credit_pack",
-            creditPackKey: "agents-credits-10usd",
+            creditPackKey: "kasitek-credits-10usd",
             creditsGrantedMicroUsd: "10000000",
-          },
-        });
-      }
-      if (checkout.kind === "subscription" && !checkout.completed) {
-        checkout.completed = true;
-        state.paid = true;
-        state.plan = { key: "agents-starter", name: "Starter", version: 1 };
-        const end = new Date(Date.now() + 30 * 86_400_000).toISOString();
-        state.subscription = {
-          id: "sub_1",
-          product: "agents",
-          planKey: "agents-starter",
-          planName: "Starter",
-          planVersion: 1,
-          status: "active",
-          currentPeriodStart: now(),
-          currentPeriodEnd: end,
-          trialEndsAt: null,
-          graceEndsAt: null,
-          cancelAtPeriodEnd: false,
-          provider: "paystack",
-        };
-        state.expiring += 10_000_000n;
-        state.balance += 10_000_000n;
-        const invoice = {
-          id: "inv_sub",
-          invoiceNumber: "KS-2026-000001",
-          status: "paid",
-          currency: "ZAR",
-          subtotalMinor: "30435",
-          taxMinor: "4565",
-          totalMinor: "35000",
-          taxRateBps: 1500,
-          taxInclusive: true,
-          periodStart: now(),
-          periodEnd: end,
-          issuedAt: now(),
-          paidAt: now(),
-          lines: [
-            {
-              id: "inl_sub",
-              description: "Starter — one billing period",
-              quantity: 1,
-              unitAmountMinor: "30435",
-              amountMinor: "30435",
-              product: "agents",
-              planKey: "agents-starter",
-            },
-          ],
-        };
-        state.invoices.unshift(invoice);
-        state.ledger.unshift({
-          id: "crl_3",
-          type: "grant",
-          amount: "10000000",
-          balanceAfter: state.balance.toString(),
-          reference,
-          createdAt: now(),
-        });
-        return json(200, {
-          verification: {
-            reference,
-            status: "completed",
-            subscriptionId: "sub_1",
-            invoiceId: invoice.id,
-            kind: "subscription",
           },
         });
       }
@@ -384,19 +284,11 @@ function createBillingApi(fixtureOrigin) {
         verification: {
           reference,
           status: "completed",
-          subscriptionId: checkout.kind === "subscription" ? "sub_1" : null,
+          subscriptionId: null,
           invoiceId: state.invoices[0]?.id ?? null,
           kind: checkout.kind,
         },
       });
-    }
-    if (req.method === "POST" && url.pathname === "/api/v1/workspaces/ws_e2e/billing/subscription/cancel") {
-      if (state.subscription) state.subscription.cancelAtPeriodEnd = true;
-      return json(200, { canceled: true, cancelAtPeriodEnd: true });
-    }
-    if (req.method === "POST" && url.pathname === "/api/v1/workspaces/ws_e2e/billing/subscription/reactivate") {
-      if (state.subscription) state.subscription.cancelAtPeriodEnd = false;
-      return json(200, { reactivated: true });
     }
     if (req.method === "GET" && url.pathname === "/api/v1/workspaces/ws_e2e/billing/ledger") {
       return json(200, { credits: credits(), grants: state.grants, ledger: state.ledger });
@@ -443,7 +335,7 @@ if (skip) {
       if (apiServer) await new Promise((resolve) => apiServer.close(resolve));
     });
 
-    test("loads wallet, buys credits, upgrades, views invoices and cancels on desktop and mobile", async () => {
+    test("loads wallet, links to Console plan management, buys credits and views pre-VAT invoices on desktop and mobile", async () => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors = [];
       page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -454,11 +346,17 @@ if (skip) {
         await page.getByRole("heading", { name: "Billing & usage" }).waitFor();
         await page.getByText("$1.00", { exact: true }).first().waitFor();
         await page.getByText("Free", { exact: true }).first().waitFor();
-        await page.getByRole("button", { name: "Upgrade", exact: true }).waitFor();
+        const managePlan = page.getByRole("link", { name: "Manage plan →" });
+        await managePlan.waitFor();
+        assert.match((await managePlan.getAttribute("href")) ?? "", /#subscriptions$/);
+        assert.equal(await page.getByRole("button", { name: "Upgrade", exact: true }).count(), 0);
+        assert.equal(await page.getByRole("button", { name: "Cancel plan", exact: true }).count(), 0);
+
         await page.getByRole("button", { name: "Buy credits", exact: true }).click();
         const buyDialog = page.locator("dialog[open]");
         await buyDialog.getByText("$10 AI credits", { exact: true }).waitFor();
-        await buyDialog.getByText("R199.00 incl. VAT", { exact: true }).waitFor();
+        await buyDialog.getByText("R249.00", { exact: true }).waitFor();
+        assert.equal(await buyDialog.getByText(/VAT/).count(), 0);
         await buyDialog.getByRole("button", { name: "Buy", exact: true }).click();
 
         await page.getByText("Payment confirmed. Credits added.", { exact: true }).waitFor();
@@ -467,32 +365,12 @@ if (skip) {
         await page.getByText("Credit added", { exact: true }).first().waitFor();
         await page.getByText("+$10.00", { exact: true }).first().waitFor();
 
-        await page.getByRole("button", { name: "Upgrade", exact: true }).click();
-        await page.getByText("Payment confirmed. Subscription active.", { exact: true }).waitFor();
-        await page.getByRole("heading", { name: "Starter", exact: true }).waitFor();
-        await page.getByText("Paid catalog", { exact: true }).waitFor();
-        await page.getByText("Included", { exact: true }).waitFor();
-        await page.getByRole("button", { name: "Cancel plan", exact: true }).waitFor();
-        await page.getByText("$21.00 available", { exact: true }).waitFor();
-
-        // Invoice detail dialog.
+        // Invoice detail dialog hides VAT row when taxRateBps is 0.
         await page.getByRole("button", { name: /KS-2026-000002/ }).click();
         const invoiceDialog = page.locator("dialog[open]");
-        await invoiceDialog.getByText("VAT (15%)", { exact: true }).waitFor();
+        assert.equal(await invoiceDialog.getByText(/VAT/).count(), 0);
         await invoiceDialog.getByText("$10 AI credits — AI credit top-up", { exact: true }).waitFor();
         await invoiceDialog.getByRole("button", { name: "Close", exact: true }).last().click();
-
-        // Custom cancel confirmation and reactivation.
-        await page.getByRole("button", { name: "Cancel plan", exact: true }).click();
-        const cancelDialog = page.locator("dialog[open]");
-        await cancelDialog.getByText("Cancel plan?", { exact: true }).waitFor();
-        await cancelDialog.getByRole("button", { name: "Keep plan", exact: true }).click();
-        await page.getByRole("button", { name: "Cancel plan", exact: true }).click();
-        await page.locator("dialog[open]").getByRole("button", { name: "Cancel plan", exact: true }).click();
-        await page.getByText("Subscription cancels at period end.", { exact: true }).waitFor();
-        await page.getByText("Cancels at period end", { exact: true }).waitFor();
-        await page.getByRole("button", { name: "Reactivate", exact: true }).click();
-        await page.getByText("Subscription reactivated.", { exact: true }).waitFor();
 
         // Tablet and mobile layouts stay within the viewport.
         for (const viewport of [

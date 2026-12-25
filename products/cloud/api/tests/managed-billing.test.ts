@@ -16,7 +16,6 @@ import {
   FREE_PLAN,
   PAID_PLAN,
   SAMPLE_PACKS,
-  SAMPLE_PLAN,
   type FakeTenantConfig,
 } from "./fake-billing.js";
 
@@ -65,11 +64,11 @@ const SAMPLE_INVOICE = {
   invoiceNumber: "KS-2026-000001",
   status: "paid" as const,
   currency: "ZAR",
-  subtotalMinor: "30435",
-  taxMinor: "4565",
-  totalMinor: "35000",
-  taxRateBps: 1_500,
-  taxInclusive: true,
+  subtotalMinor: "49900",
+  taxMinor: "0",
+  totalMinor: "49900",
+  taxRateBps: 0,
+  taxInclusive: false,
   periodStart: "2026-01-01T00:00:00.000Z",
   periodEnd: "2026-02-01T00:00:00.000Z",
   issuedAt: "2026-01-01T00:00:00.000Z",
@@ -300,7 +299,7 @@ test("billing catalog tiers gate requests, reserve worst-case credits and settle
     const freeBilling = (freeStatus.json() as { inference: CloudInferenceStatus }).inference.billing;
     assert.equal(freeBilling?.configured, true);
     assert.equal(freeBilling?.linked, true);
-    assert.equal(freeBilling?.planKey, "agents-free");
+    assert.equal(freeBilling?.planKey, "kasitek-free");
     assert.equal(freeBilling?.canUsePaidModels, false);
     assert.equal(freeBilling?.canUseManagedSearch, false);
 
@@ -340,7 +339,7 @@ test("billing catalog tiers gate requests, reserve worst-case credits and settle
       }
     ).error;
     assert.equal(planError.code, "PLAN_REQUIRED");
-    assert.equal(planError.details?.requiredPlan, "agents-starter");
+    assert.equal(planError.details?.requiredPlan, "kasitek-starter");
     assert.equal(upstream.calls.length, 1);
     assert.equal(fake.reservationsFor(workspaceId).length, 1);
 
@@ -360,7 +359,7 @@ test("billing catalog tiers gate requests, reserve worst-case credits and settle
       headers,
     });
     const statusBilling = (paidStatus.json() as { inference: CloudInferenceStatus }).inference.billing;
-    assert.equal(statusBilling?.planKey, "agents-starter");
+    assert.equal(statusBilling?.planKey, "kasitek-starter");
     assert.equal(statusBilling?.canUsePaidModels, true);
     assert.equal(statusBilling?.canUseManagedSearch, true);
 
@@ -690,14 +689,14 @@ test("workspace billing overview, checkouts and subscription actions are role-ga
   const { app, store, fake, headers, workspaceId } = await setup({
     tenant: {
       ...PAID_PLAN,
-      planKey: "agents-starter",
+      planKey: "kasitek-starter",
       planName: "Starter",
       creditsMicroUsd: "25000000",
       purchasedAvailableMicroUsd: "10000000",
       features: { "agents.feature.manage": true, "agents.feature.web_search": true },
-      limits: { "limit.agent_count": 3, "limit.web_search_monthly": 500 },
+      limits: { "limit.agent_count": 3, "limit.web_search_monthly": 250 },
       meters: {
-        web_search: { used: "3", limit: "500" },
+        web_search: { used: "3", limit: "250" },
         agent_ai_cost: { used: "1200", limit: null },
         agent_web_search_cost: { used: "17250", limit: null },
       },
@@ -717,15 +716,14 @@ test("workspace billing overview, checkouts and subscription actions are role-ga
     assert.equal(billing.accountId, `acct_${workspaceId}`);
     assert.equal(billing.tenantId, workspaceId);
     assert.equal(billing.access, "active");
-    assert.deepEqual(billing.plan, { key: "agents-starter", name: "Starter", version: 1 });
-    assert.equal(billing.subscription?.planKey, "agents-starter");
+    assert.deepEqual(billing.plan, { key: "kasitek-starter", name: "Starter", version: 1 });
+    assert.equal(billing.subscription?.planKey, "kasitek-starter");
     assert.equal(billing.features["agents.feature.web_search"], true);
     assert.equal(billing.credits?.balance, "25000000");
     assert.equal(billing.credits?.purchasedAvailable, "10000000");
     assert.equal(billing.credits?.expiringAvailable, "15000000");
     assert.equal(billing.credits?.totalAvailable, "25000000");
-    assert.equal((billing.plans as unknown[]).length, 1);
-    assert.equal(billing.plans[0]!.key, SAMPLE_PLAN.key);
+    assert.deepEqual(billing.plans, []);
     assert.equal(billing.creditPacks[0]!.key, SAMPLE_PACKS[0]!.key);
     assert.equal(billing.invoices.length, 1);
     assert.equal(billing.invoices[0]!.id, "inv_seed");
@@ -752,38 +750,15 @@ test("workspace billing overview, checkouts and subscription actions are role-ga
     assert.equal(memberOverview.statusCode, 200, memberOverview.body);
     const memberCheckout = await app.inject({
       method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/billing/checkout/subscription`,
+      url: `/api/v1/workspaces/${workspaceId}/billing/checkout/credit-pack`,
       headers: memberHeaders,
-      payload: { planKey: "agents-starter", idempotencyKey: "member-attempt" },
+      payload: { packKey: SAMPLE_PACKS[0]!.key, idempotencyKey: "member-attempt" },
     });
     assert.equal(memberCheckout.statusCode, 403, memberCheckout.body);
     assert.equal(
       (memberCheckout.json() as { error: { code: string } }).error.code,
       "FORBIDDEN",
     );
-
-    const subscriptionCheckout = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/billing/checkout/subscription`,
-      headers,
-      payload: { planKey: "agents-starter", idempotencyKey: "sub-checkout-1" },
-    });
-    assert.equal(subscriptionCheckout.statusCode, 200, subscriptionCheckout.body);
-    const checkout = subscriptionCheckout.json().checkout as {
-      reference: string;
-      authorizationUrl: string;
-      planKey: string;
-    };
-    assert.match(checkout.reference, /^ks_test_sub_/);
-    assert.match(checkout.authorizationUrl, /pay\.example/);
-    assert.equal(checkout.planKey, "agents-starter");
-    const checkoutCalls = fake.callsOf("checkout");
-    assert.equal(checkoutCalls.length, 1);
-    assert.equal(checkoutCalls[0]!.tenantId, workspaceId);
-    assert.equal(checkoutCalls[0]!.planKey, "agents-starter");
-    assert.equal(checkoutCalls[0]!.email, "owner@example.com");
-    assert.equal(checkoutCalls[0]!.idempotencyKey, "sub-checkout-1");
-    assert.equal(checkoutCalls[0]!.returnUrl, `${ORIGIN}/usage`);
 
     const packCheckout = await app.inject({
       method: "POST",
@@ -818,28 +793,18 @@ test("workspace billing overview, checkouts and subscription actions are role-ga
     };
     assert.equal(verification.status, "completed");
     assert.equal(verification.kind, "credit_pack");
-    assert.equal(verification.creditPackKey, "agents-credits-10usd");
+    assert.equal(verification.creditPackKey, "kasitek-credits-10usd");
     assert.equal(verification.creditsGrantedMicroUsd, "10000000");
     assert.equal(fake.callsOf("verifyCheckout")[0]!.tenantId, workspaceId);
     assert.equal(fake.callsOf("verifyCheckout")[0]!.reference, pack.reference);
 
-    const cancel = await app.inject({
+    const removedSubCheckout = await app.inject({
       method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/billing/subscription/cancel`,
+      url: `/api/v1/workspaces/${workspaceId}/billing/checkout/subscription`,
       headers,
-      payload: { subscriptionId: "sub_1" },
+      payload: { planKey: "kasitek-starter", idempotencyKey: "removed-route" },
     });
-    assert.equal(cancel.statusCode, 200, cancel.body);
-    assert.deepEqual(cancel.json(), { canceled: true, cancelAtPeriodEnd: true });
-    assert.equal(fake.callsOf("cancelSubscription")[0]!.subscriptionId, "sub_1");
-    const reactivate = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/billing/subscription/reactivate`,
-      headers,
-      payload: { subscriptionId: "sub_1" },
-    });
-    assert.equal(reactivate.statusCode, 200, reactivate.body);
-    assert.deepEqual(reactivate.json(), { reactivated: true });
+    assert.equal(removedSubCheckout.statusCode, 404, removedSubCheckout.body);
 
     const ledger = await app.inject({
       method: "GET",
@@ -862,11 +827,8 @@ test("workspace billing overview, checkouts and subscription actions are role-ga
       store as unknown as { auditEvents: Array<{ action: string }> }
     ).auditEvents.map((event) => event.action);
     for (const action of [
-      "billing.checkout.subscription",
       "billing.checkout.credit_pack",
       "billing.checkout.verify",
-      "billing.subscription.cancel",
-      "billing.subscription.reactivate",
     ]) {
       assert.ok(audit.includes(action), `expected audit action ${action}`);
     }
@@ -891,9 +853,9 @@ test("billing fails closed when disabled or unavailable", async () => {
     assert.deepEqual(billing.plans, []);
     const checkout = await disabled.app.inject({
       method: "POST",
-      url: `/api/v1/workspaces/${disabled.workspaceId}/billing/checkout/subscription`,
+      url: `/api/v1/workspaces/${disabled.workspaceId}/billing/checkout/credit-pack`,
       headers: disabled.headers,
-      payload: { planKey: "agents-starter", idempotencyKey: "disabled-checkout" },
+      payload: { packKey: "kasitek-credits-10usd", idempotencyKey: "disabled-checkout" },
     });
     assert.equal(checkout.statusCode, 503, checkout.body);
     assert.equal(
@@ -951,9 +913,9 @@ test("billing fails closed when disabled or unavailable", async () => {
     );
     const conflict = await unavailable.app.inject({
       method: "POST",
-      url: `/api/v1/workspaces/${unavailable.workspaceId}/billing/checkout/subscription`,
+      url: `/api/v1/workspaces/${unavailable.workspaceId}/billing/checkout/credit-pack`,
       headers: unavailable.headers,
-      payload: { planKey: "agents-starter", idempotencyKey: "conflict-checkout" },
+      payload: { packKey: "kasitek-credits-10usd", idempotencyKey: "conflict-checkout" },
     });
     assert.equal(conflict.statusCode, 409, conflict.body);
     assert.equal(

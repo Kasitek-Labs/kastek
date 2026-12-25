@@ -53,7 +53,7 @@ export function InboxAnalyticsPage() {
       .catch((cause) => {
         if (!live) return;
         if (cause instanceof ApiError && cause.status === 403) {
-          window.location.assign("/app/upgrade");
+          window.location.assign(`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`);
           return;
         }
         setError(message(cause));

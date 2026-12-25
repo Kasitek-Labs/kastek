@@ -12,21 +12,12 @@ import { CloudHttpError } from "../http/errors.js";
 import type { CloudBillingClient } from "./client.js";
 import { billingHttpError, loadWorkspaceBilling } from "./service.js";
 
-const checkoutBaseSchema = z.object({
-  idempotencyKey: z.string().trim().min(1).max(128),
-  returnUrl: z.string().trim().url().max(2048).optional(),
-});
-
-const subscriptionCheckoutSchema = checkoutBaseSchema
-  .extend({ planKey: z.string().trim().min(1).max(80) })
-  .strict();
-
-const creditPackCheckoutSchema = checkoutBaseSchema
-  .extend({ packKey: z.string().trim().min(1).max(120) })
-  .strict();
-
-const subscriptionActionSchema = z
-  .object({ subscriptionId: z.string().trim().min(1).max(120) })
+const creditPackCheckoutSchema = z
+  .object({
+    idempotencyKey: z.string().trim().min(1).max(128),
+    returnUrl: z.string().trim().url().max(2048).optional(),
+    packKey: z.string().trim().min(1).max(120),
+  })
   .strict();
 
 function requireWorkspaceManager(role: string): void {
@@ -72,11 +63,10 @@ export async function buildBillingOverview(
 ): Promise<CloudBillingOverview> {
   if (!billing) return disabledOverview(workspaceId);
   const snapshot = await loadWorkspaceBilling(store, billing, workspaceId);
-  const [creditsResult, usageResult, plansResult, packsResult, invoicesResult] =
+  const [creditsResult, usageResult, packsResult, invoicesResult] =
     await Promise.allSettled([
       billing.credits(workspaceId),
       billing.usageSummary(workspaceId),
-      billing.plans(),
       billing.creditPacks(),
       billing.invoices(workspaceId),
     ]);
@@ -98,7 +88,7 @@ export async function buildBillingOverview(
     meters: snapshot.meters,
     credits: creditView.credits,
     usage: usageResult.status === "fulfilled" ? usageResult.value : null,
-    plans: plansResult.status === "fulfilled" ? plansResult.value : [],
+    plans: [],
     creditPacks: packsResult.status === "fulfilled" ? packsResult.value : [],
     invoices: invoicesResult.status === "fulfilled" ? invoicesResult.value : [],
     grants: creditView.grants,
@@ -171,41 +161,6 @@ export function registerBillingRoutes(
   );
 
   app.post(
-    "/api/v1/workspaces/:workspaceId/billing/checkout/subscription",
-    async (request) => {
-      const account = await principalFor(request);
-      const { workspaceId } = request.params as { workspaceId: string };
-      const workspace = await requireWorkspace(store, account.id, workspaceId);
-      requireWorkspaceManager(workspace.role);
-      const client = requireBilling();
-      const input = subscriptionCheckoutSchema.parse(request.body ?? {});
-      const contact = await store.getWorkspaceBillingContact(workspaceId);
-      const email = contact?.billingEmail ?? account.email;
-      let checkout;
-      try {
-        checkout = await client.checkout({
-          tenantId: workspaceId,
-          planKey: input.planKey,
-          email,
-          idempotencyKey: input.idempotencyKey,
-          returnUrl: checkoutReturnUrl(config, input.returnUrl),
-        });
-      } catch (error) {
-        throw billingHttpError(error);
-      }
-      await store.recordAudit({
-        workspaceId,
-        accountId: account.id,
-        action: "billing.checkout.subscription",
-        targetType: "billing_checkout",
-        targetId: checkout.reference,
-        metadata: { planKey: checkout.planKey, reused: checkout.reused },
-      });
-      return { checkout };
-    },
-  );
-
-  app.post(
     "/api/v1/workspaces/:workspaceId/billing/checkout/credit-pack",
     async (request) => {
       const account = await principalFor(request);
@@ -272,63 +227,6 @@ export function registerBillingRoutes(
         },
       });
       return { verification };
-    },
-  );
-
-  app.post(
-    "/api/v1/workspaces/:workspaceId/billing/subscription/cancel",
-    async (request) => {
-      const account = await principalFor(request);
-      const { workspaceId } = request.params as { workspaceId: string };
-      const workspace = await requireWorkspace(store, account.id, workspaceId);
-      requireWorkspaceManager(workspace.role);
-      const client = requireBilling();
-      const input = subscriptionActionSchema.parse(request.body ?? {});
-      let result;
-      try {
-        result = await client.cancelSubscription(workspaceId, input.subscriptionId);
-      } catch (error) {
-        throw billingHttpError(error);
-      }
-      await store.recordAudit({
-        workspaceId,
-        accountId: account.id,
-        action: "billing.subscription.cancel",
-        targetType: "billing_subscription",
-        targetId: input.subscriptionId,
-        metadata: { cancelAtPeriodEnd: result.cancelAtPeriodEnd },
-      });
-      return {
-        canceled: result.canceled,
-        cancelAtPeriodEnd: result.cancelAtPeriodEnd,
-      };
-    },
-  );
-
-  app.post(
-    "/api/v1/workspaces/:workspaceId/billing/subscription/reactivate",
-    async (request) => {
-      const account = await principalFor(request);
-      const { workspaceId } = request.params as { workspaceId: string };
-      const workspace = await requireWorkspace(store, account.id, workspaceId);
-      requireWorkspaceManager(workspace.role);
-      const client = requireBilling();
-      const input = subscriptionActionSchema.parse(request.body ?? {});
-      let result;
-      try {
-        result = await client.reactivateSubscription(workspaceId, input.subscriptionId);
-      } catch (error) {
-        throw billingHttpError(error);
-      }
-      await store.recordAudit({
-        workspaceId,
-        accountId: account.id,
-        action: "billing.subscription.reactivate",
-        targetType: "billing_subscription",
-        targetId: input.subscriptionId,
-        metadata: { reactivated: result.reactivated },
-      });
-      return { reactivated: result.reactivated };
     },
   );
 }

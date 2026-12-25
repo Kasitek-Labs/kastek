@@ -64,7 +64,7 @@ export async function loadWorkspaceBilling(
 
 export function isPaidPlanSnapshot(snapshot: BillingEntitlementSnapshot): boolean {
   if (!snapshot.plan) return false;
-  if (snapshot.plan.key === "agents-free" || snapshot.plan.key.endsWith("-free"))
+  if (snapshot.plan.key === "kasitek-free" || snapshot.plan.key.endsWith("-free"))
     return false;
   return (
     snapshot.access === "active" ||
