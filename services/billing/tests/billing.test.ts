@@ -58,6 +58,13 @@ class FakePaystack {
   transactions = new Map<string, FakeTransaction>();
   disabled: string[] = [];
   enabled: string[] = [];
+  createdSubscriptions: Array<{
+    code: string;
+    customer: string;
+    plan: string;
+    authorization?: string;
+    start_date?: string;
+  }> = [];
 
   async start(): Promise<void> {
     this.server = createServer((request, response) => this.handle(request, response));
@@ -138,10 +145,27 @@ class FakePaystack {
         data: {
           subscription_code: id,
           email_token: `TOK_${id}`,
-          status: "active",
+          status: this.disabled.includes(id) ? "non-renewing" : "active",
+          customer: { customer_code: "CUS_TEST" },
+          plan: { plan_code: "PLN_KASITEK_STARTER" },
+          authorization: { authorization_code: "AUTH_TEST", reusable: true },
           next_payment_date: new Date(Date.now() + 30 * 86_400_000).toISOString(),
           createdAt: new Date().toISOString(),
         },
+      });
+    }
+    if (request.method === "POST" && url.pathname === "/subscription") {
+      const body = JSON.parse(await this.body(request)) as {
+        customer: string;
+        plan: string;
+        authorization?: string;
+        start_date?: string;
+      };
+      const code = `SUB_RESUMED_${this.createdSubscriptions.length + 1}`;
+      this.createdSubscriptions.push({ code, ...body });
+      return send(200, {
+        status: true,
+        data: { subscription_code: code, status: "active" },
       });
     }
     if (request.method === "POST" && url.pathname === "/subscription/disable") {
@@ -151,6 +175,12 @@ class FakePaystack {
     }
     if (request.method === "POST" && url.pathname === "/subscription/enable") {
       const body = JSON.parse(await this.body(request)) as { code: string };
+      if (this.disabled.includes(body.code)) {
+        return send(400, {
+          status: false,
+          message: "Subscription has been cancelled, and cannot be reactivated",
+        });
+      }
       this.enabled.push(body.code);
       return send(200, { status: true, data: {} });
     }
@@ -974,4 +1004,41 @@ test("out-of-order subscription.create before charge.success attaches real Payst
   );
   assert.equal(cancelRes.statusCode, 200, cancelRes.body);
   assert.ok(paystack.disabled.includes(subCode), `Expected ${subCode} to be disabled`);
+
+  // Reactivating a non-renewing Paystack subscription creates a new subscription with period-end start_date
+  const createdBefore = paystack.createdSubscriptions.length;
+  const reactivateRes = await productRequest(
+    "growth",
+    "POST",
+    `/internal/subscriptions/${subRow.rows[0]!.id}/reactivate`,
+    { tenantId },
+  );
+  assert.equal(reactivateRes.statusCode, 200, reactivateRes.body);
+  assert.equal((reactivateRes.json() as { reactivated: boolean }).reactivated, true);
+  assert.equal(paystack.createdSubscriptions.length, createdBefore + 1);
+  const resumed = paystack.createdSubscriptions[createdBefore]!;
+  assert.equal(resumed.customer, "CUS_TEST");
+  assert.equal(resumed.plan, "PLN_KASITEK_STARTER");
+  assert.equal(resumed.authorization, "AUTH_TEST");
+  assert.ok(resumed.start_date && Date.parse(resumed.start_date) > Date.now() + 60_000);
+
+  const subAfterResume = await pool.query<{
+    provider_subscription_id: string;
+    cancel_at_period_end: boolean;
+  }>(
+    `SELECT provider_subscription_id, cancel_at_period_end FROM billing.subscriptions WHERE id = $1`,
+    [subRow.rows[0]!.id],
+  );
+  assert.equal(subAfterResume.rows[0]?.provider_subscription_id, resumed.code);
+  assert.equal(subAfterResume.rows[0]?.cancel_at_period_end, false);
+
+  // Follow-up cancel disables the new resumed Paystack subscription code
+  const cancelRes2 = await productRequest(
+    "growth",
+    "POST",
+    `/internal/subscriptions/${subRow.rows[0]!.id}/cancel`,
+    { tenantId },
+  );
+  assert.equal(cancelRes2.statusCode, 200, cancelRes2.body);
+  assert.ok(paystack.disabled.includes(resumed.code), `Expected ${resumed.code} to be disabled`);
 });

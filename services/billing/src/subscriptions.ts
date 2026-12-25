@@ -899,18 +899,24 @@ export async function reactivateSubscription(
       "Payment provider is required to reactivate a paid subscription",
       "provider_unavailable",
     );
-  if (managedProviderSub && provider)
-    await provider.setSubscriptionEnabled(
+  let nextProviderSubId = subscription.provider_subscription_id;
+  if (managedProviderSub && provider) {
+    const resumed = await provider.setSubscriptionEnabled(
       subscription.provider_subscription_id!,
       true,
+      { startDate: subscription.current_period_end },
     );
+    if (resumed?.subscriptionId) nextProviderSubId = resumed.subscriptionId;
+  }
   await transaction(pool, async (client) => {
     await client.query(
       `UPDATE billing.subscriptions
           SET cancel_at_period_end=false, scheduled_plan_version_id=NULL,
-              canceled_at=NULL, status='active', updated_at=now()
+              canceled_at=NULL, status='active',
+              provider_subscription_id=COALESCE($3, provider_subscription_id),
+              updated_at=now()
         WHERE id=$1 AND billing_account_id=$2`,
-      [subscriptionId, accountId],
+      [subscriptionId, accountId, nextProviderSubId],
     );
     await bumpEntitlementRevision(client, accountId);
   });
@@ -1004,20 +1010,24 @@ export async function cancelScheduledDowngrade(
     Boolean(subscription.provider_subscription_id) &&
     subscription.provider != null &&
     !subscription.provider_subscription_id!.startsWith(`${subscription.provider}-charge:`);
+  let nextProviderSubId = subscription.provider_subscription_id;
   if (managedProviderSub && provider && subscription.scheduled_plan_version_id) {
-    await provider.setSubscriptionEnabled(
+    const resumed = await provider.setSubscriptionEnabled(
       subscription.provider_subscription_id!,
       true,
+      { startDate: subscription.current_period_end },
     );
+    if (resumed?.subscriptionId) nextProviderSubId = resumed.subscriptionId;
   }
   await transaction(pool, async (client) => {
     await client.query(
       `UPDATE billing.subscriptions
           SET scheduled_plan_version_id=NULL,
               cancel_at_period_end=false,
+              provider_subscription_id=COALESCE($3, provider_subscription_id),
               updated_at=now()
         WHERE id=$1 AND billing_account_id=$2`,
-      [subscriptionId, accountId],
+      [subscriptionId, accountId, nextProviderSubId],
     );
     await bumpEntitlementRevision(client, accountId);
   });

@@ -71,7 +71,11 @@ export interface BillingProvider {
     providerCustomerId: string;
     planCode: string;
   }): Promise<string | null>;
-  setSubscriptionEnabled(subscriptionId: string, enabled: boolean): Promise<void>;
+  setSubscriptionEnabled(
+    subscriptionId: string,
+    enabled: boolean,
+    options?: { startDate?: Date | null },
+  ): Promise<{ subscriptionId: string } | void>;
   verifyWebhook(payload: Buffer, signature: string): boolean;
   parseWebhook(value: unknown): ProviderEvent;
 }
@@ -248,17 +252,70 @@ export class PaystackProvider implements BillingProvider {
   async setSubscriptionEnabled(
     subscriptionId: string,
     enabled: boolean,
-  ): Promise<void> {
+    options?: { startDate?: Date | null },
+  ): Promise<{ subscriptionId: string } | void> {
     const data = jsonObject(
       await this.request(`/subscription/${encodeURIComponent(subscriptionId)}`),
     );
+    const status = optionalText(data.status)?.toLowerCase();
+    if (!enabled) {
+      if (
+        status === "non-renewing" ||
+        status === "cancelled" ||
+        status === "completed"
+      )
+        return;
+      const token = optionalText(data.email_token);
+      if (!token) bad("Paystack subscription management token is missing");
+      await this.request(
+        "/subscription/disable",
+        { code: subscriptionId, token },
+        true,
+      );
+      return;
+    }
+    if (status === "active") return { subscriptionId };
+    if (status === "non-renewing" || status === "cancelled") {
+      const customerCode = optionalText(jsonObject(data.customer).customer_code);
+      const planCode = optionalText(jsonObject(data.plan).plan_code);
+      const auth = jsonObject(data.authorization);
+      const authCode = optionalText(auth.authorization_code);
+      if (!customerCode || !planCode || !authCode || auth.reusable === false)
+        bad("Saved payment method cannot be reactivated; start a new checkout");
+      const minFuture = Date.now() + 60_000;
+      const periodEnd =
+        options?.startDate && options.startDate.getTime() > minFuture
+          ? options.startDate
+          : null;
+      const nextPayment = date(data.next_payment_date);
+      const resumeDate =
+        periodEnd ??
+        (nextPayment && nextPayment.getTime() > minFuture ? nextPayment : null);
+      const created = jsonObject(
+        await this.request("/subscription", {
+          customer: customerCode,
+          plan: planCode,
+          authorization: authCode,
+          ...(resumeDate ? { start_date: resumeDate.toISOString() } : {}),
+        }),
+      );
+      const newCode = subscriptionCode(created);
+      if (!newCode)
+        throw new HttpError(
+          502,
+          "Invalid Paystack subscription response",
+          "provider_invalid",
+        );
+      return { subscriptionId: newCode };
+    }
     const token = optionalText(data.email_token);
     if (!token) bad("Paystack subscription management token is missing");
     await this.request(
-      `/subscription/${enabled ? "enable" : "disable"}`,
+      "/subscription/enable",
       { code: subscriptionId, token },
       true,
     );
+    return { subscriptionId };
   }
 
   verifyWebhook(payload: Buffer, signature: string): boolean {
