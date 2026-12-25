@@ -3,12 +3,15 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  WebSearchModalDialog,
   WebSearchView,
   initialWebSearchModalDraft,
+  resolveWebSearchModalMode,
   type WebSearchModalDraft,
   type WebSearchState,
   type WebSearchViewProps,
 } from "../src/nexus-ui/features/WebSearchSection.tsx";
+import { isWebSearchBuiltinTool } from "../src/nexus-ui/toolBindings.ts";
 
 const UNCONNECTED_STATE: WebSearchState = {
   provider: "tavily",
@@ -164,4 +167,79 @@ test("replace modal opens directly to the API key input", () => {
   assert.match(html, /Replace web search API key/);
   assert.match(html, /id="web-search-api-key"/);
   assert.match(html, /Save changes/);
+});
+
+test("resolveWebSearchModalMode picks connect or edit and respects explicit override", () => {
+  assert.equal(resolveWebSearchModalMode(UNCONNECTED_STATE), "connect");
+  assert.equal(resolveWebSearchModalMode(CONNECTED_STATE), "edit");
+  assert.equal(resolveWebSearchModalMode(CONNECTED_STATE, "replace"), "replace");
+  assert.equal(resolveWebSearchModalMode(UNCONNECTED_STATE, "edit"), "edit");
+});
+
+test("initialWebSearchModalDraft enables web search when defaultEnabled is requested", () => {
+  assert.deepEqual(
+    initialWebSearchModalDraft({ ...CONNECTED_STATE, enabled: false }, "edit", { defaultEnabled: true }),
+    {
+      provider: "tavily",
+      enabled: true,
+      apiKey: "",
+      replacingKey: false,
+    },
+  );
+});
+
+test("WebSearchModalDialog renders loading and load-error states cleanly", () => {
+  const loadingHtml = renderToStaticMarkup(
+    createElement(WebSearchModalDialog, {
+      open: true,
+      mode: "connect",
+      webSearch: null,
+      loading: true,
+      draft: initialWebSearchModalDraft(UNCONNECTED_STATE, "connect"),
+      busy: null,
+      error: null,
+      status: "",
+      onClose: NOOP,
+      onProviderChange: NOOP,
+      onEnabledChange: NOOP,
+      onApiKeyChange: NOOP,
+      onStartReplaceKey: NOOP,
+      onSave: NOOP,
+      onTest: NOOP,
+    }),
+  );
+  assert.match(loadingHtml, /Loading web search settings…/);
+  assert.doesNotMatch(loadingHtml, /id="web-search-api-key"/);
+
+  const errorHtml = renderToStaticMarkup(
+    createElement(WebSearchModalDialog, {
+      open: true,
+      mode: "connect",
+      webSearch: null,
+      loading: false,
+      loadError: "network failed",
+      draft: initialWebSearchModalDraft(UNCONNECTED_STATE, "connect"),
+      busy: null,
+      error: null,
+      status: "",
+      onRetryLoad: NOOP,
+      onClose: NOOP,
+      onProviderChange: NOOP,
+      onEnabledChange: NOOP,
+      onApiKeyChange: NOOP,
+      onStartReplaceKey: NOOP,
+      onSave: NOOP,
+      onTest: NOOP,
+    }),
+  );
+  assert.match(errorHtml, /Web search unavailable: network failed/);
+  assert.match(errorHtml, /Retry/);
+  assert.doesNotMatch(errorHtml, /id="web-search-api-key"/);
+});
+
+test("isWebSearchBuiltinTool matches only web_search and web_fetch", () => {
+  assert.equal(isWebSearchBuiltinTool("web_search"), true);
+  assert.equal(isWebSearchBuiltinTool("web_fetch"), true);
+  assert.equal(isWebSearchBuiltinTool("calculator"), false);
+  assert.equal(isWebSearchBuiltinTool("current_time"), false);
 });

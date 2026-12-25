@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
 import { Badge, Button, Field, Modal, PasswordField } from "../primitives";
+import { notifyWorkspaceToolCatalogChanged } from "../toolBindings";
 
 export interface WebSearchProviderInfo {
   id: string;
@@ -34,18 +35,410 @@ export interface WebSearchModalDraft {
   replacingKey: boolean;
 }
 
+export function resolveWebSearchModalMode(
+  state: WebSearchState,
+  requested?: WebSearchModalMode,
+): WebSearchModalMode {
+  if (requested) return requested;
+  const savedProvider = state.providers.find((entry) => entry.id === state.provider);
+  return savedProvider?.hasApiKey ? "edit" : "connect";
+}
+
 export function initialWebSearchModalDraft(
   state: WebSearchState,
   mode: WebSearchModalMode,
+  options?: { defaultEnabled?: boolean },
 ): WebSearchModalDraft {
   const provider = state.provider || state.providers[0]?.id || "tavily";
   const savedProvider = state.providers.find((entry) => entry.id === provider);
   return {
     provider,
-    enabled: mode === "connect" ? true : state.enabled,
+    enabled: mode === "connect" || options?.defaultEnabled ? true : state.enabled,
     apiKey: "",
     replacingKey: mode === "replace" && Boolean(savedProvider?.hasApiKey),
   };
+}
+
+const MODAL_TITLES: Record<WebSearchModalMode, string> = {
+  connect: "Connect web search",
+  edit: "Edit web search",
+  replace: "Replace web search API key",
+};
+
+export interface WebSearchModalDialogProps {
+  open: boolean;
+  mode: WebSearchModalMode;
+  webSearch: WebSearchState | null;
+  loading?: boolean;
+  loadError?: string | null;
+  draft: WebSearchModalDraft;
+  busy: null | "save" | "test";
+  error: string | null;
+  status: string;
+  onRetryLoad?: () => void;
+  onClose: () => void;
+  onProviderChange: (nextProvider: string) => void;
+  onEnabledChange: (enabled: boolean) => void;
+  onApiKeyChange: (apiKey: string) => void;
+  onStartReplaceKey: () => void;
+  onSave: () => void;
+  onTest: () => void;
+}
+
+export function WebSearchModalDialog({
+  open,
+  mode,
+  webSearch,
+  loading = false,
+  loadError = null,
+  draft,
+  busy,
+  error,
+  status,
+  onRetryLoad,
+  onClose,
+  onProviderChange,
+  onEnabledChange,
+  onApiKeyChange,
+  onStartReplaceKey,
+  onSave,
+  onTest,
+}: WebSearchModalDialogProps) {
+  if (!open) return null;
+
+  const selectedProvider = webSearch?.providers.find((provider) => provider.id === draft.provider);
+  const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
+  const isBusy = busy !== null;
+  const needsKey = !selectedHasSavedKey || draft.replacingKey;
+  const canSave = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
+  const canTest = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
+
+  return (
+    <Modal
+      open={true}
+      title={MODAL_TITLES[mode]}
+      description="Choose a provider and enter its API key."
+      onClose={() => {
+        if (!isBusy) onClose();
+      }}
+      footer={
+        <div className="row wrap" style={{ justifyContent: "flex-end", width: "100%" }}>
+          <Button variant="ghost" onClick={onClose} disabled={isBusy}>
+            Cancel
+          </Button>
+          {webSearch && !loading && !loadError ? (
+            <>
+              <Button variant="secondary" onClick={onTest} disabled={!canTest}>
+                <RefreshCw size={13} /> {busy === "test" ? "Testing…" : "Test connection"}
+              </Button>
+              <Button variant="primary" onClick={onSave} disabled={!canSave}>
+                {busy === "save"
+                  ? "Saving…"
+                  : mode === "connect"
+                    ? "Save & connect"
+                    : "Save changes"}
+              </Button>
+            </>
+          ) : null}
+        </div>
+      }
+    >
+      {loading ? (
+        <p className="muted" style={{ fontSize: 12.5 }}>
+          Loading web search settings…
+        </p>
+      ) : loadError ? (
+        <div className="callout callout-danger" role="alert">
+          <AlertTriangle size={16} />
+          <div className="row-between wrap" style={{ gap: 8, width: "100%" }}>
+            <span>Web search unavailable: {loadError}</span>
+            {onRetryLoad ? (
+              <Button size="sm" variant="secondary" onClick={onRetryLoad}>
+                <RefreshCw size={12} /> Retry
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : !webSearch ? (
+        <p className="muted" style={{ fontSize: 12.5 }}>
+          Web search settings unavailable.
+        </p>
+      ) : (
+        <div className="stack" style={{ gap: 12 }}>
+          {error ? (
+            <div className="callout callout-danger" role="alert">
+              <AlertTriangle size={16} />
+              <div>{error}</div>
+            </div>
+          ) : null}
+          {status && status !== "Testing…" ? (
+            <div className="callout callout-success" role="status">
+              <CheckCircle2 size={16} />
+              <div>{status}</div>
+            </div>
+          ) : null}
+
+          <div className="section-grid">
+            <Field label="Provider">
+              <select
+                className="select-input"
+                style={{ width: "100%" }}
+                value={draft.provider}
+                onChange={(event) => onProviderChange(event.target.value)}
+                disabled={isBusy}
+              >
+                {webSearch.providers.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="field">
+              <span className="field-label">Status</span>
+              <label className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={draft.enabled}
+                  onChange={(event) => onEnabledChange(event.target.checked)}
+                  disabled={isBusy}
+                />
+                Enabled
+              </label>
+            </div>
+          </div>
+
+          {selectedHasSavedKey && !draft.replacingKey ? (
+            <div className="muted-box row-between wrap" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <KeyRound size={15} />
+                <div>
+                  <div className="cell-title">API key saved</div>
+                  <div className="cell-sub">
+                    You can save other changes without replacing it.
+                  </div>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={onStartReplaceKey}
+                disabled={isBusy}
+              >
+                <KeyRound size={13} /> Replace key
+              </Button>
+            </div>
+          ) : (
+            <PasswordField
+              key={`web-search-${draft.provider}-${draft.replacingKey ? "replace" : "new"}`}
+              id="web-search-api-key"
+              label="API key"
+              value={draft.apiKey}
+              onChange={onApiKeyChange}
+              autoComplete="off"
+              placeholder={
+                selectedHasSavedKey
+                  ? "Enter a new key to replace the saved key"
+                  : `Paste ${selectedProvider?.name ?? "provider"} API key`
+              }
+            />
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+const EMPTY_DRAFT: WebSearchModalDraft = {
+  provider: "tavily",
+  enabled: true,
+  apiKey: "",
+  replacingKey: false,
+};
+
+export interface WebSearchConfigModalProps {
+  open: boolean;
+  mode?: WebSearchModalMode;
+  initialState?: WebSearchState | null;
+  defaultEnabled?: boolean;
+  onClose: () => void;
+  onSaved: (next: WebSearchState) => void;
+}
+
+export function WebSearchConfigModal({
+  open,
+  mode,
+  initialState = null,
+  defaultEnabled = false,
+  onClose,
+  onSaved,
+}: WebSearchConfigModalProps) {
+  const { pushToast } = useAgentsUi();
+  const [webSearch, setWebSearch] = useState<WebSearchState | null>(null);
+  const [resolvedMode, setResolvedMode] = useState<WebSearchModalMode>(mode ?? "connect");
+  const [draft, setDraft] = useState<WebSearchModalDraft>(EMPTY_DRAFT);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [busy, setBusy] = useState<null | "save" | "test">(null);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    if (!open) {
+      setBusy(null);
+      setError(null);
+      setStatus("");
+      setLoadError(null);
+      setLoading(false);
+      setDraft((current) => ({ ...current, apiKey: "", replacingKey: false }));
+      return;
+    }
+
+    if (initialState) {
+      const nextMode = resolveWebSearchModalMode(initialState, mode);
+      setWebSearch(initialState);
+      setResolvedMode(nextMode);
+      setDraft(initialWebSearchModalDraft(initialState, nextMode, { defaultEnabled }));
+      setLoading(false);
+      setLoadError(null);
+      setError(null);
+      setStatus("");
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+    setError(null);
+    setStatus("");
+    void apiV1<{
+      provider?: string;
+      enabled?: boolean;
+      providers?: WebSearchProviderInfo[];
+    }>("GET", "/v1/web-search")
+      .then((payload) => {
+        if (cancelled) return;
+        const fetched: WebSearchState = {
+          provider: payload.provider ?? "tavily",
+          enabled: Boolean(payload.enabled),
+          providers: payload.providers ?? [],
+        };
+        const nextMode = resolveWebSearchModalMode(fetched, mode);
+        setWebSearch(fetched);
+        setResolvedMode(nextMode);
+        setDraft(initialWebSearchModalDraft(fetched, nextMode, { defaultEnabled }));
+      })
+      .catch((cause) => {
+        if (!cancelled) setLoadError(errorMessage(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, mode, initialState, defaultEnabled, reloadTick]);
+
+  const handleClose = useCallback(() => {
+    if (busy !== null) return;
+    onClose();
+  }, [busy, onClose]);
+
+  const handleSave = async () => {
+    if (!webSearch || busy !== null) return;
+    const selectedProvider = webSearch.providers.find((provider) => provider.id === draft.provider);
+    const needsKey = !selectedProvider?.hasApiKey || draft.replacingKey;
+    if (needsKey && !draft.apiKey.trim()) return;
+
+    setBusy("save");
+    setError(null);
+    setStatus("");
+    try {
+      const payload = await apiV1<{
+        provider?: string;
+        enabled?: boolean;
+        providers?: WebSearchProviderInfo[];
+      }>("PUT", "/v1/web-search", {
+        provider: draft.provider,
+        enabled: draft.enabled,
+        ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+      });
+      const next: WebSearchState = {
+        provider: payload.provider ?? draft.provider,
+        enabled: Boolean(payload.enabled),
+        providers: payload.providers ?? webSearch.providers,
+      };
+      setWebSearch(next);
+      setDraft((current) => ({ ...current, apiKey: "", replacingKey: false }));
+      notifyWorkspaceToolCatalogChanged();
+      pushToast(resolvedMode === "connect" ? "Web search connected." : "Web search saved.");
+      onSaved(next);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleTest = async () => {
+    if (!webSearch || busy !== null) return;
+    const selectedProvider = webSearch.providers.find((provider) => provider.id === draft.provider);
+    const needsKey = !selectedProvider?.hasApiKey || draft.replacingKey;
+    if (needsKey && !draft.apiKey.trim()) return;
+
+    setBusy("test");
+    setError(null);
+    setStatus("Testing…");
+    try {
+      const result = await apiV1<{ resultCount?: number }>("POST", "/v1/web-search/test", {
+        provider: draft.provider,
+        ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+      });
+      const count = Number(result.resultCount ?? 0);
+      setStatus(`Connected · ${count} result${count === 1 ? "" : "s"}`);
+    } catch (cause) {
+      setStatus("");
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <WebSearchModalDialog
+      open={open}
+      mode={resolvedMode}
+      webSearch={webSearch}
+      loading={loading}
+      loadError={loadError}
+      draft={draft}
+      busy={busy}
+      error={error}
+      status={status}
+      onRetryLoad={() => setReloadTick((value) => value + 1)}
+      onClose={handleClose}
+      onProviderChange={(nextProvider) => {
+        setDraft((current) => ({
+          ...current,
+          provider: nextProvider,
+          apiKey: "",
+          replacingKey: false,
+        }));
+        setStatus("");
+        setError(null);
+      }}
+      onEnabledChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}
+      onApiKeyChange={(apiKey) => {
+        setDraft((current) => ({ ...current, apiKey }));
+        if (error) setError(null);
+      }}
+      onStartReplaceKey={() => setDraft((current) => ({ ...current, replacingKey: true, apiKey: "" }))}
+      onSave={() => void handleSave()}
+      onTest={() => void handleTest()}
+    />
+  );
 }
 
 export interface WebSearchViewProps {
@@ -70,12 +463,6 @@ export interface WebSearchViewProps {
   onToggleEnabled: () => void;
 }
 
-const MODAL_TITLES: Record<WebSearchModalMode, string> = {
-  connect: "Connect web search",
-  edit: "Edit web search",
-  replace: "Replace web search API key",
-};
-
 export function WebSearchView({
   webSearch,
   cardError,
@@ -98,15 +485,8 @@ export function WebSearchView({
   onToggleEnabled,
 }: WebSearchViewProps) {
   const savedProvider = webSearch?.providers.find((provider) => provider.id === webSearch.provider);
-  const selectedProvider = webSearch?.providers.find((provider) => provider.id === draft.provider);
   const hasSavedCredential = Boolean(savedProvider?.hasApiKey);
-  const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
-  const isCardBusy = cardBusy !== null;
-  const isModalBusy = modalBusy !== null;
-  const isBusy = isCardBusy || isModalBusy;
-  const needsKey = !selectedHasSavedKey || draft.replacingKey;
-  const canSave = !isModalBusy && (!needsKey || draft.apiKey.trim().length > 0);
-  const canTestModal = !isModalBusy && (!needsKey || draft.apiKey.trim().length > 0);
+  const isBusy = cardBusy !== null || modalBusy !== null;
   const hasVisibleStatus = Boolean(cardStatus && cardStatus !== "Testing…");
   const hasBody = !webSearch || Boolean(cardError) || hasVisibleStatus || hasSavedCredential;
 
@@ -230,124 +610,27 @@ export function WebSearchView({
         </div>
       ) : null}
 
-      {webSearch && modalMode !== null ? (
-        <Modal
-          open={true}
-          title={MODAL_TITLES[modalMode]}
-          description="Choose a provider and enter its API key."
-          onClose={() => {
-            if (!isModalBusy) onCloseModal();
-          }}
-          footer={
-            <div className="row wrap" style={{ justifyContent: "flex-end", width: "100%" }}>
-              <Button variant="ghost" onClick={onCloseModal} disabled={isModalBusy}>
-                Cancel
-              </Button>
-              <Button variant="secondary" onClick={onTestModal} disabled={!canTestModal}>
-                <RefreshCw size={13} /> {modalBusy === "test" ? "Testing…" : "Test connection"}
-              </Button>
-              <Button variant="primary" onClick={onSave} disabled={!canSave}>
-                {modalBusy === "save"
-                  ? "Saving…"
-                  : modalMode === "connect"
-                    ? "Save & connect"
-                    : "Save changes"}
-              </Button>
-            </div>
-          }
-        >
-          <div className="stack" style={{ gap: 12 }}>
-            {modalError ? (
-              <div className="callout callout-danger" role="alert">
-                <AlertTriangle size={16} />
-                <div>{modalError}</div>
-              </div>
-            ) : null}
-            {modalStatus && modalStatus !== "Testing…" ? (
-              <div className="callout callout-success" role="status">
-                <CheckCircle2 size={16} />
-                <div>{modalStatus}</div>
-              </div>
-            ) : null}
-
-            <div className="section-grid">
-              <Field label="Provider">
-                <select
-                  className="select-input"
-                  style={{ width: "100%" }}
-                  value={draft.provider}
-                  onChange={(event) => onProviderChange(event.target.value)}
-                  disabled={isModalBusy}
-                >
-                  {webSearch.providers.map((provider) => (
-                    <option key={provider.id} value={provider.id}>
-                      {provider.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <div className="field">
-                <span className="field-label">Status</span>
-                <label className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13, cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={draft.enabled}
-                    onChange={(event) => onEnabledChange(event.target.checked)}
-                    disabled={isModalBusy}
-                  />
-                  Enabled
-                </label>
-              </div>
-            </div>
-
-            {selectedHasSavedKey && !draft.replacingKey ? (
-              <div className="muted-box row-between wrap" style={{ gap: 10 }}>
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <KeyRound size={15} />
-                  <div>
-                    <div className="cell-title">API key saved</div>
-                    <div className="cell-sub">
-                      You can save other changes without replacing it.
-                    </div>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={onStartReplaceKey}
-                  disabled={isModalBusy}
-                >
-                  <KeyRound size={13} /> Replace key
-                </Button>
-              </div>
-            ) : (
-              <PasswordField
-                key={`web-search-${draft.provider}-${draft.replacingKey ? "replace" : "new"}`}
-                id="web-search-api-key"
-                label="API key"
-                value={draft.apiKey}
-                onChange={onApiKeyChange}
-                autoComplete="off"
-                placeholder={
-                  selectedHasSavedKey
-                    ? "Enter a new key to replace the saved key"
-                    : `Paste ${selectedProvider?.name ?? "provider"} API key`
-                }
-              />
-            )}
-          </div>
-        </Modal>
-      ) : null}
+      <WebSearchModalDialog
+        open={Boolean(webSearch && modalMode !== null)}
+        mode={modalMode ?? "connect"}
+        webSearch={webSearch}
+        draft={draft}
+        busy={modalBusy}
+        error={modalError}
+        status={modalStatus}
+        onClose={onCloseModal}
+        onProviderChange={onProviderChange}
+        onEnabledChange={onEnabledChange}
+        onApiKeyChange={onApiKeyChange}
+        onStartReplaceKey={onStartReplaceKey}
+        onSave={onSave}
+        onTest={onTestModal}
+      />
     </section>
   );
 }
 
-const EMPTY_DRAFT: WebSearchModalDraft = {
-  provider: "tavily",
-  enabled: true,
-  apiKey: "",
-  replacingKey: false,
-};
+const NOOP = () => {};
 
 export function WebSearchSection({
   canManage,
@@ -362,10 +645,6 @@ export function WebSearchSection({
   const [cardStatus, setCardStatus] = useState("");
   const [cardError, setCardError] = useState<string | null>(null);
   const [modalMode, setModalMode] = useState<WebSearchModalMode | null>(null);
-  const [draft, setDraft] = useState<WebSearchModalDraft>(EMPTY_DRAFT);
-  const [modalBusy, setModalBusy] = useState<null | "save" | "test">(null);
-  const [modalStatus, setModalStatus] = useState("");
-  const [modalError, setModalError] = useState<string | null>(null);
 
   useEffect(() => {
     if (runtimeMode !== "live" || !canManage) return;
@@ -395,72 +674,12 @@ export function WebSearchSection({
   if (runtimeMode !== "live" || !canManage) return null;
 
   const openModal = (mode: WebSearchModalMode) => {
-    if (!webSearch || cardBusy !== null || modalBusy !== null) return;
-    setDraft(initialWebSearchModalDraft(webSearch, mode));
-    setModalStatus("");
-    setModalError(null);
+    if (!webSearch || cardBusy !== null) return;
     setModalMode(mode);
   };
 
-  const closeModal = () => {
-    if (modalBusy !== null) return;
-    setModalMode(null);
-    setModalStatus("");
-    setModalError(null);
-    setDraft((current) => ({ ...current, apiKey: "", replacingKey: false }));
-  };
-
-  const handleProviderChange = (nextProvider: string) => {
-    setDraft((current) => ({
-      ...current,
-      provider: nextProvider,
-      apiKey: "",
-      replacingKey: false,
-    }));
-    setModalStatus("");
-    setModalError(null);
-  };
-
-  const saveWebSearch = async () => {
-    if (!webSearch || modalMode === null || modalBusy !== null) return;
-    const selectedProvider = webSearch.providers.find((provider) => provider.id === draft.provider);
-    const needsKey = !selectedProvider?.hasApiKey || draft.replacingKey;
-    if (needsKey && !draft.apiKey.trim()) return;
-
-    setModalBusy("save");
-    setModalError(null);
-    setModalStatus("");
-    try {
-      const payload = await apiV1<{
-        provider?: string;
-        enabled?: boolean;
-        providers?: WebSearchProviderInfo[];
-      }>("PUT", "/v1/web-search", {
-        provider: draft.provider,
-        enabled: draft.enabled,
-        ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
-      });
-      setWebSearch({
-        provider: payload.provider ?? draft.provider,
-        enabled: Boolean(payload.enabled),
-        providers: payload.providers ?? webSearch.providers,
-      });
-      setCardError(null);
-      setCardStatus("");
-      const toast = modalMode === "connect" ? "Web search connected." : "Web search saved.";
-      setModalMode(null);
-      setModalStatus("");
-      setDraft((current) => ({ ...current, apiKey: "", replacingKey: false }));
-      pushToast(toast);
-    } catch (error) {
-      setModalError(errorMessage(error));
-    } finally {
-      setModalBusy(null);
-    }
-  };
-
   const testCard = async () => {
-    if (!webSearch || cardBusy !== null || modalBusy !== null) return;
+    if (!webSearch || cardBusy !== null || modalMode !== null) return;
     setCardBusy("test");
     setCardError(null);
     setCardStatus("Testing…");
@@ -478,32 +697,8 @@ export function WebSearchSection({
     }
   };
 
-  const testModal = async () => {
-    if (!webSearch || modalBusy !== null) return;
-    const selectedProvider = webSearch.providers.find((provider) => provider.id === draft.provider);
-    const needsKey = !selectedProvider?.hasApiKey || draft.replacingKey;
-    if (needsKey && !draft.apiKey.trim()) return;
-
-    setModalBusy("test");
-    setModalError(null);
-    setModalStatus("Testing…");
-    try {
-      const result = await apiV1<{ resultCount?: number }>("POST", "/v1/web-search/test", {
-        provider: draft.provider,
-        ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
-      });
-      const count = Number(result.resultCount ?? 0);
-      setModalStatus(`Connected · ${count} result${count === 1 ? "" : "s"}`);
-    } catch (error) {
-      setModalStatus("");
-      setModalError(errorMessage(error));
-    } finally {
-      setModalBusy(null);
-    }
-  };
-
   const toggleEnabled = async () => {
-    if (!webSearch || cardBusy !== null || modalBusy !== null) return;
+    if (!webSearch || cardBusy !== null || modalMode !== null) return;
     const savedProvider = webSearch.providers.find((provider) => provider.id === webSearch.provider);
     if (!savedProvider?.hasApiKey) return;
 
@@ -524,6 +719,7 @@ export function WebSearchSection({
         enabled: Boolean(payload.enabled),
         providers: payload.providers ?? webSearch.providers,
       });
+      notifyWorkspaceToolCatalogChanged();
       pushToast(payload.enabled ? "Web search enabled." : "Web search disabled.");
     } catch (error) {
       setCardError(errorMessage(error));
@@ -533,29 +729,40 @@ export function WebSearchSection({
   };
 
   return (
-    <WebSearchView
-      webSearch={webSearch}
-      cardError={cardError}
-      cardStatus={cardStatus}
-      cardBusy={cardBusy}
-      modalMode={modalMode}
-      draft={draft}
-      modalBusy={modalBusy}
-      modalError={modalError}
-      modalStatus={modalStatus}
-      onOpenModal={openModal}
-      onCloseModal={closeModal}
-      onProviderChange={handleProviderChange}
-      onEnabledChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}
-      onApiKeyChange={(apiKey) => {
-        setDraft((current) => ({ ...current, apiKey }));
-        if (modalError) setModalError(null);
-      }}
-      onStartReplaceKey={() => setDraft((current) => ({ ...current, replacingKey: true, apiKey: "" }))}
-      onSave={() => void saveWebSearch()}
-      onTestCard={() => void testCard()}
-      onTestModal={() => void testModal()}
-      onToggleEnabled={() => void toggleEnabled()}
-    />
+    <>
+      <WebSearchView
+        webSearch={webSearch}
+        cardError={cardError}
+        cardStatus={cardStatus}
+        cardBusy={cardBusy}
+        modalMode={null}
+        draft={EMPTY_DRAFT}
+        modalBusy={null}
+        modalError={null}
+        modalStatus=""
+        onOpenModal={openModal}
+        onCloseModal={NOOP}
+        onProviderChange={NOOP}
+        onEnabledChange={NOOP}
+        onApiKeyChange={NOOP}
+        onStartReplaceKey={NOOP}
+        onSave={NOOP}
+        onTestCard={() => void testCard()}
+        onTestModal={NOOP}
+        onToggleEnabled={() => void toggleEnabled()}
+      />
+      <WebSearchConfigModal
+        open={modalMode !== null}
+        mode={modalMode ?? undefined}
+        initialState={webSearch}
+        onClose={() => setModalMode(null)}
+        onSaved={(next) => {
+          setWebSearch(next);
+          setCardError(null);
+          setCardStatus("");
+          setModalMode(null);
+        }}
+      />
+    </>
   );
 }

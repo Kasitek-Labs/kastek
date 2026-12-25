@@ -710,3 +710,22 @@ export function mcpStatusTone(status: McpConnectionStatus): "success" | "warning
       return "neutral";
   }
 }
+
+export function isWebSearchBuiltinTool(id: string): boolean {
+  return id === "web_search" || id === "web_fetch";
+}
+
+const catalogListeners = new Set<() => void>();
+
+export function subscribeWorkspaceToolCatalog(listener: () => void): () => void {
+  catalogListeners.add(listener);
+  return () => {
+    catalogListeners.delete(listener);
+  };
+}
+
+export function notifyWorkspaceToolCatalogChanged(): void {
+  for (const listener of catalogListeners) {
+    listener();
+  }
+}
