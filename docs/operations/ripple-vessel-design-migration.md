@@ -2,6 +2,8 @@
 
 Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-frontend-design-pilot`. Baseline at `2d9baa0e5` on 2026-12-26. The shared adapters and shell are already behind independent flags. The current review target is [PR #153](https://github.com/Kasitek-Labs/kastek/pull/153).
 
+File checkboxes track committed implementation and documented native exceptions. Workflow and verification checkboxes require the stated checks to pass. A completed file does not imply complete visual or integration coverage.
+
 ## Working agreement
 
 - [x] Record the starting inventory of 395 JSX opening tags across three areas. Counts are review targets, not a quota for replacements. Auth and other shared routes require separate review.
@@ -19,32 +21,32 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 
 ### File checklist · 265 occurrences in `packages/dashboard/src/shared/marketing`
 
-- [ ] `social-composer.tsx` — 54 button, 11 input, 5 select, 3 textarea
-- [ ] `campaign-brief.tsx` — 11 button, 6 input, 2 select
+- [x] `social-composer.tsx` — 54 button, 11 input, 5 select, 3 textarea
+- [x] `campaign-brief.tsx` — 11 button, 6 input, 2 select
 - [x] `content-workspace.tsx` — 8 button, 1 input, 9 select
-- [ ] `delivery.tsx` — 2 input, 13 select, 1 textarea
-- [ ] `marketing-tools.tsx` — 7 input, 9 select
+- [x] `delivery.tsx` — 2 input, 13 select, 1 textarea
+- [x] `marketing-tools.tsx` — 7 input, 9 select
 - [x] `editorial-calendar.tsx` — 5 button, 3 input, 6 select
-- [ ] `campaigns-portfolio-view.tsx` — 6 button, 1 input, 6 select
-- [ ] `caption-assistant-panel.tsx` — 8 button, 1 input, 2 textarea
-- [ ] `shared-composer.tsx` — 1 button, 1 input, 8 select
-- [ ] `marketing-assistant.tsx` — 5 input, 3 select, 1 textarea
-- [ ] `results.tsx` — 2 button, 2 input, 5 select
-- [ ] `campaign-rules.tsx` — 3 input, 4 select
-- [ ] `campaigns-workspace.tsx` — 2 button, 5 input
+- [x] `campaigns-portfolio-view.tsx` — 6 button, 1 input, 6 select
+- [x] `caption-assistant-panel.tsx` — 8 button, 1 input, 2 textarea
+- [x] `shared-composer.tsx` — 1 button, 1 input, 8 select
+- [x] `marketing-assistant.tsx` — 5 input, 3 select, 1 textarea
+- [x] `results.tsx` — 2 button, 2 input, 5 select
+- [x] `campaign-rules.tsx` — 3 input, 4 select
+- [x] `campaigns-workspace.tsx` — 2 button, 5 input
 - [x] `content-variants.tsx` — 1 button, 4 input, 2 select
-- [ ] `campaigns-plan-view.tsx` — 4 input, 2 select
-- [ ] `segments-panel.tsx` — 5 select
-- [ ] `campaign-linking.tsx` — 1 button, 3 select
+- [x] `campaigns-plan-view.tsx` — 4 input, 2 select
+- [x] `segments-panel.tsx` — 5 select
+- [x] `campaign-linking.tsx` — 1 button, 3 select
 - [x] `editorial-reviews.tsx` — 1 button, 2 input, 1 select
-- [ ] `campaign-recurrence.tsx` — 3 select
-- [ ] `campaign-daily-actions.tsx` — 2 button
-- [ ] `campaign-review.tsx` — 2 select
-- [ ] `connections-workspace.tsx` — 1 button, 1 select
+- [x] `campaign-recurrence.tsx` — 3 select
+- [x] `campaign-daily-actions.tsx` — 2 button
+- [x] `campaign-review.tsx` — 2 select
+- [x] `connections-workspace.tsx` — 1 button, 1 select
 - [x] `content-publish-queue.tsx` — 1 input, 1 select
-- [ ] `direct-fields.tsx` — 2 select
-- [ ] `social-preview.tsx` — 2 button
-- [ ] `channel-tools.tsx` — 1 input
+- [x] `direct-fields.tsx` — 2 select
+- [x] `social-preview.tsx` — 2 button
+- [x] `channel-tools.tsx` — 1 input
 - [x] `editorial-library.tsx` — 1 select
 
 ## 2. Remaining Ripple-specific screens
@@ -55,38 +57,38 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 
 ### File checklist · 124 occurrences in `packages/dashboard/src/products/growth`
 
-- [ ] `screens/inbox/inbox-page.tsx` — 25 button, 2 input
-- [ ] `screens/content/content-studio-views.tsx` — 6 button, 1 input, 1 select, 3 textarea
-- [ ] `screens/content/content-planning-concept.tsx` — 7 button, 1 textarea
-- [ ] `screens/inbox/inbox-calls.tsx` — 5 button, 1 input, 1 textarea
-- [ ] `screens/work/tasks-page.tsx` — 4 button, 1 input, 2 select
-- [ ] `screens/campaigns/campaign-detail-page.tsx` — 3 button, 2 select, 1 table
-- [ ] `screens/sales/sales-page.tsx` — 2 button, 1 input, 1 select, 2 table
-- [ ] `screens/bookings/bookings-page.tsx` — 4 button, 1 table
-- [ ] `screens/calendar/calendar-page.tsx` — 4 button, 1 table
-- [ ] `screens/campaigns/campaigns-page.tsx` — 3 button, 1 input, 1 table
-- [ ] `screens/contacts/contacts-page.tsx` — 3 button, 1 table
-- [ ] `screens/calls/calls-page.tsx` — 2 button, 1 table
-- [ ] `screens/connections/real-connections-page.tsx` — 2 button, 1 input
-- [ ] `screens/work/my-work-page.tsx` — 3 button
-- [ ] `screens/billing/checkout-page.tsx` — 1 button, 1 input
-- [ ] `screens/billing/upgrade-page.tsx` — 1 button, 1 table
-- [ ] `screens/connections/connections-page.tsx` — 2 button
-- [ ] `screens/inbox/inbox-comments-dialog.tsx` — 2 select
-- [ ] `screens/posts/posts-page.tsx` — 2 button
-- [ ] `screens/templates/templates-page.tsx` — 2 button
-- [ ] `screens/analytics/analytics-page.tsx` — 1 table
-- [ ] `screens/campaigns/campaign-launch-dialog.tsx` — 1 select
-- [ ] `screens/content/content-calendar-page.tsx` — 1 button
-- [ ] `screens/content/content-history-page.tsx` — 1 table
-- [ ] `screens/content/content-media-page.tsx` — 1 button
-- [ ] `screens/content/content-templates-page.tsx` — 1 button
-- [ ] `screens/developers/developers-page.tsx` — 1 table
-- [ ] `screens/overview/overview-page.tsx` — 1 table
-- [ ] `screens/public/growth-landing-page.tsx` — 1 button
-- [ ] `screens/settings/color-scheme.tsx` — 1 button
-- [ ] `screens/settings/settings-page.tsx` — 1 input
-- [ ] `screens/settings/team-page.tsx` — 1 table
+- [x] `screens/inbox/inbox-page.tsx` — 25 button, 2 input
+- [x] `screens/content/content-studio-views.tsx` — 6 button, 1 input, 1 select, 3 textarea
+- [x] `screens/content/content-planning-concept.tsx` — 7 button, 1 textarea
+- [x] `screens/inbox/inbox-calls.tsx` — 5 button, 1 input, 1 textarea
+- [x] `screens/work/tasks-page.tsx` — 4 button, 1 input, 2 select
+- [x] `screens/campaigns/campaign-detail-page.tsx` — 3 button, 2 select, 1 table
+- [x] `screens/sales/sales-page.tsx` — 2 button, 1 input, 1 select, 2 table
+- [x] `screens/bookings/bookings-page.tsx` — 4 button, 1 table
+- [x] `screens/calendar/calendar-page.tsx` — 4 button, 1 table
+- [x] `screens/campaigns/campaigns-page.tsx` — 3 button, 1 input, 1 table
+- [x] `screens/contacts/contacts-page.tsx` — 3 button, 1 table
+- [x] `screens/calls/calls-page.tsx` — 2 button, 1 table
+- [x] `screens/connections/real-connections-page.tsx` — 2 button, 1 input
+- [x] `screens/work/my-work-page.tsx` — 3 button
+- [x] `screens/billing/checkout-page.tsx` — 1 button, 1 input
+- [x] `screens/billing/upgrade-page.tsx` — 1 button, 1 table
+- [x] `screens/connections/connections-page.tsx` — 2 button
+- [x] `screens/inbox/inbox-comments-dialog.tsx` — 2 select
+- [x] `screens/posts/posts-page.tsx` — 2 button
+- [x] `screens/templates/templates-page.tsx` — 2 button
+- [x] `screens/analytics/analytics-page.tsx` — 1 table
+- [x] `screens/campaigns/campaign-launch-dialog.tsx` — 1 select
+- [x] `screens/content/content-calendar-page.tsx` — 1 button
+- [x] `screens/content/content-history-page.tsx` — 1 table
+- [x] `screens/content/content-media-page.tsx` — 1 button
+- [x] `screens/content/content-templates-page.tsx` — 1 button
+- [x] `screens/developers/developers-page.tsx` — 1 table
+- [x] `screens/overview/overview-page.tsx` — 1 table
+- [x] `screens/public/growth-landing-page.tsx` — 1 button
+- [x] `screens/settings/color-scheme.tsx` — 1 button
+- [x] `screens/settings/settings-page.tsx` — 1 input
+- [x] `screens/settings/team-page.tsx` — 1 table
 
 ## 3. Remaining Vessel-specific screens
 
@@ -95,16 +97,16 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 
 ### File checklist · 6 occurrences in `packages/dashboard/src/products/agency`
 
-- [ ] `screens/clients-page.tsx` — 1 button, 1 table
-- [ ] `client-workspace.tsx` — 1 button
-- [ ] `components/client-menu.tsx` — 1 button
-- [ ] `screens/agency-calendar-page.tsx` — 1 select
-- [ ] `screens/public/agency-landing-page.tsx` — 1 button
+- [x] `screens/clients-page.tsx` — 1 button, 1 table
+- [x] `client-workspace.tsx` — 1 button
+- [x] `components/client-menu.tsx` — 1 button
+- [x] `screens/agency-calendar-page.tsx` — 1 select
+- [x] `screens/public/agency-landing-page.tsx` — 1 button
 
 ## 4. Authentication and onboarding audit
 
 - [x] Trace public entry, sign-in, registration, verification, recovery, onboarding and workspace selection from `packages/dashboard/src/app.tsx`. Record which routes sit outside the signed-in design provider.
-- [ ] Review `shared/public/{auth-shell,auth-pages,onboarding-page}.tsx` and `shared/auth/real-auth.tsx`. Apply a shared public boundary where needed without mounting dashboard navigation. Keep a single heading and concise actions.
+- [x] Review `shared/public/{auth-shell,auth-pages,onboarding-page}.tsx` and `shared/auth/real-auth.tsx`. Apply a shared public boundary where needed without mounting dashboard navigation. Keep a single heading and concise actions.
 - [ ] Verify password reveal, autofill, error focus, pending states, expired sessions, redirects and return URLs in both products. Run public-entry, auth-lifecycle and workspace-selection specs.
 
 ## 5. Legacy styles and hardcoded colours
@@ -115,7 +117,7 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 
 ## 6. Restore collapsible sidebar groups
 
-- [ ] Compare legacy group behavior in `shared/shell/sidebar.tsx` with the design Sidebar API. Add optional group controls in the shared library and expose via UI. If an upstream release is required, record the package version and update the lockfile.
+- [x] Compare legacy group behavior in `shared/shell/sidebar.tsx` with the design Sidebar API. Add optional group controls in the shared library and expose via UI. If an upstream release is required, record the package version and update the lockfile.
 - [ ] Use stable group IDs, keyboard-operable toggles and aria-expanded. Keep the active route discoverable. Scope saved preferences by product and workspace, with safe defaults when storage is unavailable.
 - [ ] Extend design-shell tests for Enter, Space, reload, route changes, whole-sidebar collapse, mobile drawer focus and switching workspaces. Verify hidden links cannot receive focus.
 
@@ -151,11 +153,26 @@ Add one row per batch. For native exceptions include the file, control and reaso
 | Initial inventory | 2d9baa0e5 | Ripple and Vessel | 265 shared marketing, 124 Ripple, 6 Vessel | Static scan only |
 | First push | b78b81c79 | Both flags off by default | PR #153 head and merge parents verified against origin/main. 16 implementation commits and two plan commits pushed. | PR body update pending |
 | Marketing baseline | b78b81c79 | Both flags off, synthetic Lab session | 10 local captures at 390 and 1440 px for Ripple campaigns, creation and content plus Vessel client campaigns and content | Local files under /tmp/kt-marketing-base-*.png. Other workflows still need coverage. |
-| Editorial and content controls | fdab39c9b | Ripple and Vessel, both on and off | Four filter persistence and keyboard reset checks passed. No remaining native tags in these six files. | Broader composer test expects summary on unscheduled draft. Workflow review pending. |
-| Vessel controls | 19e83cdea | Vessel | Six controls migrated in five files. Static scan and whitespace checks passed. | Browser verification pending. |
+| Editorial and content controls | fdab39c9b | Ripple and Vessel, both on and off | Four filter persistence and keyboard reset checks passed. No remaining native tags in these six files. | Composer test now sets a schedule before checking its summary. Broader regression coverage pending. |
+| Vessel controls | 19e83cdea | Vessel | Six controls migrated in five files. Static scan, whitespace checks and later dashboard TypeScript passed. | Browser verification pending. |
 | Public route audit | Source review | Both | Auth and onboarding outside design boundary. Review found gaps in invite passwords, focus, pending states and return paths. | Fixes and verification pending. |
-| Ripple controls | aae08eecf | Ripple | Static review covered 32 files and 124 occurrences. Migrated 123 and retained the hidden inbox file input for attachment selection and reset. | Type and browser verification pending. |
-| Public forms | 4d20823fc | Both | Shared appearance, password reveal, focus and return path changes. Tests added, execution pending. | Vessel onboarding still redirects to overview after sign-in. No workspace creation API identified. Identity owns recovery and verification. Logout has no return target. |
+| Ripple controls | aae08eecf | Ripple | Static review covered 32 files and 124 occurrences. Migrated 123 and retained the hidden inbox file input for attachment selection and reset. | Dashboard TypeScript later passed. Product-wide browser verification pending. |
+| Public forms | 4d20823fc | Both | Shared appearance, password reveal, focus and return path changes. Auth tests added and later verified against the auth snapshot. | Vessel onboarding still redirects to overview after sign-in. No workspace creation API identified. Identity owns recovery and verification. Logout has no return target. |
 | Campaign saved views | 530e5b4d4 | Both flags off and on | Dashboard TypeScript passed. Targeted campaign, composer, editorial and shell checks passed 15/15 per mode after fix. | Full regression suite pending. |
 | Collapsible sidebar groups | Shared adapter implementation | Both | Added keyboard toggles, hidden groups, workspace-scoped preferences and mobile focus return. Browser spec added. | Shared UI build and serial browser verification queued after auth checks. Source review in progress. |
 | Public auth verification | 4d20823fc snapshot | Both flag modes | Auth unit tests 2/2, lifecycle normal 5/5, lifecycle Lab 2/2, workspace selection 2/2, Demo chooser and Lab entry passed per mode. Dashboard TypeScript passed. | Standalone cross-host public-entry tests pending. Latest sidebar integration not included in auth snapshot. |
+
+
+## Implementation checkpoint
+
+All 64 inventoried file items are implemented and committed. Workflow acceptance, visual review and rollout items stay open until their full criteria pass.
+
+| Implemented files | Commits | Native exceptions |
+| --- | --- | --- |
+| Shared marketing, 27 files | fdab39c9b, 8ef4dd623, feb98e447, 855866f23, 530e5b4d4 | Two hidden file inputs in social-composer.tsx; channel-card checkbox in campaign-brief.tsx; two portfolio card buttons and its legacy nav buttons in campaigns-portfolio-view.tsx; legacy stage nav in campaigns-workspace.tsx; custom grid row button in connections-workspace.tsx. Retained for file-picker behavior, keyboard semantics or custom layout. |
+| Ripple, 32 files | aae08eecf | Hidden file input in screens/inbox/inbox-page.tsx for attachment refs and reset. |
+| Vessel, 5 files | 19e83cdea | None. |
+| Public auth boundary and fields | 4d20823fc | Identity-owned verification/recovery and missing Vessel onboarding creation API remain documented limitations. |
+| Sidebar group adapter | 553e65b95 | Source review and latest-tree browser checks pending. |
+
+The retained marketing native control locations are reviewed exceptions, not evidence that the surrounding workflow has passed all acceptance checks.
