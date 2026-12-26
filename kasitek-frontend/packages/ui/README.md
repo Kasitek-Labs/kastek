@@ -18,9 +18,24 @@ Import `@kasitek-labs/ui/design.css` in that lazy entry so utilities can overrid
 Pass the resolved theme, accent and motion preference to `SharedDesignProvider`.
 Keep one active product theme per document because legacy portals use the body.
 
-Use the existing UI entry points for Button, Badge, Input and Textarea.
-They render design controls inside the provider and keep the legacy implementation
-elsewhere. Button preserves implicit form submission, loading labels and refs.
-Outline badges, explicit aria-busy buttons, Slot composition and link buttons retain their legacy markup. For controls without
-a compatible API, use the scoped kit temporarily. Add future adapters here so
-product screens can share them. Keep design runtime imports out of the UI barrel.
+Keep importing controls from their existing UI entry points. Inside the provider,
+the adapters choose a design primitive when it can preserve the public API.
+Outside the provider, existing applications keep their legacy controls.
+
+| Area | Integration |
+| --- | --- |
+| Buttons and fields | Button, Input, Textarea and Badge use design primitives. Slot composition, link buttons, explicit aria-busy buttons and outline badges keep their existing markup. |
+| Selection and navigation | Compound controls keep Radix keyboard and ref contracts with scoped design styles. Checkbox keeps the button ref and mixed state. |
+| Surfaces | Card, Heading and Divider use design primitives where compatible. Compound tables, empty states and avatars retain their slots. |
+| Overlays | Dialogs and sheets keep Radix composition. Mount ConfirmationProvider inside the design scope for design confirmations and styled prompts. Dismissing a design confirmation on the backdrop cancels it. |
+| Feedback | Progress and Skeleton use design primitives where compatible. Sonner reads the document theme. |
+| Content Studio | Shared controls handle forms and actions. Studio adapters handle search, segmented actions and workflow-specific controls. |
+
+For portals into the document body, the host must mirror the provider's design
+class, theme, accent, motion and type sizes and restore them on teardown. See
+[the dashboard bridge](../dashboard/src/shared/design/theme-bridge.tsx).
+Avoid simultaneous product themes on the same portal root.
+
+Keep design runtime imports out of the UI barrel. Add adapters here before
+introducing product-specific alternatives. Run `pnpm --filter @kasitek-labs/ui test`
+and exercise consumers with the pilot both enabled and disabled.
