@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
+import { expectSelectedOption, selectVisibleOption } from "./select-controls";
 
 const PILOT_ENABLED = process.env.VITE_RIPPLE_DESIGN_PILOT === "1";
 
@@ -112,20 +113,13 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
   }
   await viewName.fill("Paused wholesale");
   await prompt.getByRole("button", { name: "Save view" }).click();
+  const savedViewsTrigger = page.getByRole("combobox", { name: "Saved campaign views" });
+  await expect(savedViewsTrigger).toBeVisible();
+  await portfolioTab(page, /^All/).click();
   if (PILOT_ENABLED) {
-    const savedViewsTrigger = page.getByRole("combobox", { name: "Saved campaign views" });
-    await expect(savedViewsTrigger).toBeVisible();
-    await portfolioTab(page, /^All/).click();
     await expect(portfolioTab(page, /^All/)).toHaveAttribute("aria-selected", "true");
-    await savedViewsTrigger.click();
-    const pausedOption = page.getByRole("option", { name: "Paused wholesale" });
-    await expect(pausedOption).toBeVisible();
-    await pausedOption.click();
-  } else {
-    await expect(page.getByLabel("Saved campaign views")).toContainText("Paused wholesale");
-    await portfolioTab(page, /^All/).click();
-    await page.getByLabel("Saved campaign views").selectOption("Paused wholesale");
   }
+  await selectVisibleOption(savedViewsTrigger, "Paused wholesale");
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "B2B Café & Office Wholesale Outreach",
   );
@@ -328,12 +322,14 @@ test("Linking from either side preserves identity, previews copy/unlink and bloc
   const original = before.deliverables.find((item: { id: string }) => item.id === "cnt_2");
   expect(original.comments.length).toBeGreaterThan(0);
 
-  const campaignSelect = page.locator('.editorial-columns select[aria-label="Campaign"]');
-  await campaignSelect.selectOption({ label: "Always-On Meta & Google Lead Gen" });
+  const campaignSelect = page
+    .locator(".editorial-columns")
+    .getByRole("combobox", { name: "Campaign", exact: true });
+  await selectVisibleOption(campaignSelect, "Always-On Meta & Google Lead Gen");
   let dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Keeps the same ID, edit history, comments and existing schedule");
   await dialog.getByRole("button", { name: "Link to campaign", exact: true }).click();
-  await expect(campaignSelect).toHaveValue("camp_alwayson_leads");
+  await expectSelectedOption(campaignSelect, "Always-On Meta & Google Lead Gen");
   await expect
     .poll(async () => {
       const snapshot = await readLab(page);
@@ -351,7 +347,7 @@ test("Linking from either side preserves identity, previews copy/unlink and bloc
   expect(saved.comments).toEqual(original.comments);
 
   // Moving to another campaign is blocked; copying makes a fresh draft.
-  await campaignSelect.selectOption({ label: "VIP Monthly Loyalty & Refill Club" });
+  await selectVisibleOption(campaignSelect, "VIP Monthly Loyalty & Refill Club");
   dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("One campaign per creative");
   await expect(dialog).toContainText("fresh ID");
@@ -385,12 +381,12 @@ test("Linking from either side preserves identity, previews copy/unlink and bloc
   ).toHaveLength(0);
 
   // Unlinking keeps the same creative and returns it to standalone.
-  await campaignSelect.selectOption({ label: "Standalone" });
+  await selectVisibleOption(campaignSelect, "Standalone");
   dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Unlink from Always-On Meta & Google Lead Gen");
   await expect(dialog).toContainText("never deletes the creative");
   await dialog.getByRole("button", { name: "Unlink", exact: true }).click();
-  await expect(campaignSelect).toHaveValue("");
+  await expectSelectedOption(campaignSelect, "Standalone");
   await expect
     .poll(async () => {
       const snapshot = await readLab(page);
@@ -541,7 +537,10 @@ test("Ongoing programme updates rolling target, previews cadence and missed occu
   let campaign = state.campaigns.find((c: { id: string }) => c.id === "camp_alwayson_leads");
   expect(campaign.reviewDecisions.length).toBe(initialDecisions + 2);
 
-  await page.getByLabel("Review cadence").selectOption("monthly");
+  await selectVisibleOption(
+    page.getByRole("combobox", { name: "Review cadence" }),
+    "Monthly",
+  );
   const cadenceDialog = page.getByRole("dialog");
   await expect(cadenceDialog).toContainText("Change review cadence?");
   await expect(cadenceDialog).toContainText("prior review decision");
@@ -558,7 +557,7 @@ test("Ongoing programme updates rolling target, previews cadence and missed occu
   let scheduleDialog = page.getByRole("dialog");
   await scheduleDialog.getByLabel("Title").fill("Weekly programme pacing check");
   await scheduleDialog.getByLabel("Every (days)").fill("7");
-  const timezone = await scheduleDialog.locator("select").first().inputValue();
+  await expect(scheduleDialog.getByRole("combobox", { name: "Timezone" })).toBeVisible();
   const next = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 16);
   const nextInput = scheduleDialog.getByLabel(/Next run/);
   await nextInput.fill(next);

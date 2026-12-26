@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { signInSeeded } from "./helpers";
+import { expectSelectedOption, selectVisibleOption } from "./select-controls";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const LAB_DEMO = "http://127.0.0.1:3024";
@@ -59,7 +60,10 @@ test("Growth onboarding removes timezone prompts, detects the browser zone once 
   ).toBeVisible();
   await page.keyboard.press("Control+Shift+L");
   await expect(page.getByRole("heading", { name: "Lab controls" })).toBeVisible();
-  await page.getByLabel("Scenario preset").selectOption("blank-account");
+  await selectVisibleOption(
+    page.getByRole("combobox", { name: "Scenario preset" }),
+    "Blank account",
+  );
   await page.getByRole("button", { name: "Apply scenario" }).click();
   await page.waitForURL((url) => url.pathname === "/growth/onboarding");
 
@@ -213,7 +217,10 @@ test("Campaign scheduling defaults to the saved workspace zone, allows adjustmen
   await dialog.getByRole("button", { name: "Continue" }).click();
   await dialog.locator("label", { hasText: "Social post" }).click();
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(dialog.getByLabel("Campaign timezone")).toHaveValue("Asia/Tokyo");
+  await expectSelectedOption(
+    dialog.getByRole("combobox", { name: "Campaign timezone" }),
+    "Asia/Tokyo",
+  );
   await expect(dialog.getByText("Workspace default")).toBeVisible();
   await dialog.getByRole("button", { name: "Continue" }).click();
   await dialog.getByRole("button", { name: "Create campaign" }).click();
@@ -243,8 +250,9 @@ test("Campaign scheduling defaults to the saved workspace zone, allows adjustmen
   await page.getByRole("button", { name: "Edit brief" }).click();
   const editDialog = page.getByRole("dialog").filter({ hasText: "Edit campaign brief" });
   await editDialog.getByRole("button", { name: /Timing & link|Details/ }).click();
-  await expect(editDialog.getByLabel("Campaign timezone")).toHaveValue("Asia/Tokyo");
-  await editDialog.getByLabel("Campaign timezone").selectOption("America/New_York");
+  const editCampaignZone = editDialog.getByRole("combobox", { name: "Campaign timezone" });
+  await expectSelectedOption(editCampaignZone, "Asia/Tokyo");
+  await selectVisibleOption(editCampaignZone, "America/New_York");
   await editDialog.getByRole("button", { name: /Review changes/ }).click();
   await editDialog.getByRole("button", { name: "Save brief" }).click();
   await expect(editDialog).toHaveCount(0);
@@ -262,8 +270,8 @@ test("Campaign scheduling defaults to the saved workspace zone, allows adjustmen
   await page.goto(NORMAL_DEMO + `/growth/campaigns/${campaignId}?stage=Launch`);
   await expect(page.locator(".lab-content")).toContainText("Schedule · America/New_York");
   const scheduleZone = page.getByRole("combobox", { name: "Schedule timezone" });
-  await expect(scheduleZone).toHaveValue("America/New_York");
-  await scheduleZone.selectOption("Europe/Berlin");
+  await expectSelectedOption(scheduleZone, "America/New_York");
+  await selectVisibleOption(scheduleZone, "Europe/Berlin");
   await expect(page.locator('input[type="datetime-local"]').first()).toHaveValue(
     "2026-12-20T01:00",
   );
