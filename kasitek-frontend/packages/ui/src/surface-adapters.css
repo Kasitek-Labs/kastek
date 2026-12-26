@@ -1,0 +1,87 @@
+/*
+ * Scoped design-token styles for compound surfaces (Card, Table, Empty, Avatar)
+ * when rendered inside `.kt-design`.
+ *
+ * Card and Empty use the kit's leaf design components/classes where their APIs
+ * are compatible; the remaining compound parts keep their structure and
+ * attribute contracts, styled with design tokens. Table primitives cannot use
+ * the data-driven `DataTable` and Avatar keeps Radix's compound root, so both
+ * borrow the design system's table and avatar classes with scoped token rules.
+ *
+ * Kept inside `@layer components` so consumer Tailwind utilities (e.g. `p-0`,
+ * `gap-4`, `rounded-md`, `bg-surface-2`, `text-xs`) always override these
+ * adapter defaults.
+ *
+ * Wire into the lazy design entry (e.g. `packages/ui/src/design.css` or
+ * `packages/dashboard/src/shared/design/pilot-theme.css`) so these styles are
+ * only loaded when the design pilot is active.
+ */
+
+@layer components {
+  /* Card compound layout: the design card provides the surface; compound
+     header/content/footer own their padding so direct Card children stay flush. */
+  .kt-design .kt-card.kt-surface-card[data-slot="card"] {
+    padding: 0;
+    gap: var(--kt-inset);
+    color: var(--kt-ink);
+  }
+
+  .kt-design .kt-surface-card[data-slot="card"] > [data-slot="card-header"] {
+    padding: var(--kt-pad) var(--kt-pad) 0;
+  }
+
+  .kt-design .kt-surface-card[data-slot="card"] > [data-slot="card-content"] {
+    padding-inline: var(--kt-pad);
+  }
+
+  .kt-design .kt-surface-card[data-slot="card"] > [data-slot="card-footer"] {
+    padding: 0 var(--kt-pad) var(--kt-pad);
+  }
+
+  .kt-design
+    .kt-surface-card[data-slot="card"]
+    > :is([data-slot="card-content"], [data-slot="card-footer"]):first-child {
+    padding-top: var(--kt-pad);
+  }
+
+  .kt-design
+    .kt-surface-card[data-slot="card"]
+    > :is([data-slot="card-header"], [data-slot="card-content"]):last-child {
+    padding-bottom: var(--kt-pad);
+  }
+
+  .kt-design .kt-surface-card [data-slot="card-description"] {
+    color: var(--kt-muted);
+    font-size: var(--kt-sm);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  /* Native table primitives borrow the design table styles; add the footer,
+     selected-row and caption tokens that the compound API exposes but the
+     data-driven DataTable manages internally. */
+  .kt-design .kt-table.kt-surface-table .kt-surface-table-footer td {
+    background: color-mix(in srgb, var(--kt-ink) 4%, transparent);
+    font-weight: 500;
+  }
+
+  .kt-design .kt-table.kt-surface-table tbody tr[data-state="selected"] td {
+    background: color-mix(in srgb, var(--kt-accent) 9%, transparent);
+  }
+
+  .kt-design .kt-table.kt-surface-table tbody tr[data-state="selected"]:hover td {
+    background: color-mix(in srgb, var(--kt-accent) 14%, transparent);
+  }
+
+  .kt-design .kt-surface-table-caption {
+    margin-top: 1rem;
+    color: var(--kt-muted);
+    font-size: var(--kt-sm);
+  }
+
+  .kt-design .kt-empty-desc a {
+    color: var(--kt-accent);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
