@@ -28,7 +28,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   await expect(page).toHaveURL(GROWTH + "/growth");
   await expect(page).toHaveTitle("Ripple by KasiTek — Marketing and customer management");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Stay close to");
-  await expect(page.locator(".lab-shell")).toHaveCount(0);
+  await expect(page.locator(".lab-pilot-app")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Get started" })).toHaveAttribute(
     "href",
     "/growth/signup",
@@ -58,7 +58,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   // Protected deep links land on the public entry without rendering private chrome.
   await page.goto(GROWTH + "/growth/campaigns");
   await expect(page).toHaveURL(GROWTH + "/growth");
-  await expect(page.locator(".lab-shell")).toHaveCount(0);
+  await expect(page.locator(".lab-pilot-app")).toHaveCount(0);
 
   await page.goto(GROWTH + "/pricing");
   await expect(page).toHaveURL(GROWTH + "/growth/pricing");
@@ -118,7 +118,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   await page.getByRole("button", { name: "Try Ripple demo" }).click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
   await expect(page.locator(".lab-content h1")).toContainText("Campaigns");
-  await expect(page.locator(".lab-shell, .lab-pilot-app")).toBeVisible();
+  await expect(page.locator(".lab-pilot-app")).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)).toBe(
     "user_enoch",
   );
@@ -156,7 +156,7 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
   await expect(page).toHaveURL(AGENCY + "/agency");
   await expect(page).toHaveTitle("E2E Workspace");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("A workspace for");
-  await expect(page.locator(".lab-shell")).toHaveCount(0);
+  await expect(page.locator(".lab-pilot-app")).toHaveCount(0);
   await expect(
     page.getByRole("img", {
       name: "Vessel client settings showing the client setup checklist and branding controls.",
@@ -185,7 +185,7 @@ test("Agency public entry, separate pricing and aliases", async ({ page }) => {
 
   await page.goto(AGENCY + "/agency/overview");
   await expect(page).toHaveURL(AGENCY + "/agency");
-  await expect(page.locator(".lab-shell")).toHaveCount(0);
+  await expect(page.locator(".lab-pilot-app")).toHaveCount(0);
 
   await page.goto(AGENCY + "/pricing");
   await expect(page).toHaveURL(AGENCY + "/agency/pricing");

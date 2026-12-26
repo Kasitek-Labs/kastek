@@ -11,23 +11,23 @@ Shared KasiTek workspace theme, appearance definitions and generic React control
 
 Product adapters own data loading, permissions, validation, routing and product-specific workflow controls. Removed legacy Agents/assistant UI exports (`agent`, `agent-memory`, `agent-model-picker`, assistant panel) are no longer part of this package; see `docs/operations/agents-evals-retirement.md`.
 
-## Shared design pilot
+## Shared design system
 
-Load `@kasitek-labs/ui/design-provider` lazily at the opted-in app boundary.
-Import `@kasitek-labs/ui/design.css` in that lazy entry so utilities can override component styles.
-Pass the resolved theme, accent and motion preference to `SharedDesignProvider`.
-Keep one active product theme per document because legacy portals use the body.
+Load `@kasitek-labs/ui/design-provider` lazily at the app boundary that opts into
+the shared design system. Import `@kasitek-labs/ui/design.css` in that lazy entry
+so utilities can override component styles. Pass the resolved theme, accent and
+motion preference to `SharedDesignProvider`. Keep one active product theme per
+document because legacy portals use the body.
 
-Ripple and Vessel default on with `VITE_RIPPLE_DESIGN_PILOT` and
-`VITE_VESSEL_DESIGN_PILOT`. Unset or empty enables each product; an explicit
-`0`, `false` or `off` disables it during the transition, and `1`, `true` or `on`
-explicitly enables it. Both flags work independently. While Vessel's pilot is
-active, its `--kt-accent` overrides tenant `branding.primaryColor`; opting out
-restores the tenant theme.
+The dashboard mounts this provider at its permanent app and public boundaries;
+there are no `VITE_*_DESIGN_PILOT` flags or opt-out switch. While the provider is
+mounted, Vessel's `--kt-accent` overrides tenant `branding.primaryColor`; tenant
+values remain available to consumers outside the provider.
 
 Keep importing controls from their existing UI entry points. Inside the provider,
 the adapters choose a design primitive when it can preserve the public API.
-Outside the provider, existing applications keep their legacy controls.
+Outside the provider, existing applications and shared consumers keep their
+legacy controls and fallbacks.
 
 | Area | Integration |
 | --- | --- |
@@ -46,4 +46,4 @@ Avoid simultaneous product themes on the same portal root.
 
 Keep design runtime imports out of the UI barrel. Add adapters here before
 introducing product-specific alternatives. Run `pnpm --filter @kasitek-labs/ui test`
-and exercise consumers with the pilot both enabled and disabled.
+and exercise consumers both inside and outside the provider.

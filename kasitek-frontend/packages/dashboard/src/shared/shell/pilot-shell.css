@@ -1,11 +1,10 @@
 /*
- * Ripple / Vessel design-pilot shell bridge.
+ * Ripple / Vessel design-system shell bridge.
  *
- * Imported only by the lazy dashboard theme bridge, and scoped to the pilot
- * provider so the legacy flag-off shell keeps its original styles and markup.
- * The shared @kasitek/design AppShell owns the frame, header slot, mobile
- * drawer, scrim, focus trap and responsive narrow layout. These rules only
- * keep the content column as the single scroll container and adapt the
+ * Imported only by the lazy dashboard theme bridge and scoped to the design
+ * provider. The shared @kasitek/design AppShell owns the frame, header slot,
+ * mobile drawer, scrim, focus trap and responsive narrow layout. These rules
+ * only keep the content column as the single scroll container and adapt the
  * dashboard's brand, product switcher, footer and collapsed states to the
  * shared Sidebar.
  */
@@ -28,7 +27,7 @@
 
 /* Design AppShell supplies the layout padding-free; .lab-content is the one
    scroll container so route scroll reset and Content Studio restoration keep
-   targeting the same element as the legacy shell. */
+   targeting the same element. */
 .kt-design.kasitek-design-pilot
   .kt-app.lab-pilot-app
   .kt-app-content.lab-pilot-main {

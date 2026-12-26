@@ -5,7 +5,6 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
 import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@kasitek-labs/ui/sheet";
 
 import { CampaignsIcon, ContactsIcon, ContentIcon, CreditCard, InboxIcon, OverviewIcon } from "@/shared/icons";
 import { isDemoLabMode } from "@/shared/lab-mode";
@@ -82,7 +81,7 @@ export function AppShell({
     if (!restoreMobileFocusRef.current) return;
     restoreMobileFocusRef.current = false;
     document
-      .querySelector<HTMLButtonElement>(".kt-app-menu, .lab-mobile-menu")
+      .querySelector<HTMLButtonElement>(".kt-app-menu")
       ?.focus({ preventScroll: true });
   }, [mobileNavOpen]);
 
@@ -255,96 +254,41 @@ export function AppShell({
     </div>
   );
 
-  if (kit) {
-    return (
-      <>
-        <kit.AppShell
-          sidebar={
-            <SidebarContent
-              product={product}
-              brand={brand}
-              sidebarLeading={sidebarLeading}
-              workspaceId={workspaceId}
-              onNavigate={closeMobileNav}
-            />
-          }
-          header={
-            <Topbar
-              product={product}
-              sectionLabel={sectionLabel}
-              contextLabel={contextLabel}
-              onOpenCommand={() => setCommandOpen(true)}
-              onOpenMobileNav={() => setMobileNavOpen(true)}
-            />
-          }
-          mobileOpen={mobileNavOpen}
-          onMobileOpenChange={handleMobileNavOpenChange}
-          layout="auto"
-          frame="flush"
-          className="lab-pilot-app"
-          contentClassName="lab-pilot-main"
-        >
-          <div className="lab-content" ref={contentRef}>
-            {routeContent}
-          </div>
-        </kit.AppShell>
-
-        <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
-        <ContextualAssistant />
-      </>
-    );
-  }
-
+  if (!kit) return null;
   return (
     <>
-      <img src="/lab-bg.jpg" alt="" aria-hidden="true" className="lab-bg" />
-      <div className="lab-bg-overlay" aria-hidden="true" />
-      <div className="lab-shell">
-        <div className="hidden md:block">
+      <kit.AppShell
+        sidebar={
           <SidebarContent
             product={product}
             brand={brand}
             sidebarLeading={sidebarLeading}
             workspaceId={workspaceId}
+            onNavigate={closeMobileNav}
           />
-        </div>
-
-        <Sheet open={mobileNavOpen} onOpenChange={handleMobileNavOpenChange}>
-          <SheetContent
-            side="left"
-            className="w-[290px] max-w-[86vw] gap-0 overflow-hidden border-0 bg-transparent p-0 [&>button]:hidden"
-          >
-            <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
-            <SheetDescription className="sr-only">
-              Navigate between workspace sections.
-            </SheetDescription>
-            <SidebarContent
-              product={product}
-              brand={brand}
-              sidebarLeading={sidebarLeading}
-              workspaceId={workspaceId}
-              mobile
-              onNavigate={closeMobileNav}
-            />
-          </SheetContent>
-        </Sheet>
-
-        <main className="lab-main">
+        }
+        header={
           <Topbar
             product={product}
             sectionLabel={sectionLabel}
             contextLabel={contextLabel}
             onOpenCommand={() => setCommandOpen(true)}
-            onOpenMobileNav={() => setMobileNavOpen(true)}
           />
-          <div className="lab-content" ref={contentRef}>
-            {routeContent}
-          </div>
-        </main>
+        }
+        mobileOpen={mobileNavOpen}
+        onMobileOpenChange={handleMobileNavOpenChange}
+        layout="auto"
+        frame="flush"
+        className="lab-pilot-app"
+        contentClassName="lab-pilot-main"
+      >
+        <div className="lab-content" ref={contentRef}>
+          {routeContent}
+        </div>
+      </kit.AppShell>
 
-        <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
-        <ContextualAssistant />
-      </div>
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
+      <ContextualAssistant />
     </>
   );
 }

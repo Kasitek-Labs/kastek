@@ -1,10 +1,7 @@
 import * as React from "react";
-import { ChevronDown } from "@/shared/icons";
 import { Link, useLocation, useNavigate } from "react-router";
 
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 import { Sidebar as DesignSidebar } from "@kasitek-labs/ui/sidebar";
-import { cn } from "@kasitek-labs/ui/utils";
 
 import { getActiveNavItem, type ProductConfig } from "@/shared/products";
 import { SettingsNavIcon } from "@/shared/icons";
@@ -18,7 +15,6 @@ type SidebarContentProps = {
   sidebarLeading?: React.ReactNode;
   workspaceId?: string;
   onNavigate?: () => void;
-  mobile?: boolean;
 };
 
 const SIDEBAR_GROUPS_STORAGE_PREFIX = "kasitek-lab:sidebar-groups:v1";
@@ -158,124 +154,7 @@ function useSidebarGroups(
   return { collapsedGroups: current.collapsed, toggleGroup };
 }
 
-export function SidebarContent(props: SidebarContentProps) {
-  const kit = useDesignPilotKit();
-  if (kit) return <PilotSidebarContent {...props} />;
-  return <LegacySidebarContent {...props} />;
-}
-
-function LegacySidebarContent({
-  product,
-  brand,
-  sidebarLeading,
-  workspaceId,
-  onNavigate,
-  mobile = false,
-}: SidebarContentProps) {
-  const { pathname } = useLocation();
-  const { unreadCount } = useDemoStore();
-  const activeItem = getActiveNavItem(product, pathname);
-  const { collapsedGroups, toggleGroup } = useSidebarGroups(
-    product,
-    pathname,
-    activeItem?.href,
-    workspaceId,
-  );
-  const idPrefix = React.useId().replace(/[^a-zA-Z0-9_-]/g, "") || "sidebar";
-
-  const isSettings = pathname === product.settingsHref || pathname.startsWith(`${product.settingsHref}/`);
-  const hasSettingsInNav = product.navGroups.some((group) =>
-    group.items.some((item) => item.href === product.settingsHref),
-  );
-
-  return (
-    <aside className={cn("lab-sidebar", mobile && "lab-sidebar-mobile")}>
-      <div className="lab-sidebar-head">
-        {brand ?? (
-          <Link to={product.homeHref} onClick={onNavigate} className="lab-brand">
-            <img src="/logo.svg" alt="" className="lab-brand-mark" />
-            <span className="lab-brand-name">{product.name}</span>
-          </Link>
-        )}
-        <ProductSwitcher current={product} className="ml-auto" />
-      </div>
-
-      <div className="lab-sidebar-body">
-        {sidebarLeading ? <div className="lab-sidebar-leading">{sidebarLeading}</div> : null}
-        <nav className="lab-nav" aria-label="Workspace">
-          {product.navGroups.map((group) => {
-            const isCollapsed = Boolean(collapsedGroups[group.id]);
-            const listId = `${idPrefix}-group-${group.id}-list`;
-            const toggleId = `${idPrefix}-group-${group.id}-toggle`;
-            return (
-              <section
-                key={group.id}
-                className="lab-nav-group"
-                data-group-id={group.id}
-                data-collapsed={isCollapsed ? "true" : "false"}
-              >
-                <button
-                  type="button"
-                  id={toggleId}
-                  onClick={() => toggleGroup(group.id)}
-                  className="lab-nav-label w-full"
-                  aria-expanded={!isCollapsed}
-                  aria-controls={listId}
-                >
-                  <span>{group.label}</span>
-                  <ChevronDown
-                    className={cn(
-                      "size-3 transition-transform duration-150",
-                      isCollapsed && "-rotate-90",
-                    )}
-                  />
-                </button>
-                <div id={listId} className="space-y-0.5" hidden={isCollapsed}>
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const active = activeItem?.href === item.href;
-                    const badge = item.badgeKey === "inbox" ? unreadCount : 0;
-                    return (
-                      <Link
-                        key={item.href}
-                        to={item.href}
-                        onClick={onNavigate}
-                        aria-current={active ? "page" : undefined}
-                        className={cn("lab-nav-item", active && "is-active")}
-                      >
-                        <Icon className="size-4 shrink-0" />
-                        <span>{item.name}</span>
-                        {badge > 0 ? (
-                          <span className="lab-nav-badge">{badge > 99 ? "99+" : badge}</span>
-                        ) : null}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
-        </nav>
-
-        <div className="lab-sidebar-footer">
-          {!hasSettingsInNav ? (
-            <Link
-              to={product.settingsHref}
-              onClick={onNavigate}
-              className={cn("lab-sidebar-footer-link", isSettings && "is-active")}
-            >
-              <SettingsNavIcon className="size-4 shrink-0" />
-              Settings
-            </Link>
-          ) : null}
-          <SidebarAccountButton />
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-function PilotSidebarContent({
+export function SidebarContent({
   product,
   brand,
   sidebarLeading,

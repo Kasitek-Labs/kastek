@@ -12,13 +12,6 @@ import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@kasitek-labs/ui/dropdown-menu";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 
@@ -136,73 +129,6 @@ function useAccountMenuModel() {
     restartTour,
     signOutFromMenu,
   };
-}
-
-export function AccountMenuContent({ align = "end" }: { align?: "start" | "end" }) {
-  const {
-    user,
-    image,
-    profileHref,
-    teamHref,
-    settingsHref,
-    upgradeHref,
-    go,
-    restartTour,
-    signOutFromMenu,
-  } = useAccountMenuModel();
-
-  return (
-    <DropdownMenuContent align={align} className="w-56">
-      <div className="flex items-center gap-2 px-2 py-2">
-        <Avatar className="h-8 w-8 shrink-0 ring-1 ring-line">
-          {image ? (
-            <AvatarImage src={image} alt="" referrerPolicy="no-referrer" />
-          ) : null}
-          <AvatarFallback className="flex size-full items-center justify-center bg-surface-2 text-[10px] font-medium text-ink-2">
-            {user.initials}
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0">
-          <p className="truncate text-[13px] font-medium text-ink-1">{user.name}</p>
-          <p className="truncate text-[11px] text-ink-3">{user.email}</p>
-        </div>
-      </div>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem asChild>
-        <button type="button" onClick={() => go(profileHref)}>
-          <UserRound className="mr-2 size-4" />
-          Profile
-        </button>
-      </DropdownMenuItem>
-      <DropdownMenuItem asChild>
-        <button type="button" onClick={() => go(teamHref)}>
-          <Users className="mr-2 size-4" />
-          Team
-        </button>
-      </DropdownMenuItem>
-      <DropdownMenuItem asChild>
-        <button type="button" onClick={() => go(settingsHref)}>
-          <Settings className="mr-2 size-4" />
-          Settings
-        </button>
-      </DropdownMenuItem>
-      <DropdownMenuItem asChild>
-        <button type="button" onClick={() => go(upgradeHref)}>
-          <Sparkles className="mr-2 size-4" />
-          Upgrade
-        </button>
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={restartTour}>
-        <HelpCircle className="mr-2 size-4" />
-        Take a tour
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onSelect={signOutFromMenu}>
-        <LogOut className="mr-2 size-4" />
-        Sign out
-      </DropdownMenuItem>
-    </DropdownMenuContent>
-  );
 }
 
 function PilotMenuAction({
@@ -367,18 +293,11 @@ export function AccountMenu({
   align?: "start" | "end";
 }) {
   const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <PilotAccountMenu kit={kit} align={align}>
-        {children}
-      </PilotAccountMenu>
-    );
-  }
+  if (!kit) return null;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <AccountMenuContent align={align} />
-    </DropdownMenu>
+    <PilotAccountMenu kit={kit} align={align}>
+      {children}
+    </PilotAccountMenu>
   );
 }
 

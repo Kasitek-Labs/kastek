@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 function sidebar(page: Page) {
-  return page.locator(".kt-sidebar, .lab-sidebar").first();
+  return page.locator(".kt-sidebar").first();
 }
 
 function groupToggle(page: Page, name: string) {
@@ -157,7 +157,6 @@ test("mobile drawer and whole-sidebar collapse keep group controls and focus saf
 }) => {
   await page.goto(DEMO + "/growth/campaigns");
   await expect(page.locator(".lab-content")).toBeVisible();
-  test.skip((await page.locator(".kt-app").count()) === 0, "pilot shell required");
 
   const sidebarLocator = page.locator(".kt-sidebar");
   await page.setViewportSize({ width: 390, height: 844 });

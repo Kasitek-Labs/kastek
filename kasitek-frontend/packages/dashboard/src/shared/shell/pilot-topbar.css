@@ -1,6 +1,6 @@
 /*
- * Shared design-pilot topbar, search trigger and notifications surface.
- * Scoped to `.kasitek-design-pilot`; flag-off dashboard markup keeps lab.css.
+ * Shared design-system topbar, search trigger and notifications surface.
+ * Scoped to `.kasitek-design-pilot`.
  *
  * Inside @kasitek/design AppShell the library header already supplies padding,
  * border and the mobile navigation toggle, so this component only lays out its

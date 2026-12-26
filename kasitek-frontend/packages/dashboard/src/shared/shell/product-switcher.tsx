@@ -1,14 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@kasitek-labs/ui/dropdown-menu";
 import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 import { cn } from "@kasitek-labs/ui/utils";
 
@@ -74,145 +66,87 @@ export function ProductSwitcher({
     if (href) navigate(href);
   }
 
-  if (kit) {
-    return (
-      <kit.Popover
-        trigger={
-          <button
-            type="button"
-            aria-label={triggerLabel}
-            title={triggerLabel}
-            className={cn(
-              "kt-btn kt-ghost kt-icon kt-product-icon-trigger inline-flex size-9 shrink-0 items-center justify-center",
-              className,
-            )}
-          >
-            <AppSwitcherGridIcon className="size-4" />
-          </button>
-        }
-        role="menu"
-        label="Switch product"
-        placement={compact ? "bottom-end" : "bottom-start"}
-        offset={6}
-        className="kt-menu kt-pilot-menu kt-product-menu w-72 max-w-[calc(100vw-1rem)]"
-      >
-        {(helpers) => (
-          <div role="presentation" className="contents" onKeyDown={(event) => handleMenuKeys(event, helpers.close)}>
-            <div className="kt-menu-label" role="presentation">
-              Switch product
-            </div>
-            <div className="kt-menu-separator" role="separator" />
-            <div className="p-1" role="presentation">
-              {labProducts.map((product) => {
-                const isCurrent = product.id === current.id;
-                return (
-                  <button
-                    key={product.id}
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    aria-current={isCurrent ? "true" : undefined}
-                    data-kt-menu-item=""
-                    data-pilot-menu-item=""
-                    className={cn(
-                      "kt-menu-item flex items-center gap-3 px-2.5 py-2",
-                      isCurrent && "bg-accent",
-                    )}
-                    onClick={() => {
-                      helpers.close();
-                      switchTo(product);
-                    }}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "grid size-8 shrink-0 place-items-center rounded-md text-xs font-semibold",
-                        isCurrent
-                          ? "bg-primary text-primary-foreground"
-                          : "border bg-background text-foreground",
-                      )}
-                    >
-                      {product.name.slice(0, 1)}
-                    </span>
-                    <span className="kt-menu-text min-w-0 flex-1">
-                      <span className="kt-menu-title block truncate text-sm font-medium">
-                        {product.name}
-                      </span>
-                      <span className="kt-menu-desc block truncate text-xs">
-                        {product.tagline}
-                      </span>
-                    </span>
-                    {isCurrent ? (
-                      <span className="flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
-                        <Check className="size-3.5" aria-hidden="true" />
-                        Current
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </kit.Popover>
-    );
-  }
+  if (!kit) return null;
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <kit.Popover
+      trigger={
         <button
           type="button"
-          aria-label={`Switch product, current ${current.name}`}
-          title={`Switch product, current ${current.name}`}
+          aria-label={triggerLabel}
+          title={triggerLabel}
           className={cn(
-            "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
+            "kt-btn kt-ghost kt-icon kt-product-icon-trigger inline-flex size-9 shrink-0 items-center justify-center",
             className,
           )}
         >
           <AppSwitcherGridIcon className="size-4" />
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align={compact ? "end" : "start"} className="w-72 p-1.5">
-        <DropdownMenuLabel>Switch product</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <div className="p-1">
-          {labProducts.map((product) => {
-            const isCurrent = product.id === current.id;
-            return (
-              <DropdownMenuItem
-                key={product.id}
-                onSelect={() => switchTo(product)}
-                className="flex items-center gap-3 px-2.5 py-2"
-              >
-                <span
-                  aria-hidden="true"
+      }
+      role="menu"
+      label="Switch product"
+      placement={compact ? "bottom-end" : "bottom-start"}
+      offset={6}
+      className="kt-menu kt-pilot-menu kt-product-menu w-72 max-w-[calc(100vw-1rem)]"
+    >
+      {(helpers) => (
+        <div role="presentation" className="contents" onKeyDown={(event) => handleMenuKeys(event, helpers.close)}>
+          <div className="kt-menu-label" role="presentation">
+            Switch product
+          </div>
+          <div className="kt-menu-separator" role="separator" />
+          <div className="p-1" role="presentation">
+            {labProducts.map((product) => {
+              const isCurrent = product.id === current.id;
+              return (
+                <button
+                  key={product.id}
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  aria-current={isCurrent ? "true" : undefined}
+                  data-kt-menu-item=""
+                  data-pilot-menu-item=""
                   className={cn(
-                    "grid size-8 shrink-0 place-items-center rounded-md text-xs font-semibold",
-                    isCurrent
-                      ? "bg-primary text-primary-foreground"
-                      : "border bg-background text-foreground",
+                    "kt-menu-item flex items-center gap-3 px-2.5 py-2",
+                    isCurrent && "bg-accent",
                   )}
+                  onClick={() => {
+                    helpers.close();
+                    switchTo(product);
+                  }}
                 >
-                  {product.name.slice(0, 1)}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{product.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {product.tagline}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "grid size-8 shrink-0 place-items-center rounded-md text-xs font-semibold",
+                      isCurrent
+                        ? "bg-primary text-primary-foreground"
+                        : "border bg-background text-foreground",
+                    )}
+                  >
+                    {product.name.slice(0, 1)}
                   </span>
-                </span>
-                {isCurrent ? (
-                  <span className="flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
-                    <Check className="size-3.5" />
-                    Current
+                  <span className="kt-menu-text min-w-0 flex-1">
+                    <span className="kt-menu-title block truncate text-sm font-medium">
+                      {product.name}
+                    </span>
+                    <span className="kt-menu-desc block truncate text-xs">
+                      {product.tagline}
+                    </span>
                   </span>
-                ) : null}
-              </DropdownMenuItem>
-            );
-          })}
+                  {isCurrent ? (
+                    <span className="flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
+                      <Check className="size-3.5" aria-hidden="true" />
+                      Current
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      )}
+    </kit.Popover>
   );
 }

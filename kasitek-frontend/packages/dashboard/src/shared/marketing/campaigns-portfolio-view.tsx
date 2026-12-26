@@ -3,10 +3,8 @@ import {
   AlertTriangle,
   BookOpen,
   CalendarRange,
-  CheckCircle2,
   ChevronRight,
   Columns3,
-  Layers,
   List,
   Plus,
   RefreshCw,
@@ -16,10 +14,9 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
-import { CampaignBriefDialog, fieldStyle } from "./campaign-brief";
+import { CampaignBriefDialog } from "./campaign-brief";
 import "./marketing-layout.css";
 import { campaignSummary, planFor } from "./campaign-planning";
-import { Input } from "@kasitek-labs/ui/input";
 import {
   Select,
   SelectContent,
@@ -35,9 +32,6 @@ import {
   LabDetailSheet,
   LabPage,
   LabPageLayout,
-  LabStatCard,
-  LabStatGrid,
-  LabPill,
 } from "@/shared/components/lab-page";
 import {
   CAMPAIGN_MODE_LABEL,
@@ -68,11 +62,8 @@ function PortfolioPill({
   children: React.ReactNode;
 }) {
   const kit = useDesignPilotKit();
-  return kit ? (
-    <kit.Badge tone={tone}>{children}</kit.Badge>
-  ) : (
-    <LabPill tone={tone}>{children}</LabPill>
-  );
+  if (!kit) return null;
+  return <kit.Badge tone={tone}>{children}</kit.Badge>;
 }
 
 function StatusLabel({
@@ -83,12 +74,8 @@ function StatusLabel({
   children: React.ReactNode;
 }) {
   const kit = useDesignPilotKit();
-  if (kit) return <kit.Badge tone={tone ?? "neutral"}>{children}</kit.Badge>;
-  return (
-    <span className="lab-status-dot" data-tone={tone}>
-      {children}
-    </span>
-  );
+  if (!kit) return null;
+  return <kit.Badge tone={tone ?? "neutral"}>{children}</kit.Badge>;
 }
 
 function SurfaceCard({
@@ -97,17 +84,11 @@ function SurfaceCard({
   ...props
 }: React.ComponentProps<"div">) {
   const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <kit.Card {...props} className={className}>
-        {children}
-      </kit.Card>
-    );
-  }
+  if (!kit) return null;
   return (
-    <div {...props} className={"lab-glass-card " + className}>
+    <kit.Card {...props} className={className}>
       {children}
-    </div>
+    </kit.Card>
   );
 }
 
@@ -270,6 +251,8 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
       return true;
     });
   }, [campaigns, tab, modeFilter, query, owner, channel, durationFilter, objectiveFilter, from, to, deliverables]);
+
+  if (!kit) return null;
 
   function openCampaign(campaign: MarketingCampaign) {
     setActiveCampaignId(campaign.id);
@@ -489,104 +472,78 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
         ) : (
           <>
             {tab === "Overview" ? (
-              kit ? (
-                <kit.Grid columns={4} minColumnWidth="10rem" gap="sm">
-                  {[
-                    {
-                      label: "Active campaigns",
-                      value: ongoingCampaigns.length,
-                      hint: `${activeSchedules.length} schedules`,
-                    },
-                    {
-                      label: "Upcoming",
-                      value: upcomingCampaigns.length,
-                      hint: "Scheduled and planning",
-                    },
-                    {
-                      label: "Needs attention",
-                      value: totalPendingReviews + openLaunchGates,
-                      hint: `${totalPendingReviews} review · ${openLaunchGates} gates`,
-                    },
-                    {
-                      label: "Completed",
-                      value: campaigns.filter((c) => c.status === "completed").length,
-                      hint: "View analytics",
-                      href: context.analyticsHref,
-                    },
-                  ].map((stat) => {
-                    const content = (
-                      <>
-                        <kit.Text
-                          variant="muted"
-                          style={{
-                            display: "block",
-                            fontSize: "var(--kt-caption)",
-                            fontWeight: 550,
-                          }}
-                        >
-                          {stat.label}
-                        </kit.Text>
-                        <p
-                          style={{
-                            marginTop: 4,
-                            fontSize: "var(--kt-heading-2)",
-                            fontWeight: 600,
-                            lineHeight: 1.2,
-                            fontVariantNumeric: "tabular-nums",
-                          }}
-                        >
-                          {stat.value}
-                        </p>
-                        <kit.Text
-                          variant="muted"
-                          style={{
-                            display: "block",
-                            marginTop: 2,
-                            fontSize: "var(--kt-caption)",
-                          }}
-                        >
-                          {stat.hint}
-                        </kit.Text>
-                      </>
-                    );
-                    return stat.href ? (
-                      <Link
-                        key={stat.label}
-                        to={stat.href}
-                        className="kt-card kasitek-pilot-stat-link block text-inherit no-underline"
+              <kit.Grid columns={4} minColumnWidth="10rem" gap="sm">
+                {[
+                  {
+                    label: "Active campaigns",
+                    value: ongoingCampaigns.length,
+                    hint: `${activeSchedules.length} schedules`,
+                  },
+                  {
+                    label: "Upcoming",
+                    value: upcomingCampaigns.length,
+                    hint: "Scheduled and planning",
+                  },
+                  {
+                    label: "Needs attention",
+                    value: totalPendingReviews + openLaunchGates,
+                    hint: `${totalPendingReviews} review · ${openLaunchGates} gates`,
+                  },
+                  {
+                    label: "Completed",
+                    value: campaigns.filter((c) => c.status === "completed").length,
+                    hint: "View analytics",
+                    href: context.analyticsHref,
+                  },
+                ].map((stat) => {
+                  const content = (
+                    <>
+                      <kit.Text
+                        variant="muted"
+                        style={{
+                          display: "block",
+                          fontSize: "var(--kt-caption)",
+                          fontWeight: 550,
+                        }}
                       >
-                        {content}
-                      </Link>
-                    ) : (
-                      <kit.Card key={stat.label}>{content}</kit.Card>
-                    );
-                  })}
-                </kit.Grid>
-              ) : (
-                <LabStatGrid>
-                  <LabStatCard
-                    label="Active campaigns"
-                    value={ongoingCampaigns.length}
-                    hint={`${activeSchedules.length} schedules`}
-                  />
-                  <LabStatCard
-                    label="Upcoming"
-                    value={upcomingCampaigns.length}
-                    hint="Scheduled and planning"
-                  />
-                  <LabStatCard
-                    label="Needs attention"
-                    value={totalPendingReviews + openLaunchGates}
-                    hint={`${totalPendingReviews} review · ${openLaunchGates} gates`}
-                  />
-                  <LabStatCard
-                    label="Completed"
-                    value={campaigns.filter((c) => c.status === "completed").length}
-                    hint="View analytics"
-                    href={context.analyticsHref}
-                  />
-                </LabStatGrid>
-              )
+                        {stat.label}
+                      </kit.Text>
+                      <p
+                        style={{
+                          marginTop: 4,
+                          fontSize: "var(--kt-heading-2)",
+                          fontWeight: 600,
+                          lineHeight: 1.2,
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {stat.value}
+                      </p>
+                      <kit.Text
+                        variant="muted"
+                        style={{
+                          display: "block",
+                          marginTop: 2,
+                          fontSize: "var(--kt-caption)",
+                        }}
+                      >
+                        {stat.hint}
+                      </kit.Text>
+                    </>
+                  );
+                  return stat.href ? (
+                    <Link
+                      key={stat.label}
+                      to={stat.href}
+                      className="kt-card kasitek-pilot-stat-link block text-inherit no-underline"
+                    >
+                      {content}
+                    </Link>
+                  ) : (
+                    <kit.Card key={stat.label}>{content}</kit.Card>
+                  );
+                })}
+              </kit.Grid>
             ) : null}
 
             {/* Quiet 1-line recurring schedules strip (opens drawer instead of permanent right sidebar) */}
@@ -612,301 +569,157 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
             ) : null}
 
             <section className="lab-section @container overflow-hidden" aria-label="Campaigns">
-              {kit ? (
-                <div className="kasitek-pilot-toolbar kasitek-campaign-toolbar flex flex-wrap items-center gap-2 border-b px-[var(--lab-section-x)] py-3">
-                  <div className="kasitek-campaign-toolbar-search min-w-48 flex-1">
-                    <kit.SearchField
-                      aria-label="Search campaigns"
-                      placeholder="Search campaigns"
-                      size="sm"
-                      value={query}
-                      onChange={(value) => setParam("q", value)}
-                      onClear={() => setParam("q", "")}
-                    />
-                  </div>
+              <div className="kasitek-pilot-toolbar kasitek-campaign-toolbar flex flex-wrap items-center gap-2 border-b px-[var(--lab-section-x)] py-3">
+                <div className="kasitek-campaign-toolbar-search min-w-48 flex-1">
+                  <kit.SearchField
+                    aria-label="Search campaigns"
+                    placeholder="Search campaigns"
+                    size="sm"
+                    value={query}
+                    onChange={(value) => setParam("q", value)}
+                    onClear={() => setParam("q", "")}
+                  />
+                </div>
+                <Select
+                  value={owner || EMPTY_SELECT_VALUE}
+                  onValueChange={(value) =>
+                    setParam("owner", value === EMPTY_SELECT_VALUE ? "" : value)
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Filter by owner"
+                    size="sm"
+                    className="w-36 max-w-full"
+                  >
+                    <SelectValue placeholder="All owners" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={EMPTY_SELECT_VALUE}>All owners</SelectItem>
+                    {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
+                      <SelectItem key={o} value={o}>
+                        {o}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={channel || EMPTY_SELECT_VALUE}
+                  onValueChange={(value) =>
+                    setParam("channel", value === EMPTY_SELECT_VALUE ? "" : value)
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Filter by channel"
+                    size="sm"
+                    className="w-36 max-w-full"
+                  >
+                    <SelectValue placeholder="All channels" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={EMPTY_SELECT_VALUE}>All channels</SelectItem>
+                    {Object.entries(CHANNEL_META).map(([key, info]) => (
+                      <SelectItem key={key} value={key}>
+                        {info.shortLabel}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={durationFilter}
+                  onValueChange={(value) =>
+                    setParam("duration", value === "all" ? "" : value)
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Filter by duration"
+                    size="sm"
+                    className="w-36 max-w-full"
+                  >
+                    <SelectValue placeholder="All durations" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All durations</SelectItem>
+                    <SelectItem value="open">Open-ended</SelectItem>
+                    <SelectItem value="fixed">Fixed window</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={objectiveFilter || EMPTY_SELECT_VALUE}
+                  onValueChange={(value) =>
+                    setParam("objective", value === EMPTY_SELECT_VALUE ? "" : value)
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Filter by objective"
+                    size="sm"
+                    className="w-40 max-w-full"
+                  >
+                    <SelectValue placeholder="All objectives" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={EMPTY_SELECT_VALUE}>All objectives</SelectItem>
+                    {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
+                      <SelectItem key={obj} value={obj}>
+                        {obj}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <kit.DateRangePicker
+                  aria-label="Filter by date range"
+                  placeholder="Date range"
+                  clearable
+                  className="w-48 max-w-full"
+                  value={{
+                    start: from ? kit.parseDateInput(from) : null,
+                    end: to ? kit.parseDateInput(to) : null,
+                  }}
+                  onChange={({ start, end }) => {
+                    const next = new URLSearchParams(params);
+                    if (start) next.set("from", kit.toISODate(start));
+                    else next.delete("from");
+                    if (end) next.set("to", kit.toISODate(end));
+                    else next.delete("to");
+                    setParams(next, { replace: true });
+                  }}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setParams({}, { replace: true })}
+                >
+                  Clear
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => void saveView()}>
+                  Save view
+                </Button>
+                {savedViews.length ? (
                   <Select
-                    value={owner || EMPTY_SELECT_VALUE}
-                    onValueChange={(value) =>
-                      setParam("owner", value === EMPTY_SELECT_VALUE ? "" : value)
-                    }
+                    value={EMPTY_SELECT_VALUE}
+                    onValueChange={(value) => {
+                      if (value === EMPTY_SELECT_VALUE) return;
+                      const view = savedViews.find((entry) => entry.name === value);
+                      if (view) setParams(new URLSearchParams(view.query), { replace: true });
+                    }}
                   >
                     <SelectTrigger
-                      aria-label="Filter by owner"
-                      size="sm"
-                      className="w-36 max-w-full"
-                    >
-                      <SelectValue placeholder="All owners" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={EMPTY_SELECT_VALUE}>All owners</SelectItem>
-                      {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
-                        <SelectItem key={o} value={o}>
-                          {o}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={channel || EMPTY_SELECT_VALUE}
-                    onValueChange={(value) =>
-                      setParam("channel", value === EMPTY_SELECT_VALUE ? "" : value)
-                    }
-                  >
-                    <SelectTrigger
-                      aria-label="Filter by channel"
-                      size="sm"
-                      className="w-36 max-w-full"
-                    >
-                      <SelectValue placeholder="All channels" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={EMPTY_SELECT_VALUE}>All channels</SelectItem>
-                      {Object.entries(CHANNEL_META).map(([key, info]) => (
-                        <SelectItem key={key} value={key}>
-                          {info.shortLabel}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={durationFilter}
-                    onValueChange={(value) =>
-                      setParam("duration", value === "all" ? "" : value)
-                    }
-                  >
-                    <SelectTrigger
-                      aria-label="Filter by duration"
-                      size="sm"
-                      className="w-36 max-w-full"
-                    >
-                      <SelectValue placeholder="All durations" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All durations</SelectItem>
-                      <SelectItem value="open">Open-ended</SelectItem>
-                      <SelectItem value="fixed">Fixed window</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={objectiveFilter || EMPTY_SELECT_VALUE}
-                    onValueChange={(value) =>
-                      setParam("objective", value === EMPTY_SELECT_VALUE ? "" : value)
-                    }
-                  >
-                    <SelectTrigger
-                      aria-label="Filter by objective"
+                      aria-label="Saved campaign views"
                       size="sm"
                       className="w-40 max-w-full"
                     >
-                      <SelectValue placeholder="All objectives" />
+                      <SelectValue placeholder="Saved views" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={EMPTY_SELECT_VALUE}>All objectives</SelectItem>
-                      {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
-                        <SelectItem key={obj} value={obj}>
-                          {obj}
+                      <SelectItem value={EMPTY_SELECT_VALUE}>Saved views</SelectItem>
+                      {savedViews.map((view) => (
+                        <SelectItem key={view.name} value={view.name}>
+                          {view.name}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  <kit.DateRangePicker
-                    aria-label="Filter by date range"
-                    placeholder="Date range"
-                    clearable
-                    className="w-48 max-w-full"
-                    value={{
-                      start: from ? kit.parseDateInput(from) : null,
-                      end: to ? kit.parseDateInput(to) : null,
-                    }}
-                    onChange={({ start, end }) => {
-                      const next = new URLSearchParams(params);
-                      if (start) next.set("from", kit.toISODate(start));
-                      else next.delete("from");
-                      if (end) next.set("to", kit.toISODate(end));
-                      else next.delete("to");
-                      setParams(next, { replace: true });
-                    }}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setParams({}, { replace: true })}
-                  >
-                    Clear
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => void saveView()}>
-                    Save view
-                  </Button>
-                  {savedViews.length ? (
-                    <Select
-                      value={EMPTY_SELECT_VALUE}
-                      onValueChange={(value) => {
-                        if (value === EMPTY_SELECT_VALUE) return;
-                        const view = savedViews.find((entry) => entry.name === value);
-                        if (view) setParams(new URLSearchParams(view.query), { replace: true });
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label="Saved campaign views"
-                        size="sm"
-                        className="w-40 max-w-full"
-                      >
-                        <SelectValue placeholder="Saved views" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={EMPTY_SELECT_VALUE}>Saved views</SelectItem>
-                        {savedViews.map((view) => (
-                          <SelectItem key={view.name} value={view.name}>
-                            {view.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-end gap-2 border-b px-[var(--lab-section-x)] py-3">
-                  <Input
-                    className="min-w-36 flex-1"
-                    aria-label="Search campaigns"
-                    placeholder="Search campaigns"
-                    type="search"
-                    value={query}
-                    onChange={(e) => setParam("q", e.target.value)}
-                  />
-                  <Select
-                    value={owner || EMPTY_SELECT_VALUE}
-                    onValueChange={(value) =>
-                      setParam("owner", value === EMPTY_SELECT_VALUE ? "" : value)
-                    }
-                  >
-                    <SelectTrigger
-                      className={fieldStyle + " max-w-40"}
-                      aria-label="Filter by owner"
-                    >
-                      <SelectValue placeholder="All owners" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={EMPTY_SELECT_VALUE}>All owners</SelectItem>
-                      {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
-                        <SelectItem key={o} value={o}>
-                          {o}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={channel || EMPTY_SELECT_VALUE}
-                    onValueChange={(value) =>
-                      setParam("channel", value === EMPTY_SELECT_VALUE ? "" : value)
-                    }
-                  >
-                    <SelectTrigger
-                      className={fieldStyle + " max-w-44"}
-                      aria-label="Filter by channel"
-                    >
-                      <SelectValue placeholder="All channels" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={EMPTY_SELECT_VALUE}>All channels</SelectItem>
-                      {Object.entries(CHANNEL_META).map(([key, info]) => (
-                        <SelectItem key={key} value={key}>
-                          {info.shortLabel}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={durationFilter}
-                    onValueChange={(value) =>
-                      setParam("duration", value === "all" ? "" : value)
-                    }
-                  >
-                    <SelectTrigger
-                      className={fieldStyle + " max-w-40"}
-                      aria-label="Filter by duration"
-                    >
-                      <SelectValue placeholder="All durations" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All durations</SelectItem>
-                      <SelectItem value="open">Open-ended</SelectItem>
-                      <SelectItem value="fixed">Fixed window</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={objectiveFilter || EMPTY_SELECT_VALUE}
-                    onValueChange={(value) =>
-                      setParam("objective", value === EMPTY_SELECT_VALUE ? "" : value)
-                    }
-                  >
-                    <SelectTrigger
-                      className={fieldStyle + " max-w-40"}
-                      aria-label="Filter by objective"
-                    >
-                      <SelectValue placeholder="All objectives" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={EMPTY_SELECT_VALUE}>All objectives</SelectItem>
-                      {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
-                        <SelectItem key={obj} value={obj}>
-                          {obj}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <label className="text-xs">
-                    From
-                    <Input
-                      type="date"
-                      className="w-36"
-                      value={from ?? ""}
-                      onChange={(e) => setParam("from", e.target.value)}
-                    />
-                  </label>
-                  <label className="text-xs">
-                    To
-                    <Input
-                      type="date"
-                      className="w-36"
-                      value={to ?? ""}
-                      onChange={(e) => setParam("to", e.target.value)}
-                    />
-                  </label>
-                  <Button size="sm" variant="ghost" onClick={() => setParams({}, { replace: true })}>
-                    Clear
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void saveView()}>
-                    Save view
-                  </Button>
-                  {savedViews.length ? (
-                    <Select
-                      value={EMPTY_SELECT_VALUE}
-                      onValueChange={(value) => {
-                        if (value === EMPTY_SELECT_VALUE) return;
-                        const view = savedViews.find((entry) => entry.name === value);
-                        if (view)
-                          setParams(new URLSearchParams(view.query), { replace: true });
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label="Saved campaign views"
-                        className={fieldStyle + " max-w-44"}
-                      >
-                        <SelectValue placeholder="Saved views" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={EMPTY_SELECT_VALUE}>Saved views</SelectItem>
-                        {savedViews.map((view) => (
-                          <SelectItem key={view.name} value={view.name}>
-                            {view.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : null}
-                </div>
-              )}
+                ) : null}
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b px-[var(--lab-section-x)] py-3">
                 <div className="flex items-center gap-2">
                   <label className="sr-only" htmlFor="campaign-type-filter">
@@ -939,12 +752,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 {tab === "Overview" ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {viewMode === "roadmap" ? (
-                      <label
-                        className={
-                          "inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground " +
-                          (kit ? "" : "rounded-md border bg-background px-2.5 py-1")
-                        }
-                      >
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
                         <Checkbox
                           checked={overlayAlwaysOn}
                           onCheckedChange={(checked) => setOverlayAlwaysOn(checked === true)}
@@ -952,60 +760,29 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                         Overlay Content
                       </label>
                     ) : null}
-                    {kit ? (
-                      <kit.SegmentedControl<"list" | "board" | "roadmap">
-                        label="Campaign view"
-                        size="sm"
-                        value={viewMode}
-                        onChange={(value) => setViewMode(value)}
-                        options={[
-                          {
-                            value: "list",
-                            label: "List",
-                            icon: <List className="size-3.5" />,
-                          },
-                          {
-                            value: "board",
-                            label: "Board",
-                            icon: <Columns3 className="size-3.5" />,
-                          },
-                          {
-                            value: "roadmap",
-                            label: "Roadmap",
-                            icon: <CalendarRange className="size-3.5" />,
-                          },
-                        ]}
-                      />
-                    ) : (
-                      <div className="flex max-w-full flex-wrap items-center gap-0.5 rounded-md border bg-background p-0.5">
-                        {(
-                          [
-                            { key: "list", label: "List", icon: List },
-                            { key: "board", label: "Board", icon: Columns3 },
-                            { key: "roadmap", label: "Roadmap", icon: CalendarRange },
-                          ] as const
-                        ).map((opt) => {
-                          const Icon = opt.icon;
-                          return (
-                            <Button
-                              key={opt.key}
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setViewMode(opt.key)}
-                              className={`h-auto gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
-                                viewMode === opt.key
-                                  ? "bg-muted text-foreground hover:bg-muted hover:text-foreground"
-                                  : "text-muted-foreground hover:bg-transparent hover:text-foreground"
-                              }`}
-                            >
-                              <Icon className="size-3.5" />
-                              {opt.label}
-                            </Button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    <kit.SegmentedControl<"list" | "board" | "roadmap">
+                      label="Campaign view"
+                      size="sm"
+                      value={viewMode}
+                      onChange={(value) => setViewMode(value)}
+                      options={[
+                        {
+                          value: "list",
+                          label: "List",
+                          icon: <List className="size-3.5" />,
+                        },
+                        {
+                          value: "board",
+                          label: "Board",
+                          icon: <Columns3 className="size-3.5" />,
+                        },
+                        {
+                          value: "roadmap",
+                          label: "Roadmap",
+                          icon: <CalendarRange className="size-3.5" />,
+                        },
+                      ]}
+                    />
                   </div>
                 ) : null}
               </div>
@@ -1041,21 +818,12 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                                 </span>
                               </>
                             );
-                            return kit ? (
+                            return (
                               <button
                                 key={item.id}
                                 type="button"
                                 onClick={() => openCampaign(item)}
                                 className="kt-card kasitek-pilot-board-card block w-full text-left"
-                              >
-                                {cardContent}
-                              </button>
-                            ) : (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => openCampaign(item)}
-                                className="w-full rounded-lg border bg-background p-3.5 text-left transition-colors hover:border-primary/45"
                               >
                                 {cardContent}
                               </button>
@@ -1069,7 +837,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                         </div>
                       </>
                     );
-                    return kit ? (
+                    return (
                       <kit.Card
                         key={col.status}
                         className="flex flex-col"
@@ -1077,13 +845,6 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                       >
                         {columnBody}
                       </kit.Card>
-                    ) : (
-                      <div
-                        key={col.status}
-                        className="flex flex-col rounded-xl border bg-muted/25 p-3"
-                      >
-                        {columnBody}
-                      </div>
                     );
                   })}
                 </div>
@@ -1091,36 +852,21 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 /* OVERVIEW: ROADMAP VIEW */
                 <div className="lab-section-stack p-2 sm:p-4">
                   {overlayAlwaysOn && collisionDates.size > 0 ? (
-                    kit ? (
-                      <kit.Callout
-                        tone="warning"
-                        className="flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-2.5 text-foreground">
-                          <AlertTriangle className="size-4 shrink-0" />
-                          <span>Content and campaign posts share {collisionDates.size} dates.</span>
-                        </div>
-                        <Link
-                          to={context.contentHref}
-                          className="text-xs font-semibold text-foreground underline hover:opacity-80"
-                        >
-                          Open Content →
-                        </Link>
-                      </kit.Callout>
-                    ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-[13px]">
-                        <div className="flex items-center gap-2.5 text-foreground">
-                          <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                          <span>Content and campaign posts share {collisionDates.size} dates.</span>
-                        </div>
-                        <Link
-                          to={context.contentHref}
-                          className="text-xs font-semibold text-foreground underline hover:opacity-80"
-                        >
-                          Open Content →
-                        </Link>
+                    <kit.Callout
+                      tone="warning"
+                      className="flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 text-foreground">
+                        <AlertTriangle className="size-4 shrink-0" />
+                        <span>Content and campaign posts share {collisionDates.size} dates.</span>
                       </div>
-                    )
+                      <Link
+                        to={context.contentHref}
+                        className="text-xs font-semibold text-foreground underline hover:opacity-80"
+                      >
+                        Open Content →
+                      </Link>
+                    </kit.Callout>
                   ) : null}
 
                   <div className="overflow-hidden rounded-xl border">
@@ -1191,15 +937,11 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
 
                   {visibleCampaigns.length > 0 ? (
                     <div>{visibleCampaigns.map(renderTableRow)}</div>
-                  ) : kit ? (
+                  ) : (
                     <kit.EmptyState
                       title="No campaigns match this filter."
                       headingLevel={3}
                     />
-                  ) : (
-                    <div className="px-6 py-12 text-center text-sm text-muted-foreground">
-                      No campaigns match this filter.
-                    </div>
                   )}
                 </div>
               )}
@@ -1219,53 +961,30 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
             </Button>
         }
       >
-        {kit ? (
-          <kit.Tabs
-            label="Campaign organization"
-            value={tab}
-            onChange={(id) => setParam("status", id)}
-            items={PORTFOLIO_TABS.map((item) => ({
-              id: item.key,
-              label: (
-                <span className="inline-flex items-center gap-2">
-                  <span>{item.label}</span>
-                  <span
-                    className="tabular-nums"
-                    style={{
-                      fontSize: "var(--kt-caption)",
-                      color: "var(--kt-muted)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    {tabCount(item)}
-                  </span>
-                </span>
-              ),
-              content: tab === item.key ? tabBody : null,
-            }))}
-          />
-        ) : (
-          <>
-            {/* Top-level Organization tabs */}
-            <nav className="lab-content-nav" aria-label="Campaign organization">
-              {PORTFOLIO_TABS.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setParam("status", item.key)}
-                  className={tab === item.key ? "is-active" : ""}
-                  aria-current={tab === item.key ? "page" : undefined}
+        <kit.Tabs
+          label="Campaign organization"
+          value={tab}
+          onChange={(id) => setParam("status", id)}
+          items={PORTFOLIO_TABS.map((item) => ({
+            id: item.key,
+            label: (
+              <span className="inline-flex items-center gap-2">
+                <span>{item.label}</span>
+                <span
+                  className="tabular-nums"
+                  style={{
+                    fontSize: "var(--kt-caption)",
+                    color: "var(--kt-muted)",
+                    fontWeight: 500,
+                  }}
                 >
-                  <span>{item.label}</span>
-                  <span className="ml-1.5 tabular-nums text-xs text-muted-foreground">
-                    {tabCount(item)}
-                  </span>
-                </button>
-              ))}
-            </nav>
-            {tabBody}
-          </>
-        )}
+                  {tabCount(item)}
+                </span>
+              </span>
+            ),
+            content: tab === item.key ? tabBody : null,
+          }))}
+        />
       </LabPage>
 
       {/* Recurring Schedules Slide-Over Drawer */}

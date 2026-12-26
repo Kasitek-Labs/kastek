@@ -181,6 +181,8 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
     }
   }, [activeOrg.name, account?.email, activeSubscription?.billingProfile]);
 
+  if (!kit) return null;
+
   function setTab(next: string) {
     const params = new URLSearchParams(searchParams);
     if (next === "workspace") params.delete("section");
@@ -780,12 +782,10 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
         </TabsContent>
 
         <TabsContent value="appearance">
-          {kit ? (
-            <kit.Callout tone="info" className="mb-3">
-              Design pilot active — surface finish and the {product === "agency" ? "Vessel" : "Ripple"} product accent are controlled by{" "}
-              <code>@kasitek/design</code>. Color scheme and Reduce motion still apply.
-            </kit.Callout>
-          ) : null}
+          <kit.Callout tone="info" className="mb-3">
+            Shared design system — surface finish and the {product === "agency" ? "Vessel" : "Ripple"} product accent are controlled by{" "}
+            <code>@kasitek/design</code>. Color scheme and Reduce motion still apply.
+          </kit.Callout>
           <ColorScheme />
           <div className="settings-accent">
             <h2 className="settings-label">

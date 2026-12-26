@@ -1,18 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
-import { parseDesignPilotFlag } from "../../src/shared/design/pilot-flag";
 import { signInSeeded } from "./helpers";
 import { expectSelectedOption, selectVisibleOption } from "./select-controls";
 
-const PILOT_ENABLED = parseDesignPilotFlag(process.env.VITE_RIPPLE_DESIGN_PILOT);
-
 function portfolioTab(page: Page, name: RegExp | string) {
-  return PILOT_ENABLED ? page.getByRole("tab", { name }) : page.getByRole("button", { name });
+  return page.getByRole("tab", { name });
 }
 
 function portfolioView(page: Page, name: string) {
-  return PILOT_ENABLED
-    ? page.getByRole("radio", { name, exact: true })
-    : page.getByRole("button", { name, exact: true });
+  return page.getByRole("radio", { name, exact: true });
 }
 
 // Phase 2B campaign creation, linking and operations run against the shared
@@ -64,23 +59,19 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
 }) => {
   const external = watchExternal(page);
   await reset(page);
-  await expect(page.locator("#new-campaign-trigger[data-slot=button].kt-btn")).toHaveCount(PILOT_ENABLED ? 1 : 0);
-  if (PILOT_ENABLED) {
-    await expect(page.locator(".kt-design.kasitek-design-pilot")).toBeVisible();
-    const portalTokens = await page.evaluate(() => ({
-      hasClass: document.body.classList.contains("kt-design"),
-      ktUi: getComputedStyle(document.body).getPropertyValue("--kt-ui").trim(),
-    }));
-    expect(portalTokens.hasClass).toBe(true);
-    expect(portalTokens.ktUi).not.toBe("");
-    const dateRangeTrigger = page.getByRole("button", { name: "Filter by date range" });
-    await dateRangeTrigger.click();
-    await expect(page.getByRole("dialog", { name: "Choose date range" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "Choose date range" })).toHaveCount(0);
-  } else {
-    await expect(page.locator(".kt-design")).toHaveCount(0);
-  }
+  await expect(page.locator("#new-campaign-trigger[data-slot=button].kt-btn")).toHaveCount(1);
+  await expect(page.locator(".kt-design.kasitek-design-pilot")).toBeVisible();
+  const portalTokens = await page.evaluate(() => ({
+    hasClass: document.body.classList.contains("kt-design"),
+    ktUi: getComputedStyle(document.body).getPropertyValue("--kt-ui").trim(),
+  }));
+  expect(portalTokens.hasClass).toBe(true);
+  expect(portalTokens.ktUi).not.toBe("");
+  const dateRangeTrigger = page.getByRole("button", { name: "Filter by date range" });
+  await dateRangeTrigger.click();
+  await expect(page.getByRole("dialog", { name: "Choose date range" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Choose date range" })).toHaveCount(0);
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "Always-On Meta & Google Lead Gen",
   );
@@ -97,29 +88,21 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
 
   // Status filters and saving a named view.
   await portfolioTab(page, /^Paused/).click();
-  if (PILOT_ENABLED) {
-    await expect(portfolioTab(page, /^Paused/)).toHaveAttribute("aria-selected", "true");
-  }
+  await expect(portfolioTab(page, /^Paused/)).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "B2B Café & Office Wholesale Outreach",
   );
   await page.getByRole("button", { name: "Save view" }).click();
   const prompt = page.getByRole("dialog");
   const viewName = prompt.getByLabel("View name");
-  if (PILOT_ENABLED) {
-    await expect(viewName).toHaveClass(/\bkt-input\b/);
-    await expect(prompt.getByRole("button", { name: "Save view" })).toHaveClass(/\bkt-btn\b/);
-  } else {
-    await expect(viewName).not.toHaveClass(/\bkt-input\b/);
-  }
+  await expect(viewName).toHaveClass(/\bkt-input\b/);
+  await expect(prompt.getByRole("button", { name: "Save view" })).toHaveClass(/\bkt-btn\b/);
   await viewName.fill("Paused wholesale");
   await prompt.getByRole("button", { name: "Save view" }).click();
   const savedViewsTrigger = page.getByRole("combobox", { name: "Saved campaign views" });
   await expect(savedViewsTrigger).toBeVisible();
   await portfolioTab(page, /^All/).click();
-  if (PILOT_ENABLED) {
-    await expect(portfolioTab(page, /^All/)).toHaveAttribute("aria-selected", "true");
-  }
+  await expect(portfolioTab(page, /^All/)).toHaveAttribute("aria-selected", "true");
   await selectVisibleOption(savedViewsTrigger, "Paused wholesale");
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "B2B Café & Office Wholesale Outreach",

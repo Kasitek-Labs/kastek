@@ -3,12 +3,12 @@ import type { PublicTenantContext } from "./real-auth";
 type ThemeStyle = Record<string, string>;
 
 /**
- * Tenant branding writes legacy tokens inline on <html>. While the Vessel
- * design pilot is active, pilot-theme.css remaps --primary, --ring,
+ * Tenant branding writes legacy tokens inline on <html>. While the dashboard
+ * design provider is mounted, pilot-theme.css remaps --primary, --ring,
  * --sidebar-primary and --chart-1 to var(--kt-accent) on the design provider
  * and portal-root body, so Vessel's accent intentionally overrides
- * branding.primaryColor. Explicitly opting out of the pilot restores these
- * tenant values.
+ * branding.primaryColor. The tenant values remain available to consumers
+ * outside the provider.
  */
 export function buildTenantThemeStyle(
   context: PublicTenantContext | null | undefined,

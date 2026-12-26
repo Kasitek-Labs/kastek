@@ -1,11 +1,11 @@
 # Design system retirement application
 
-Source-only Section 8 retirement draft for the dashboard design transition. The draft is
-stored outside the worktree at `/tmp/kt-section8-retirement.patch`, based on HEAD
-`64dea2f46` (`Record final campaign layout changes and retirement audit`). It has not been
-applied, built, typechecked or tested. Apply only after the Section 8 transition
-verification matrix in [ripple-vessel-design-migration.md](./ripple-vessel-design-migration.md)
-passes.
+Source-only Section 8 retirement draft for the dashboard design transition. The reviewed draft
+is stored outside the worktree at `/tmp/kt-section8-retirement-reviewed.patch`, based on HEAD
+`7e1a67b16` (`Document concrete flag-free retirement patch and retained shared
+dependencies`). It has not been applied, built, typechecked or tested. Apply only after the
+Section 8 transition verification matrix in
+[ripple-vessel-design-migration.md](./ripple-vessel-design-migration.md) passes.
 
 See [design-retirement-map.md](./design-retirement-map.md) for the full source audit and
 keep/retire inventory.
@@ -32,6 +32,13 @@ keep/retire inventory.
   refresh stale flag/legacy wording in `pilot-theme.css`, `pilot-shell.css` and
   `pilot-topbar.css`. Remove the now-dead `.lab-bg`/`.lab-bg-overlay` hide rule from
   `pilot-theme.css`.
+- **Dashboard `lab.css` cleanup:** remove only the legacy background, shell, sidebar, topbar,
+  breadcrumb, command-palette, legacy-only product-mark/app-switcher and legacy responsive
+  rules proven unused by post-patch source, splitting grouped selectors so `.lab-icon-button`
+  and `.lab-back-link svg` remain. Keep tokens, page/section/content primitives,
+  `.lab-content`, `.lab-content-nav`, `.lab-glass-card`, `.lab-sidebar-account`,
+  `.lab-brand*`, `.lab-header-org*`, `.lab-product-mark*`, `.lab-panel-trigger` and
+  `.lab-lab-*`. No `@layer` architecture rewrite.
 - **Docs:** replace active flag instructions in `kasitek-frontend/README.md` and
   `packages/ui/README.md`; mark the transition flags as historical in the migration log and
   point its retirement inventory at this draft. Historical rollout evidence and table rows
@@ -61,9 +68,10 @@ keep/retire inventory.
    older base or a worktree with uncommitted portfolio layout edits, rebase the patch and
    resolve `campaigns-portfolio-view.tsx` around the `marketing-layout.css` import and kit
    toolbar before applying.
-2. From the `kastek-design-pilot` worktree run `git apply --check /tmp/kt-section8-retirement.patch`,
-   then `git apply /tmp/kt-section8-retirement.patch`. Do not commit until the checks below
-   pass.
+2. From the `kastek-design-pilot` worktree run
+   `git apply --check /tmp/kt-section8-retirement-reviewed.patch`, then
+   `git apply /tmp/kt-section8-retirement-reviewed.patch`. Do not commit until the checks
+   below pass.
 3. Confirm no active `VITE_RIPPLE_DESIGN_PILOT`/`VITE_VESSEL_DESIGN_PILOT`, parser or
    flag-conditional references remain outside historical documentation, and no active
    legacy shell selectors remain in dashboard sources/tests.
@@ -73,17 +81,21 @@ keep/retire inventory.
    confirmations and appearance with the outer provider.
 5. Roll back by reverting the retirement commit (do not force-push shared branches).
 
-## Remaining unsafe legacy styles
-
-These are intentionally left for a separate CSS cleanup after runtime verification:
+## Remaining CSS constraints
 
 - `src/lab.css` is unlayered and still outranks `@layer components` regardless of selector
-  specificity. Dead legacy shell/topbar/sidebar/command-palette/responsive selectors remain in
-  it, but so do live shared tokens and content/route classes; do not delete the file wholesale.
-- Live exceptions in `lab.css` include `.lab-sidebar-account`, `.lab-icon-button`,
-  `.lab-brand*`, `.lab-product-mark*`, `.lab-header-org*`, `.lab-content`, `.lab-content-nav`,
-  `.lab-glass-card`, `.lab-status-dot`, `.lab-pill`, `.lab-stats-*`, `.lab-section*`,
-  `.lab-page-*`, LabPanel `.lab-panel-trigger`/`.lab-lab-*`, and shared tables/inbox/calendar.
+  specificity. The reviewed patch deletes the proven-dead legacy shell/topbar/sidebar/
+  command-palette/background/responsive selectors, but live shared tokens and content/route
+  classes remain; do not delete the file wholesale or move its rules into a layer in this pass.
+- Live exceptions intentionally retained in `lab.css` include `.lab-sidebar-account`,
+  `.lab-icon-button`, `.lab-brand*`, `.lab-product-mark*`, `.lab-header-org*`, `.lab-content`,
+  `.lab-content-nav`, `.lab-glass-card`, `.lab-status-dot`, `.lab-pill`, `.lab-stats-*`,
+  `.lab-section*`, `.lab-page-*`, LabPanel `.lab-panel-trigger`/`.lab-lab-*`, and shared
+  tables/inbox/calendar.
+- Pre-existing unused non-shell selectors in `lab.css` (`.lab-coming-*`,
+  `.lab-calendar-sync-*`, `.lab-mobile-client-*`, and `.lab-inbox-avatar.is-sm`/`.is-lg`) were
+  left untouched because they are outside the legacy-shell inventory and need separate
+  consumer verification.
 - `social.css` and `editorial.css` still consume `--lab-*` tokens and shared marketing
   surfaces still render legacy content classes; remove matching markup or migrate consumers
   before dropping those CSS rules.

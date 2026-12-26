@@ -111,7 +111,7 @@ test("Marketing Overview drills into reconciled Results and exports the same per
   await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recent campaigns" })).toBeVisible();
   const marketingNav = page.locator(
-    '.lab-sidebar a[href="/growth/marketing-overview"], .kt-sidebar a[href="/growth/marketing-overview"]',
+    '.kt-sidebar a[href="/growth/marketing-overview"]',
   ).first();
   await expect(marketingNav).toContainText("Overview");
   await marketingNav.click();
@@ -287,9 +287,7 @@ test("Agency client workspace exposes the shared Marketing Overview with client-
   await signInSeeded(page);
   await page.goto(NORMAL_DEMO + "/agency/clients/harbor/overview");
   const marketingNav = page
-    .locator(
-      '.lab-sidebar a[href="/agency/clients/harbor/marketing-overview"], .kt-sidebar a[href="/agency/clients/harbor/marketing-overview"]',
-    )
+    .locator('.kt-sidebar a[href="/agency/clients/harbor/marketing-overview"]')
     .first();
   await expect(marketingNav).toContainText("Overview");
   await marketingNav.click();

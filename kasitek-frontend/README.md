@@ -25,14 +25,9 @@ Direct links for the wrong product return to the host's home screen.
 The product switcher opens the other local host in standalone mode.
 Demo switches products on the same origin.
 
-## Design pilot flags
+## Design system
 
-Ripple and Vessel default to the shared design pilot at build time.
-
-- `VITE_RIPPLE_DESIGN_PILOT` defaults on when unset or empty. An explicit `0`, `false` or `off` (trimmed, case-insensitive) disables it during the transition.
-- `VITE_VESSEL_DESIGN_PILOT` behaves the same. While Vessel's pilot is active, its `--kt-accent` overrides tenant `branding.primaryColor`; opting out restores tenant branding.
-
-Flags are independent. `1`, `true` and `on` explicitly enable; only `0`, `false` and `off` opt out.
+Ripple and Vessel use the shared design system at all times. The design provider wraps the app and public routes without a build-time flag or opt-out environment variable. Vessel's `--kt-accent` intentionally overrides tenant `branding.primaryColor` through the theme bridge; tenant values remain available to consumers outside the provider.
 
 ## Public entry
 

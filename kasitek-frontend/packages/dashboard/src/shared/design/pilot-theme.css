@@ -1,9 +1,8 @@
 /*
- * Ripple design-pilot theme bridge.
+ * Ripple and Vessel design-system theme bridge.
  *
  * Scoped to `.kt-design.kasitek-design-pilot` and the portal-root body class
- * that DashboardDesignProvider adds while mounted. Nothing here applies when
- * the pilot flag is off.
+ * that DashboardDesignProvider adds while mounted.
  */
 
 html .kt-design.kasitek-design-pilot,
@@ -173,9 +172,4 @@ body.kt-design.kasitek-design-pilot-portal-root
 .kasitek-pilot-board-card:hover,
 .kasitek-pilot-stat-link:hover {
   border-color: var(--kt-strong);
-}
-
-.kasitek-design-pilot .lab-bg,
-.kasitek-design-pilot .lab-bg-overlay {
-  display: none;
 }
