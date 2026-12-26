@@ -17,7 +17,10 @@ function groupToggle(page: Page, name: string) {
 }
 
 function navLink(page: Page, name: string) {
-  return sidebar(page).getByRole("link", { name, exact: true });
+  // Collapsed groups hide their links from the accessibility tree; keep the
+  // locator resolvable so focus-safety checks can assert the hidden link is
+  // not focusable (visibility assertions still run on the same locator).
+  return sidebar(page).getByRole("link", { name, exact: true, includeHidden: true });
 }
 
 async function canReceiveFocus(locator: ReturnType<Page["locator"]>) {
@@ -153,6 +156,7 @@ test("mobile drawer and whole-sidebar collapse keep group controls and focus saf
   page,
 }) => {
   await page.goto(DEMO + "/growth/campaigns");
+  await expect(page.locator(".lab-content")).toBeVisible();
   test.skip((await page.locator(".kt-app").count()) === 0, "pilot shell required");
 
   const sidebarLocator = page.locator(".kt-sidebar");
