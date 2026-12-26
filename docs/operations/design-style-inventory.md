@@ -182,7 +182,7 @@ queued; no visual check is ticked by this pass.
 | `shared/agents/agents.css` | 17 | 9 | 4 named agent identity tokens; token fallbacks |
 | UI overlay/form/nav adapters | 8 | 1 | One `rgba()` fallback in `overlay-adapters.css`; no hex |
 | `shared/design/pilot-theme.css` | 0 | 0 | Token mappings only |
-| `lab.css` / `pilot-topbar.css` | 111 / 1 | 111 / 1 | Out of this pass; untouched |
+| `lab.css` / `pilot-topbar.css` | 111 / 1 | 111 / 0 | `pilot-topbar.css:218` `#00000038` replaced with `var(--kt-shadow-3)` in `bd26e8b30`; `lab.css` remains intentionally unlayered until Section 8 retirement |
 
 ### Intentional exceptions recorded in this pass
 
@@ -203,9 +203,11 @@ queued; no visual check is ticked by this pass.
   `rgba(0, 0, 0, 0.4)` fallback remains in the overlay utility/adapter because the design
   package has no `--kt-overlay` token.
 - **Untouched scope**: `lab.css` remains unlayered (not moved into a layer without consumer
-  proof), `pilot-topbar.css` shadow `#00000038` remains, and data/media palettes
+  proof), and data/media palettes
   (`overview-page.tsx` chart `#c2902f`, `social-composer.tsx` preview SVG, `run-engine.ts`
-  cover art, channel/provider colours) remain documented exceptions.
+  cover art, channel/provider colours) remain documented exceptions. `pilot-topbar.css` shadow
+  `#00000038` was replaced with `var(--kt-shadow-3)` in `bd26e8b30` (`pilot-topbar.css` now has 0
+  color literals).
 
 ### Remaining risks for the verification slot
 

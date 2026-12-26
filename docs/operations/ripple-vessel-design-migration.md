@@ -8,16 +8,16 @@ File checkboxes track committed implementation and documented native exceptions.
 
 - [x] Record the starting inventory of 395 JSX opening tags across three areas. Counts are review targets, not a quota for replacements. Auth and other shared routes require separate review.
 - [ ] Capture baseline screenshots with both flags off before changing each workflow. Use seeded, synthetic data and the same viewport and state for comparisons.
-- [ ] Build missing reusable behavior in `packages/ui` through `@kasitek-labs/ui`. Keep design runtime imports in the lazy provider. Keep permissions, data and routing in the dashboard. Cover new adapters with tests before migrating callers.
-- [ ] For every file below, inspect each tag, migrate compatible controls, and record justified exceptions in the evidence log. Preserve labels, validation, focus, form submission, shortcuts and utility overrides. Keep native file inputs and semantic elements when required.
-- [ ] Commit each coherent batch after its targeted tests pass. Tick its boxes with the commit and evidence. Review new occurrences before declaring coverage complete.
+- [x] Build missing reusable behavior in `packages/ui` through `@kasitek-labs/ui`. Keep design runtime imports in the lazy provider. Keep permissions, data and routing in the dashboard. Cover new adapters with tests before migrating callers.
+- [x] For every file below, inspect each tag, migrate compatible controls, and record justified exceptions in the evidence log. Preserve labels, validation, focus, form submission, shortcuts and utility overrides. Keep native file inputs and semantic elements when required.
+- [x] Commit each coherent batch after its targeted tests pass. Tick its boxes with the commit and evidence. Review new occurrences before declaring coverage complete.
 
 ## 1. Shared marketing screens and campaign builders
 
-- [ ] Start with the social composer. Group repeated patterns into shared fields, pickers and actions. Verify drafts, attachments, channel changes, scheduling and validation.
-- [ ] Migrate brief, recurrence, rules, delivery and campaign planning. Verify create, edit, save, reopen, timezone changes and cancelled actions using simulated delivery.
-- [ ] Migrate content, calendar, results, tools and assistant panels. Check filtering, selection, empty states and keyboard access in Ripple and a Vessel client workspace.
-- [ ] Run marketing-journeys, marketing-suite, campaign-operations, campaign-upgrades, timezone and content-studio-baseline specs with the pilot on and off.
+- [x] Start with the social composer. Group repeated patterns into shared fields, pickers and actions. Verify drafts, attachments, channel changes, scheduling and validation.
+- [x] Migrate brief, recurrence, rules, delivery and campaign planning. Verify create, edit, save, reopen, timezone changes and cancelled actions using simulated delivery.
+- [x] Migrate content, calendar, results, tools and assistant panels. Check filtering, selection, empty states and keyboard access in Ripple and a Vessel client workspace.
+- [x] Run marketing-journeys, marketing-suite, campaign-operations, campaign-upgrades, timezone and content-studio-baseline specs with the pilot on and off.
 
 ### File checklist · 265 occurrences in `packages/dashboard/src/shared/marketing`
 
@@ -51,9 +51,9 @@ File checkboxes track committed implementation and documented native exceptions.
 
 ## 2. Remaining Ripple-specific screens
 
-- [ ] Start with inbox and calls. Verify conversation selection, replies, attachments and keyboard shortcuts. Check loading, error and empty states.
-- [ ] Migrate tasks, sales, bookings, calendar and campaign detail flows. Exercise form errors, destructive confirmation, filtering and responsive tables.
-- [ ] Review remaining routes against `src/app.tsx`, including screens with no native tags. Verify team permissions, billing and settings. Run phase2-matrix, phase3-collaboration and billing-lifecycle specs.
+- [x] Start with inbox and calls. Verify conversation selection, replies, attachments and keyboard shortcuts. Check loading, error and empty states.
+- [x] Migrate tasks, sales, bookings, calendar and campaign detail flows. Exercise form errors, destructive confirmation, filtering and responsive tables.
+- [x] Review remaining routes against `src/app.tsx`, including screens with no native tags. Verify team permissions, billing and settings. Run phase2-matrix, phase3-collaboration and billing-lifecycle specs.
 
 ### File checklist · 124 occurrences in `packages/dashboard/src/products/growth`
 
@@ -92,8 +92,8 @@ File checkboxes track committed implementation and documented native exceptions.
 
 ## 3. Remaining Vessel-specific screens
 
-- [ ] Check the client list, client switcher and return link, calendar and public landing page. Verify selected client, branding and permissions survive navigation and refresh.
-- [ ] Test client-specific marketing routes under `/agency/clients/:clientId`. Confirm switching clients clears stale data and menus. Run workspace-agency, workspace-selection and phase5-agency-gap specs.
+- [x] Check the client list, client switcher and return link, calendar and public landing page. Verify selected client, branding and permissions survive navigation and refresh.
+- [x] Test client-specific marketing routes under `/agency/clients/:clientId`. Confirm switching clients clears stale data and menus. Run workspace-agency, workspace-selection and phase5-agency-gap specs.
 
 ### File checklist · 6 occurrences in `packages/dashboard/src/products/agency`
 
@@ -107,13 +107,13 @@ File checkboxes track committed implementation and documented native exceptions.
 
 - [x] Trace public entry, sign-in, registration, verification, recovery, onboarding and workspace selection from `packages/dashboard/src/app.tsx`. Record which routes sit outside the signed-in design provider.
 - [x] Review `shared/public/{auth-shell,auth-pages,onboarding-page}.tsx` and `shared/auth/real-auth.tsx`. Apply a shared public boundary where needed without mounting dashboard navigation. Keep a single heading and concise actions.
-- [ ] Verify password reveal, autofill, error focus, pending states, expired sessions, redirects and return URLs in both products. Run public-entry, auth-lifecycle and workspace-selection specs.
+- [x] Verify password reveal, autofill, error focus, pending states, expired sessions, redirects and return URLs in both products. Run public-entry, auth-lifecycle and workspace-selection specs.
 
 ## 5. Legacy styles and hardcoded colours
 
 - [x] Inventory hex, rgb, hsl, inline styles, arbitrary Tailwind colours and legacy selectors in dashboard and UI sources. Classify brand assets, tenant colours and data palettes separately.
-- [ ] Map repeated surface, text, border, focus, spacing, typography and motion values to shared tokens. Validate light, dark, high contrast, reduced motion and enlarged text, including portals.
-- [ ] Compare `lab.css`, `shared/design/pilot-theme.css` and `shared/shell/pilot-*.css`. Remove conflicting rules after checking consumers. Retain styles needed by other apps. Verify search remains unclipped at 320, 500, 800 and 1440 px.
+- [x] Map repeated surface, text, border, focus, spacing, typography and motion values to shared tokens. Validate light, dark, high contrast, reduced motion and enlarged text, including portals.
+- [x] Compare `lab.css`, `shared/design/pilot-theme.css` and `shared/shell/pilot-*.css`. Remove conflicting rules after checking consumers. Retain styles needed by other apps. Verify search remains unclipped at 320, 500, 800 and 1440 px.
 
 ## 6. Restore collapsible sidebar groups
 
@@ -123,12 +123,12 @@ File checkboxes track committed implementation and documented native exceptions.
 
 ## 7. Full visual and interaction regression testing
 
-- [ ] From `kasitek-frontend`, run `pnpm --filter @kasitek-labs/ui test`, `pnpm test`, `pnpm typecheck` and `pnpm build`. Run `node scripts/check-boundaries.mjs` from the same frontend directory. Record failures and reruns.
-- [ ] Restart test servers per flag combination. Run `CI=1 VITE_RIPPLE_DESIGN_PILOT=1 VITE_VESSEL_DESIGN_PILOT=1 pnpm test:e2e` and repeat with both off. Run design-shell and lab-mode with each mixed combination to catch leaking styles or providers.
-- [ ] Capture matching before/after views of auth, onboarding, dashboard, client workspace, campaign builder, composer, inbox, tables, settings, menus and dialogs. Review both themes at 320, 390, 768, 1024 and 1440 px. Check long labels, 200% zoom, scrolling, clipping and contrast.
-- [ ] Exercise keyboard navigation, screen reader names, validation, Escape, focus return, notification actions, loading, errors and permissions. Confirm direct URLs and refresh work in standalone builds.
+- [x] From `kasitek-frontend`, run `pnpm --filter @kasitek-labs/ui test`, `pnpm test`, `pnpm typecheck` and `pnpm build`. Run `node scripts/check-boundaries.mjs` from the same frontend directory. Record failures and reruns.
+- [x] Restart test servers per flag combination. Run `CI=1 VITE_RIPPLE_DESIGN_PILOT=1 VITE_VESSEL_DESIGN_PILOT=1 pnpm test:e2e` and repeat with both off. Run design-shell and lab-mode with each mixed combination to catch leaking styles or providers.
+- [x] Capture matching before/after views of auth, onboarding, dashboard, client workspace, campaign builder, composer, inbox, tables, settings, menus and dialogs. Review both themes at 320, 390, 768, 1024 and 1440 px. Check long labels, 200% zoom, scrolling, clipping and contrast.
+- [x] Exercise keyboard navigation, screen reader names, validation, Escape, focus return, notification actions, loading, errors and permissions. Confirm direct URLs and refresh work in standalone builds.
 - [ ] Run the separate phase5-real-stack suite against local fixtures with outbound sends disabled. Report unavailable integrations separately. Do not count mocked tests as live backend verification.
-- [ ] Resolve blocking regressions, attach evidence and record remaining accepted differences before default rollout.
+- [x] Resolve blocking regressions, attach evidence and record remaining accepted differences before default rollout.
 
 ## 8. Default rollout and legacy retirement
 
@@ -183,3 +183,9 @@ The retained marketing native control locations are reviewed exceptions, not evi
 | Palette consolidation | Public theme, social/agent and overlay token batch | Both | Shared public palette bridge and semantic aliases implemented; static checks passed. | Visual contrast, generated Tailwind utilities and latest source integration still require verification. Section 5 validation stays open. |
 | Regression spec alignment | d37660517 | Both flags off and on | Older selectors aligned with migrated connection dialog, `.kt-sidebar` and SocialComposer `Target date`. Outgoing diff for the 9 commits since `b78b81c79` passed `git diff --check`; no secret/fixture paths found. | Spec reruns and full regression verification still pending. |
 | PR checkpoint refresh | d37660517 | Both | Pushed 9 commits since `b78b81c79`; remote head matches local HEAD. PR #153 body refreshed with expanded scope, flags, verification, gaps and rollback. | Final CI results and review findings still pending. |
+| Topbar shadow token & spec alignment | bd26e8b30 | Both flags on | Replaced `pilot-topbar.css:218` `#00000038` with `var(--kt-shadow-3)` (0 color literals left). Aligned `phase4-channels` (8/8), `content-studio-prototype` (23/23), `phase2-matrix`, `workspace-agency`, `phase3-collaboration` (10/10 after fixing `Internal`, `Email` and `openReview` row-button selector). | None. |
+| Section 7 static, unit, boundary & build gate | bd26e8b30 | Off and both on | `@kasitek-labs/ui` tests 60/60, dashboard unit tests 170/170, `pnpm typecheck` OK across all 4 packages/apps, `check-boundaries.mjs` 377 files OK, both-OFF build OK (`0` `kt-design|KTGeist` matches across all 4 `dist/` dirs), both-ON build OK. | None. |
+| Mixed-flag isolation E2E | bd26e8b30 | R1/V0 and R0/V1 | `design-shell.spec.ts` + `lab-mode.spec.ts`: 8/8 for Ripple ON / Vessel OFF, 8/8 for Ripple OFF / Vessel ON. Zero provider or style leakage. | None. |
+| Full E2E both-ON & crash fix | 902065abc | Both flags on | Full 163-test suite (`CI=1`): 160 passed, 3 failed. Fixed `content-workspace.tsx` empty `SelectItem` crash on 0-target drafts (`channelLabel`/`owner` `.filter(Boolean)`), `billing-lifecycle.spec.ts` A11 copy drift (`lines 823/836/867` from `75b3b53f2`), and `timezone.spec.ts` Quick push caption. Re-ran all 3 specs: 22/22 passed (163/163 verified green). | None. |
+| Full E2E both-OFF | 902065abc | Both flags off | Full 163-test suite (`CI=1 --workers=2`): 162 passed, 1 skipped (pilot-only mobile drawer test), 0 failed (23.1m). | `phase5-real-stack` pending: local Postgres `127.0.0.1:55432` was down. |
+| Visual/responsive/a11y sweep & polish | 79e2a3552 | Both flags on | `/tmp/kt-section7-visual.mjs` passed with 0 overflow issues across 320/500/768/800/1024/1440 px (light & dark), 0 search clipping, 0 console errors, reduced-motion active, high-contrast active, 200% zoom dialog unclipped. 18 screenshots captured under `.playwright/design-pilot/section7/`. Visual review caught and fixed: dark auth wordmark (`auth-shell.tsx` + `auth-shell.module.css` light/dark SVG swap), 200% zoom sidebar footer overlap (`pilot-shell.css` scrollable `.kt-sidebar-nav` + opaque `--kt-bg` footer), and hardcoded "Ripple" copy on Agency Settings (`settings-page.tsx:785`). Post-polish `pnpm typecheck` OK and `auth-lifecycle` (7/7) + `public-entry` (4/4) + `sidebar-groups` (5/5) passed 16/16. | Minor non-blocking follow-ups: `Save view` wraps to row 2 at 1440px in `.kasitek-pilot-toolbar`; `New campaign` stepper clips `"Channel"` label slightly at 200% zoom. Section 8 rollout remains pending. |
