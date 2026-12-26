@@ -79,6 +79,7 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
     catalogHref: "/agency/catalog",
     navGroups: [
       {
+        id: "client",
         label: "Client",
         items: [
           { name: "Overview", href: `${base}/overview`, icon: OverviewIcon },
@@ -87,6 +88,7 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
         ],
       },
       {
+        id: "marketing",
         label: "Marketing",
         items: [
           { name: "Overview", href: `${base}/marketing-overview`, icon: OverviewIcon },
@@ -127,6 +129,7 @@ export function AgencyClientShell() {
         product={product}
         brand={<ClientMenu client={client} />}
         contextLabel={client.name}
+        workspaceId={`${client.workspaceId}:client:${client.id}`}
         sidebarLeading={
           <Link to="/agency/clients" className="lab-back-link">
             <ClientsIcon className="size-4 shrink-0" />

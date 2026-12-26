@@ -24,11 +24,13 @@ export function AppShell({
   brand,
   sidebarLeading,
   contextLabel,
+  workspaceId,
 }: {
   product: ProductConfig;
   brand: React.ReactNode;
   sidebarLeading?: React.ReactNode;
   contextLabel?: string;
+  workspaceId?: string;
 }) {
   const kit = useDesignPilotKit();
   const { pathname } = useLocation();
@@ -63,6 +65,15 @@ export function AppShell({
   React.useEffect(() => {
     setMobileNavOpen(false);
   }, [pathname]);
+
+  const closeMobileNav = React.useCallback(() => {
+    if (mobileNavOpen) {
+      document
+        .querySelector<HTMLButtonElement>(".kt-app-menu, .lab-mobile-menu")
+        ?.focus({ preventScroll: true });
+    }
+    setMobileNavOpen(false);
+  }, [mobileNavOpen]);
 
   const commands = React.useMemo<LabCommand[]>(() => {
     const navCommands: LabCommand[] = product.navGroups.flatMap((group) =>
@@ -226,7 +237,8 @@ export function AppShell({
               product={product}
               brand={brand}
               sidebarLeading={sidebarLeading}
-              onNavigate={() => setMobileNavOpen(false)}
+              workspaceId={workspaceId}
+              onNavigate={closeMobileNav}
             />
           }
           header={
@@ -262,7 +274,12 @@ export function AppShell({
       <div className="lab-bg-overlay" aria-hidden="true" />
       <div className="lab-shell">
         <div className="hidden md:block">
-          <SidebarContent product={product} brand={brand} sidebarLeading={sidebarLeading} />
+          <SidebarContent
+            product={product}
+            brand={brand}
+            sidebarLeading={sidebarLeading}
+            workspaceId={workspaceId}
+          />
         </div>
 
         <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
@@ -278,8 +295,9 @@ export function AppShell({
               product={product}
               brand={brand}
               sidebarLeading={sidebarLeading}
+              workspaceId={workspaceId}
               mobile
-              onNavigate={() => setMobileNavOpen(false)}
+              onNavigate={closeMobileNav}
             />
           </SheetContent>
         </Sheet>

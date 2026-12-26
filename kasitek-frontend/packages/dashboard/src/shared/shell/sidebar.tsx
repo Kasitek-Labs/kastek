@@ -3,6 +3,7 @@ import { ChevronDown } from "@/shared/icons";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { Sidebar as DesignSidebar } from "@kasitek-labs/ui/sidebar";
 import { cn } from "@kasitek-labs/ui/utils";
 
 import { getActiveNavItem, type ProductConfig } from "@/shared/products";
@@ -15,15 +16,151 @@ type SidebarContentProps = {
   product: ProductConfig;
   brand?: React.ReactNode;
   sidebarLeading?: React.ReactNode;
+  workspaceId?: string;
   onNavigate?: () => void;
   mobile?: boolean;
 };
 
-type PilotKit = NonNullable<ReturnType<typeof useDesignPilotKit>>;
+const SIDEBAR_GROUPS_STORAGE_PREFIX = "kasitek-lab:sidebar-groups:v1";
+
+type SidebarGroupPreferences = {
+  collapsed: Record<string, boolean>;
+  path?: string;
+};
+
+type SidebarGroupState = SidebarGroupPreferences & { key: string };
+
+function sidebarStorage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeCollapsed(value: unknown): Record<string, boolean> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const collapsed: Record<string, boolean> = {};
+  for (const [groupId, flag] of Object.entries(value)) {
+    if (typeof flag === "boolean") collapsed[groupId] = flag;
+  }
+  return collapsed;
+}
+
+function readSidebarGroupPreferences(key: string): SidebarGroupPreferences {
+  const storage = sidebarStorage();
+  if (!storage) return { collapsed: {} };
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return { collapsed: {} };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { collapsed: {} };
+    }
+    const record = parsed as Record<string, unknown>;
+    if ("collapsed" in record) {
+      return {
+        collapsed: sanitizeCollapsed(record.collapsed),
+        path: typeof record.path === "string" ? record.path : undefined,
+      };
+    }
+    // Older/simple snapshots may store the group map directly.
+    return { collapsed: sanitizeCollapsed(record) };
+  } catch {
+    return { collapsed: {} };
+  }
+}
+
+function writeSidebarGroupPreferences(key: string, preferences: SidebarGroupPreferences) {
+  const storage = sidebarStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(key, JSON.stringify(preferences));
+  } catch {
+    // Storage can be unavailable or full; keep the in-memory state.
+  }
+}
+
+function initialState(storageKey: string, pathname: string): SidebarGroupState {
+  const stored = readSidebarGroupPreferences(storageKey);
+  return {
+    key: storageKey,
+    collapsed: stored.collapsed,
+    path: stored.path ?? pathname,
+  };
+}
+
+function expandActiveGroup(
+  state: SidebarGroupState,
+  pathname: string,
+  activeGroupId: string | undefined,
+): SidebarGroupState {
+  if (state.path === pathname) return state;
+  const collapsed =
+    activeGroupId && state.collapsed[activeGroupId]
+      ? { ...state.collapsed, [activeGroupId]: false }
+      : state.collapsed;
+  return { ...state, collapsed, path: pathname };
+}
+
+function useSidebarGroups(
+  product: ProductConfig,
+  pathname: string,
+  activeHref: string | undefined,
+  workspaceId?: string,
+) {
+  const { activeOrg } = useDemoStore();
+  const scope = workspaceId ?? activeOrg.id;
+  const storageKey = `${SIDEBAR_GROUPS_STORAGE_PREFIX}:${product.id}:${scope}`;
+  const activeGroupId = product.navGroups.find((group) =>
+    group.items.some((item) => item.href === activeHref),
+  )?.id;
+  const [state, setState] = React.useState<SidebarGroupState>(() =>
+    initialState(storageKey, pathname),
+  );
+
+  const base = state.key === storageKey ? state : initialState(storageKey, pathname);
+  const current = expandActiveGroup(base, pathname, activeGroupId);
+
+  React.useEffect(() => {
+    setState((previous) => {
+      const previousBase =
+        previous.key === storageKey ? previous : initialState(storageKey, pathname);
+      const next = expandActiveGroup(previousBase, pathname, activeGroupId);
+      if (next === previous) return previous;
+      if (previousBase.path !== pathname) {
+        writeSidebarGroupPreferences(storageKey, {
+          collapsed: next.collapsed,
+          path: next.path,
+        });
+      }
+      return next;
+    });
+  }, [activeGroupId, pathname, storageKey]);
+
+  const toggleGroup = React.useCallback(
+    (groupId: string) => {
+      setState((previous) => {
+        const previousBase =
+          previous.key === storageKey ? previous : initialState(storageKey, pathname);
+        const collapsed = {
+          ...previousBase.collapsed,
+          [groupId]: !previousBase.collapsed[groupId],
+        };
+        writeSidebarGroupPreferences(storageKey, { collapsed, path: pathname });
+        return { key: storageKey, collapsed, path: pathname };
+      });
+    },
+    [pathname, storageKey],
+  );
+
+  return { collapsedGroups: current.collapsed, toggleGroup };
+}
 
 export function SidebarContent(props: SidebarContentProps) {
   const kit = useDesignPilotKit();
-  if (kit) return <PilotSidebarContent {...props} kit={kit} />;
+  if (kit) return <PilotSidebarContent {...props} />;
   return <LegacySidebarContent {...props} />;
 }
 
@@ -31,13 +168,20 @@ function LegacySidebarContent({
   product,
   brand,
   sidebarLeading,
+  workspaceId,
   onNavigate,
   mobile = false,
 }: SidebarContentProps) {
   const { pathname } = useLocation();
   const { unreadCount } = useDemoStore();
   const activeItem = getActiveNavItem(product, pathname);
-  const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>({});
+  const { collapsedGroups, toggleGroup } = useSidebarGroups(
+    product,
+    pathname,
+    activeItem?.href,
+    workspaceId,
+  );
+  const idPrefix = React.useId().replace(/[^a-zA-Z0-9_-]/g, "") || "sidebar";
 
   const isSettings = pathname === product.settingsHref || pathname.startsWith(`${product.settingsHref}/`);
   const hasSettingsInNav = product.navGroups.some((group) =>
@@ -60,19 +204,23 @@ function LegacySidebarContent({
         {sidebarLeading ? <div className="lab-sidebar-leading">{sidebarLeading}</div> : null}
         <nav className="lab-nav" aria-label="Workspace">
           {product.navGroups.map((group) => {
-            const isCollapsed = Boolean(collapsedGroups[group.label]);
+            const isCollapsed = Boolean(collapsedGroups[group.id]);
+            const listId = `${idPrefix}-group-${group.id}-list`;
+            const toggleId = `${idPrefix}-group-${group.id}-toggle`;
             return (
-              <section key={group.label} className="lab-nav-group">
+              <section
+                key={group.id}
+                className="lab-nav-group"
+                data-group-id={group.id}
+                data-collapsed={isCollapsed ? "true" : "false"}
+              >
                 <button
                   type="button"
-                  onClick={() =>
-                    setCollapsedGroups((current) => ({
-                      ...current,
-                      [group.label]: !current[group.label],
-                    }))
-                  }
+                  id={toggleId}
+                  onClick={() => toggleGroup(group.id)}
                   className="lab-nav-label w-full"
                   aria-expanded={!isCollapsed}
+                  aria-controls={listId}
                 >
                   <span>{group.label}</span>
                   <ChevronDown
@@ -82,30 +230,28 @@ function LegacySidebarContent({
                     )}
                   />
                 </button>
-                {!isCollapsed ? (
-                  <div className="space-y-0.5">
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const active = activeItem?.href === item.href;
-                      const badge = item.badgeKey === "inbox" ? unreadCount : 0;
-                      return (
-                        <Link
-                          key={item.href}
-                          to={item.href}
-                          onClick={onNavigate}
-                          aria-current={active ? "page" : undefined}
-                          className={cn("lab-nav-item", active && "is-active")}
-                        >
-                          <Icon className="size-4 shrink-0" />
-                          <span>{item.name}</span>
-                          {badge > 0 ? (
-                            <span className="lab-nav-badge">{badge > 99 ? "99+" : badge}</span>
-                          ) : null}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                ) : null}
+                <div id={listId} className="space-y-0.5" hidden={isCollapsed}>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeItem?.href === item.href;
+                    const badge = item.badgeKey === "inbox" ? unreadCount : 0;
+                    return (
+                      <Link
+                        key={item.href}
+                        to={item.href}
+                        onClick={onNavigate}
+                        aria-current={active ? "page" : undefined}
+                        className={cn("lab-nav-item", active && "is-active")}
+                      >
+                        <Icon className="size-4 shrink-0" />
+                        <span>{item.name}</span>
+                        {badge > 0 ? (
+                          <span className="lab-nav-badge">{badge > 99 ? "99+" : badge}</span>
+                        ) : null}
+                      </Link>
+                    );
+                  })}
+                </div>
               </section>
             );
           })}
@@ -133,14 +279,20 @@ function PilotSidebarContent({
   product,
   brand,
   sidebarLeading,
+  workspaceId,
   onNavigate,
-  kit,
-}: SidebarContentProps & { kit: PilotKit }) {
+}: SidebarContentProps) {
   const { pathname } = useLocation();
   const { unreadCount } = useDemoStore();
   const navigate = useNavigate();
   const activeItem = getActiveNavItem(product, pathname);
   const [collapsed, setCollapsed] = React.useState(false);
+  const { collapsedGroups, toggleGroup } = useSidebarGroups(
+    product,
+    pathname,
+    activeItem?.href,
+    workspaceId,
+  );
 
   const isSettings = pathname === product.settingsHref || pathname.startsWith(`${product.settingsHref}/`);
   const hasSettingsInNav = product.navGroups.some((group) =>
@@ -148,7 +300,11 @@ function PilotSidebarContent({
   );
 
   const sections = product.navGroups.map((group) => ({
+    id: group.id,
     label: group.label,
+    collapsible: true,
+    collapsed: Boolean(collapsedGroups[group.id]),
+    onToggle: () => toggleGroup(group.id),
     items: group.items.map((item) => {
       const Icon = item.icon;
       const badge = item.badgeKey === "inbox" ? unreadCount : 0;
@@ -219,7 +375,7 @@ function PilotSidebarContent({
   );
 
   return (
-    <kit.Sidebar
+    <DesignSidebar
       header={header}
       search={search}
       sections={sections}

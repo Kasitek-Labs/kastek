@@ -146,6 +146,10 @@
       "types": "./dist/app-switcher.d.ts",
       "default": "./dist/app-switcher.js"
     },
+    "./sidebar": {
+      "types": "./dist/sidebar.d.ts",
+      "default": "./dist/sidebar.js"
+    },
     "./utils": {
       "types": "./dist/utils.d.ts",
       "default": "./dist/utils.js"
