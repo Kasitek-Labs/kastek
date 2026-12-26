@@ -121,7 +121,7 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 
 ## 7. Full visual and interaction regression testing
 
-- [ ] From `kasitek-frontend`, run `pnpm --filter @kasitek-labs/ui test`, `pnpm test`, `pnpm typecheck` and `pnpm build`. Run `node scripts/check-boundaries.mjs` from the dashboard package if present there. Record failures and reruns.
+- [ ] From `kasitek-frontend`, run `pnpm --filter @kasitek-labs/ui test`, `pnpm test`, `pnpm typecheck` and `pnpm build`. Run `node scripts/check-boundaries.mjs` from the same frontend directory. Record failures and reruns.
 - [ ] Restart test servers per flag combination. Run `CI=1 VITE_RIPPLE_DESIGN_PILOT=1 VITE_VESSEL_DESIGN_PILOT=1 pnpm test:e2e` and repeat with both off. Run design-shell and lab-mode with each mixed combination to catch leaking styles or providers.
 - [ ] Capture matching before/after views of auth, onboarding, dashboard, client workspace, campaign builder, composer, inbox, tables, settings, menus and dialogs. Review both themes at 320, 390, 768, 1024 and 1440 px. Check long labels, 200% zoom, scrolling, clipping and contrast.
 - [ ] Exercise keyboard navigation, screen reader names, validation, Escape, focus return, notification actions, loading, errors and permissions. Confirm direct URLs and refresh work in standalone builds.
