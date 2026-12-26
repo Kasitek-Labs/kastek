@@ -11,6 +11,13 @@ import {
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPage, LabPageLayout, LabPill } from "@/shared/components/lab-page";
 import { awaitChange, useMarketingStore } from "./marketing-store";
@@ -226,9 +233,9 @@ function ContentEmptyState({
       <h3>{title}</h3>
       {description ? <p>{description}</p> : null}
       {actionLabel && onAction ? (
-        <button type="button" className="cs-btn cs-btn-primary" onClick={onAction}>
+        <Button type="button" className="cs-btn cs-btn-primary h-auto" onClick={onAction}>
           {actionLabel}
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -293,9 +300,10 @@ function ContentCard({
       data-item-id={item.id}
     >
       <div className="editorial-row">
-        <button
+        <Button
           type="button"
-          className="cs-card-open"
+          variant="ghost"
+          className="cs-card-open h-auto whitespace-normal"
           aria-label={`Open ${item.title || "Untitled draft"}`}
           onClick={onOpen}
         >
@@ -349,7 +357,7 @@ function ContentCard({
               ) : null}
             </div>
           </div>
-        </button>
+        </Button>
         <div className="cs-card-actions">
           {variants.length > 1 && (
             <Button size="sm" variant="ghost" onClick={onCompare}>
@@ -650,17 +658,18 @@ function AllContent({
             {attention.length ? (
               <div className="cs-attention-list">
                 {attention.slice(0, 5).map(({ item, entries }) => (
-                  <button
+                  <Button
                     key={item.id}
                     type="button"
-                    className="cs-attention-item"
+                    variant="ghost"
+                    className="cs-attention-item h-auto whitespace-normal"
                     onClick={() => openItem(item)}
                   >
                     <span className="cs-attention-title">
                       {item.title || "Untitled draft"}
                     </span>
                     <span className="cs-attention-detail">{entries.join(" · ")}</span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             ) : (
@@ -671,7 +680,7 @@ function AllContent({
       ) : null}
 
       <div className="cs-toolbar">
-        <input
+        <Input
           className="cs-input"
           type="search"
           value={query}
@@ -679,29 +688,30 @@ function AllContent({
           placeholder="Search content"
           aria-label="Search content"
         />
-        <select
-          className="cs-select"
+        <Select
           value={statusFilter}
-          aria-label="Filter content by status"
-          onChange={(event) =>
-            setParam("status", event.target.value === "all" ? "" : event.target.value)
-          }
+          onValueChange={(value) => setParam("status", value === "all" ? "" : value)}
         >
-          <option value="all">All statuses</option>
-          {(Object.keys(STATUS_META) as Array<keyof typeof STATUS_META>).map((status) => (
-            <option key={status} value={status}>
-              {status === "needs_review"
-                ? "In review"
-                : status === "changes_requested"
-                  ? "Changes requested"
-                  : STATUS_META[status].label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger className="cs-select" aria-label="Filter content by status">
+            <SelectValue placeholder="All statuses" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            {(Object.keys(STATUS_META) as Array<keyof typeof STATUS_META>).map((status) => (
+              <SelectItem key={status} value={status}>
+                {status === "needs_review"
+                  ? "In review"
+                  : status === "changes_requested"
+                    ? "Changes requested"
+                    : STATUS_META[status].label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {hasFilter ? (
-          <button type="button" className="cs-link-btn" onClick={clearFilters}>
+          <Button type="button" variant="link" className="cs-link-btn h-auto" onClick={clearFilters}>
             Clear filters
-          </button>
+          </Button>
         ) : null}
         {writable && scopedItems.length > 0 && campaignId ? (
           <Button size="sm" variant="outline" onClick={() => setAddExistingOpen(true)}>
@@ -724,86 +734,126 @@ function AllContent({
             {!campaign && (
               <label>
                 Scope
-                <select
-                  value={extraFilters.scope}
-                  onChange={(event) =>
-                    setExtraFilters({ ...extraFilters, scope: event.target.value })
+                <Select
+                  value={extraFilters.scope || "all"}
+                  onValueChange={(value) =>
+                    setExtraFilters({
+                      ...extraFilters,
+                      scope: value === "all" ? "" : value,
+                    })
                   }
                 >
-                  <option value="">All</option>
-                  <option value="standalone">Standalone</option>
-                  <option value="series">Series editions</option>
-                  <option value="campaign">Campaign content</option>
-                </select>
+                  <SelectTrigger aria-label="Scope">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="standalone">Standalone</SelectItem>
+                    <SelectItem value="series">Series editions</SelectItem>
+                    <SelectItem value="campaign">Campaign content</SelectItem>
+                  </SelectContent>
+                </Select>
               </label>
             )}
             {!campaign && (
               <label>
                 Campaign
-                <select
-                  value={extraFilters.campaign}
-                  onChange={(event) =>
-                    setExtraFilters({ ...extraFilters, campaign: event.target.value })
+                <Select
+                  value={extraFilters.campaign || "all"}
+                  onValueChange={(value) =>
+                    setExtraFilters({
+                      ...extraFilters,
+                      campaign: value === "all" ? "" : value,
+                    })
                   }
                 >
-                  <option value="">All</option>
-                  <option value="single">Standalone</option>
-                  <option value="linked">Campaign content</option>
-                  {state.campaigns.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Campaign">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="single">Standalone</SelectItem>
+                    <SelectItem value="linked">Campaign content</SelectItem>
+                    {state.campaigns.map((entry) => (
+                      <SelectItem key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
             )}
             <label>
               Editorial series
-              <select
-                value={extraFilters.series}
-                onChange={(event) =>
-                  setExtraFilters({ ...extraFilters, series: event.target.value })
+              <Select
+                value={extraFilters.series || "all"}
+                onValueChange={(value) =>
+                  setExtraFilters({
+                    ...extraFilters,
+                    series: value === "all" ? "" : value,
+                  })
                 }
               >
-                <option value="">All</option>
-                {series.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Editorial series">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  {series.map((entry) => (
+                    <SelectItem key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label>
               Channel
-              <select
-                value={extraFilters.channel}
-                onChange={(event) =>
-                  setExtraFilters({ ...extraFilters, channel: event.target.value })
+              <Select
+                value={extraFilters.channel || "all"}
+                onValueChange={(value) =>
+                  setExtraFilters({
+                    ...extraFilters,
+                    channel: value === "all" ? "" : value,
+                  })
                 }
               >
-                <option value="">All</option>
-                {[...new Set(scopedItems.map((item) => item.channelLabel))].map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Channel">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  {[...new Set(scopedItems.map((item) => item.channelLabel))].map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label>
               Owner
-              <select
-                value={extraFilters.owner}
-                onChange={(event) =>
-                  setExtraFilters({ ...extraFilters, owner: event.target.value })
+              <Select
+                value={extraFilters.owner || "all"}
+                onValueChange={(value) =>
+                  setExtraFilters({
+                    ...extraFilters,
+                    owner: value === "all" ? "" : value,
+                  })
                 }
               >
-                <option value="">All</option>
-                {[...new Set(scopedItems.map((item) => item.owner))].map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Owner">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  {[...new Set(scopedItems.map((item) => item.owner))].map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             {(["from", "to"] as const).map((key) => (
               <label key={key} className="capitalize">
@@ -828,12 +878,16 @@ function AllContent({
             <p>Add an existing draft or create new content.</p>
             {writable ? (
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <button type="button" className="cs-btn" onClick={() => setAddExistingOpen(true)}>
+                <Button
+                  type="button"
+                  className="cs-btn h-auto"
+                  onClick={() => setAddExistingOpen(true)}
+                >
                   Add existing
-                </button>
-                <button type="button" className="cs-btn cs-btn-primary" onClick={() => create()}>
+                </Button>
+                <Button type="button" className="cs-btn cs-btn-primary h-auto" onClick={() => create()}>
                   Create new
-                </button>
+                </Button>
               </div>
             ) : null}
           </div>
@@ -892,10 +946,11 @@ function AllContent({
                 {upcoming.map((item) => {
                   const resolved = resolvedSocialTargets(state, item);
                   return (
-                    <button
+                    <Button
                       key={item.id}
                       type="button"
-                      className="cs-upcoming-item"
+                      variant="ghost"
+                      className="cs-upcoming-item h-auto whitespace-normal"
                       onClick={() => openItem(item)}
                     >
                       <ContentThumb state={state} item={item} />
@@ -914,7 +969,7 @@ function AllContent({
                         </span>
                       </span>
                       <StatusPill state={state} item={item} />
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -1123,21 +1178,28 @@ function EditorialSeriesPanel({
             </label>
             <label className="grid gap-1">
               Format
-              <select
-                className="h-9 rounded-md border bg-background px-2 text-xs"
+              <Select
                 value={format}
-                onChange={(e) => {
-                  const f = e.target.value as ChannelFormat;
+                onValueChange={(value) => {
+                  const f = value as ChannelFormat;
                   setFormat(f);
                   setChannelLabel(CHANNEL_META[f].defaultChannel);
                 }}
               >
-                {(Object.keys(CHANNEL_META) as ChannelFormat[]).map((f) => (
-                  <option key={f} value={f}>
-                    {CHANNEL_META[f].label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  className="h-9 rounded-md border bg-background px-2 text-xs"
+                  aria-label="Format"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(CHANNEL_META) as ChannelFormat[]).map((f) => (
+                    <SelectItem key={f} value={f}>
+                      {CHANNEL_META[f].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="grid gap-1">
               Channels / destinations
@@ -1173,35 +1235,45 @@ function EditorialSeriesPanel({
             </label>
             <label className="grid gap-1">
               Timezone
-              <select
-                className="h-9 rounded-md border bg-background px-2 text-xs"
-                aria-label="Series timezone"
-                value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-              >
-                {availableTimeZones(workspaceTimeZone, timezone).map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </select>
+              <Select value={timezone} onValueChange={setTimezone}>
+                <SelectTrigger
+                  className="h-9 rounded-md border bg-background px-2 text-xs"
+                  aria-label="Series timezone"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableTimeZones(workspaceTimeZone, timezone).map((zone) => (
+                    <SelectItem key={zone} value={zone}>
+                      {zone}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="grid gap-1">
               Optional campaign link
-              <select
-                className="h-9 rounded-md border bg-background px-2 text-xs"
-                value={campaignId}
-                onChange={(e) => setCampaignId(e.target.value)}
+              <Select
+                value={campaignId || "none"}
+                onValueChange={(value) => setCampaignId(value === "none" ? "" : value)}
               >
-                <option value="">Independent (no campaign)</option>
-                {campaigns
-                  .filter((c) => c.status !== "completed")
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
+                <SelectTrigger
+                  className="h-9 rounded-md border bg-background px-2 text-xs"
+                  aria-label="Optional campaign link"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Independent (no campaign)</SelectItem>
+                  {campaigns
+                    .filter((c) => c.status !== "completed")
+                    .map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </label>
           </div>
           <DialogFooter>
@@ -1490,13 +1562,14 @@ function SimulatedDeliveryQueue({
       <article key={attempt.id} className="cs-publish-row">
         <div className="min-w-0 flex-1">
           <div className="cs-card-title-row">
-            <button
+            <Button
               type="button"
-              className="cs-card-title cs-title-button"
+              variant="ghost"
+              className="cs-card-title cs-title-button h-auto whitespace-normal"
               onClick={() => item && onOpen(item)}
             >
               {item?.title || "Untitled draft"}
-            </button>
+            </Button>
             <span
               className={
                 "cs-pill " +
