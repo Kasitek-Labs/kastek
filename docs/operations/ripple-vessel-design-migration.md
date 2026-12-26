@@ -111,7 +111,7 @@ File checkboxes track committed implementation and documented native exceptions.
 
 ## 5. Legacy styles and hardcoded colours
 
-- [ ] Inventory hex, rgb, hsl, inline styles, arbitrary Tailwind colours and legacy selectors in dashboard and UI sources. Classify brand assets, tenant colours and data palettes separately.
+- [x] Inventory hex, rgb, hsl, inline styles, arbitrary Tailwind colours and legacy selectors in dashboard and UI sources. Classify brand assets, tenant colours and data palettes separately.
 - [ ] Map repeated surface, text, border, focus, spacing, typography and motion values to shared tokens. Validate light, dark, high contrast, reduced motion and enlarged text, including portals.
 - [ ] Compare `lab.css`, `shared/design/pilot-theme.css` and `shared/shell/pilot-*.css`. Remove conflicting rules after checking consumers. Retain styles needed by other apps. Verify search remains unclipped at 320, 500, 800 and 1440 px.
 
@@ -176,3 +176,5 @@ All 64 inventoried file items are implemented and committed. Workflow acceptance
 | Sidebar group adapter | 553e65b95 | Source review and latest-tree browser checks pending. |
 
 The retained marketing native control locations are reviewed exceptions, not evidence that the surrounding workflow has passed all acceptance checks.
+
+| Sidebar source review and style inventory | See latest review commit | Both | Fixed navigation landmarks, mobile toggle visibility, close focus and workspace fallback. Inventory in design-style-inventory.md. | Added tests await latest serial run. |
