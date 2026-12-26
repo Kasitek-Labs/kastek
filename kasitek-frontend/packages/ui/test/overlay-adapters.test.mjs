@@ -123,14 +123,14 @@ test("dialog preserves its compound API and only adapts inside pilot scope", () 
   const overlayPilot = pilot(overlay());
   assert.match(overlayPilot, /data-kt-pilot-overlay=""/);
   assert.match(overlayPilot, /kt-overlay-backdrop/);
-  assert.match(overlayPilot, /bg-\[#080a1066\]/);
+  assert.match(overlayPilot, /bg-\[var\(--overlay/);
   assert.match(overlayPilot, /backdrop-blur-\[2px\]/);
 
   const overlayOn = pilot(overlay("bg-transparent"));
   assert.match(overlayOn, /data-kt-pilot-overlay=""/);
   assert.match(overlayOn, /kt-overlay-backdrop/);
   assert.match(overlayOn, /bg-transparent/);
-  assert.doesNotMatch(overlayOn, /bg-\[#080a1066\]/);
+  assert.doesNotMatch(overlayOn, /bg-\[var\(--overlay/);
 
   const dialogSource = src("dialog.tsx");
   assert.match(dialogSource, /showCloseButton = true/);
@@ -267,7 +267,7 @@ test("alert-dialog preserves actions, refs and button types with and without the
   assert.match(overlayOn, /data-kt-pilot-overlay=""/);
   assert.match(overlayOn, /kt-overlay-backdrop/);
   assert.match(overlayOn, /bg-transparent/);
-  assert.doesNotMatch(overlayOn, /bg-\[#080a1066\]/);
+  assert.doesNotMatch(overlayOn, /bg-\[var\(--overlay/);
 
   const source = src("alert-dialog.tsx");
   assert.match(source, /<kit\.Button[\s\S]*?data-slot="alert-dialog-action"/);
@@ -279,7 +279,7 @@ test("alert-dialog preserves actions, refs and button types with and without the
   assert.match(source, /kt-overlay-content kt-overlay-alert/);
   assert.match(source, /bg-\[var\(--kt-surface\)\]/);
   assert.match(source, /rounded-\[14px\]/);
-  assert.match(source, /shadow-\[0_18px_56px_#0004\]/);
+  assert.match(source, /shadow-\[var\(--kt-shadow-3\)\]/);
   assert.match(source, /<AlertDialogPrimitive\.Content[\s\S]*?\{\.\.\.props\}/);
   assert.match(source, /onCloseAutoFocus\?\.\(event\)/);
   assert.match(source, /if \(event\.defaultPrevented\) return/);
@@ -431,6 +431,7 @@ test("overlay adapters share design tokens only through the scoped CSS layer", (
   assert.match(css, /var\(--kt-ink\)/);
   assert.match(css, /var\(--kt-line\)/);
   assert.match(css, /box-shadow: var\(--kt-shadow-3\)/);
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.match(css, /data-motion="reduce"/);
   assert.match(css, /forced-colors:\s*active/);
@@ -448,5 +449,6 @@ test("overlay adapters share design tokens only through the scoped CSS layer", (
     assert.match(source, /useDesignPilotKit/, file);
     assert.doesNotMatch(source, /import \* as \w+ from "@kasitek\/design"/, file);
     assert.doesNotMatch(source, /from "@kasitek\/design"/, file);
+    assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/, file);
   }
 });

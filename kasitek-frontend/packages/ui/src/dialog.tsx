@@ -34,7 +34,7 @@ function DialogOverlay({
       data-kt-pilot-overlay={kit ? "" : undefined}
       className={cn(
         "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[var(--z-overlay)] bg-black/50",
-        kit && "kt-overlay-backdrop bg-[#080a1066] backdrop-blur-[2px]",
+        kit && "kt-overlay-backdrop bg-[var(--overlay,rgba(0,0,0,0.4))] backdrop-blur-[2px]",
         className,
       )}
       {...props}

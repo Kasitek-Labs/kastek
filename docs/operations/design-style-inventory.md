@@ -127,6 +127,98 @@ documented data/brand fields so they remain stable across themes:
   content-overlay exceptions, but shared dialog/sheet backdrops should still use the design
   overlay token.
 
+## Section 5 palette cleanup progress (source-only pass, 2026-12-26)
+
+Source-only pass against the OOM constraint: no build, typecheck, test, lint, server, browser,
+snapshot, install, commit, or delegated job was run. The single heavy verification slot remains
+queued; no visual check is ticked by this pass.
+
+### Changes
+
+- Public/auth palette: added `packages/dashboard/src/shared/public/public-theme.css` (imported
+  from `mount.tsx`) and applied `kt-public-theme` to the auth shell, all three onboarding roots,
+  demo chooser, pricing, and both landing roots; `require-session.tsx` loading fallback now uses
+  the same aliases. Removed duplicate `--auth-*` blocks from `auth-shell.module.css` and
+  `onboarding-page.module.css` and the redundant per-rule fallback literals from
+  `auth-pages.module.css`, `invite-pages.module.css`, and `onboarding-page.module.css`.
+  Demo chooser, pricing, and landing modules now use the shared aliases for chrome, ink,
+  borders, focus, buttons, and shadows. Matching literal lines in the eight public modules:
+  241 → 1 (the agency landing `--marketing-accent`; the 17 public fallback definitions live once
+  in `public-theme.css`).
+- `social.css`: centralized chrome, status, neutral placeholder, shadow, and on-brand aliases on
+  `.cs-page, .cs-media-dialog`; mapped pills/alerts/chips/summary states/links/errors to
+  `--status-*` / `--danger` tokens and removed the literal dark overrides that duplicated the
+  theme switch. Literal lines 94 → 31: 20 centralized alias/fallback lines plus 11 intentional
+  media-overlay lines.
+- `agents.css`: agent avatar tones now resolve through one `--agent-tone` custom property with
+  four named identity tokens; pending action block uses `--status-attention`; on-accent icon,
+  switch thumb, motion, focus, and chat shadow use `--kt-*` tokens with fallbacks. Literal lines
+  17 → 9 (4 identity tones, 3 fallback anchors, 2 status-attention fallbacks).
+- Agent TSX: `agent-wizard-page.tsx`, `agent-detail-page.tsx`, and `agent-hub-page.tsx` no longer
+  use `#c2902f` warning mixes or the undefined `--status-warning`; they use
+  `--status-attention` and `text-status-attention` / `text-status-success`.
+- UI adapters: `dialog.tsx`, `sheet.tsx`, and `alert-dialog.tsx` use
+  `bg-[var(--overlay,rgba(0,0,0,0.4))]` and `shadow-[var(--kt-shadow-3)]` instead of literal
+  backdrop/explicit shadows; `overlay-adapters.css`, `form-adapters.css`, and `nav-adapters.css`
+  use `--overlay` / `--kt-shadow-2` / `--kt-shadow-3` (only the overlay token fallback remains
+  as an `rgba()` line; no hex literals remain in the three adapters). No sidebar-specific nav
+  rules were changed.
+- `pilot-theme.css`: strengthened the main pilot token selector to
+  `html .kt-design.kasitek-design-pilot` so it beats `:root[data-theme="dark"]` regardless of
+  chunk order; gave `--surface-3` a derived distinct step; removed the ink-tinted `--overlay`
+  override so the theme.css dark scrim inherits; mapped `--v-motion-*` aliases to
+  `--kt-motion-*` (content intentionally collapses to slow); documented the `--brand-2`
+  single-accent alias. Still zero raw color literals.
+- Source tests updated (not run): `packages/ui/test/overlay-adapters.test.mjs` expects the
+  overlay/shadow tokens and rejects raw hex in overlay sources/CSS; `form-adapters.test.mjs` and
+  `nav-adapters.test.mjs` assert token shadows and reject raw hex in those adapter CSS files.
+
+### Scoped counts after pass
+
+| Surface | Before literal lines | After literal lines | Notes |
+| --- | --- | --- | --- |
+| Public/auth/landing modules | 241 | 1 (+17 centralized fallbacks) | Brand light palette fallbacks consolidated in `public-theme.css`; agency `--marketing-accent` kept |
+| `shared/marketing/social.css` | 94 | 31 | 20 alias/fallback lines; 11 content/media overlay lines |
+| `shared/agents/agents.css` | 17 | 9 | 4 named agent identity tokens; token fallbacks |
+| UI overlay/form/nav adapters | 8 | 1 | One `rgba()` fallback in `overlay-adapters.css`; no hex |
+| `shared/design/pilot-theme.css` | 0 | 0 | Token mappings only |
+| `lab.css` / `pilot-topbar.css` | 111 / 1 | 111 / 1 | Out of this pass; untouched |
+
+### Intentional exceptions recorded in this pass
+
+- **Public brand palette**: `public-theme.css` keeps the established cream/green ink and surface
+  fallbacks (`#f4f2ea`, `#fffdf8`, `#182b25`, `#617168`, `#699236`, `#a83c34`, `#405a17`,
+  `#e8ebe1`, etc.) so flags-off public routes retain their brand appearance; pilot routes resolve
+  the same aliases through `--kt-*`. `agency-landing-page.module.css --marketing-accent: #c6e868`
+  remains a brand asset value. Standalone demo, pricing, and landing pages retain
+  `color-scheme: light` intentionally because they sit outside `DesignPilotBoundary`.
+- **Social media overlays**: dark scrims and white labels in `.cs-quick-cover`,
+  `.cs-quick-add > span`, `.cs-media-video`, `.cs-media-brand`,
+  `.cs-preview-video-badge`, and `.cs-preview-slide-index` stay literal because they convey
+  legibility over user media. The `.cs-brand-strong` `#000` shade anchor is centralized in one
+  alias. `--cs-danger-solid` maps to theme `--danger` (contrast to verify in dark mode).
+- **Agent identity**: `.agent-avatar[data-tone]` emerald/slate/rose/violet hex values are named
+  agent identity tokens, not app status colours.
+- **UI overlay fallback**: `--overlay` primary token comes from `theme.css`; the
+  `rgba(0, 0, 0, 0.4)` fallback remains in the overlay utility/adapter because the design
+  package has no `--kt-overlay` token.
+- **Untouched scope**: `lab.css` remains unlayered (not moved into a layer without consumer
+  proof), `pilot-topbar.css` shadow `#00000038` remains, and data/media palettes
+  (`overview-page.tsx` chart `#c2902f`, `social-composer.tsx` preview SVG, `run-engine.ts`
+  cover art, channel/provider colours) remain documented exceptions.
+
+### Remaining risks for the verification slot
+
+- Tailwind arbitrary-value compilation for `bg-[var(--overlay,rgba(0,0,0,0.4))]` and nested
+  `color-mix(... var(--status-attention) ...)` utilities is unverified without a build.
+- Specificity and motion changes in `pilot-theme.css` need light/dark/portal and route-transition
+  checks; dark contrast for `--cs-danger-solid` and `--cs-on-brand` needs browser review.
+- `--auth-*` variables now depend on every public root carrying `kt-public-theme`; verify error,
+  onboarding loading/real/simulation, invite, demo, pricing, and both landing entry points.
+- `lab.css` precedence, duplicate token ownership, `pilot-topbar.css`, `editorial.css`,
+  `marketing-tools.css`, settings/section-appearance modules, and non-scoped dashboard TSX were
+  not changed in this pass.
+
 ## Verification queue
 
 1. Browser slot: compare `lab.css` legacy token block with `theme.css` in both themes and

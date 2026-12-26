@@ -236,7 +236,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
   usePageTitle(product === "growth" ? "Pricing | Ripple" : "Pricing | Vessel");
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <header className={styles.nav}>
         <Link to={copy.home} className={styles.brand} aria-label={`${copy.homeLabel} home`}>
           <img

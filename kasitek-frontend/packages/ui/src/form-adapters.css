@@ -259,7 +259,7 @@
     color: var(--kt-ink);
     font-size: var(--kt-sm);
     line-height: 1.4;
-    box-shadow: 0 14px 38px #0003;
+    box-shadow: var(--kt-shadow-3);
     transform-origin: var(--radix-select-content-transform-origin);
     outline: none;
   }

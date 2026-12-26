@@ -336,6 +336,8 @@ test("nav-adapters.css stays scoped to .kt-design inside @layer components", () 
   assert.match(css, /\.kt-design \.kt-nav-tooltip\b/);
   assert.match(css, /\.kt-design \.kt-nav-scroll-viewport\b/);
   assert.match(css, /var\(--kt-/);
+  assert.match(css, /box-shadow: var\(--kt-shadow-2\)/);
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.match(css, /data-motion="reduce"/);
   assert.match(css, /forced-colors:\s*active/);

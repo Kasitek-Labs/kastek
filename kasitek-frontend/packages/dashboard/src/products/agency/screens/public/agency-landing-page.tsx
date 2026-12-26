@@ -16,7 +16,7 @@ function AgencyLandingPage() {
   usePageTitle("Vessel by KasiTek — Client workspaces");
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <nav className={styles.nav}>
         <Link to="/agency" className={styles.brand} aria-label="Vessel home">
           <img src="/vessel/svg/vessel-horizontal-on-light.svg" alt="Vessel" />

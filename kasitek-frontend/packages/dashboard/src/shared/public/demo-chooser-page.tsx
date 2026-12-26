@@ -35,7 +35,7 @@ export function DemoChooserPage() {
   usePageTitle("Demo | KasiTek");
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <header className={styles.nav}>
         <Link to="/" className={styles.brand} aria-label="KasiTek Demo home">
           kasitek<span>/ demo</span>

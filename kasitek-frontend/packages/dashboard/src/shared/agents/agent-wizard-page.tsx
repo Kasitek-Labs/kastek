@@ -399,7 +399,7 @@ export function AgentNewPage() {
                   </p>
                 ))}
                 {inference.missingInformation.length ? (
-                  <div className="rounded-lg border border-[color-mix(in_srgb,#c2902f_40%,var(--lab-line))] bg-[color-mix(in_srgb,#c2902f_8%,transparent)] p-2.5 text-xs">
+                  <div className="rounded-lg border border-[color-mix(in_srgb,var(--status-attention)_40%,var(--lab-line))] bg-[color-mix(in_srgb,var(--status-attention)_8%,transparent)] p-2.5 text-xs">
                     <strong className="flex items-center gap-1.5 text-foreground">
                       <AlertTriangle className="size-3.5" /> Missing information
                     </strong>
@@ -895,7 +895,7 @@ export function AgentEditPage() {
                   <p key={note} className="text-xs text-muted-foreground">• {note}</p>
                 ))}
                 {inference.missingInformation.length ? (
-                  <p className="text-xs text-[color:var(--status-warning,#b27a1e)]">
+                  <p className="text-xs text-status-attention">
                     Missing: {inference.missingInformation.join(" ")}
                   </p>
                 ) : null}
@@ -1169,7 +1169,7 @@ export function AgentEditPage() {
               </section>
             ) : (
               <section className="lab-glass-card flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Check className="size-3.5 text-[var(--status-success,#2f855a)]" />
+                <Check className="size-3.5 text-status-success" />
                 Configuration is ready. Testing creates no business effects.
               </section>
             )}

@@ -13,7 +13,7 @@
 
 @layer components {
   .kt-design .kt-overlay-backdrop[data-kt-pilot-overlay] {
-    background: #080a1066;
+    background: var(--overlay, rgba(0, 0, 0, 0.4));
     backdrop-filter: blur(2px);
   }
 
@@ -31,7 +31,7 @@
 
   .kt-design .kt-overlay-alert[data-kt-pilot-overlay] {
     border-radius: 14px;
-    box-shadow: 0 18px 56px #0004;
+    box-shadow: var(--kt-shadow-3);
   }
 
   .kt-design .kt-overlay-sheet[data-kt-pilot-overlay] {
@@ -39,19 +39,19 @@
   }
 
   .kt-design .kt-overlay-sheet[data-kt-pilot-overlay][data-side="right"] {
-    box-shadow: -14px 0 42px #0003;
+    box-shadow: var(--kt-shadow-3);
   }
 
   .kt-design .kt-overlay-sheet[data-kt-pilot-overlay][data-side="left"] {
-    box-shadow: 14px 0 42px #0003;
+    box-shadow: var(--kt-shadow-3);
   }
 
   .kt-design .kt-overlay-sheet[data-kt-pilot-overlay][data-side="top"] {
-    box-shadow: 0 14px 42px #0003;
+    box-shadow: var(--kt-shadow-3);
   }
 
   .kt-design .kt-overlay-sheet[data-kt-pilot-overlay][data-side="bottom"] {
-    box-shadow: 0 -14px 42px #0003;
+    box-shadow: var(--kt-shadow-3);
   }
 
   .kt-design .kt-overlay-title {

@@ -28,7 +28,7 @@ export function AuthShell({
 
   return (
     <DesignPilotBoundary product={product} variant="public">
-      <div className={styles.page}>
+      <div className={`${styles.page} kt-public-theme`}>
         <div className={styles.shell}>
           <header className={styles.topbar}>
             <Link

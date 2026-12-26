@@ -39,7 +39,7 @@ function GrowthLandingPage() {
   usePageTitle("Ripple by KasiTek — Marketing and customer management");
 
   return (
-    <div className={styles.landing}>
+    <div className={`${styles.landing} kt-public-theme`}>
       <header className={styles.nav}>
         <Link to="/growth" className={styles.brand} aria-label="Ripple home">
           <img src="/ripple/svg/ripple-horizontal-on-light.svg" alt="Ripple" />

@@ -282,6 +282,8 @@ test("form-adapters.css stays scoped to .kt-design inside @layer components", ()
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.match(css, /data-motion="reduce"/);
   assert.match(css, /forced-colors:\s*active/);
+  assert.match(css, /box-shadow: var\(--kt-shadow-3\)/);
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
   assert.doesNotMatch(css, /!important/);
   assert.doesNotMatch(css, /(^|\n)\s*\.kt-form-/);
 });

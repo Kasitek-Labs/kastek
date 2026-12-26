@@ -129,7 +129,7 @@ const Field = React.forwardRef<HTMLInputElement, FieldProps>(function Field(
 
 function OnboardingLoading({ product }: { product: ProductId }) {
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
           <Link to={`/${product}`} className={styles.brand} aria-label={`${PRODUCT_LABEL[product]} home`}>
@@ -212,7 +212,7 @@ function RealGrowthOnboarding() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
           <Link to="/growth" className={styles.brand} aria-label="Ripple home">
@@ -1115,7 +1115,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
           <Link to={`/${product}`} className={styles.brand} aria-label={`${PRODUCT_LABEL[product]} home`}>

@@ -323,7 +323,7 @@
 
   .kt-design .kt-nav-tab-panel:focus-visible {
     border-radius: 6px;
-    outline: 2px solid var(--kt-accent);
+    outline: var(--kt-focus-width) solid var(--kt-accent);
     outline-offset: 4px;
   }
 
@@ -481,7 +481,7 @@
     overflow-wrap: anywhere;
     text-wrap: balance;
     pointer-events: none;
-    box-shadow: 0 8px 22px #0003;
+    box-shadow: var(--kt-shadow-2);
   }
 
   .kt-design .kt-nav-tooltip-arrow {

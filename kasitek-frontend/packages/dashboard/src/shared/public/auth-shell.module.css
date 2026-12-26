@@ -1,29 +1,4 @@
 .page {
-  --auth-bg: var(--kt-bg, #f4f2ea);
-  --auth-surface: var(--kt-surface, #fffdf8);
-  --auth-ink: var(--kt-ink, #182b25);
-  --auth-muted: var(--kt-muted, #617168);
-  --auth-line: var(--kt-line, #182b2529);
-  --auth-line-soft: var(--kt-line, #182b251c);
-  --auth-line-strong: var(--kt-strong, #182b251f);
-  --auth-line-dashed: var(--kt-strong, #182b2533);
-  --auth-accent: var(--kt-accent, #699236);
-  --auth-primary-bg: var(--kt-ink, #182b25);
-  --auth-primary-fg: var(--kt-bg, #f4f2ea);
-  --auth-primary-hover: color-mix(in srgb, var(--auth-primary-bg) 88%, var(--auth-bg));
-  --auth-danger: var(--kt-red, #a83c34);
-  --auth-success: var(--kt-green, #405a17);
-  --auth-success-soft: color-mix(in srgb, var(--kt-green, #405a17) 12%, var(--auth-surface));
-  --auth-body-text: color-mix(in srgb, var(--auth-ink) 78%, var(--auth-muted));
-  --auth-placeholder: color-mix(in srgb, var(--auth-muted) 85%, transparent);
-  --auth-subtle: color-mix(in srgb, var(--auth-bg) 55%, var(--auth-surface));
-  --auth-hover: var(--kt-hover, #182b250d);
-  --auth-font: var(--kt-font-sans, "Geist Variable", "Geist", sans-serif);
-  --auth-mono: var(--kt-mono, "Geist Mono Variable", ui-monospace, monospace);
-  --auth-shadow: var(--kt-shadow-3, 0 18px 54px #182b250f);
-  --auth-radius: var(--kt-radius, 14px);
-  --auth-radius-control: var(--kt-radius, 7px);
-  --auth-focus-width: var(--kt-focus-width, 3px);
   min-height: 100dvh;
   background: var(--auth-bg);
   color: var(--auth-ink);
@@ -40,7 +15,7 @@
 .page input:focus-visible,
 .page select:focus-visible {
   outline: var(--auth-focus-width) solid var(--auth-accent);
-  outline-offset: var(--kt-focus-offset, 3px);
+  outline-offset: var(--auth-focus-offset);
 }
 
 .shell {
