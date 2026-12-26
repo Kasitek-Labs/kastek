@@ -1,7 +1,11 @@
 import * as React from "react";
 import {useLocation,useNavigate} from "react-router";
 import {Button} from "@kasitek-labs/ui/button";
+import {Checkbox} from "@kasitek-labs/ui/checkbox";
+import {Input} from "@kasitek-labs/ui/input";
 import {useConfirmationDialog} from "@kasitek-labs/ui/confirmation-provider";
+import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from "@kasitek-labs/ui/select";
+import {Textarea} from "@kasitek-labs/ui/textarea";
 import {toast} from "sonner";
 import {dayAt,type LabState,type Proposal} from "./lab-state";
 import {newCampaign} from "./campaign-brief";
@@ -10,6 +14,8 @@ import {assessAudience} from "./delivery-audience";
 import {batchPreview,enqueue,getReadiness,localInstant,prepareAudience,zoneFor} from "./delivery-engine";
 import {canEdit,dayLabel,editPatch} from "./editorial";
 import {useMarketingStore} from "./marketing-store";
+
+const EMPTY_VALUE="__empty__";
 
 function fingerprint(s:LabState,id?:string){
  return JSON.stringify([s.campaigns.find(c=>c.id===id),s.deliverables.filter(i=>i.campaignId===id),s.gates.filter(g=>g.campaignId===id),s.delivery.contacts,s.delivery.audiences[id??""],s.delivery.attempts.filter(a=>a.campaignId===id).map(a=>[a.id,a.status]),s.capacity,s.offline,s.library.policy]);
@@ -80,20 +86,20 @@ export function MarketingAssistant({campaignId,close}:{campaignId?:string;close:
  }
  return <div className="space-y-5">
  <section className="marketing-fields">
- <label>Task<select value={goal} onChange={e=>setGoal(e.target.value)}><option>Fill appointments</option><option>Plan product launch</option>{campaign&&<option>Adapt campaign copy</option>}</select></label>
- {goal==="Adapt campaign copy"&&<label>Content<select value={target} onChange={e=>choose(e.target.value)}>{editable.map(i=><option key={i.id} value={i.id}>{i.title}</option>)}</select></label>}
- <label>{booking?"Service":"Offer"}<input maxLength={140} value={topic} onChange={e=>setTopic(e.target.value)}/></label>
- {booking&&<label>Discount (0–15%)<input type="number" min="0" max="15" value={discount} onChange={e=>setDiscount(e.target.valueAsNumber)}/></label>}
+ <label>Task<Select value={goal} onValueChange={setGoal}><SelectTrigger className="w-full" aria-label="Task"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="Fill appointments">Fill appointments</SelectItem><SelectItem value="Plan product launch">Plan product launch</SelectItem>{campaign&&<SelectItem value="Adapt campaign copy">Adapt campaign copy</SelectItem>}</SelectContent></Select></label>
+ {goal==="Adapt campaign copy"&&<label>Content<Select value={target} onValueChange={choose}><SelectTrigger className="w-full" aria-label="Content"><SelectValue /></SelectTrigger><SelectContent>{editable.map(i=><SelectItem key={i.id} value={i.id}>{i.title}</SelectItem>)}</SelectContent></Select></label>}
+ <label>{booking?"Service":"Offer"}<Input maxLength={140} value={topic} onChange={e=>setTopic(e.target.value)}/></label>
+ {booking&&<label>Discount (0–15%)<Input type="number" min="0" max="15" value={discount} onChange={e=>setDiscount(e.target.valueAsNumber)}/></label>}
  <Button size="sm" disabled={goal==="Adapt campaign copy"&&!selected} onClick={propose}>Prepare proposal</Button></section>
- {pending.length>0&&<div className="marketing-fields"><label>Saved proposals<select value={proposal?.id??""} onChange={e=>setCurrent(e.target.value)}><option value="">Choose proposal</option>{pending.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label></div>}
+ {pending.length>0&&<div className="marketing-fields"><label>Saved proposals<Select value={proposal?.id||EMPTY_VALUE} onValueChange={value=>setCurrent(value===EMPTY_VALUE?"":value)}><SelectTrigger className="w-full" aria-label="Saved proposals"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={EMPTY_VALUE}>Choose proposal</SelectItem>{pending.map(p=><SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}</SelectContent></Select></label></div>}
  {proposal&&<section className="space-y-3 rounded-xl border p-4">
  <h3>{proposal.instruction}</h3>
  {stale&&<p role="alert">Source changed. Prepare a new proposal.</p>}
  <div className="marketing-fields grid-cols-1">
- <label>Title<input value={proposal.title} onChange={e=>update(proposal,{title:e.target.value})}/></label>
- <label>Target day<input type="date" value={proposal.scheduledDate} onChange={e=>update(proposal,{scheduledDate:e.target.value})}/></label>
- <label className="col-span-full">Draft<textarea rows={5} value={proposal.body} onChange={e=>update(proposal,{body:e.target.value})}/></label></div>
- {!proposal.itemId&&<details><summary className="cursor-pointer text-sm">WhatsApp · {proposal.contactIds.length} eligible · R{(proposal.contactIds.length*.35).toFixed(2)} estimated</summary><p className="py-2 text-xs">Excludes bookings, opt-outs and duplicate or invalid numbers. {s.actor==="editor"?"Owner review required.":""}</p>{assessAudience(s,null,"whatsapp").filter(r=>!r.reason&&!r.contact.booked).map(({contact:c})=><label key={c.id} className="flex gap-2 py-1 text-sm"><input type="checkbox" checked={proposal.contactIds.includes(c.id)} onChange={e=>update(proposal,{contactIds:e.target.checked?[...proposal.contactIds,c.id]:proposal.contactIds.filter(id=>id!==c.id)})}/>{c.name}</label>)}</details>}
+ <label>Title<Input value={proposal.title} onChange={e=>update(proposal,{title:e.target.value})}/></label>
+ <label>Target day<Input type="date" value={proposal.scheduledDate} onChange={e=>update(proposal,{scheduledDate:e.target.value})}/></label>
+ <label className="col-span-full">Draft<Textarea rows={5} value={proposal.body} onChange={e=>update(proposal,{body:e.target.value})}/></label></div>
+ {!proposal.itemId&&<details><summary className="cursor-pointer text-sm">WhatsApp · {proposal.contactIds.length} eligible · R{(proposal.contactIds.length*.35).toFixed(2)} estimated</summary><p className="py-2 text-xs">Excludes bookings, opt-outs and duplicate or invalid numbers. {s.actor==="editor"?"Owner review required.":""}</p>{assessAudience(s,null,"whatsapp").filter(r=>!r.reason&&!r.contact.booked).map(({contact:c})=><label key={c.id} className="flex gap-2 py-1 text-sm"><Checkbox aria-label={c.name} checked={proposal.contactIds.includes(c.id)} onCheckedChange={checked=>update(proposal,{contactIds:checked===true?[...proposal.contactIds,c.id]:proposal.contactIds.filter(id=>id!==c.id)})}/>{c.name}</label>)}</details>}
  <div className="flex gap-2"><Button size="sm" disabled={stale} onClick={()=>apply(proposal)}>Apply draft</Button><Button variant="outline" size="sm" onClick={()=>mutate("Rejected proposal",d=>{d.proposals.find(x=>x.id===proposal.id)!.status="rejected"})}>Reject</Button></div>
  </section>}
  {campaign&&<section><h3>Campaign check</h3>
