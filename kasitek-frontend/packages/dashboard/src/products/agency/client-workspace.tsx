@@ -281,10 +281,11 @@ export function AgencyClientSettingsPage() {
         toolbar={
           <nav className="lab-tabs" aria-label="Client connection views">
             {connectionFilters.map((item) => (
-              <button
+              <Button
                 key={item.value}
                 type="button"
-                className={`lab-tab${filter === item.value ? " is-active" : ""}`}
+                variant="ghost"
+                className={`lab-tab h-auto rounded-none px-1 hover:bg-transparent${filter === item.value ? " is-active" : ""}`}
                 aria-current={filter === item.value ? "page" : undefined}
                 onClick={() => setFilter(item.value)}
               >
@@ -298,7 +299,7 @@ export function AgencyClientSettingsPage() {
                         ? expired
                         : disconnected}
                 </span>
-              </button>
+              </Button>
             ))}
           </nav>
         }

@@ -16,6 +16,14 @@ import {
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -218,52 +226,53 @@ export function AgencyClientsPage() {
       >
         {filtered.length ? (
           <div className="lab-table-wrap">
-            <table className="lab-campaigns-table lab-clients-table" aria-label="Client list">
-              <thead>
-                <tr>
-                  <th scope="col">Client</th>
-                  <th scope="col">Primary contact</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Last activity</th>
-                  <th scope="col" aria-label="Open" />
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="lab-campaigns-table lab-clients-table" aria-label="Client list">
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Client</TableHead>
+                  <TableHead scope="col">Primary contact</TableHead>
+                  <TableHead scope="col">Status</TableHead>
+                  <TableHead scope="col">Last activity</TableHead>
+                  <TableHead scope="col" aria-label="Open" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {filtered.map((client) => (
-                  <tr
+                  <TableRow
                     key={client.id}
                     onClick={() => navigate(`/agency/clients/${client.id}/overview`)}
                   >
-                    <td>
-                      <button
+                    <TableCell>
+                      <Button
                         type="button"
-                        className="lab-campaign-name"
+                        variant="ghost"
+                        className="lab-campaign-name h-auto justify-start whitespace-normal p-0 hover:bg-transparent"
                         onClick={(event) => {
                           event.stopPropagation();
                           navigate(`/agency/clients/${client.id}/overview`);
                         }}
                       >
                         {client.name}
-                      </button>
+                      </Button>
                       <div className="lab-secondary">{client.website}</div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <span>{client.contactName || "—"}</span>
                       <div className="lab-secondary">{client.contactEmail}</div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <span className="lab-client-status" data-status={client.status}>
                         {agencyClientStatusLabel(client.status)}
                       </span>
-                    </td>
-                    <td className="lab-date">{client.lastActivity}</td>
-                    <td className="text-right">
+                    </TableCell>
+                    <TableCell className="lab-date">{client.lastActivity}</TableCell>
+                    <TableCell className="text-right">
                       <ArrowRight className="ml-auto size-4 text-muted-foreground" />
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         ) : null}
 

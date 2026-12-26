@@ -2,6 +2,7 @@ import { Check, ChevronDown, Settings } from "@/shared/icons";
 import { useNavigate } from "react-router";
 
 import { Avatar, AvatarFallback } from "@kasitek-labs/ui/avatar";
+import { Button } from "@kasitek-labs/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,7 +37,12 @@ export function ClientMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="lab-header-org" aria-label="Switch client">
+        <Button
+          type="button"
+          variant="ghost"
+          className="lab-header-org h-auto justify-start p-1 hover:bg-transparent"
+          aria-label="Switch client"
+        >
           <Avatar className="size-8 shrink-0 rounded-md border border-border">
             <AvatarFallback className="rounded-md bg-secondary text-[10px] font-semibold text-muted-foreground">
               {client.initials}
@@ -44,7 +50,7 @@ export function ClientMenu({
           </Avatar>
           <span className="lab-header-org-name">{client.name}</span>
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-        </button>
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         {clients.map((item) => (
