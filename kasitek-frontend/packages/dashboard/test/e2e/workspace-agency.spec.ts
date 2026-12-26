@@ -104,7 +104,7 @@ async function switchWorkspace(page: Page, name: string) {
 }
 
 async function expectNoLabControls(page: Page) {
-  const sidebar = page.locator(".lab-sidebar").first();
+  const sidebar = page.locator(".kt-sidebar, .lab-sidebar").first();
   await expect(sidebar).toBeVisible();
   await expect(sidebar.getByRole("button", { name: "Lab", exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: "Catalog", exact: true })).toHaveCount(0);

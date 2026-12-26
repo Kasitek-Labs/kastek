@@ -215,7 +215,7 @@
   color: var(--kt-ink);
   font-size: var(--kt-ui);
   line-height: 1.45;
-  box-shadow: 0 12px 45px #00000038;
+  box-shadow: var(--kt-shadow-3);
 }
 
 .kasitek-design-pilot .kasitek-pilot-notif-scroll {

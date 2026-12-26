@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mockStandaloneAuth, signInSeeded } from "./helpers";
+import { selectVisibleOption } from "./select-controls";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const GROWTH = "http://127.0.0.1:3022";
@@ -63,12 +64,12 @@ test("VT03 route and role matrix keeps Lab controls off normal hosts and preserv
   await page.reload();
   await expect(page.locator(".lab-content h1")).toHaveText("Content Studio");
   await page.getByRole("button", { name: "Simulation · owner" }).click();
-  await page.locator(".marketing-sheet").getByLabel("Act as").selectOption("editor");
+  await selectVisibleOption(page.locator(".marketing-sheet").getByLabel("Act as"), "editor");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "New content" })).toBeVisible();
   await expect(page.locator(".lab-content-nav")).toContainText("Publishing");
   await page.getByRole("button", { name: "Simulation · editor" }).click();
-  await page.locator(".marketing-sheet").getByLabel("Act as").selectOption("reviewer");
+  await selectVisibleOption(page.locator(".marketing-sheet").getByLabel("Act as"), "reviewer");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "New content" })).toHaveCount(0);
   await expect(page.locator(".lab-content-nav")).not.toContainText("Publishing");

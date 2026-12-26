@@ -1,5 +1,6 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mockStandaloneAuth, signInSeeded } from "./helpers";
+import { expectSelectedOption, selectVisibleOption } from "./select-controls";
 
 const LAB = "http://127.0.0.1:3024";
 const NORMAL_DEMO = "http://127.0.0.1:3021";
@@ -28,7 +29,7 @@ async function closeSimulation(page: Page) {
 
 async function setActor(page: Page, role: string) {
   const sheet = await openSimulation(page);
-  await sheet.getByLabel("Act as").selectOption(role);
+  await selectVisibleOption(sheet.getByLabel("Act as"), role);
   await closeSimulation(page);
 }
 
@@ -47,6 +48,25 @@ const FIXTURE_PRESETS: Record<string, string> = {
   "vessel-atelier": "content-atelier",
 };
 
+const PRESET_LABELS: Record<string, string> = {
+  baseline: "Coffee & retail baseline",
+  salon: "Salon appointments",
+  retailer: "Retailer launch",
+  services: "Services lead programme",
+  empty: "Empty workspace",
+  "content-coffee": "Content Studio · Fieldwork Coffee",
+  "content-empty": "Content Studio · Empty workspace",
+  "content-harbor": "Content Studio · Harbor & Co",
+  "content-atelier": "Content Studio · Harbor Atelier",
+};
+
+async function choosePreset(sheet: Locator, preset: string) {
+  await selectVisibleOption(
+    sheet.getByLabel("Preset"),
+    PRESET_LABELS[preset] ?? preset,
+  );
+}
+
 async function freshFixture(
   page: Page,
   fixture = "ripple-coffee",
@@ -63,12 +83,12 @@ async function freshFixture(
   await page.reload();
   const sheet = await openSimulation(page);
   const actor = sheet.getByLabel("Act as");
-  if ((await actor.inputValue()) !== "owner") await actor.selectOption("owner");
-  await expect(actor).toHaveValue("owner");
-  await sheet.getByLabel("Preset").selectOption(preset);
+  await selectVisibleOption(actor, "owner");
+  await expectSelectedOption(actor, "owner");
+  await choosePreset(sheet, preset);
   await sheet.getByRole("button", { name: "Load preset" }).click();
   await expect(page.getByText("Preset loaded.").first()).toBeVisible();
-  if (role !== "owner") await sheet.getByLabel("Act as").selectOption(role);
+  if (role !== "owner") await selectVisibleOption(sheet.getByLabel("Act as"), role);
   await closeSimulation(page);
   await expect(page.locator(".cs-page")).toBeVisible();
   await expect(page.locator(".cs-loading")).toHaveCount(0);
@@ -179,7 +199,7 @@ test.describe("route boundary and fixtures", () => {
 
     // Switch fixture and reset only the shared workspace data.
     const sheet = await openSimulation(page);
-    await sheet.getByLabel("Preset").selectOption("content-harbor");
+    await choosePreset(sheet, "content-harbor");
     await sheet.getByRole("button", { name: "Load preset" }).click();
     await expect(page.getByText("Preset loaded.").first()).toBeVisible();
     await closeSimulation(page);
@@ -356,8 +376,8 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await expect(composer.getByLabel("Caption", { exact: true })).toHaveCount(1);
     await expect(composer.locator(".cs-customise")).toHaveCount(0);
     await expect(composer.getByLabel("Format for @fieldwork.coffee")).toBeVisible();
-    await composer.getByLabel("Format for @fieldwork.coffee").selectOption("Story");
-    await expect(composer.getByLabel("Format for @fieldwork.coffee")).toHaveValue("Story");
+    await selectVisibleOption(composer.getByLabel("Format for @fieldwork.coffee"), "Story");
+    await expectSelectedOption(composer.getByLabel("Format for @fieldwork.coffee"), "Story");
     await expect(composer.getByRole("button", { name: /Tailor per platform/ })).toHaveCount(0);
 
     // Multiple accounts expose collapsed Customise for each account.
@@ -371,9 +391,9 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     ).toBe(true);
     const igCustomise = customise.filter({ hasText: "@fieldwork.coffee" });
     await igCustomise.locator("summary").click();
-    await expect(igCustomise.getByLabel("Format for @fieldwork.coffee")).toHaveValue("Story");
-    await igCustomise.getByLabel("Format for @fieldwork.coffee").selectOption("Feed");
-    await expect(igCustomise.getByLabel("Format for @fieldwork.coffee")).toHaveValue("Feed");
+    await expectSelectedOption(igCustomise.getByLabel("Format for @fieldwork.coffee"), "Story");
+    await selectVisibleOption(igCustomise.getByLabel("Format for @fieldwork.coffee"), "Feed");
+    await expectSelectedOption(igCustomise.getByLabel("Format for @fieldwork.coffee"), "Feed");
 
     // Removing the other account leaves the customised copy and media editable.
     await igCustomise.getByLabel("Caption for @fieldwork.coffee").fill("Coffee only");
@@ -563,7 +583,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     const fbTarget = await openCustomise(page, "Fieldwork Coffee Page");
 
     // Instagram carousel: order and cover.
-    await igTarget.getByLabel("Format for @fieldwork.coffee").selectOption("Carousel");
+    await selectVisibleOption(igTarget.getByLabel("Format for @fieldwork.coffee"), "Carousel");
     await expect(page.locator('.cs-preview-card[data-account="@fieldwork.coffee"]')).toHaveAttribute("data-format", "Carousel");
     await expect(page.locator('.cs-preview-card[data-account="@fieldwork.coffee"] .cs-preview-slide')).toHaveCount(2);
     await expect(page.locator(".cs-carousel-order")).toContainText("1. Iced pour-over close-up");
@@ -586,11 +606,11 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
       .getByRole("button", { name: "Remove", exact: true })
       .click();
     await closeMediaPicker(page);
-    await igTarget.getByLabel("Format for @fieldwork.coffee").selectOption("Feed");
+    await selectVisibleOption(igTarget.getByLabel("Format for @fieldwork.coffee"), "Feed");
 
     // Facebook link card with its own caption and link.
-    await fbTarget.getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
-    await fbTarget.getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
+    await selectVisibleOption(fbTarget.getByLabel("Format for Fieldwork Coffee Page"), "Link card");
+    await selectVisibleOption(fbTarget.getByLabel("Crop for Fieldwork Coffee Page"), "1.91:1");
     await fbTarget.getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
     await fbTarget.getByLabel("Caption for Fieldwork Coffee Page").fill("Facebook-only cold brew caption.");
     await expect(fbTarget.getByRole("button", { name: "Reset caption" })).toBeVisible();
@@ -617,7 +637,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     );
 
     // Unsupported crop for a Facebook link card is flagged, then reset to the default crop.
-    await fbTarget.getByLabel("Crop for Fieldwork Coffee Page").selectOption("4:5");
+    await selectVisibleOption(fbTarget.getByLabel("Crop for Fieldwork Coffee Page"), "4:5");
     await expect(fbTarget.getByRole("button", { name: "Reset crop" })).toBeVisible();
     await expect(fbPreview).toContainText("Unsupported combination");
     await expect(fbPreview).toContainText("Use a 1.91:1 crop for a Facebook link card.");
@@ -630,9 +650,9 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
 
     // Unsupported Instagram story crop is flagged too.
     await page.getByRole("tab", { name: /@fieldwork.coffee/ }).click();
-    await igTarget.getByLabel("Format for @fieldwork.coffee").selectOption("Story");
+    await selectVisibleOption(igTarget.getByLabel("Format for @fieldwork.coffee"), "Story");
     await expect(igPreview).toHaveAttribute("data-crop", "9:16");
-    await igTarget.getByLabel("Crop for @fieldwork.coffee").selectOption("4:5");
+    await selectVisibleOption(igTarget.getByLabel("Crop for @fieldwork.coffee"), "4:5");
     await expect(igPreview).toContainText("Unsupported combination");
     await expect(igPreview).toContainText("Story and Reel require a 9:16 crop.");
   });
@@ -1005,7 +1025,7 @@ test.describe("Vessel client review and mobile composer", () => {
     // Link the draft to a launch and date for the calendar entry.
     await page.getByLabel("Internal title").fill("Cold brew walkthrough");
     await page.locator("summary", { hasText: "Campaign & series" }).click();
-    await page.getByLabel("Campaign").selectOption({ label: "Christmas Collection Launch" });
+    await selectVisibleOption(page.getByLabel("Campaign"), "Christmas Collection Launch");
     const linkDialog = page.getByRole("dialog");
     await expect(linkDialog).toContainText("Keeps the same ID, edit history, comments and existing schedule");
     await linkDialog.getByRole("button", { name: "Link to campaign", exact: true }).click();
@@ -1024,12 +1044,12 @@ test.describe("Vessel client review and mobile composer", () => {
 
     // Customize different crops and verify every destination preview.
     const coffeeCard = await openCustomise(page, "@fieldwork.coffee");
-    await coffeeCard.getByLabel("Crop for @fieldwork.coffee").selectOption("1:1");
+    await selectVisibleOption(coffeeCard.getByLabel("Crop for @fieldwork.coffee"), "1:1");
     const roasteryCard = await openCustomise(page, "@fieldwork.roastery");
-    await roasteryCard.getByLabel("Crop for @fieldwork.roastery").selectOption("4:5");
+    await selectVisibleOption(roasteryCard.getByLabel("Crop for @fieldwork.roastery"), "4:5");
     const pageCard = await openCustomise(page, "Fieldwork Coffee Page");
-    await pageCard.getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
-    await pageCard.getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
+    await selectVisibleOption(pageCard.getByLabel("Format for Fieldwork Coffee Page"), "Link card");
+    await selectVisibleOption(pageCard.getByLabel("Crop for Fieldwork Coffee Page"), "1.91:1");
     await pageCard.getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
 
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
@@ -1061,9 +1081,9 @@ test.describe("Vessel client review and mobile composer", () => {
     await fbPage.check();
     await expect(page.locator(".cs-preview-tab")).toHaveCount(3);
     const reAddedFacebook = await openCustomise(page, "Fieldwork Coffee Page");
-    await expect(reAddedFacebook.getByLabel("Format for Fieldwork Coffee Page")).toHaveValue("Page post");
-    await reAddedFacebook.getByLabel("Format for Fieldwork Coffee Page").selectOption("Link card");
-    await reAddedFacebook.getByLabel("Crop for Fieldwork Coffee Page").selectOption("1.91:1");
+    await expectSelectedOption(reAddedFacebook.getByLabel("Format for Fieldwork Coffee Page"), "Page post");
+    await selectVisibleOption(reAddedFacebook.getByLabel("Format for Fieldwork Coffee Page"), "Link card");
+    await selectVisibleOption(reAddedFacebook.getByLabel("Crop for Fieldwork Coffee Page"), "1.91:1");
     await reAddedFacebook.getByLabel("Link for Fieldwork Coffee Page").fill("https://fieldwork.coffee/cold-brew");
     await expect(page.locator(".cs-summary-row")).toHaveCount(3);
 
@@ -1105,7 +1125,7 @@ test("LinkedIn document preview preserves cover order and expands a mobile capti
   await page.getByRole("button", { name: "New content" }).click();
   await page.getByLabel("Caption", { exact: true }).fill("Summer roastery notes. ".repeat(9) + "Last page");
   await page.getByRole("checkbox", { name: /LinkedIn Fieldwork Coffee/ }).check();
-  await page.getByLabel("Format for Fieldwork Coffee Co.").selectOption("Document");
+  await selectVisibleOption(page.getByLabel("Format for Fieldwork Coffee Co."), "Document");
   const picker = await openMediaPicker(page);
   await picker.getByRole("button", { name: "Select Morning ritual · pour-over" }).click();
   await picker.getByRole("button", { name: "Select Iced pour-over close-up" }).click();
