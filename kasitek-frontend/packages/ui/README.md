@@ -18,9 +18,12 @@ Import `@kasitek-labs/ui/design.css` in that lazy entry so utilities can overrid
 Pass the resolved theme, accent and motion preference to `SharedDesignProvider`.
 Keep one active product theme per document because legacy portals use the body.
 
-Ripple defaults on with `VITE_RIPPLE_DESIGN_PILOT`; set `0`, `false` or `off` to
-disable it during the transition. Vessel remains opt-in with
-`VITE_VESSEL_DESIGN_PILOT=1`. Both flags work independently.
+Ripple and Vessel default on with `VITE_RIPPLE_DESIGN_PILOT` and
+`VITE_VESSEL_DESIGN_PILOT`. Unset or empty enables each product; an explicit
+`0`, `false` or `off` disables it during the transition, and `1`, `true` or `on`
+explicitly enables it. Both flags work independently. While Vessel's pilot is
+active, its `--kt-accent` overrides tenant `branding.primaryColor`; opting out
+restores the tenant theme.
 
 Keep importing controls from their existing UI entry points. Inside the provider,
 the adapters choose a design primitive when it can preserve the public API.
@@ -32,7 +35,7 @@ Outside the provider, existing applications keep their legacy controls.
 | Buttons and fields | Button, Input, Textarea and Badge use design primitives. Slot composition, link buttons, explicit aria-busy buttons and outline badges keep their existing markup. |
 | Selection and navigation | Compound controls keep Radix keyboard and ref contracts with scoped design styles. Checkbox keeps the button ref and mixed state. |
 | Surfaces | Card, Heading and Divider use design primitives where compatible. Compound tables, empty states and avatars retain their slots. |
-| Overlays | Dialogs and sheets keep Radix composition. Mount ConfirmationProvider inside the design scope for design confirmations and styled prompts. Dismissing a design confirmation on the backdrop cancels it. |
+| Overlays | Dialogs and sheets keep Radix composition. Mount ConfirmationProvider inside the design scope for design confirmations and styled prompts. Dismissing a design confirmation on the backdrop cancels it. Keep the outer mount-level ConfirmationProvider for LabPanel and other consumers outside the design boundary. |
 | Feedback | Progress and Skeleton use design primitives where compatible. Sonner reads the document theme. |
 | Content Studio | Shared controls handle forms and actions. Studio adapters handle search, segmented actions and workflow-specific controls. |
 

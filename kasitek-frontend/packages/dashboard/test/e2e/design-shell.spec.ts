@@ -3,9 +3,7 @@ import { parseDesignPilotFlag } from "../../src/shared/design/pilot-flag";
 import { signInSeeded } from "./helpers";
 
 function pilotEnabled(flag: string) {
-  return flag === "VITE_RIPPLE_DESIGN_PILOT"
-    ? parseDesignPilotFlag(process.env[flag])
-    : process.env[flag] === "1";
+  return parseDesignPilotFlag(process.env[flag]);
 }
 
 for (const [accent, route, flag] of [
