@@ -20,7 +20,7 @@ import { campaignSummary, planFor } from "./campaign-planning";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { toast } from "sonner";
-import { useDesignPilotKit } from "@/shared/design/pilot-kit";
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 import { BrandIcon, BRAND_LABEL } from "@/shared/components/brand-icon";
 import {
   LabDetailSheet,
@@ -454,33 +454,18 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                       ? "Recurring schedules · Live pacing"
                       : `${playbook.phaseCount} phase${playbook.phaseCount === 1 ? "" : "s"} · ${playbook.gateCount} gates`}
                   </span>
-                  {kit ? (
-                    <kit.Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setSelectedPlaybook(playbook);
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSelectedPlaybook(playbook);
 
-                        setNewCampaignOpen(true);
-                      }}
-                    >
-                      <Sparkles className="size-3.5" aria-hidden />
-                      Use playbook
-                    </kit.Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setSelectedPlaybook(playbook);
-
-                        setNewCampaignOpen(true);
-                      }}
-                    >
-                      <Sparkles className="size-3.5" />
-                      Use playbook
-                    </Button>
-                  )}
+                      setNewCampaignOpen(true);
+                    }}
+                  >
+                    <Sparkles className="size-3.5" />
+                    Use playbook
+                  </Button>
                 </div>
               </SurfaceCard>
             ))}
@@ -605,9 +590,9 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                   ) : null}
                 </div>
                 {kit ? (
-                  <kit.Button size="sm" variant="ghost" onClick={() => setSchedulesOpen(true)}>
+                  <Button size="sm" variant="ghost" onClick={() => setSchedulesOpen(true)}>
                     View schedules ({activeSchedules.length})
-                  </kit.Button>
+                  </Button>
                 ) : (
                   <button
                     type="button"
@@ -705,16 +690,16 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                       setParams(next, { replace: true });
                     }}
                   />
-                  <kit.Button
+                  <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => setParams({}, { replace: true })}
                   >
                     Clear
-                  </kit.Button>
-                  <kit.Button size="sm" variant="secondary" onClick={() => void saveView()}>
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => void saveView()}>
                     Save view
-                  </kit.Button>
+                  </Button>
                   {savedViews.length ? (
                     <kit.Select
                       aria-label="Saved campaign views"
@@ -1152,23 +1137,10 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
         title="Campaigns"
         description={context.product === "agency" ? context.workspaceName : undefined}
         actions={
-          kit ? (
-            <kit.Button
-              id="new-campaign-trigger"
-              disabled={!canEdit}
-              size="sm"
-              variant="primary"
-              onClick={() => setNewCampaignOpen(true)}
-            >
-              <Plus className="size-4" aria-hidden />
-              New campaign
-            </kit.Button>
-          ) : (
-            <Button id="new-campaign-trigger" disabled={!canEdit} size="sm" onClick={() => setNewCampaignOpen(true)}>
-              <Plus className="size-4" />
-              New campaign
+          <Button id="new-campaign-trigger" disabled={!canEdit} size="sm" onClick={() => setNewCampaignOpen(true)}>
+            <Plus className="size-4" />
+            New campaign
             </Button>
-          )
         }
       >
         {kit ? (
@@ -1246,7 +1218,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                   <div className="flex items-center gap-3">
                     {parent ? (
                       kit ? (
-                        <kit.Button
+                        <Button
                           size="sm"
                           variant="secondary"
                           onClick={() => {
@@ -1255,7 +1227,7 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                           }}
                         >
                           Open
-                        </kit.Button>
+                        </Button>
                       ) : (
                         <button
                           type="button"

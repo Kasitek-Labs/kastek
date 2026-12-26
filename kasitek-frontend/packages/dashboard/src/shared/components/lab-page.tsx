@@ -10,7 +10,7 @@ import {
   SheetTitle,
 } from "@kasitek-labs/ui/sheet";
 import { cn } from "@kasitek-labs/ui/utils";
-import { useDesignPilotKit } from "@/shared/design/pilot-kit";
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 
 export function LabPageLayout({ children }: { children: React.ReactNode }) {
   return <div className="lab-section-stack">{children}</div>;

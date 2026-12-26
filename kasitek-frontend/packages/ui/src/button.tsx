@@ -1,3 +1,4 @@
+import { useDesignPilotKit } from './pilot-kit.js'
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { PiCircleNotch as Loader2 } from 'react-icons/pi'
@@ -47,6 +48,28 @@ export interface ButtonProps
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, loading = false, loadingLabel, children, disabled, ...props }, ref) => {
+    const kit = useDesignPilotKit()
+    // Preserve Slot composition, link styling and implicit form submission.
+    if (kit && !asChild && variant !== 'link' && props['aria-busy'] == null) {
+      const icon = size?.startsWith('icon')
+      return (
+        <kit.Button
+          ref={ref}
+          data-slot="button"
+          data-size={size ?? 'default'}
+          data-variant={variant ?? 'default'}
+          {...props}
+          type={props.type ?? "submit"}
+          className={cn(icon && 'kt-icon', className)}
+          variant={variant === 'destructive' ? 'danger' : variant === 'ghost' ? 'ghost' : variant === 'outline' || variant === 'secondary' ? 'secondary' : 'primary'}
+          size={size === 'sm' || size === 'icon-sm' ? 'sm' : size === 'lg' || size === 'icon-lg' ? 'lg' : 'md'}
+          disabled={disabled}
+          loading={loading}
+        >
+          {loading ? loadingLabel ?? 'Loading...' : children}
+        </kit.Button>
+      )
+    }
     const Comp = asChild ? Slot : 'button'
     const content = loading ? (
       <span className="inline-flex items-center gap-2">

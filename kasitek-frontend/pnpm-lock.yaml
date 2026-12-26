@@ -128,9 +128,6 @@ importers:
       '@kasitek-labs/ui':
         specifier: workspace:*
         version: link:../ui
-      '@kasitek/design':
-        specifier: 0.1.0-alpha.0
-        version: 0.1.0-alpha.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       lucide-react:
         specifier: ^0.577.0
         version: 0.577.0(react@19.2.3)
@@ -186,6 +183,9 @@ importers:
       '@kasitek-labs/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@kasitek/design':
+        specifier: 0.1.0-alpha.0
+        version: 0.1.0-alpha.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@radix-ui/react-alert-dialog':
         specifier: 1.1.15
         version: 1.1.15(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)

@@ -54,7 +54,7 @@ import {
   MessageSquare,
   Users,
 } from "@/shared/icons";
-import { useDesignPilotKit } from "@/shared/design/pilot-kit";
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 import { ColorScheme } from "./color-scheme";
 import "./settings.css";
 import { useTheme } from "@/shared/theme";

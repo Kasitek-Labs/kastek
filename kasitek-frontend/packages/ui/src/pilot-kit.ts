@@ -7,12 +7,14 @@ type DesignModule = typeof import("@kasitek/design");
  *
  * Screens read this from context instead of importing @kasitek/design directly,
  * so the design package and its CSS never enter the bundle unless the pilot flag
- * is on and DashboardDesignProvider has loaded the theme bridge.
+ * is on and SharedDesignProvider has loaded the theme bridge.
  */
 export type DesignPilotKit = Pick<
   DesignModule,
   | "Badge"
   | "Button"
+  | "Input"
+  | "Textarea"
   | "Callout"
   | "Card"
   | "Checkbox"

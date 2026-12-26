@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
 
-const PILOT_ENABLED = /^(1|true|yes|on)$/i.test(process.env.VITE_RIPPLE_DESIGN_PILOT ?? "");
+const PILOT_ENABLED = process.env.VITE_RIPPLE_DESIGN_PILOT === "1";
 
 function portfolioTab(page: Page, name: RegExp | string) {
   return PILOT_ENABLED ? page.getByRole("tab", { name }) : page.getByRole("button", { name });
@@ -62,6 +62,7 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
 }) => {
   const external = watchExternal(page);
   await reset(page);
+  await expect(page.locator("#new-campaign-trigger[data-slot=button].kt-btn")).toHaveCount(PILOT_ENABLED ? 1 : 0);
   if (PILOT_ENABLED) {
     await expect(page.locator(".kt-design.kasitek-design-pilot")).toBeVisible();
     const portalTokens = await page.evaluate(() => ({
@@ -94,6 +95,9 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
 
   // Status filters and saving a named view.
   await portfolioTab(page, /^Paused/).click();
+  if (PILOT_ENABLED) {
+    await expect(portfolioTab(page, /^Paused/)).toHaveAttribute("aria-selected", "true");
+  }
   await expect(page.locator("section[aria-label='Campaigns']")).toContainText(
     "B2B Café & Office Wholesale Outreach",
   );
@@ -105,6 +109,7 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
     const savedViewsTrigger = page.getByRole("combobox", { name: "Saved campaign views" });
     await expect(savedViewsTrigger).toBeVisible();
     await portfolioTab(page, /^All/).click();
+    await expect(portfolioTab(page, /^All/)).toHaveAttribute("aria-selected", "true");
     await savedViewsTrigger.click();
     const pausedOption = page.getByRole("option", { name: "Paused wholesale" });
     await expect(pausedOption).toBeVisible();
